@@ -32,6 +32,7 @@ MAX_BATCH_ROWS = 16
 MAX_PRIVATE_IMAGES = 2
 CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
+RECONNECT_LOG_INTERVAL_SECONDS = 30
 # Exit code for "a person must check WeChat and run acknowledge"; the plugin stops restarting the adapter on it.
 EXIT_NEEDS_HUMAN = 2
 # Exit code for "the native bridge must be built again"; the plugin builds it and starts the adapter again.
@@ -40,6 +41,11 @@ EXIT_NEEDS_BUILD = 3
 EXIT_UNSUPPORTED_BUILD = 4
 # A reply whose send never started (no stable snapshot of the chat) is handed out again this many times in all.
 SEND_ATTEMPTS = 3
+
+
+def logLine(message, *, file=None):
+    stamp = datetime.now().astimezone().isoformat(timespec='seconds')
+    print(f'{stamp} {message}', file=file, flush=True)
 
 
 class NeedsHuman(RuntimeError):
@@ -279,7 +285,7 @@ class MessageStore:
             if rejected:
                 self.db.execute("INSERT INTO messages VALUES (?,?,?,'rejected')", (chatId, key, int(row['sort_seq'])))
                 self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (int(row['sort_seq']), chatId))
-        print(f'微信消息 {chatId} / {key}：{error}', file=sys.stderr, flush=True)
+        logLine(f'微信消息 {chatId} / {key}：{error}', file=sys.stderr)
 
     def abandonBatch(self, chatId, rows):
         """Undo `beginBatch` for messages the home never took in, so a later poll hands them over again."""
@@ -354,23 +360,26 @@ class MessageStore:
 
 
 def postHome(moduleFile, message):
-    retryable = len(message) == 1 and next(iter(message)) in ('receipt', 'outbox', 'status', 'readResult')
-    for attempt in range(5):
+    operation = next(iter(message)) if len(message) == 1 else None
+    control = operation in ('receipt', 'outbox', 'status', 'readResult')
+    # The next probe reports offline again, so a failed status update need not delay it with HTTP retries.
+    attempts = 5 if control and operation != 'status' else 1
+    for attempt in range(attempts):
         try:
-            return postHomeOnce(moduleFile, message, CONTROL_TIMEOUT_SECONDS if retryable else REPLY_TIMEOUT_SECONDS)
+            return postHomeOnce(moduleFile, message, CONTROL_TIMEOUT_SECONDS if control else REPLY_TIMEOUT_SECONDS)
         except HTTPError as error:
             with error:
                 try: detail = error.read(1024).decode('utf-8', errors='replace')
                 except (IncompleteRead, URLError, TimeoutError, ConnectionError) as readError:
                     detail = f'响应正文未读完：{readError}'
-            if error.code == 409 and not retryable:
+            if error.code == 409 and not control:
                 raise HomeBusy(f'DSH HTTP 409: {detail or error.reason}') from error
             transient = error.code in (502, 503, 504)
             failure = HomeRequestError if transient else RuntimeError
-            if not retryable or not transient or attempt == 4:
+            if not transient or attempt + 1 == attempts:
                 raise failure(f'DSH HTTP {error.code}: {detail or error.reason}') from error
         except (IncompleteRead, URLError, TimeoutError, ConnectionError) as error:
-            if not retryable or attempt == 4:
+            if attempt + 1 == attempts:
                 raise HomeRequestError(f'DSH 请求未确认：{error}') from error
         time.sleep(2 ** attempt)
 
@@ -427,7 +436,7 @@ def pollOutgoing(config):
 
 
 def reportStatus(config, state):
-    # Best effort: the console shows this, and a missing module file must not take the adapter down while it waits.
+    # Best effort: a missing module file must not take the adapter down while it waits.
     try: postHome(config['moduleFile'], dict(status=dict(wechat=state)))
     except Exception: pass
 
@@ -493,7 +502,7 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             store.failReply(replyId)
             store.finish(chat['id'], key, seq)
             flushReceipts(config['moduleFile'], store, report)
-            print(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr, flush=True)
+            logLine(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
             continue
         try:
             deliverMessages(prepared, lambda item: send(chat, item), lambda count: store.confirmReply(replyId, count))
@@ -506,7 +515,7 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
                 store.notSent.pop(replyId, None)
                 raise RuntimeError(f'连续 {attempts} 次发送前都未能获取稳定的目标聊天快照，消息没有发出；请人工核对后处理') from error
             store.abandonReply(replyId, chat['id'])
-            print(f'微信发送尚未开始（第 {attempts}/{SEND_ATTEMPTS} 次），稍后重试同一任务：{error}', file=sys.stderr, flush=True)
+            logLine(f'微信发送尚未开始（第 {attempts}/{SEND_ATTEMPTS} 次），稍后重试同一任务：{error}', file=sys.stderr)
             raise
         else:
             store.notSent.pop(replyId, None)
@@ -534,7 +543,7 @@ def askWhileSending(config, message, database, store, send, ask, report, poll):
         try:
             flushOutgoing(config, database, store, send, poll=poll, report=report)
         except HomeRequestError as error:
-            print(f'微信发送队列暂时无法同步，继续等待本轮结果：{error}', file=sys.stderr, flush=True)
+            logLine(f'微信发送队列暂时无法同步，继续等待本轮结果：{error}', file=sys.stderr)
         except SnapshotBusy:
             pass
         if result.done():
@@ -553,7 +562,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             pending = store.pendingChats()
             for chatId, key in pending.items():
                 if held.get(chatId) != key:
-                    print(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{pendingText(chatId, key)}', file=sys.stderr, flush=True)
+                    logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{pendingText(chatId, key)}', file=sys.stderr)
             held = pending
             paused = None
             for chat in config['chats']:
@@ -587,14 +596,14 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                         except HomeBusy as error:
                             # She is still busy and has not seen it: hand the same messages over on a later poll.
                             store.abandonBatch(chat['id'], rows)
-                            print(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr, flush=True)
+                            logLine(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr)
                             break
                     store.finishBatch(chat['id'], rows)
                     flushOutgoing(config, database, store, send, poll=poll, report=report)
             config['_presence'] = dict(observedAt=datetime.now(timezone.utc).isoformat(), groups=store.presence.snapshot(config))
         except (NeedsHuman, HomeRequestError) as error:
             if paused != str(error):
-                print(f'微信入站处理暂缓，继续轮询独立发送任务：{error}', file=sys.stderr, flush=True)
+                logLine(f'微信入站处理暂缓，继续轮询独立发送任务：{error}', file=sys.stderr)
                 paused = str(error)
         except SnapshotBusy:
             # Re-read an unstable snapshot next poll; no message is re-sent here.
@@ -603,22 +612,29 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
 
 
 def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=reportReceipt, poll=pollOutgoing, sleep=time.sleep, status=reportStatus):
-    waiting = False
+    nextRetryLog = None
     while True:
+        now = time.monotonic()
+        logRetry = nextRetryLog is not None and now >= nextRetryLog
+        if logRetry:
+            logLine('正在重新探测已绑定的微信账号。')
+            nextRetryLog = now + RECONNECT_LOG_INTERVAL_SECONDS
         try:
             database, send = connect(config, stateDir)
             try:
                 ready = send.probe()
-                print(f"微信{'已重新连接' if waiting else '账号已绑定'}，版本 {ready['version']}，PID {send.processId}；继续原聊天游标。", flush=True)
-                waiting = False
+                logLine(f"微信{'已重新连接' if nextRetryLog is not None else '账号已绑定'}，版本 {ready['version']}，PID {send.processId}；继续原聊天游标。")
+                nextRetryLog = None
                 return watch(config, database, store, send, ask, report, poll)
             finally:
                 send.close()
-        except WechatOffline:
+        except WechatOffline as error:
+            if nextRetryLog is None:
+                logLine(f'指定微信账号已离线，暂停收发，等待原账号重新登录；无需重启 DSH。原因：{error}')
+                nextRetryLog = time.monotonic()
+            elif logRetry:
+                logLine(f'仍未连接已绑定的微信账号：{error}')
             status(config, 'offline')
-            if not waiting:
-                print('指定微信账号已离线，暂停收发，等待原账号重新登录；无需重启 DSH。', flush=True)
-            waiting = True
             sleep(config.get('pollSeconds', 2))
 
 
@@ -638,7 +654,7 @@ def run(args, config, stateDir):
             raise ValueError('新版适配器需要支持引用消息的宿主，请同时更新并重载 DSH 的 dsh-world 插件')
         from native import connect
         if args.command == 'watch':
-            print('开始监听所选聊天；Ctrl+C 停止。', flush=True)
+            logLine('开始监听所选聊天；Ctrl+C 停止。')
             watchConnected(config, stateDir, store, connect)
             return
         database, send = connect(config, stateDir)
@@ -704,16 +720,16 @@ if __name__ == '__main__':
     try:
         main()
     except KeyboardInterrupt:
-        print('已停止微信适配器。')
+        logLine('已停止微信适配器。')
     except NeedsHuman as error:
-        print(f'微信适配器停止：{error}', file=sys.stderr)
+        logLine(f'微信适配器停止：{error}', file=sys.stderr)
         sys.exit(EXIT_NEEDS_HUMAN)
     except BuildStale as error:
-        print(f'微信适配器停止：{error}', file=sys.stderr)
+        logLine(f'微信适配器停止：{error}', file=sys.stderr)
         sys.exit(EXIT_NEEDS_BUILD)
     except UnsupportedWechatBuild as error:
-        print(f'微信适配器停止：{error}', file=sys.stderr)
+        logLine(f'微信适配器停止：{error}', file=sys.stderr)
         sys.exit(EXIT_UNSUPPORTED_BUILD)
     except Exception as error:
-        print(f'微信适配器停止：{error}', file=sys.stderr)
+        logLine(f'微信适配器停止：{error}', file=sys.stderr)
         sys.exit(1)

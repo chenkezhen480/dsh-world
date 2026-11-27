@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,26 @@ class PollComplete(Exception):
 
 
 class ReconnectTest(unittest.TestCase):
+    def test_reconnecting_same_pid_logs_the_reason_and_periodic_attempts_with_timestamps(self):
+        original, reconnected = Mock(processId=10), Mock(processId=10)
+        original.probe.return_value = reconnected.probe.return_value = dict(version='4.2.0.53')
+        connect = Mock(side_effect=[(None, original), *[WechatOffline('暂未找到账号') for _ in range(4)], (None, reconnected)])
+        now = 0
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+        output = StringIO()
+        with redirect_stdout(output), patch('adapter.time.monotonic', side_effect=lambda: now), patch('adapter.watch', side_effect=[WechatOffline('未取得数据库句柄'), None]):
+            watchConnected(dict(pollSeconds=10), None, None, connect, sleep=sleep, status=Mock())
+        lines = output.getvalue().splitlines()
+        self.assertEqual(connect.call_count, 6)
+        self.assertEqual(sum('正在重新探测' in line for line in lines), 2)
+        self.assertEqual(sum('仍未连接' in line for line in lines), 2)
+        self.assertTrue(any('未取得数据库句柄' in line for line in lines))
+        self.assertTrue(any('已重新连接' in line and 'PID 10' in line for line in lines))
+        for line in lines:
+            self.assertRegex(line, r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} ')
+
     def test_offline_then_new_process_resumes_cursor_without_replaying_messages(self):
         old = dict(local_id=1, shard='m.db', sort_seq=10, type='文本', sender_username='wxid_owner', content='旧消息')
         new = {**old, 'local_id': 2, 'sort_seq': 11, 'content': '重开后刚到的消息'}

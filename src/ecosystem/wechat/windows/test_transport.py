@@ -6,7 +6,7 @@ from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
-from adapter import HomeBusy, postHome
+from adapter import HomeBusy, postHome, reportStatus
 
 
 class TransportTest(unittest.TestCase):
@@ -26,7 +26,7 @@ class TransportTest(unittest.TestCase):
         return HTTPError('http://127.0.0.1:1234', code, 'Unavailable', {}, io.BytesIO(json.dumps(dict(error=detail)).encode()))
 
     def test_safe_requests_retry_transient_http_errors_with_the_same_body(self):
-        for key in ('receipt', 'outbox', 'status', 'readResult'):
+        for key in ('receipt', 'outbox', 'readResult'):
             with self.subTest(key=key), patch('adapter.urlopen', side_effect=[self.unavailable(502), self.unavailable(503), self.unavailable(504), io.BytesIO(b'{"accepted":true}')]) as request, patch('adapter.time.sleep') as sleep:
                 self.assertTrue(postHome(self.file, {key: {}})['accepted'])
                 self.assertEqual(request.call_count, 4)
@@ -76,6 +76,13 @@ class TransportTest(unittest.TestCase):
             with self.subTest(message=message), patch('adapter.urlopen', return_value=io.BytesIO(b'{"accepted":true}')) as request:
                 postHome(self.file, message)
                 self.assertEqual(request.call_args.kwargs['timeout'], timeout)
+
+    def test_unavailable_status_endpoint_does_not_back_off_inside_the_reconnect_loop(self):
+        with patch('adapter.urlopen', side_effect=TimeoutError('host unavailable')) as request, patch('adapter.time.sleep') as sleep:
+            reportStatus(dict(moduleFile=self.file), 'offline')
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.kwargs['timeout'], 5)
+        sleep.assert_not_called()
 
     def test_truncated_success_and_error_bodies_retry_only_safe_requests(self):
         for generating in (False, True):
