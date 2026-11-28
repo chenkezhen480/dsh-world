@@ -11,9 +11,11 @@ export interface ReplyPlan {
   stickers: string[];
   /** QQ Zone posts: not chat at all, published separately. */
   qzone: string[];
+  /** Merged forwards (`send_group_forward_msg`): each node is the paragraph right before its `[[forward:群号]]`. */
+  forwards: { groupId: string; content: string }[];
 }
 
-const MARK = /\[\[(img|face|at|sticker|qzone|voice|video|file):([^[\]]+)\]\]/g;
+const MARK = /\[\[(img|face|at|sticker|qzone|voice|video|file|forward):([^[\]]*)\]\]/g;
 
 /**
  * Lines the host injects into a turn that must never reach QQ: the time sample, the browser time-zone note and the
@@ -75,11 +77,14 @@ export function stripHostNoise(text: string): string {
 /**
  * 读她的回答。`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为这条消息的段，`[[sticker:…]]`（收藏表情的 emoji_id、序号或一个意思如「开心」）与 `[[qzone:…]]`
- * 单独发。多数回答没有标记，按空行切成几条纯文本；双中括号不会误伤 markdown 链接。
+ * 单独发。`[[forward:群号]]` 把紧挨着它前面的那一段收成合并转发的第一个节点（长内容不刷屏）。
+ * 多数回答没有标记，按空行切成几条纯文本；双中括号不会误伤 markdown 链接。
  */
 export function planReply(raw: string): ReplyPlan {
   const text = stripHostNoise(raw);
   const parts: QqPart[] = [], stickers: string[] = [], qzone: string[] = [];
+  /** `[[forward:群号]]` 收下的那一段：say() 拿去当合并转发的节点。 */
+  const forwards: { groupId: string; content: string }[] = [];
   let last = 0, marked = false;
   for (const match of text.matchAll(MARK)) {
     if (match.index > last) parts.push({ type: 'text', text: text.slice(last, match.index) });
@@ -87,6 +92,19 @@ export function planReply(raw: string): ReplyPlan {
     const [, kind, raw = ''] = match, value = raw.trim();
     if (kind === 'sticker') stickers.push(value);
     else if (kind === 'qzone') qzone.push(value);
+    else if (kind === 'forward') {
+      marked = true;
+      // 标记前最后一段（紧挨着的那个空行段）就是节点内容：写在标记前，读起来还是先文后动作。
+      // 取走后把那段清掉——不然合并转发发一遍、原文又刷一遍，等于没省屏。
+      const pending = [...parts].reverse().find((part): part is Extract<QqPart, { type: 'text' }> => part.type === 'text' && part.text.trim() !== '');
+      const body = pending ? pending.text.trim() : '';
+      if (body && pending) {
+        const index = parts.indexOf(pending);
+        forwards.push({ groupId: value, content: body });
+        parts[index] = { type: 'text', text: '' };
+      }
+      parts.push({ type: 'text', text: body ? `（以下内容已合并转发到群 ${value}）` : '' });
+    }
     else {
       marked = true;
       parts.push(kind === 'img' ? { type: 'image', file: value }
@@ -100,5 +118,5 @@ export function planReply(raw: string): ReplyPlan {
   if (last < text.length) parts.push({ type: 'text', text: text.slice(last) });
   const plain = parts.map(part => part.type === 'text' ? part.text : '').join('');
   const messages = marked ? [parts.filter(part => part.type !== 'text' || part.text.trim())] : plain.split(/\n{2,}/).map(chunk => chunk.trim()).filter(Boolean);
-  return { messages, stickers, qzone };
+  return { messages, stickers, qzone, forwards };
 }

@@ -69,13 +69,13 @@ async function channel(t: test.TestContext, reply: string | ((text: string) => s
 }
 
 test('her answer becomes messages split at blank lines, with marks turned into segments, stickers and posts', () => {
-  assert.deepEqual(planReply('第一段\n\n第二段\n还在第二段'), { messages: ['第一段', '第二段\n还在第二段'], stickers: [], qzone: [] });
-  assert.deepEqual(planReply('[链接](http://x) 不是标记'), { messages: ['[链接](http://x) 不是标记'], stickers: [], qzone: [] });
+  assert.deepEqual(planReply('第一段\n\n第二段\n还在第二段'), { messages: ['第一段', '第二段\n还在第二段'], stickers: [], qzone: [], forwards: [] });
+  assert.deepEqual(planReply('[链接](http://x) 不是标记'), { messages: ['[链接](http://x) 不是标记'], stickers: [], qzone: [], forwards: [] });
   assert.deepEqual(planReply('看这个 [[img:C:/a.png]][[at:123]] 好看吧[[sticker:开心]][[qzone:今天天气好]]'), {
     messages: [[{ type: 'text', text: '看这个 ' }, { type: 'image', file: 'C:/a.png' }, { type: 'at', qq: '123' }, { type: 'text', text: ' 好看吧' }]],
-    stickers: ['开心'], qzone: ['今天天气好'],
+    stickers: ['开心'], qzone: ['今天天气好'], forwards: [],
   });
-  assert.deepEqual(planReply('[[sticker:2]]'), { messages: [], stickers: ['2'], qzone: [] });
+  assert.deepEqual(planReply('[[sticker:2]]'), { messages: [], stickers: ['2'], qzone: [], forwards: [] });
 });
 
 test('the host\'s time lines, copied source headers and transport refs never reach QQ; her own words stay', () => {
@@ -85,7 +85,7 @@ test('the host\'s time lines, copied source headers and transport refs never rea
   assert.equal(stripHostNoise('Time sampled: 2026-11-03T12:00\r\nBrowser time zone: Asia/Seoul\r\n\r\n晚上好'), '晚上好');
   assert.equal(stripHostNoise('好呀 m00123\n第二行 text">m00042 还在'), '好呀\n第二行 还在', 'a ref at the end of any line, a text"> ref anywhere');
   assert.equal(stripHostNoise('【旁白】时间过得真快 room00123'), '【旁白】时间过得真快 room00123', 'brackets, 时间 and words ending in digits are hers');
-  assert.deepEqual(planReply(`${header}\n\nm00123`), { messages: [], stickers: [], qzone: [] }, 'a reply that was only plumbing sends nothing');
+  assert.deepEqual(planReply(`${header}\n\nm00123`), { messages: [], stickers: [], qzone: [], forwards: [] }, 'a reply that was only plumbing sends nothing');
 });
 
 test('a recalled chat read back aloud and leaked tool markup never reach QQ; her own words stay (#35)', () => {

@@ -125,7 +125,7 @@ class SnowlumaSocket extends WebSocket {
  * 交付物里进出的都是未知形状的 JSON。这个别名只干一件事：让字段访问合法。
  * 交付模块逐字保留，所以注解只加在参数上；真正的形状契约写在文件头那段注释里。
  */
-type Loose = any;
+export type Loose = any;
 
 // ── 常量 ──────────────────────────────────────────────────────
 const SEND_TIMEOUT_MS = 15000;      // 单次发送的外层超时（切片第 6 节：SEND_TIMEOUT_MS = 15000）
@@ -495,6 +495,16 @@ export function createBridge(options: Loose) {
    * 收藏表情（id 和备注），缓存 5 分钟。备注里写着「炸毛生气」「爱心眼捧脸（好耶）」这种话，
    * 她按意思挑就行，不用记十五位的 hex。
    */
+  /** 登录信息（她自己的 QQ 号和昵称）缓存 5 分钟：合并转发的节点名义、私聊戳一戳都要用。 */
+  let loginCache: { at: number; info: { userId: string; nickname: string } } | undefined;
+  async function loginInfo(): Promise<{ userId: string; nickname: string }> {
+    if (loginCache && Date.now() - loginCache.at < 5 * 60_000) return loginCache.info;
+    if (!client) throw new Error('QQ 桥未启动或已停止，取不到登录信息');
+    const data = await withTimeout(client.call('get_login_info', {}) as Loose, SEND_TIMEOUT_MS, '取登录信息');
+    const info = { userId: String(data?.user_id ?? ''), nickname: String(data?.nickname ?? '') };
+    loginCache = { at: Date.now(), info };
+    return info;
+  }
   let faces: { at: number; list: { id: string; desc: string }[] } | undefined;
   async function faceList(): Promise<{ id: string; desc: string }[]> {
     if (faces && Date.now() - faces.at < 5 * 60_000) return faces.list;
@@ -660,6 +670,82 @@ export function createBridge(options: Loose) {
         const data = raw?.data ?? raw;
         return { tid: String(data?.tid ?? ''), time: Number(data?.time ?? 0) };
       });
+    },
+
+    /**
+     * 撤回一条消息：OneBot `delete_msg`。管理权限内能撤自己的，也能撤别人的（群主/管理员）；
+     * 权限不够或过了时限时 QQ 侧会报错，原样抛出去让上层如实转告。
+     */
+    async deleteMessage(messageId: string): Promise<void> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法撤回消息');
+      await withTimeout(client.call('delete_msg', { message_id: Number(messageId) }) as Loose, SEND_TIMEOUT_MS, '撤回消息');
+    },
+
+    /** 戳一戳：OneBot `group_poke` / `friend_poke`。按目标二选一，两个都给或都不给都算调用错误。 */
+    async sendPoke(target: { groupId?: string; userId?: string }): Promise<void> {
+      const { groupId, userId } = target ?? {};
+      if ((groupId == null) === (userId == null)) throw new Error('sendPoke: 群号和 QQ 号必须且只能给一个');
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法戳一戳');
+      await withTimeout(
+        client.call(groupId != null ? 'group_poke' : 'friend_poke', groupId != null ? { group_id: Number(groupId), user_id: Number(userId) } : { user_id: Number(userId) }) as Loose,
+        SEND_TIMEOUT_MS, '戳一戳');
+    },
+
+    /** 给一条消息贴表情回应：OneBot `set_msg_emoji_like`。`emojiId` 是 QQ 小黄脸的数字 id（如 66 是赞）。 */
+    async setMsgEmojiLike(messageId: string, emojiId: string): Promise<void> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法贴表情回应');
+      await withTimeout(client.call('set_msg_emoji_like', { message_id: Number(messageId), emoji_id: String(emojiId), set: true }) as Loose, SEND_TIMEOUT_MS, '贴表情回应');
+    },
+
+    /**
+     * 群成员名册：OneBot `get_group_member_list`。一次几百人，每条挑她要用的字段给：
+     * 谁说话时只看得到昵称，群里找人得靠 QQ 号和角色对上。
+     */
+    async getGroupMemberList(groupId: string): Promise<{ userId: string; nickname: string; card: string; role: string }[]> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取群成员');
+      const list = await withTimeout(client.call('get_group_member_list', { group_id: Number(groupId) }) as Loose, SEND_TIMEOUT_MS, '取群成员');
+      return ((Array.isArray(list) ? list : []) as Loose[]).map(member => ({
+        userId: String(member?.user_id ?? ''),
+        nickname: String(member?.nickname ?? ''),
+        card: String(member?.card ?? ''),
+        role: String(member?.role ?? 'member'),
+      }));
+    },
+
+    /**
+     * 合并转发：OneBot `send_group_forward_msg`。节点是 `{ userId, nickname, content }`，
+     * content 是普通 parts（文本/图片段）。名义身份用她自己的登录信息补全。
+     */
+    async sendGroupForward(groupId: string, nodes: { userId?: string; nickname?: string; content: Loose }[]): Promise<{ messageId: string }> {
+      if (!Array.isArray(nodes) || !nodes.length) throw new Error('sendGroupForward: 至少要有一个节点');
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法发合并转发');
+      const me = await loginInfo();
+      const messages = nodes.map(node => {
+        const segments = buildSegments(node.content ?? '');
+        if (!segments.length) throw new Error('sendGroupForward: 节点内容为空');
+        const userId = Number(node.userId) || Number(me.userId);
+        const nickname = String(node.nickname ?? '') || me.nickname || String(node.userId ?? me.userId);
+        return { type: 'node', data: { user_id: userId, nickname, content: segments } };
+      });
+      return serial('发合并转发', async bot => {
+        const raw = await bot.request('send_group_forward_msg', { group_id: Number(groupId), messages }) as Loose;
+        return { messageId: String(raw?.data?.message_id ?? raw?.message_id ?? '') };
+      });
+    },
+
+    /**
+     * 取收到的文件：OneBot `get_file`。QQ 侧只认图/语音的缓存 id，普通文件报错时上层会换
+     * `get_group_file_url` / `get_private_file_url`（报错原文把这条写明了）。
+     */
+    async getFile(fileId: string): Promise<string> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取文件');
+      const data = await withTimeout(client.call('get_file', { file_id: String(fileId) }) as Loose, 120_000, '取文件');
+      return String(data?.file ?? data?.base64 ?? data?.url ?? '');
+    },
+
+    /** 登录信息（`get_login_info`）：她的 QQ 号和昵称，合并转发与私聊戳一戳用。 */
+    async getLoginInfo(): Promise<{ userId: string; nickname: string }> {
+      return loginInfo();
     },
 
     /** @returns {BridgeState} */
