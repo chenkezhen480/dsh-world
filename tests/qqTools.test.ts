@@ -126,7 +126,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
     segments: [{ type: 'text', data: { text: '群里聊了两句' } }],
   });
 
-  const newsBefore = qq.elsewhere.news(new Date(), homeAgent.session);
+  const newsBefore = qq.elsewhere.news(new Date());
   assert.equal(newsBefore.length, 1);
   assert.match(newsBefore[0]!.text, /QQ 群「测试群」1 条我还没看到，最后是群友A/);
 
@@ -140,7 +140,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.equal(historyCalls, 1);
   assert.equal(hist1.source, 'onebot');
   assert.equal(hist1.messages[0].text, '历史消息(200,5)');
-  assert.equal(qq.elsewhere.news(new Date(), homeAgent.session).length, 0);
+  assert.equal(qq.elsewhere.news(new Date()).length, 0);
 
   // Fallback to cache when OneBot getGroupHistory fails
   historyFail = true;
