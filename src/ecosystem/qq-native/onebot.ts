@@ -40,7 +40,7 @@ export type BridgeState = 'connecting' | 'online' | 'closed';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
 
-const SEND_TIMEOUT_MS = 15_000;
+const SEND_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_SEND_DELAY_MS = 500;
 const DEFAULT_WS_URL = 'ws://127.0.0.1:3003';
@@ -107,8 +107,17 @@ async function sendLocalFile(bot: OneBotWsClient, kind: 'group' | 'private', tar
   } catch (err) {
     // 非 API 错误（断线/超时）不重试流式上传，避免重复上传或隐藏连接故障
     if (!(err instanceof OneBotApiError)) throw err;
-    const uploaded = await uploadViaStream(bot, abs);
-    await bot.call(action, { ...targetParam, file: uploaded.file_path, name: uploaded.file_name, upload_file: true });
+    try {
+      const uploaded = await uploadViaStream(bot, abs);
+      await bot.call(action, { ...targetParam, file: uploaded.file_path, name: uploaded.file_name, upload_file: true });
+    } catch (fallbackErr) {
+      if (!(fallbackErr instanceof OneBotApiError)) throw fallbackErr;
+      throw new OneBotApiError({
+        status: err.status,
+        retcode: err.retcode,
+        wording: `${err.message}（流式上传兜底失败: ${fallbackErr.message}）`,
+      });
+    }
   }
 }
 

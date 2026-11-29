@@ -371,3 +371,31 @@ test('OneBotWsClient.call：兼容 status=async (retcode 0/1)，failed 仍抛 On
   mode = 'failed';
   await assert.rejects(() => client.call('send_private_msg', { user_id: 1, message: 'c' }), OneBotApiError);
 });
+
+test('文件发送：主路径与流式兜底都失败时保留主路径报错信息', async t => {
+  const { OneBotApiError } = await import('../src/ecosystem/qq-native/onebot-ws.ts');
+  const dir = mkdtempSync(path.join(tmpdir(), 'qq-onebot-file-fail-'));
+  const file = path.join(dir, 'note.txt');
+  writeFileSync(file, 'hello onebot');
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', raw => {
+    const { action, echo } = JSON.parse(String(raw));
+    if (action === 'upload_group_file') {
+      socket.send(JSON.stringify({ status: 'failed', retcode: 1400, wording: 'file not accessible', echo }));
+    } else if (action === 'upload_file_stream') {
+      socket.send(JSON.stringify({ status: 'failed', retcode: 1404, wording: 'action not found', echo }));
+    }
+  }));
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/`, sendDelayMs: 0 });
+  t.after(async () => {
+    await bridge.stop();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await bridge.start();
+  await assert.rejects(
+    () => bridge.sendGroup('7001', [{ type: 'file', path: file }]),
+    (err: unknown) => err instanceof OneBotApiError && err.message.includes('file not accessible') && err.message.includes('action not found'),
+  );
+});
