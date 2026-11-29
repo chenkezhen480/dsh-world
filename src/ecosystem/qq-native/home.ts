@@ -11,7 +11,7 @@ import { admit, type InWorld } from '../../worldScope.ts';
 /** A first turn also gets snapshots, the skill catalog, her persona and recall, and often runs past three minutes. */
 export const QQ_REPLY_TIMEOUT_MS = 10 * 60_000;
 
-const NUDGE_TEXT = '【刚才这一轮没有说出要发到 QQ 的话（只有思考，或只剩复述的记录、工具标签）】对方还在等，直接说出你的回复。';
+const NUDGE_TEXT = '【刚才这一轮没有说出要发到 QQ 的话（只有思考，或只剩复述的记录、工具标签）】对方还在等，直接说出你的回复；若已通过工具发完（如图片/文件）或本轮确定不发文字，请只回复 [[silent]]。';
 
 /**
  * One home, serialized QQ requests; each caller receives only its own final answer. The same shape as the WeChat

@@ -14,6 +14,8 @@ export interface ReplyPlan {
 }
 
 const MARK = /\[\[(img|face|at|sticker|qzone|voice|video|file):([^[\]]+)\]\]/g;
+const SILENT_MARK = /\[\[(?:silent|noreply|不回|留空)\]\]/gi;
+const INVISIBLE_ONLY = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
 
 /**
  * Lines the host injects into a turn that must never reach QQ: the time sample, the browser time-zone note and the
@@ -69,7 +71,16 @@ export function stripHostNoise(text: string): string {
     // 孤零零一行 user / assistant 可能是她自己写的，只有紧挨着复述记录时才当成记录里的角色标签。
     return !ROLE_LABEL.test(line) || !nearRecall(index);
   });
-  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const cleaned = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return INVISIBLE_ONLY.test(cleaned) ? '' : cleaned;
+}
+
+/** True when she explicitly asked to end this QQ turn silently without sending a text bubble. */
+export function isSilentReply(raw: string): boolean {
+  const text = stripHostNoise(raw);
+  if (!text) return false;
+  const stripped = text.replace(SILENT_MARK, '');
+  return stripped !== text && INVISIBLE_ONLY.test(stripped);
 }
 
 /**
@@ -78,7 +89,7 @@ export function stripHostNoise(text: string): string {
  * 单独发。多数回答没有标记，按空行切成几条纯文本；双中括号不会误伤 markdown 链接。
  */
 export function planReply(raw: string): ReplyPlan {
-  const text = stripHostNoise(raw);
+  const text = stripHostNoise(raw).replace(SILENT_MARK, '').trim();
   const parts: QqPart[] = [], stickers: string[] = [], qzone: string[] = [];
   let last = 0, marked = false;
   for (const match of text.matchAll(MARK)) {
