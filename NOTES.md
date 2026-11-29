@@ -373,17 +373,20 @@ DSH 把一个会话从开始到现在的每一条记录都留在内存里，压�
 
 ## QQ
 
-### QQ 模块仍需要外部的 SnowLuma
+### QQ 模块连接任意 OneBot v11 端点
 
-QQ 模块是插件自己连 OneBot，但登录 QQ、对外提供 OneBot 服务的是外部的 **SnowLuma**，需要你另行安装，插件不会替你安装它（看门狗只会把已装好的 SnowLuma 拉起来）。SnowLuma 按它自己的 EULA 不许被自动化脚本部署，装法与参数怎么拿见 [INSTALL.md](INSTALL.md)。除了 SnowLuma 本体，还需要它的 SDK，见下一条。没装 SnowLuma 时 QQ 通道连不上，不影响微信和其他功能。
+QQ 模块使用原生 WebSocket 客户端连接 OneBot v11 协议，**不再依赖 `@snowluma/sdk`**。只要把 `wsUrl` 改成对应服务的地址，就可以搭配任何兼容 OneBot v11 的实现使用，例如：
 
-### 额外依赖 SnowLuma SDK（`@snowluma/sdk`）
+- **NapCat**：官方支持最新 QQ，WS 正向服务端模式
+- **Lagrange.Core**：开源无头客户端
+- **LLOneBot**（LLOB）：支持 NTQQ
+- **SnowLuma**：同样支持，配置方式见 [INSTALL.md](INSTALL.md)
 
-首次手动开启 QQ 时，缺少 SDK 就调用宿主包管理器装到当前 DSH profile，禁用安装脚本，不修补 SDK 文件；安装完成后提示重启 DSH，再按保存的开关启用 QQ。安装失败会显示原因，运行环境要求以 SDK 自身说明为准，不自动升级 Node。不使用 QQ 时无需 SDK，不影响其他功能；也可自行安装兼容版本，见 [安装说明](INSTALL.md#第一步把-dsh-world-装进-profile)。
+**不再需要安装 `@snowluma/sdk`。** 插件代码已完整实现 OneBot v11 协议握手、事件解析、API 调用和重连逻辑。`snowlumaHome` 和 `supervise` 仍然有效，但它们是 SnowLuma 专用的可选特性；使用其他实现时留空 `snowlumaHome` 即可，看门狗不会启动。
 
 ### QQ 的开关
 
-默认关。要用 QQ，先在配置里写 `qqNative.enabled: true`，再到控制台「概览 → 接入」把 QQ 拨开：开着才加载通道，关掉就断开连接。没在配置里启用的模块不能从控制台打开。首次手动开启时缺少 SDK 会按需安装，见上一条。
+默认关。要用 QQ，先在配置里写 `qqNative.enabled: true`，再到控制台「概览 → 接入」把 QQ 拨开：开着才加载通道，关掉就断开连接。没在配置里启用的模块不能从控制台打开。
 
 ### QQ 的记忆
 
@@ -405,6 +408,8 @@ QQ 消息由插件自己那条原生通道送进家里，插件没有为它做�
 
 回话里的 `[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]` 会把这台电脑上的文件原样发出去，所以只发她房间里的文件：路径可以写成房间里的相对路径，按真实位置判断（房间里的链接指到外面也不算），房间外的那几个不发，卡上的 `lastError` 写着是哪几个。群里一句「把那个文件发出来」不该能把磁盘上任意一个文件送走；她想发什么，先放进自己的房间。网址不受这条限制，`[[img:路径]]` 照旧。三批人都一样：以前没有这三种标记，没有已有的行为要迁移。
 
-### 看门狗
+### 看门狗（SnowLuma 专用）
 
-对应 `supervise`，默认开。QQ 开着时每 30 秒探一次 `wsUrl` 的端口，不通时先按 `snowlumaHome` 检查已有进程，没有实例才把 SnowLuma 拉起来（本机有 `SnowLuma-watchdog` 计划任务时借它跑，能活过 DSH 重启；没有就直接起进程，只活到 DSH 退出）。一次启动后等待 90 秒，给进程启动和 QQ 握手留出时间；已有进程但端口仍不通时只提示等待，不重复启动，也不自动结束它，请检查 SnowLuma 控制台。拉不起来或查不了进程的原因写在卡上。不想让插件动手就设成 `false`，卡上的「拉起 SnowLuma」按钮照旧能用，也会检查已有实例和等待中的启动。
+对应 `supervise`，默认开。**只有同时填写了 `snowlumaHome` 且 `wsUrl` 指向本机回环地址时才会启动**，否则安静地什么也不做——用 NapCat / Lagrange 等其他实现时把 `snowlumaHome` 留空即可。
+
+SnowLuma 场景下：QQ 开着时每 30 秒探一次 `wsUrl` 的端口，不通时先按 `snowlumaHome` 检查已有进程，没有实例才把 SnowLuma 拉起来（本机有 `SnowLuma-watchdog` 计划任务时借它跑，能活过 DSH 重启；没有就直接起进程，只活到 DSH 退出）。一次启动后等待 90 秒，给进程启动和 QQ 握手留出时间；已有进程但端口仍不通时只提示等待，不重复启动，也不自动结束它，请检查 SnowLuma 控制台。拉不起来或查不了进程的原因写在卡上。不想让插件动手就设成 `false`，卡上的「拉起 SnowLuma」按钮照旧能用，也会检查已有实例和等待中的启动。

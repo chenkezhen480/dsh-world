@@ -1,6 +1,6 @@
 import { IDENTITY_HEADER_LINE } from '../shared/identity.ts';
 
-/** One piece of a QQ message: text, @, an image, a QQ face, a voice clip or a video (the segments `snowluma.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
+/** One piece of a QQ message: text, @, an image, a QQ face, a voice clip or a video (the segments `onebot-codec.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
 export type QqPart = { type: 'text'; text: string } | { type: 'at'; qq: string } | { type: 'image'; file: string } | { type: 'face'; id: string } | { type: 'record'; file: string } | { type: 'video'; file: string } | { type: 'file'; path: string };
 
 /** What one of her answers becomes on QQ. */

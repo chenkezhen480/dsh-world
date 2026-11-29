@@ -361,3 +361,10 @@ test('a voice clip reaches her as what QQ heard, or as not understood; never as 
   await until(() => qq.asked.length === 2, 'the clip QQ could not read');
   assert.match(qq.asked[1]!, /\[语音（未识别）\]$/);
 });
+
+test('non-SnowLuma OneBot setups (no snowlumaHome) do not start watchdog or complain about snowlumaHome', async t => {
+  const qq = await channel(t, '嗯', { supervise: true, snowlumaHome: '' });
+  await settle(50);
+  assert.equal(qq.module.status().supervisor.watching, false);
+  assert.equal(qq.module.status().supervisor.lastError, null);
+});

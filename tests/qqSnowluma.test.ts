@@ -1,8 +1,9 @@
-// 本地单测：把 fixtures 里的真实事件（逐字来自外包交付包）喂给 snowluma.ts，
-// 不连网，只断言契约行为。
+// 本地单测：把 fixtures 里的真实事件喂给 onebot.ts，
+// 不连网，只断言 OneBot 契约行为。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import net from 'node:net';
@@ -10,12 +11,13 @@ import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
 import {
   createBridge,
+  parseSegments,
   segmentsToText,
   normalizeMessageEvent,
   normalizeNoticeEvent,
   normalizeNoticeType,
   buildSegments,
-} from '../src/ecosystem/qq-native/snowluma.ts';
+} from '../src/ecosystem/qq-native/onebot.ts';
 
 /** 契约测试只关心「喂进去什么、吐出来什么」，形状用这个别名放开。 */
 type Loose = any;
@@ -182,7 +184,7 @@ test('出站：@全体和字符串账号保持原值，不经过数字转换', (
   assert.deepEqual(segments, [{ type: 'at', data: { qq: 'all' } }, { type: 'at', data: { qq: '9007199254740993' } }]);
 });
 
-test('出站：两个 reply 抛错（SDK 契约）、未知类型/缺字段/空 parts 抛错', () => {
+test('出站：两个 reply 抛错、未知类型/缺字段/空 parts 抛错', () => {
   assert.throws(() => buildSegments([{ type: 'reply', id: '1' }, { type: 'reply', id: '2' }, { type: 'text', text: 'x' }]), /can only appear once/);
   assert.throws(() => buildSegments([{ type: 'poke', id: '1' }]), /不支持的 parts 段类型/);
   assert.throws(() => buildSegments([{ type: 'at' }]), /缺少必填字段 "qq"/);
@@ -226,7 +228,7 @@ test('sendGroup/sendPrivate 未启动时 reject 得清楚；stop 幂等；初始
   assert.equal(bridge.getState(), 'closed');
 });
 
-test('start 对拒连端点 fail-loud：reject + 状态保持 connecting（SDK 退避重试），stop 后 closed', async () => {
+test('start 对拒连端点 fail-loud：reject + 状态保持 connecting（自动退避重试），stop 后 closed', async () => {
   // 先占一个端口再关掉，得到一个必然拒连的本地端口
   const server = net.createServer();
   await new Promise<void>((r) => { server.listen(0, '127.0.0.1', () => r()); });
@@ -238,8 +240,8 @@ test('start 对拒连端点 fail-loud：reject + 状态保持 connecting（SDK �
     wsUrl: `ws://127.0.0.1:${port}/`,
     onState: (s: Loose) => states.push(s),
   });
-  await assert.rejects(bridge.start(), /SnowLuma/, 'start() 必须把失败说清楚');
-  assert.equal(bridge.getState(), 'connecting', 'SDK reconnect 在退避重试，状态是 connecting');
+  await assert.rejects(bridge.start(), /OneBot/, 'start() 必须把失败说清楚');
+  assert.equal(bridge.getState(), 'connecting', 'reconnect 在退避重试，状态是 connecting');
   await bridge.stop();
   assert.equal(bridge.getState(), 'closed');
   assert.equal(states[0], 'connecting');
@@ -262,4 +264,85 @@ test('握手期间关闭 QQ 连接不会抛出未处理的 WebSocket 错误', { 
   await rejected;
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(bridge.getState(), 'closed');
+});
+
+test('parseSegments：CQ 实体反转义不重复解码 &amp;，并还原标准段', () => {
+  const segs = parseSegments('hi &amp;#91;x&#93;[CQ:at,qq=123,name=a&#44;b][CQ:reply,id=9]');
+  assert.deepEqual(segs, [
+    { type: 'text', data: { text: 'hi &#91;x]' } },
+    { type: 'at', data: { qq: '123', name: 'a,b' } },
+    { type: 'reply', data: { id: '9' } },
+  ]);
+});
+
+test('原生 WS 鉴权：同时带 Bearer 请求头与 access_token 参数，无 token 时不附带', async t => {
+  const seen: { auth?: string; url?: string }[] = [];
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', (_socket, req) => {
+    seen.push({ auth: req.headers.authorization, url: req.url });
+  });
+  const port = (server.address() as net.AddressInfo).port;
+  const authed = createBridge({ wsUrl: `ws://127.0.0.1:${port}/`, accessToken: 'sec-123' });
+  const plain = createBridge({ wsUrl: `ws://127.0.0.1:${port}/` });
+  t.after(async () => {
+    await authed.stop();
+    await plain.stop();
+    server.close();
+  });
+  await authed.start();
+  await plain.start();
+  assert.equal(seen[0]?.auth, 'Bearer sec-123');
+  assert.equal(seen[0]?.url, '/?access_token=sec-123');
+  assert.equal(seen[1]?.auth, undefined);
+  assert.equal(seen[1]?.url, '/');
+});
+
+test('标准 OneBot heartbeat 在线状态变化转为 bot_offline / bot_online 且去重', () => {
+  const notices: Loose[] = [];
+  const bridge = createBridge({ wsUrl: 'ws://127.0.0.1:0/', onNotice: (type: Loose, m: Loose) => notices.push([type, m]) });
+  bridge.__emitForTest({ post_type: 'meta_event', meta_event_type: 'heartbeat', self_id: 1, time: 10, status: { online: false } });
+  bridge.__emitForTest({ post_type: 'meta_event', meta_event_type: 'heartbeat', self_id: 1, time: 11, status: { online: false } });
+  bridge.__emitForTest({ post_type: 'meta_event', meta_event_type: 'heartbeat', self_id: 1, time: 12, status: { online: true } });
+  assert.deepEqual(notices.map(([type]) => type), ['bot_offline', 'bot_online']);
+});
+
+test('文件发送：优先标准 upload_group_file，失败时自动回退流式 upload_file_stream', async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'qq-onebot-file-'));
+  const file = path.join(dir, 'note.txt');
+  writeFileSync(file, 'hello onebot');
+  const actions: { action: string; params: Loose }[] = [];
+  let rejectDirect = false;
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', raw => {
+    const { action, params, echo } = JSON.parse(String(raw));
+    actions.push({ action, params });
+    if (rejectDirect && action === 'upload_group_file' && !params.upload_file) {
+      socket.send(JSON.stringify({ status: 'failed', retcode: 1400, wording: 'need stream upload', echo }));
+      return;
+    }
+    const data = action === 'upload_file_stream'
+      ? (params.is_complete ? { file_path: '/remote/note.txt', file_name: 'note.txt' } : { status: 'chunk_received' })
+      : {};
+    socket.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo }));
+  }));
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/`, sendDelayMs: 0 });
+  t.after(async () => {
+    await bridge.stop();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await bridge.start();
+  await bridge.sendGroup('7001', [{ type: 'file', path: file }]);
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0]?.action, 'upload_group_file');
+  assert.equal(actions[0]?.params.name, 'note.txt');
+
+  actions.length = 0;
+  rejectDirect = true;
+  await bridge.sendGroup('7001', [{ type: 'file', path: file }]);
+  assert.deepEqual(actions.map(a => a.action), ['upload_group_file', 'upload_file_stream', 'upload_file_stream', 'upload_group_file']);
+  assert.equal(actions[3]?.params.upload_file, true);
+  assert.equal(actions[3]?.params.file, '/remote/note.txt');
 });

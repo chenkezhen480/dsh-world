@@ -133,7 +133,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 ### 走出家门：微信、QQ、浏览器和你的电脑
 
 - **微信**：自带 Windows 适配器和原生发送，不依赖其他微信插件。她用 `wechat_history` 主动翻群消息，用 `wechat_send` 发文字、图片和表情；普通回答不会自动转发到微信。只适配指定的微信版本，需要按适配器说明准备 Python 环境，有账号风险。见 [微信模块](src/ecosystem/wechat/windows/README.md) 和 [注意事项 · 微信](NOTES.md#微信)。
-- **QQ**：插件自己直连 SnowLuma 提供的 OneBot WebSocket，中间没有第二个进程。登录 QQ、提供 OneBot 服务的 SnowLuma 要你另行安装（它的 EULA 不许被脚本自动部署），首次开启时按需安装 SDK `@snowluma/sdk`。见 [INSTALL.md](INSTALL.md) 和 [注意事项 · QQ](NOTES.md#qq)。
+- **QQ**：插件内置原生 OneBot v11 WebSocket 客户端，可直连 NapCat、Lagrange、LLOneBot 或 SnowLuma 等任意兼容实现，不再依赖外部私有 SDK。见 [INSTALL.md](INSTALL.md) 和 [注意事项 · QQ](NOTES.md#qq)。
 - **她的浏览器和她用电脑**：见上面的 [0.8 新功能](#08-新功能)，详细说明、文件格式和风险见 [她的浏览器](src/ecosystem/computer/README.md) 和 [注意事项 · 她用电脑](NOTES.md#她用电脑)。
 - **桌宠和其他本地程序**：一个本地的「桥」，可以把你说的话送进她的家，也可以接收她的回复和主动找你的话。协议见 [桥与推送协议](#桥与推送协议)。
 
@@ -218,8 +218,8 @@ DSH 设置里的「世界控制台」：
       groupKeywords: []          # groupTrigger: mention 时算「在叫她」的词
       mutedUntil: ''             # 静默到这个时间（ISO）：只收不回，到点自己醒
       bindHomeSession: owner     # owner：主人私聊用家会话、群各自独立；all：都用；none：各建一个
-      snowlumaHome: ''           # SnowLuma 安装目录：控制台那扇门、看门狗和「拉起 SnowLuma」都靠它
-      supervise: true            # 看门狗：端口不通且没有实例时才拉起 SnowLuma
+      snowlumaHome: ''           # 可选（仅 SnowLuma 用）：控制台那扇门、看门狗和「拉起 SnowLuma」靠它；用 NapCat 等留空
+      supervise: true            # 看门狗（仅当填了 snowlumaHome 且指向本机回环地址时启用）
 ```
 
 `wechat`、`computer`、`desktop` 写成 `true` 只是允许，真正打开在控制台「概览 → 接入」里。
