@@ -168,6 +168,12 @@ export interface QqNativeStatus {
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
   lastBlockedAt: string | null;
+  /** 最近被白名单拦下的账号/群明细（最多 15 条，供面板一键放行）。 */
+  recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
+  ownerQQ: string;
+  supervise: boolean;
+  snowlumaHome: string;
+  hasAccessToken: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
   groupTrigger: 'mention' | 'all';
@@ -248,8 +254,10 @@ export function createQqNativeModule(deps: {
   const answering = new Set<string>();
   /** 上一个会话正在回话时又到的几句，等那一轮结束再排（不能并进正在跑的那轮，也不能丢）。 */
   const deferred = new Map<string, Gathered[]>();
+  const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
   let nativeBridge: NativeBridge | undefined;
+  let started = false;
   let stopped = false;
   const disposers: (() => void)[] = [];
   // 面板要的那几个数自己记：传输层只交出一个 getState()，不带计数。
@@ -263,7 +271,13 @@ export function createQqNativeModule(deps: {
   };
 
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
-  type Overrides = { autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null; allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; groupTriggers?: Record<string, 'mention' | 'all'>; groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string> };
+  type Overrides = {
+    autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
+    allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
+    groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
+    groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string; supervise?: boolean; snowlumaHome?: string;
+  };
   const overrides = ((): Overrides => {
     try { return deps.stateFile ? JSON.parse(readFileSync(deps.stateFile, 'utf8')) : {}; } catch { return {}; }
   })();
@@ -286,6 +300,12 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupKeywords === undefined ? {} : { groupKeywords: overrides.groupKeywords }),
       ...(overrides.forwardOwn === undefined ? {} : { forwardOwn: overrides.forwardOwn }),
       ...(overrides.aliases === undefined ? {} : { aliases: overrides.aliases }),
+      ...(overrides.wsUrl === undefined ? {} : { wsUrl: overrides.wsUrl }),
+      ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
+      ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
+      ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
+      ...(overrides.supervise === undefined ? {} : { supervise: overrides.supervise }),
+      ...(overrides.snowlumaHome === undefined ? {} : { snowlumaHome: overrides.snowlumaHome }),
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -294,13 +314,22 @@ export function createQqNativeModule(deps: {
     return until && Date.now() < Date.parse(until) ? until : null;
   };
 
-  // 端口和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
+  // 端口、主机和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
   // 写成固定值的话，改完端口看门狗还一直敲旧端口，报「不通」然后一遍遍去拉起一个根本用不上的 SnowLuma。
-  const supervisorPort = (): number => {
-    try { return Number(new URL(settings().wsUrl).port || 3003); } catch { return 3003; }
+  const supervisorEndpoint = (): { host: string; port: number } => {
+    try {
+      const parsed = new URL(settings().wsUrl);
+      return { host: parsed.hostname || '127.0.0.1', port: Number(parsed.port || 3003) };
+    } catch {
+      return { host: '127.0.0.1', port: 3003 };
+    }
+  };
+  const isLoopbackHost = (host: string): boolean => {
+    const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
+    return clean === '127.0.0.1' || clean === 'localhost' || clean === '::1';
   };
   const supervisor = createSnowlumaSupervisor({
-    homeDir: () => settings().snowlumaHome, host: '127.0.0.1', port: supervisorPort,
+    homeDir: () => settings().snowlumaHome, host: () => supervisorEndpoint().host, port: () => supervisorEndpoint().port,
     log: message => deps.logger.info(message),
   });
 
@@ -314,6 +343,7 @@ export function createQqNativeModule(deps: {
   // 混在一个数里，面板上只看到失败往上走，分不清是排队排爆了还是模型炸了。
   const outbox = createOutbox<Outgoing>({
     send: sendNow,
+    ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
     dropped: (_item, reason) => {
       stats.dropped += 1;
       stats.lastDroppedReason = reason === 'stop' ? 'stop' : 'ttl';
@@ -423,6 +453,10 @@ export function createQqNativeModule(deps: {
     if (!allowed(identity, config)) {
       stats.blocked += 1;
       stats.lastBlockedAt = new Date().toISOString();
+      const idx = recentBlocked.findIndex(item => item.kind === (isGroup ? 'group' : 'private') && item.id === conversationId);
+      if (idx >= 0) recentBlocked.splice(idx, 1);
+      recentBlocked.unshift({ kind: isGroup ? 'group' : 'private', id: conversationId, name: isGroup ? `群 ${conversationId}` : (speakerName || conversationId), at: stats.lastBlockedAt });
+      if (recentBlocked.length > 15) recentBlocked.length = 15;
       return;
     }
     const key = conversationKey(identity);
@@ -611,6 +645,11 @@ export function createQqNativeModule(deps: {
       lastEventAt: stats.lastEventAt,
       blocked: stats.blocked,
       lastBlockedAt: stats.lastBlockedAt,
+      recentBlocked: recentBlocked.map(item => ({ ...item })),
+      ownerQQ: config.ownerQQ,
+      supervise: config.supervise,
+      snowlumaHome: config.snowlumaHome,
+      hasAccessToken: Boolean(config.accessToken),
       lastError: stats.lastError,
       sent: stats.sent,
       failed: stats.failed,
@@ -624,11 +663,47 @@ export function createQqNativeModule(deps: {
     };
   }
 
+  function startClient(config: QqNativeConfig): void {
+    client = (deps.transport ?? createBridge)({
+      wsUrl: config.wsUrl,
+      ...(config.accessToken ? { accessToken: config.accessToken } : {}),
+      log: (level: string, message: string) => {
+        const line = `QQ 原生通道：${message}`;
+        // 连回来就把上次的报错擦掉（不然面板上挂着一句昨天的错，会让人以为现在还坏着）。
+        // 「QQ 账号离线」不是这一层的事，留着。
+        if (level === 'info') {
+          if (message.startsWith('WS 已连接') && stats.lastError !== 'QQ 账号离线') stats.lastError = null;
+          deps.logger.info(line);
+        } else if (level === 'warn') deps.logger.warn(line);
+        else { stats.lastError = message; deps.logger.error(line); }
+      },
+      // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
+      onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
+      onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
+      // bot_status 是 SnowLuma 的自有扩展：账号掉线时让它显示成「QQ 账号离线」，别和「桥挂了」混在一起。
+      onNotice: (type: string) => {
+        if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
+        if (type === 'bot_online') stats.lastError = null;
+      },
+    });
+    client.start().catch((error: unknown) => {
+      if (stopped) return;
+      stats.lastError = errorText(error);
+      deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
+    });
+  }
+
+  function reconcileSupervisor(config: QqNativeConfig): void {
+    supervisor.stop();
+    // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
+    if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
+  }
+
   return {
     status,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关），以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
+     * 阳台端口（当场关掉重开那条线，0 就是关），连接配置热更新以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
@@ -637,6 +712,7 @@ export function createQqNativeModule(deps: {
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
       if (patch.bridge) overrides.bridge = { port: patch.bridge.port };
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
+      if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
       // 给空对象就是全部回到全局默认。
       if (patch.groupTriggers !== undefined) overrides.groupTriggers = patch.groupTriggers;
@@ -644,49 +720,44 @@ export function createQqNativeModule(deps: {
       if (patch.groupKeywords !== undefined) overrides.groupKeywords = patch.groupKeywords;
       if (patch.forwardOwn !== undefined) overrides.forwardOwn = patch.forwardOwn;
       if (patch.aliases !== undefined) overrides.aliases = patch.aliases;
+      if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
+      if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
+      if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
+      if (patch.supervise !== undefined) overrides.supervise = patch.supervise;
+      if (patch.snowlumaHome !== undefined) overrides.snowlumaHome = patch.snowlumaHome;
       writeOverrides();
-      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(settings()); }
-      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(settings().snowlumaHome) } : {}) };
+      const next = settings();
+      for (let i = recentBlocked.length - 1; i >= 0; i--) {
+        const b = recentBlocked[i]!;
+        const nowAllowed = b.kind === 'group' ? next.allowGroups.includes(b.id) : next.allowPrivate.includes(b.id);
+        if (nowAllowed) recentBlocked.splice(i, 1);
+      }
+      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(next); }
+      if (started && !stopped && (patch.wsUrl !== undefined || patch.accessToken !== undefined)) {
+        void client?.stop();
+        client = undefined;
+        startClient(next);
+      }
+      if (started && !stopped && (patch.supervise !== undefined || patch.snowlumaHome !== undefined || patch.wsUrl !== undefined)) {
+        reconcileSupervisor(next);
+      }
+      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(next.snowlumaHome) } : {}) };
     },
     start() {
-      if (stopped) return;
+      if (stopped || started) return;
       const config = settings();
       if (!config.enabled) return;
-      client = (deps.transport ?? createBridge)({
-        wsUrl: config.wsUrl,
-        ...(config.accessToken ? { accessToken: config.accessToken } : {}),
-        log: (level: string, message: string) => {
-          const line = `QQ 原生通道：${message}`;
-          // 连回来就把上次的报错擦掉（不然面板上挂着一句昨天的错，会让人以为现在还坏着）。
-          // 「QQ 账号离线」不是这一层的事，留着。
-          if (level === 'info') {
-            if (message.startsWith('WS 已连接') && stats.lastError !== 'QQ 账号离线') stats.lastError = null;
-            deps.logger.info(line);
-          } else if (level === 'warn') deps.logger.warn(line);
-          else { stats.lastError = message; deps.logger.error(line); }
-        },
-        // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
-        onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
-        onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
-        // bot_status 是 SnowLuma 的自有扩展：账号掉线时让它显示成「QQ 账号离线」，别和「桥挂了」混在一起。
-        onNotice: (type: string) => {
-          if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
-          if (type === 'bot_online') stats.lastError = null;
-        },
-      });
+      started = true;
+      startClient(config);
       outbox.start();
-      if (config.supervise) supervisor.start();
+      reconcileSupervisor(config);
       startBridge(config);
       disposers.push(forwardOwnTurns());
-      client.start().catch((error: unknown) => {
-        if (stopped) return;
-        stats.lastError = errorText(error);
-        deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
-      });
     },
     stop() {
       if (stopped) return;
       stopped = true;
+      started = false;
       for (const dispose of disposers.splice(0)) dispose();
       supervisor.stop();
       batches.clear();

@@ -767,6 +767,59 @@
       function dropKeyword(i) {
         setKw(function (old) { var words = (old.words || []).slice(); words.splice(i, 1); return { from: old.from, words: words, draft: old.draft } })
       }
+      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger / supervise / snowlumaHome
+      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention', props.native.supervise !== false, props.native.snowlumaHome || '']) : ''
+      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention', supervise: true, snowlumaHome: '' })
+      var conn = connState[0], setConn = connState[1]
+      useEffect(function () {
+        if (!props.native) return
+        setConn(function (old) {
+          if (old.from === connFrom) return old
+          return {
+            from: connFrom,
+            wsUrl: props.native.url || '',
+            accessToken: '',
+            ownerQQ: props.native.ownerQQ || '',
+            groupTrigger: props.native.groupTrigger || 'mention',
+            supervise: props.native.supervise !== false,
+            snowlumaHome: props.native.snowlumaHome || '',
+          }
+        })
+      }, [connFrom])
+      function patchConn(p) {
+        setConn(function (old) { return Object.assign({}, old, p) })
+      }
+      function saveConn() {
+        var patch = {
+          wsUrl: conn.wsUrl.trim(),
+          ownerQQ: conn.ownerQQ.trim(),
+          groupTrigger: conn.groupTrigger,
+          supervise: !!conn.supervise,
+          snowlumaHome: conn.snowlumaHome.trim(),
+        }
+        if (conn.accessToken) patch.accessToken = conn.accessToken
+        change(patch, function () {
+          setConn(function (old) { return Object.assign({}, old, { accessToken: '' }) })
+          return '连接设置已保存并热生效'
+        })
+      }
+      function allowBlocked(item) {
+        var label = (item.kind === 'group' ? '群 ' : '私聊 ') + item.id + (item.name && item.name !== item.id ? '（' + item.name + '）' : '')
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('确定把 ' + label + ' 加入白名单并放行吗？')) return
+        var n = props.native || {}
+        var people = (n.allowPrivateIds || []).slice()
+        var groupsList = (n.allowGroupsIds || []).slice()
+        var aliasesOut = Object.assign({}, n.aliases || {})
+        if (item.kind === 'group') {
+          if (groupsList.indexOf(item.id) < 0) groupsList.push(item.id)
+        } else {
+          if (people.indexOf(item.id) < 0) people.push(item.id)
+        }
+        if (item.name && !aliasesOut[item.id]) aliasesOut[item.id] = item.name
+        change({ allowPrivate: people, allowGroups: groupsList, aliases: aliasesOut }, function () {
+          return '已放行 ' + (item.kind === 'group' ? '群 ' : 'QQ ') + item.id
+        })
+      }
       function startSnowluma() {
         change({ startSnowluma: true }, function (state) {
           var r = state && state.launch
@@ -907,6 +960,48 @@
             (sv.watching ? '● 看门狗盯着' : '○ 看门狗没开') + (sv.lastCheckAt ? ' · SnowLuma ' + (sv.alive ? '通着' : '不通') : '')
               + (sv.restarts ? ' · 已拉起 ' + sv.restarts + ' 次' : '') + (sv.lastError ? ' · ' + sv.lastError : ''))
         })(props.native && props.native.supervisor),
+        props.native && props.native.recentBlocked && props.native.recentBlocked.length ? h('div', { key: 'rb', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '最近拦截的白名单外消息（放行前会弹出确认）：'),
+          props.native.recentBlocked.map(function (item) {
+            return h('div', { key: item.kind + ':' + item.id, className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'l', style: { fontVariantNumeric: 'tabular-nums' } }, (item.kind === 'group' ? '群 ' : '私聊 ') + item.id + (item.name && item.name !== item.id ? '（' + item.name + '）' : '')),
+              h('button', { key: 'a', className: 'dw-btn', disabled: busy, onClick: function () { allowBlocked(item) } }, '放行'),
+            ])
+          }),
+        ]) : null,
+        props.native ? h('details', { key: 'conn', style: { marginTop: 8 } }, [
+          h('summary', { key: 's', className: 'dw-muted', style: { cursor: 'pointer' } }, '连接与全局默认设置（改完热生效）'),
+          h('div', { key: 'body', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8, marginTop: 8 } }, [
+            h('label', { key: 'ws', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, 'OneBot WS'),
+              h('input', { type: 'text', value: conn.wsUrl, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ wsUrl: e.target.value }) } }),
+            ]),
+            h('label', { key: 'tok', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, 'Access Token'),
+              h('input', { type: 'password', value: conn.accessToken, placeholder: props.native.hasAccessToken ? '已设置（留空表示不修改）' : '可选', disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ accessToken: e.target.value }) } }),
+            ]),
+            h('label', { key: 'own', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, '主人 QQ'),
+              h('input', { type: 'text', inputMode: 'numeric', value: conn.ownerQQ, placeholder: '留空取私聊白名单第一个', disabled: busy, style: { width: 180 }, onChange: function (e) { patchConn({ ownerQQ: e.target.value }) } }),
+            ]),
+            h('label', { key: 'gt', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, '全局群触发'),
+              h('select', { value: conn.groupTrigger, disabled: busy, onChange: function (e) { patchConn({ groupTrigger: e.target.value }) } }, [
+                h('option', { value: 'mention' }, '只接被叫到的（mention）'),
+                h('option', { value: 'all' }, '每句都接（all）'),
+              ]),
+            ]),
+            h('label', { key: 'sup', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('input', { type: 'checkbox', checked: !!conn.supervise, disabled: busy, onChange: function (e) { patchConn({ supervise: e.target.checked }) } }),
+              h('span', null, '启用 SnowLuma 看门狗（仅填了本机 SnowLuma 目录且连接回环地址时生效）'),
+            ]),
+            h('label', { key: 'slh', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, 'SnowLuma 目录'),
+              h('input', { type: 'text', value: conn.snowlumaHome, placeholder: '用 NapCat / Lagrange 请留空', disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ snowlumaHome: e.target.value }) } }),
+            ]),
+            h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveConn }, '保存连接设置'),
+          ]),
+        ]) : null,
         h('div', { key: 'k', className: 'dw-setting' },
           h('button', { className: 'dw-btn', disabled: busy, onClick: function () { openDoor('snowluma') } }, '打开 SnowLuma 控制台'),
           props.native ? h('button', { className: 'dw-btn', disabled: busy, onClick: startSnowluma }, '拉起 SnowLuma') : null),
