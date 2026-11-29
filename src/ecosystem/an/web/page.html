@@ -1,0 +1,3038 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__TITLE__</title>
+<style>
+:root {
+    color-scheme: light;
+    --bg: #fbfcfd;
+    --text: #12171c;
+    --dim: #78868f;
+    --line: #e3ebf1;
+    --panel: #ffffff;
+    --soft: #f1f6f9;
+    --accent: #b9542f;
+    --accent-soft: #fdf1ec;
+    --hers: #f2f6f9;
+    --mine: #b9542f;
+    --warn: #b8892f;
+    --err: #b0402f;
+    --shadow: 0 1px 2px rgba(18, 23, 28, .04), 0 14px 34px rgba(18, 23, 28, .08);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  ::selection { background: var(--accent-soft); color: var(--text); }
+  html, body {
+    margin: 0; height: 100%; color: var(--text); background: var(--bg);
+    font: 15.5px/1.62 -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    overscroll-behavior: none; -webkit-font-smoothing: antialiased;
+    background-size: cover; background-position: center; background-attachment: fixed;
+    letter-spacing: .01em;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none;
+    background: rgba(255, 255, 255, .86);
+    backdrop-filter: blur(3px) saturate(1.04);
+    -webkit-backdrop-filter: blur(3px) saturate(1.04);
+  }
+  #app { position: relative; display: flex; flex-direction: column; height: 100%; }
+
+  /* ── 顶栏 ── */
+  header {
+    position: relative; z-index: 2; flex: none;
+    display: flex; align-items: center; gap: 9px;
+    padding: calc(env(safe-area-inset-top) + 13px) 15px 11px;
+    background: rgba(255, 255, 255, .84);
+    backdrop-filter: saturate(1.1) blur(14px);
+    -webkit-backdrop-filter: saturate(1.1) blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  /* 顶栏那个她：dsh-pet 的 Q 版形象，三个状态各一张图 + 一点动作
+     ok       通着 —— 轻轻浮、慢慢歪
+     thinking 她在想 —— 往上飘一点，旁边冒泡
+     off      连不上 —— 沉下去、变暗、去色，不装没事 */
+  header .fish {
+    position: relative; flex: none; width: 34px; height: 34px;
+    transition: opacity .35s, transform .45s, filter .35s;
+  }
+  header .fish img {
+    display: block; width: 100%; height: 100%; border-radius: 50%;
+    object-fit: cover; background: var(--soft);
+  }
+  header .fish .bubble-dot {
+    position: absolute; right: -1px; top: 1px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--warn); opacity: 0;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+
+  header .fish.ok { animation: fishBob 3.6s ease-in-out infinite; }
+  header .fish.ok img { animation: fishTilt 5.2s ease-in-out infinite; }
+
+  header .fish.thinking { transform: translateY(-3px); }
+  header .fish.thinking img { box-shadow: 0 0 0 2px var(--warn); }
+  header .fish.thinking .bubble-dot { animation: fishBubble 2.4s ease-out infinite; }
+
+  header .fish.off { transform: translateY(3px); opacity: .38; filter: grayscale(1); }
+
+  @keyframes fishBob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-1.5px); }
+  }
+  @keyframes fishTilt {
+    0%, 100% { transform: rotate(-2.5deg); }
+    50% { transform: rotate(2.5deg); }
+  }
+  @keyframes fishBubble {
+    0% { opacity: 0; transform: translate(0, 3px) scale(.4); }
+    25% { opacity: .95; }
+    100% { opacity: 0; transform: translate(2px, -9px) scale(1.05); }
+  }
+  header .name {
+    font-size: 16.5px; font-weight: 600; letter-spacing: .02em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  header .spacer { flex: 1; }
+  header .hint { color: var(--dim); font-size: 11.5px; white-space: nowrap; letter-spacing: .06em; }
+  header button.icon {
+    flex: none; width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--panel); color: #48555f;
+    font-size: 14px; line-height: 1; display: grid; place-items: center;
+    transition: transform .12s, background .15s, border-color .15s;
+  }
+  header button.icon:active { transform: scale(.93); background: var(--soft); border-color: #d6e2ea; }
+
+  /* ── 消息 ── */
+  #log {
+    position: relative; z-index: 1; flex: 1; overflow-y: auto;
+    /* 底部留 120px：左下那个 ☰ 圆钮和右下的小人都是浮在内容上的，
+       留白了滚到最后一条才不会被它们压住（原先只有 10px，音频气泡正好被挡） */
+    padding: 18px 15px 120px; display: flex; flex-direction: column; gap: 16px;
+    scroll-behavior: smooth;
+  }
+  .row { display: flex; flex-direction: column; animation: rise .24s cubic-bezier(.2, .7, .3, 1) both; }
+  .row.me { align-items: flex-end; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+  .bubble {
+    max-width: 78%; padding: 11px 15px; border-radius: 18px;
+    white-space: pre-wrap; word-break: break-word;
+    background: var(--hers); color: var(--text);
+    border-bottom-left-radius: 5px;
+    font-size: 15.5px; line-height: 1.6;
+  }
+  .row.me .bubble {
+    background: var(--mine); color: #fffaf7; border-bottom-left-radius: 18px;
+    border-bottom-right-radius: 5px;
+    box-shadow: 0 8px 20px rgba(185, 84, 47, .16);
+  }
+  .bubble.pending { opacity: .62; font-variant-numeric: tabular-nums; }
+  .bubble.error { background: #fdf3f1; color: var(--err); border: 1px solid #f0dcd6; }
+  .bubble img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin-top: 7px; }
+  .ts {
+    margin-top: 6px; font-size: 10.5px; color: var(--dim);
+    padding: 0 7px; letter-spacing: .08em; font-variant-numeric: tabular-nums;
+  }
+  .retry {
+    margin-top: 9px; padding: 5px 13px; border-radius: 999px; font-size: 12px;
+    border: 1px solid #f0d8d0; background: var(--panel); color: var(--err);
+  }
+  .sys { align-self: center; color: var(--dim); font-size: 11.5px; padding: 2px 12px; letter-spacing: .04em; }
+
+  /* ── 输入 ── */
+  footer {
+    position: relative; z-index: 2; flex: none;
+    display: flex; gap: 9px; align-items: flex-end;
+    padding: 11px 13px calc(env(safe-area-inset-bottom) + 13px);
+    background: rgba(255, 255, 255, .92);
+    backdrop-filter: saturate(1.1) blur(14px);
+    -webkit-backdrop-filter: saturate(1.1) blur(14px);
+    border-top: 1px solid var(--line);
+  }
+  #input {
+    flex: 1; resize: none; max-height: 124px; min-height: 44px; padding: 11px 17px;
+    background: var(--soft); color: var(--text);
+    border: 1px solid transparent; border-radius: 22px;
+    font: inherit; line-height: 1.42; outline: none;
+    transition: border-color .16s, background .16s;
+  }
+  #input:focus { background: #fff; border-color: #cfdee6; }
+  #send {
+    flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--text); color: #fffaf7; font-size: 17px; line-height: 1;
+    box-shadow: 0 8px 20px rgba(18, 23, 28, .18);
+    transition: transform .12s, opacity .16s, background .2s;
+  }
+  #send:active { transform: scale(.93); }
+  #send:disabled { background: #d9d5cc; box-shadow: none; color: #fff; }
+  #photo-btn, #meme-btn, #camera-btn, #file-btn {
+    flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    font-size: 15px; line-height: 1; display: grid; place-items: center;
+    transition: transform .12s, background .15s;
+  }
+  #photo-btn:active, #meme-btn:active, #camera-btn:active, #file-btn:active { transform: scale(.93); background: var(--soft); }
+  #photo-btn.busy, #camera-btn.busy, #file-btn.busy { opacity: .45; }
+
+  /* ── 三条杠弹出来的快捷面板 ── */
+  #quick-sheet {
+    position: fixed; inset: 0; z-index: 19; display: none; align-items: flex-end;
+    background: rgba(18, 23, 28, .2);
+  }
+  #quick-sheet.open { display: flex; animation: fade .14s ease-out; }
+  .quick-card {
+    width: 100%; display: flex; gap: 8px;
+    padding: 16px 10px calc(16px + env(safe-area-inset-bottom));
+    background: var(--panel); border-radius: 22px 22px 0 0;
+    box-shadow: 0 -8px 28px rgba(18, 23, 28, .14);
+  }
+  .quick-btn {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 10px 4px; border-radius: 16px; border: 0; background: none;
+    font: inherit; color: var(--text); cursor: pointer;
+  }
+  .quick-btn b { font-size: 22px; font-weight: 400; line-height: 1; }
+  .quick-btn span { font-size: 11px; color: var(--dim); }
+  .quick-btn:active { background: var(--soft); }
+  :root.night #quick-sheet { background: rgba(0, 0, 0, .5); }
+  :root.night .quick-card { background: #1c1914; }
+
+  /* footer 上那四个挪进快捷面板了，留 DOM 给绑定用 */
+  footer #meme-btn, footer #photo-btn, footer #camera-btn, footer #file-btn { display: none; }
+
+  /* ── 表情面板 ── */
+  #meme-sheet {
+    position: fixed; inset: 0; z-index: 20; display: none; align-items: flex-end;
+    background: rgba(18, 23, 28, .26);
+  }
+  #meme-sheet.open { display: flex; animation: fade .16s ease-out; }
+  .meme-card {
+    width: 100%; max-height: 62vh; display: flex; flex-direction: column;
+    background: var(--panel); border-radius: 22px 22px 0 0;
+    padding: 14px 14px calc(env(safe-area-inset-bottom) + 14px);
+    box-shadow: 0 -16px 44px rgba(18, 23, 28, .13);
+    animation: slide .24s cubic-bezier(.22, .61, .36, 1) both;
+  }
+  .meme-head { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; flex: none; }
+  .meme-head b { font-size: 15px; font-weight: 650; }
+  .meme-head .n { color: var(--dim); font-size: 11.5px; }
+  .meme-head button {
+    margin-left: auto; width: 30px; height: 30px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    font-size: 15px; line-height: 1;
+  }
+  .meme-tags {
+    display: flex; gap: 7px; overflow-x: auto; padding: 0 0 9px; flex: none;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .meme-tags::-webkit-scrollbar { display: none; }
+  .meme-tags button {
+    flex: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--soft); color: var(--dim); font-size: 12px; white-space: nowrap;
+  }
+  .meme-tags button.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); font-weight: 600; }
+  .meme-grid {
+    flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 7px; align-content: start; -webkit-overflow-scrolling: touch;
+  }
+  /* 格子用 padding 撑高，不靠 aspect-ratio：老一点的 WebView 不认它，
+     认不出来时格子高度塌成 0，图就会挤在一起。
+     必须 content-box，否则全局的 border-box 会把 padding 算进 height:0 里。 */
+  .meme-grid button {
+    box-sizing: content-box; position: relative; height: 0; padding: 0 0 100%;
+    margin: 0; border: 0; border-radius: 12px; overflow: hidden;
+    background: var(--soft); display: block;
+  }
+  .meme-grid button:active { transform: scale(.95); }
+  .meme-grid img {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    object-fit: contain;
+  }
+  .bubble.meme-bubble, .row.me .bubble.meme-bubble {
+    background: transparent; padding: 2px; box-shadow: none; border: 0; line-height: 0;
+  }
+  .bubble.meme-bubble img { max-width: 140px; max-height: 140px; width: auto; height: auto; margin: 0; }
+  /* 表情混在文字里时小一点，照片单独一条时大一点 */
+  .bubble img.meme { max-width: 120px; max-height: 120px; width: auto; }
+  .bubble img.photo { max-width: 78%; max-height: 340px; width: auto; height: auto; border-radius: 14px; transition: max-width .2s, max-height .2s; }
+  .bubble img.photo.full { max-width: 100%; max-height: 70vh; }
+  /* 音频气泡：她自己唱的歌从这里放出来。宽度钉死，别让 <audio> 自己撑 */
+  .bubble audio.clip { width: 260px; max-width: 100%; height: 36px; margin: 2px 0; }
+
+  /* ── markdown（她说的话里天生带这些）── */
+  .md-h { font-weight: 650; line-height: 1.45; }
+  .md-h1 { font-size: 16.5px; margin: 10px 0 7px; }
+  .md-h2 { font-size: 15.5px; margin: 9px 0 6px; }
+  .md-h3 { font-size: 14.5px; margin: 8px 0 5px; color: var(--dim); }
+  .md-p { margin: 0; }
+  .md-p + .md-p, .md-p + .md-h, .md-h + .md-p, .md-list + .md-p, .md-list + .md-h { margin-top: 8px; }
+  .md-list { margin: 7px 0 0; padding-left: 20px; }
+  .md-list li { margin: 3px 0; }
+  .bubble strong { font-weight: 650; }
+  .bubble code {
+    font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+    padding: 1px 5px; border-radius: 5px; background: var(--soft); color: var(--accent);
+    word-break: break-all;
+  }
+  .row.me .bubble code { background: rgba(255, 255, 255, .2); color: #fffaf7; }
+  .know-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .know-body {
+    max-height: 56vh; overflow-y: auto; padding: 4px 2px 10px;
+    font-size: 13.5px; line-height: 1.78; color: var(--text);
+    -webkit-overflow-scrolling: touch;
+  }
+  .know-body .md-h1 { font-size: 17px; margin: 0 0 10px; }
+  .know-body .md-h2 { font-size: 15px; margin: 16px 0 6px; }
+  .know-body .md-h3 { font-size: 13.5px; margin: 13px 0 5px; color: var(--accent); }
+  .know-body code {
+    font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+    padding: 1px 5px; border-radius: 5px; background: var(--soft); color: var(--accent);
+  }
+
+  /* ── 小屋 ── */
+  #room { position: fixed; inset: 0; background: #F7EEE2; display: none; z-index: 12; }
+  #room.open { display: block; }
+  #room iframe { width: 100%; height: 100%; border: 0; background: #F7EEE2; }
+  #room-loading {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: none; align-items: center; gap: 9px; z-index: 13;
+    padding: 11px 17px; border-radius: 14px; background: rgba(255, 253, 246, .94);
+    border: 1px solid #E6D9C8; color: #7a5a44; font: 13px/1.4 system-ui, sans-serif;
+    box-shadow: 0 10px 26px rgba(91, 58, 44, .12);
+  }
+  #room-loading.show { display: flex; }
+  #room-loading i {
+    display: block; width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid #e0d2bd; border-top-color: #b9542f;
+    animation: roomspin .8s linear infinite;
+  }
+  @keyframes roomspin { to { transform: rotate(360deg); } }
+  #room-url {
+    position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 60px);
+    padding: 6px 10px; border-radius: 8px; background: rgba(255, 253, 246, .86);
+    border: 1px solid #E6D9C8; color: #7a5a44; font: 11px/1.4 ui-monospace, Consolas, monospace;
+    z-index: 13; word-break: break-all; -webkit-user-select: text; user-select: text;
+  }  #room-status {
+    position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 14px);
+    padding: 8px 12px; border-radius: 10px; background: rgba(255, 253, 246, .92);
+    border: 1px solid #E6D9C8; color: #5B3A2C; font: 12px/1.5 ui-monospace, Consolas, monospace;
+    z-index: 13; pointer-events: none; word-break: break-all;
+  }  #room .closer {
+    position: absolute; right: 15px; top: calc(env(safe-area-inset-top) + 15px);
+    padding: 8px 17px; border-radius: 999px; border: 2px solid #5B3A2C; background: #FFFDF6;
+    color: #5B3A2C; font: 600 13px/1 system-ui, sans-serif; z-index: 13;
+    box-shadow: 0 8px 22px rgba(91, 58, 44, .2);
+  }
+
+  /* ── 设置抽屉 ── */
+  #sheet { position: fixed; inset: 0; background: rgba(18, 23, 28, .26); display: none; align-items: flex-end; z-index: 9; }
+  #sheet.open { display: flex; animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .sheet-card {
+    position: relative; width: 100%; max-height: 88vh; overflow-y: auto;
+    background: var(--panel); border-radius: 26px 26px 0 0;
+    padding: 28px 19px calc(env(safe-area-inset-bottom) + 22px);
+    box-shadow: 0 -16px 44px rgba(18, 23, 28, .13);
+    animation: slide .26s cubic-bezier(.22, .61, .36, 1) both;
+  }
+  @keyframes slide { from { transform: translateY(16px); } to { transform: none; } }
+  .sheet-card::before {
+    content: ''; position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
+    width: 38px; height: 4px; border-radius: 999px; background: #e2eaf0;
+  }
+  .sheet-card h2 {
+    margin: 4px 0 14px; font-size: 17px; font-weight: 650; letter-spacing: .01em;
+  }
+  .sheet-card h2::after {
+    content: ''; display: block; width: 26px; height: 3px; border-radius: 2px;
+    background: var(--accent); margin-top: 8px; opacity: .85;
+  }
+  .sheet-card h3 {
+    margin: 24px 0 9px; font-size: 11px; font-weight: 650; color: var(--accent);
+    letter-spacing: .16em; text-transform: uppercase;
+  }
+  .kv {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px;
+  }
+  .kv:last-of-type { border-bottom: 0; }
+  .kv .k { color: var(--dim); flex: none; }
+  .kv .v { text-align: right; word-break: break-all; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .kv input, .kv select {
+    background: var(--soft); color: var(--text); border: 1px solid transparent; border-radius: 10px;
+    padding: 6px 11px; font: inherit; font-size: 13.5px; max-width: 46%;
+  }
+  .kv input[type=number] { width: 92px; }
+  .addr {
+    margin: 10px 0 0; padding: 12px 13px; border-radius: 13px;
+    background: var(--soft); color: #40505a; font-size: 12px; word-break: break-all;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    border: 1px solid #e8eff4;
+  }
+  .addr.empty { color: var(--dim); }
+  .rowbtn { display: flex; gap: 10px; margin-top: 12px; }
+  .rowbtn button, .sheet-card button.big {
+    flex: 1; padding: 12px; border-radius: 14px; border: 1px solid var(--line);
+    background: #fff; color: var(--text); font-size: 13.5px; font-weight: 500;
+    transition: transform .12s, background .15s;
+  }
+  .rowbtn button:active, .sheet-card button.big:active { transform: scale(.98); background: var(--soft); }
+  .sheet-card button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tip { margin-top: 12px; font-size: 12px; line-height: 1.65; color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .grid .cell {
+    position: relative; padding-top: 100%; border-radius: 13px; overflow: hidden;
+    background: var(--soft); cursor: pointer; transition: transform .12s;
+  }
+  .grid .cell:active { transform: scale(.97); }
+  .grid .cell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .grid .cell.on { box-shadow: 0 0 0 2px var(--accent); }
+  .grid .cell.plain {
+    display: grid; place-items: center; padding-top: 0; aspect-ratio: 1 / 1;
+    color: var(--dim); font-size: 12px; border: 1px dashed #d9e5ec;
+  }
+  .list { margin: 6px 0 0; padding: 0; list-style: none; }
+  .list li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; display: flex; gap: 8px; }
+  .list li .t { color: var(--dim); flex: none; }
+  .list li .s { word-break: break-word; }
+
+  /* ── 聊天记录 ── */
+  .scope-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .scope-row button {
+    flex: 1; padding: 9px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--dim); font: inherit; font-size: 13px;
+  }
+  .scope-row button.on {
+    background: var(--accent-soft); color: var(--accent);
+    border-color: var(--accent-soft); font-weight: 600;
+  }
+  .month-h {
+    margin: 18px 0 9px; font-size: 11px; font-weight: 650; color: var(--accent);
+    letter-spacing: .14em;
+  }
+  .search-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .search-row input {
+    flex: 1; min-width: 0; padding: 10px 14px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--soft); color: var(--text);
+    font: inherit; font-size: 13.5px; outline: none;
+  }
+  .search-row input:focus { border-color: #cfdee6; background: var(--panel); }
+  .search-row button {
+    flex: none; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: inherit; font-size: 13.5px;
+  }
+  .search-row button:active { background: var(--soft); }
+  .hit-row {
+    display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left;
+    padding: 11px 14px; margin-bottom: 7px; border-radius: 13px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit;
+  }
+  .hit-row:active { background: var(--soft); }
+  .hit-row .meta { font-size: 11px; color: var(--dim); }
+  .hit-row .txt { font-size: 13px; line-height: 1.55; word-break: break-word; }
+  .month-h:first-child { margin-top: 2px; }
+  .day-row {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; padding: 12px 14px; margin-bottom: 7px; border-radius: 13px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    font: inherit; font-size: 13.5px; text-align: left;
+  }
+  .day-row:active { background: var(--soft); }
+  .day-row .d { flex: none; width: 44px; font-weight: 600; }
+  .day-row .p {
+    flex: 1; min-width: 0; color: var(--dim); font-size: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .day-row .n { flex: none; color: var(--dim); font-size: 11.5px; }
+  #h-more {
+    padding: 8px 0 10px; text-align: center; color: var(--dim); font-size: 12px;
+  }
+  .h-log {
+    max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column;
+    gap: 14px; padding: 6px 2px 2px; -webkit-overflow-scrolling: touch;
+  }
+
+  /* ── 她的习惯 ── */
+  .habit-now {
+    margin: 4px 0 16px; padding: 12px 15px; border-radius: 14px;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 13px; line-height: 1.65; font-weight: 500;
+  }
+  .habit-now.idle { background: var(--soft); color: #40505a; font-weight: 400; }
+  :root.night .habit-now.idle { color: var(--text); }
+  .habit-list { margin: 6px 0 0; padding-left: 19px; }
+  .habit-list li { font-size: 13px; line-height: 1.72; padding: 3px 0; color: var(--text); }
+  .habit-list li.empty { list-style: none; color: var(--dim); padding-left: 0; }
+  .hour { margin: 13px 0 0; }
+  .hour .hl {
+    display: inline-block; padding: 2px 10px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 650;
+    letter-spacing: .06em;
+  }
+  .hour ul { margin: 9px 0 0; padding-left: 5px; list-style: none; border-left: 2px solid var(--accent-soft); }
+  .hour ul li { padding: 5px 0 5px 11px; font-size: 12.5px; color: var(--text); }
+  .hour ul li .tool { color: var(--dim); }
+  .hour ul li.bad .s { color: var(--err); }
+  details { margin-top: 10px; }
+  summary { font-size: 13px; color: #40505a; cursor: pointer; padding: 7px 0; }
+  summary::marker { color: var(--accent); }
+  .diary-bar {
+    display: flex; gap: 8px; align-items: center; margin: 8px 0 4px;
+  }
+  .diary-bar button {
+    flex: none; width: 38px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font-size: 15px; line-height: 1;
+  }
+  .diary-bar button:active { background: var(--soft); }
+  .diary-bar input {
+    flex: 1; min-width: 0; padding: 8px 11px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--soft); color: var(--text);
+    font: inherit; font-size: 13px;
+  }
+  .diary {
+    white-space: pre-wrap; font-size: 13px; line-height: 1.8; color: #34434d;
+    max-height: 42vh; overflow-y: auto; margin-top: 8px;
+    padding: 13px 15px; border-radius: 15px; background: var(--soft);
+    border: 1px solid #e8eff4;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px;
+    border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px;
+    margin: 0 8px 8px 0; background: #fff;
+  }
+  .chip input { accent-color: var(--accent); }
+  .chip.off { opacity: .4; }
+  .persona textarea {
+    width: 100%; min-height: 60px; margin: 4px 0 11px; padding: 12px 13px; border-radius: 13px;
+    background: var(--soft); color: var(--text); border: 1px solid transparent;
+    font: 13px/1.65 inherit; resize: vertical;
+  }
+  .persona textarea:focus { background: #fff; border-color: #cfdee6; outline: none; }
+  .persona label { font-size: 11px; color: var(--dim); letter-spacing: .1em; }
+  label.pick {
+    display: block; margin-top: 12px; padding: 13px; text-align: center; border-radius: 14px;
+    border: 1px dashed #d3e0e8; color: #4a5a66; font-size: 13.5px; cursor: pointer;
+    background: #f8fbfd;
+  }
+  label.pick:active { background: var(--soft); }
+
+  /* ── 大图 ── */
+  #lightbox {
+    position: fixed; inset: 0; background: rgba(14, 13, 12, .95); display: none;
+    flex-direction: column; z-index: 25;
+  }
+  #lightbox.open { display: flex; animation: fade .18s ease-out; }
+  #lightbox .pic { flex: 1; display: flex; align-items: center; justify-content: center; padding: 15px; }
+  #lightbox .pic img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 13px; }
+  #lightbox .bar { flex: none; display: flex; gap: 10px; padding: 13px 15px calc(env(safe-area-inset-bottom) + 17px); }
+  #lightbox .bar button {
+    flex: 1; padding: 13px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .16);
+    background: rgba(255, 255, 255, .08); color: #fff; font-size: 14px;
+  }
+  #lightbox .bar button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+  /* ── toast ── */
+  #toast {
+    position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%) translateY(6px);
+    max-width: 84vw; background: rgba(18, 23, 28, .94); color: #fffaf7;
+    padding: 9px 17px; border-radius: 999px; font-size: 12.5px;
+    opacity: 0; pointer-events: none; z-index: 30;
+    transition: opacity .18s, transform .18s;
+    box-shadow: 0 12px 30px rgba(18, 23, 28, .22);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── 她的小窗：轮播预抠好透明的 WebP 帧，真透明 ── */
+  #pet {
+    position: fixed; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 88px);
+    width: 132px; height: 157px;
+    background: transparent;
+    z-index: 7; cursor: pointer;
+    transition: transform .16s, opacity .35s, filter .35s;
+  }
+  #pet:active { transform: scale(.96); }
+  #pet canvas { display: block; width: 100%; height: 100%; }
+  #pet.off { opacity: .45; filter: grayscale(.7); }
+
+  /* 抽屉 / 表情面板 / 快捷面板打开时，把浮着的两个东西藏起来，免得挡内容 */
+  body:has(#sheet.open) #pet,
+  body:has(#sheet.open) #menu-btn,
+  body:has(#meme-sheet.open) #pet,
+  body:has(#meme-sheet.open) #menu-btn,
+  body:has(#quick-sheet.open) #pet,
+  body:has(#quick-sheet.open) #menu-btn {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #pet .pet-hint {
+    position: absolute; right: 7px; bottom: 5px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(0, 0, 0, .42); color: rgba(255, 255, 255, .72);
+    font: 9.5px/1.5 system-ui, sans-serif; pointer-events: none;
+    opacity: 0; transition: opacity .25s;
+  }
+  #pet:active .pet-hint, #pet.show-hint .pet-hint { opacity: 1; }
+  :root.night #pet { box-shadow: 0 10px 26px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .05); }
+  #menu-btn {
+    position: fixed; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 80px);
+    width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .93); backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: grid; place-content: center; gap: 5px; z-index: 8;
+    box-shadow: 0 10px 26px rgba(18, 23, 28, .14);
+    transition: transform .12s, background .15s;
+  }
+  #menu-btn span { display: block; width: 20px; height: 2px; border-radius: 2px; background: var(--text); }
+  #menu-btn:active { transform: scale(.94); background: var(--soft); }
+
+  /* ── 抽屉里的分页 ── */
+  .pane { display: block; }
+  .pane[hidden] { display: none; }
+  .pane-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .pane-head h2 { margin: 0; }
+  .pane-head h2::after { margin-top: 6px; }
+  .back {
+    flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+    background: #fff; color: var(--text); font-size: 16px; line-height: 1; display: grid; place-items: center;
+  }
+  .back:active { background: var(--soft); }
+  .menu-item {
+    display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left;
+    padding: 15px 16px; margin-bottom: 9px; border-radius: 16px;
+    border: 1px solid var(--line); background: #fff;
+    transition: transform .12s, background .15s, border-color .15s;
+  }
+  .menu-item b { font-size: 15px; font-weight: 600; }
+  .menu-item span { font-size: 12px; color: var(--dim); }
+  .menu-item:active { transform: scale(.985); background: var(--soft); border-color: #d9e5ec; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .chips .chip { margin: 0; }
+
+  /* ── 夜间：墨底纸字 ────────────────────────────────────────────
+     只在 <html class="night"> 时生效。上面浅色的声明一行都没动，
+     所以自动判断失败或者关掉夜间，页面就是原来的样子。 */
+  :root.night {
+    color-scheme: dark;
+    --bg: #17150f;
+    --text: #e9e2d4;
+    --dim: #8b8375;
+    --line: #2e2a22;
+    --panel: #201d17;
+    --soft: #262218;
+    --accent: #d1703f;
+    --accent-soft: #332419;
+    --hers: #262218;
+    --mine: #a84a2b;
+    --warn: #d9aa4c;
+    --err: #d2604a;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 14px 34px rgba(0, 0, 0, .42);
+  }
+  :root.night body::before { background: rgba(9, 8, 6, .74); }
+  :root.night header { background: rgba(23, 21, 15, .86); }
+  :root.night header button.icon { background: var(--panel); color: var(--text); border-color: var(--line); }
+  :root.night header button.icon:active { background: var(--soft); border-color: #3a352b; }
+  :root.night .dot.off { background: #d2604a; box-shadow: 0 0 0 3px #3a201c; }
+  :root.night .dot.busy { background: var(--warn); box-shadow: 0 0 0 3px #3a2e17; }
+  :root.night footer { background: rgba(23, 21, 15, .92); }
+  :root.night #input:focus { background: var(--panel); border-color: #3d372c; }
+  :root.night #send { background: var(--accent); color: #fffaf7; }
+  :root.night #send:disabled { background: #35302a; color: #6b6559; box-shadow: none; }
+  :root.night .bubble.error { background: #2b1a17; border-color: #4b2d25; }
+  :root.night .retry { background: var(--panel); border-color: #4b2d25; }
+  :root.night .sheet-card::before { background: #3a352b; }
+  :root.night .addr { color: var(--text); border-color: var(--line); }
+  :root.night .rowbtn button, :root.night .sheet-card button.big { background: var(--panel); }
+  :root.night .sheet-card button.primary { background: var(--accent); border-color: var(--accent); color: #fffaf7; }
+  :root.night summary { color: var(--text); }
+  :root.night .diary { color: #d8d1c3; border-color: var(--line); }
+  :root.night .chip { background: var(--panel); }
+  :root.night .persona textarea:focus { background: var(--panel); border-color: #3d372c; }
+  :root.night label.pick { border-color: #3a352b; color: var(--text); background: #1e1b15; }
+  :root.night #menu-btn { background: rgba(32, 29, 23, .93); }
+  :root.night .back { background: var(--panel); }
+  :root.night .menu-item { background: var(--panel); }
+  :root.night .menu-item:active { border-color: #3a352b; }
+  :root.night .grid .cell.plain { border-color: #3a352b; }
+  :root.night #room-loading, :root.night #room-url, :root.night #room-status {
+    background: rgba(32, 29, 23, .94); border-color: #3a352b; color: #c9c0af;
+  }
+
+  /* 小屏 / 矮屏适配 */
+  @media (max-width: 380px) {
+    .sheet-card { padding-left: 14px; padding-right: 14px; border-radius: 22px 22px 0 0; }
+    .kv { font-size: 13px; }
+    .kv input, .kv select { max-width: 42%; font-size: 13px; padding: 6px 8px; }
+    .kv input[type=number] { width: 74px; }
+    .grid { grid-template-columns: repeat(3, 1fr); }
+    header .name { font-size: 15px; }
+    #menu-btn { width: 50px; height: 50px; }
+  }
+  @media (max-height: 640px) {
+    .sheet-card { max-height: 94vh; }
+    #log { padding-top: 12px; gap: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="fish ok" id="dot" aria-label="她的状态">
+      <img id="dot-img" src="avatar?state=ok" alt="">
+      <i class="bubble-dot"></i>
+    </span>
+    <span class="name" id="title">__TITLE__</span>
+    <span class="spacer"></span>
+    <span class="hint" id="hint"></span>
+  </header>
+
+  <div id="log"></div>
+
+  <footer>
+    <button id="meme-btn" aria-label="表情">😀</button>
+    <button id="photo-btn" aria-label="发照片">📷</button>
+    <button id="camera-btn" aria-label="拍照">📸</button>
+    <button id="file-btn" aria-label="发文件">📎</button>
+    <textarea id="input" rows="1" placeholder="说点什么…"></textarea>
+    <button id="send" aria-label="发送">↑</button>
+    <input type="file" id="photo-file" accept="image/*" hidden>
+    <input type="file" id="camera-file" accept="image/*" capture="environment" hidden>
+    <input type="file" id="any-file" hidden>
+  </footer>
+</div>
+
+<div id="quick-sheet">
+  <div class="quick-card">
+    <button class="quick-btn" data-quick="meme"><b>😀</b><span>表情</span></button>
+    <button class="quick-btn" data-quick="photo"><b>📷</b><span>相册</span></button>
+    <button class="quick-btn" data-quick="camera"><b>📸</b><span>拍照</span></button>
+    <button class="quick-btn" data-quick="file"><b>📎</b><span>文件</span></button>
+    <button class="quick-btn" data-quick="settings"><b>⚙️</b><span>设置</span></button>
+  </div>
+</div>
+
+<div id="meme-sheet">
+  <div class="meme-card">
+    <div class="meme-head">
+      <b>表情</b><span class="n" id="meme-count"></span>
+      <button id="meme-close" aria-label="关闭">×</button>
+    </div>
+    <div class="meme-tags" id="meme-tags"></div>
+    <div class="meme-grid" id="meme-grid"></div>
+  </div>
+</div>
+
+<div id="room">
+  <iframe id="room-frame" title="她的小屋"></iframe>
+  <button class="closer" id="reload-room" style="left:15px;right:auto;top:calc(env(safe-area-inset-top) + 58px)">重载</button>
+  <button class="closer" id="open-in-browser" style="left:15px;right:auto;top:calc(env(safe-area-inset-top) + 104px)">浏览器打开</button>
+  <button class="closer" id="close-room">关掉</button>
+  <div id="room-loading"><i></i><span>正在搭小屋…</span></div>
+  <div id="room-status"></div>
+  <div id="room-url"></div>
+</div>
+
+<div id="pet" aria-label="她">
+  <!-- 帧在导出时就抠好了透明（背景 alpha 1/255 归零），不用 video 也不用滤镜 -->
+  <canvas id="pet-canvas" width="264" height="314"></canvas>
+  <span class="pet-hint">点一下</span>
+</div>
+
+<button id="menu-btn" aria-label="菜单">
+  <span></span><span></span><span></span>
+</button>
+
+<div id="sheet">
+  <div class="sheet-card">
+
+    <section class="pane" data-pane="menu">
+      <h2>岸</h2>
+      <button class="menu-item" data-go="room"><b>她的小屋</b><span>三渲二的那个房间</span></button>
+      <button class="menu-item" data-go="album"><b>相册</b><span>她拍的照片，点开看大图</span></button>
+      <button class="menu-item" data-go="know"><b>她的认识</b><span>她自己写的那些页，按主题</span></button>
+      <button class="menu-item" data-go="habits"><b>她的习惯</b><span>作息、每天重复的小动作、这会儿在高峰还是空闲</span></button>
+      <button class="menu-item" data-go="history"><b>聊天记录</b><span>按天翻，存在她电脑上</span></button>
+      <button class="menu-item" data-go="diary"><b>她的日记</b><span>按日期翻</span></button>
+      <button class="menu-item" data-go="persona"><b>她的人设</b><span>六层文字，改了要另存</span></button>
+      <button class="menu-item" data-go="settings"><b>设置</b><span>生活线、预算、作息、模块、地址</span></button>
+      <button class="menu-item" data-go="bg"><b>背景</b><span>她相册里的图，或手机相册</span></button>
+      <div class="rowbtn"><button class="big" id="b-close">关闭</button></div>
+      <div class="tip" id="about-tip"></div>
+    </section>
+
+    <section class="pane" data-pane="album" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>相册</h2></div>
+      <div class="grid" id="album-grid"></div>
+      <div class="tip" id="album-tip">点一张看大图；大图里可以「用作背景」。</div>
+    </section>
+
+    <section class="pane" data-pane="know" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的认识</h2></div>
+      <div id="know-list"></div>
+      <div id="know-detail" hidden>
+        <div class="pane-head"><button id="know-back" class="back" aria-label="返回">←</button><h2 id="know-title">—</h2></div>
+        <div id="know-body" class="know-body"></div>
+      </div>
+      <div class="tip" id="know-tip">她自己写的 <code>room\认识\</code>，一页一个主题，只读。</div>
+    </section>
+
+    <section class="pane" data-pane="diary" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的日记</h2></div>
+      <div class="diary-bar">
+        <button id="diary-prev" aria-label="前一天">←</button>
+        <input id="diary-date" type="date">
+        <button id="diary-next" aria-label="后一天">→</button>
+      </div>
+      <div class="diary" id="s-diary"></div>
+      <div class="tip">她自己写的，一天一篇。</div>
+    </section>
+
+    <section class="pane" data-pane="habits" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的习惯</h2></div>
+      <div class="habit-now" id="h-now">读取中…</div>
+      <h3>一天怎么过</h3>
+      <ul class="habit-list" id="h-day"></ul>
+      <h3>三条不挪的</h3>
+      <ol class="habit-list" id="h-rules"></ol>
+      <h3>每天重复的小动作</h3>
+      <ul class="habit-list" id="h-habits"></ul>
+      <div class="tip">都来自她自己写的 room\作息.md 和 room\我是谁.md；她改了，这边跟着变。</div>
+    </section>
+
+    <section class="pane" data-pane="history" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>聊天记录</h2></div>
+
+      <div class="scope-row">
+        <button id="scope-shore" class="on">只看岸</button>
+        <button id="scope-all">全部（含 QQ）</button>
+      </div>
+
+      <div class="search-row">
+        <input id="h-q" type="search" placeholder="搜一句话…" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button id="h-search">搜</button>
+      </div>
+
+      <div id="h-days"></div>
+
+      <div id="h-detail" hidden>
+        <div class="pane-head"><button id="h-back" class="back" aria-label="返回">←</button><h2 id="h-title">—</h2></div>
+        <div id="h-more" hidden>↑ 上滑加载更早的</div>
+        <div id="h-log" class="h-log"></div>
+      </div>
+
+      <div class="tip" id="h-tip">按天存在她电脑上的 conversations 里，从世界建起来那天开始。</div>
+    </section>
+
+    <section class="pane" data-pane="persona" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的人设</h2></div>
+      <div class="persona" id="persona-form"></div>
+      <div class="rowbtn"><button class="primary" id="b-persona">保存人设</button></div>
+      <div class="tip">保存会直接改写她的 persona.md；改完想让她马上用上，再去设置里点「应用并压缩家会话」。</div>
+    </section>
+
+    <section class="pane" data-pane="settings" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>设置</h2></div>
+
+      <h3>她的世界</h3>
+      <div class="kv"><span class="k">她</span><span class="v" id="s-name">—</span></div>
+      <div class="kv"><span class="k">世界</span><span class="v" id="s-world">—</span></div>
+      <div class="kv"><span class="k">此刻</span><span class="v" id="s-state">—</span></div>
+      <div class="kv"><span class="k">今天花掉</span><span class="v" id="s-budget">—</span></div>
+      <div class="kv"><span class="k">跨网隧道</span><span class="v" id="s-tunnel">—</span></div>
+
+      <details id="d-today">
+        <summary>今天做过什么（按小时）</summary>
+        <div class="tip" id="s-today-sum"></div>
+        <div id="s-today"></div>
+      </details>
+      
+
+      <h3>能改的</h3>
+      <div class="kv"><span class="k">生活线</span><span class="v"><span id="s-life">—</span> <button id="b-life">切换</button></span></div>
+      <div class="kv"><span class="k">每天预算</span><span class="v"><input id="i-budget" type="number" step="0.5" min="0"> 元 <button id="b-budget">保存</button></span></div>
+      <div class="kv"><span class="k">回顾时间</span><span class="v"><input id="i-review" type="time"> <button id="b-review">保存</button></span></div>
+      <div class="kv"><span class="k">起床时间</span><span class="v"><input id="i-wake" type="time"> <button id="b-wake">保存</button></span></div>
+      <div class="kv"><span class="k">记忆窗口</span><span class="v"><input id="i-turns" type="number" min="1"> 轮 <button id="b-turns">保存</button></span></div>
+      <div class="kv"><span class="k">小屋天气</span><span class="v">
+        <select id="i-weather"><option value="sunny">晴</option><option value="cloudy">阴</option><option value="rain">雨</option></select>
+        <button id="b-weather">应用</button></span></div>
+      <div class="kv"><span class="k">夜间模式</span><span class="v">
+        <select id="i-night"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
+        </span></div>
+      <div class="kv"><span class="k">她主动说的</span><span class="v">
+        <label class="chip"><input type="checkbox" id="i-listen"> 也推到手机上</label>
+        </span></div>
+      <div class="kv"><span class="k">模块</span></div>
+      <div class="chips" id="s-modules"></div>
+      <div class="rowbtn"><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">应用并压缩家会话</button></div>
+      <div class="rowbtn"><button id="b-teach-meme">教她怎么发表情</button><button id="b-teach-phone">教她用手机</button></div>
+      <div class="rowbtn"><button id="b-test-notify">测试通知</button></div>
+
+      <h3>连接</h3>
+      <div class="addr" id="s-lan">读取中…</div>
+      <div class="addr" id="s-pub">读取中…</div>
+      <div class="rowbtn">
+        <button id="b-copy-lan">复制本机地址</button>
+        <button id="b-copy-pub">复制跨网地址</button>
+      </div>
+      <div class="rowbtn">
+        <button id="b-toggle">开/关跨网</button>
+        <button id="b-restart">重连隧道</button>
+      </div>
+      <div class="rowbtn"><button class="big" id="b-clear">清空这台手机的记录</button></div>
+      <div class="tip">跨网地址每次 DSH 重启都会换；App 里存的地址要改，得清一次 App 数据。</div>
+    </section>
+
+    <section class="pane" data-pane="bg" hidden>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>背景</h2></div>
+      <div class="grid" id="bg-grid"></div>
+      <label class="pick" for="bg-file">从手机相册选一张…</label>
+      <input type="file" id="bg-file" accept="image/*" hidden>
+      <div class="rowbtn"><button id="b-open-browser">点不动？复制地址用浏览器选</button></div>
+      <div class="tip" id="bg-tip">第一格「默认」是纯白。选她的照片会存在电脑上；选手机相册那张会上传到电脑上。</div>
+    </section>
+
+  </div>
+</div>
+<div id="toast"></div>
+<div id="lightbox">
+  <div class="pic"><img id="lb-img" alt=""></div>
+  <div class="bar">
+    <button id="lb-close">关掉</button>
+    <button id="lb-use" class="primary">用作背景</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  // 现场诊断：脚本出错时直接在页面底部显示出来，免得只能看到「空白」
+  var faultTimer = null;
+  function showFault(text) {
+    var box = document.getElementById('fault-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'fault-box';
+      box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#7a1f1f;color:#fff;'
+        + 'font:12px/1.5 ui-monospace,Consolas,monospace;padding:10px 34px 10px 12px;border-radius:10px;'
+        + 'white-space:pre-wrap;max-height:42vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.28)';
+      document.body.appendChild(box);
+    }
+    // 重建成「文字 + ×」，避免 textContent 把关闭按钮冲掉
+    box.innerHTML = '';
+    var body = document.createElement('div');
+    body.textContent = text;
+    var close = document.createElement('div');
+    close.textContent = '×';
+    close.style.cssText = 'position:absolute;right:4px;top:0;padding:6px 9px;font-size:18px;line-height:1;color:#fff;'
+      + 'opacity:.85';
+    box.appendChild(body);
+    box.appendChild(close);
+    // 点哪里都能关（x 只是提醒）
+    box.onclick = function () { box.remove(); if (faultTimer) clearTimeout(faultTimer); };
+    if (faultTimer) clearTimeout(faultTimer);
+    faultTimer = setTimeout(function () { if (box.parentNode) box.remove(); }, 8000);
+  }
+  window.addEventListener('error', function (e) {
+    showFault('脚本错误：' + (e.message || e.type) + '\n' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || ''));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var reason = e && e.reason;
+    showFault('请求失败：' + ((reason && (reason.message || reason)) || '未知'));
+  });
+
+  var log = document.getElementById('log');
+  var input = document.getElementById('input');
+  var send = document.getElementById('send');
+  var dot = document.getElementById('dot');
+  var fishState = '';
+
+  /**
+   * 她的状态只有三种，全看真实情况：
+   *   ok       通着
+   *   thinking 她正在想（有 inflight）
+   *   off      连不上
+   * 状态没变就不重设，免得动画每次轮询都从头播一遍。
+   */
+  function setFish(state) {
+    var next = state === 'ok' || state === 'thinking' ? state : 'off';
+    if (fishState === next || !dot) return;
+    fishState = next;
+    dot.className = 'fish ' + next;
+    dot.setAttribute('data-state', next);
+    // 换头像图（三张：通着 / 在想 / 连不上）
+    try {
+      var img = document.getElementById('dot-img');
+      if (img) img.src = 'avatar?state=' + next;
+    } catch (e) { /* 图换不了就先用旧的 */ }
+    // 小窗里的动作跟着变（点一下之后会自己切回来）
+    playPet(next === 'ok' ? 'idle' : next === 'thinking' ? 'thinking' : 'sleep');
+    try {
+      var box = document.getElementById('pet');
+      if (box) box.classList.toggle('off', next === 'off');
+    } catch (e) { /* 没这个元素就算了 */ }
+  }
+
+  // ---- 她的小窗：轮播导出时就抠好透明的 WebP 帧（WebView 解不出 VP9 的 alpha，
+  //      页面自己逐像素抠又太贵——现在只画不读，实测每帧 0.2ms 不到）----
+  // 帧来自 _tools/pet/export-frames.cjs：12 帧/秒、每动作 120 帧、264x314。
+  // 重新导了帧就把 PET_VERSION 加一，URL 变了手机上的旧缓存才会作废。
+  var PET_FPS = 12;
+  var PET_FRAMES = 120;
+  var PET_VERSION = 1;
+  var petBox = document.getElementById('pet');
+  var petCanvas = document.getElementById('pet-canvas');
+  var petCtx = petCanvas ? petCanvas.getContext('2d') : null;
+  var petName = '';
+  var petTimer = 0;
+  var petCur = 0;
+  var petBank = {};
+
+  /** 把一个动作的帧拉进内存。没拉齐之前画面停在上一帧，卡一小会儿没关系。 */
+  function petBankOf(name) {
+    var b = petBank[name];
+    if (b) return b;
+    b = { imgs: [], left: PET_FRAMES, ok: false };
+    petBank[name] = b;
+    for (var i = 0; i < PET_FRAMES; i++) {
+      (function (idx) {
+        var im = new Image();
+        im.onload = im.onerror = function () {
+          b.imgs[idx] = im.complete && im.naturalWidth ? im : null;
+          if (--b.left === 0) b.ok = true;
+        };
+        im.src = 'pet-frame?name=' + name + '&n=' + idx + '&v=' + PET_VERSION;
+      })(i);
+    }
+    return b;
+  }
+
+  /** 换一个动作。旧动作的帧库用不到了就放掉，别攒着。 */
+  function playPet(name) {
+    if (!petCtx || petName === name) return;
+    var old = petName;
+    petName = name;
+    petCur = 0;
+    petBankOf(name);
+    if (old && petBank[old]) delete petBank[old];
+  }
+
+  function paintPetFrame() {
+    if (!petCtx) return;
+    var b = petBank[petName];
+    if (!b || !b.ok) return;
+    petCur = (petCur + 1) % PET_FRAMES;
+    var im = b.imgs[petCur];
+    if (!im) return;   // 这一帧缺了就保持上一帧
+    petCtx.clearRect(0, 0, petCanvas.width, petCanvas.height);
+    petCtx.drawImage(im, 0, 0);
+  }
+
+  function startPetLoop() {
+    if (!petCtx || petTimer) return;
+    petTimer = setInterval(paintPetFrame, Math.round(1000 / PET_FPS));
+  }
+
+  /** 点一下她 —— 把「元气挥手」整条播完（挥手在 2.3~7.3s，别半截切走）再回待机。 */
+  function pokePet() {
+    if (!petCtx) return;
+    playPet('poke');
+    if (petBox) {
+      petBox.classList.add('show-hint');
+      setTimeout(function () { if (petBox) petBox.classList.remove('show-hint'); }, 1400);
+    }
+    setTimeout(function () {
+      petName = '';   // 清掉，强制重设一次
+      playPet(fishState === 'thinking' ? 'thinking' : fishState === 'off' ? 'sleep' : 'idle');
+    }, Math.round(PET_FRAMES / PET_FPS * 1000) + 100);
+  }
+
+  if (petBox) {
+    petBox.addEventListener('click', pokePet);
+    petBox.classList.toggle('off', fishState === 'off');
+  }
+  var hint = document.getElementById('hint');
+  var title = document.getElementById('title');
+  var sheet = document.getElementById('sheet');
+  var room = document.getElementById('room');
+  var roomFrame = document.getElementById('room-frame');
+  var toastEl = document.getElementById('toast');
+  var busy = false;
+  var data = null;
+  var photosLoaded = false;
+
+  /** 时间：今天的只显示时:分，不是今天带上日期（记录跨天也看得懂）。 */
+  function fmt(ts) {
+    var d = new Date(ts || Date.now());
+    var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var now = new Date();
+    if (d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth() || d.getDate() !== now.getDate()) {
+      return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+    }
+    return hm;
+  }
+
+  // ---- 聊天记录：只存在这台手机上，最近 120 条 ----
+  // 以前一关 App 就清零，最烦的就是“刚才说到哪儿了”。
+  var HISTORY_KEY = 'anHistory';
+  var HISTORY_MAX = 120;
+  var history = loadHistory();
+
+  function loadHistory() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter(function (one) { return one && typeof one.text === 'string' && one.text; });
+    } catch (e) { return []; }
+  }
+  function saveHistory() {
+    try {
+      if (history.length > HISTORY_MAX) history = history.slice(history.length - HISTORY_MAX);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    } catch (e) { /* 存不下就算了，不影响聊天 */ }
+  }
+  function remember(text, mine, at) {
+    history.push({ t: mine ? 'me' : 'her', text: text, at: at || Date.now() });
+    saveHistory();
+  }
+
+  function hhmm(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? '' : ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { toastEl.classList.remove('show'); }, 1600);
+  }
+
+  function copy(text) {
+    if (!text) return toast('没有可复制的内容');
+    var done = function () { toast('已复制'); };
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('复制不了，长按手动选吧'); }
+      ta.remove();
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
+
+  /**
+   * 最小 markdown → DOM：粗体、# 标题、行内代码、列表、[[页间链接]]。
+   * 规则跟插件里的 mdToHtml 保持一致，改一边记得改另一边。
+   * 全部用 createElement + textContent，绝不拼 innerHTML——她写的东西里可能有尖括号。
+   */
+  function renderRich(box, text) {
+    var INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[(?!表情:|img:)[^\]]+\]\])/g;
+
+    function fill(parent, s) {
+      var last = 0, m;
+      INLINE.lastIndex = 0;
+      while ((m = INLINE.exec(s))) {
+        if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+        var tok = m[0];
+        if (tok.slice(0, 2) === '**') {
+          var strong = document.createElement('strong');
+          strong.textContent = tok.slice(2, -2);
+          parent.appendChild(strong);
+        } else if (tok.charAt(0) === '`') {
+          var code = document.createElement('code');
+          code.textContent = tok.slice(1, -1);
+          parent.appendChild(code);
+        } else {
+          var link = document.createElement('a');
+          link.className = 'know-link';
+          link.textContent = tok.slice(2, -2);
+          link.setAttribute('data-page', tok.slice(2, -2));
+          parent.appendChild(link);
+        }
+        last = m.index + tok.length;
+      }
+      if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+    }
+
+    var listTag = null;
+    var listEl = null;
+    function closeList() { listTag = null; listEl = null; }
+
+    String(text).split(/\r?\n/).forEach(function (raw) {
+      var line = raw.replace(/\s+$/, '');
+
+      var head = /^(#{1,3})\s+(.+)$/.exec(line);
+      if (head) {
+        closeList();
+        var h = document.createElement('div');
+        h.className = 'md-h md-h' + head[1].length;
+        fill(h, head[2]);
+        box.appendChild(h);
+        return;
+      }
+
+      var bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+      if (bullet) {
+        if (listTag !== 'ul') {
+          closeList();
+          listEl = document.createElement('ul');
+          listEl.className = 'md-list';
+          box.appendChild(listEl);
+          listTag = 'ul';
+        }
+        var li = document.createElement('li');
+        fill(li, bullet[1]);
+        listEl.appendChild(li);
+        return;
+      }
+
+      var num = /^\s*\d+\.\s+(.+)$/.exec(line);
+      if (num) {
+        if (listTag !== 'ol') {
+          closeList();
+          listEl = document.createElement('ol');
+          listEl.className = 'md-list';
+          box.appendChild(listEl);
+          listTag = 'ol';
+        }
+        var li2 = document.createElement('li');
+        fill(li2, num[1]);
+        listEl.appendChild(li2);
+        return;
+      }
+
+      closeList();
+      if (!line.trim()) return;
+      var p = document.createElement('div');
+      p.className = 'md-p';
+      fill(p, line);
+      box.appendChild(p);
+    });
+  }
+
+  /**
+   * 把一段文字里的 [[表情:id]] 和 [[img:绝对路径]] 都换成图。
+   * 返回 'none'（纯文字）/ 'only'（整条就是图）/ 'mixed'（图文混排）。
+   * 她会写 [[img:...]]（她自己写的「三、发图」那条），所以这条必须认。
+   */
+  function paintContent(b, text) {
+    var re = /\[\[(表情|img):([^\]]{1,400})\]\]/g;
+    var last = 0, m, any = false, only = true;
+    while ((m = re.exec(text))) {
+      any = true;
+      var before = text.slice(last, m.index);
+      if (before.trim()) only = false;
+      if (before) {
+        var t = document.createElement('span');
+        t.textContent = before;
+        b.appendChild(t);
+      }
+      var kind = m[1], ref = m[2];
+      // 音频（她自己唱的、或房间里的歌）单独出播放器，不当图渲染
+      if (kind === 'img' && /\.(mp3|wav|m4a|ogg|oga|flac)$/i.test(ref)) {
+        var au = document.createElement('audio');
+        au.controls = true;
+        au.preload = 'none';
+        au.className = 'clip';
+        au.src = 'file?path=' + encodeURIComponent(ref);
+        b.appendChild(au);
+        last = m.index + m[0].length;
+        continue;
+      }
+      var img = document.createElement('img');
+      img.alt = kind === '表情' ? '表情' : '图';
+      img.className = kind === '表情' ? 'meme' : 'photo';
+      b.appendChild(img);
+      if (kind === '表情') {
+        img.src = 'memethumb?id=' + encodeURIComponent(ref);
+        // 用 IIFE 钉住这一轮的 img/ref：var 在循环里是共用的，异步回调会认错对象
+        (function (el, id) {
+          var full = new Image();
+          full.onload = function () { if (el.parentNode) el.src = full.src; };
+          full.onerror = function () {
+            if (full.src.indexOf('/memesmall') >= 0) full.src = 'meme?id=' + encodeURIComponent(id);
+          };
+          full.src = 'memesmall?id=' + encodeURIComponent(id);
+        })(img, ref);
+      } else {
+        // 气泡里先给缩图（原图动辄 1600px，聊天里几十张一起解码会卡）；点开看大图再要原图
+        img.src = 'file?path=' + encodeURIComponent(ref) + '&w=480';
+        img.style.cursor = 'pointer';
+        // 点一下换成原图，再点关掉
+        img.addEventListener('click', function (event) {
+          event.stopPropagation();
+          if (img.classList.contains('full')) {
+            img.src = 'file?path=' + encodeURIComponent(ref) + '&w=480';
+            img.classList.remove('full');
+          } else {
+            img.classList.add('full');
+            img.src = 'file?path=' + encodeURIComponent(ref);
+          }
+        });
+      }
+      last = m.index + m[0].length;
+    }
+    if (!any) { renderRich(b, text); return 'none'; }
+    var tail = text.slice(last);
+    if (tail.trim()) only = false;
+    if (tail) {
+      var t2 = document.createElement('span');
+      t2.textContent = tail;
+      b.appendChild(t2);
+    }
+    return only ? 'only' : 'mixed';
+  }
+
+  /** 只画到页面上、不落记录；恢复历史、翻聊天记录时用。target 不给就画到当前聊天区。 */
+  function paint(text, mine, cls, at, target) {
+    var box = target || log;
+    var row = document.createElement('div');
+    row.className = 'row' + (mine ? ' me' : '');
+    var b = document.createElement('div');
+    b.className = 'bubble' + (cls ? ' ' + cls : '');
+    if (!cls && paintContent(b, text) === 'only') b.classList.add('meme-bubble');
+    b.setAttribute('data-raw', text);
+    b.addEventListener('click', function () {
+      if (b.classList.contains('pending')) return;
+      copy(b.getAttribute('data-raw') || b.textContent);
+    });
+    var ts = document.createElement('div');
+    ts.className = 'ts';
+    ts.textContent = fmt(at);
+    row.appendChild(b);
+    row.appendChild(ts);
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+    return b;
+  }
+
+  /** 正常消息：画出来并记下来。错误气泡和「…排队中」不算她说过的话，不进记录。 */
+  function bubble(text, mine, cls, at) {
+    var when = at || Date.now();
+    var b = paint(text, mine, cls, when);
+    if (!cls) remember(text, mine, when);
+    return b;
+  }
+
+  /** 重开 App 时把上次的话接回来。 */
+  function restoreHistory() {
+    if (!history.length) return;
+    history.forEach(function (one) { paint(one.text, one.t === 'me', null, one.at); });
+    var d = document.createElement('div');
+    d.className = 'sys';
+    d.textContent = '· 以上是之前聊过的，存在这台手机上 ·';
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  /**
+   * 她说的话如果长，就按句子拆成几条气泡依次冒出来，像真人在一条条打字。
+   * 规则：
+   *   - 不到 60 字不拆（短句本来就该一口气说完）
+   *   - [[...]] 整块不切，免得把图片/表情标记拆坏
+   *   - 碎句（不到 20 字）并进前一条
+   *   - 最多 7 条，剩下的并成最后一条，不刷屏
+   */
+  function splitSpeech(text) {
+    if (!text || text.length < 60) return [text];
+
+    var parts = [];
+    var buf = '';
+    for (var i = 0; i < text.length; i++) {
+      // [[img:...]] / [[表情:...]] 整块跳过
+      if (text.charAt(i) === '[' && text.charAt(i + 1) === '[') {
+        var end = text.indexOf(']]', i);
+        if (end > 0) {
+          buf += text.slice(i, end + 2);
+          i = end + 1;
+          continue;
+        }
+      }
+      var ch = text.charAt(i);
+      buf += ch;
+      if ('。！？!?'.indexOf(ch) >= 0 || ch === '\n') {
+        if (buf.replace(/\s/g, '')) parts.push(buf);
+        buf = '';
+      }
+    }
+    if (buf.replace(/\s/g, '')) parts.push(buf);
+
+    // 碎句并进前一条
+    var merged = [];
+    for (var k = 0; k < parts.length; k++) {
+      var one = parts[k].replace(/^\s+|\s+$/g, '');
+      if (!one) continue;
+      const last = merged[merged.length - 1];
+      // 往前并，但前一条已经够长了就别再往里塞（不然会滚成一个巨型块）
+      if (merged.length && one.length < 20 && last.length < 55) merged[merged.length - 1] += one;
+      else merged.push(one);
+    }
+
+    // 上面那条只会往前并，开头就是短句时没地方并——那就并进下一条
+    if (merged.length > 1 && merged[0].length < 8) {
+      merged[1] = merged[0] + merged[1];
+      merged.shift();
+    }
+
+    // 超过 5 条就收口
+    if (merged.length > 7) {
+      var head = merged.slice(0, 6);
+      head.push(merged.slice(6).join(''));
+      merged = head;
+    }
+    return merged.length > 1 ? merged : [text];
+  }
+
+  /** 页面不在前台时，让她的话作为系统通知弹出来。 */
+  function notifyAway(title, body) {
+    try {
+      if (!document.hidden) return;                       // 人正看着，不用弹
+      if (!window.anNative || typeof window.anNative.notify !== 'function') return;
+      var text = String(body || '').replace(/\s+/g, ' ').trim();
+      window.anNative.notify(title || '岸', text.slice(0, 80));
+    } catch (e) { /* 通知失败不影响消息 */ }
+  }
+
+  /** 一条一条放，中间留点间隔。每条都会进聊天记录，回放时还是分段的。 */
+  function sayAll(text) {
+    if (!text) { bubble('（这轮没说话）', false); return; }
+    var parts = splitSpeech(text);
+    if (parts.length <= 1) { bubble(text, false); return; }
+    var at = 0;
+    (function step() {
+      if (at >= parts.length) return;
+      bubble(parts[at], false);
+      at++;
+      if (at < parts.length) setTimeout(step, 420);
+    })();
+  }
+
+  function errorBubble(text, retryText) {
+    var b = bubble(text, false, 'error');
+    if (retryText) {
+      var btn = document.createElement('button');
+      btn.className = 'retry';
+      btn.textContent = '重发';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        input.value = retryText; autosize(); submit();
+      });
+      b.appendChild(btn);
+    }
+    return b;
+  }
+
+  function sys(text) {
+    var d = document.createElement('div');
+    d.className = 'sys';
+    d.textContent = text;
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function autosize() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  }
+
+  function check(retry) {
+    fetch('health', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.name) title.textContent = j.name;
+        if (!busy) setFish('ok');
+      })
+      .catch(function () {
+        if (retry > 0) { setTimeout(function () { check(retry - 1); }, 1500); return; }
+        setFish('off');
+        hint.textContent = '连不上';
+      });
+  }
+
+  function poll(id, placeholder) {
+    return new Promise(function (resolve) {
+      var ticks = 0, settled = false;
+      var timer = setInterval(function () {
+        if (settled) return;
+        ticks++;
+        fetch('result?id=' + encodeURIComponent(id), { cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (settled) return;
+            if (j.status === 'done') {
+              settled = true; clearInterval(timer); placeholder.remove();
+              var said = String(j.text || '').trim();
+              sayAll(said);
+              notifyAway('岸', said);
+              setFish('ok'); hint.textContent = '';
+              resolve();
+            } else if (j.status === 'error') {
+              settled = true; clearInterval(timer); placeholder.remove();
+              errorBubble('（' + (j.error || '出错了') + '）');
+              resolve();
+            } else if (j.status === 'unknown') {
+              settled = true; clearInterval(timer); placeholder.remove();
+              errorBubble('（这条找不到了，重发一次）');
+              resolve();
+            } else {
+              placeholder.textContent = j.queued ? '… 排队中' : (j.busy ? '… 她在忙，忙完就回' : '… ' + ticks + 's');
+              hint.textContent = j.busy ? '她忙' : '在想';
+              if (ticks > 900) {
+                settled = true; clearInterval(timer); placeholder.remove();
+                errorBubble('（等太久了，可能已经断了）');
+                resolve();
+              }
+            }
+          })
+          .catch(function () { });
+      }, 1200);
+    });
+  }
+
+  /** 真正递一句话：先按你看到的样子画出来，再送到她那边等回话。 */
+  function deliver(text, shown) {
+    bubble(shown || text, true);
+    var holder = bubble('… 0s', false, 'pending');
+    send.disabled = true; busy = true;
+    setFish('thinking');
+    hint.textContent = '在想';
+    fetch('say', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.body || !res.body.id) {
+          holder.remove();
+          errorBubble('（没接上：' + ((res.body && res.body.error) || '未知错误') + '）', text);
+          input.value = text; autosize();
+          return;
+        }
+        return poll(res.body.id, holder);
+      })
+      .catch(function () {
+        holder.remove();
+        errorBubble('（这次没连上，点重发）', text);
+        input.value = text; autosize();
+        setFish('off');
+      })
+      .then(function () {
+        send.disabled = false; busy = false;
+        // 只有还停在「想」才恢复成「通着」；上面 catch 已经设了「连不上」就别覆盖
+        if (fishState === 'thinking') setFish('ok');
+        hint.textContent = '';
+      });
+  }
+
+  function submit() {
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = ''; autosize();
+    deliver(text);
+  }
+
+  // ---- 表情包 ----
+  // 图库直接用 dsh-meme 那一份（$DSH_HOME/meme-packs），这里只是画个面板挑。
+  var memeData = null;
+  var memeFilter = '';
+  var memeShown = 0;
+  var MEME_PAGE = 48;          // 一次只挂这么多个 <img>：光一张 GIF 就快 1 MB，207 张一起来手机会卡住
+
+  function currentMemes() {
+    return ((memeData && memeData.items) || []).filter(function (one) { return !memeFilter || one.tag === memeFilter; });
+  }
+
+  function openMeme() {
+    var box = document.getElementById('meme-sheet');
+    if (!box) return;
+    box.classList.add('open');
+    if (memeData) { renderMemeGrid(true); return; }
+    document.getElementById('meme-grid').textContent = '读取中…';
+    fetch('memes', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        memeData = j || { items: [], tags: [] };
+        var n = document.getElementById('meme-count');
+        if (n) n.textContent = (memeData.count || 0) + ' 张';
+        renderMemeTags();
+        renderMemeGrid(true);
+      })
+      .catch(function () { document.getElementById('meme-grid').textContent = '读不到表情库（可能没连上）'; });
+  }
+
+  function renderMemeTags() {
+    var box = document.getElementById('meme-tags');
+    if (!box) return;
+    box.innerHTML = '';
+    var all = document.createElement('button');
+    all.textContent = '全部 ' + ((memeData && memeData.count) || 0);
+    all.className = memeFilter === '' ? 'on' : '';
+    all.addEventListener('click', function () { memeFilter = ''; renderMemeTags(); renderMemeGrid(true); });
+    box.appendChild(all);
+    ((memeData && memeData.tags) || []).forEach(function (one) {
+      var b = document.createElement('button');
+      b.textContent = one.tag + ' ' + one.count;
+      b.className = memeFilter === one.tag ? 'on' : '';
+      b.addEventListener('click', function () { memeFilter = one.tag; renderMemeTags(); renderMemeGrid(true); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderMemeGrid(reset) {
+    var grid = document.getElementById('meme-grid');
+    if (!grid || !memeData) return;
+    var items = currentMemes();
+    if (reset) { grid.innerHTML = ''; memeShown = 0; grid.scrollTop = 0; }
+    if (!items.length) { grid.textContent = '这个情绪下面还没有表情'; return; }
+    items.slice(memeShown, memeShown + MEME_PAGE).forEach(function (one) {
+      var b = document.createElement('button');
+      var img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      // 面板里只加载静帧缩略图；原图（GIF）等他点下去、显示到气泡里才拉
+      img.src = 'memethumb?id=' + encodeURIComponent(one.id);
+      img.alt = one.tag;
+      img.onerror = function () {
+        if (img.getAttribute('data-full')) return;
+        img.setAttribute('data-full', '1');
+        img.src = 'meme?id=' + encodeURIComponent(one.id);
+      };
+      b.appendChild(img);
+      b.addEventListener('click', function () { sendMeme(one.id); });
+      grid.appendChild(b);
+    });
+    memeShown = Math.min(items.length, memeShown + MEME_PAGE);
+  }
+
+  function sendMeme(id) {
+    var box = document.getElementById('meme-sheet');
+    if (box) box.classList.remove('open');
+    deliver('[[表情:' + id + ']]');
+  }
+
+  // ---- 夜间模式 ----
+  // 'auto'：只看钟点，22:00–07:00 才算夜里；'on'/'off' 手动接管。
+  // 故意不看系统的深色设置——手机长期开着深色模式的话，白天也会被带成夜间，
+  // 而这边白天要的是青白。
+  var NIGHT_KEY = 'anNight';
+  function nightMode() {
+    try { return localStorage.getItem(NIGHT_KEY) || 'auto'; } catch (e) { return 'auto'; }
+  }
+  function applyNight() {
+    var mode = nightMode(), night;
+    if (mode === 'on') night = true;
+    else if (mode === 'off') night = false;
+    else {
+      var hour = new Date().getHours();
+      night = hour >= 22 || hour < 7;
+    }
+    document.documentElement.classList.toggle('night', night);
+  }
+
+  // ---- 给她发照片 ----
+  // 手机选图 → 长边压到 1600 → 交给插件存在电脑上 → 把路径递给她，
+  // 她那边是个 agent，会自己 read_image 打开看。
+  function sendPhoto(file) {
+    if (!file) return;
+    var btn = document.getElementById('photo-btn');
+    var cam = document.getElementById('camera-btn');
+    if (btn) btn.classList.add('busy');
+    if (cam) cam.classList.add('busy');
+    toast('正在压照片…');
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function (blob) {
+          if (btn) btn.classList.remove('busy');
+      var cam2 = document.getElementById('camera-btn');
+      if (cam2) cam2.classList.remove('busy');
+          if (!blob) return toast('这张图处理不了');
+          fetch('photo', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+              if (!j || !j.path) return toast('传不上去：' + ((j && j.error) || '未知错误'));
+              // 发出去的是 [[img:绝对路径]]：自己这边渲染成图片气泡，
+              // 插件在 /say 里会把它翻成一句带路径的话，她拿去 read_image 就能看见
+              deliver('[[img:' + j.path + ']]');
+            })
+            .catch(function () { toast('传不上去，可能没连上'); });
+        }, 'image/jpeg', 0.78);
+      };
+      img.onerror = function () { if (btn) btn.classList.remove('busy'); toast('这张图读不出来'); };
+      img.src = reader.result;
+    };
+    reader.onerror = function () { if (btn) btn.classList.remove('busy'); toast('读不到这个文件'); };
+    reader.readAsDataURL(file);
+  }
+
+  // ---- 她主动说的话 ----
+  // 插件把「她在别处真说出口的话」排在 /inbox；这里只取新的，不把历史倒灌一遍。
+  var inboxCursor = null;
+  function pollInbox() {
+    var url = 'inbox' + (inboxCursor === null ? '?since=999999999' : '?since=' + inboxCursor);
+    fetch(url, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j) return;
+        if (inboxCursor === null) { inboxCursor = j.cursor || 0; return; }   // 第一次只对齐游标
+        inboxCursor = j.cursor || inboxCursor;
+        (j.items || []).forEach(function (one) {
+          if (!one || !one.text) return;
+          var line = String(one.text).trim();
+          bubble(line, false);
+          notifyAway('她找你', line);
+        });
+      })
+      .catch(function () { });
+  }
+
+  // ---- 小屋 ----
+  // 低画质版走 w/room-lite/：插件在 index.js 里往她的小屋页面注入三件事 ——
+  // devicePixelRatio 压到 1、关阴影和 MSAA、14 段动画视频改成要播才下载。
+  // 想看原画质就把这一行换回 'w/room/'。
+  var ROOM_PATH = 'w/room-lite/';
+  var roomTimer = 0;
+  var roomOpen = false;
+
+  /** 小屋的绝对地址（状态栏和「浏览器打开」都用它）。 */
+  function roomHref() {
+    try { return new URL(ROOM_PATH, location.href).href; } catch (e) { return ''; }
+  }
+  function roomLoading(on) {
+    var el = document.getElementById('room-loading');
+    if (el) el.classList.toggle('show', Boolean(on));
+  }
+  function setRoomStatus(text, bad) {
+    var el = document.getElementById('room-status');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = bad ? '#8C2F2F' : '#5B3A2C';
+    el.style.borderColor = bad ? '#E2B9B9' : '#E6D9C8';
+  }
+  function stopRoomProbe() {
+    if (roomTimer) { clearTimeout(roomTimer); roomTimer = 0; }
+  }
+
+  /**
+   * 盯到小屋真的画出画布为止：每 1.2 秒看一次，最多 15 秒。
+   * canvas 还是 300×150（HTML 的默认尺寸）就说明 three.js 没跑起来；
+   * 这时把她小屋页面里 #fault 的内容原样念出来 —— 那才是真正的原因，
+   * 不用再靠「白屏」猜。
+   */
+  function probeRoom(started) {
+    stopRoomProbe();
+    var waited = Date.now() - started;
+    var doc = null, canvas = null, fault = '';
+    try {
+      doc = roomFrame.contentDocument;
+    } catch (error) {
+      roomLoading(false);
+      setRoomStatus('小屋：读不到 iframe（' + (error.message || error) + '）', true);
+      return;
+    }
+    if (doc && doc.body) {
+      canvas = doc.querySelector ? doc.querySelector('canvas') : null;
+      var faultBox = doc.getElementById('fault');
+      fault = faultBox ? (faultBox.textContent || '').trim().replace(/\s+/g, ' ') : '';
+      if (canvas && canvas.width * canvas.height > 300 * 150) {
+        roomLoading(false);
+        setRoomStatus('小屋：画布 ' + canvas.width + '×' + canvas.height + (fault ? '\n' + fault : ''), Boolean(fault));
+        return;
+      }
+    }
+    // 她那边自己报了错就别干等，直接说原因
+    if (fault) {
+      roomLoading(false);
+      setRoomStatus('小屋：' + fault, true);
+      return;
+    }
+    if (waited > 15000) {
+      roomLoading(false);
+      setRoomStatus('小屋：15 秒还没画出画布'
+        + (canvas ? '（画布 ' + canvas.width + '×' + canvas.height + '）' : '')
+        + '，可能是这台手机的 WebView 跑不动 three.js，点「浏览器打开」试试', true);
+      return;
+    }
+    roomLoading(true);
+    setRoomStatus('小屋加载中… ' + Math.round(waited / 1000) + ' 秒', false);
+    roomTimer = setTimeout(function () { probeRoom(started); }, 1200);
+  }
+
+  function openRoom() {
+    // 先把遮罩显示出来，再给 iframe src：藏在 display:none 里加载，WebView 里
+    // three.js 会按 0×0 建画布，之后一直白。桌面 Chrome 会自己恢复，安卓不会。
+    sheet.classList.remove('open');
+    room.classList.add('open');
+    roomOpen = true;
+    stopRoomProbe();
+    var urlBox = document.getElementById('room-url');
+    if (urlBox) urlBox.textContent = roomHref();
+    roomLoading(true);
+    setRoomStatus('小屋加载中… 0 秒', false);
+    var started = Date.now();
+    // 先落 about:blank 再换真地址：同一个 src 连续赋值浏览器会当成没变，不重新加载。
+    // 每次带 ?t= 是为了绕开 no-store 之外的残留状态，子资源（three.js / 视频）照旧走缓存。
+    roomFrame.setAttribute('src', 'about:blank');
+    setTimeout(function () {
+      if (!roomOpen) return;      // 这 50 毫秒里已经被关掉了，就别再加载
+      roomFrame.setAttribute('src', ROOM_PATH + '?t=' + started);
+      probeRoom(started);
+    }, 50);
+  }
+  document.getElementById('close-room').addEventListener('click', function () {
+    roomOpen = false;
+    stopRoomProbe();
+    roomLoading(false);
+    room.classList.remove('open');
+    // 卸载 iframe：小屋是 three.js 场景，留着会在后台持续渲染，手机上会卡、也吃内存
+    roomFrame.setAttribute('src', 'about:blank');
+    setRoomStatus('', false);
+  });
+  document.getElementById('reload-room').addEventListener('click', function () {
+    roomOpen = true;
+    stopRoomProbe();
+    roomLoading(true);
+    setRoomStatus('小屋重载中…', false);
+    roomFrame.setAttribute('src', 'about:blank');
+    var started = Date.now();
+    setTimeout(function () {
+      if (!roomOpen) return;
+      roomFrame.setAttribute('src', ROOM_PATH + '?t=' + started);
+      probeRoom(started);
+    }, 60);
+    toast('小屋重载中…');
+  });
+  document.getElementById('open-in-browser').addEventListener('click', function () {
+    var url = roomHref();
+    try {
+      if (window.anNative && typeof window.anNative.openUrl === 'function') {
+        toast('正在用浏览器打开…');
+        window.anNative.openUrl(url);
+        setTimeout(function () {
+          // 没跳走的话页面还可见；这时把地址亮出来，别让人干等
+          if (!document.hidden) showFault('浏览器没跳过去。手动复制这个地址到浏览器打开：\n' + url);
+        }, 2600);
+        return;
+      }
+      copy(url);
+      showFault('这个壳没有原生桥（装的是旧版 APK），地址已复制：\n' + url + '\n用手机浏览器粘贴打开就能看小屋。');
+    } catch (error) {
+      showFault('调用原生打开失败：' + (error && error.message ? error.message : error) + '\n' + url);
+    }
+  });
+
+  // ---- 她的习惯 ----
+  function fillList(id, items) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = '';
+    var list = items || [];
+    if (!list.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '（她还没写这一块）';
+      box.appendChild(empty);
+      return;
+    }
+    list.forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      box.appendChild(li);
+    });
+  }
+
+  function loadHabits() {
+    var now = document.getElementById('h-now');
+    if (now) now.textContent = '读取中…';
+    fetch('habits', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (now && j && j.phase) {
+          now.className = 'habit-now ' + (j.phase.kind === 'peak' ? 'peak' : 'idle');
+          now.textContent = '这会儿：' + j.phase.label + ' · ' + j.phase.note;
+        }
+        fillList('h-day', j && j.day);
+        fillList('h-rules', j && j.rules);
+        fillList('h-habits', j && j.habits);
+      })
+      .catch(function () { if (now) now.textContent = '读不到她的习惯（可能没连上）'; });
+  }
+
+  // ---- 她的认识（room/认识/*.md，只读）----
+  function loadKnow() {
+    var list = document.getElementById('know-list');
+    var detail = document.getElementById('know-detail');
+    var tip = document.getElementById('know-tip');
+    if (detail) detail.hidden = true;
+    if (tip) tip.hidden = false;
+    if (!list) return;
+    list.hidden = false;
+    list.textContent = '读取中…';
+    fetch('know', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        list.innerHTML = '';
+        var pages = (j && j.pages) || [];
+        if (!pages.length) { list.textContent = '她还没写认识页'; return; }
+        pages.forEach(function (one) {
+          var row = document.createElement('button');
+          row.className = 'day-row';
+          var name = document.createElement('span');
+          name.className = 'p';
+          name.style.color = 'var(--text)';
+          name.style.fontSize = '13.5px';
+          name.textContent = one.title || one.page;
+          var size = document.createElement('span');
+          size.className = 'n';
+          size.textContent = Math.max(1, Math.round((one.bytes || 0) / 1024)) + 'K';
+          row.appendChild(name);
+          row.appendChild(size);
+          row.addEventListener('click', function () { openKnow(one.page); });
+          list.appendChild(row);
+        });
+      })
+      .catch(function () { list.textContent = '读不到（可能没连上）'; });
+  }
+
+  function openKnow(page) {
+    var list = document.getElementById('know-list');
+    var detail = document.getElementById('know-detail');
+    var body = document.getElementById('know-body');
+    var title = document.getElementById('know-title');
+    var tip = document.getElementById('know-tip');
+    if (!detail || !body) return;
+    if (list) list.hidden = true;
+    if (tip) tip.hidden = true;
+    detail.hidden = false;
+    if (title) title.textContent = page;
+    body.textContent = '读取中…';
+    fetch('know?page=' + encodeURIComponent(page), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        body.innerHTML = '';
+        if (!j || !j.text) {
+          body.textContent = (j && j.error) || '这一页读不到';
+          return;
+        }
+        renderRich(body, j.text);
+        body.scrollTop = 0;
+      })
+      .catch(function () { body.textContent = '读不到（可能没连上）'; });
+  }
+
+  // ---- 聊天记录（读她世界的 conversations，按天）----
+  var historyScope = 'shore';
+  var historyState = { day: '', items: [], hasMore: false, loading: false };
+
+  function dayDate(day) {
+    return new Date(day + 'T00:00:00');
+  }
+  function prettyDay(day) {
+    var d = dayDate(day);
+    return isNaN(d.getTime()) ? day : (d.getMonth() + 1) + '日';
+  }
+  function dayMonth(day) {
+    var d = dayDate(day);
+    return isNaN(d.getTime()) ? day.slice(0, 7) : d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月';
+  }
+  function dayTitle(day) {
+    var d = dayDate(day);
+    if (isNaN(d.getTime())) return day;
+    var now = new Date();
+    var md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    if (d.getFullYear() !== now.getFullYear()) return d.getFullYear() + '年' + md;
+    var same = d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    return same ? '今天 · ' + md : md;
+  }
+
+  function setScope(scope) {
+    historyScope = scope === 'all' ? 'all' : 'shore';
+    var shore = document.getElementById('scope-shore');
+    var all = document.getElementById('scope-all');
+    if (shore) shore.className = historyScope === 'shore' ? 'on' : '';
+    if (all) all.className = historyScope === 'all' ? 'on' : '';
+  }
+
+  // ---- 搜聊天记录 ----
+  /** 只取命中词前后一小段，别把整条塞进列表 */
+  function snippetOf(text, q) {
+    var flat = String(text).replace(/\s+/g, ' ');
+    var at = flat.toLowerCase().indexOf(q.toLowerCase());
+    if (at < 0) return flat.slice(0, 64);
+    var from = Math.max(0, at - 16);
+    var to = Math.min(flat.length, at + q.length + 36);
+    return (from > 0 ? '…' : '') + flat.slice(from, to) + (to < flat.length ? '…' : '');
+  }
+
+  function renderSearchHits(j) {
+    var box = document.getElementById('h-days');
+    if (!box) return;
+    box.innerHTML = '';
+    var hits = (j && j.hits) || [];
+    var head = document.createElement('div');
+    head.className = 'month-h';
+    head.textContent = hits.length
+      ? '找到 ' + hits.length + ' 条（扫了 ' + j.scanned + ' 条）'
+      : '没搜到「' + j.q + '」（扫了 ' + j.scanned + ' 条）';
+    box.appendChild(head);
+    hits.forEach(function (one) {
+      var row = document.createElement('button');
+      row.className = 'hit-row';
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = one.day.slice(5) + ' · ' + (one.who === 'me' ? '我' : '她') + ' · ' + fmt(one.at);
+      var txt = document.createElement('div');
+      txt.className = 'txt';
+      txt.textContent = snippetOf(one.text, j.q);
+      row.appendChild(meta);
+      row.appendChild(txt);
+      row.addEventListener('click', function () { openHistoryDay(one.day); });
+      box.appendChild(row);
+    });
+  }
+
+  function runHistorySearch() {
+    var input = document.getElementById('h-q');
+    var box = document.getElementById('h-days');
+    if (!input || !box) return;
+    var q = input.value.trim();
+    if (!q) return;
+    box.hidden = false;
+    box.textContent = '搜索中…';
+    fetch('history/search?q=' + encodeURIComponent(q) + '&scope=' + historyScope, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.hits) renderSearchHits(j);
+        else box.textContent = (j && j.error) || '搜不了';
+      })
+      .catch(function () { box.textContent = '搜不了（可能没连上）'; });
+  }
+
+  function loadHistoryDays() {
+    var box = document.getElementById('h-days');
+    var detail = document.getElementById('h-detail');
+    var tip = document.getElementById('h-tip');
+    var scopeRow = document.querySelector('.scope-row');
+    var searchRow = document.querySelector('.search-row');
+    if (detail) detail.hidden = true;
+    if (scopeRow) scopeRow.hidden = false;
+    if (searchRow) searchRow.hidden = false;
+    if (tip) tip.hidden = false;
+    if (!box) return;
+    box.hidden = false;
+    box.textContent = '读取中…';
+    fetch('history/days?scope=' + historyScope, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        box.innerHTML = '';
+        var days = (j && j.days) || [];
+        if (!days.length) { box.textContent = '还没有记录'; return; }
+        var lastMonth = '';
+        days.forEach(function (one) {
+          var month = dayMonth(one.day);
+          if (month !== lastMonth) {
+            lastMonth = month;
+            var head = document.createElement('div');
+            head.className = 'month-h';
+            head.textContent = month;
+            box.appendChild(head);
+          }
+          var row = document.createElement('button');
+          row.className = 'day-row';
+          var d = document.createElement('span');
+          d.className = 'd';
+          d.textContent = prettyDay(one.day);
+          var p = document.createElement('span');
+          p.className = 'p';
+          p.textContent = one.preview || '—';
+          var n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = (one.count || 0) + ' 条';
+          row.appendChild(d);
+          row.appendChild(p);
+          row.appendChild(n);
+          row.addEventListener('click', function () { openHistoryDay(one.day); });
+          box.appendChild(row);
+        });
+      })
+      .catch(function () { box.textContent = '读不到记录（可能没连上）'; });
+  }
+
+  /** 打开某一天：先给最近 100 条，往上滑再补更早的。 */
+  function openHistoryDay(day) {
+    var list = document.getElementById('h-days');
+    var detail = document.getElementById('h-detail');
+    var logBox = document.getElementById('h-log');
+    var title = document.getElementById('h-title');
+    var tip = document.getElementById('h-tip');
+    var more = document.getElementById('h-more');
+    var scopeRow = document.querySelector('.scope-row');
+    var searchRow = document.querySelector('.search-row');
+    if (!detail || !logBox) return;
+
+    historyState = { day: day, items: [], hasMore: false, loading: true };
+    if (list) list.hidden = true;
+    if (tip) tip.hidden = true;
+    if (scopeRow) scopeRow.hidden = true;
+    if (searchRow) searchRow.hidden = true;
+    if (more) more.hidden = true;
+    detail.hidden = false;
+    if (title) title.textContent = dayTitle(day);
+    logBox.textContent = '读取中…';
+
+    fetch('history?day=' + encodeURIComponent(day) + '&scope=' + historyScope + '&limit=100', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        logBox.innerHTML = '';
+        var items = (j && j.items) || [];
+        historyState.items = items;
+        historyState.hasMore = Boolean(j && j.hasMore);
+        historyState.loading = false;
+        if (!items.length) { logBox.textContent = '这天没有记录'; return; }
+        items.forEach(function (one) {
+          paint(String(one.text || ''), one.who === 'me', null, one.at, logBox);
+        });
+        logBox.scrollTop = 0;
+        if (more) more.hidden = !historyState.hasMore;
+      })
+      .catch(function () {
+        logBox.textContent = '读不到（可能没连上）';
+        historyState.loading = false;
+      });
+  }
+
+  /** 往上翻：取比当前最早那条更早的 100 条，插到前面，滚动位置不跳。 */
+  function loadOlderHistory() {
+    if (!historyState.hasMore || historyState.loading || !historyState.day) return;
+    var logBox = document.getElementById('h-log');
+    var more = document.getElementById('h-more');
+    if (!logBox || !historyState.items.length) return;
+    historyState.loading = true;
+    if (more) more.textContent = '正在取更早的…';
+    var oldest = historyState.items[0].at;
+    var keep = logBox.scrollHeight;
+
+    fetch('history?day=' + encodeURIComponent(historyState.day) + '&scope=' + historyScope + '&limit=100&before=' + oldest, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var older = (j && j.items) || [];
+        historyState.items = older.concat(historyState.items);
+        historyState.hasMore = Boolean(j && j.hasMore);
+        historyState.loading = false;
+        if (older.length) {
+          var stage = document.createElement('div');
+          older.forEach(function (one) {
+            paint(String(one.text || ''), one.who === 'me', null, one.at, stage);
+          });
+          var frag = document.createDocumentFragment();
+          while (stage.firstChild) frag.appendChild(stage.firstChild);
+          logBox.insertBefore(frag, logBox.firstChild);
+          logBox.scrollTop = logBox.scrollHeight - keep;
+        }
+        if (more) {
+          more.textContent = '↑ 上滑加载更早的';
+          more.hidden = !historyState.hasMore;
+        }
+      })
+      .catch(function () {
+        historyState.loading = false;
+        if (more) more.textContent = '取不到更早的了';
+      });
+  }
+
+  // ---- 抽屉分页 ----
+  function showPane(name) {
+    var panes = document.querySelectorAll('#sheet .pane');
+    for (var i = 0; i < panes.length; i++) {
+      panes[i].hidden = panes[i].getAttribute('data-pane') !== name;
+    }
+    var card = document.querySelector('#sheet .sheet-card');
+    if (card) card.scrollTop = 0;
+    if (name === 'habits') loadHabits();
+    if (name === 'history') loadHistoryDays();
+    if (name === 'know') loadKnow();
+    if (name === 'diary') loadDiary('');
+    // 进到相册/背景时才拉图：之前是先拉好再藏起来，WebView 里那些图就一直不加载
+    if (name === 'album' || name === 'bg') {
+      loadPhotos();
+      if (name === 'album') renderAlbum();
+      if (name === 'bg') renderBg();
+    }
+    if (name === 'settings') {
+      loadWorld();
+      loadControls();
+    }
+  }
+  function openMenu() {
+    sheet.classList.add('open');
+    showPane('menu');
+    refresh();
+  }
+
+  // ---- 世界数据（走我们自己的代理 w/...）----
+  function loadWorld() {
+    var today = new Date();
+    var iso = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
+    fetch('w/console/snapshot', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (snap) {
+        document.getElementById('s-name').textContent = snap.name || '—';
+        document.getElementById('s-world').textContent = snap.worldId || '—';
+        var life = snap.life || {};
+        document.getElementById('s-state').textContent = (snap.running ? '生活线开着' : '生活线停着') + (life.status ? ' · ' + life.status : '');
+        var budget = snap.budget || {};
+        var spent = budget.today && typeof budget.today.yuan === 'number' ? budget.today.yuan.toFixed(2) : '?';
+        document.getElementById('s-budget').textContent = (budget.daily == null ? '不限' : budget.daily + ' 元') + ' · 已用 ' + spent;
+        return fetch('w/console/activity?day=' + iso, { cache: 'no-store' }).then(function (r) { return r.json(); });
+      })
+      .then(function (acts) {
+        renderActivity(acts);
+      })
+      .catch(function () {
+        document.getElementById('s-state').textContent = '读不到世界状态（小屋/日记可能没装）';
+      });
+  }
+
+  // ---- 她的日记：按日期翻 ----
+  var diaryLoaded = '';
+
+  function isoOf(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  function loadDiary(day) {
+    var input = document.getElementById('diary-date');
+    var box = document.getElementById('s-diary');
+    if (!box) return;
+    var iso = day || (input && input.value) || isoOf(new Date());
+    if (input && input.value !== iso) input.value = iso;
+    if (diaryLoaded === iso) return;
+    diaryLoaded = iso;
+    box.textContent = '读取中…';
+    fetch('w/console/diary?date=' + iso, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        box.textContent = j && j.text ? j.text : '这天没有日记。';
+      })
+      .catch(function () { box.textContent = '读不到日记'; });
+  }
+
+  function shiftDiary(delta) {
+    var input = document.getElementById('diary-date');
+    var base = input && input.value ? new Date(input.value + 'T00:00:00') : new Date();
+    if (isNaN(base.getTime())) base = new Date();
+    base.setDate(base.getDate() + delta);
+    diaryLoaded = '';
+    loadDiary(isoOf(base));
+  }
+
+  function postWorld(path, body) {
+    return fetch('w/console/' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dsh-world': '1' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function loadControls() {
+    fetch('w/console/snapshot', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (snap) {
+      document.getElementById('s-life').textContent = snap.running ? '开着' : '停着';
+      var b = snap.budget || {};
+      if (document.activeElement.id !== 'i-budget') document.getElementById('i-budget').value = b.daily == null ? '' : b.daily;
+      var sc = snap.schedule || {};
+      if (document.activeElement.id !== 'i-review') document.getElementById('i-review').value = sc.review || '';
+      if (document.activeElement.id !== 'i-wake') document.getElementById('i-wake').value = sc.wake || '';
+      var mm = snap.memory || {};
+      if (document.activeElement.id !== 'i-turns') document.getElementById('i-turns').value = mm.turns || '';
+      var mods = snap.modules || {};
+      var box = document.getElementById('s-modules');
+      box.innerHTML = '';
+      [['wechat', '微信'], ['qq', 'QQ'], ['computer', '电脑'], ['desktop', '桌面'], ['cottage', '小屋']].forEach(function (pair) {
+        var key = pair[0], one = mods[key] || {};
+        var wrap = document.createElement('label');
+        wrap.className = 'chip' + (one.available === false ? ' off' : '');
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = one.enabled === true || one.running === true;
+        input.disabled = one.available === false;
+        input.addEventListener('change', function () { toggleModule(key, input); });
+        wrap.appendChild(input);
+        wrap.appendChild(document.createTextNode(pair[1]));
+        box.appendChild(wrap);
+      });
+    }).catch(function () { });
+
+    fetch('w/console/prompts', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      var form = document.getElementById('persona-form');
+      if (form.getAttribute('data-filled') === '1') return; // 别冲掉正在编辑的内容
+      form.innerHTML = '';
+      var persona = j.persona || {};
+      ['名字', '她是谁', '性格', '说话方式', '愿景', '补充'].forEach(function (layer) {
+        var label = document.createElement('label');
+        label.textContent = layer;
+        var area = document.createElement('textarea');
+        area.setAttribute('data-layer', layer);
+        area.value = persona[layer] || '';
+        form.appendChild(label);
+        form.appendChild(area);
+      });
+      form.setAttribute('data-filled', '1');
+    }).catch(function () { });
+  }
+
+  function toggleModule(key, input) {
+    var body = {};
+    body[key] = input.checked;
+    postWorld('modules', body).then(function () {
+      toast((input.checked ? '打开了 ' : '关掉了 ') + key);
+    }).catch(function (e) {
+      input.checked = !input.checked;
+      toast('没改成：' + e.message);
+    });
+  }
+
+  function applyBackground() {
+    var bg = data && data.settings ? data.settings.background : '';
+    if (!bg) {
+      document.body.style.backgroundImage = '';
+      return;
+    }
+    if (bg.indexOf('file:') === 0) {
+      document.body.style.backgroundImage = "url('bg?v=" + Date.now() + "')";
+      return;
+    }
+    if (bg.indexOf('photo:') === 0) {
+      document.body.style.backgroundImage = "url('w/console/photo?id=" + encodeURIComponent(bg.slice(6)) + "')";
+      return;
+    }
+    document.body.style.backgroundImage = '';
+  }
+
+  /** 活动按小时摊开：一格里只放这个小时里发生过的事。 */
+  function renderActivity(acts) {
+    var box = document.getElementById('s-today');
+    var sum = document.getElementById('s-today-sum');
+    box.innerHTML = '';
+    if (!Array.isArray(acts) || !acts.length) {
+      sum.textContent = '今天还没留下记录。';
+      return;
+    }
+    var byHour = {};
+    acts.forEach(function (one) {
+      var h = new Date(one.time).getHours();
+      if (!isFinite(h)) h = 0;
+      (byHour[h] = byHour[h] || []).push(one);
+    });
+    var hours = Object.keys(byHour).map(Number).sort(function (a, b) { return a - b; });
+    sum.textContent = '共 ' + acts.length + ' 条，散在 ' + hours.length + ' 个小时里';
+    hours.forEach(function (hour) {
+      var group = document.createElement('div');
+      group.className = 'hour';
+      var head = document.createElement('span');
+      head.className = 'hl';
+      head.textContent = ('0' + hour).slice(-2) + ':00';
+      group.appendChild(head);
+      var ul = document.createElement('ul');
+      byHour[hour].forEach(function (one) {
+        var li = document.createElement('li');
+        if (one.status && one.status !== 'ok') li.className = 'bad';
+        var tool = document.createElement('span');
+        tool.className = 'tool';
+        tool.textContent = (one.tool || '?') + ' ';
+        var s = document.createElement('span');
+        s.className = 's';
+        var text = '';
+        try { var parsed = JSON.parse(one.summary); text = parsed.text || parsed.summary || one.summary; } catch (e) { text = one.summary || ''; }
+        s.textContent = hhmm(one.time) + ' ' + String(text).slice(0, 180);
+        li.appendChild(tool);
+        li.appendChild(s);
+        ul.appendChild(li);
+      });
+      group.appendChild(ul);
+      box.appendChild(group);
+    });
+  }
+
+  // ---- 大图 ----
+  var lightbox = document.getElementById('lightbox');
+  var lbImg = document.getElementById('lb-img');
+  var lbPhoto = null;
+
+  function openLightbox(src, photoId) {
+    lbPhoto = photoId || null;
+    lbImg.src = src;
+    lightbox.classList.add('open');
+  }
+
+  function closeLightbox() {
+    lightbox.classList.remove('open');
+    lbImg.removeAttribute('src');
+  }
+
+  document.getElementById('lb-close').addEventListener('click', closeLightbox);
+  lightbox.addEventListener('click', function (e) { if (e.target === lightbox) closeLightbox(); });
+  document.getElementById('lb-use').addEventListener('click', function () {
+    closeLightbox();
+    if (!lbPhoto) return toast('这张不能用作背景');
+    try { localStorage.removeItem('anBg'); } catch (e) { }
+    setBackground('photo:' + lbPhoto);
+  });
+
+  // ---- 手机相册（传上来存电脑里，所有设备都能看到）----
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 1280;
+        var scale = Math.min(1, max / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        if (canvas.toBlob) {
+          canvas.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('压不出来这张图')); }, 'image/jpeg', 0.78);
+        } else {
+          reject(new Error('这个浏览器太老，压不了图'));
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('这张图读不出来')); };
+      img.src = url;
+    });
+  }
+
+  document.getElementById('bg-file').addEventListener('change', function (event) {
+    var file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    toast('正在传这张图…');
+    shrink(file).then(function (blob) {
+      return fetch('bg', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+          return j;
+        }); });
+    }).then(function (j) {
+      if (data) data.settings.background = j.background;
+      applyBackground();
+      markBackground();
+      toast('背景换好了（电脑那边也存着）');
+    }).catch(function (error) {
+      toast('没换成：' + error.message);
+    });
+  });
+
+  // 岸这个壳没开系统选图，点不动时用手机浏览器打开同一条地址来选
+  document.getElementById('b-open-browser').addEventListener('click', function () {
+    copy(location.href);
+    toast('地址已复制，用手机浏览器打开它就能选图');
+  });
+
+  function markBackground() {
+    var bg = data && data.settings ? data.settings.background : '';
+    var cells = document.querySelectorAll('#bg-grid .cell');
+    for (var i = 0; i < cells.length; i++) {
+      var cell = cells[i];
+      cell.classList.toggle('on', (cell.getAttribute('data-bg') || '') === (bg || ''));
+    }
+  }
+
+  // 相册/背景共用的图片列表。手机上一次解码 24 张 2 MB 的 PNG 会卡死，
+  // 所以分批渲染 + loading=lazy，靠「更多」继续加载。
+  var photoList = [];
+  var photoShown = 6;
+
+  function photoCell(photo, forBg) {
+    var cell = document.createElement('div');
+    cell.className = 'cell';
+    if (forBg) cell.setAttribute('data-bg', 'photo:' + photo.id);
+    var img = document.createElement('img');
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.src = 'thumb?w=320&id=' + encodeURIComponent(photo.id);
+    cell.appendChild(img);
+    cell.addEventListener('click', function () { openLightbox('w/console/photo?id=' + encodeURIComponent(photo.id), photo.id); });
+    return cell;
+  }
+
+  function moreCell(box) {
+    var more = document.createElement('div');
+    more.className = 'cell plain';
+    more.textContent = '更多';
+    more.addEventListener('click', function () { photoShown += 6; renderAlbum(); renderBg(); });
+    box.appendChild(more);
+  }
+
+  function renderAlbum() {
+    var box = document.getElementById('album-grid');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!photoList.length) {
+      document.getElementById('album-tip').textContent = '她还没拍过照片。';
+      return;
+    }
+    photoList.slice(0, photoShown).forEach(function (photo) { box.appendChild(photoCell(photo, false)); });
+    if (photoList.length > photoShown) moreCell(box);
+    document.getElementById('album-tip').textContent = '点一张看大图；大图里可以「用作背景」。共 ' + photoList.length + ' 张。';
+  }
+
+  function renderBg() {
+    var box = document.getElementById('bg-grid');
+    if (!box) return;
+    box.innerHTML = '';
+    var plain = document.createElement('div');
+    plain.className = 'cell plain';
+    plain.textContent = '默认';
+    plain.setAttribute('data-bg', '');
+    plain.addEventListener('click', function () {
+      try { localStorage.removeItem('anBg'); } catch (e) { }
+      setBackground('');
+    });
+    box.appendChild(plain);
+    photoList.slice(0, photoShown).forEach(function (photo) { box.appendChild(photoCell(photo, true)); });
+    if (photoList.length > photoShown) moreCell(box);
+    markBackground();
+  }
+
+  function loadPhotos(force) {
+    if (photosLoaded && !force) return;
+    photosLoaded = true;
+    document.getElementById('album-tip').textContent = '正在读相册…';
+    fetch('w/console/photos?limit=48&offset=0', { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('相册接口 HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        photoList = j.photos || [];
+        renderAlbum();
+        renderBg();
+      })
+      .catch(function () {
+        document.getElementById('album-tip').textContent = '相册读不出来（她还没拍过照，或相册没装）。';
+        document.getElementById('bg-grid').innerHTML = '<div class="tip">相册读不出来。</div>';
+      });
+  }
+
+  function setBackground(bg) {
+    fetch('settings', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ background: bg })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.settings) { data.settings = j.settings; }
+      applyBackground(); markBackground();
+      toast(bg ? '背景换好了' : '回到默认背景');
+    }).catch(function () { toast('没存下来'); });
+  }
+
+  // ---- 设置抽屉 ----
+  function render() {
+    if (!data) return;
+    var t = data.tunnel || {};
+    var s = data.settings || {};
+    var flying = data.inflight ? ('一条在飞（已等 ' + Math.round((data.inflight.waitedMs || 0) / 1000) + 's）') : '空闲';
+    document.getElementById('s-tunnel').textContent = s.tunnel === 'cloudflare'
+      ? (t.on ? (data.publicUrl ? '已开' : '正在开…') : (t.lastError || '未连上')) : '关';
+    var lan = (data.urls && data.urls[0]) || '';
+    var lanEl = document.getElementById('s-lan');
+    lanEl.textContent = lan ? ('本机：' + lan) : '本机地址：未知';
+    lanEl.className = 'addr' + (lan ? '' : ' empty');
+    var pubEl = document.getElementById('s-pub');
+    pubEl.textContent = data.publicUrl ? ('跨网：' + data.publicUrl) : '跨网：未开';
+    pubEl.className = 'addr' + (data.publicUrl ? '' : ' empty');
+    if (s.pageTitle) title.textContent = s.pageTitle;
+    applyBackground();
+  }
+
+  function refresh() {
+    return fetch('settings', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        data = j;
+        var box = document.getElementById('i-listen');
+        if (box && j && j.settings) box.checked = j.settings.listen === true;
+        render();
+        return j;
+      })
+      .catch(function () { });
+  }
+
+  function openSheet(name) {
+    sheet.classList.add('open');
+    showPane(name || 'menu');
+    refresh();
+    loadControls();
+  }
+
+  document.getElementById('menu-btn').addEventListener('click', function () {
+    var quick = document.getElementById('quick-sheet');
+    if (quick) quick.classList.add('open');
+  });
+
+  // 快捷面板：表情 / 相册 / 拍照 / 文件 / 设置
+  (function () {
+    var quick = document.getElementById('quick-sheet');
+    if (!quick) return;
+    quick.addEventListener('click', function (e) {
+      if (e.target === quick) quick.classList.remove('open');
+    });
+    Array.prototype.forEach.call(quick.querySelectorAll('.quick-btn'), function (btn) {
+      btn.addEventListener('click', function () {
+        var kind = btn.getAttribute('data-quick');
+        quick.classList.remove('open');
+        if (kind === 'settings') { openSheet('menu'); return; }
+        var target = {
+          meme: 'meme-btn',
+          photo: 'photo-file',
+          camera: 'camera-file',
+          file: 'any-file',
+        }[kind];
+        var el = target ? document.getElementById(target) : null;
+        if (!el) return;
+        if (el.tagName === 'INPUT') el.value = '';
+        el.click();
+      });
+    });
+  })();
+  sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.classList.remove('open'); });
+  document.getElementById('b-close').addEventListener('click', function () { sheet.classList.remove('open'); });
+  // 聊天记录里「返回日期列表」
+  var hBack = document.getElementById('h-back');
+  if (hBack) hBack.addEventListener('click', loadHistoryDays);
+
+  // 认识页：返回列表 + 页内 [[链接]] 点击
+  var knowBack = document.getElementById('know-back');
+  if (knowBack) knowBack.addEventListener('click', loadKnow);
+  var knowBody = document.getElementById('know-body');
+  if (knowBody) {
+    knowBody.addEventListener('click', function (event) {
+      var t = event.target;
+      if (t && t.className === 'know-link') {
+        var page = t.getAttribute('data-page');
+        if (page) openKnow(page);
+      }
+    });
+  }
+
+  // 只看岸 / 全部
+  var scopeShore = document.getElementById('scope-shore');
+  var scopeAll = document.getElementById('scope-all');
+  if (scopeShore) scopeShore.addEventListener('click', function () { setScope('shore'); loadHistoryDays(); });
+  if (scopeAll) scopeAll.addEventListener('click', function () { setScope('all'); loadHistoryDays(); });
+
+  // 滚到顶就补更早的
+  var hLog = document.getElementById('h-log');
+  if (hLog) {
+    hLog.addEventListener('scroll', function () {
+      if (hLog.scrollTop < 40) loadOlderHistory();
+    }, { passive: true });
+  }
+
+  // 搜记录
+  var hSearch = document.getElementById('h-search');
+  var hQ = document.getElementById('h-q');
+  if (hSearch) hSearch.addEventListener('click', runHistorySearch);
+  if (hQ) {
+    hQ.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        runHistorySearch();
+      }
+    });
+  }
+
+  // 日记翻页
+  var diaryPrev = document.getElementById('diary-prev');
+  var diaryNext = document.getElementById('diary-next');
+  var diaryInput = document.getElementById('diary-date');
+  if (diaryPrev) diaryPrev.addEventListener('click', function () { shiftDiary(-1); });
+  if (diaryNext) diaryNext.addEventListener('click', function () { shiftDiary(1); });
+  if (diaryInput) diaryInput.addEventListener('change', function () { loadDiary(diaryInput.value); });
+
+  // 菜单项：小屋直接开，其余切分页
+  var menuItems = document.querySelectorAll('.menu-item');
+  for (var mi = 0; mi < menuItems.length; mi++) {
+    menuItems[mi].addEventListener('click', function (event) {
+      var go = (event.currentTarget.getAttribute('data-go') || '');
+      if (go === 'room') return openRoom();
+      openSheet(go);
+    });
+  }
+  var backs = document.querySelectorAll('#sheet .back');
+  for (var bi = 0; bi < backs.length; bi++) {
+    backs[bi].addEventListener('click', function () { showPane('menu'); });
+  }
+  document.getElementById('b-copy-lan').addEventListener('click', function () { copy(data && data.urls && data.urls[0]); });
+  document.getElementById('b-copy-pub').addEventListener('click', function () { copy(data && data.publicUrl); });
+  document.getElementById('b-restart').addEventListener('click', function () {
+    toast('正在重连…');
+    fetch('tunnel', { method: 'POST' }).then(refresh).then(function () { setTimeout(refresh, 6000); });
+  });
+  document.getElementById('b-toggle').addEventListener('click', function () {
+    var on = data && data.settings && data.settings.tunnel === 'cloudflare';
+    var next = on ? '' : 'cloudflare';
+    toast(next ? '正在开跨网…' : '关掉了跨网');
+    fetch('settings', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tunnel: next })
+    }).then(refresh).then(function () { if (next) { setTimeout(refresh, 8000); setTimeout(refresh, 16000); } });
+  });
+  // ---- 写操作 ----
+  function run(button, work, okText) {
+    button.disabled = true;
+    return work().then(function () {
+      toast(okText);
+      setTimeout(loadControls, 600);
+      setTimeout(loadWorld, 600);
+    }).catch(function (error) {
+      toast('没改成：' + error.message);
+    }).then(function () { button.disabled = false; });
+  }
+
+  document.getElementById('b-life').addEventListener('click', function (event) {
+    var on = document.getElementById('s-life').textContent === '开着';
+    if (!on && !window.confirm('要把她的生活线开起来吗？（会开始按作息过自己的日子）')) return;
+    if (on && !window.confirm('要把她的生活线停掉吗？停了家会话也会跟着收起来。')) return;
+    run(event.target, function () { return postWorld(on ? 'stop' : 'start', {}); }, on ? '生活线停了' : '生活线开了');
+  });
+
+  document.getElementById('b-budget').addEventListener('click', function (event) {
+    var raw = document.getElementById('i-budget').value.trim();
+    var daily = raw === '' ? null : Number(raw);
+    if (daily !== null && (!isFinite(daily) || daily < 0)) return toast('数字不对');
+    run(event.target, function () { return postWorld('budget', { daily: daily }); }, '预算改好了');
+  });
+
+  document.getElementById('b-review').addEventListener('click', function (event) {
+    var v = document.getElementById('i-review').value;
+    if (!v) return toast('先选个时间');
+    run(event.target, function () { return postWorld('schedule', { review: v }); }, '回顾时间改好了');
+  });
+
+  document.getElementById('b-wake').addEventListener('click', function (event) {
+    var v = document.getElementById('i-wake').value;
+    if (!v) return toast('先选个时间');
+    run(event.target, function () { return postWorld('schedule', { wake: v }); }, '起床时间改好了');
+  });
+
+  document.getElementById('b-turns').addEventListener('click', function (event) {
+    var v = Number(document.getElementById('i-turns').value);
+    if (!isFinite(v) || v < 1) return toast('轮数要大于 1');
+    run(event.target, function () { return postWorld('memory', { turns: Math.round(v) }); }, '记忆窗口改好了');
+  });
+
+  document.getElementById('b-weather').addEventListener('click', function (event) {
+    var v = document.getElementById('i-weather').value;
+    run(event.target, function () { return postWorld('cottage/weather', { weather: v }); }, '小屋天气变了');
+  });
+
+  document.getElementById('b-room-install').addEventListener('click', function (event) {
+    run(event.target, function () { return postWorld('room/install', {}); }, '小屋装好了（可能要重启 DSH 才看得见新版本）');
+  });
+
+  document.getElementById('b-apply-home').addEventListener('click', function (event) {
+    run(event.target, function () { return postWorld('apply-home', {}); }, '已让她把家会话重新应用并压缩');
+  });
+
+  // 手机接通了，用一次对话告诉她工具在哪、规矩是什么
+  document.getElementById('b-teach-phone').addEventListener('click', function () {
+    var text = '手机接通了：你的屏幕我能看见，也能点、能滑、能按键。'
+      + '工具在 D:\\小肥鱼工作台\\岸桥v2\\_tools\\phone.mjs（shot 截图 / tap x y / swipe / key back / shell "命令"），'
+      + '手机是 192.168.1.100:5555，adb 在 D:\\platform-tools\\adb.exe，断了就 adb connect 192.168.1.100:5555。'
+      + '规矩我写进 room\\怎么用手机.md 了：点之前先截图、坐标按 1080x2504 算；钱、删东西、替我给别人发消息，都要先问我；23:30 以后别碰。'
+      + '你先截一张看看，告诉我你在哪儿。';
+    sheet.classList.remove('open');
+    deliver(text);
+    toast('把手机的事递给她了');
+  });
+
+  // 把「怎么回我一个表情」这件事直接讲给她听：不改她的世界提示词，用一次对话教会
+  document.getElementById('b-teach-meme').addEventListener('click', function () {
+    var text = '跟你说个新玩法：以后你想给我发表情，就在回复里单独占一行写 [[表情:库/情绪/文件名]]，'
+      + '我手机上会直接把它显示成图。表情都在 D:\\.dsh\\meme-packs 下面，按 <库>/memes/<情绪>/<文件名> 分，'
+      + '现在是 deepseek-chan-emotes 和 wojingjing-001 两个库、18 个情绪、207 张。'
+      + '想挑哪张就自己列一下目录；格式写错了我这边只会显示原文，不会丢消息。';
+    sheet.classList.remove('open');
+    deliver(text);
+    toast('把规矩递给她了');
+  });
+
+  document.getElementById('b-persona').addEventListener('click', function (event) {
+    var layers = {};
+    var areas = document.querySelectorAll('#persona-form textarea');
+    for (var i = 0; i < areas.length; i++) layers[areas[i].getAttribute('data-layer')] = areas[i].value;
+    if (!window.confirm('保存会直接改她的 persona.md，确定？')) return;
+    run(event.target, function () { return postWorld('persona', layers); }, '人格存好了');
+  });
+
+  document.getElementById('b-clear').addEventListener('click', function () {
+    try { localStorage.clear(); } catch (e) { }
+    history = [];
+    inboxCursor = null;
+    log.innerHTML = '';
+    toast('已清空，重开 App 就是新的');
+  });
+
+  // 表情面板
+  (function () {
+    var btn = document.getElementById('meme-btn');
+    var box = document.getElementById('meme-sheet');
+    if (btn) btn.addEventListener('click', openMeme);
+    if (box) box.addEventListener('click', function (e) { if (e.target === box) box.classList.remove('open'); });
+    var close = document.getElementById('meme-close');
+    if (close && box) close.addEventListener('click', function () { box.classList.remove('open'); });
+    // 滚到底部就再挂一批
+    var grid = document.getElementById('meme-grid');
+    if (grid) {
+      grid.addEventListener('scroll', function () {
+        if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 140 && memeShown < currentMemes().length) {
+          renderMemeGrid(false);
+        }
+      }, { passive: true });
+    }
+  })();
+
+  // 测试通知：验证壳里的桥通不通
+  var testNotify = document.getElementById('b-test-notify');
+  if (testNotify) {
+    testNotify.addEventListener('click', function () {
+      if (!window.anNative || typeof window.anNative.notify !== 'function') {
+        toast('这个壳没有通知桥（要装「岸-通知版」）');
+        return;
+      }
+      try {
+        window.anNative.notify('岸', '这是一条测试通知，收到就说明桥通了');
+        toast('已发出，看通知栏');
+      } catch (e) {
+        toast('发不出去：' + (e.message || e));
+      }
+    });
+  }
+
+  // 发照片：选一张 → 压 → 传到电脑 → 把路径递给她
+  (function () {
+    var btn = document.getElementById('photo-btn');
+    var file = document.getElementById('photo-file');
+    if (!btn || !file) return;
+    btn.addEventListener('click', function () { file.value = ''; file.click(); });
+    file.addEventListener('change', function () {
+      if (file.files && file.files[0]) sendPhoto(file.files[0]);
+    });
+  })();
+
+  // 拍照：input 带 capture，壳里会直接开相机；拍完和选图走同一条发送路径
+  (function () {
+    var btn = document.getElementById('camera-btn');
+    var file = document.getElementById('camera-file');
+    if (!btn || !file) return;
+    btn.addEventListener('click', function () { file.value = ''; file.click(); });
+    file.addEventListener('change', function () {
+      if (file.files && file.files[0]) sendPhoto(file.files[0]);
+    });
+  })();
+
+  // 发文件：不限类型，传上去把路径递给她（文本她自己 read，图片 read_image）
+  (function () {
+    var btn = document.getElementById('file-btn');
+    var input = document.getElementById('any-file');
+    if (!btn || !input) return;
+    btn.addEventListener('click', function () { input.value = ''; input.click(); });
+    input.addEventListener('change', function () {
+      var picked = input.files && input.files[0];
+      if (!picked) return;
+      if (picked.size > 20 * 1024 * 1024) { toast('这个太大了（上限 20 MB）'); return; }
+      btn.classList.add('busy');
+      toast('正在传…');
+      fetch('upload?name=' + encodeURIComponent(picked.name), {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: picked
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          btn.classList.remove('busy');
+          if (!j || !j.path) return toast('传不上去：' + ((j && j.error) || '未知错误'));
+          deliver('[文件] ' + (j.name || picked.name) + '，在 ' + j.path);
+        })
+        .catch(function () { btn.classList.remove('busy'); toast('传不上去，可能没连上'); });
+    });
+  })();
+
+  // 夜间模式：选完只存本机，不占插件配置
+  (function () {
+    var sel = document.getElementById('i-night');
+    if (!sel) return;
+    sel.value = nightMode();
+    sel.addEventListener('change', function () {
+      try { localStorage.setItem(NIGHT_KEY, sel.value); } catch (e) { }
+      applyNight();
+      toast(sel.value === 'auto' ? '夜里自动变暗' : sel.value === 'on' ? '一直用夜间' : '一直用白天');
+    });
+  })();
+
+  // 「她主动说的」开关：存到插件那边，插件才知道要不要收集
+  (function () {
+    var box = document.getElementById('i-listen');
+    if (!box) return;
+    box.addEventListener('change', function () {
+      var want = box.checked;
+      fetch('settings', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ listen: want })
+      }).then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j || !j.ok) throw new Error((j && j.error) || '没存上');
+          toast(want ? '她主动说的会推过来' : '只推你问的');
+        })
+        .catch(function () { box.checked = !want; toast('没存上，可能没连上'); });
+    });
+  })();
+
+  send.addEventListener('click', submit);
+  input.addEventListener('input', autosize);
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+  });
+
+  // 开机前先把上次的话接回来、定好明暗、对齐「她主动说的」游标
+  applyNight();
+  setInterval(applyNight, 60000);
+  restoreHistory();
+  pollInbox();
+  setInterval(pollInbox, 5000);
+
+  // 把地址交给常驻服务：App 切到后台、WebView 被挂起时，靠它轮询并发通知
+  (function () {
+    try {
+      if (!window.anNative || typeof window.anNative.watch !== 'function') return;
+      var base = location.href.replace(/\/chat.*$/, '');
+      if (/^https?:\/\//.test(base)) window.anNative.watch(base);
+    } catch (e) { /* 起不来也还有页面自己的轮询 */ }
+  })();
+
+  // 小窗里先放个待机动作，等 setFish 接手；顺手把点她要用的「挥手」也拉好
+  playPet('idle');
+  startPetLoop();
+  setTimeout(function () { petBankOf('poke'); }, 3000);
+
+  // ---- 可拖动：左下角菜单球、右下角小人 ----
+  // 位置记在 localStorage，下次打开还在那儿。拖完那一下不算点击。
+  function makeDraggable(el, key) {
+    if (!el) return;
+    var startX = 0, startY = 0, baseLeft = 0, baseBottom = 0;
+    var moved = false, dragging = false, lastTapAt = 0;
+
+    function begin(clientX, clientY) {
+      var r = el.getBoundingClientRect();
+      startX = clientX; startY = clientY;
+      baseLeft = r.left;
+      baseBottom = window.innerHeight - r.bottom;
+      moved = false; dragging = true;
+      el.style.transition = 'none';
+    }
+
+    function move(clientX, clientY, event) {
+      if (!dragging) return;
+      var dx = clientX - startX;
+      var dy = clientY - startY;
+      if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+      moved = true;
+      if (event && event.cancelable) event.preventDefault();
+      var w = el.offsetWidth || 40;
+      var h = el.offsetHeight || 40;
+      var left = Math.min(Math.max(0, baseLeft + dx), Math.max(0, window.innerWidth - w));
+      var bottom = Math.min(Math.max(0, baseBottom - dy), Math.max(0, window.innerHeight - h));
+      el.style.left = left + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = bottom + 'px';
+      el.style.top = 'auto';
+    }
+
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      el.style.transition = '';
+      if (!moved) return;
+      lastTapAt = Date.now();
+      try {
+        localStorage.setItem(key, JSON.stringify({ left: el.style.left, bottom: el.style.bottom }));
+      } catch (e) { /* 存不了就算了，下次从默认位置开始 */ }
+    }
+
+    // 拖完那一下不要当成点击（菜单会弹出来、点她会挥手）
+    el.addEventListener('click', function (event) {
+      if (Date.now() - lastTapAt < 350) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+    }, true);
+
+    el.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      if (t) begin(t.clientX, t.clientY);
+    }, { passive: true });
+    el.addEventListener('touchmove', function (e) {
+      var t = e.touches[0];
+      if (t) move(t.clientX, t.clientY, e);
+    }, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+
+    // 鼠标（桌面 / 投屏调试）
+    el.addEventListener('mousedown', function (e) {
+      begin(e.clientX, e.clientY);
+      function onMove(ev) { move(ev.clientX, ev.clientY, ev); }
+      function onUp() {
+        end();
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      }
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  function restoreDraggable(el, key) {
+    if (!el) return;
+    try {
+      var saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (saved && saved.left && saved.bottom) {
+        el.style.left = saved.left;
+        el.style.right = 'auto';
+        el.style.bottom = saved.bottom;
+        el.style.top = 'auto';
+      }
+    } catch (e) { /* 坏数据就当没存过 */ }
+  }
+
+  restoreDraggable(document.getElementById('menu-btn'), 'an.pos.menu');
+  restoreDraggable(document.getElementById('pet'), 'an.pos.pet');
+  makeDraggable(document.getElementById('menu-btn'), 'an.pos.menu');
+  makeDraggable(document.getElementById('pet'), 'an.pos.pet');
+
+  check(2);
+  setInterval(function () { check(2); }, 30000);
+
+  // 这个壳到底什么版本：小屋/相册白屏时，这行字能立刻说明问题
+  try {
+    var ua = navigator.userAgent || '';
+    var m = /Chrome\/(\d+)/.exec(ua);
+    var ver = m ? m[1] : '未知';
+    var hasMap = (typeof HTMLScriptElement !== 'undefined' && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap')) ? '支持' : '不支持';
+    var gl = '';
+    try { gl = document.createElement('canvas').getContext('webgl2') ? '有' : '没有'; } catch (e) { gl = '没有'; }
+    var bridge = (window.anNative && typeof window.anNative.openUrl === 'function') ? '有' : '无';
+    document.getElementById('about-tip').textContent = '这个壳：Chrome ' + ver + ' · import map ' + hasMap + ' · WebGL2 ' + gl + ' · 原生桥 ' + bridge;
+  } catch (e) { }
+  refresh();
+  setInterval(function () { if (sheet.classList.contains('open')) refresh(); }, 5000);
+})();
+</script>
+</body>
+</html>

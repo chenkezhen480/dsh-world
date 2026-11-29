@@ -1,0 +1,29 @@
+{
+  "name": "dsh-an-shore",
+  "version": "0.1.0",
+  "description": "岸：给 dsh-world 的鲸鲸开一个手机直连的极简聊天口 —— 端口开在 DSH 进程里，随 DSH 启停，不需要另起任何程序。",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "schemastery": "^3.18.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
