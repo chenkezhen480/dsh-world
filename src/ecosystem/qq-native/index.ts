@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -16,6 +16,7 @@ import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
 import type { NativePatch } from '../qq/route.ts';
 import { insideDir, type InWorld } from '../../worldScope.ts';
 import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
+import { createQqDirectory } from './directory.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -199,6 +200,10 @@ export interface QqTransport {
   sendCustomFace?(emojiId: string, target: { groupId?: string; userId?: string }): Promise<{ messageId: string }>;
   /** 发一条 QQ 空间说说；测试替身可以不实现。 */
   publishQzone?(content: string): Promise<{ tid: string }>;
+  /** 获取群资料（群名）；测试替身可以不实现。 */
+  getGroupInfo?(groupId: string): Promise<{ name: string }>;
+  /** 获取群成员资料（群名片/昵称）；测试替身可以不实现。 */
+  getGroupMemberInfo?(groupId: string, userId: string): Promise<{ card: string; nickname: string }>;
 }
 
 /** createBridge 认的那几个选项，通道只用到这几个。 */
@@ -214,7 +219,16 @@ export interface QqTransportOptions {
 /** One message to send, kept as it was so a retry sends exactly the same. */
 interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[] }
 /** What one conversation said while its words were gathering. */
-interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: string }
+interface Gathered {
+  text: string;
+  identity: SpeakerIdentity;
+  who: string;
+  images: QqImageSegment[];
+  messageId: string;
+  quoted?: true;
+  sentAt?: string;
+  segments?: Array<{ type?: string; data?: Record<string, unknown> }>;
+}
 
 /**
  * QQ as another way into the same home, without a bridge process in between.
@@ -240,11 +254,39 @@ export function createQqNativeModule(deps: {
   /** 传输层；不给就用真身（snowluma.js 那条线）。测试靠它把合成事件灌进来。 */
   transport?(options: QqTransportOptions): QqTransport;
 }) {
+  const directory = createQqDirectory({
+    getGroupInfo: id => client?.getGroupInfo ? client.getGroupInfo(id) : Promise.reject(new Error('unsupported')),
+    getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
+  });
   const home = createQqHome({ ctx: deps.ctx, home: deps.home, inWorld: deps.inWorld, timeZone: deps.timeZone });
   const seen = recentIds(SEEN_LIMIT);
   // 她说出去的消息 id。有人引用她的话，引用的就是这个 id。
   const sentIds = recentIds(SEEN_LIMIT);
+  const contextsFile = deps.stateFile ? join(dirname(deps.stateFile), 'qq-native-contexts.json') : undefined;
   const contexts = new Map<string, ChannelContextMessage[]>();
+  if (contextsFile && existsSync(contextsFile)) {
+    try {
+      const saved = JSON.parse(readFileSync(contextsFile, 'utf8'));
+      if (Array.isArray(saved)) {
+        for (const row of saved) {
+          if (Array.isArray(row) && typeof row[0] === 'string' && Array.isArray(row[1])) {
+            contexts.set(row[0], row[1] as ChannelContextMessage[]);
+          }
+        }
+      }
+    } catch { /* ignore corrupt contexts cache */ }
+  }
+  let contextsSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  function writeContextsNow(): void {
+    if (contextsSaveTimer) { clearTimeout(contextsSaveTimer); contextsSaveTimer = undefined; }
+    if (!contextsFile) return;
+    try { writeFileSync(contextsFile, JSON.stringify([...contexts.entries()]) + '\n', 'utf8'); } catch { /* best-effort */ }
+  }
+  function scheduleContextsSave(): void {
+    if (!contextsFile || contextsSaveTimer) return;
+    contextsSaveTimer = setTimeout(() => { contextsSaveTimer = undefined; writeContextsNow(); }, 500);
+    contextsSaveTimer.unref?.();
+  }
   const answering = new Set<string>();
   /** 上一个会话正在回话时又到的几句，等那一轮结束再排（不能并进正在跑的那轮，也不能丢）。 */
   const deferred = new Map<string, Gathered[]>();
@@ -382,6 +424,7 @@ export function createQqNativeModule(deps: {
     list.push(message);
     while (list.length > Math.max(1, Math.min(limit, 20))) list.shift();
     contexts.set(key, list);
+    scheduleContextsSave();
   }
 
   // Close messages of one conversation are asked together; each keeps who said it (a group has several voices).
@@ -406,6 +449,14 @@ export function createQqNativeModule(deps: {
     if (!conversationId) return;
     stats.lastEventAt = new Date().toISOString();
     const speakerName = message.sender?.card || message.sender?.nickname || '';
+    if (isGroup && speakerName) directory.rememberMember(conversationId, userId, speakerName);
+    const mentionIds: string[] = [];
+    for (const seg of message.segments ?? []) {
+      if (seg?.type !== 'at') continue;
+      const qq = String(seg.data?.qq ?? '');
+      if (qq && qq !== 'all' && !mentionIds.includes(`qq:${qq}`) && mentionIds.length < 64) mentionIds.push(`qq:${qq}`);
+    }
+    const groupTitle = isGroup ? (config.aliases?.[conversationId] || directory.cachedGroupName(conversationId) || `群 ${conversationId}`) : '';
     let identity: SpeakerIdentity;
     try {
       identity = speakerIdentity({
@@ -415,8 +466,9 @@ export function createQqNativeModule(deps: {
         ...(speakerName ? { speakerName } : {}),
         conversationId,
         conversationType: isGroup ? 'group' : 'private',
-        ...(isGroup ? { conversationName: `群 ${conversationId}` } : {}),
+        ...(isGroup ? { conversationName: groupTitle } : {}),
         ...(messageId ? { platformMessageId: messageId } : {}),
+        ...(mentionIds.length ? { mentionIds } : {}),
       });
     } catch (error) { deps.logger.warn('QQ 消息身份不合法:', error); return; }
     // 不在白名单也算「到过」：不然分不清「消息根本没送到」和「送到了但被白名单挡下」。
@@ -424,6 +476,9 @@ export function createQqNativeModule(deps: {
       stats.blocked += 1;
       stats.lastBlockedAt = new Date().toISOString();
       return;
+    }
+    if (isGroup && !config.aliases?.[conversationId] && !directory.cachedGroupName(conversationId) && client?.getState() === 'online') {
+      void directory.groupName(conversationId);
     }
     const key = conversationKey(identity);
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
@@ -434,7 +489,11 @@ export function createQqNativeModule(deps: {
     }
     const images = (message.segments ?? []).filter(segment => segment?.type === 'image')
       .slice(0, MAX_KEPT_IMAGES + 1).map(segment => ({ file: segment.data?.file, url: segment.data?.url }));
-    batches.add(key, { text, identity, who: speakerName, images, messageId, ...(message.time ? { sentAt: new Date(message.time * 1000).toISOString() } : {}) });
+    batches.add(key, {
+      text, identity, who: speakerName, images, messageId,
+      ...(message.segments ? { segments: message.segments } : {}),
+      ...(message.time ? { sentAt: new Date(message.time * 1000).toISOString() } : {}),
+    });
   }
 
   /**
@@ -492,10 +551,19 @@ export function createQqNativeModule(deps: {
     answering.add(key);
     try {
       // 语音和引用先换成能读的文字再拼：一批最多几条，挨个查就够。
-      for (const item of gathered) { await transcribeVoices(item); await resolveQuote(item); }
+      for (const item of gathered) {
+        await transcribeVoices(item);
+        await resolveQuote(item);
+        if (isGroup) item.text = await directory.resolveAtText(identity.conversationId, item.text, item.segments);
+      }
+      let askIdentity = identity;
+      if (isGroup && !config.aliases?.[identity.conversationId] && identity.conversationName === `群 ${identity.conversationId}`) {
+        const realGroupName = await directory.groupName(identity.conversationId);
+        if (realGroupName) askIdentity = { ...identity, conversationName: realGroupName };
+      }
       const text = gathered.length === 1 ? gathered[0]!.text : gathered.map(item => isGroup && item.who ? `${item.who}: ${item.text}` : item.text).join('\n');
       const images = gathered.flatMap(item => item.images.map(image => ({ ...image, identity: item.identity })));
-      const reply = await home.ask(text, identity, contexts.get(key) ?? [], images.length
+      const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
         : undefined, gathered.some(item => item.quoted), gathered.at(-1)!.sentAt);
       const words = stripHostNoise(reply.text);
@@ -688,6 +756,7 @@ export function createQqNativeModule(deps: {
       if (stopped) return;
       stopped = true;
       for (const dispose of disposers.splice(0)) dispose();
+      directory.clear();
       supervisor.stop();
       batches.clear();
       outbox.stop();
@@ -695,6 +764,7 @@ export function createQqNativeModule(deps: {
       nativeBridge?.stop(); nativeBridge = undefined;
       void client?.stop();
       client = undefined;
+      writeContextsNow();
       contexts.clear();
       seen.clear(); sentIds.clear();
       deferred.clear();

@@ -662,6 +662,23 @@ export function createBridge(options: Loose) {
       });
     },
 
+    async getGroupInfo(groupId: string): Promise<{ name: string }> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取群信息');
+      const gid = Number(groupId);
+      if (!Number.isFinite(gid)) throw new Error(`getGroupInfo: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
+      const data = await withTimeout((client as Loose).call('get_group_info', { group_id: gid }), SEND_TIMEOUT_MS, '取群信息') as Loose;
+      return { name: String(data?.group_name ?? '').trim() };
+    },
+
+    async getGroupMemberInfo(groupId: string, userId: string): Promise<{ card: string; nickname: string }> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取群成员信息');
+      const gid = Number(groupId);
+      const uid = Number(userId);
+      if (!Number.isFinite(gid) || !Number.isFinite(uid)) throw new Error('getGroupMemberInfo: 无效的群号或 QQ 号');
+      const data = await withTimeout((client as Loose).call('get_group_member_info', { group_id: gid, user_id: uid }), SEND_TIMEOUT_MS, '取群成员信息') as Loose;
+      return { card: String(data?.card ?? '').trim(), nickname: String(data?.nickname ?? '').trim() };
+    },
+
     /** @returns {BridgeState} */
     getState() {
       return state;
