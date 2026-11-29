@@ -433,9 +433,10 @@
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h(Status, { msg: msg }))
     }
-    /** 记忆块带最近几轮：默认 100，下次开始对话或压缩之后生效；隔多少小时没开口就重新读：默认 24，下一轮生效。 */
+    /** 记忆块一共几个位置：默认 100，她的笔记在前、原话至少 20 轮，下次开始对话或压缩之后生效；隔多少小时没开口就重新读：默认 24，下一轮生效。 */
     function Memory(props) {
       var mem = props.mem, window_ = mem && mem.windowTurns || 100
+      var notes = mem && mem.notes, inBlock = notes && notes.inBlock || 0
       var activeScope = mem && mem.archiveScope || 'workspace'
       var scopeNames = { home: '仅家会话', workspace: '家所在工作区' }
       var scopeState = useState(mem && mem.selectedArchiveScope || activeScope), scope = scopeState[0], setScope = scopeState[1]
@@ -459,17 +460,19 @@
         }, failedTo(setMsg))
       }
       return h(Card, { title: '记忆', delay: 180 }, mem ? [
-        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, mem.turns), h('span', { className: 'dw-muted' }, ' / ' + window_ + ' 轮')),
-        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: Math.min(100, Math.round((mem.turns || 0) / window_ * 100)) + '%' } })),
-        h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话'),
+        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + (mem.turns || 0)), h('span', { className: 'dw-muted' }, ' / ' + window_ + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原话 ' + (mem.turns || 0) + ' 轮')),
+        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: Math.min(100, Math.round((inBlock + (mem.turns || 0)) / window_ * 100)) + '%' } })),
+        h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话' + (mem.retiredNotes ? ' · 移出笔记的 ' + mem.retiredNotes + ' 条' : '')),
+        notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记读不到，这期间位置都给原话：' + notes.failure) : null,
         h('div', { key: 'active', className: 'dw-muted' }, '当前归档：' + scopeNames[activeScope]),
         h('div', { key: 'scope', className: 'dw-setting' },
           h('select', { value: scope, 'aria-label': '记忆归档范围', onChange: function (e) { setScope(e.target.value); setMsg('') } },
             h('option', { value: 'home' }, '仅家会话'), h('option', { value: 'workspace' }, '家所在工作区')),
           h('button', { className: 'dw-btn', onClick: saveScope }, '保存范围')),
         mem.restartRequired ? h('div', { key: 'restart', className: 'dw-muted', role: 'status' }, '范围已修改，请重启 DSH。重启前继续使用当前范围。') : null,
+        h('div', { key: 'sd', className: 'dw-muted' }, '记忆块一共这么多个位置：前面是她最近的笔记，原话至少留 20 轮；笔记不够时，空出的位置由更早的原话补上。'),
         h('div', { key: 's', className: 'dw-setting' },
-          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆带最近几轮', placeholder: '最近几轮，留空为 200', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
+          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆块的位置数', placeholder: '几个位置，留空为 100', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h('div', { key: 'cd', className: 'dw-muted' }, '一个窗口隔这么久再开口，就重新读一遍记忆块、人设和「我」；正在聊的窗口不受影响。'),
         h('div', { key: 'c', className: 'dw-setting' },

@@ -11,7 +11,8 @@ import { compactsWhole, llmError } from './compaction.ts';
 import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
-import { createWorldToolRegistry, memoryTools } from './memoryTools.ts';
+import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
+import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
 import { createSessionNews } from './sessionNews.ts';
 import { assembledWorlds, createPromptSections, type WorldPromptSource } from './promptSection.ts';
 import { belongsToWorld, createSourceArchive, inWorld, sessionPreset } from './sourceArchive.ts';
@@ -27,6 +28,8 @@ const memorySource = 'dsh-world-history';
 const moodSource = 'dsh-world-mood';
 const MOOD_GONE = '【我的心情值】心情值不再记了：上面最后那条不会再更新，set_mood 也没有了。';
 const elsewhereSource = 'dsh-world-elsewhere';
+/** Before the partner's words each turn: what her notes lack is still in long-term memory. */
+const lookBackSource = 'dsh-world-look-back';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
@@ -78,7 +81,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === 'dsh-world-channel-context';
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === 'dsh-world-channel-context';
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -109,7 +112,7 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource) return !session || !authorize(session, source.worldId);
+    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource) return !session || !authorize(session, source.worldId);
     return source?.kind === 'dsh-world-channel-context' && (!session || !authorize(session));
   };
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
@@ -179,7 +182,8 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * block of the newest turns at its start, after each successful compaction and when it speaks again after being cold,
  * never in between, so it stays inside the provider-cached prefix. `home` archives the current home; `workspace` uses host membership. The memory block still
  * goes to every world session in her workspace (`inWorkspace`), independently of the archive scope.
- * `memoryTurns` is read each time a block is built (default 100).
+ * `memoryTurns` is read each time a block is built (default 100): it is the block's places, her newest notes taking
+ * all but the last 20 turns and older turns filling what her notes do not (`blockShares`).
  *
  * A session silent for `coldHours` (read at each turn start, default 24) is cold (#36): its provider cache has most
  * likely expired (DeepSeek clears an unused one "usually within a few hours to a few days", best effort), so its next
@@ -212,7 +216,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
   const tools = service ? createWorldToolRegistry({
-    tools: (inside, agent) => memoryTools(service, inside, sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)), () => ctx.get('attachments') as AttachmentStore | undefined, () => inGroup(agent.session)),
+    tools: (inside, agent) => [...memoryTools(service, inside, {
+      looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
+      images: () => ctx.get('attachments') as AttachmentStore | undefined,
+      inGroup: () => inGroup(agent.session),
+      // A tool runs inside the request that called it, so the latest request's turn is the one under way.
+      turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
+    }), ...(world?.notes ? noteTools(world.notes, inside) : [])],
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
   /** The world's memory tools follow world membership, whatever the life line does. */
@@ -307,6 +317,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const text = news && inGroup(session) ? `${news}\n${GROUP_PRIVACY}` : news;
     return text === undefined ? undefined : createUserMessage({ content: [{ type: 'text', text }], source: { kind: elsewhereSource, form: 'notice', worldId: config.worldId } });
   }
+  /** Comes with the partner's words, before them, on a turn's first step; her own alarms and reviews go without it. */
+  function lookBackMessage(messages: readonly { source?: UserMessage['source'] }[]): UserMessage | undefined {
+    if (!service || !world?.notes || !messages.some(message => message.source?.kind === 'user')) return undefined;
+    return createUserMessage({ content: [{ type: 'text', text: LOOK_BACK }], source: { kind: lookBackSource, form: 'notice', worldId: config.worldId } });
+  }
   function flushRetired(session: Session, state: MemoryState, position: RequestPosition): void {
     const retiring = state.retiring; state.retiring = [];
     retireContext(session, retiring, position);
@@ -343,13 +358,22 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       return text;
     } catch (error) { faults.set('wiki', `认识页的目录没能读出来：${errorText(error)}`); return undefined; }
   }
-  /** The recall a session starts with: her wiki's catalog first (a map, looked over first), then the recent chat. */
+  /** Her notes; a file that cannot be read is a fault, and its places in the block go to turns meanwhile. */
+  async function noteLines(): Promise<string[]> {
+    if (!world?.notes) return [];
+    try { const lines = await world.notes.lines(); faults.clear('note'); return lines; }
+    catch (error) { faults.set('note', `笔记没能读出来：${errorText(error)}`); return []; }
+  }
+  /** The recall a session starts with: her wiki's catalog first (a map, looked over first), then her notes, then the recent chat. */
   async function freshBlock(session: Session, state: MemoryState): Promise<UserMessage | undefined> {
-    // The two reads are independent, and the first step waits for both.
-    const [turns, catalog] = await Promise.all([history.loadRecentTurns(memoryTurns(), archivedByScope), wikiCatalog()]);
+    // The reads are independent, and the first step waits for all of them.
+    const places = memoryTurns();
+    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(places, archivedByScope), wikiCatalog(), noteLines()]);
+    const shares = blockShares(places, notes.length);
+    const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
-    const body = [catalog, rendered].filter(Boolean).join('\n\n');
+    const body = [catalog, shown.length && world?.notes ? notesSection(shown, world.notes.file) : undefined, rendered].filter(Boolean).join('\n\n');
     const text = body && inGroup(session) ? `${body}\n\n${GROUP_PRIVACY}` : body;
     // A session entering this workspace can still carry an inherited recall from another world.
     retireMemory(session, state, included(session));
@@ -417,8 +441,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         state.inScope = true;
         await archiveNow(agent.id); signal.throwIfAborted();
         if (!included(agent.session)) return leave();
-        const news = elsewhereMessage(agent.session), gone = moodGone(agent.session);
-        const head = news && step === 1 ? [news] : [], tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
+        const news = elsewhereMessage(agent.session), gone = moodGone(agent.session), lookBack = step === 1 ? lookBackMessage(decision.messages) : undefined;
+        const head = [...(news && step === 1 ? [news] : []), ...(lookBack ? [lookBack] : [])], tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return decision;
         // A block that cannot be built leaves the old one in place; she talks on, the fault shows, and the next step tries again.

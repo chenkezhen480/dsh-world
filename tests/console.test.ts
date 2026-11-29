@@ -378,6 +378,22 @@ test('the snapshot is cached and shared between concurrent polls until invalidat
   assert.equal((stopped as unknown as { workspace: unknown }).workspace, null);
 });
 
+test('the memory card shows what her next block holds: her notes in the places her last 20 turns leave, and a note file that cannot be read', async () => {
+  let lines: () => Promise<string[]> = async () => Array.from({ length: 50 }, (_, i) => `- 2026-11-29 21:00 第 ${i + 1} 条`);
+  const archive = { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0, retiredNotes: 7 }) };
+  const src = consoleSources({
+    ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryTurns: () => 60, faults: () => [],
+    notes: { file: 'C:/w/room/note.md', lines: () => lines(), add: async () => ({ count: 0, time: '' }) },
+  });
+  const memory = (await src.snapshot() as { memory: { notes: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  assert.deepEqual(memory.notes, { file: 'C:/w/room/note.md', inBlock: 40 }, '60 places keep 20 turns, so 40 of her 50 notes');
+  assert.equal(memory.retiredNotes, 7);
+  lines = async () => { throw new Error('C:/w/room/note.md：不是有效的 UTF-8 文本'); };
+  src.invalidate();
+  assert.deepEqual((await src.snapshot() as { memory: { notes: unknown } }).memory.notes, { file: 'C:/w/room/note.md', inBlock: 0, failure: 'C:/w/room/note.md：不是有效的 UTF-8 文本' });
+});
+
 test('snapshot workspace permissions follow the host catalog and refresh after invalidation', async () => {
   let defaultPermission = 'custom-read-only';
   const src = consoleSources({

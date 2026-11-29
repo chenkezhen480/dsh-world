@@ -32,6 +32,8 @@ export interface MemoryItem {
 export interface FindParams {
   query?: string; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
   order: 'newest' | 'oldest'; limit: number; cursor?: string;
+  /** The turn under way in the session that asks: its lines are already in front of her, so finding them again only takes a slot. */
+  exceptTurnId?: string;
 }
 export interface ReadResult {
   ref: string; sourceId: string; kind: MemoryKind; version: string; title: string; time: string; timeBasis: TimeBasis; current: boolean;
@@ -139,6 +141,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     if (params.fromMs !== undefined) { where.push(`${SQL_INSTANT}>=?`); values.push(instant(params.fromMs)); }
     if (params.toMs !== undefined) { where.push(`${SQL_INSTANT}<?`); values.push(instant(params.toMs)); }
     if (params.turnId) { where.push('turnId=?'); values.push(params.turnId); }
+    if (params.exceptTurnId) { where.push('turnId<>?'); values.push(params.exceptTurnId); }
     if (params.query) { where.push("instr(json_extract(body, '$.content'), ?)>0"); values.push(params.query); }
     const way = params.order === 'newest' ? 'DESC' : 'ASC';
     const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `day ${way}, occurredAt ${way}, recordId ${way}`;

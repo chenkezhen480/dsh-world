@@ -19,7 +19,8 @@ export interface MemoryContent {
   related?: PageRelations;
 }
 export interface MemoryService {
-  find(input: Record<string, unknown>): Promise<MemoryPage>;
+  /** `exceptTurnId`: the asking session's turn under way, which the tools leave out and the console has none of. */
+  find(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage>;
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
   /** Her wiki as a whole: the catalog a session starts with, and the gaps her evening review is told about. */
@@ -106,6 +107,7 @@ const asksForChat = (params: FindParams) => chatKind(params) && (!params.sourceI
 function accepts(candidate: Candidate, params: FindParams): boolean {
   const { item } = candidate;
   return (!params.kinds || params.kinds.includes(item.kind)) && (!params.sourceId || item.sourceId === params.sourceId)
+    && (!params.exceptTurnId || item.turnId !== params.exceptTurnId)
     && (params.fromMs === undefined || candidate.timeMs >= params.fromMs) && (params.toMs === undefined || candidate.timeMs < params.toMs)
     && (!params.query || candidate.content.includes(params.query));
 }
@@ -211,16 +213,16 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     },
   };
 
-  async function find(input: Record<string, unknown>): Promise<MemoryPage> {
+  async function find(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage> {
     const started = performance.now();
-    const params = normalizeFind(input, timeZone);
+    const params = { ...normalizeFind(input, timeZone), ...(exceptTurnId ? { exceptTurnId } : {}) };
     const all = await docs();
     const sessions = sessionsInScope();
     if (params.linkedTo) {
       const session = store.refSession(params.linkedTo);
       if (session !== undefined && !canSee(session)) throw new MemoryError('outOfScope', 'linkedTo 指向的聊天不在当前可读范围内');
     }
-    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, [...sessions].sort()]));
+    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort()]));
     const files = sha(all.map(doc => doc.sourceId + doc.ref).sort().join('\n'));
     const resumed = params.cursor ? readCursor(params.cursor, hash, files) : undefined;
     const upTo = resumed?.upTo ?? store.snapshot().head, offset = resumed?.offset ?? 0;
