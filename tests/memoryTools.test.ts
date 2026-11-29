@@ -41,7 +41,7 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
 
 test('the memory tools reach every world session with no life line at all, not other presets, and a lookup goes end to end', async t => {
   const s = await setup(t, (request, index) => index === 0 ? call('memory_find', { query: '潮汐' }) : index === 1 ? call('memory_read', { ref: JSON.parse(lastToolResult(request)).items[0].ref }) : textResponse('好'));
-  await s.store.commitRecords([record('a1', { content: '我们聊过潮汐', sourceSessionId: 'chat', turnId: 'chat:1' })]);
+  await s.store.commitRecords([record('a1', { content: '我们聊过潮汐', sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests[0]!), ['memory_find', 'memory_image', 'memory_read']);
@@ -122,6 +122,22 @@ test('a lookup returns a short page: eight hits by default, clipped excerpts, no
   assert.equal(found.items.length, 8); assert.ok(found.nextCursor);
   assert.ok(Array.from(found.items[0].text as string).length <= 201);
   for (const key of ['sourceId', 'timeBasis', 'current', 'search']) assert.ok(!(key in found.items[0]) && !(key in found), key);
+});
+
+test('what was said in the turn under way is not found again while it lasts, and is found from the next turn on', async t => {
+  const s = await setup(t, (_request, index) => index % 2 === 0 ? call('memory_find', { query: '老周' }) : textResponse('好'));
+  // The partner's words of this turn, archived as they arrived, and the time she first heard of him.
+  await s.store.commitRecords([
+    record('n1', { content: '今晚跟老周吃火锅去了', sourceSessionId: 'chat', turnId: 'chat:1', role: 'user', occurredAt: '2026-11-26T12:25:00.000Z' }),
+    record('o1', { content: '老周是我大学室友', sourceSessionId: 'chat', turnId: 'chat:0', role: 'user', occurredAt: '2026-11-02T14:24:00.000Z' }),
+  ]);
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('你看')); await agent.whenIdle();
+  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /这一轮里说的话就在眼前，不在结果里/);
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)).items.map((item: { text: string }) => item.text), ['老周是我大学室友']);
+  agent.followup(user('再看')); await agent.whenIdle();
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[3]!)).items.map((item: { text: string }) => item.text), ['今晚跟老周吃火锅去了', '老周是我大学室友']);
+  assert.equal(s.errors.length, 0);
 });
 
 test('words that find nothing say the match is literal and how else to look; a browse that finds nothing says nothing', async t => {

@@ -71,7 +71,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const host = setupOptions.host?.(baseHost) ?? baseHost;
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
-  const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
+  const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
   const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
@@ -389,6 +389,14 @@ test('her wiki is written at home only; another of her sessions is told to note 
   assert.deepEqual(written, [page()], 'the group session did not');
   assert.match(JSON.stringify(s.requests.at(-1)!.messages), /认识页只在家里整理（每晚回顾时）。现在想到的，先记进今天的日记/);
 });
+test('her file tools are refused on her notes in every session, her home too, and told to add with note_add', async t => {
+  const written: string[] = [];
+  const s = await setup(t, (_request, index) => index === 0 ? toolCall('edit', { file_path: join(s.worldDir, 'room', 'note.md'), content: '改掉旧的' }, 'note-0') : textResponse('好'));
+  s.ctx.tools.register(defineTool({ name: 'edit', description: 'test', parameters: { file_path: { type: 'string' }, content: { type: 'string' } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async args => { written.push(String((args as { file_path: string }).file_path)); return 'ok'; } }));
+  await s.start();
+  assert.deepEqual(written, [], 'not even at home');
+  assert.match(JSON.stringify(s.requests.at(-1)!.messages), /笔记只用 note_add 往后加，不直接改 note\.md/);
+});
 test('her evening review asks her to tidy her wiki, and is followed by what it is missing, under her own wording too', async t => {
   const pending = (worldDir: string) => writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-25T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
   let gaps: string | undefined = '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 林子（写那一页，或者改成对的名字）。整理认识时顺手处理。';
@@ -397,6 +405,7 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
   assert.match(text, /\n3\. 认识：用 memory_find 翻一下今天的聊天和日记[^\n]*在 [^ ]*room[\\/]认识[^\n]*最后改 目录\.md/);
+  assert.match(text, /\n4\. 笔记：今天聊到的事里，下次开口前想先知道、还没记下的，用 note_add 补记几条[^\n]*事情变了就记一条新的，写明以新的为准。笔记在 [^ ]*room[\\/]note\.md/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
   shipped.timers.advance(24 * 3_600_000); await shipped.idle();

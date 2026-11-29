@@ -5,6 +5,7 @@ import { errorText, type Faults } from './faults.ts';
 import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from './images.ts';
 import { findOrder, type MemoryPage, type MemoryService } from './memory.ts';
 import type { MemoryOrigin } from './memoryStore.ts';
+import { MAX_NOTES_AT_ONCE, NOTE_CHARS, NOTE_LINES, type Notes } from './notes.ts';
 import { GROUP_PRIVACY } from './history.ts';
 import type { PageRelations } from './wiki.ts';
 import { OutsideWorldError, registerScopedTool } from './worldScope.ts';
@@ -43,12 +44,24 @@ function compactFind(page: MemoryPage, query: unknown, inGroup: boolean) {
     ...(!page.items.length && query ? { note: NO_LITERAL_MATCH } : page.items.length && inGroup ? { note: GROUP_PRIVACY } : {}),
   };
 }
-/**
- * `looked`: she paged the newest lines of one chat source (no query, newest first, first page), so it is caught up.
- * `inGroup`: the session is a group. What she finds is still all hers to read, since a group needs what she lived at
- * home to sound like her; what she found comes with the reminder that knowing it is not the same as telling it (#71).
- */
-export function memoryTools(service: MemoryService, inside: () => boolean, looked?: (sourceId: string) => void, images?: () => AttachmentStore | undefined, inGroup: () => boolean = () => false): ToolDefinition[] {
+/** What the tools know of the session that calls them. */
+export interface MemoryToolSession {
+  /** She paged the newest lines of one chat source (no query, newest first, first page), so it is caught up. */
+  looked?(sourceId: string): void;
+  images?(): AttachmentStore | undefined;
+  /**
+   * The session is a group. What she finds is still all hers to read, since a group needs what she lived at home to
+   * sound like her; what she found comes with the reminder that knowing it is not the same as telling it (#71).
+   */
+  inGroup?(): boolean;
+  /**
+   * The turn under way. What was said in it is archived as it arrives, so a lookup with the partner's own words found
+   * those words first: 108 of 118 first lookups of a turn in the 2026-11-29 memory lab.
+   */
+  turnId?(): string | undefined;
+}
+export function memoryTools(service: MemoryService, inside: () => boolean, session: MemoryToolSession = {}): ToolDefinition[] {
+  const inGroup = () => session.inGroup?.() ?? false;
   const checked = async <T>(work: () => Promise<T>): Promise<T> => {
     if (!inside()) throw new OutsideWorldError();
     const result = await work();
@@ -58,7 +71,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, looke
   return [
     defineTool({
       name: 'memory_find',
-      description: `什么时候查：对方提到一个人、一样东西或一件以前的事，眼前又没有它的细节，就先查再接话；要说「没有」「从没」「第一次」「不认识」之前，也先查一次，查不到再这么说。在我自己的长期记忆里按线索查找：原始聊天（conversation）、日记（diary）${service.wiki.dir ? '和认识（wiki）' : ''}。文件只看${service.wiki.dir ? '日记和认识这两个文件夹' : '日记文件夹'}里的，不进子文件夹；房间里别的文件不在这里，用 grep 照字面找，写完就找得到，不用另建索引。${service.wiki.dir ? '认识是我对人和事现在的理解，这里能照字面搜到哪一页提到过什么；要看整页和它连着哪些页，用 wiki_open 写页名（结果里的 related 就是这些关系）。' : ''}query 是要在原文里照字面找的一小段话（区分大小写，不是搜索语法）；没有 query 就按时间或来源翻页。kinds 限定种类；from / to 是带时区的 ISO 时间，左闭右开（日期请换成当天零点，如 2026-10-30T00:00:00+08:00）；time 的含义看 timeBasis：聊天是发言时间，日记是文件名里的日期（文件名没有日期时是它最后改动的时间，不一定是事情发生的时间）。sourceId 限定来源；turnId 取同一轮的全部发言。limit 默认 8、最多 100；返回 nextCursor 就用 cursor 翻下一页，返回 cursorExpired 说明资料变了、要重新查。零命中不等于从没发生过：返回里若带 coverage，说明有来源没能读到。每条结果的 text 只是摘录，要看原文用它的 ref 调 memory_read。`,
+      description: `什么时候查：对方提到一个人、一样东西或一件以前的事，眼前又没有它的细节，就先查再接话；要说「没有」「从没」「第一次」「不认识」之前，也先查一次，查不到再这么说。在我自己的长期记忆里按线索查找：原始聊天（conversation）、日记（diary）${service.wiki.dir ? '和认识（wiki）' : ''}；这一轮里说的话就在眼前，不在结果里。文件只看${service.wiki.dir ? '日记和认识这两个文件夹' : '日记文件夹'}里的，不进子文件夹；房间里别的文件不在这里，用 grep 照字面找，写完就找得到，不用另建索引。${service.wiki.dir ? '认识是我对人和事现在的理解，这里能照字面搜到哪一页提到过什么；要看整页和它连着哪些页，用 wiki_open 写页名（结果里的 related 就是这些关系）。' : ''}query 是要在原文里照字面找的一小段话（区分大小写，不是搜索语法）；没有 query 就按时间或来源翻页。kinds 限定种类；from / to 是带时区的 ISO 时间，左闭右开（日期请换成当天零点，如 2026-10-30T00:00:00+08:00）；time 的含义看 timeBasis：聊天是发言时间，日记是文件名里的日期（文件名没有日期时是它最后改动的时间，不一定是事情发生的时间）。sourceId 限定来源；turnId 取同一轮的全部发言。limit 默认 8、最多 100；返回 nextCursor 就用 cursor 翻下一页，返回 cursorExpired 说明资料变了、要重新查。零命中不等于从没发生过：返回里若带 coverage，说明有来源没能读到。每条结果的 text 只是摘录，要看原文用它的 ref 调 memory_read。`,
       parameters: {
         query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
         linkedTo: { type: 'string' }, order: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' },
@@ -66,8 +79,8 @@ export function memoryTools(service: MemoryService, inside: () => boolean, looke
       output,
       execute: async input => {
         const { sourceId, query, cursor, order } = input as Record<string, unknown>;
-        const found = compactFind(await checked(() => service.find({ limit: TOOL_FIND_LIMIT, ...(input as Record<string, unknown>) })), query, inGroup());
-        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && findOrder(order) === 'newest') looked?.(sourceId);
+        const found = compactFind(await checked(() => service.find({ limit: TOOL_FIND_LIMIT, ...(input as Record<string, unknown>) }, session.turnId?.())), query, inGroup());
+        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && findOrder(order) === 'newest') session.looked?.(sourceId);
         return JSON.stringify(found);
       },
     }),
@@ -99,12 +112,27 @@ export function memoryTools(service: MemoryService, inside: () => boolean, looke
       parameters: { image: { type: 'string', required: true } },
       output,
       execute: async ({ image }, context) => {
-        const ref = await checked(() => storedImage(images?.(), image, context.signal));
+        const ref = await checked(() => storedImage(session.images?.(), image, context.signal));
         context.deferContext(imagesMessage(shownImage('这是记忆里的那张图片。', ref)));
         return '图片已附在下一条消息里。';
       },
     }),
   ];
+}
+
+/** Her one way to write a note: added at the end with the time, never an old one changed. */
+export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
+  return [defineTool({
+    name: 'note_add',
+    description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。最近的 ${NOTE_LINES} 条在每次开始对话、压缩之后读给我；记下的这几条，下次读给我时才在里面。`,
+    parameters: { notes: { type: 'array', items: { type: 'string' }, required: true } },
+    output,
+    execute: async input => {
+      if (!inside()) throw new OutsideWorldError();
+      const { count, time } = await notes.add(input as Record<string, unknown>);
+      return `记下了 ${count} 条（${time}）。`;
+    },
+  })];
 }
 
 /**

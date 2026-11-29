@@ -52,7 +52,7 @@ test('memory tools show her the short line, and memory_image hands the picture o
     wiki: { catalog: async () => ({}), gaps: async () => undefined },
   } as unknown as MemoryService;
   let inside = true;
-  const tools = memoryTools(service, () => inside, undefined, () => fakeStore(() => true));
+  const tools = memoryTools(service, () => inside, { images: () => fakeStore(() => true) });
   const run = (name: string, input: object, context: object = {}) => tools.find(tool => tool.name === name)!.execute(input as never, context as never) as Promise<string>;
   assert.equal(JSON.parse(await run('memory_find', {})).items[0].text, `看 ${LINE}`);
   assert.equal(JSON.parse(await run('memory_read', { ref: 'c:1' })).content, LINE);

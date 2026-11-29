@@ -566,6 +566,10 @@ test('the memory sections of the shipped template follow their switches and say 
   const off = renderWorldPrompt({ names, life }, shipped, undefined, true);
   assert.ok(!/找回过去|memory_find|## 认识/.test(off), 'without the capability the section is not in the prompt');
   assert.doesNotMatch(renderWorldPrompt({ names, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true), /只在家里写/, 'no home without the life line, so nothing to keep her pages to');
+  // Her notes say what to note, how a change is noted, and that the newest are read to her with a pointer further back.
+  const noted = renderWorldPrompt({ names, life, memoryTools: true, noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
+  assert.match(noted, /## 笔记\n我的笔记在 C:\/w\/room\/note\.md，用 note_add 记[^\n]*笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 记下次开口前想先知道的事[^\n]*\n- 一条只写一件事，不超过 200 字。[^\n]*事情变了就记一条新的，写明以新的为准，旧的不改。\n- 感受写进日记/);
+  assert.doesNotMatch(off, /## 笔记|note_add/, 'without her notes there is no section');
 });
 test('a custom world prompt is never changed: the console is told which shipped sections it lacks, each to copy whole', async () => {
   const { worldPromptGaps } = await import('../src/templateGaps.ts');
@@ -573,7 +577,7 @@ test('a custom world prompt is never changed: the console is told which shipped 
   const custom = 'WORLD_INTRO {{self}}';
   assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO');
   const gaps = worldPromptGaps('# 我的世界\n## 房间\n我自己的房间\n## 世界线\n我自己的世界线', shipped);
-  assert.deepEqual(gaps.map(gap => gap.heading), ['日记', '聊天记录', '我', '认识', '找回过去', '相册', '大事先问'], 'a heading she has, in her own words, is hers; a grouping heading is not named');
+  assert.deepEqual(gaps.map(gap => gap.heading), ['日记', '聊天记录', '笔记', '我', '认识', '找回过去', '相册', '大事先问'], 'a heading she has, in her own words, is hers; a grouping heading is not named');
   // Her section under the name it had before is that section: told as renamed, with what the rename changed.
   const renamed = worldPromptGaps('## 我是谁\n我自己的自述 {{self}}', shipped).find(gap => gap.heading === '我')!;
   assert.deepEqual(renamed.renamed, { from: '我是谁', note: '「我是谁」这一段现在叫「我」；里面固定的六段，「生活习惯」现在叫「生活方式」。' });
@@ -598,6 +602,7 @@ test('her own alarm.md is told what a section of hers does not use that the ship
   const review = alarmGaps('## 每日回顾\n{{date}} 快过完了。写日记，在 {{diaryDir}}；看看 {{selfFile}}。\n', alarm)[0]!;
   assert.equal(review.heading, '每日回顾');
   assert.ok(review.missing!.includes('wikiDir'), 'a review written before her wiki is told the shipped one tidies it');
+  assert.ok(review.missing!.includes('noteFile'), 'and a review written before her notes is told the shipped one adds to them');
   assert.ok(!review.missing!.includes('date') && !review.missing!.includes('diaryDir'));
   assert.deepEqual(alarmGaps('## 不认识的段\n{{x}}\n', alarm), [], 'only sections the plugin sends');
 });

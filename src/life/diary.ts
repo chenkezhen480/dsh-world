@@ -29,6 +29,11 @@ export function closedDiaryRefusal(tool: string, args: unknown, diaryDir: string
   }
   return undefined;
 }
+/** Why a file tool call may not run: it changes her notes, which only grow, a line at a time, through note_add. */
+export function noteRefusal(tool: string, args: unknown, noteFile: string, cwd: string): string | undefined {
+  return writtenFiles(tool, args, cwd).some(file => relative(resolve(noteFile), file) === '')
+    ? '笔记只用 note_add 往后加，不直接改 note.md：事情变了就记一条新的，写明以新的为准。' : undefined;
+}
 /**
  * Why a file tool call may not run: it changes her wiki from a session other than her home. Her sessions run side by
  * side, and two writers of one page overwrite each other; her home's turns come one after another.

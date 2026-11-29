@@ -20,7 +20,7 @@ import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextR
 import { summarizeSince } from './activity.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
-import { closedDiaryRefusal, wikiRefusal } from './diary.ts';
+import { closedDiaryRefusal, noteRefusal, wikiRefusal } from './diary.ts';
 import { createHome } from './home.ts';
 import type { LifeHost } from './host.ts';
 import { createJournal } from './journal.ts';
@@ -305,7 +305,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, now => {
       const text = reviewText(review, now, {
         ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
-        diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir),
+        diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir), ...withValue('noteFile', options.noteFile),
       }, timeZone, wake(), alarmMessages(), templateValues());
       return wiki ? `${text}\n\n${wiki}` : text;
     }, () => deps.afterReview?.());
@@ -440,11 +440,12 @@ export function createLifeRuntime(deps: LifeDeps) {
     ...(deps.homeTools ? { extras: deps.homeTools } : {}),
     inWorld: agent => !stopped && includes(agent.session),
     isHome: agent => agent.id === state.homeSessionId,
-    // The rules for her own files, in one place: closed diary days, and her wiki written only at home.
+    // The rules for her own files, in one place: closed diary days, her wiki written only at home, her notes only added to.
     guard: ({ name, arguments: args, agent }) => {
       const today = formatLocalTime(clock(), timeZone).slice(0, 10), cwd = agent?.session.header.cwd ?? options.roomDir;
       return closedDiaryRefusal(name, args, options.diaryDir, cwd, openDiaryDays(today), today)
-        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId) : undefined);
+        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId) : undefined)
+        ?? (options.noteFile ? noteRefusal(name, args, options.noteFile, cwd) : undefined);
     },
     tools: agent => [
       ...lifeTools({ planNext, checkAlarm, cancelAlarm, notifier, names, origin: () => { try { return host.origin(); } catch { return undefined; } }, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),

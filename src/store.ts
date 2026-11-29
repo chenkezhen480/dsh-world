@@ -31,7 +31,8 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
     CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, exportedBytes INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS progress (sessionId TEXT PRIMARY KEY, nextSeq INTEGER NOT NULL, turn INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS channelSessions (conversationKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);`);
 
   function transaction<T>(work: () => T): T {
     db.exec('BEGIN IMMEDIATE');
@@ -150,9 +151,17 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
   function sourcePage(afterId = '', limit = pageSize): string[] {
     return db.prepare('SELECT sessionId FROM progress WHERE sessionId>? ORDER BY sessionId LIMIT ?').all(afterId, limit).map(row => String(row.sessionId));
   }
-  function stats(): { records: number; sessions: number } {
+  /**
+   * Her notes that left `note.md`, in the order they left, each once: a line kept again after a rewrite that failed is
+   * not a second note. Nothing reads them back yet.
+   */
+  function retireNotes(lines: readonly string[]): void {
+    const at = new Date().toISOString();
+    transaction(() => { for (const line of lines) db.prepare('INSERT OR IGNORE INTO notes(line, retiredAt) VALUES (?,?)').run(line, at); });
+  }
+  function stats(): { records: number; sessions: number; retiredNotes: number } {
     const row = db.prepare("SELECT count(*) AS records, count(DISTINCT json_extract(body, '$.sourceSessionId')) AS sessions FROM records").get() as { records: number; sessions: number } | undefined;
-    return { records: Number(row?.records ?? 0), sessions: Number(row?.sessions ?? 0) };
+    return { records: Number(row?.records ?? 0), sessions: Number(row?.sessions ?? 0), retiredNotes: Number(db.prepare('SELECT count(*) AS n FROM notes').get()?.n ?? 0) };
   }
   /** A consistent copy of the whole archive database (originals and index), for forking an experiment branch from one snapshot. */
   function snapshotTo(file: string): void {
@@ -187,7 +196,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, readTurn, progress, forgetProgress, sourcePage, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;
