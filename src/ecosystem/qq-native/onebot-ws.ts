@@ -51,7 +51,7 @@ class SafeSocket extends WebSocket {
 }
 
 export interface OneBotApiResponse {
-  status: 'ok' | 'failed';
+  status: 'ok' | 'failed' | 'async';
   retcode: number;
   data: Loose;
   wording?: string;
@@ -71,11 +71,14 @@ function appendAccessToken(rawUrl: string, token?: string): string {
 }
 
 function parseApiResponse(raw: Record<string, unknown>): OneBotApiResponse {
-  const status = raw.status === 'ok' ? 'ok' : raw.status === 'failed' ? 'failed' : null;
+  const status = raw.status === 'ok' ? 'ok'
+    : raw.status === 'failed' ? 'failed'
+      : raw.status === 'async' ? 'async'
+        : null;
   if (!status) throw new Error('OneBot response status is missing or invalid');
   const retcode = typeof raw.retcode === 'number' && Number.isFinite(raw.retcode)
     ? raw.retcode
-    : (status === 'ok' ? 0 : -1);
+    : (status === 'failed' ? -1 : status === 'async' ? 1 : 0);
   return {
     status,
     retcode,
@@ -223,7 +226,12 @@ export class OneBotWsClient {
 
   async call(action: string, params: Record<string, unknown> = {}, timeoutMs = this.requestTimeoutMs): Promise<Loose> {
     const res = await this.request(action, params, timeoutMs);
-    if (res.status !== 'ok' || res.retcode !== 0) {
+    const ok = res.status === 'ok'
+      ? res.retcode === 0
+      : res.status === 'async'
+        ? (res.retcode === 0 || res.retcode === 1)
+        : false;
+    if (!ok) {
       throw new OneBotApiError(res);
     }
     return res.data;

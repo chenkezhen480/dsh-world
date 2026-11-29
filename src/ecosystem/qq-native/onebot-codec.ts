@@ -110,15 +110,14 @@ export function parseSegments(input: string): OneBotSegment[] {
   return out;
 }
 
-/** Convert incoming OneBot message segments (or string) into readable plain text. */
+/** Convert incoming OneBot message segments (or CQ string) into readable plain text. */
 export function segmentsToText(message: Loose): string {
-  if (typeof message === 'string') return message.replace(/\[CQ:image(?:,[^\]]*)?\]/g, '[图片]').trim();
-  const list = Array.isArray(message) ? message : (message && typeof message === 'object' ? [message] : []);
+  const list = toSegmentArray(message);
   const out: string[] = [];
   for (const seg of list) {
-    const d = seg?.data ?? {};
+    const d: Loose = seg?.data ?? {};
     switch (seg?.type) {
-      case 'text': out.push(d.text ?? ''); break;
+      case 'text': out.push(String(d.text ?? '')); break;
       case 'at': out.push(d.qq === 'all' ? '@全体成员' : `@${d.qq ?? ''}`); break;
       case 'face': out.push(`[表情${d.id ?? ''}]`); break;
       case 'mface': out.push(`[表情${d.summary ? `:${d.summary}` : ''}]`); break;
@@ -154,6 +153,7 @@ export function normalizeMessageEvent(event: Loose) {
   const messageType = event?.message_type;
   if (messageType !== 'group' && messageType !== 'private') return null;
   const sender = (event?.sender && typeof event.sender === 'object') ? event.sender : {};
+  const segments = toSegmentArray(event?.message);
   return {
     kind: messageType as 'group' | 'private',
     groupId: messageType === 'group' ? String(event?.group_id ?? '') : null,
@@ -162,8 +162,8 @@ export function normalizeMessageEvent(event: Loose) {
     selfId: String(event?.self_id ?? ''),
     time: Number(event?.time ?? 0),
     rawMessage: String(event?.raw_message ?? ''),
-    text: segmentsToText(event?.message),
-    segments: toSegmentArray(event?.message),
+    text: segmentsToText(segments),
+    segments,
     sender: {
       userId: String(sender.user_id ?? event?.user_id ?? ''),
       nickname: String(sender.nickname ?? ''),

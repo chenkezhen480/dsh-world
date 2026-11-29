@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
-import { createBridge } from './onebot.ts';
+import { createBridge, OneBotApiError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
@@ -323,7 +323,15 @@ export function createQqNativeModule(deps: {
   // 混在一个数里，面板上只看到失败往上走，分不清是排队排爆了还是模型炸了。
   const outbox = createOutbox<Outgoing>({
     send: sendNow,
-    dropped: (_item, reason) => {
+    // 发送超时时服务端可能已实际发出了，接口参数报错重发也没用；只对断线等传输异常排队重试，防止慢响应导致重复连发。
+    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotApiError),
+    dropped: (_item, reason, error) => {
+      if (reason === 'error') {
+        stats.failed += 1;
+        stats.lastError = error ? errorText(error) : 'QQ 发送超时或接口报错';
+        deps.logger.warn(`QQ 发送未重试（避免重复或无效重发）：${stats.lastError}`);
+        return;
+      }
       stats.dropped += 1;
       stats.lastDroppedReason = reason === 'stop' ? 'stop' : 'ttl';
       stats.lastError = reason === 'stop' ? 'QQ 通道关掉时还有话没发出去' : '排在队里太久，放弃了';
@@ -341,7 +349,8 @@ export function createQqNativeModule(deps: {
       }
       if (!parts.length) continue;
       if (index) await pause(SPLIT_PAUSE_MS);
-      if (!await outbox.send({ kind, target, parts })) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+      const queuedBefore = outbox.size;
+      if (!await outbox.send({ kind, target, parts }) && outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
     }
     for (const sticker of plan.stickers) {
       try { await client?.sendCustomFace?.(sticker, kind === 'group' ? { groupId: target } : { userId: target }); }

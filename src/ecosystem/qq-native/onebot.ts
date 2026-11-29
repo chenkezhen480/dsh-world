@@ -43,7 +43,7 @@ type Loose = any;
 const SEND_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_SEND_DELAY_MS = 500;
-const DEFAULT_WS_URL = 'ws://127.0.0.1:3001';
+const DEFAULT_WS_URL = 'ws://127.0.0.1:3003';
 const UPLOAD_CHUNK_BYTES = 64 * 1024;
 
 /** 她想的词和收藏表情备注里写的词对不上时，按这张小表再找一次。 */
@@ -236,8 +236,8 @@ export function createBridge(options: Loose) {
       if (hasText) {
         const segments = buildSegments(rest);
         const result = kind === 'group'
-          ? await bot.call('send_group_msg', { group_id: targetId, message: segments })
-          : await bot.call('send_private_msg', { user_id: targetId, message: segments });
+          ? await bot.call('send_group_msg', { group_id: targetId, message: segments }, SEND_TIMEOUT_MS)
+          : await bot.call('send_private_msg', { user_id: targetId, message: segments }, SEND_TIMEOUT_MS);
         messageId = String(result?.message_id ?? '');
       }
       for (const file of files) {

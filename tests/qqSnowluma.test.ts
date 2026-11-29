@@ -119,14 +119,15 @@ test('防回声：user_id / sender.user_id 两个来源 + message_sent 全部过
   assert.equal(got[0].sender.card, null);
 });
 
-test('message 为字符串时从 CQ 重建 segments，图片链接不进入文本', () => {
+test('message 为字符串时从 CQ 重建 segments 与可读文本，图片链接不进入文本', () => {
   const event = load('event.group.text.json');
   event.message = '在吗[CQ:face,id=14][CQ:image,file=abc.png,url=https://example.com/private]';
   const msg = normalizeMessageEvent(event) as Loose;
-  assert.equal(msg.text, '在吗[CQ:face,id=14][图片]');
+  assert.equal(msg.text, '在吗[表情14][图片]');
   assert.equal(msg.segments.length, 3);
   assert.deepEqual(msg.segments[1], { type: 'face', data: { id: '14' } });
   assert.equal(msg.segments[2].data.file, 'abc.png');
+  assert.equal(segmentsToText('哈哈[CQ:face,id=178]真行'), '哈哈[表情178]真行');
 });
 
 test('segmentsToText：at all、markdown、完全未知段走 default', () => {
@@ -345,4 +346,28 @@ test('文件发送：优先标准 upload_group_file，失败时自动回退流�
   assert.deepEqual(actions.map(a => a.action), ['upload_group_file', 'upload_file_stream', 'upload_file_stream', 'upload_group_file']);
   assert.equal(actions[3]?.params.upload_file, true);
   assert.equal(actions[3]?.params.file, '/remote/note.txt');
+});
+
+test('OneBotWsClient.call：兼容 status=async (retcode 0/1)，failed 仍抛 OneBotApiError', async t => {
+  const { OneBotWsClient, OneBotApiError } = await import('../src/ecosystem/qq-native/onebot-ws.ts');
+  let mode: 'async1' | 'async0' | 'failed' = 'async1';
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', raw => {
+    const { echo } = JSON.parse(String(raw));
+    if (mode === 'async1') socket.send(JSON.stringify({ status: 'async', retcode: 1, data: { message_id: 42 }, echo }));
+    else if (mode === 'async0') socket.send(JSON.stringify({ status: 'async', retcode: 0, data: { message_id: 43 }, echo }));
+    else socket.send(JSON.stringify({ status: 'failed', retcode: 100, wording: 'bad', echo }));
+  }));
+  const client = new OneBotWsClient({ url: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/` });
+  t.after(async () => {
+    client.close();
+    server.close();
+  });
+  await client.connect();
+  assert.deepEqual(await client.call('send_private_msg', { user_id: 1, message: 'a' }), { message_id: 42 });
+  mode = 'async0';
+  assert.deepEqual(await client.call('send_private_msg', { user_id: 1, message: 'b' }), { message_id: 43 });
+  mode = 'failed';
+  await assert.rejects(() => client.call('send_private_msg', { user_id: 1, message: 'c' }), OneBotApiError);
 });
