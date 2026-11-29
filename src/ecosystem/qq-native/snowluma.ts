@@ -662,6 +662,75 @@ export function createBridge(options: Loose) {
       });
     },
 
+    async getGroupHistory(groupId: string, count = 10, messageSeq?: string): Promise<Array<{ id: string; userId: string; name: string; time: number; text: string }>> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法拉群历史记录');
+      const gid = Number(groupId);
+      if (!Number.isFinite(gid)) throw new Error(`getGroupHistory: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
+      const n = Math.max(1, Math.min(20, Math.trunc(count || 10)));
+      const seqNum = messageSeq !== undefined && messageSeq !== '' ? Number(messageSeq) : NaN;
+      const params: Record<string, unknown> = { group_id: gid, count: n };
+      if (Number.isFinite(seqNum)) params.message_seq = seqNum;
+      const data = await withTimeout((client as Loose).call('get_group_msg_history', params), SEND_TIMEOUT_MS, '拉群历史记录') as Loose;
+      const list = Array.isArray(data?.messages) ? data.messages as Loose[] : [];
+      return list.map(m => {
+        const sender = (m?.sender && typeof m.sender === 'object') ? m.sender : {};
+        return {
+          id: String(m?.message_id ?? ''),
+          userId: String(m?.user_id ?? sender?.user_id ?? ''),
+          name: String(sender?.card || sender?.nickname || ''),
+          time: Number(m?.time ?? 0),
+          text: segmentsToText(m?.message ?? m?.raw_message ?? '').replace(/\s+/g, ' ').trim(),
+        };
+      });
+    },
+
+    async sendPoke(target: { groupId?: string; userId: string }): Promise<void> {
+      const uid = Number(target?.userId);
+      if (!Number.isFinite(uid)) throw new Error(`sendPoke: 无效的 QQ 号 ${JSON.stringify(target?.userId ?? null)}`);
+      if (target?.groupId) {
+        const gid = Number(target.groupId);
+        if (!Number.isFinite(gid)) throw new Error(`sendPoke: 无效的群号 ${JSON.stringify(target.groupId)}`);
+        await serial('群戳一戳', async bot => {
+          try {
+            await (bot as Loose).call('group_poke', { group_id: gid, user_id: uid });
+          } catch {
+            await (bot as Loose).call('send_poke', { group_id: gid, user_id: uid });
+          }
+        });
+        return;
+      }
+      await serial('私聊戳一戳', async bot => {
+        try {
+          await (bot as Loose).call('friend_poke', { user_id: uid });
+        } catch {
+          await (bot as Loose).call('send_poke', { user_id: uid });
+        }
+      });
+    },
+
+    async deleteMessage(messageId: string): Promise<void> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法撤回消息');
+      await withTimeout((client as Loose).call('delete_msg', { message_id: Number(messageId) }), SEND_TIMEOUT_MS, '撤回消息');
+    },
+
+    async setMsgEmojiLike(messageId: string, emojiId: string): Promise<void> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法贴表情回应');
+      await withTimeout((client as Loose).call('set_msg_emoji_like', { message_id: Number(messageId), emoji_id: String(emojiId), set: true }), SEND_TIMEOUT_MS, '贴表情回应');
+    },
+
+    async getGroupMemberList(groupId: string): Promise<Array<{ userId: string; nickname: string; card: string; role: string }>> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取群成员');
+      const gid = Number(groupId);
+      if (!Number.isFinite(gid)) throw new Error(`getGroupMemberList: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
+      const list = await withTimeout((client as Loose).call('get_group_member_list', { group_id: gid }), SEND_TIMEOUT_MS, '取群成员') as Loose;
+      return ((Array.isArray(list) ? list : []) as Loose[]).map(m => ({
+        userId: String(m?.user_id ?? ''),
+        nickname: String(m?.nickname ?? ''),
+        card: String(m?.card ?? ''),
+        role: String(m?.role ?? 'member'),
+      }));
+    },
+
     /** @returns {BridgeState} */
     getState() {
       return state;

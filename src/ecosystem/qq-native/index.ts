@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
@@ -14,8 +14,11 @@ import { planReply, stripHostNoise, type QqPart } from './replies.ts';
 import { createSnowlumaSupervisor, type SnowlumaStatus } from '../qq/supervisor.ts';
 import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
 import type { NativePatch } from '../qq/route.ts';
-import { insideDir, type InWorld } from '../../worldScope.ts';
+import { insideDir, reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
+import type { ElsewhereSource } from '../../elsewhere.ts';
 import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
+import { createQqPresence } from './presence.ts';
+import { createQqTools } from './tools.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -199,6 +202,16 @@ export interface QqTransport {
   sendCustomFace?(emojiId: string, target: { groupId?: string; userId?: string }): Promise<{ messageId: string }>;
   /** 发一条 QQ 空间说说；测试替身可以不实现。 */
   publishQzone?(content: string): Promise<{ tid: string }>;
+  /** 拉取群历史消息；测试替身可以不实现。 */
+  getGroupHistory?(groupId: string, count?: number, messageSeq?: string): Promise<Array<{ id: string; userId: string; name: string; time: number; text: string }>>;
+  /** 发送戳一戳；测试替身可以不实现。 */
+  sendPoke?(target: { groupId?: string; userId: string }): Promise<void>;
+  /** 撤回一条消息；测试替身可以不实现。 */
+  deleteMessage?(messageId: string): Promise<void>;
+  /** 给一条消息贴表情回应；测试替身可以不实现。 */
+  setMsgEmojiLike?(messageId: string, emojiId: string): Promise<void>;
+  /** 拉取群成员名册；测试替身可以不实现。 */
+  getGroupMemberList?(groupId: string): Promise<Array<{ userId: string; nickname: string; card: string; role: string }>>;
 }
 
 /** createBridge 认的那几个选项，通道只用到这几个。 */
@@ -240,7 +253,15 @@ export function createQqNativeModule(deps: {
   /** 传输层；不给就用真身（snowluma.js 那条线）。测试靠它把合成事件灌进来。 */
   transport?(options: QqTransportOptions): QqTransport;
 }) {
-  const home = createQqHome({ ctx: deps.ctx, home: deps.home, inWorld: deps.inWorld, timeZone: deps.timeZone });
+  const presence = createQqPresence();
+  const attached = new Map<Agent, (() => void)[]>();
+  const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
+  const home = createQqHome({
+    ctx: deps.ctx,
+    home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
+    inWorld: deps.inWorld,
+    timeZone: deps.timeZone,
+  });
   const seen = recentIds(SEEN_LIMIT);
   // 她说出去的消息 id。有人引用她的话，引用的就是这个 id。
   const sentIds = recentIds(SEEN_LIMIT);
@@ -252,6 +273,102 @@ export function createQqNativeModule(deps: {
   let nativeBridge: NativeBridge | undefined;
   let stopped = false;
   const disposers: (() => void)[] = [];
+
+  function resolveIncomingFile(given: string): string {
+    const trimmed = given.trim();
+    const abs = resolve(trimmed);
+    const incomingDir = resolve(deps.roomDir ?? '.', 'qq收到的文件');
+    if (deps.roomDir && isAbsolute(trimmed) && insideDir(incomingDir, abs) && abs !== incomingDir) return abs;
+    const isBareName = !/[\\/]/.test(trimmed) && !trimmed.includes('..');
+    const isIncomingRel = /^qq收到的文件[\\/][^\\/]+$/.test(trimmed) && !trimmed.includes('..');
+    if (isBareName || isIncomingRel) {
+      const target = isBareName ? resolve(incomingDir, trimmed) : resolve(deps.roomDir ?? '.', trimmed);
+      if (insideDir(incomingDir, target)) return target;
+    }
+    throw new Error('路径要用收到的附件行里「已存到」的本机路径，或只给文件名');
+  }
+
+  function contextFor(kind: 'group' | 'private', id: string): ChannelContextMessage[] {
+    for (const list of contexts.values()) {
+      const sample = list[0]?.identity;
+      if (sample && sample.conversationType === kind && sample.conversationId === id) return list;
+    }
+    return [];
+  }
+
+  function detach(agent: Agent): boolean {
+    const list = attached.get(agent);
+    if (!list) return false;
+    attached.delete(agent);
+    for (const dispose of list.reverse()) { try { dispose(); } catch { /* agent already disposed */ } }
+    return true;
+  }
+
+  function attach(agent: Agent): boolean {
+    if (stopped) return false;
+    if (!inside(agent)) return detach(agent);
+    if (attached.has(agent)) return false;
+    const list: (() => void)[] = [];
+    try {
+      const tools = createQqTools({
+        timeZone: deps.timeZone,
+        isStopped: () => stopped,
+        chats: () => {
+          const c = settings();
+          return { allowPrivate: c.allowPrivate, allowGroups: c.allowGroups, ownerQQ: c.ownerQQ, aliases: c.aliases, groupTrigger: c.groupTrigger, groupTriggers: c.groupTriggers };
+        },
+        unreadCount: (kind, id) => presence.unreadCount(kind, id),
+        markRead: (kind, id) => presence.markRead(kind, id),
+        getGroupHistory: async (groupId, count, beforeSeq) => {
+          if (!client?.getGroupHistory) throw new Error('当前传输层不支持拉取群历史');
+          return client.getGroupHistory(groupId, count, beforeSeq);
+        },
+        getContext: contextFor,
+        sendMessage: async (kind, targetId, text) => {
+          await say(kind, targetId, text);
+          const c = settings();
+          const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
+          presence.markRead(kind, targetId, { name, speaker: '我自己', at: Date.now(), self: true });
+        },
+        sendPoke: target => {
+          if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
+          return client.sendPoke(target);
+        },
+        publishQzone: content => {
+          if (!client?.publishQzone) throw new Error('当前传输层不支持发 QQ 空间说说');
+          return client.publishQzone(content);
+        },
+        deleteMessage: messageId => {
+          if (!client || client.getState() !== 'online' || !client.deleteMessage) throw new Error('QQ 通道未连上或不支持撤回消息');
+          return client.deleteMessage(messageId);
+        },
+        setMsgEmojiLike: (messageId, emojiId) => {
+          if (!client || client.getState() !== 'online' || !client.setMsgEmojiLike) throw new Error('QQ 通道未连上或不支持贴表情回应');
+          return client.setMsgEmojiLike(messageId, emojiId);
+        },
+        getGroupMemberList: async groupId => {
+          if (!client || client.getState() !== 'online' || !client.getGroupMemberList) throw new Error('QQ 通道未连上或不支持拉取群成员名册');
+          return client.getGroupMemberList(groupId);
+        },
+        resolveIncomingFile,
+      });
+      for (const tool of tools) list.push(registerScopedTool(agent, tool, () => !stopped && inside(agent), () => detach(agent)));
+      attached.set(agent, list);
+    } catch (error) {
+      for (const dispose of list.reverse()) dispose();
+      throw error;
+    }
+    return true;
+  }
+
+  disposers.push(
+    deps.ctx.on('agent/disposed', ({ agent }) => { attached.delete(agent); }),
+    ...(deps.inWorld ? [
+      deps.ctx.on('agent/created', ({ agent }) => { attach(agent); return undefined; }),
+      deps.ctx.on('agent/inbox/inserted', ({ agent }) => { attach(agent); }),
+      reassembleOnChange(deps.ctx, attach),
+    ] : []),
+  );
   // 面板要的那几个数自己记：传输层只交出一个 getState()，不带计数。
   const stats: {
     sent: number; failed: number; rejected: number; dropped: number; blocked: number;
@@ -430,6 +547,14 @@ export function createQqNativeModule(deps: {
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
     if ((isGroup && !directedAtHer(message, config)) || mutedUntil(config) || !config.autoReply) {
       pushContext(key, { id: messageId || String(Date.now()), occurredAt: new Date().toISOString(), text, identity }, config.contextMessages);
+      presence.record({
+        kind: isGroup ? 'group' : 'private',
+        id: conversationId,
+        name: config.aliases?.[conversationId] || (isGroup ? `群 ${conversationId}` : speakerName || conversationId),
+        speaker: speakerName || userId,
+        at: message.time ? message.time * 1000 : Date.now(),
+        unread: true,
+      });
       return;
     }
     const images = (message.segments ?? []).filter(segment => segment?.type === 'image')
@@ -515,6 +640,12 @@ export function createQqNativeModule(deps: {
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
       await say(isGroup ? 'group' : 'private', identity.conversationId, words);
+      presence.markRead(isGroup ? 'group' : 'private', identity.conversationId, {
+        name: config.aliases?.[identity.conversationId] || (isGroup ? `群 ${identity.conversationId}` : identity.conversationId),
+        speaker: '我自己',
+        at: Date.now(),
+        self: true,
+      });
     } catch (error) {
       const message = errorText(error);
       // 排队排满被拒是「这一轮根本没跑起来」，不是「跑了但没成」：分开记，面板上才分得清该等一会儿还是该看模型。
@@ -626,6 +757,11 @@ export function createQqNativeModule(deps: {
 
   return {
     status,
+    presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
+    elsewhere: {
+      look: 'QQ 群或私聊用 qq_history 看，用 qq_send 发言',
+      news: now => !stopped && client?.getState() === 'online' ? presence.unread(now) : [],
+    } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
      * 阳台端口（当场关掉重开那条线，0 就是关），以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
@@ -678,6 +814,7 @@ export function createQqNativeModule(deps: {
       if (config.supervise) supervisor.start();
       startBridge(config);
       disposers.push(forwardOwnTurns());
+      if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
       client.start().catch((error: unknown) => {
         if (stopped) return;
         stats.lastError = errorText(error);
@@ -688,6 +825,8 @@ export function createQqNativeModule(deps: {
       if (stopped) return;
       stopped = true;
       for (const dispose of disposers.splice(0)) dispose();
+      for (const agent of attached.keys()) detach(agent);
+      presence.clear();
       supervisor.stop();
       batches.clear();
       outbox.stop();
