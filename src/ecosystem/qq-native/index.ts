@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -16,6 +16,7 @@ import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
 import type { NativePatch } from '../qq/route.ts';
 import { insideDir, type InWorld } from '../../worldScope.ts';
 import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
+import { readJsonState, writeJsonState } from './jsonFile.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -75,6 +76,15 @@ function recentIds(limit: number) {
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+/** Truncates incoming QQ text by Unicode code points, leaving an explicit remainder count when cut. */
+export function truncateIncoming(raw: string, limit = MAX_INCOMING): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const chars = Array.from(trimmed);
+  if (chars.length <= limit) return trimmed;
+  return `${chars.slice(0, limit).join('')}…（后面还有 ${chars.length - limit} 字没显示）`;
+}
 
 /**
  * What we actually read off an incoming message.
@@ -264,13 +274,21 @@ export function createQqNativeModule(deps: {
 
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
   type Overrides = { autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null; allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; groupTriggers?: Record<string, 'mention' | 'all'>; groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string> };
+  let overridesReadOnly = false;
   const overrides = ((): Overrides => {
-    try { return deps.stateFile ? JSON.parse(readFileSync(deps.stateFile, 'utf8')) : {}; } catch { return {}; }
+    if (!deps.stateFile) return {};
+    const loaded = readJsonState(deps.stateFile, (v): v is Overrides => Boolean(v) && typeof v === 'object' && !Array.isArray(v));
+    if (!loaded.ok) {
+      overridesReadOnly = true;
+      deps.logger.warn(`QQ 原生通道：状态覆盖文件损坏，已降级只读并保留原文件（${deps.stateFile}）：${loaded.error}`);
+      return {};
+    }
+    return loaded.found ? loaded.data : {};
   })();
   function writeOverrides(): void {
     const file = deps.stateFile;
-    if (!file) return;
-    try { writeFileSync(file, JSON.stringify(overrides, null, 2) + '\n', 'utf8'); } catch (error) { deps.logger.warn('QQ 原生通道：开关没存下来', error); }
+    if (!file || overridesReadOnly) return;
+    try { writeJsonState(file, overrides, true); } catch (error) { deps.logger.warn('QQ 原生通道：开关没存下来', error); }
   }
   /** The configuration with whatever the panel changed laid over it. */
   const settings = (): QqNativeConfig => {
@@ -396,7 +414,7 @@ export function createQqNativeModule(deps: {
     const userId = message.userId;
     // Her own words come back through the same socket; answering them would be talking to herself.
     if (!userId || userId === selfId) return;
-    const text = message.text.trim().slice(0, MAX_INCOMING);
+    const text = truncateIncoming(message.text);
     if (!text) return;
     // 去重：有 id 就按 id，没 id 就按「谁、什么时候、说了什么」拼一个指纹。原来只认 id，
     // 没 id 的事件整段跳过去重，同一条会被处理两遍，她会连着答两次。
@@ -490,6 +508,7 @@ export function createQqNativeModule(deps: {
       return;
     }
     answering.add(key);
+    let asked = false;
     try {
       // 语音和引用先换成能读的文字再拼：一批最多几条，挨个查就够。
       for (const item of gathered) { await transcribeVoices(item); await resolveQuote(item); }
@@ -498,6 +517,7 @@ export function createQqNativeModule(deps: {
       const reply = await home.ask(text, identity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
         : undefined, gathered.some(item => item.quoted), gathered.at(-1)!.sentAt);
+      asked = true;
       const words = stripHostNoise(reply.text);
       // 提醒过一次还是没有能发的话：不发，但要留下痕迹，分得清「她没说出话」和「路丢了」（#34）；
       // 只剩复述的聊天记录、工具标签这些（#35）也一样。
@@ -521,6 +541,16 @@ export function createQqNativeModule(deps: {
       if (message.includes('request queue is full')) stats.rejected += 1; else stats.failed += 1;
       stats.lastError = message;
       deps.logger.warn(`QQ 回复 ${key} 失败: ${stats.lastError}`);
+      if (!stopped && !asked) {
+        for (const item of gathered) {
+          pushContext(key, {
+            id: item.messageId || String(Date.now()),
+            occurredAt: item.sentAt ?? new Date().toISOString(),
+            text: item.text,
+            identity: item.identity,
+          }, config.contextMessages);
+        }
+      }
     } finally {
       answering.delete(key);
       // 先放开这个会话，再把等的几句排回去：反过来的话，重排出去的那一轮会在门口被自己挡下。
