@@ -7,9 +7,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
  */
 export function createOutbox<T>(options: {
   send(item: T): Promise<void>;
-  /** Called once for an item given up on: `ttl` for too long in the queue, `stop` for the channel going away. */
-  dropped(item: T, reason?: 'ttl' | 'stop'): void;
-  intervalMs?: number; ttlMs?: number; maxTries?: number;
+  /** Called once for an item given up on: `ttl` for too long in the queue, `stop` for the channel going away, `cancelled` when pre-send revalidation fails. */
+  dropped(item: T, reason?: 'ttl' | 'stop' | 'cancelled'): void;
+  /** Optional pre-send revalidation on retry; returning false cancels the queued item cleanly. */
+  stillAllowed?(item: T): boolean;
+  intervalMs?: number; ttlMs?: number; restoreTtlMs?: number; maxTries?: number;
   file?: string;
 }) {
   const ttlMs = options.ttlMs ?? 5 * 60_000, maxTries = options.maxTries ?? 40;
@@ -28,11 +30,12 @@ export function createOutbox<T>(options: {
       const parsed = JSON.parse(readFileSync(options.file, 'utf8'));
       if (!Array.isArray(parsed)) return;
       const now = Date.now();
+      const restoreMaxAge = options.restoreTtlMs ?? ttlMs;
       for (const raw of parsed) {
         if (!raw || typeof raw !== 'object') continue;
         const entry = raw as { item?: T; tries?: unknown; since?: unknown };
         if (entry.item === undefined || typeof entry.tries !== 'number' || typeof entry.since !== 'number') continue;
-        if (now - entry.since > ttlMs || entry.tries >= maxTries) {
+        if (now - entry.since > restoreMaxAge || entry.tries >= maxTries) {
           options.dropped(entry.item, 'ttl');
         } else {
           waiting.push({ item: entry.item, tries: entry.tries, since: entry.since });
@@ -50,6 +53,7 @@ export function createOutbox<T>(options: {
       for (const entry of [...waiting]) {
         const remove = () => waiting.splice(waiting.indexOf(entry), 1);
         if (Date.now() - entry.since > ttlMs || entry.tries >= maxTries) { remove(); options.dropped(entry.item, 'ttl'); changed = true; continue; }
+        if (options.stillAllowed && !options.stillAllowed(entry.item)) { remove(); options.dropped(entry.item, 'cancelled'); changed = true; continue; }
         try { await options.send(entry.item); remove(); changed = true; } catch { entry.tries += 1; changed = true; }
       }
     } finally {

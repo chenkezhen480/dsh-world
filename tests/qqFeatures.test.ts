@@ -428,3 +428,26 @@ test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQ
   assert.equal(mod.status().groupTrigger, 'all');
   assert.deepEqual(urls, ['ws://192.168.1.10:3003', 'ws://127.0.0.1:3009']);
 });
+
+test('outbox drops stale persisted items beyond restoreTtlMs and cancels queued items when switches change', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-outbox-guard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'outbox.json');
+  writeFileSync(file, JSON.stringify([{ item: 'stale', tries: 1, since: Date.now() - 120_000 }]) + '\n', 'utf8');
+  const reasons: string[] = [];
+  const ob = createOutbox<string>({
+    file, restoreTtlMs: 90_000, send: async () => {}, dropped: (_i, r) => { if (r) reasons.push(r); },
+  });
+  ob.start();
+  assert.equal(ob.size, 0);
+  assert.deepEqual(reasons, ['ttl']);
+  ob.stop();
+
+  const qq = await channel(t, '待重发的话', {}, 1);
+  qq.transport.private(incoming({ messageId: 'cancel-1' }));
+  await until(() => qq.module.status().outbox === 1, 'queued in outbox');
+  qq.module.update({ autoReply: false });
+  await until(() => qq.module.status().lastDroppedReason === 'cancelled', 'cancelled on retry');
+  assert.equal(qq.transport.sent.length, 0);
+  assert.equal(qq.module.status().dropped, 1);
+});

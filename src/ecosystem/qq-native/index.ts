@@ -31,6 +31,7 @@ const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
 const QUOTE_ANY = /\[引用消息 id=-?\d+\]/g;
 /** How much of a quoted message she reads. */
 const MAX_QUOTED = 300;
+const RESTORE_OUTBOX_TTL_MS = 90_000;
 
 /** The file a voice, video or file part carries out of this computer; web addresses leave nothing behind. */
 function carriedFile(part: QqPart): string | undefined {
@@ -158,8 +159,8 @@ export interface QqNativeStatus {
   rejected: number;
   /** 话生成了、但没递出去的条数（队里等太久，或者通道关掉了）。 */
   dropped: number;
-  /** 上一次放弃是因为什么：ttl 等太久，stop 通道关掉。 */
-  lastDroppedReason: 'ttl' | 'stop' | null;
+  /** 上一次放弃是因为什么：ttl 等太久，stop 通道关掉，cancelled 开关变化取消。 */
+  lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   /** 发不出去、在队里等重试的条数。 */
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
@@ -218,7 +219,7 @@ export interface QqTransportOptions {
 }
 
 /** One message to send, kept as it was so a retry sends exactly the same. */
-interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[] }
+interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' }
 /** What one conversation said while its words were gathering. */
 interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: string }
 
@@ -264,7 +265,7 @@ export function createQqNativeModule(deps: {
   const stats: {
     sent: number; failed: number; rejected: number; dropped: number; blocked: number;
     lastEventAt: string | null; lastBlockedAt: string | null; lastError: string | null;
-    lastDroppedReason: 'ttl' | 'stop' | null;
+    lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   } = {
     sent: 0, failed: 0, rejected: 0, dropped: 0, blocked: 0,
     lastEventAt: null, lastBlockedAt: null, lastError: null, lastDroppedReason: null,
@@ -344,15 +345,30 @@ export function createQqNativeModule(deps: {
   const outbox = createOutbox<Outgoing>({
     send: sendNow,
     ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
+    restoreTtlMs: RESTORE_OUTBOX_TTL_MS,
+    stillAllowed: item => {
+      const config = settings();
+      if (!config.enabled || mutedUntil(config)) return false;
+      const targetOk = item.kind === 'group'
+        ? config.allowGroups.includes(item.target)
+        : (config.allowPrivate.includes(item.target) || (item.source === 'own' && config.ownerQQ === item.target));
+      if (!targetOk) return false;
+      if (item.source === 'own') return config.forwardOwn;
+      return config.autoReply;
+    },
     dropped: (_item, reason) => {
       stats.dropped += 1;
-      stats.lastDroppedReason = reason === 'stop' ? 'stop' : 'ttl';
-      stats.lastError = reason === 'stop' ? 'QQ 通道关掉时还有话没发出去' : '排在队里太久，放弃了';
+      stats.lastDroppedReason = reason === 'stop' ? 'stop' : reason === 'cancelled' ? 'cancelled' : 'ttl';
+      stats.lastError = reason === 'stop'
+        ? 'QQ 通道关掉时还有话没发出去'
+        : reason === 'cancelled'
+          ? '等待重发期间白名单、静默或回复开关已变化，已取消发送'
+          : '排在队里太久，放弃了';
     },
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers and posts. */
-  async function say(kind: 'group' | 'private', target: string, text: string): Promise<void> {
+  async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' }): Promise<void> {
     const plan = planReply(text);
     for (const [index, planned] of plan.messages.entries()) {
       const { parts, refused } = roomFilesOnly(planned, deps.roomDir);
@@ -362,7 +378,7 @@ export function createQqNativeModule(deps: {
       }
       if (!parts.length) continue;
       if (index) await pause(SPLIT_PAUSE_MS);
-      if (!await outbox.send({ kind, target, parts })) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+      if (!await outbox.send({ kind, target, parts, ...(options?.source ? { source: options.source } : {}) })) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
     }
     for (const sticker of plan.stickers) {
       try { await client?.sendCustomFace?.(sticker, kind === 'group' ? { groupId: target } : { userId: target }); }
@@ -594,7 +610,7 @@ export function createQqNativeModule(deps: {
       const owner = config.ownerQQ || config.allowPrivate[0];
       // 「歇着」「收工」这种也是话：面板上有开关，她歇着的时候可以不吵人。
       if (!turn.own || !turn.said || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
-      void say('private', owner, turn.said).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
+      void say('private', owner, turn.said, { source: 'own' }).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
     });
   }
 
