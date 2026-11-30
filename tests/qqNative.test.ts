@@ -233,7 +233,10 @@ test('开着自动回复：花一轮，把这轮的话发回同一个人', async
   channel.start(); cleanup.push(channel.stop);
 
   wire.emit(incoming());
-  await settle(600);
+  for (const deadline = Date.now() + 5_000; channel.status().answering > 0;) {
+    assert.ok(Date.now() < deadline, 'timed out waiting for the QQ reply');
+    await settle(10);
+  }
 
   assert.equal(turns, 1);
   assert.deepEqual(wire.sent, [{ kind: 'private', to: '3475994805', text: '回完了' }]);

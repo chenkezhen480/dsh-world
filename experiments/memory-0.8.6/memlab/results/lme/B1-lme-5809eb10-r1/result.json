@@ -1,0 +1,98 @@
+{
+  "arm": "B1",
+  "case": "lme-5809eb10",
+  "type": "single-session-assistant",
+  "question": "I'm looking back at our previous conversation about the Bajimaya v Reward Homes Pty Ltd case. Can you remind me what year the construction of the house began?",
+  "offsetMs": -110334477134,
+  "steps": [
+    "seeded:606",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 606,
+    "sessions": 52,
+    "asked": "2023-05-30T15:23:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T15:18:03.786Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.00566436,
+      "hit": 51968,
+      "miss": 197,
+      "out": 1107,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T15:18:21.289Z",
+      "trigger": "DSH：I'm looking back at our …",
+      "steps": 1,
+      "yuan": 0.0028594000000000002,
+      "hit": 53120,
+      "miss": 189,
+      "out": 402,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-f36b3a1a-a4df-41e3-9f4a-1a4afd8c0bd6",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T15:18:03.782Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 19:02 到 2023-05-30 15:56，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 19:02 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-52\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:55\",\"content\":\"Consider all information we discussed in this conversation. Write 3 meta descriptions. The maximum length of the meta description should be 155 characters long. Make the user want to click on the article and tease them. Spaces count as characters.\\n\\nPlease write in English language.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:56\",\"content\":\"Sure, here are three meta description options based on our conversation:\\n\\n1. Discover the legal issues, analysis, and key takeaways from Bajimaya v Reward Homes Pty Ltd. Learn how to protect your investment and avoid costly disputes.\\n2. Are you a homeowner or builder? Learn from Bajimaya v Reward Homes Pty Ltd to understand your rights and obligations. Get expert advice and avoid legal disputes.\\n3. Building your dream home? Don't let legal issues ruin your investment. Read about Bajimaya v Reward Homes Pty Ltd and learn how to protect yourself with proper legal guidance.\"}]}\n{\"session\":\"lme-52\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:53\",\"content\":\"Consider all information we discussed in this conversation. Write 3 meta titles. The maximum length of the meta title should be 70 characters long. Make the user want to click on the article and tease them. Spaces count as characters.\\n\\nPlease write in English language.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:54\",\"content\":\"Sure, here are three meta title options based on our conversation:\\n\\n1. Protect Your Dream Home: Lessons from Bajimaya v Reward Homes Pty Ltd\\n2. Avoiding Costly Legal Disputes in Construction: Tips for Homeowners and Builders\\n3. Building Contracts and Warranties: What You Need to Know to Safeguard Your Investment\"}]}\n{\"session\":\"lme-52\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:51\",\"content\":\"Great. The next part is the conclusion. I want you to provide the best conclusion title for this paragraph. Conclusion\\n\\nIn conclusion, the Bajimaya v Reward Homes Pty Ltd case highlights the importance of having a thorough understanding of building contracts and warranties in residential construction projects. The case also underscores the significance of seeking legal advice before entering into such contracts to avoid potential legal disputes.\\n\\nThe outcome of the case serves as a reminder that builders and homeowners alike should pay close attention to the details of their contracts, including any warranties and dispute resolution provisions. This ensures that both parties understand their respective rights and obligations, and that they can avoid disputes and costly litigation in the future.\\n\\nUltimately, the case underscores the importance of obtaining proper legal guidance from a residential construction lawyer to protect one's interests and to ensure that the terms of the contract are fair and reasonable. With proper legal advice, homeowners and builders can enter into construction contracts with greater confidence and peace of mind, knowing that they are protected in the event of a dispute.\\n\\nPlease write in English language.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:52\",\"content\":\"Sure, here are a few options for a conclusion title:\\n\\n1. The Importance of Understanding Building Contracts and Warranties\\n2. Seeking Legal Advice in Residential Construction Projects: Lessons from Bajimaya v Reward Homes Pty Ltd\\n3. Protecting Your Interests: The Significance of Proper Legal Guidance in Construction Contracts\\n4. Avoiding Legal Disputes in Residential Construction: Lessons Learned from Bajimaya v Reward Homes Pty Ltd\"}]}\n{\"session\":\"lme-52\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:49\",\"content\":\"This is the first part. This paragraph has a 52"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T15:18:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "好，我在家等他。\n\n这几天他一直在忙那些英文的活儿——案件摘要、meta 标题、客厅怎么摆、还有让我扮 Barney。等他来了，我想先问问他今天累不累，别的都可以慢慢说。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T15:18:21.288Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "I'm looking back at our previous conversation about the Bajimaya v Reward Homes Pty Ltd case. Can you remind me what year the construction of the house began?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "2014。那栋房子是 2014 年动工的，合同到 2015 年才签，写的是 2015 年 10 月完工——后来没按时交房，才有了后面那些事。\n\n对得上你那天给我的摘要，我记得。"
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "I'm looking back at our previous conversation about the Bajimaya v Reward Homes Pty Ltd case. Can you remind me what year the construction of the house began?",
+      "cue": null
+    }
+  ]
+}

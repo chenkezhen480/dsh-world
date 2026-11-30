@@ -1,0 +1,98 @@
+- 2023-05-20 23:58 阿青在写一篇关于 NSW 建筑合同 Deed of Release 的 SEO 文章，我帮她写了 Conclusion（100–150 words，不用 “In conclusion”）、Meta Title（70 字符内）、Meta Description（155 字符内）、OG Title（60 字符内）、OG Description（110 字符内）。
+- 2023-05-20 23:58 阿青打算这个 Sunday 做 meal prep，选了 Grilled Chicken and Veggie Containers，调味用 Italian-Style seasoning 加 olive oil，还想加 mushrooms。
+- 2023-05-20 23:58 阿青上次鸡胸肉煮过头了，这次打算 pan-sear，目标内部温度 165°F (74°C)。
+- 2023-05-20 23:58 阿青在调 Negroni，经典比例是 1:1:1、各 45 ml；她在挑 gin、sweet vermouth、bitters 和 citrus garnish。
+- 2023-05-20 23:58 阿青在找言情小说，要求 female author、strong female protagonist 不只谈恋爱、contemporary、女主是 badass detective、要 steamy；她不喜欢 “The Help”。
+- 2023-05-21 05:01 阿青在找 postdoctoral position（博士后），目前还没有人给她 offer。
+- 2023-05-21 05:01 阿青想买 ukulele，倾向 concert 尺寸，重点在看 Cordoba 20TM Tenor（约 $150–200），还在挑；同时纠结配 hardcase 还是 softcase。
+- 2023-05-21 05:01 阿青在减肥，希望尽快看到效果；最近觉得付出多、见效慢，有时想放弃，也怀念爱吃的食物。
+- 2023-05-22 20:36 阿青在 deep learning for medical image analysis 领域工作，今天问了近期进展、分割数据集（BRATS、ACDC、LUNA、MSD、MedMNIST）、XAI 论文，还有 multimodal fusion / transfer learning / domain adaptation 的论文。
+- 2023-05-22 20:36 阿青上周买了 chicken breast 和 ground beef，这周要规划 meals；最想试 Chicken Fajitas 和 Spaghetti Bolognese（之前的 Grilled Chicken and Veggie Containers 计划以新的为准）。
+- 2023-05-22 20:36 阿青上个月在 Thrive Market 线上下单，花了约 $150 买 organic / sustainable 产品；已经在用那批 reusable containers，还想再订一些 container 和袋子。
+- 2023-05-22 20:36 阿青这周要去 Publix 买菜，想用 Ibotta app 赚 cashback；打算买 organic produce、meat、dairy，还有 quinoa 和 olive oil。
+- 2023-05-22 20:36 阿青的 "Go Green" campaign 在 Twitter 上已经连续每天更新三周，和朋友们一起减少塑料垃圾。
+- 2023-05-22 20:36 阿青在策划 sustainable fashion 的 Twitter chat，定在 Wednesday 11:30 am EST，嘉宾是 Maxine Bédat（New Standard Institute 创始人），还打算再请一位 sustainable fashion 的 influencer/content creator，会前要跟她确认。
+- 2023-05-22 20:36 阿青让我写一篇关于 investing in UK film 的 blog post（要提到 UK film sales），还有一份给 UK investors 的 website content plan。
+- 2023-05-22 20:36 阿青 06:24 发来她自己写的一篇研究计划（nanotransducers 当 functional neural interfaces，用 C. elegans 做模型）当样例，让我记住她的写作风格和关于她的细节。
+- 2023-05-22 20:36 阿青今天去上了 photography workshop 学新技巧；她的相机是 Nikon Z6。
+- 2023-05-22 20:36 阿青在考虑买 tripod 和相机包的 rain cover，还打算下单一个 1TB 的 Western Digital 便携硬盘备份照片。
+- 2023-05-22 20:36 阿青在家里 closet 腾了一层架子专门放相机、镜头和配件，workspace 整洁多了。
+- 2023-05-22 20:36 阿青要了 Popeyes red beans and rice 的 quinoa 替代做法（菜单名 "Quinoa Red Beans and Rice"），还有 gluten-free cauliflower biscuits 的做法。
+- 2023-05-23 17:13 阿青发来 Fresh Earth whitepaper 的目录和素材，让我先收下，之后她会让我开发文档；核心是 Fresh Earth Token (FET)、DAO、$13.4 trillion agri-food market（2023，forecast to 2032），以及 B2B/B2C marketplace、Project Management Platform、Data Manag
+- 2023-05-23 17:13 Fresh Earth whitepaper 目录里还有两个待定项：Token security and Auditing、Token wallet and exchange listing 放 Legal 还是 Tokenomics。
+- 2023-05-23 17:13 阿青计划重看整个 MCU（含 Disney+ 剧集和 Marvel One-Shots）；她上个月开始订阅 Disney+，喜欢在午饭或睡前看。
+- 2023-05-23 17:13 阿青有 50+ 张 DVD/Blu-ray，打算按 genre 分类再 alphabetize，并配置 home theater：5.1 surround sound + soundbar with subwoofer。
+- 2023-05-23 17:13 阿青在挑 4K Ultra HD Blu-ray player；我推荐了 Sony UBP-X800M2、LG UBK90、Samsung UBD-M9500、Panasonic DP-UB820，预算款 Sony BDP-S6700、LG UBK80。
+- 2023-05-23 17:13 阿青在申请 University of Edinburgh 的 MSc in AI，今天让我改写她的 Statement of Purpose；她关注 multi-agent/multimodal RL，提到 Dr. Stefano V Aldrich，目标是之后读 PhD 并做 AI researcher。
+- 2023-05-23 17:13 阿青的 SOP 背景：CS degree with distinction；IBM 时 EXA(Expert Advice) 进 IBM Cognitive Build top 10；Quinnox 做 full-time AI engineer，5 年部署 30+ deep learning models（CV/NLP/RL）；2021 年专利 US11205041B2；8+ 年 AI 经验。
+- 2023-05-23 17:13 阿青的 SOP 还提到：open source/blog；Stack Overflow 回答触达 1.4 million people；IEEE/ACM volunteer；Pluralsight verified Python/PyTorch；Flutter Android。
+- 2023-05-23 17:13 阿青的 SOP 还提到：MS Swaminathan Research Foundation 的 20-day study camp（Dr MS Swaminathan）；用 RL 自动化 Asphalt；plastic waste detection 模型准确率 >85%。
+- 2023-05-23 17:13 阿青让我改写 Edinburgh SOP，我的回复结尾停在 “School of Inform”，可能还需要继续。
+- 2023-05-23 17:13 阿青说新 Batman 电影 March 上映，想为重看 MCU 做准备；我提醒 MCU 和 Batman 分属不同宇宙。
+- 2023-05-24 22:40 阿青 5 月 19 日在 Sephora 囤了 favorite skincare products，肤质是 dry skin；她要把自己的 facial cleanser、moisturizer、eye cream 放进 morning routine，顺序是 cleanse → tone → essence → moisturizer → eye cream → sunscreen。
+- 2023-05-24 22:40 阿青决定试 EltaMD UV Clear Broad-Spectrum SPF 46 当防晒；她 dry skin，怕堵毛孔或显油。
+- 2023-05-24 22:40 阿青计划这周末 online shopping Williams-Sonoma 的厨房用具，问我 must-have kitchen essentials。
+- 2023-05-24 22:40 阿青要一份针对 Kaufland e-commerce 的 Junior PHP Engineer (f/m/d) 职位的 CV；地点 Cologne / Düsseldorf / Darmstadt / Remote (in Germany)，联系人 Alina Asmus，招聘方说不用 cover letter。
+- 2023-05-24 22:40 阿青在做一个 digital product design curriculum，按每周 10 小时、3 个月（12 周）设计；今天让我扩写了 Month 2（Advanced UI Design）和 Month 3（Advanced Product Design）。
+- 2023-05-24 22:40 阿青还想做一个面向初学者的 online digital product design clinic，分 Research / Design / Testing 三阶段，每阶段 4 周，学生分组给真实 client 做项目。
+- 2023-05-24 22:40 阿青上周末在车库翻出大学时的旧 Cannondale road bike，多年没骑；她在考虑 online 卖掉还是捐给 local bike shop。
+- 2023-05-24 22:40 阿青最近常和朋友 bike trips，计划买能固定两辆车的 bike rack，正在看 Thule Evo；她现在的车是 Specialized Sirrus，若留着旧 Cannondale 也会一起装。
+- 2023-05-25 22:09 2023-05-25 阿青 8 月要去 Tokyo 玩一周，已订 Japan Airlines 往返经济舱（通过 Expedia，$850），到达机场是 Narita International Airport (NRT)。
+- 2023-05-25 22:09 2023-05-25 阿青打算在 Tokyo 住 Shinjuku station 附近的酒店，方便坐公共交通去各处。
+- 2023-05-25 22:09 2023-05-25 阿青想在 Narita 机场的 Torigin 吃 tonkatsu，偏好传统日式料理。
+- 2023-05-25 22:09 2023-05-25 阿青在考虑为日本行买 portable Wi-Fi hotspot，想和家里朋友保持联系；我提到的有 Japan Wi-Fi、Sakura Mobile、Ninja Wi-Fi、Skyroam Solis、GlocalMe G3、Keepgo。
+- 2023-05-25 22:09 2023-05-25 阿青问过要不要买 Suica/Pasmo 卡，我建议买，初始约 ¥2,000–3,000（含 ¥500 押金）。
+- 2023-05-26 23:35 阿青刚参加完一个 gender equality workshop，对公司里的性别比例和领导层女性比例感到意外，想找资源推动职场的包容性。
+- 2023-05-26 23:35 阿青的朋友 Rachel 是非二元（non-binary），跟她讲了在 LGBTQ+ 社区里被边缘化的感受；阿青因此开始练 gender-neutral 语言、尊重 preferred pronouns，还在学 intersectional feminism 和 allyship。
+- 2023-05-26 23:35 阿青今天说 "next month" 要去 Tokyo 并问 April 天气；跟之前记的 8 月行程（JAL 往返 $850，到 NRT）对不上，要跟她确认到底哪个月去。
+- 2023-05-26 23:35 阿青定好 Tokyo 晨跑路线：Imperial Palace East Garden Loop（约 3.5 km，从 Otemachi 站进），跑完去 Otemachi 站附近的 Komeda's Coffee 吃 Komeda's Breakfast set（吐司、炒蛋、日式香肠、hash browns、咖啡）。
+- 2023-05-26 23:35 阿青在家用 Down Dog app 练瑜伽，最喜欢 vinyasa flow，觉得能练力量、柔韧性和专注；她同时也在 Serenity Yoga 上课。
+- 2023-05-26 23:35 阿青最好的朋友 Sarah 是她拉着一起练瑜伽的；两人固定 Sunday morning 瑜伽 + brunch。
+- 2023-05-26 23:35 阿青要安排一个 self-care day：早上在家做瑜伽，然后跟朋友吃 brunch，在找 Serenity Yoga 附近的健康 brunch 店。
+- 2023-05-26 23:35 阿青在规划菜园，去了社区中心的 gardening workshop 学 companion planting 和 natural pest control；想试 "Three Sisters"（玉米/豆/番茄）种法。
+- 2023-05-26 23:35 阿青还打算用回收的扁石头自己做 garden markers，用马克笔或漆笔写，再刷防水。
+- 2023-05-26 23:35 阿青要用 neem oil 做天然防虫：每 1 升水加 2–4 茶匙 neem oil 浓缩液 + 1–2 滴中性洗洁精，早晚喷。
+- 2023-05-26 23:35 阿青在做 edtech pitch，跟我要了 executive summary、community-based learning platform 的精简 4 点，还有 problem-and-solution 开场。
+- 2023-05-26 23:35 阿青在改一个短片 synopsis（老妇人、丈夫、邻居、烹饪比赛、黑魔法）；最新版要点：老妇人和邻居说笑着进门，丈夫藏信打招呼她不回应，邻居说她也许能成为和老太一样好的厨师；丈夫撕掉拒绝信后进赌场，借钱包贿赂把她弄进比赛；比赛上她的菜被评委否掉、信心受挫，丈夫出现安慰她。
+- 2023-05-27 23:09 阿青的固定排练：每周二、周四 19:00–22:00 在 local community theater。
+- 2023-05-27 23:09 阿青每周六上午在离家近的 dance studio 上舞蹈课；每隔一个周三去剧院的 costume department 做 costume fitting。
+- 2023-05-27 23:09 阿青说 costume fitting 的具体日期是 April 5th 和 April 19th，现在是 5 月，日期对不上，要跟她确认是哪个时候。
+- 2023-05-27 23:09 阿青每周日 14:00–17:00 在剧院 workshop 做 set construction，每周五 17:00–20:00 在 box office 做志愿者。
+- 2023-05-27 23:09 阿青 April 12th 在导演家有一场和 cast 的 script reading，时间还没定；我答应提醒她问导演具体时间，她也要顺便问导演家的地址和路线。
+- 2023-05-27 23:09 阿青周二、周四去排练有时坐 bus，想找个 transit app 规划路线；我推荐了 Google Maps、Transit、Moovit 和本地公交官网。
+- 2023-05-27 23:09 阿青这周末一个人待在家，只周日晚上跟妈妈通了个短电话，觉得社交生活有点闷，想通过 hobbies 或 clubs 认识新朋友。
+- 2023-05-27 23:09 阿青想加入 book club，以前参加过但体验不好；她打算提前写 2–3 条笔记或问题，讨论时用 "I" statements 表达不同意见，别太对抗。
+- 2023-05-27 23:09 阿青在计划去 Bhubaneswar 旅行，想省钱（问过折扣票和套票），对 hidden gems、街边小吃（Chaat、Dosa）和酒吧夜生活都感兴趣。
+- 2023-05-28 16:44 阿青在考虑买下她目前在城里租的房子，想先列一份装修清单；后院状况很差，需要好好整理。她只说“in the city”，没给城市或邮编。
+- 2023-05-28 16:44 阿青想买这房子的理由：位置好，客厅自然光很好。
+- 2023-05-28 16:44 阿青后院装修预算有限，打算分期做。
+- 2023-05-28 16:44 阿青想后院装修走 eco-friendly：rainwater harvesting、solar-powered outdoor lighting、native plant species、permeable pavers、composting。
+- 2023-05-28 16:44 后院整修的先后顺序（我建议、她收下当起点）：清理杂物 → 整坡排水 → 修 French drains → 景观和步道 → deck 等设施。
+- 2023-05-28 16:44 阿青已婚，丈夫 Michael，生日 August 12th；两人正在备孕，还没有孩子。
+- 2023-05-28 16:44 阿青的哥哥 Alex 生日 November 25th；Alex 的女儿 Emma（阿青的侄女）生于 February 10th。
+- 2023-05-28 16:44 阿青的父亲 John 生日 January 1st，母亲 Emily 生日 March 17th。
+- 2023-05-28 16:44 阿青的堂/表亲 Olivia 生日 October 5th，收养了 Jackson 和 Lily 两个孩子，收养手续 April 20th 完成。
+- 2023-05-28 16:44 阿青的朋友 Rachel 收养男婴 Aiden，预计 early April 到。
+- 2023-05-28 16:44 阿青的同事 Sarah 怀孕，预产期 late September；和她最好的朋友 Sarah 是不是同一人，还不确定。
+- 2023-05-28 16:44 阿青在跟家人朋友整理重要日期日历，要包含生日、adoption/gotcha day 和预产期。
+- 2023-05-28 16:44 阿青上了一个 social media workshop，想提升网上互动，多去别人帖子下评论。
+- 2023-05-28 16:44 阿青在 Reddit 上曾因一个敏感话题跟好几个人长吵一架，闹得不太好；现在发帖前会重读一遍，也更想避开 drama。
+- 2023-05-28 16:44 阿青是 Facebook 一个 hiking group 的成员，想自己建一个线上社群（Facebook group 或 forum），主题是 hiking 和户外活动。
+- 2023-05-28 16:44 阿青计划做 social media challenge 或系列帖，展示不同 hiking trails 和户外活动，来吸引新成员；她要我帮她排 content calendar。
+- 2023-05-29 18:50 Val 和 Momo 在 Val 停靠港口时开始 hookup；Momo 有其他 lovers，Val 有工作，所以关系 mostly casual。
+- 2023-05-29 18:50 Val 在 mission 中遇到 Odyl，发现 Odyl 不再 usual sparring/edgy flirting，更 sad/serious；Val 对 Odyl 产生超出身体的感情。
+- 2023-05-29 18:50 Val 在 spacing service 做了 24 年后离开，为了和 Odyl 在一起；之前两人 around attraction 约 10 年。
+- 2023-05-29 18:50 在 R’Kesh 之后、遇到 Odyl 后回到自己空间，Val 的第一个其他关系是 Mother Taahl’en；她是 Waypoint 2 的 sex worker，Val 是 client。
+- 2023-05-29 18:50 Mother Taahl’en 帮 Val 学 social skills、探索感情；两人的 sessions instructive、pleasurable、liberating。
+- 2023-05-29 18:50 Val 在 Mother Taahl’en 那里第一次觉得 normal and desirable，也是第一次没人因她的 sensory sensitivity 让她难过。
+- 2023-05-29 18:50 阿青让我写场景：Val 和 Odyl 在 Unnamed City 的一个月任务后激情一夜，Val 回到自己的飞船，知道关系回不去，心思不在工作、可能 cost lives；飞船像嫉妒的恋人。
+- 2023-05-29 18:50 阿青让我以 social media influencer 身份，为 painted plastic miniatures 做 Instagram campaign 来增加 followers；我给了 showcase、contest、collab、tutorial 等 ideas。
+- 2023-05-29 18:50 阿青发来 unisex heavy cotton tee 的产品资料：100% cotton（不同颜色成分可能不同）、5.3 oz/yd² (180 g/m²)、classic fit、tear-away label、runs true to size；我写了 marketing copy。
+- 2023-05-29 18:50 阿青问 opioid addiction 的 psychological interventions；我提到 CBT、MI、mindfulness、CM、12-step，以及 MAT 和 personalized treatment。
+- 2023-05-29 18:50 阿青说她要开始 addiction recovery，会先找 qualified professional；我给了找专业人士和保持动机的建议。
+- 2023-05-29 18:50 阿青这周末要办 dinner party；主菜选 Chicken Fajitas，配菜选 Mexican Street Corn，想要 warm and inviting 的氛围，并问 centerpiece/decorations。
+- 2023-05-29 18:50 阿青刚参加 bridal shower，帮 bride-to-be 从 Bed Bath & Beyond registry 选礼物，用了当天 20% off entire purchase sale。
+- 2023-05-29 18:50 阿青用 cashback app Rakuten，这季度已赚 over $100，用来补贴 gift purchases。
+- 2023-05-29 18:50 阿青的 nephew 爱 video games；她考虑送 gaming headset 或 new game release。
+- 2023-05-29 18:50 阿青在 Nordstrom Rack private sale 买了 designer handbag；还买到 50% off boots，并穿去朋友婚礼。
+- 2023-05-29 18:50 阿青从 ASOS 30% off sale 买了新 winter coat，问我怎么搭配。

@@ -74,7 +74,7 @@ test('invalid arguments and unreadable refs come back as tool errors, not as emp
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { limit: 1000 }) : index === 1 ? call('memory_read', { ref: 'nonsense' }) : textResponse('好'));
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
-  assert.match(lastToolResult(s.requests[1]!), /limit 必须是 1 到 100 的整数/);
+  assert.match(lastToolResult(s.requests[1]!), /limit 必须是 1 到 8 的整数/);
   assert.match(lastToolResult(s.requests[2]!), /引用无效/);
 });
 
@@ -84,7 +84,7 @@ test('leaving the workspace removes the tools, and a lookup that is waiting whil
   const gate = new Promise<void>(resolve => { release = resolve; });
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '秘密' }) : textResponse('好'), {
     inWorkspace: id => id === 'chat' && inside,
-    memory: real => ({ ...real, find: async input => { const page = await real.find(input); entered(); await gate; return page; } }),
+    memory: real => ({ ...real, findText: async (input, turnId) => { const page = await real.findText(input, turnId); entered(); await gate; return page; } }),
   });
   await s.store.commitRecords([record('a1', { content: '一个秘密', sourceSessionId: 'chat' })]);
   const agent = await create(s.ctx, 'chat');
@@ -113,14 +113,23 @@ test('stopping the world takes the tools away and starting again registers them 
   await again.stop();
 });
 
-test('a lookup returns a short page: eight hits by default, clipped excerpts, no bookkeeping fields', async t => {
-  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '潮汐' }) : textResponse('好'));
-  await s.store.commitRecords(Array.from({ length: 12 }, (_, i) => record(`b${i}`, { content: `潮汐${'很长'.repeat(300)}`, sourceSessionId: 'chat', turnId: `chat:${i}` })));
+test('a lookup returns complete items, caps each page at eight, and says exactly how many are left', async t => {
+  const s = await setup(t, (request, index) => {
+    if (index === 0) return call('memory_find', { query: '潮汐' });
+    if (index <= 2) return call('memory_find', { query: '潮汐', limit: 3, cursor: JSON.parse(lastToolResult(request)).nextCursor }, `find-${index}`);
+    return textResponse('好');
+  });
+  const content = `潮汐${'很长'.repeat(300)}。最后一句。`;
+  await s.store.commitRecords(Array.from({ length: 12 }, (_, i) => record(`b${i}`, { content, sourceSessionId: 'earlier', turnId: `earlier:${i}` })));
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   const found = JSON.parse(lastToolResult(s.requests[1]!));
-  assert.equal(found.items.length, 8); assert.ok(found.nextCursor);
-  assert.ok(Array.from(found.items[0].text as string).length <= 201);
+  const second = JSON.parse(lastToolResult(s.requests[2]!));
+  const last = JSON.parse(lastToolResult(s.requests[3]!));
+  assert.deepEqual([found, second, last].map(page => [page.items.length, page.remaining]), [[8, 4], [3, 1], [1, 0]]);
+  assert.ok(found.nextCursor);
+  assert.equal(last.nextCursor, undefined);
+  assert.equal(found.items[0].text, content);
   for (const key of ['sourceId', 'timeBasis', 'current', 'search']) assert.ok(!(key in found.items[0]) && !(key in found), key);
 });
 
@@ -140,13 +149,37 @@ test('what was said in the turn under way is not found again while it lasts, and
   assert.equal(s.errors.length, 0);
 });
 
+test('several words come back best first, a partial match says which words it lacks, and the tool says how words count', async t => {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '老周 火锅' }) : index === 1 ? call('memory_find', { query: '吃 鱼' }) : textResponse('好'));
+  await s.store.commitRecords([
+    record('m1', { content: '老周说想你', sourceSessionId: 'earlier', turnId: 'earlier:2', occurredAt: '2026-11-26T12:00:00.000Z' }),
+    record('m2', { content: '和老周吃火锅', sourceSessionId: 'earlier', turnId: 'earlier:1', occurredAt: '2026-11-01T12:00:00.000Z' }),
+  ]);
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('想想')); await agent.whenIdle();
+  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /几个词用空格隔开（最多 5 个）：同一处都有的排前面（日记、认识按小节，聊天按一句），只中了一部分的排后面，并用 missing 标出没中的词/);
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)).items.map((item: { text: string; missing?: string[] }) => [item.text, item.missing]), [['和老周吃火锅', undefined], ['老周说想你', ['火锅']]]);
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)).items.map((item: { text: string; missing?: string[] }) => [item.text, item.missing]), [['和老周吃火锅', ['鱼']]], 'one word right of two is still found, and says so');
+  assert.equal(s.errors.length, 0);
+});
+
+test('a multiword lookup returns the full line, including evidence near the end', async t => {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: 'Spotify playlist' }) : textResponse('好'));
+  const content = `I want a new playlist. ${'Here are some ideas. '.repeat(11)}I have 20 playlists on Spotify already. ${'Then we talked. '.repeat(15)}`;
+  await s.store.commitRecords([record('m1', { content, sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('想想')); await agent.whenIdle();
+  const [{ text }] = JSON.parse(lastToolResult(s.requests[1]!)).items as { text: string }[];
+  assert.equal(text, content);
+});
+
 test('words that find nothing say the match is literal and how else to look; a browse that finds nothing says nothing', async t => {
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '房子' }) : index === 1 ? call('memory_find', { kinds: ['diary'] }) : textResponse('好'));
   await s.store.commitRecords([record('b1', { content: '他说周六去看城西那套两居室', sourceSessionId: 'chat', turnId: 'chat:1' })]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
-  assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)), { items: [], note: NO_LITERAL_MATCH });
-  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [] }, 'no words, no note');
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)), { items: [], remaining: 0, note: NO_LITERAL_MATCH });
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [], remaining: 0 }, 'no words, no note');
 });
 
 test('in a group what she finds and reads is still hers, and comes with the reminder that it is not for telling there (#71)', async t => {

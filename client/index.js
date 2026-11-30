@@ -1254,6 +1254,7 @@
             return h('div', { className: 'dw-hit', key: item.ref },
               h('div', { className: 'dw-muted' }, [(KINDS.filter(function (k) { return k[0] === item.kind })[0] || [0, item.kind])[1], item.title, item.time + '（' + (basisLabel[item.timeBasis] || item.timeBasis) + '）', item.current ? '' : '旧版本'].filter(Boolean).join(' · ')),
               h('div', { style: { overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' } }, item.excerpt),
+              item.missing ? h('div', { className: 'dw-muted' }, '缺：' + item.missing.join('、')) : null,
               h('div', { className: 'dw-setting' },
                 h('button', { className: 'dw-btn', onClick: function () { show(item, 0) } }, '读原文'),
                 h('button', { className: 'dw-btn', onClick: function () { change({ linkedTo: item.ref }); run(Object.assign({}, form, { linkedTo: item.ref })) } }, '看关联'),

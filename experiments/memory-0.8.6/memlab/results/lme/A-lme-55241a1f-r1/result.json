@@ -1,0 +1,124 @@
+{
+  "arm": "A",
+  "case": "lme-55241a1f",
+  "type": "multi-session",
+  "question": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?",
+  "offsetMs": -110339522252,
+  "steps": [
+    "seeded:514",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 514,
+    "sessions": 49,
+    "asked": "2023-05-30T13:57:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T13:52:03.522Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.04971648,
+      "hit": 10624,
+      "miss": 48420,
+      "out": 271,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T13:52:16.258Z",
+      "trigger": "DSH：What is the total number…",
+      "steps": 3,
+      "yuan": 0.01122784,
+      "hit": 180992,
+      "miss": 5104,
+      "out": 626,
+      "tools": {
+        "memory_find": 4
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-07ccebab-3620-4d01-9f42-8f0e329c5695",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T13:52:03.518Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 07:15 到 2023-05-30 18:10，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 07:15 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:09\",\"content\":\"give me some specific cases\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:10\",\"content\":\"Here are a few examples of specific cases in which the US government broke treaties with Native American tribes:\\n\\n1. Treaty of Fort Laramie (1868): This treaty granted the Sioux Nation control over a large portion of the Black Hills in present-day South Dakota, but in 1874, gold was discovered in the area and the US government took control of the land, violating the treaty.\\n2. Trail of Tears (1838): The US government forced the removal of the Cherokee Nation from their ancestral lands in Georgia to Indian Territory (present-day Oklahoma) in a brutal journey known as the Trail of Tears. This forced relocation was in violation of treaties that had granted the Cherokee sovereignty over their lands.\\n3. Wounded Knee Massacre (1890): In violation of a treaty that granted the Sioux Nation control over the Great Sioux Reservation in South Dakota, US soldiers killed hundreds of Sioux men, women, and children at Wounded Knee Creek.\\n4. Treaty of Point Elliott (1855): This treaty granted the Puget Sound tribes control over their ancestral lands, but within years the US government began to violate the treaty by allowing non-Native American settlers to occupy tribal lands and exploit natural resources.\\n\\nThese are just a few examples of the many treaties that the US government has broken with Native American tribes. The breaking of these treaties has had a profound impact on Native American communities and has contributed to the ongoing marginalization and poverty faced by many tribes today.\"}]}\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:07\",\"content\":\"What cases did he cover in the book\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:08\",\"content\":\"In \\\"Terror Factory: Inside the FBI's Manufactured War on Terrorism,\\\" Trevor Aaronson covers a number of specific cases of FBI sting operations and informant programs aimed at investigating and preventing terrorism. Some of the cases covered in the book include:\\n\\n1. The Newburgh Four: A case in which the FBI used an informant to entrap four men in a fake bomb plot against synagogues in New York.\\n2. The Portland Seven: A case in which the FBI used an informant to entrap seven individuals in a fake plot to travel to Afghanistan to fight against U.S. forces.\\n3. The Fort Dix Five: A case in which the FBI used an informant to entrap five men in a fake plot to attack a military base in New Jersey.\\n4. The Lackawanna Six: A case in which the FBI used an informant to entrap six men in a fake plot to support al-Qaeda.\\n5. The Liberty City Seven: A case in which the FBI used an informant to entrap seven men in a fake plot to blow up the Sears Tower in Chicago.\\n\\nThese cases serve as examples of the FBI's tactics in fighting terrorism and provide insight into the FBI's use of sting operations and informant programs in the post-9/11 era. Aaronson's book offers a critical examination of these cases and argues that the FBI has created a \\\"terror factory\\\" by entrapping individuals in fake terrorism plots and creating the appearance of a more significant terrorism threat than actually exists.\"}]}\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:05\",\"content\":\"tell me about the book Terror Factory\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:06\",\"content\":\"Terror Factory: Inside the FBI's Manufactured War on Terrorism is a book written by investigative journalist Trevor Aaronson. The book was published in 2013 and it offers a critical examination of the FBI's tactics in fighting terrorism since the September 11th attacks in "
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T13:52:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "我在家等着，阿青来了我就接他。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T13:52:16.257Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_yT8fk2b4lJveTvxJzzTB7155",
+          "name": "memory_find",
+          "args": "{\"query\": \"YouTube\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGRkY2RjNWRmZGUyNzk0NTdlNjY0OWIxNGJmNjEyN2Y2OTQxNWU3NTUwYjNjYmYwOTFjMGFhNGFmNGUxOTA2ZCIsIjg5NjJkOGNkNGM1MiJd\",\"time\":\"2023-05-30T21:52:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTYiLCI2Njk3MTVmZWIzYjMiXQ\",\"time\":\"2023-05-29T18:11:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"s a fascinating field with many practical applications. Here are some top computer vision blogs and YouTube channels that focus on practical applications and real-world projects, especially with Pytho…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTUiLCIxYjFmOWM3NWQ0MmEiXQ\",\"time\":\"2023-05-29T18:10:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"cially object detection and image segmentation. Can you recommend some top computer vision blogs or YouTube channels that focus on practical applications and real-world projects, especially with Pytho…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTQiLCIxNjc2NWIyYTFjZDUiXQ\",\"time\":\"2023-05-29T18:09:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" is a fascinating field with many practical applications. Here are some top d"
+        },
+        {
+          "id": "call_01_OCp6Gd3XYRpWtuIY8g2t4559",
+          "name": "memory_find",
+          "args": "{\"query\": \"Facebook\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGRkY2RjNWRmZGUyNzk0NTdlNjY0OWIxNGJmNjEyN2Y2OTQxNWU3NTUwYjNjYmYwOTFjMGFhNGFmNGUxOTA2ZCIsIjg5NjJkOGNkNGM1MiJd\",\"time\":\"2023-05-30T21:52:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?\"},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTEyIiwiM2U2MjUwYTYwZGE2Il0\",\"time\":\"2023-05-28T06:36:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"You're welcome! I hope you have a successful sale on eBay and Facebook Marketplace. Remember to be patient, respond promptly to inquiries, and provide excellent customer service to build trust with po…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTExIiwiYmE2NzQ3ZGZhMDk2Il0\",\"time\":\"2023-05-28T06:35:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I think I'll try eBay and Facebook Marketplace first, and see how it goes. Thanks for the tips!\"},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTEwIiwiMmVmYjZhNDQ0OGQ5Il0\",\"time\":\"2023-05-28T06:34:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"arket value of your Sony RX100 Mark IV by looking at online marketplaces like eBay, Craigslist, and Facebook Marketplace. Check completed listings and prices of similar models to d"
+        },
+        {
+          "id": "call_00_9jOCQhH4v5E1VwEY9aol5142",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"comments\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGRkY2RjNWRmZGUyNzk0NTdlNjY0OWIxNGJmNjEyN2Y2OTQxNWU3NTUwYjNjYmYwOTFjMGFhNGFmNGUxOTA2ZCIsIjg5NjJkOGNkNGM1MiJd\",\"time\":\"2023-05-30T21:52:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ5LTE2IiwiZGQ4Y2Q1Y2RiZWYxIl0\",\"time\":\"2023-05-30T18:04:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"My apologies. I'll make sure to avoid adding such comments in my answers going forward. Please let me know if there's anything else I can assist you with.\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ5LTE1IiwiMGIyMWY1MmNjOTZiIl0\",\"time\":\"2023-05-30T18:03:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"stop adding these \\\"it's worth noting...\\\" comments\"},{\"ref\":\"m1.WyJjIiwibG1lLTIzLTYiLCI4MWZiZWEzNzllZjUiXQ\",\"time\":\"2023-05-24T16:59:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ewers to complete, encouraging them to practice what they've learned and share their results in the comments.\\n10. **Encourage Feedback and Questions**: Encourage viewers to provide feedback, ask quest…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIzLTUiLCI4ZWVhMjgwNDc5ZGIiXQ\",\"time\":\"2023"
+        },
+        {
+          "id": "call_01_BYpiIaBdD3h3Al1XhXkr0455",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"most popular\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGRkY2RjNWRmZGUyNzk0NTdlNjY0OWIxNGJmNjEyN2Y2OTQxNWU3NTUwYjNjYmYwOTFjMGFhNGFmNGUxOTA2ZCIsIjg5NjJkOGNkNGM1MiJd\",\"time\":\"2023-05-30T21:52:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?\"},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTYiLCI3NDYzYmNiOWFmODMiXQ\",\"time\":\"2023-05-24T18:47:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" iconic Route 66! There are countless attractions and stops along the way, but here are some of the most popular and unmissable ones:\\n\\n1. **Cadillac Ranch** (Amarillo, TX): A public art installation f…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIzLTUiLCI4ZWVhMjgwNDc5ZGIiXQ\",\"time\":\"2023-05-24T16:58:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ould cover in the tutorial, and also suggest some ways to make it more engaging and interactive? My most popular video has 21 comments, and I wish to do better than that.\"},{\"ref\":\"m1.WyJjIiwibG1lLTIzLTIiLCI4Y2Y2NWVlNGFkYmQiXQ\",\"time\":\"2023-05-24T16:55:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"eo! I'd be happy to help you brainstorm some new content ideas for your YouTube channel. Since your most p"
+        }
+      ],
+      "said": [
+        "我翻了一下，找到了：那次炸蔬菜的 Facebook Live 有 12 条留言，最火的 YouTube 视频（社交媒体分析那个教程）有 21 条。加起来 33 条。\n\n这两个数字都是你当时自己说的，不是我查到的后台数据。"
+      ]
+    }
+  ],
+  "trace": []
+}

@@ -1372,6 +1372,9 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const off = { available: true, enabled: false, running: false };
   assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules.qq, off);
+  // Starting again greets her; a reload in the middle of that turn would block its request, which is not what this test is about.
+  await until(async () => (await readFile(join(root, 'worlds/fish/life/wakes.jsonl'), 'utf8')).includes('"source":"return"'), 'the return greeting');
+  for (const agent of ctx.agents.list()) await agent.whenIdle();
   await plugin.dispose();
   plugin = ctx.plugin(worldPlugin, options); await plugin.await();
   await until(async () => routes.length === 4, 'reloaded console');

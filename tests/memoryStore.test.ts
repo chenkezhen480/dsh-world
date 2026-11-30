@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createArchiveStore } from '../src/store.ts';
 import { createMemory } from '../src/memory.ts';
 import { chatRef, decodeRef, fileRef, MemoryError, type FindParams } from '../src/memoryStore.ts';
+import { bestMatch, queryTerms } from '../src/memoryMatch.ts';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {
@@ -16,7 +17,7 @@ async function setup(t: test.TestContext) {
   t.after(async () => { for (const s of stores) s.close(); await rm(root, { recursive: true, force: true }); });
   return { root, open, db: join(root, 'worlds/fish/archive.sqlite') };
 }
-const params = (over: Partial<FindParams> = {}): FindParams => ({ order: 'newest', limit: 20, ...over });
+const params = (over: Partial<FindParams> = {}): FindParams => ({ order: 'newest', limit: 20, ...over, ...(over.query ? { terms: queryTerms(over.query) } : {}) });
 const words = (store: ReturnType<typeof createArchiveStore>, over: Partial<FindParams> = {}, sessions = ['a', 'home']) => store.memory.find(params(over), sessions, store.memory.snapshot().head, 50).map(r => r.content);
 
 test('memory adds nothing to the archive: an existing archive answers at once, with no tables, queue or rebuild', async t => {
@@ -51,12 +52,25 @@ test('added and revised chat lines are found at once: the old words vanish and t
   assert.deepEqual(words(again, { query: '修订' }), ['修订后的话']);
 });
 
+test('the archive orders lines by how many of the words they have, the same count bestMatch gives each line', async t => {
+  const s = await setup(t);
+  const store = s.open();
+  const contents = ['甲', '甲乙', '乙丙', '甲乙丙', '丙', '丁', '乙', '甲丙'];
+  await store.commitRecords(contents.map((content, i) => record(`r${i + 1}`, { content, occurredAt: `2026-11-0${i + 1}T12:00:00.000Z` })));
+  const terms = ['甲', '乙', '丙'];
+  const found = store.memory.find(params({ query: terms.join(' ') }), ['a'], store.memory.snapshot().head, 50);
+  const scores = found.map(line => bestMatch([{ text: line.content, offset: 0 }], terms).hits);
+  assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'never a line with fewer words before one with more');
+  assert.deepEqual(found.map(line => line.content), ['甲乙丙', '甲丙', '乙丙', '甲乙', '乙', '丙', '甲'], 'and newest first within one count');
+  assert.deepEqual(store.memory.find(params({ query: '甲 乙 丙' }), ['a'], store.memory.snapshot().head, 2).map(line => line.content), ['甲乙丙', '甲丙'], 'the limit keeps the best');
+});
+
 test('a chat ref is bound to the content it showed: after a revision it says sourceChanged instead of reading the new text', async t => {
   const s = await setup(t);
   const store = s.open();
   await store.commitRecords([record('a1', { content: '原话' })]);
   const [hit] = store.memory.find(params({ query: '原话' }), ['a'], store.memory.snapshot().head, 5);
-  const ref = store.memory.item(hit!, '原话').ref;
+  const ref = store.memory.item(hit!).ref;
   assert.equal(store.memory.read(ref, () => true).content, '原话');
   await store.updateRecord('a1', () => ({ content: '改过的话' }));
   assert.throws(() => store.memory.read(ref, () => true), (error: unknown) => error instanceof MemoryError && error.code === 'sourceChanged');
@@ -111,6 +125,7 @@ test('a page cursor stays valid while only new lines arrive and expires when a l
   await store.commitRecords([record('a5', { content: '第5句', sourceSeq: 5, occurredAt: '2026-10-23T12:05:00.000Z' })]);
   const two = await memory.find({ limit: 2, cursor: one.nextCursor! });
   assert.deepEqual([...one.items, ...two.items].map(item => item.excerpt), ['第4句', '第3句', '第2句', '第1句'], 'the line that arrived meanwhile does not shift the pages');
+  assert.deepEqual([one.remaining, two.remaining], [2, 0], 'the later line does not change the count for this snapshot');
   const again = await memory.find({ limit: 2 });
   await store.updateRecord('a1', () => ({ content: '第一句改了' }));
   await assert.rejects(memory.find({ limit: 2, cursor: again.nextCursor! }), (error: unknown) => error instanceof MemoryError && error.code === 'cursorExpired');

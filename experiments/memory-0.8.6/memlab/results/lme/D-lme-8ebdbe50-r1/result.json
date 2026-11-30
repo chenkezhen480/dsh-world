@@ -1,0 +1,93 @@
+{
+  "arm": "D",
+  "case": "lme-8ebdbe50",
+  "type": "single-session-user",
+  "question": "What certification did I complete last month?",
+  "offsetMs": -110480573186,
+  "steps": [
+    "seeded:487",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 487,
+    "sessions": 48,
+    "asked": "2023-05-30T10:44:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T10:39:03.888Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.01766604,
+      "hit": 10752,
+      "miss": 17355,
+      "out": 24,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T10:39:13.593Z",
+      "trigger": "DSH：What certification did I…",
+      "steps": 1,
+      "yuan": 0.00118108,
+      "hit": 27904,
+      "miss": 239,
+      "out": 96,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-b5d4ffa3-e602-4ed9-b02a-9df0e993fd98",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T10:39:03.884Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 98 条，每次开始对话时读给我，每条前面是记下的时间。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-20 21:45 阿青最近常在家做饭：上周二做了 chicken parmesan with spaghetti and meatballs，周四 vegetable stir-fry with tofu，周六 grilled salmon with roasted vegetables，上周日做了一大批米饭和烤蔬菜备餐。\n- 2023-05-20 21:45 阿青吃素大约 6 个月了（截至 2023-05-20），在找新的 vegan 食谱。\n- 2023-05-20 21:45 阿青最爱 oat milk，周日用它给孩子们做 vegan pancakes；周末打算试 oat milk creamy tomato soup 和 crusty vegan bread。\n- 2023-05-20 21:45 阿青常用的香料是 cumin、smoked paprika、sumac。\n- 2023-05-20 21:45 阿青把早上起床时间从 7:30 提前到 7:15，想在通勤时听 mindfulness 播客，并用读书代替刷社交媒体。\n- 2023-05-20 21:45 阿青开一辆 Honda Civic，决定换 all-season 轮胎，几周后要自驾去 San Francisco。\n- 2023-05-20 21:45 阿青在考虑买 car detailing spray。\n- 2023-05-20 21:45 阿青收藏 60 年代的 vintage Barbie dolls。\n- 2023-05-20 21:45 阿青有一枚 1893 Morgan dollar coin。\n- 2023-05-20 21:45 阿青有 17 个 80 年代 Star Wars action figures，其中包括一只罕见的 Boba Fett；想找本地 appraiser 估价，也在找线上的收藏论坛。\n- 2023-05-20 21:45 阿青在 2023 年 2 月左右收到 asylum approval letter，到 5 月 20 日正好满三个月。\n- 2023-05-20 21:45 阿青在找本地 job market 的资源和求职建议。\n- 2023-05-20 21:45 阿青拿到本地一家非营利组织的 scholarship，读 IT vocational training program，准备跟进谈具体细节。\n- 2023-05-20 21:45 阿青打算联系本地 IT 公司，问 job shadowing 或 mentorship 的机会。\n- 2023-05-21 18:46 阿青要求以后回答用步骤、尽量简短；需要细节他会再问（2023-05-21 提出）。\n- 2023-05-21 18:46 阿青的 2018 Honda Civic 已开约 3 年（截至 2023-05-21）；这条补充之前笔记里的 Honda Civic。\n- 2023-05-21 18:46 阿青在拖 2018 Honda Civic 的 oil change，2023-05-21 还没换；Honda 建议 normal driving 下 conventional oil 5,000–7,500 miles、synthetic oil 7,500–10,000 miles。\n- 2023-05-21 18:46 阿青几周前开车去 cousin's house 时，2018 Honda Civic 的 GPS 老带他绕路；他回家后已更新软件，但截至 2023-05-21 还没测试。\n- 2023-05-21 18:46 阿青在记录 gas mileage，最近几个月变差；他认为是因为最近为了准时上班开车更 aggressive。\n- 2023-05-21 18:46 阿青想给 2018 Honda Civic 换新 floor mats，旧的磨损且有污渍；2023-05-21 在问品牌/型号推荐。\n- 2023-05-21 18:46 阿青想做一个教 Android open source topics 的 online course，考虑平台 Udemy；2023-05-21 问了制作流程和工具，尚未开始。\n- 2023-05-21 18:46 阿青在学数据库：2023-05-21 问了 data abstraction 三层、schema vs instance、normal forms（1NF/2NF/3NF/BCNF/4NF）和 schema diagram。\n- 2023-05-21 18:46 阿青在规划 Chiang Mai 4 天行程（以 2023-05-21 05:23 最新版为准），每天 9:00 am 从酒店接送；每个点要标 Google rank 和 drive time。\n- 2023-05-21 18:46 阿青 Chiang Mai 行程 Day 1：Doi Inthanon、Wachirathan Waterfall、Karen village trek、King and Queen Pagoda、Hmong market。\n- 2023-05-21 18:46 阿青 Chiang Mai 行程 Day 2：Mae Wang Elephant Sanctuary、当地午餐、Mae Wang River bamboo rafting，回 Chiang Mai。\n- 2023-05-21 18:46 阿青 Chiang Mai 行程 Day 3：Wat Chiang Man、Bai Orchid Butterfly Farm、Huay Kaew Waterfall、Queen Sirikit Botanic Garden，最后 Night Safari；回酒店。\n- 2023-05-21 18:46 阿青 Chiang Mai 行程 Day 4：Huay Tung Tao Sculpture Park、Pong Yang Jungle Coaster @ Zipline、当地午餐、Baan Kang Wat Creative Village，回酒店。\n- 2023-05-22 23:35 阿青 2023-05-22 提到最近参加了一个 gender fluidity workshop，开始思考自己的 gender identity and expression；打算用 stream-of-consciousness writing 探索，觉得还没找到 authentic 的表达方式。\n- 2023-05-22 23:35 阿青 2023-05-22 说最近 burned out、被 commitments 和 responsibilities 压得 overwhelmed，想加 self-care 到日常、学 set boundaries 和 say no。\n- 2023-05-22 23:35 阿青在 follow 一位 non-binary artist（没提名字），2023-05-22 觉得受启发，请我推荐更多 non-binary influencers 和 artists。\n- 2023-05-22 23:35 阿青 2023-05-22 说最近 stuck in a rut，想把 journaling、drawing 等 creativity 加进日常 routine。\n- 2023-05-22 23:35 阿青是 crypto product manager；2023-05-22 在把市值前 200 的加密货币分成 30 个类别（按 use case、technology、impact、trend），每类要简短描述和至少 5 个币的例子，还没完成。\n- 2023-05-22 23:35 阿青 2023-05-22 说正在考虑近期买一辆 electric car。\n- 2023-05-22 23:35 阿青用 spreadsheet 记 online shopping expenses，想追踪 date、item description、cost、store/website；从 April 起至少 10 笔，截至 2023-05-22 已录 3 笔，还有 7 笔没录。\n- 2023-05-22 23:35 2023-04-10 阿青在 Amazon 买 sneakers，$80。\n- 2023-05-22 23:35 2023-06-12 阿青在 Best Buy 买 laptop，$1,200。\n- 2023-05-22 23:35 2023-06-05 阿青在 Barnes & Noble 买 books，共 $50。\n- 2023-05-22 23:35 阿青 2023-05-22 在处理一个 H1N1 流感调查数据集（35 个变量、26,711 条观察），要我写数据集介绍和 initial research questions。\n- 2023-05-23 20:48 阿青开始为 10K charity run 训练：每周六早上 6 点起床，在离家不远的湖边跑 5-7 km（2023-05-23 说的）。\n- 2023-05-23 20:4"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T10:39:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "等你来。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T10:39:13.592Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "What certification did I complete last month?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "Data Science certification，大概是 4 月拿的。"
+      ]
+    }
+  ],
+  "trace": []
+}

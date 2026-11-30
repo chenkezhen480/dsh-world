@@ -1,0 +1,17 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-05-13",
+      "chats": 494,
+      "added": 22,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.141787
+    }
+  ],
+  "yuan": 0.141787,
+  "lines": 22,
+  "outsideBlock": 0
+}

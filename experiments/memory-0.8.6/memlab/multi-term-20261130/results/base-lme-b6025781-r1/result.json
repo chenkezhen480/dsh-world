@@ -1,0 +1,124 @@
+{
+  "arm": "base",
+  "case": "lme-b6025781",
+  "type": "single-session-preference",
+  "question": "I'm planning my meal prep next week, any suggestions for new recipes?",
+  "offsetMs": -110559696404,
+  "steps": [
+    "bridge",
+    "greeted",
+    "said",
+    "answered"
+  ],
+  "notes": 80,
+  "seeded": {
+    "records": 460,
+    "sessions": 47,
+    "asked": "2023-05-30T13:41:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T13:36:03.891Z",
+      "trigger": "她的时间：这是我到家时的招呼。用一句简短的话打个招呼，直接…",
+      "steps": 2,
+      "yuan": 0.015423439999999998,
+      "hit": 35072,
+      "miss": 12722,
+      "out": 500,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T13:36:20.347Z",
+      "trigger": "DSH：I'm planning my meal pre…",
+      "steps": 2,
+      "yuan": 0.005816679999999999,
+      "hit": 48384,
+      "miss": 1257,
+      "out": 898,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-14cf2319-f32a-4682-8466-29bfaaa05183",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T13:36:03.886Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己用 note_add 记下的笔记（/home/node/.dsh/worlds/lab/room/note.md）最近的 80 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2023-05-22 22:58 阿青下个月要参加 studio 的周末 sculpting workshop，主题是 figurative sculpture。\n- 2023-05-22 22:58 阿青上周末开始做 ceramic bowl，还没完成；她考虑等 workshop 后再上釉。\n- 2023-05-22 22:58 阿青准备 September 18th 的 Harvest Market；她在 August 22nd market 首次用了新展示物料 canopy 和 tablecloths，反馈很好。\n- 2023-05-22 22:58 阿青在做 pumpkin spice candle，准备在 Harvest Market 展示。\n- 2023-05-22 22:58 2023-05-22 阿青收到护照和日本签证，正在计划去日本东京旅行。\n- 2023-05-22 22:58 阿青决定东京住宿选 Shibuya，因为交通方便，购物、美食、夜生活平衡。\n- 2023-05-22 22:58 阿青计划在东京吃 Ichiran Shibuya 的 tsukemen 和 Harajuku Cream Puff Cafe 的 cream puffs。\n- 2023-05-22 22:58 阿青计划去 Shibuya 109 Department Store 和 Tokyu Hands Shibuya 买纪念品。\n- 2023-05-22 22:58 阿青想试 unique Kit-Kat flavors 和 matcha-flavored snacks。\n- 2023-05-22 22:58 阿青最近买了 limited edition Tom Ford 香水。\n- 2023-05-22 22:58 阿青想找 Tom Ford 香水的平价替代，打算查 Fragrantica、Basenotes、ScentSplit，并考虑 Byredo、Diptyque 和 niche brands。\n- 2023-05-22 22:58 2023-05-22 阿青在查美国 DV（Diversity Visa）抽签规则。\n- 2023-05-22 22:58 阿青在学宏观经济学，问 SRAS 曲线和 NK Phillips curve 的关系。\n- 2023-05-22 22:58 阿青在了解 live streaming music events 和虚拟活动的推广、运营。\n- 2023-05-23 22:43 2023-05-23 阿青发来 SEC. 2 DEFINITIONS 全文，要我在之后总结所有文本时沿用这些定义（ICTS covered holding、foreign adversary、covered transaction 等），我回了 I understand。\n- 2023-05-23 22:43 阿青最好的朋友是 Rachel，两人聊过命运是不是注定的；Rachel 相信一切都有原因。\n- 2023-05-23 22:43 阿青大约两个月前（2023年3月）和老板就项目方向有过一次大分歧，之后开始怀疑自己的价值观、找新机会、跟行业内的人 networking。\n- 2023-05-23 22:43 阿青差不多同一时期独自上山徒步时有过一次灵性体验，感到强烈的平静和与自然的连接；现在用冥想和瑜伽想找回那种感觉。\n- 2023-05-23 22:43 阿青参加了一个 mindfulness 和 manifestation 的讲座，讲者强调放下负面自我对话、专注想达成的目标。\n- 2023-05-23 22:43 阿青 meal prep 的搭配是 quinoa 加 roasted vegetables；她没吃过 lentil bolognese，说想试试，我给了食谱。\n- 2023-05-23 22:43 阿青这周 meal prep 要加 roasted sweet potatoes，选了 Classic Herbs 调味，因为冰箱里有新鲜 rosemary 要用掉。\n- 2023-05-23 22:43 阿青说一直想试试空手道，还没开始学；她问过我练不练武术，我说我练不了。\n- 2023-05-23 22:43 阿青说“Rachel from Japan Explorers”是旅行社的人，推荐了 Hyperdia；她已通过 Japan Explorers 订好东京酒店，付了 $500 定金。\n- 2023-05-23 22:43 阿青想找 Shinjuku 的餐厅，偏好传统日本料理，看上了 Tofuya Ukai 和 Han no Daidokoro Bettei，问我有没有英文菜单。\n- 2023-05-23 22:43 阿青回程在首尔转机，停留 6 小时，打算去 Gyeongbokgung Palace，会好好安排行程。\n- 2023-05-24 23:18 2023-05-23 阿青在 Bubba's BBQ 吃了 brisket sandwich，说是有史以来最好吃的，想在家复刻。\n- 2023-05-24 23:18 阿青决定先试 Texas-Style BBQ Sauce（ketchup、beef broth、chili powder、cumin、smoked paprika）来配 brisket。\n- 2023-05-24 23:18 阿青之前用 applewood chips 熏 pork shoulder，效果很好；熏 brisket 想试 post oak、mesquite 等木头。\n- 2023-05-24 23:18 阿青计划下次熏 brisket 时水盘用 beef broth 加 red wine，比例 2:1 或 3:1，还会加 onions、garlic、thyme 等 aromatics。\n- 2023-05-24 23:18 2023-05-23（周二）阿青通过 Grubhub 从办公室附近新开的 gastropub 点了 burger 和 sweet potato fries，觉得薯条很棒，想在家复刻。\n- 2023-05-24 23:18 阿青这周末打算在家做 sweet potato fries，用 double-frying，考虑配 spicy mayo 或 chipotle ranch。\n- 2023-05-24 23:18 阿青这周末还想做 chicken fajitas 等墨西哥菜，在找健康食谱。\n- 2023-05-24 23:18 2023年4月阿青参加了一场 museum gala event。\n- 2023-05-24 23:18 阿青在筹划一个 corporate event：约 50 人的 networking reception，地点在 downtown。\n- 2023-05-24 23:18 阿青想找 art gallery 或 historic landmark 办这场 reception，会联系本地画廊问场地，并想加 private viewing/tour。\n- 2023-05-25 19:03 阿青 based in San Francisco，在 tech industry 工作；与旧笔记里住 Queens/找工作等说法冲突，以这条新的为准。\n- 2023-05-25 19:03 阿青几周后去 NYC，住 Midtown；她以前去过 NYC，但有一阵没去了。\n- 2023-05-25 19:03 阿青开完会后沿 High Line 散步，想附近买咖啡和 pastry，再吃午饭。\n- 2023-05-25 19:03 阿青考虑去 Chelsea Market 的 Los Tacos No. 1 吃 taco；她期待试试 NYC 的墨西哥菜。\n- 2023-05-25 19:03 阿青想探索 NYC 的 Chinatown 和 Koreatown，找必去的地方。\n- 2023-05-25 19:03 阿青说会找社区志愿服务机会，并给支持 Asian American women 的组织捐款。\n- 2023-05-25 19:03 阿青的番茄苗是 March 22nd 种下的，现在约一个月大；最近几天叶子变亮黄，多在下部。\n- 2023-05-25 19:03 阿青说最近很热，12th 到过 85 degrees；她担心高温影响番茄和香草。\n- 2023-05-25 19:03 阿青有香草园，尤其种了 basil，担心最近高温影响。\n- 2023-05-25 19:03 阿青想了解 basil 怎么采收才能持续长。\n- 2023-05-25 19:03 阿青在考虑番茄和香草的 companion planting，想要建议。\n- 2023-05-26 07:01 阿青 2023-05-25 独自开车走 Blue Ridge Parkway 到 Asheville, North Carolina，觉得沿途风景很美；这是她这次摄影之旅的开头。\n- 2023-05-26 07:01 阿青对 national parks 感兴趣，接下来计划去 Pacific Northwest 的 Olympic National Park"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我到家时的招呼。用一句简短的话打个招呼，直接结束这一轮。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T13:36:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_LA07aTsXsrNP1dAXanPt5083",
+          "name": "plan_next",
+          "args": "{\"note\": \"把上次断了的那批 EKC 论文总结补完：写完 Group 5（CO2 emissions），再把全部分组从 Group 1 到最后一组通读一遍，确认每组小标题、按时间排序都对，算干成。\", \"after_minutes\": 45}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T22:21:07+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我回来啦。",
+        "刚到家，先歇一会儿。上次那批 EKC 论文还断在 Group 5 没写完，我定好 45 分钟把它补完。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T13:36:20.346Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-look-back",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "I'm planning my meal prep next week, any suggestions for new recipes?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_9mtulXm4VtHQIh8jVNT17253",
+          "name": "memory_find",
+          "args": "{\"query\": \"meal prep\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTIwLTgiLCI1MGRiYzQ4Mjc4NjgiXQ\",\"time\":\"2023-05-23T13:17:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Roasted sweet potatoes are a fantastic addition to meal prep! They're nutritious, delicious, and pair well with a variety of flavors. Here are some seasoning suggestions to take your roasted sweet pot…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTciLCI2NmE1YTNjMGM2ZjgiXQ\",\"time\":\"2023-05-23T13:16:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I was thinking of adding some roasted sweet potatoes to my meal prep this week. Do you have any suggestions on how to season them?\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTYiLCI2NTkwNDMxNjg5NWMiXQ\",\"time\":\"2023-05-23T13:15:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"reheat when needed.\\n* Prep a container of sauteed greens or roasted vegetables and add them to your meal prep containers throughout the week.\\n\\nFeel free to get creative and mix-and-match these suggest…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTIiLCI2M2MwZTIyNWE3MDkiXQ\",\"time\":\"2023-05-23T13:11:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"oa and roasted veggies.\\n\\nThese protein sources offer a variety of flavors and textures to keep your meal prep interesting and delicious. Feel free to mix and match to find your favorite combinations!\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEiLCI5MzE0ZGU0ODlkNTEiXQ\",\"time\":\"2023-05-23T13:10:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I need some new ideas for my meal prep, can you suggest some protein sources that go well with quinoa and roasted vegetables?\"}]}"
+        },
+        {
+          "id": "call_01_obPXEkOJlNxxrkwwa9ln6988",
+          "name": "memory_find",
+          "args": "{\"query\": \"lentil bolognese\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTIwLTYiLCI2NTkwNDMxNjg5NWMiXQ\",\"time\":\"2023-05-23T13:15:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"to 5 days.\\n* Cook a large batch of quinoa and portion it out for the week.\\n* Make a double batch of lentil bolognese and freeze it for up to 3 months. Simply thaw and reheat when needed.\\n* Prep a cont…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTUiLCJiNjRjZmNkMjJhMzUiXQ\",\"time\":\"2023-05-23T13:14:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'd like to know some suggestions for sides or add-ins to go with the lentil bolognese and quinoa.\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTQiLCIwOGQwNWVkMDg3YzUiXQ\",\"time\":\"2023-05-23T13:13:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"he lentils are tender.\\n6. **Season and serve**: Taste and adjust the seasoning as needed. Serve the lentil bolognese over quinoa, with roasted vegetables, or as a sauce for pasta or veggies.\\n\\n**Tips a…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTMiLCJlZGM3MjcxMGJjZjQiXQ\",\"time\":\"2023-05-23T13:12:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"efore, but I've never tried lentil or mushroom bolognese. Can you give me a simple recipe to make a lentil bolognese?\"}]}"
+        }
+      ],
+      "said": [
+        "上周你走的是 quinoa + roasted vegetables 那条线，还加了 sweet potatoes 和 lentil bolognese。下周换换口味，给你四个方向：\n\n**1. 地中海鹰嘴豆 farro 沙拉**\n把 quinoa 换成 farro（或 barley），拌烤红椒、黄瓜、小番茄、red onion、feta。酱汁用 lemon 汁、橄榄油、oregano 和一点 honey。冷吃热吃都行，装盒三天不会垮。\n\n**2. 韩式辣酱鸡肉（或豆腐）配 cabbage slaw**\ngochujang + soy + honey + sesame oil 腌一夜，烤或者煎。配生卷心菜丝和米饭。酱和菜分开装，吃前再拌，口感会好很多。\n\n**3. Sheet-pan harissa 三文鱼 + 鹰嘴豆 + 西葫芦**\n一盘到底，harissa + 柠檬 + 橄榄油。三文鱼可以换成鸡腿肉。couscous 铺底，吸汁后特别好吃，重新加热也不发干。\n\n**4. 想省事的话：chipotle-lime 黑豆红薯碗**\n你已经熟悉红薯了，这个只是把调味换成 smoked paprika + cumin + lime。配 brown rice、玉米、avocado（吃前再切）。十分钟能装完五盒。\n\n顺便提醒一下：lentil bolognese 那批如果冻了，三个月内吃完。\n\n下周你是想多花点时间做新鲜的，还是想尽量省事、一次装完五盒？还有，有没有这周吃腻了、想避开的东西？"
+      ]
+    }
+  ]
+}

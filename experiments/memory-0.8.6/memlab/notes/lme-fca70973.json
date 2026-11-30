@@ -1,0 +1,15 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-08-15",
+      "lines": 442,
+      "finish": "stop",
+      "chars": 2378,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.125355
+    }
+  ],
+  "yuan": 0.125355
+}

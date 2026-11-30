@@ -1,0 +1,119 @@
+{
+  "arm": "B1",
+  "case": "lme-c960da58",
+  "type": "single-session-user",
+  "question": "How many playlists do I have on Spotify?",
+  "offsetMs": -110352001613,
+  "steps": [
+    "seeded:504",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 504,
+    "sessions": 46,
+    "asked": "2023-05-30T10:45:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T10:40:04.084Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.0020106,
+      "hit": 58880,
+      "miss": 265,
+      "out": 142,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T10:40:17.322Z",
+      "trigger": "dsh-world-recall-cue",
+      "steps": 2,
+      "yuan": 0.006012560000000001,
+      "hit": 118528,
+      "miss": 2406,
+      "out": 309,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-34893f5e-a9d7-4437-a138-bac54c9210a7",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T10:40:04.079Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-25 05:46 到 2023-05-30 15:51，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-25 05:46 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:50\",\"content\":\"I'll go with the lemon bars, they sound amazing. By the way, I'm really glad I decided to correct that barista who referred to me as \\\"miss\\\" last week. It felt great to assert myself and it's been a big confidence booster for me.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:51\",\"content\":\"The lemon bars are a fantastic choice!\\n\\nAnd I'm so proud of you for asserting yourself and correcting the barista! It takes a lot of courage to speak up, especially when it comes to something as personal as your identity. You absolutely have the right to be referred to by the title and pronouns that make you feel comfortable and respected.\\n\\nIt's amazing how something that might seem small to others can have a significant impact on our confidence and well-being. By standing up for yourself, you're not only advocating for your own identity but also helping to create a more inclusive and respectful environment for everyone.\\n\\nRemember, your identity and pronouns are yours to own and define. Don't be afraid to speak up and assert yourself whenever you feel disrespected or misgendered. You got this!\\n\\nNow, go enjoy your tea and lemon bars at The Coffee Plant, and know that you're an amazing, confident, and deserving individual who deserves to be treated with respect and kindness!\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:48\",\"content\":\"I think I'll try the Mindful Moment tea, it sounds perfect for a study session. Do they have any snacks that pair well with their teas, especially something sweet?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:49\",\"content\":\"The Mindful Moment tea is a popular choice among students and anyone looking to relax and focus.\\n\\nThe Coffee Plant offers a variety of sweet and savory snacks that pair perfectly with their teas. For something sweet, I'd recommend the following:\\n\\n1. **Lemon Bars**: A classic favorite, their lemon bars are made with a shortbread crust, a tangy lemon filling, and a sprinkle of powdered sugar. They pair beautifully with the calming flavors of the Mindful Moment tea.\\n2. **Cranberry Orange Scones**: Freshly baked in-house, these scones are moist, flavorful, and perfect for dunking in your tea. The cranberry and orange flavors complement the herbal notes in the Mindful Moment tea.\\n3. **Chocolate Chip Cookies**: A sweet treat to balance out the calming effects of the tea, their chocolate chip cookies are soft, chewy, and made with high-quality dark chocolate.\\n4. **Cinnamon Swirl Coffee Cake**: While it's called a coffee cake, this sweet treat pairs surprisingly well with tea! The cinnamon and caramel flavors in the coffee cake complement the soothing qualities of the Mindful Moment tea.\\n\\nIf you're looking for something a bit healthier, they also offer fruit salads, energy balls, and granola bars. Just let the staff know you're looking for a sweet treat to pair with your tea, and they'll be happy to recommend something!\\n\\nEnjoy your Mindful Moment tea and sweet treat at The Coffee Plant!\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:46\",\"content\":\"I've heard they have a great selection of tea as well, do they have any tea recommendations for someone who's looking for a calming and focused brew?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:47\",\"content\":\"The Coffee Plant has an amazing selection of teas, and their staff is always happy to help you find the perfect brew to suit your needs.\\n\\nFor a calming and focused brew, I'd recommend the following teas from The Coffee Plant's menu:\\n\\n1. **Mindful Moment**: A soothing blend of herbal teas, including chamomile, lavender, and lemon ba"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T10:40:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "阿青快到了，我就在家等着，不折腾别的了。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T10:40:17.321Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-recall-cue",
+          "text": "他这句里提到的，长期记忆里有：「Spotify」4 处（聊天 05-20），「playlists」12 处（聊天 05-20、05-22）。要不要翻，我自己定。"
+        },
+        {
+          "kind": "user",
+          "text": "How many playlists do I have on Spotify?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_1biCpCKZI9f2ElSaGsCB6999",
+          "name": "memory_find",
+          "args": "{\"query\": \"Spotify\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMTZkZGQ0NTZjNDFhOWU5MDQ0OGEzZDJkNDNhYTgwY2JkMDNhNWE1MDUyNjgzYzk1YTE4NzZhNzYzZDZhY2NiMSIsImU3ZDgyMzFjOThjNyJd\",\"time\":\"2023-05-30T18:40:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many playlists do I have on Spotify?\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtNyIsIjA3MDY2OGI2ZDYyZCJd\",\"time\":\"2023-05-20T09:08:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"orms or websites that can help me find new artists and songs for my playlists? I've been relying on Spotify's Discover Weekly and Release Radar, but I'm open to exploring other options.\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtNCIsIjFiZjZjYjYyM2Q0OCJd\",\"time\":\"2023-05-20T09:05:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"oncert.\\n\\nConsider using a combination of these methods to organize your playlists. You can also use Spotify's built-in features, such as playlist folders and collaborative playlists, to help keep your…\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtMyIsImM1OTBhY2JhNmE0ZiJd\",\"time\":\"2023-05-20T09:04:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"gest some mellow artists or songs that might fit the vibe? Also, by the way, I have 20 playlists on Spotify already, and I'm looking to organize them better - do "
+        },
+        {
+          "id": "call_01_4RPylbbFQ5ANTBFGwqp20838",
+          "name": "memory_find",
+          "args": "{\"query\": \"playlists\", \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMTZkZGQ0NTZjNDFhOWU5MDQ0OGEzZDJkNDNhYTgwY2JkMDNhNWE1MDUyNjgzYzk1YTE4NzZhNzYzZDZhY2NiMSIsImU3ZDgyMzFjOThjNyJd\",\"time\":\"2023-05-30T18:40:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many playlists do I have on Spotify?\"},{\"ref\":\"m1.WyJjIiwibG1lLTE0LTEyIiwiNmFlYWM4YTM4ZWQwIl0\",\"time\":\"2023-05-22T19:44:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Here are some playlists that can help you stay motivated during your morning yoga sessions:\\n\\n**Morning Sunrise**\\n\\n1. \\\"Here Comes the Sun\\\" by The Beatles\\n2. \\\"Rise and Shine\\\" by The Kinks\\n3. \\\"Wake Me Up…\"},{\"ref\":\"m1.WyJjIiwibG1lLTE0LTExIiwiNThiMTg0MzUwNmVmIl0\",\"time\":\"2023-05-22T19:43:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Can you provide some workout playlists that can help me stay motivated during my morning yoga sessions?\"},{\"ref\":\"m1.WyJjIiwibG1lLTExLTIiLCJiY2ZjZDljMzk5OTQiXQ\",\"time\":\"2023-05-22T09:41:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ive tips for hosting a festive and authentic Cinco de Mayo party, including decoration ideas, music playlists, and recipes.\\n2. Mother's Day Brunch: A collection of recipes and tips for hosting a speci…\"},{\"ref\":\"m1.WyJjIiwibG1l"
+        }
+      ],
+      "said": [
+        "20 个。5 月 20 号早上你自己说的——“I have 20 playlists on Spotify already”，还问我要怎么分类整理。之后没听你提过增减，所以现在是 20 个还是又多了，我就不敢替你说了。"
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "How many playlists do I have on Spotify?",
+      "cue": "他这句里提到的，长期记忆里有：「Spotify」4 处（聊天 05-20），「playlists」12 处（聊天 05-20、05-22）。要不要翻，我自己定。"
+    }
+  ]
+}

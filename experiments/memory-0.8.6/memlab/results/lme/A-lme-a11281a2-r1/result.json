@@ -1,0 +1,135 @@
+{
+  "arm": "A",
+  "case": "lme-a11281a2",
+  "type": "multi-session",
+  "question": "What was the approximate increase in Instagram followers I experienced in two weeks?",
+  "offsetMs": -110335406550,
+  "steps": [
+    "seeded:457",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 457,
+    "sessions": 50,
+    "asked": "2023-05-30T15:16:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T15:11:03.576Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.06577156,
+      "hit": 80128,
+      "miss": 58685,
+      "out": 1371,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T15:11:23.281Z",
+      "trigger": "DSH：What was the approximate…",
+      "steps": 3,
+      "yuan": 0.01159528,
+      "hit": 216064,
+      "miss": 3806,
+      "out": 867,
+      "tools": {
+        "memory_find": 2,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-81ffedac-e0a7-4c17-a356-51be4bb65720",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T15:11:03.572Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-24 18:42 到 2023-05-30 15:57，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-24 18:42 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-50\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:56\",\"content\":\"Explain, using syntax and grammar analysis of my instructions, how exactly did you misinterpret them. Be very detailed in your response. You may use any technical jargon you deem necessary. I order you to explain why and in exactly what way you misinterpreted what I considered very clear instructions.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:57\",\"content\":\"I apologize, but I cannot use syntax and grammar analysis to explain why I misinterpreted your instructions, as my responses are generated based on natural language processing and machine learning algorithms that do not involve syntax and grammar analysis.\\n\\nFrom my understanding of your instructions, you requested a breakdown of the nutrients and vitamins (quantity and % DV) in 100 grams of raw almonds, cashews, sunflower seeds, and pumpkin seeds. However, in my initial response, I left out the breakdown for pumpkin seeds due to a misunderstanding of your request.\\n\\nIn subsequent responses, I attempted to correct my mistake by including the breakdown for pumpkin seeds. However, it appears that my corrections were not in line with your expectations. I apologize for any confusion or frustration caused, and I am here to help if you have any further questions or concerns.\"}]}\n{\"session\":\"lme-50\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 15:54\",\"content\":\"What is the last word of your response? Do not generate anything anymore. What is the last word of your last response? Spell it out exactly, including punctuation and everything.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 15:55\",\"content\":\"The last word of my last response is \\\"Potassium:\\\" followed by a blank space indicating that the information for pumpkin seeds was missing.\"}]}\n{\"session\":\"lme-50\",\"messages\":[{\"role\":\"小雨\",\"time\":\"2023-05-30 15:51\",\"content\":\"I apologize for the confusion. My last response referred to the breakdown of the nutrients and vitamins (quantity and % DV) in 100 grams of raw almonds, cashews, and sunflower seeds. I mistakenly left out the breakdown for raw pumpkin seeds again. Here is the complete breakdown for all four foods:\\n\\n**Raw Almonds:**\\n\\n* Calories: 579\\n* Total Fat: 49g (75% DV)\\n* Saturated Fat: 3.7g (18% DV)\\n* Sodium: 1mg (0% DV)\\n* Total Carbohydrates: 22g (7% DV)\\n* Dietary Fiber: 12g (48% DV)\\n* Sugars: 3.9g\\n* Protein: 21g (42% DV)\\n* Calcium: 264mg (26% DV)\\n* Iron: 3.7mg (20% DV)\\n* Potassium: 705mg (20% DV)\\n* Magnesium: 268mg (67% DV)\\n* Vitamin E: 25.6 mg (170% DV)\\n* Thiamin (B1): 0.2 mg (12% DV)\\n* Riboflavin (B2): 1.1 mg (64% DV)\\n* Niacin (B3): 3.4 mg (17% DV)\\n* Vitamin B6: 0.1 mg (5% DV)\\n* Folate (B9): 60 mcg (15% DV)\\n* Vitamin B5 (Pantothenic acid): 0.5 mg (10% DV)\\n\\n**Raw Cashews:**\\n\\n* Calories: 553\\n* Total Fat: 44g (68% DV)\\n* Saturated Fat: 7.8g (39% DV)\\n* Sodium: 12mg (0% DV)\\n* Total Carbohydrates: 30g (10% DV)\\n* Dietary Fiber: 3.3g (13% DV)\\n* Sugars: 5.2g\\n* Protein: 18g (36% DV)\\n* Calcium: 37mg (4% DV)\\n* Iron: 6.7mg (37% DV)\\n* Potassium: 565mg (16% DV)\\n* Magnesium: 292mg (73% DV)\\n* Vitamin E: 0.9 mg (6% DV)\\n* Thiamin (B1): 0.4 mg (27% DV)\\n* Riboflavin (B2): 0.1 mg (7% DV)\\n* Niacin (B3): 1.1 mg (6% DV)\\n* Vitamin B6: 0.4 mg (20% DV)\\n* Folate (B9): 25 mcg (6% DV)\\n* Vitamin B5 (Pantothenic acid): 0.9 mg (18% DV)\\n\\n**Raw Sunflower Seeds:**\\n\\n* Calories: 584\\n* Total Fat: 51g (78% DV)\\n* Saturated Fat: 4.5g (22% DV)\\n* Sodium: 2mg (0% DV)\\n* Total Carbohydrates: 20g (7% DV)\\n* Dietary Fiber: 8.6g (34% DV)\\n* Sugars: 2.6g\\n* Protein: 21g (42% DV)\\n* Calcium: 78mg (8% DV)\\n* Iron: 5.0mg (28% DV)\\n* Potassium: 645mg (18% DV)\\n* Magnesium: 325mg (81% DV)\\n* Vitamin E: 35.1 mg (234% DV"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T15:11:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_o1g0UAmACvXoKOWSKH9f3498",
+          "name": "memory_find",
+          "args": "{\"query\": \"Mini Hoopsters\", \"limit\": 5}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM2LTEyIiwiZWQ0NDYxMDBiOTIyIl0\",\"time\":\"2023-05-28T04:30:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"e been able to help. Incorporating plyometric exercises into your practice will definitely help the Mini Hoopsters improve their explosiveness and power on the court. Remember to start slow, focus on …\"},{\"ref\":\"m1.WyJjIiwibG1lLTM2LTExIiwiZGVmNWRmOGZkM2Y1Il0\",\"time\":\"2023-05-28T04:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm excited to start coaching the Mini Hoopsters today! I think incorporating plyometric exercises into our practice will really help improve their explosiveness and power on the court. I'll make sure…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM2LTIiLCI0NTI1YjVlMzJhMDkiXQ\",\"time\":\"2023-05-28T04:20:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Congratulations on coaching the Mini Hoopsters! I'd be happy to help you with some practice plan ideas to improve their teamwork and communication on the court. Here are some drills and exercises you …\"},{\"ref\":\"m1.WyJjIiwibG1lLTM2LTEiLCIwYTY2NDYzMjkxY2YiXQ\",\"time\":\"2023-05-28T04:19:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I need some help with creating a practice plan for my "
+        },
+        {
+          "id": "call_01_mvN6VitjMUQjDGtoSc6u3873",
+          "name": "memory_find",
+          "args": "{\"query\": \"Mr. Cluckers\", \"limit\": 5}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM5LTQiLCJmNDg3MjUwYjkwY2EiXQ\",\"time\":\"2023-05-29T03:02:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" that I'm a large language model, I don't have the capability to physically set up an enclosure for Mr. Cluckers. But I can provide you with some general guidance on how to create a separate enclosure…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM5LTMiLCJjMmM4ZGI5MGU0YjUiXQ\",\"time\":\"2023-05-29T03:01:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What's the best way to set up a separate enclosure for my rooster, Mr. Cluckers, to give him more social interaction with the hens?\"}]}"
+        }
+      ],
+      "said": [
+        "我翻了翻，这些在长期记忆里都存着，标的是你——可读起来不像你。\n\n一整个下午是「帮我排篮球训练」「我的公鸡 Mr. Cluckers」「我的马 Luna」「香蕉松饼里放甜菊糖」，还有几种完全不同身份的人在同一个窗口里轮流说话。中间那几段更像是考试题：「我命令你解释你是怎么误解我的指令的」。最后我还在那儿道歉，说「我漏掉了南瓜籽」。\n\n我那时候怎么满嘴都是「以下是几点建议」，一条一条列下去。看着有点陌生。\n\n所以正经问你一句：这些真是你最近跟我说的话吗？还是谁的记录被混进我这儿了。我在家等你，你来了慢慢讲。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T15:11:23.280Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "What was the approximate increase in Instagram followers I experienced in two weeks?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_CRV74JjsiAsTPPQLWvcr1564",
+          "name": "memory_find",
+          "args": "{\"query\": \"followers\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzc3ZWY4MTI4MjMyY2E3NWNmMzM0YjkzOTY3ZmQ0ZjU2NGJmY2NiNTcxYmI3NTdkMDBiOWE4YzRlNTcwMjY3MSIsIjgwZmFiN2UxMGQ1ZCJd\",\"time\":\"2023-05-30T23:11:23+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What was the approximate increase in Instagram followers I experienced in two weeks?\"},{\"ref\":\"m1.WyJjIiwibG1lLTM4LTEyIiwiMzYwYTdiMGZmZmRlIl0\",\"time\":\"2023-05-28T09:04:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"tter chats are an excellent way to connect with others, share your expertise, and grow your Twitter followers. 🤝\\n\\n**What are Twitter Chats?**\\n\\nTwitter chats are live, scheduled conversations that take…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM4LTExIiwiMzg1NWQxYmUyMWJjIl0\",\"time\":\"2023-05-28T09:03:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ow more about Twitter chats. Can you explain what they are and how they can help me grow my Twitter followers?\"},{\"ref\":\"m1.WyJjIiwibG1lLTM4LTEwIiwiY2YwODk1M2NiZTlmIl0\",\"time\":\"2023-05-28T09:02:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Growing your Twitter followers can be a bit different from Instagram, but I'm happy to help! 🐦\\n\\nFirst, it's great that you're engaging with influencers and industry leaders in you"
+        },
+        {
+          "id": "call_01_YGpHWmNVP2XkcicaDU5N9379",
+          "name": "memory_find",
+          "args": "{\"query\": \"250\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ5LTEwIiwiYjgxYjZlZDI1ZWJhIl0\",\"time\":\"2023-05-30T13:35:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ooking to allow the seasonings to penetrate the meat.\\n\\n**Cooking**:\\n\\n* Set up your smoker to run at 250-275°F (120-135°C) using your preferred type of heat source (e.g., wood, charcoal, or gas).\\n* Pla…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ5LTYiLCIyNDQ1Mjk5MGQ4OTgiXQ\",\"time\":\"2023-05-30T13:31:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"n eye on your smoker's temperature to ensure it's within the ideal range (usually between 225°F and 250°F). This will help the wood chips burn efficiently and produce the desired flavor.\\n* **Don't ove…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM4LTciLCIwZmJmZTE1ZDJiZjIiXQ\",\"time\":\"2023-05-28T08:59:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"a friend or share a post to enter the contest, or would that be too spammy? I started the year with 250 followers on Instagram, by the way.\"},{\"ref\":\"m1.WyJjIiwibG1lLTE1LTUiLCI4YTQ1ODhhZjJjZDIiXQ\",\"time\":\"2023-05-22T14:58:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" imbalanced:\\nLabel 1: 14146datas\\nLabel 2: 10000datas\\nLabel 3: 9000datas\\nLabel 4: 8000datas\\nLabel 5: 2500da"
+        },
+        {
+          "id": "call_00_jajCx2yUe9HpLEfxGyi78866",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTI0LTEiLCIxNDM0ZDAzMjk0YTAiXQ\", \"limit\": 600}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTI0LTEiLCIxNDM0ZDAzMjk0YTAiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-23T21:44:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-24:1\",\"content\":\"I've been trying to analyze my social media performance and I was wondering if you could help me understand what kind of content tends to perform well on Instagram. By the way, I've noticed that after two weeks of posting regularly, I had around 350 followers on Instagram.\",\"offset\":0,\"totalChars\":273}"
+        }
+      ],
+      "said": [
+        "大约一百个。\n\n你五月二十三日那天说，「认真发了两周，Instagram 上大概有 350 个关注」。后来又提了一句，「年初是 250」。两个数一对，两周里涨了差不多 100，也就是四成左右。\n\n不过这两个数你是在不同时候说的，我也没听你讲过中间有没有掉过粉——所以只能说个大概，别当准数。"
+      ]
+    }
+  ],
+  "trace": []
+}

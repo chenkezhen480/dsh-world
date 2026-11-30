@@ -1,0 +1,105 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-05-20",
+      "lines": 52,
+      "finish": "stop",
+      "chars": 1507,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.00808508
+    },
+    {
+      "day": "2023-05-21",
+      "lines": 32,
+      "finish": "stop",
+      "chars": 2915,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.01494028
+    },
+    {
+      "day": "2023-05-22",
+      "lines": 32,
+      "finish": "stop",
+      "chars": 4812,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.01157064
+    },
+    {
+      "day": "2023-05-23",
+      "lines": 44,
+      "finish": "stop",
+      "chars": 7648,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.02057832
+    },
+    {
+      "day": "2023-05-24",
+      "lines": 71,
+      "finish": "stop",
+      "chars": 6562,
+      "shortened": true,
+      "cut": false,
+      "yuan": 0.08264056
+    },
+    {
+      "day": "2023-05-25",
+      "lines": 29,
+      "finish": "stop",
+      "chars": 10373,
+      "shortened": false,
+      "cut": true,
+      "yuan": 0.07019455999999999
+    },
+    {
+      "day": "2023-05-26",
+      "lines": 42,
+      "finish": "stop",
+      "chars": 8417,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.07395156
+    },
+    {
+      "day": "2023-05-27",
+      "lines": 51,
+      "finish": "length",
+      "chars": 11243,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.07407855999999999
+    },
+    {
+      "day": "2023-05-28",
+      "lines": 96,
+      "finish": "length",
+      "chars": 3216,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.06037456
+    },
+    {
+      "day": "2023-05-29",
+      "lines": 35,
+      "finish": "stop",
+      "chars": 7143,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.030380559999999997
+    },
+    {
+      "day": "2023-05-30",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 7646,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.02262356
+    }
+  ],
+  "yuan": 0.46941824000000004
+}

@@ -1,0 +1,18 @@
+{
+  "size": 50000,
+  "note": "one lab archive with synthetic repetitions added, warm alternating queries, 30 samples per query",
+  "timings": {
+    "baselineSingle": {
+      "medianMs": 22.45,
+      "p95Ms": 25.4
+    },
+    "candidateSingle": {
+      "medianMs": 22.7,
+      "p95Ms": 24.9
+    },
+    "candidateMulti": {
+      "medianMs": 139.65,
+      "p95Ms": 145.3
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{"id":"own-relative","rep":1,"arm":"multi","code":0,"cost":0.01982176,"elapsedSec":43,"complete":true}
+{"id":"lme-4dfccbf7","rep":1,"arm":"multi","code":0,"cost":0.0408632,"elapsedSec":48,"complete":true}
+{"id":"own-relative","rep":5,"arm":"multi","code":0,"cost":0.017200319999999998,"elapsedSec":41,"complete":true}
+{"id":"own-common-tea","rep":5,"arm":"multi","code":1,"cost":0.01696488,"elapsedSec":42,"complete":true}
+{"id":"lme-c960da58","rep":1,"arm":"multi","code":0,"cost":0.019438800000000003,"elapsedSec":36,"complete":true}
+{"id":"lme-88432d0a_abs","rep":1,"arm":"multi","code":0,"cost":0.03833672,"elapsedSec":45,"complete":true}
+{"id":"own-update","rep":1,"arm":"multi","code":0,"cost":0.01650856,"elapsedSec":48,"complete":true}
+{"id":"lme-a11281a2","rep":1,"arm":"multi","code":0,"cost":0.02209416,"elapsedSec":40,"complete":true}
+{"id":"lme-75832dbd","rep":1,"arm":"multi","code":0,"cost":0.030355760000000002,"elapsedSec":40,"complete":true}
+{"id":"own-relative","rep":2,"arm":"multi","code":0,"cost":0.03500168,"elapsedSec":50,"complete":true}
+{"id":"lme-dad224aa","rep":1,"arm":"multi","code":0,"cost":0.01730632,"elapsedSec":34,"complete":true}
+{"id":"own-relative","rep":3,"arm":"multi","code":1,"cost":0.014057199999999999,"elapsedSec":38,"complete":true}
+{"id":"lme-a96c20ee_abs","rep":1,"arm":"multi","code":0,"cost":0.07291344000000001,"elapsedSec":67,"complete":true}
+{"id":"lme-9ee3ecd6","rep":1,"arm":"multi","code":0,"cost":0.00982632,"elapsedSec":32,"complete":true}
