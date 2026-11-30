@@ -39,6 +39,7 @@ export interface ConsoleActions {
   savePersona(persona: Partial<Persona>): void;
   /** An empty text goes back to the shipped template. */
   saveWorldPrompt(text: string): void;
+  setTurnPrompt(text: string): string;
   /** CNY a day for her home; undefined removes the limit. */
   setDailyBudget(yuan: number | undefined): void;
   /** Turns in her memory block; undefined goes back to the default. */
@@ -114,6 +115,10 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       catch (error) { return bad(errorText(error)); }
     }
     case '/console/persona': { const layers = persona(body); if (!layers) return bad('persona layers must be strings'); actions.savePersona(layers); return ok(); }
+    case '/console/turn-prompt': {
+      if (typeof body?.text !== 'string') return bad('每轮开头提示必须是文字');
+      return ok({ ok: true, turnPrompt: actions.setTurnPrompt(body.text) });
+    }
     case '/console/budget': {
       const daily = body?.daily;
       if (daily !== null && (typeof daily !== 'number' || !Number.isFinite(daily) || daily < 0)) return bad('daily must be a non-negative number or null');

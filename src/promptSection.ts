@@ -24,6 +24,8 @@ export interface WorldPromptSource {
   notes?: import('./notes.ts').Notes;
   /** News from where she is not, told to her world sessions. */
   elsewhere?: import('./elsewhere.ts').Elsewhere;
+  /** Optional console text, read at the first step of a conversation turn. */
+  turnPrompt?(): string;
   /** Her partner's own accounts on other apps (`channel:id`), so her memory says it was them. */
   partnerAccounts?(): ReadonlySet<string>;
 }

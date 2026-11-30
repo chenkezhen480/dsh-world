@@ -47,6 +47,7 @@ test('news from elsewhere is told once per change, a place she caught up with is
 test('at a turn start the news comes before the new message, later in the turn at the step end before the time, appended and never outside her world', async t => {
   const requests: GenerateOptions[] = [];
   let pending: ElsewhereNews[] = [group(3)];
+  let turnPrompt = '就事论事。\n用短句。';
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     requests.push(request);
     if (requests.length === 3) {
@@ -63,29 +64,38 @@ test('at a turn start the news comes before the new message, later in the turn a
   const elsewhere = createElsewhere();
   elsewhere.register({ look: '微信群用 wechat_history 看', news: () => pending });
   const store = createArchiveStore({ ...config, root });
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', elsewhere });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', elsewhere, turnPrompt: () => turnPrompt });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   const say = async (text: string) => { agent.followup(user(text)); await agent.whenIdle(); return requests.at(-1)!; };
 
   const first = await say('在吗');
-  assert.deepEqual(kinds(first).slice(-3), ['dsh-world-elsewhere', 'user', 'time-context'], 'what gathered before the message, right before it');
+  assert.deepEqual(kinds(first).slice(-4), ['dsh-world-turn-prompt', 'dsh-world-elsewhere', 'user', 'time-context'], 'the configured prompt opens the new turn');
+  assert.deepEqual(first.messages.at(-4)?.content, [{ type: 'text', text: `【每轮提示】\n${turnPrompt}` }]);
   assert.match(notices(first)[0]!, /^【别处的动静】[\s\S]*3 条我还没看到[\s\S]*（微信群用 wechat_history 看）$/);
 
+  turnPrompt = '现在说详细一点。';
   const second = await say('还在');
+  assert.deepEqual(kinds(second).slice(-3), ['dsh-world-turn-prompt', 'user', 'time-context'], 'the prompt also opens a turn without news');
+  assert.deepEqual(second.messages.at(-3)?.content, [{ type: 'text', text: `【每轮提示】\n${turnPrompt}` }]);
   assert.equal(notices(second).length, 1, 'nothing new, nothing told');
   assert.deepEqual(second.messages.slice(0, first.messages.length), first.messages, 'appended; the earlier notice stays where it was');
 
   await say('等一下');
   const later = requests.at(-1)!;
+  assert.equal(kinds(later).filter(kind => kind === 'dsh-world-turn-prompt').length, 3, 'one per conversation turn, including a turn with a tool step');
   assert.equal(notices(later).length, 2, 'news arriving mid-turn is told on the next step');
   assert.deepEqual(kinds(later).slice(-2), ['dsh-world-elsewhere', 'time-context'], 'at the step end, ahead of the time');
   assert.match(notices(later)[1]!, /4 条我还没看到/);
 
+  turnPrompt = '';
+  assert.equal(kinds(await say('再聊一轮')).filter(kind => kind === 'dsh-world-turn-prompt').length, 3, 'clearing stops adding the prompt');
+  turnPrompt = '只在她的世界里读。';
   pending = [group(9, '11:00')];
   const outside = await ctx.agents.create({ sessionId: SessionId('work'), meta: { agentPreset: 'coding' }, agentOptions: { provider: 'test', model: 'test' } });
   outside.agent.followup(user('写代码')); await outside.agent.whenIdle();
   assert.deepEqual(notices(requests.at(-1)!), [], 'a session outside her world never hears it');
+  assert.ok(!kinds(requests.at(-1)!).includes('dsh-world-turn-prompt'));
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
 

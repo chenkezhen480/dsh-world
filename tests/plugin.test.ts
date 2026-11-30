@@ -445,6 +445,7 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
   for (const summary of summaries) {
     assert.deepEqual(summary.messages.find(m => m.source?.kind === 'dsh-world-history'), memoryBefore);
     assert.match(textOf({ ...summary, messages: [summary.messages.at(-1)!] }), /记忆资料.*不要写进摘要/s);
+    assert.match(textOf({ ...summary, messages: [summary.messages.at(-1)!] }), /【每轮提示】.*不要写进摘要/s);
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const turns = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line));
@@ -608,8 +609,12 @@ test('the installed world injects memory prompts and life tools only into its wo
   await until(async () => routes.some(route => route.path === '/dsh-world/worlds/fish'), 'the console route');
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const snapshot = await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot');
+  assert.equal(snapshot.turnPrompt, '');
   const home = ctx.agents.get(SessionId(snapshot.life.homeSessionId))!;
   home.followup(user('WORLD_PRIVATE_HISTORY')); await home.whenIdle();
+  assert.ok(!kinds(requests.at(-1)!).includes('dsh-world-turn-prompt'));
+  await consolePost(routes, '/dsh-world/worlds/fish/console/turn-prompt', { text: 'CONSOLE_TURN_PROMPT' });
+  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).turnPrompt, 'CONSOLE_TURN_PROMPT');
   const room = join(root, 'worlds/fish/room');
   await writeFile(join(room, 'mood.md'), '开心 6\n');
   const inside = (await ctx.agents.create({ sessionId: SessionId('inside-world'), meta: { cwd: room, agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -619,6 +624,7 @@ test('the installed world injects memory prompts and life tools only into its wo
   const insideRequest = requests.at(-1)!;
   assert.match(textOf(insideRequest), /WORLD_PRIVATE_HISTORY/);
   assert.match(textOf(insideRequest), /# 我的世界/);
+  assert.match(textOf(insideRequest), /【每轮提示】\s*CONSOLE_TURN_PROMPT/);
   assert.ok(insideRequest.tools?.some(tool => tool.name === 'plan_next'));
   // A mood.md left from before 0.8.4 is a plain file in her room: nothing reads it to her or gives her a tool for it.
   assert.ok(!insideRequest.tools?.some(tool => tool.name === 'set_mood'));
@@ -627,7 +633,7 @@ test('the installed world injects memory prompts and life tools only into its wo
   outside.followup(user('outside')); await outside.whenIdle();
   const outsideRequest = requests.at(-1)!;
   assert.ok(!kinds(outsideRequest).includes('dsh-world-history'));
-  assert.doesNotMatch(textOf(outsideRequest), /WORLD_PRIVATE_HISTORY|# 我的世界|【我的时间】/);
+  assert.doesNotMatch(textOf(outsideRequest), /WORLD_PRIVATE_HISTORY|# 我的世界|【我的时间】|CONSOLE_TURN_PROMPT/);
   assert.ok(!outsideRequest.tools?.some(tool => ['plan_next', 'check_alarm', 'cancel_alarm', 'reach_out'].includes(tool.name)));
 });
 

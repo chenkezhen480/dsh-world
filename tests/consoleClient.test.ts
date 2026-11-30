@@ -49,6 +49,8 @@ test('the client registers the world console settings section under the bundle i
   const shown = text(react.createElement(tested.View, { snap: degraded, error: null, tick: 0, refresh: () => {} }));
   assert.match(shown, /生活线没能启动：life\.json is not valid JSON/); assert.match(shown, /1 条/); assert.doesNotMatch(shown, /生活线未开启/);
   assert.doesNotMatch(shown, /工作区权限/, 'old snapshots omit the workspace permission card');
+  const preset = text(react.createElement(tested.View, { snap: { ...degraded, compactionPreset: null, turnPrompt: '' }, error: null, tick: 0, refresh: () => {} }));
+  assert.match(preset, /会话预设.*每轮开头提示/, 'the editor is available without a compaction override');
   const permissions = text(react.createElement(tested.View, { snap: { ...degraded, workspace: { defaultPermission: 'custom-read-only', options: [{ value: 'custom-read-only', name: '我的只读权限' }] } }, error: null, tick: 0, refresh: () => {} }));
   assert.match(permissions, /工作区权限/); assert.match(permissions, /我的只读权限/);
   assert.doesNotThrow(() => text(react.createElement(tested.View, { snap: { worldId: 'fish', timeZone: 'UTC', life: null }, error: null, tick: 0, refresh: () => {} })), 'missing sections never crash the view');

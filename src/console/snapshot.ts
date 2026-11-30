@@ -33,6 +33,7 @@ export interface SnapshotDeps {
   life(): LifeRuntime | undefined;
   homeApply?(): HomeApplyState;
   compactionPreset?(): ReturnType<typeof compactionPresetOverride>;
+  turnPrompt?(): string;
   photos?(): PhotoStore;
   /** Long-term memory: the console's lookups and the health of its index. */
   longTerm?: MemoryService;
@@ -98,6 +99,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       homeApply: deps.homeApply?.() ?? null,
       promptMerge: deps.promptMerge?.() ?? null,
       compactionPreset: deps.compactionPreset?.() ?? null,
+      turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],
       memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns: window, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
         approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },

@@ -361,10 +361,26 @@
           h('span', { role: 'status', 'aria-live': 'polite', className: error || state.status === 'failed' ? 'dw-bad' : 'dw-muted' }, error || (waiting ? '已排队，不打断当前对话。' : compacting ? '正在执行，请稍候。' : state.message) || (!snap.running || !snap.life ? '请先启动世界生活线。' : ''))))
     }
 
-    function CompactionPreset(props) {
+    function SessionPreset(props) {
       var info = props.info
       var sendingState = useState(false), sending = sendingState[0], setSending = sendingState[1]
       var resultState = useState(null), result = resultState[0], setResult = resultState[1]
+      var editable = typeof props.turnPrompt === 'string', saved = editable ? props.turnPrompt : ''
+      var promptState = useState({ saved: saved, draft: saved }), prompt = promptState[0], setPrompt = promptState[1]
+      var promptBusyState = useState(false), promptBusy = promptBusyState[0], setPromptBusy = promptBusyState[1]
+      var promptMessageState = useState(''), promptMessage = promptMessageState[0], setPromptMessage = promptMessageState[1]
+      useEffect(function () {
+        setPrompt(function (old) { return old.saved === saved ? old : { saved: saved, draft: old.draft === old.saved ? saved : old.draft } })
+      }, [saved])
+      function savePrompt() {
+        if (promptBusy || prompt.draft.trim() === prompt.saved) return
+        setPromptBusy(true); setPromptMessage('')
+        post('turn-prompt', { text: prompt.draft }).then(function (body) {
+          setPrompt({ saved: body.turnPrompt, draft: body.turnPrompt })
+          setPromptMessage(body.turnPrompt ? '已保存，从下一轮开始使用。' : '已清空，从下一轮起停止追加。')
+          props.refresh()
+        }, failedTo(setPromptMessage)).then(function () { setPromptBusy(false) })
+      }
       function restore() {
         if (!window.confirm('还原预设「' + info.preset + '」？这会移除该预设在当前 profile 中的整份覆盖（包括你自己改过的设置），操作前会备份。')) return
         setSending(true); setResult(null)
@@ -373,11 +389,18 @@
           props.refresh()
         }, function (e) { setResult({ text: e.message || String(e), error: true }) }).then(function () { setSending(false) })
       }
-      if (!info && !result) return null
+      if (!editable && !info && !result) return null
       return h(Card, { title: '会话预设' },
         info ? h('div', { className: 'dw-muted' }, '预设「' + info.preset + '」正在使用 profile 中的压缩配置副本。DSH 升级时，自带预设的更新不会合入这份副本。') : null,
         info && info.canRestore ? h('div', { className: 'dw-setting' }, h('button', { className: 'dw-btn', disabled: sending, onClick: restore }, sending ? '还原中…' : '还原 DSH 预设')) : null,
-        result ? h('div', { role: 'status', className: result.error ? 'dw-bad' : 'dw-muted' }, result.text) : null)
+        result ? h('div', { role: 'status', className: result.error ? 'dw-bad' : 'dw-muted' }, result.text) : null,
+        editable ? h('form', { style: { marginTop: info ? 10 : 0 }, onSubmit: function (e) { e.preventDefault(); savePrompt() } },
+          h('label', null, '每轮开头提示',
+            h('textarea', { rows: 3, value: prompt.draft, disabled: promptBusy, style: { boxSizing: 'border-box', marginTop: 6 }, onChange: function (e) { setPrompt({ saved: prompt.saved, draft: e.target.value }); setPromptMessage('') } })),
+          h('div', { className: 'dw-muted' }, '在每轮新消息前加一次。留空就停止追加。'),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', type: 'submit', disabled: promptBusy || prompt.draft.trim() === prompt.saved }, promptBusy ? '保存中…' : '保存提示'),
+            h(Status, { msg: promptMessage }))) : null)
     }
 
     /** 今日花费里一页列几次对话：卡片不被拉得太长。 */
@@ -1145,7 +1168,7 @@
           h(Health, { faults: snap.health }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
-          h(CompactionPreset, { info: snap.compactionPreset, refresh: props.refresh }),
+          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, refresh: props.refresh }),
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,

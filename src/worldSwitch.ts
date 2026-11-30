@@ -4,7 +4,7 @@ import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 
-interface WorldSettings { running: boolean; dailyBudget?: number; memoryTurns?: number; coldHours?: number; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+interface WorldSettings { running: boolean; dailyBudget?: number; memoryTurns?: number; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
 /** How many of the newest turns the memory block carries when nothing else is set. */
 export const DEFAULT_MEMORY_TURNS = 100;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
@@ -32,11 +32,13 @@ export interface LegacyModuleConfig { computer?: unknown; desktop?: unknown }
 export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchiveScope = 'workspace', configuredWake = '09:00', legacy: LegacyModuleConfig = {}) {
   const file = join(worldDir, 'world.json');
   const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Partial<WorldSettings> : undefined;
+  const turnPrompt = typeof stored?.turnPrompt === 'string' ? stored.turnPrompt.trim() : '';
   let settings: WorldSettings = {
     running: stored ? stored.running === true : existsSync(join(worldDir, 'life.json')),
     ...(typeof stored?.dailyBudget === 'number' ? { dailyBudget: stored.dailyBudget } : {}),
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
+    ...(turnPrompt ? { turnPrompt } : {}),
     ...(validArchiveScope(stored?.archiveScope) ? { archiveScope: stored.archiveScope } : {}),
     ...(validWorkspacePermission(stored?.workspacePermission) ? { workspacePermission: stored.workspacePermission } : {}),
     ...(validWechatContext(stored?.wechatContext) ? { wechatContext: stored.wechatContext } : {}),
@@ -113,6 +115,13 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     setColdHours(hours: number | undefined): void {
       const { coldHours: _old, ...rest } = settings;
       save(hours === undefined || hours === DEFAULT_COLD_HOURS ? rest : { ...rest, coldHours: hours });
+    },
+    turnPrompt: () => settings.turnPrompt ?? '',
+    setTurnPrompt(text: string): string {
+      const { turnPrompt: _old, ...rest } = settings;
+      const turnPrompt = text.trim();
+      save(turnPrompt ? { ...rest, turnPrompt } : rest);
+      return turnPrompt;
     },
     /**
      * The console's switches for the WeChat, QQ, computer and cottage modules; all are off until someone turns them on. QQ's SDK is an

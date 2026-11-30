@@ -13,7 +13,7 @@ test('a turn is named by what started it, never by what travels with it', () => 
   assert.equal(turnTrigger(message({ kind: 'user', identity: { channel: 'qq' } }, '【QQ 私聊「阿澄」，chatId 42】\n晚上好')), 'QQ：晚上好');
   assert.equal(turnTrigger(message({ kind: 'dsh-world-life' }, '【我的时间】2026-11-17 快过完了，回头看看今天吧。')), '她的时间：2026-11-17 快过完了，回头看看今天吧。');
   assert.equal(turnTrigger(message({ kind: 'compact-checkpoint' }, '以下是此前交流的摘要')), '压缩后接着做');
-  for (const kind of ['dsh-world-history', 'dsh-world-elsewhere', 'dsh-world-mood', 'time-context', 'runtime-context', 'skill-catalog', 'dsh-world-channel-context'])
+  for (const kind of ['dsh-world-history', 'dsh-world-elsewhere', 'dsh-world-turn-prompt', 'dsh-world-mood', 'time-context', 'runtime-context', 'skill-catalog', 'dsh-world-channel-context'])
     assert.equal(turnTrigger(message({ kind }, '注入的上下文')), undefined, kind);
 });
 

@@ -28,6 +28,7 @@ const memorySource = 'dsh-world-history';
 const moodSource = 'dsh-world-mood';
 const MOOD_GONE = '【我的心情值】心情值不再记了：上面最后那条不会再更新，set_mood 也没有了。';
 const elsewhereSource = 'dsh-world-elsewhere';
+const turnPromptSource = 'dsh-world-turn-prompt';
 /** Before the partner's words each turn: what her notes lack is still in long-term memory. */
 const lookBackSource = 'dsh-world-look-back';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
@@ -81,7 +82,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === 'dsh-world-channel-context';
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || kind === 'dsh-world-channel-context';
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -112,7 +113,7 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource) return !session || !authorize(session, source.worldId);
+    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
     return source?.kind === 'dsh-world-channel-context' && (!session || !authorize(session));
   };
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
@@ -317,11 +318,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const text = news && inGroup(session) ? `${news}\n${GROUP_PRIVACY}` : news;
     return text === undefined ? undefined : createUserMessage({ content: [{ type: 'text', text }], source: { kind: elsewhereSource, form: 'notice', worldId: config.worldId } });
   }
-  /** Comes with the partner's words, before them, on a turn's first step; her own alarms and reviews go without it. */
-  function lookBackMessage(messages: readonly { source?: UserMessage['source'] }[]): UserMessage | undefined {
-    if (!service || !world?.notes || !messages.some(message => message.source?.kind === 'user')) return undefined;
-    return createUserMessage({ content: [{ type: 'text', text: LOOK_BACK }], source: { kind: lookBackSource, form: 'notice', worldId: config.worldId } });
-  }
+  const turnNotice = (kind: typeof turnPromptSource | typeof lookBackSource, text: string) =>
+    createUserMessage({ content: [{ type: 'text', text }], source: { kind, form: 'notice', worldId: config.worldId } });
   function flushRetired(session: Session, state: MemoryState, position: RequestPosition): void {
     const retiring = state.retiring; state.retiring = [];
     retireContext(session, retiring, position);
@@ -441,8 +439,14 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         state.inScope = true;
         await archiveNow(agent.id); signal.throwIfAborted();
         if (!included(agent.session)) return leave();
-        const news = elsewhereMessage(agent.session), gone = moodGone(agent.session), lookBack = step === 1 ? lookBackMessage(decision.messages) : undefined;
-        const head = [...(news && step === 1 ? [news] : []), ...(lookBack ? [lookBack] : [])], tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
+        const news = elsewhereMessage(agent.session), gone = moodGone(agent.session);
+        const startsChat = step === 1 && decision.messages.some(message => message.source?.kind === 'user');
+        const turnPrompt = startsChat && world?.turnPrompt?.();
+        const head: UserMessage[] = [];
+        if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
+        if (news && step === 1) head.push(news);
+        if (startsChat && service && world?.notes) head.push(turnNotice(lookBackSource, LOOK_BACK));
+        const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return decision;
         // A block that cannot be built leaves the old one in place; she talks on, the fault shows, and the next step tries again.

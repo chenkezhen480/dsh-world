@@ -26,6 +26,7 @@ function fakeActions() {
     prompts: () => ({ persona, worldPrompt: { text: 'T', custom: false } }),
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
     saveWorldPrompt: text => { calls.push(`world:${text}`); },
+    setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
     setDailyBudget: yuan => { calls.push(`budget:${yuan}`); },
     setMemoryTurns: turns => { calls.push(`memory:${turns}`); },
     setColdHours: hours => { calls.push(`cold:${hours}`); },
@@ -44,6 +45,23 @@ function fakeActions() {
   return { actions, calls };
 }
 const get = (url: string, actions = fakeActions().actions) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'GET', url, write: false });
+
+test('the turn prompt saves and clears through the console without changing another setting', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-world-turn-prompt-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const power = createWorldSwitch(root);
+  const actions = { ...fakeActions().actions, setTurnPrompt: power.setTurnPrompt };
+  const post = (text: unknown) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/turn-prompt', write: true, body: { text } });
+  assert.equal(power.turnPrompt(), '');
+  power.setMemoryTurns(60);
+  assert.equal((await post(42)).status, 400);
+  const turnPrompt = '就事论事。\n用短句。';
+  assert.deepEqual(await post(` ${turnPrompt}\n`), { status: 200, body: { ok: true, turnPrompt } });
+  assert.equal(createWorldSwitch(root).turnPrompt(), turnPrompt);
+  assert.deepEqual(await post(' \n '), { status: 200, body: { ok: true, turnPrompt: '' } });
+  const reopened = createWorldSwitch(root);
+  assert.equal(reopened.turnPrompt(), '');
+  assert.equal(reopened.memoryTurns(), 60);
+});
 
 test('album metadata is paginated and image bytes stay in a same-origin no-store endpoint', async () => {
   const image = { ref: { mediaType: 'image/png' }, data: new Uint8Array([1, 2, 3, 4]) };
