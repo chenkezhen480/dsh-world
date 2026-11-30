@@ -1,0 +1,83 @@
+- 2023-04-28 01:14 阿青休了一周假回来（2023-04-28），觉得事情堆着有点 overwhelmed，让我帮忙按截止时间和重要性给 to-do list 排优先级。
+- 2023-04-28 01:14 阿青最急的三件事：逾期的 work project report、休假期间没回的工作邮件、订 upcoming trip 的机票。
+- 2023-04-28 01:14 阿青的个人待办：整理 family reunion 的几百张照片做相册、研究 workout plans 开始锻炼、预约 check-up、给帮忙筹备聚会的朋友办 dinner party。
+- 2023-04-28 01:14 2023-04-28 和阿青定的当天安排：上午 2-3 小时回工作邮件清空收件箱，下午 3-4 小时推进项目报告；这些待办当时都还没动手。
+- 2023-05-12 03:44 阿青住在 Speed Dome 一带，开一辆 2018 Mustang GT。
+- 2023-05-12 03:44 阿青在 Speed Dome 赛道的 Turbocharged event 上拿了业余组第 3 名。
+- 2023-05-12 03:44 阿青计划 January 15th 去 Riverside Speedway 的 track day。
+- 2023-05-12 03:44 阿青的 Mustang 已经换了高性能轮胎、调过悬挂，在 Turbocharged event 上帮上了忙。
+- 2023-05-12 03:44 阿青在 Turbocharged event 前去过一家 local racing school 上 throttle control 和 braking techniques 的 workshop，教练是职业赛车手。
+- 2023-05-12 03:44 阿青想找 Speed Dome 附近专做高性能悬挂调校的店，也在考虑升级 brake pads 和 cooling system。
+- 2023-05-14 11:06 2023-05-14 阿青让我为一部讲 James Madison 和 1787 年 Continental Congress 的剧写 key information plan，剧名用 "Hot Boy Summer"；还没写完，下次要接着写。
+- 2023-05-14 11:06 2023-05-14 那份剧集 plan 的要求：不 mention cast 和 production，只讲 story、characters 和看点，要写得吸引人；格式是 Title、logline 短句、genre & tone & similar shows、第一季 plot arc 一句、original twist、三条成功理由，必须贯穿 "the importance of the 
+- 2023-05-21 05:50 2023-05-21 阿青计划近期去露营，正在了解便携滤水器。
+- 2023-05-21 05:50 2023-05-21 阿青六周前独自去 Yosemite 露营，最近在测试几款便携滤水器。
+- 2023-05-21 05:50 2023-05-21 阿青计划 next February 去新西兰走 Tongariro Alpine Crossing，想做更长、更具挑战性的徒步，正在做短途徒步和训练，并研究路线、天气和所需装备。
+- 2023-05-21 05:50 2023-05-21 阿青准备近期背着背包和装备训练，以适应重量和 setup。
+- 2023-05-21 05:50 2023-05-21 阿青在考虑买新的 lightweight、durable hiking poles，用来应付 Tongariro Alpine Crossing。
+- 2023-05-26 23:39 阿青在准备会议摘要，标题 "Comparison of the ensemble algorithms with the multiple layer perceptron for classification of groundwater quality"，比较 ensemble 算法与 MLP 分类地下水质量。
+- 2023-05-26 23:39 该摘要结果：ExtraTreesClassifier accuracy 90.62%、F1 90.20%；RandomForestClassifier 89.72%、89.56%；MLP 86.29%、85.72%；数据集用 6 个 physiochemical parameters。
+- 2023-05-26 23:39 阿青在完善 #Endgame 的代币经济文案，包括 treasury management、7-year referral system、airdrop raffles、tax system、Dynamic Whale Tax 和接近零税目标。
+- 2023-05-26 23:39 #Endgame 的 referral system 为期 7 年，推荐 dapp 是 dapp.endgame.black；卖出税 20%，用推荐系统减 10%。
+- 2023-05-26 23:39 #Endgame 卖出税分配：3% Reward token reflection（referred 减 1%），14% Liquidity/RFV/Treasury/#Endgame Champion/Algorithmic Chart Management System/Burning System（referred 减 8%），2% Battle Royal Champion System（
+- 2023-05-26 23:39 阿青在写 school idol 故事：主角 Mia，学校 Seika High School，组合 Harmony Hearts，成员 Rachel、Madison、Emily、Samantha，顾问 Ms. Johnson，校长 Principal Tanaka。
+- 2023-05-26 23:39 故事计划 10 章：1 介绍学校/角色，2 组队，3 克服管理员反对，4 首演和定名，5 地方音乐节，6 全国音乐节，7 事故，8 最终演出，9 Rachel solo debut，10 Epilogue。
+- 2023-05-26 23:39 第4章设定在 Summer Serenade Music Festival；Harmony Hearts 首演并唱 "Shine On"，之后正式定名。
+- 2023-05-26 23:39 阿青在计划去 Santa Monica 的周末旅行，问 restaurants 和 hotels。
+- 2023-05-26 23:39 阿青的哥哥叫 Alex；哥哥在 September 20th 于 The Wharf 向女友求婚。
+- 2023-05-26 23:39 阿青的 cousin Rachel 上周末结婚，婚礼在 Belle Époque venue；阿青和父母、哥哥 Alex 婚后住 Hyatt Regency。
+- 2023-05-26 23:39 阿青近期可能参加一场婚礼，在考虑着装和 RSVP 礼仪。
+- 2023-05-26 23:39 阿青在写申请 Undergraduate Technology Innovation Fellows program 的个人陈述；提到小时候喜欢 Bob the Builder、家庭是工程师、自称有“reverse Midas touch”。
+- 2023-05-26 23:39 阿青创办 YAPA Kids（高中生志愿者教学组织），并与 Collins Institute 合作开发 AI 个性化教育体验。
+- 2023-05-26 23:39 阿青做过 NLP email topic/sentiment classification 和 computer vision/CNNs 分析 3D MRI scans；past summer 在 fintech startup Grata 做 Product and Engineering intern。
+- 2023-05-26 23:39 阿青在 Harvard 上 Gov seminar on disruptive technologies and international relations，并牵头写 large language models 白皮书；申请了 Harvard Yun Fellows for Revolutionary Thinking，做了一年 AI 对 workforce/economy 影响的项目。
+- 2023-05-26 23:39 阿青 co-founded Harvard AI Group（affiliated with HCS），有 160+ members；计划几周内给 Harvard community 免费提供 GPT-4。
+- 2023-05-26 23:39 阿青最近 family trip to Hawaii，一起 snorkeling 是 highlight；觉得行程太满，想多留时间在 Waikiki 探索和 shopping。
+- 2023-05-26 23:39 阿青计划下次 family trip 后多留几天 solo，可能见朋友、试新餐厅；想住 social hostels、参加 food tours/cooking classes；在考虑去日本做 food tour。
+- 2023-05-26 23:39 阿青最近花 $400 买了一双 luxury shoes，使用频率高。
+- 2023-05-26 23:39 阿青在 tracking expenses，发现自己 tend to splurge on luxury items，想 create shopping budget 并坚持。
+- 2023-05-26 23:39 阿青想对 luxury items 实施 "one in, one out" policy。
+- 2023-05-26 23:39 阿青在试 BBQ sauce recipes；Memorial Day weekend 家庭聚会做过一款；上周第一次慢炖 ribs 成功，用 beer、brown sugar、spices 腌后烤箱慢炖；下次 rib cookout 想试 Soy-Ginger Marinade 和 Korean BBQ Sauce。
+- 2023-05-26 23:39 阿青想 declutter closet，采用更 minimalist 的 fashion approach。
+- 2023-05-27 21:14 阿青的日本行更具体了（以这条为准）：计划 solo 去 2 周，想去 Tokyo、Kyoto、Osaka，也接受其他目的地；兴趣是历史文化和 food/drink、城市探索；预算 moderate，想吃传统日本料理和现代做法；节奏 relaxed、日期灵活；指定去 Kyoto 的 Fushimi Inari 和 Tokyo 的 Sumida River。
+- 2023-05-27 21:14 阿青想订 local community center 本周六 10am 的网球场，先订好再问同事 Rachel 要不要一起打；上周末她和 Rachel 在那里打过球。
+- 2023-05-27 21:14 阿青最近练网球 volleys：主要做 forehand volley drills，注意 racquet 保持在球前、握拍轻一点；也打算补 backhand volleys。
+- 2023-05-27 21:14 阿青在 club 的 doubles tournament 打进 semi-finals；下个月还要参加另一个 tournament，想多练习备战。
+- 2023-05-27 21:14 阿青开始关注 fitness influencers，决定先专注 yoga：接下来六周目标每周练 3 次、每次至少 30 分钟，练 Hatha，用 YogaGlo。
+- 2023-05-28 22:48 阿青今天（2023-05-28）买了新自行车，很兴奋，想找附近新的骑行路线。
+- 2023-05-28 22:48 阿青喜欢 citrusy/tropical 风味的 IPA，也愿意试新口味。
+- 2023-05-28 22:48 阿青公寓附近新开了一家 brewery，骑车 10 分钟，就在 bike trail 边上，她想把它当成骑行路上的固定一站。
+- 2023-05-28 22:48 阿青决定给自行车装 Quad Lock 手机支架和 Cage 水壶架。
+- 2023-05-28 22:48 阿青的金手镯有点 tarnish 了，正在挑抛光布或清洁液。
+- 2023-05-28 22:48 阿青想清洁抛光她的 silver necklace（带 tiny opal pendant），需要 opal 专用清洁液，不能用超声波或蒸汽。
+- 2023-05-28 22:48 阿青今天（2023-05-28）在朋友生日派对上丢了祖母送的 silver necklace with a small pendant；她想起跳舞时摘下来，可能放在舞池边的桌上，准备回 venue 查并问 host 和 staff。
+- 2023-05-28 22:48 阿青借了妈妈的 pearl earrings 去派对，还没还。
+- 2023-05-28 22:48 阿青 5 月 10 日用 soft cloth 和 mild soap 洗了 pearl drops，效果很好。
+- 2023-05-28 22:48 阿青在计划一次 family-friendly 的欧洲行；上个月刚和家人去了 Paris，孩子们很喜欢。
+- 2023-05-28 22:48 阿青在计划第一次 solo 去 Tokyo 的旅行。
+- 2023-05-28 22:48 阿青在计划 4 天 NYC 春季行，只带 carry-on；去年 October 去 Paris 时行李丢了，之后变得很 minimalist。
+- 2023-05-28 22:48 阿青在 Chewy.com 用 10% off coupon 订了宠物粮，想换成 natural 品牌，也在用 Ibotta 和 Fetch Rewards 赚 pet food 的 cashback 来省钱。
+- 2023-05-28 22:48 阿青的睡眠目标：Fridays 6:30 am 起床，打算每隔几天把 bedtime 提前 15 分钟；在挑能监测睡眠的闹钟（Fitbit Inspire HR 或 Oura Ring）。
+- 2023-05-28 22:48 阿青在挑瑜伽垫、white noise machine/fan 和瑜伽 app，早上做瑜伽是她的日常。
+- 2023-05-28 22:48 阿青住 95123；想找有 25-yard pool、早上能 lap swim 的健身房，看中 Bay Club West Valley 的 swim membership（$99/月，不用提前订 lane）。
+- 2023-05-28 22:48 阿青昨天（2023-05-27）买了 Speedo 的新泳帽和泳镜，想早上游泳时试。
+- 2023-05-28 22:48 阿青对 kickboxing 也有兴趣；Bay Club West Valley 没有，她可能去 UFC GYM、CKO 或 9Round。
+- 2023-05-28 22:48 阿青买了新房：new construction，大后院和 modern kitchen；mortgage 在 February 10th pre-approved；move-in date 定在 April 3rd。
+- 2023-05-28 22:48 阿青的孩子对搬家又期待又舍不得朋友，spouse 主要担心 logistics。
+- 2023-05-28 22:48 阿青 March 12th 在 St. Mary's Church 参加 Sunday mass，Father John 讲 forgiveness，遇到老朋友 Rachel。
+- 2023-05-28 22:48 阿青上个月在教会 food drive 做志愿者。
+- 2023-05-28 22:48 阿青从 great-aunt 继承了一条 diamond necklace，想找靠谱的 jeweler 做 appraisal。
+- 2023-05-28 22:48 阿青在 CVS 注册了 loyalty program，拿到 $5 off $25 coupon，May 25th 买 shampoo、conditioner 和 magazine 时用掉了。
+- 2023-05-28 22:48 阿青在整理 coupon binder，按 expiration date 和 store 分类，还想加 loyalty rewards 和 receipts 分区；手上有 April 从 H&M 拿的 20% off coupon 和 H&M April 的 receipt。
+- 2023-05-28 22:48 阿青的团队要开远程会议，她打算试试 digital whiteboarding 工具（Mural、Miro、Google Jamboard 等）。
+- 2023-05-28 22:48 阿青喜欢 The Last of Us 和 Breath of the Wild 这两款游戏。
+- 2023-05-30 08:47 阿青最近两周迷上 savory snacks，囤 Kettle Brand chips 的 Spicy Thai 口味，这周有三天午餐吃它配 hummus。
+- 2023-05-30 08:47 阿青上周试过类似 Spicy Roasted Chickpeas 的做法，效果很好。
+- 2023-05-30 08:47 阿青计划这周末试 Spicy Korean BBQ Popcorn（Gochujang + soy sauce）；她最近很爱辣的食物，之前在家做 buffalo ranch popcorn 也很成功。
+- 2023-05-30 08:47 阿青想自己在家做 granola bars，问过简单配方，还没动手做。
+- 2023-05-30 08:47 阿青在找 healthy snack subscription box，想借此发现新的 savory snacks。
+- 2023-06-04 10:23 2023-06-04 阿青和姐姐最近吵过架，想一起做家庭活动重新拉近关系，在考虑 DIY project，也问了 macrame plant hanger 的点子。
+- 2023-06-04 10:23 2023-06-04 阿青的阿姨最近过得不容易，她想做一个 personalized gift，方向是 customized journal，打算先问阿姨喜欢的 colors 和 hobbies 来设计。
+- 2023-06-06 22:09 2023-06-06 晚 阿青在写 weight loss quiz 之后的 email 序列；她口中的 "email 1" 其实是序列第二封，主题 "Take Action and Achieve Your Weight Loss Goals"，已定稿，她评价 perfect。
+- 2023-06-06 22:09 同序列下一封主题 "Don't Let These Habits Sabotage Your Weight Loss Journey"：列 top 3 常见习惯（不记录饮食、睡眠不足、跳过正餐）和 top 3 最少人知道的习惯，第 3 条落在 energy balance 和 calorie deficit 是最重要因素上。
+- 2023-06-06 22:09 这一封的结尾要 hint 再下一封讲 NEAT、enough steps 和 activity；阿青要求有好奇心但要自然、not theatrical；这封下一封还没写。

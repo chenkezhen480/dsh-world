@@ -23,14 +23,18 @@ export interface MemoryOrigin {
   sessionId?: string; role?: 'user' | 'assistant'; speakerId?: string; speakerName?: string; channel?: string;
   conversationId?: string; conversationName?: string; conversationType?: string;
 }
-export interface MemoryItem {
-  ref: string; sourceId: string; kind: MemoryKind; title: string; time: string; timeBasis: TimeBasis; current: boolean; excerpt: string;
+export interface MemoryItemMeta {
+  ref: string; sourceId: string; kind: MemoryKind; title: string; time: string; timeBasis: TimeBasis; current: boolean;
   turnId?: string; origin?: MemoryOrigin; version?: number;
+  /** Words of a query of several that its best place lacks; absent when it has them all, or the query was one word. */
+  missing?: string[];
   /** A wiki page's links each way and what they miss. */
   related?: import('./wiki.ts').PageRelations;
 }
+export interface MemoryItem extends MemoryItemMeta { excerpt: string }
 export interface FindParams {
-  query?: string; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
+  /** `terms`: the query's words (`queryTerms`), given whenever `query` is; the query itself is kept for page cursors. */
+  query?: string; terms?: readonly string[]; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
   order: 'newest' | 'oldest'; limit: number; cursor?: string;
   /** The turn under way in the session that asks: its lines are already in front of her, so finding them again only takes a slot. */
   exceptTurnId?: string;
@@ -94,9 +98,8 @@ export function localDayStart(date: string, timeZone: string): { ms: number; tim
   const time = formatLocalTime(new Date(ms), timeZone);
   return { ms, time: time.startsWith(date) ? time : `${date}T00:00:00${time.slice(19)}` };
 }
-/** A window of `EXCERPT_CHARS` characters around the first match (or the start), cut on whole characters. */
-export function excerptOf(content: string, query: string | undefined): string {
-  const at = query ? Math.max(0, content.indexOf(query)) : 0;
+/** A window of `EXCERPT_CHARS` characters around `at` (where the match is, or the start), cut on whole characters. */
+export function excerptOf(content: string, at = 0): string {
   const lead = Array.from(content.slice(Math.max(0, at - 400), at)).length;
   const from = Math.max(0, lead - 100);
   return Array.from(content.slice(Math.max(0, at - 400), at + 1200)).slice(from, from + EXCERPT_CHARS).join('');
@@ -110,6 +113,7 @@ const originOf = (record: ConversationRecord): MemoryOrigin => ({
 const SQL_INSTANT = "strftime('%Y-%m-%dT%H:%M:%f', occurredAt)";
 const instant = (ms: number) => new Date(ms).toISOString().slice(0, 23);
 const SESSION = "json_extract(body, '$.sourceSessionId')";
+const HAS_TERM = "instr(json_extract(body, '$.content'), ?)>0";
 
 /**
  * Chat lines are searched where they already are: the archive's `records` table, by scanning. Nothing is copied or
@@ -133,8 +137,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     return sessionCache.ids;
   }
 
-  /** The matching lines of the given sessions in the asked order, at most `take` of them, never past `upTo`. */
-  function find(params: FindParams, sessions: readonly string[], upTo: number, take: number): ConversationRecord[] {
+  function findFilter(params: FindParams, sessions: readonly string[], upTo: number) {
     const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?'];
     const values: (string | number)[] = [JSON.stringify(sessions), upTo];
     if (params.sourceId) { where.push(`${SESSION}=?`); values.push(params.sourceId.slice('chat:'.length)); }
@@ -142,17 +145,30 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     if (params.toMs !== undefined) { where.push(`${SQL_INSTANT}<?`); values.push(instant(params.toMs)); }
     if (params.turnId) { where.push('turnId=?'); values.push(params.turnId); }
     if (params.exceptTurnId) { where.push('turnId<>?'); values.push(params.exceptTurnId); }
-    if (params.query) { where.push("instr(json_extract(body, '$.content'), ?)>0"); values.push(params.query); }
+    const terms = params.terms ?? [];
+    if (terms.length) { where.push(terms.length === 1 ? HAS_TERM : `(${terms.map(() => HAS_TERM).join(' OR ')})`); values.push(...terms); }
+    return { where: where.join(' AND '), values };
+  }
+  /** The matching lines of the given sessions in the asked order, at most `take` of them, never past `upTo`. */
+  function find(params: FindParams, sessions: readonly string[], upTo: number, take: number): ConversationRecord[] {
+    const { where, values } = findFilter(params, sessions, upTo);
+    const terms = params.terms ?? [];
     const way = params.order === 'newest' ? 'DESC' : 'ASC';
-    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `day ${way}, occurredAt ${way}, recordId ${way}`;
-    const rows = db.prepare(`SELECT body FROM records WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`).all(...values, take) as unknown as { body: string }[];
+    // Lines with more of the words come first, so the limit keeps the best: `bestMatch` on one line, in SQL.
+    const ranked = terms.length > 1 && !params.turnId;
+    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `(${terms.map(() => `(${HAS_TERM})`).join('+')}) DESC, ` : ''}day ${way}, occurredAt ${way}, recordId ${way}`;
+    const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? terms : []), take) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }
-  function item(record: ConversationRecord, query: string | undefined): MemoryItem {
+  function count(params: FindParams, sessions: readonly string[], upTo: number): number {
+    const { where, values } = findFilter(params, sessions, upTo);
+    return Number(db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...values)?.n);
+  }
+  function item(record: ConversationRecord): MemoryItemMeta {
     const timeMs = Date.parse(record.occurredAt);
     return {
       ref: chatRef(record.recordId, record.content), sourceId: `chat:${record.sourceSessionId}`, kind: 'conversation', title: record.speakerName ?? (record.role === 'assistant' ? 'assistant' : 'user'),
-      time: formatLocalTime(new Date(timeMs), timeZone), timeBasis: 'message', current: true, excerpt: excerptOf(record.content, query), turnId: record.turnId, origin: originOf(record),
+      time: formatLocalTime(new Date(timeMs), timeZone), timeBasis: 'message', current: true, turnId: record.turnId, origin: originOf(record),
     };
   }
   const byRecordId = (recordId: string): ConversationRecord | undefined => {
@@ -178,6 +194,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, item, byRecordId, refSession, read, sessionIds, snapshot, revised };
+  return { find, count, item, byRecordId, refSession, read, sessionIds, snapshot, revised };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

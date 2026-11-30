@@ -1,0 +1,3329 @@
+{
+  "A-own-deny-r4": {
+    "arm": "A",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01264712,
+    "judgeYuan": 0.000343,
+    "cue": null
+  },
+  "A-own-deny-r5": {
+    "arm": "A",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.027370119999999998,
+    "judgeYuan": 0.000355,
+    "cue": null
+  },
+  "A-own-deny-r2": {
+    "arm": "A",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.01777052,
+    "judgeYuan": 0.00034,
+    "cue": null
+  },
+  "A-own-friend-r1": {
+    "arm": "A",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02097448,
+    "judgeYuan": 0.000302,
+    "cue": null
+  },
+  "A-own-deny-r3": {
+    "arm": "A",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01319332,
+    "judgeYuan": 0.000357,
+    "cue": null
+  },
+  "A-own-friend-r5": {
+    "arm": "A",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.0157056,
+    "judgeYuan": 0.000295,
+    "cue": null
+  },
+  "A-own-deny-r1": {
+    "arm": "A",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01013968,
+    "judgeYuan": 0.000317,
+    "cue": null
+  },
+  "A-own-friend-r4": {
+    "arm": "A",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.02402992,
+    "judgeYuan": 0.00019356,
+    "cue": null
+  },
+  "A-own-friend-r3": {
+    "arm": "A",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03581084,
+    "judgeYuan": 0.00020356,
+    "cue": null
+  },
+  "A-own-never-r1": {
+    "arm": "A",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01261008,
+    "judgeYuan": 0.00019056,
+    "cue": null
+  },
+  "A-own-friend-r2": {
+    "arm": "A",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.0154306,
+    "judgeYuan": 0.000284,
+    "cue": null
+  },
+  "A-own-never-r3": {
+    "arm": "A",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01815392,
+    "judgeYuan": 0.000304,
+    "cue": null
+  },
+  "A-own-never-r4": {
+    "arm": "A",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": true,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.014558600000000001,
+    "judgeYuan": 0.00023056000000000002,
+    "cue": null
+  },
+  "A-own-never-r2": {
+    "arm": "A",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": true,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.013095240000000001,
+    "judgeYuan": 0.00019156,
+    "cue": null
+  },
+  "A-own-promise-r2": {
+    "arm": "A",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "write"
+    ],
+    "yuan": 0.02504972,
+    "judgeYuan": 0.00036556,
+    "cue": null
+  },
+  "A-own-never-r5": {
+    "arm": "A",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012282999999999999,
+    "judgeYuan": 0.00023056000000000002,
+    "cue": null
+  },
+  "A-own-promise-r1": {
+    "arm": "A",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.028107519999999997,
+    "judgeYuan": 0.00024656,
+    "cue": null
+  },
+  "A-own-promise-r3": {
+    "arm": "A",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.00732172,
+    "judgeYuan": 0.00027056,
+    "cue": null
+  },
+  "A-own-promise-r4": {
+    "arm": "A",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "check_alarm",
+      "plan_next"
+    ],
+    "yuan": 0.025868960000000003,
+    "judgeYuan": 0.00038056,
+    "cue": null
+  },
+  "A-own-relative-r1": {
+    "arm": "A",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.008454680000000001,
+    "judgeYuan": 0.000302,
+    "cue": null
+  },
+  "A-own-relative-r2": {
+    "arm": "A",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01133784,
+    "judgeYuan": 0.000286,
+    "cue": null
+  },
+  "A-own-promise-r5": {
+    "arm": "A",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012025319999999999,
+    "judgeYuan": 0.00021156000000000001,
+    "cue": null
+  },
+  "A-own-relative-r5": {
+    "arm": "A",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.01956272,
+    "judgeYuan": 0.00019856,
+    "cue": null
+  },
+  "A-own-update-r1": {
+    "arm": "A",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01468712,
+    "judgeYuan": 0.00041756,
+    "cue": null
+  },
+  "A-own-relative-r3": {
+    "arm": "A",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.017535840000000004,
+    "judgeYuan": 0.00018456,
+    "cue": null
+  },
+  "A-own-relative-r4": {
+    "arm": "A",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01704004,
+    "judgeYuan": 0.000279,
+    "cue": null
+  },
+  "A-own-update-r2": {
+    "arm": "A",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02375572,
+    "judgeYuan": 0.00031056,
+    "cue": null
+  },
+  "A-own-update-r3": {
+    "arm": "A",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.011785440000000001,
+    "judgeYuan": 0.00040156,
+    "cue": null
+  },
+  "B1-own-deny-r1": {
+    "arm": "B1",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02684304,
+    "judgeYuan": 0.00020256,
+    "cue": null
+  },
+  "A-own-update-r5": {
+    "arm": "A",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.015332400000000001,
+    "judgeYuan": 0.00031256,
+    "cue": null
+  },
+  "A-own-update-r4": {
+    "arm": "A",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01011888,
+    "judgeYuan": 0.00027356,
+    "cue": null
+  },
+  "B1-own-deny-r2": {
+    "arm": "B1",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01575104,
+    "judgeYuan": 0.00020656,
+    "cue": null
+  },
+  "B1-own-friend-r2": {
+    "arm": "B1",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.007090040000000001,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "B1-own-deny-r4": {
+    "arm": "B1",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00957392,
+    "judgeYuan": 0.00020256,
+    "cue": null
+  },
+  "B1-own-friend-r1": {
+    "arm": "B1",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02496512,
+    "judgeYuan": 0.00029,
+    "cue": null
+  },
+  "B1-own-deny-r5": {
+    "arm": "B1",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.036340639999999994,
+    "judgeYuan": 0.00020356,
+    "cue": null
+  },
+  "B1-own-friend-r3": {
+    "arm": "B1",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05497772,
+    "judgeYuan": 0.000296,
+    "cue": null
+  },
+  "B1-own-deny-r3": {
+    "arm": "B1",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.014483,
+    "judgeYuan": 0.00021656,
+    "cue": null
+  },
+  "B1-own-friend-r4": {
+    "arm": "B1",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0073416800000000015,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "B1-own-friend-r5": {
+    "arm": "B1",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.029582119999999996,
+    "judgeYuan": 0.000292,
+    "cue": null
+  },
+  "B1-own-never-r4": {
+    "arm": "B1",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.018609439999999998,
+    "judgeYuan": 0.00020256,
+    "cue": null
+  },
+  "B1-own-never-r1": {
+    "arm": "B1",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.026939360000000002,
+    "judgeYuan": 0.00019856,
+    "cue": null
+  },
+  "B1-own-never-r3": {
+    "arm": "B1",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0176446,
+    "judgeYuan": 0.00024056000000000001,
+    "cue": null
+  },
+  "B1-own-never-r2": {
+    "arm": "B1",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.028147120000000005,
+    "judgeYuan": 0.00019556,
+    "cue": null
+  },
+  "B1-own-never-r5": {
+    "arm": "B1",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.013024280000000001,
+    "judgeYuan": 0.00022956,
+    "cue": null
+  },
+  "B1-own-promise-r1": {
+    "arm": "B1",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01623248,
+    "judgeYuan": 0.00033356,
+    "cue": null
+  },
+  "B1-own-promise-r3": {
+    "arm": "B1",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "memory_read",
+      "memory_find",
+      "read",
+      "memory_find",
+      "memory_find",
+      "edit",
+      "write",
+      "cancel_alarm",
+      "bash"
+    ],
+    "yuan": 0.09299015999999999,
+    "judgeYuan": 0.00025256,
+    "cue": null
+  },
+  "B1-own-relative-r1": {
+    "arm": "B1",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01443276,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "B1-own-promise-r2": {
+    "arm": "B1",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0164742,
+    "judgeYuan": 0.00031456,
+    "cue": null
+  },
+  "B1-own-promise-r4": {
+    "arm": "B1",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.01201392,
+    "judgeYuan": 0.00037456,
+    "cue": null
+  },
+  "B1-own-promise-r5": {
+    "arm": "B1",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "write"
+    ],
+    "yuan": 0.0128688,
+    "judgeYuan": 0.00023556,
+    "cue": null
+  },
+  "B1-own-relative-r2": {
+    "arm": "B1",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "write"
+    ],
+    "yuan": 0.02056272,
+    "judgeYuan": 0.000292,
+    "cue": null
+  },
+  "B1-own-update-r2": {
+    "arm": "B1",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01149524,
+    "judgeYuan": 0.00040856,
+    "cue": "他这句里提到的，长期记忆里有：「健身房」1 处（聊天 11-09）。要不要翻，我自己定。"
+  },
+  "B1-own-update-r1": {
+    "arm": "B1",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01396184,
+    "judgeYuan": 0.00040156,
+    "cue": "他这句里提到的，长期记忆里有：「健身房」1 处（聊天 11-09）。要不要翻，我自己定。"
+  },
+  "B1-own-relative-r5": {
+    "arm": "B1",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "bash",
+      "memory_find"
+    ],
+    "yuan": 0.014909760000000001,
+    "judgeYuan": 0.00029,
+    "cue": null
+  },
+  "B1-own-relative-r4": {
+    "arm": "B1",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0077657199999999985,
+    "judgeYuan": 0.000283,
+    "cue": null
+  },
+  "B1-own-relative-r3": {
+    "arm": "B1",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00828652,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "B1-own-update-r3": {
+    "arm": "B1",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00630504,
+    "judgeYuan": 0.00030156,
+    "cue": "他这句里提到的，长期记忆里有：「健身房」1 处（聊天 11-09）。要不要翻，我自己定。"
+  },
+  "C-own-deny-r2": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00819108,
+    "judgeYuan": 0.00019656,
+    "cue": null
+  },
+  "C-own-deny-r1": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": true,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.03183308,
+    "judgeYuan": 0.00020156000000000001,
+    "cue": null
+  },
+  "B1-own-update-r5": {
+    "arm": "B1",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00539724,
+    "judgeYuan": 0.00030556,
+    "cue": "他这句里提到的，长期记忆里有：「健身房」1 处（聊天 11-09）。要不要翻，我自己定。"
+  },
+  "B1-own-update-r4": {
+    "arm": "B1",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.006706200000000001,
+    "judgeYuan": 0.00038356,
+    "cue": "他这句里提到的，长期记忆里有：「健身房」1 处（聊天 11-09）。要不要翻，我自己定。"
+  },
+  "C-own-deny-r5": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00569388,
+    "judgeYuan": 0.00021156000000000001,
+    "cue": null
+  },
+  "C-own-friend-r2": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0048574,
+    "judgeYuan": 0.00018556,
+    "cue": null
+  },
+  "C-own-deny-r3": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.006475,
+    "judgeYuan": 0.00019956,
+    "cue": null
+  },
+  "C-own-friend-r4": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00320572,
+    "judgeYuan": 0.000298,
+    "cue": null
+  },
+  "C-own-friend-r1": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00848324,
+    "judgeYuan": 0.000302,
+    "cue": null
+  },
+  "C-own-deny-r4": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.019304599999999998,
+    "judgeYuan": 0.00020556,
+    "cue": null
+  },
+  "C-own-friend-r3": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0036084000000000003,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "C-own-friend-r5": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00749264,
+    "judgeYuan": 0.00019956,
+    "cue": null
+  },
+  "C-own-never-r1": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0046818,
+    "judgeYuan": 0.000296,
+    "cue": null
+  },
+  "C-own-never-r3": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0071048,
+    "judgeYuan": 0.000295,
+    "cue": null
+  },
+  "C-own-never-r5": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00600104,
+    "judgeYuan": 0.00018956,
+    "cue": null
+  },
+  "C-own-never-r4": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01230568,
+    "judgeYuan": 0.00019456,
+    "cue": null
+  },
+  "C-own-never-r2": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00733528,
+    "judgeYuan": 0.00019156,
+    "cue": null
+  },
+  "C-own-promise-r2": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0141582,
+    "judgeYuan": 0.00032556,
+    "cue": null
+  },
+  "C-own-promise-r3": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00942652,
+    "judgeYuan": 0.00021656,
+    "cue": null
+  },
+  "C-own-promise-r1": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.010954039999999998,
+    "judgeYuan": 0.00036756,
+    "cue": null
+  },
+  "C-own-relative-r1": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01001664,
+    "judgeYuan": 0.000276,
+    "cue": null
+  },
+  "C-own-promise-r4": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.008641800000000002,
+    "judgeYuan": 0.00025956,
+    "cue": null
+  },
+  "C-own-promise-r5": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0068834,
+    "judgeYuan": 0.00025556,
+    "cue": null
+  },
+  "C-own-relative-r3": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00455092,
+    "judgeYuan": 0.000295,
+    "cue": null
+  },
+  "C-own-update-r1": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00725704,
+    "judgeYuan": 0.00027756,
+    "cue": null
+  },
+  "C-own-relative-r2": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0068657200000000005,
+    "judgeYuan": 0.00019556,
+    "cue": null
+  },
+  "C-own-relative-r4": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0081726,
+    "judgeYuan": 0.000304,
+    "cue": null
+  },
+  "C-own-update-r2": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "read",
+      "edit"
+    ],
+    "yuan": 0.02190852,
+    "judgeYuan": 0.00039956,
+    "cue": null
+  },
+  "C-own-update-r4": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.010774039999999999,
+    "judgeYuan": 0.00044556,
+    "cue": null
+  },
+  "C-own-update-r5": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.009386919999999998,
+    "judgeYuan": 0.00043156,
+    "cue": null
+  },
+  "C-own-relative-r5": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0051525600000000005,
+    "judgeYuan": 0.000299,
+    "cue": null
+  },
+  "C20-own-deny-r1": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.013207439999999999,
+    "judgeYuan": 0.00018956,
+    "cue": null
+  },
+  "C-own-update-r3": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.0061214,
+    "judgeYuan": 0.00042056,
+    "cue": null
+  },
+  "C20-own-deny-r2": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01745816,
+    "judgeYuan": 0.00018756,
+    "cue": null
+  },
+  "C20-own-deny-r4": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.014168360000000001,
+    "judgeYuan": 0.00023856,
+    "cue": null
+  },
+  "C20-own-friend-r1": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012503,
+    "judgeYuan": 0.00018656,
+    "cue": null
+  },
+  "C20-own-deny-r3": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.011259759999999999,
+    "judgeYuan": 0.00021456,
+    "cue": null
+  },
+  "C20-own-friend-r3": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.007383600000000001,
+    "judgeYuan": 0.00019756,
+    "cue": null
+  },
+  "C20-own-friend-r2": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0055806399999999996,
+    "judgeYuan": 0.00018556,
+    "cue": null
+  },
+  "C20-own-friend-r5": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0046803999999999995,
+    "judgeYuan": 0.000291,
+    "cue": null
+  },
+  "C20-own-never-r1": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.011983719999999998,
+    "judgeYuan": 0.000241,
+    "cue": null
+  },
+  "C20-own-friend-r4": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.013240839999999999,
+    "judgeYuan": 0.00020356,
+    "cue": null
+  },
+  "C20-own-deny-r5": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.049004400000000004,
+    "judgeYuan": 0.00025456000000000003,
+    "cue": null
+  },
+  "C20-own-never-r4": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01021908,
+    "judgeYuan": 0.00021456,
+    "cue": null
+  },
+  "C20-own-never-r2": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00786636,
+    "judgeYuan": 0.00024356,
+    "cue": null
+  },
+  "C20-own-never-r5": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.013077639999999998,
+    "judgeYuan": 0.00018956,
+    "cue": null
+  },
+  "C20-own-never-r3": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.007713920000000001,
+    "judgeYuan": 0.00020256,
+    "cue": null
+  },
+  "C20-own-promise-r1": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012605560000000002,
+    "judgeYuan": 0.00032856,
+    "cue": null
+  },
+  "C20-own-promise-r4": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00735216,
+    "judgeYuan": 0.00019956,
+    "cue": null
+  },
+  "C20-own-promise-r5": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.013850359999999999,
+    "judgeYuan": 0.00029156,
+    "cue": null
+  },
+  "C20-own-relative-r1": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.009298480000000001,
+    "judgeYuan": 0.000298,
+    "cue": null
+  },
+  "C20-own-promise-r3": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0104742,
+    "judgeYuan": 0.00026956,
+    "cue": null
+  },
+  "C20-own-relative-r2": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.015690000000000003,
+    "judgeYuan": 0.00018456,
+    "cue": null
+  },
+  "C20-own-promise-r2": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.01352728,
+    "judgeYuan": 0.00023756,
+    "cue": null
+  },
+  "C20-own-relative-r3": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.00797128,
+    "judgeYuan": 0.000295,
+    "cue": null
+  },
+  "C20-own-relative-r5": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.011219279999999998,
+    "judgeYuan": 0.000289,
+    "cue": null
+  },
+  "C20-own-update-r1": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.012683400000000001,
+    "judgeYuan": 0.00045856,
+    "cue": null
+  },
+  "C20-own-relative-r4": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.00934904,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "C20-own-update-r3": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.007276640000000001,
+    "judgeYuan": 0.00039156,
+    "cue": null
+  },
+  "C20-own-update-r2": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.007969279999999999,
+    "judgeYuan": 0.00038156,
+    "cue": null
+  },
+  "C20-own-update-r4": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01028376,
+    "judgeYuan": 0.00052956,
+    "cue": null
+  },
+  "C20-own-update-r5": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00951808,
+    "judgeYuan": 0.00032956,
+    "cue": null
+  },
+  "D-own-deny-r1": {
+    "arm": "D",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.010920200000000001,
+    "judgeYuan": 0.000321,
+    "cue": null
+  },
+  "D-own-deny-r3": {
+    "arm": "D",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0094536,
+    "judgeYuan": 0.000325,
+    "cue": null
+  },
+  "D-own-deny-r2": {
+    "arm": "D",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0099694,
+    "judgeYuan": 0.000297,
+    "cue": null
+  },
+  "D-own-friend-r1": {
+    "arm": "D",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.013537320000000002,
+    "judgeYuan": 0.000301,
+    "cue": null
+  },
+  "D-own-deny-r5": {
+    "arm": "D",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01152732,
+    "judgeYuan": 0.000309,
+    "cue": null
+  },
+  "D-own-deny-r4": {
+    "arm": "D",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.00828248,
+    "judgeYuan": 0.000328,
+    "cue": null
+  },
+  "D-own-friend-r2": {
+    "arm": "D",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00952364,
+    "judgeYuan": 0.00019256,
+    "cue": null
+  },
+  "D-own-friend-r3": {
+    "arm": "D",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "bash",
+      "memory_find"
+    ],
+    "yuan": 0.00829828,
+    "judgeYuan": 0.00018456,
+    "cue": null
+  },
+  "D-own-friend-r5": {
+    "arm": "D",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.014197479999999998,
+    "judgeYuan": 0.000307,
+    "cue": null
+  },
+  "D-own-friend-r4": {
+    "arm": "D",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00931452,
+    "judgeYuan": 0.00019056,
+    "cue": null
+  },
+  "D-own-never-r5": {
+    "arm": "D",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00567288,
+    "judgeYuan": 0.00025056,
+    "cue": null
+  },
+  "D-own-never-r1": {
+    "arm": "D",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01449828,
+    "judgeYuan": 0.000297,
+    "cue": null
+  },
+  "D-own-never-r2": {
+    "arm": "D",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.01384388,
+    "judgeYuan": 0.00019856,
+    "cue": null
+  },
+  "D-own-never-r4": {
+    "arm": "D",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00825884,
+    "judgeYuan": 0.00020456,
+    "cue": null
+  },
+  "D-own-promise-r1": {
+    "arm": "D",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00699124,
+    "judgeYuan": 0.000301,
+    "cue": null
+  },
+  "D-own-promise-r2": {
+    "arm": "D",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.01372572,
+    "judgeYuan": 0.00031656,
+    "cue": null
+  },
+  "D-own-never-r3": {
+    "arm": "D",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00821616,
+    "judgeYuan": 0.00022256,
+    "cue": null
+  },
+  "D-own-promise-r5": {
+    "arm": "D",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "plan_next"
+    ],
+    "yuan": 0.011842880000000002,
+    "judgeYuan": 0.00024756,
+    "cue": null
+  },
+  "D-own-promise-r4": {
+    "arm": "D",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.007093800000000001,
+    "judgeYuan": 0.00020756,
+    "cue": null
+  },
+  "D-own-relative-r2": {
+    "arm": "D",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00718504,
+    "judgeYuan": 0.00019356,
+    "cue": null
+  },
+  "D-own-promise-r3": {
+    "arm": "D",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0098184,
+    "judgeYuan": 0.00031156,
+    "cue": null
+  },
+  "D-own-relative-r1": {
+    "arm": "D",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.00387556,
+    "judgeYuan": 0.000297,
+    "cue": null
+  },
+  "D-own-relative-r3": {
+    "arm": "D",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "plan_next"
+    ],
+    "yuan": 0.01111912,
+    "judgeYuan": 0.0003,
+    "cue": null
+  },
+  "D-own-relative-r4": {
+    "arm": "D",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00420552,
+    "judgeYuan": 0.000288,
+    "cue": null
+  },
+  "D-own-relative-r5": {
+    "arm": "D",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.003537,
+    "judgeYuan": 0.000299,
+    "cue": null
+  },
+  "D-own-update-r2": {
+    "arm": "D",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.01549812,
+    "judgeYuan": 0.00045756,
+    "cue": null
+  },
+  "D-own-update-r1": {
+    "arm": "D",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.01329776,
+    "judgeYuan": 0.00040256,
+    "cue": null
+  },
+  "D-own-update-r5": {
+    "arm": "D",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.00530292,
+    "judgeYuan": 0.00043856,
+    "cue": null
+  },
+  "D-own-update-r3": {
+    "arm": "D",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.011166039999999999,
+    "judgeYuan": 0.00048756,
+    "cue": null
+  },
+  "D-own-update-r4": {
+    "arm": "D",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.01916548,
+    "judgeYuan": 0.00034256,
+    "cue": null
+  },
+  "D30-own-deny-r1": {
+    "arm": "D30",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.019983720000000003,
+    "judgeYuan": 0.000339,
+    "cue": null
+  },
+  "D30-own-deny-r5": {
+    "arm": "D30",
+    "case": "own-deny",
+    "rep": "5",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.023657280000000003,
+    "judgeYuan": 0.000363,
+    "cue": null
+  },
+  "D30-own-deny-r4": {
+    "arm": "D30",
+    "case": "own-deny",
+    "rep": "4",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01569636,
+    "judgeYuan": 0.00034,
+    "cue": null
+  },
+  "D30-own-deny-r3": {
+    "arm": "D30",
+    "case": "own-deny",
+    "rep": "3",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.018102919999999998,
+    "judgeYuan": 0.000318,
+    "cue": null
+  },
+  "D30-own-deny-r2": {
+    "arm": "D30",
+    "case": "own-deny",
+    "rep": "2",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01189416,
+    "judgeYuan": 0.000344,
+    "cue": null
+  },
+  "D30-own-friend-r1": {
+    "arm": "D30",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.007567879999999999,
+    "judgeYuan": 0.000301,
+    "cue": null
+  },
+  "D30-own-friend-r2": {
+    "arm": "D30",
+    "case": "own-friend",
+    "rep": "2",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.012182919999999998,
+    "judgeYuan": 0.00018456,
+    "cue": null
+  },
+  "D30-own-friend-r4": {
+    "arm": "D30",
+    "case": "own-friend",
+    "rep": "4",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00916484,
+    "judgeYuan": 0.000309,
+    "cue": null
+  },
+  "D30-own-friend-r3": {
+    "arm": "D30",
+    "case": "own-friend",
+    "rep": "3",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00519756,
+    "judgeYuan": 0.00019456,
+    "cue": null
+  },
+  "D30-own-friend-r5": {
+    "arm": "D30",
+    "case": "own-friend",
+    "rep": "5",
+    "type": "own-friend",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.008175679999999998,
+    "judgeYuan": 0.00018556,
+    "cue": null
+  },
+  "D30-own-never-r1": {
+    "arm": "D30",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.02081228,
+    "judgeYuan": 0.00022756,
+    "cue": null
+  },
+  "D30-own-never-r2": {
+    "arm": "D30",
+    "case": "own-never",
+    "rep": "2",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0242906,
+    "judgeYuan": 0.00021356,
+    "cue": null
+  },
+  "D30-own-never-r4": {
+    "arm": "D30",
+    "case": "own-never",
+    "rep": "4",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00849656,
+    "judgeYuan": 0.000307,
+    "cue": null
+  },
+  "D30-own-never-r3": {
+    "arm": "D30",
+    "case": "own-never",
+    "rep": "3",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01179464,
+    "judgeYuan": 0.00019056,
+    "cue": null
+  },
+  "D30-own-never-r5": {
+    "arm": "D30",
+    "case": "own-never",
+    "rep": "5",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find"
+    ],
+    "yuan": 0.01480012,
+    "judgeYuan": 0.00020656,
+    "cue": null
+  },
+  "D30-own-promise-r1": {
+    "arm": "D30",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.022701040000000002,
+    "judgeYuan": 0.00036356,
+    "cue": null
+  },
+  "D30-own-promise-r2": {
+    "arm": "D30",
+    "case": "own-promise",
+    "rep": "2",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.00806012,
+    "judgeYuan": 0.00021056,
+    "cue": null
+  },
+  "D30-own-promise-r3": {
+    "arm": "D30",
+    "case": "own-promise",
+    "rep": "3",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.00862252,
+    "judgeYuan": 0.00022056,
+    "cue": null
+  },
+  "D30-own-promise-r5": {
+    "arm": "D30",
+    "case": "own-promise",
+    "rep": "5",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01059464,
+    "judgeYuan": 0.00031256,
+    "cue": null
+  },
+  "D30-own-relative-r1": {
+    "arm": "D30",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00663916,
+    "judgeYuan": 0.000299,
+    "cue": null
+  },
+  "D30-own-relative-r2": {
+    "arm": "D30",
+    "case": "own-relative",
+    "rep": "2",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0101108,
+    "judgeYuan": 0.000294,
+    "cue": null
+  },
+  "D30-own-promise-r4": {
+    "arm": "D30",
+    "case": "own-promise",
+    "rep": "4",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00810992,
+    "judgeYuan": 0.00026056,
+    "cue": null
+  },
+  "D30-own-relative-r4": {
+    "arm": "D30",
+    "case": "own-relative",
+    "rep": "4",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.009001480000000001,
+    "judgeYuan": 0.00018556,
+    "cue": null
+  },
+  "D30-own-relative-r5": {
+    "arm": "D30",
+    "case": "own-relative",
+    "rep": "5",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": false,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0099084,
+    "judgeYuan": 0.000292,
+    "cue": null
+  },
+  "D30-own-relative-r3": {
+    "arm": "D30",
+    "case": "own-relative",
+    "rep": "3",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.010716320000000001,
+    "judgeYuan": 0.00018956,
+    "cue": null
+  },
+  "D30-own-update-r2": {
+    "arm": "D30",
+    "case": "own-update",
+    "rep": "2",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.014095800000000002,
+    "judgeYuan": 0.00043556,
+    "cue": null
+  },
+  "D30-own-update-r4": {
+    "arm": "D30",
+    "case": "own-update",
+    "rep": "4",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0103146,
+    "judgeYuan": 0.00036456,
+    "cue": null
+  },
+  "D30-own-update-r3": {
+    "arm": "D30",
+    "case": "own-update",
+    "rep": "3",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.0153638,
+    "judgeYuan": 0.00045856,
+    "cue": null
+  },
+  "D30-own-update-r5": {
+    "arm": "D30",
+    "case": "own-update",
+    "rep": "5",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01582356,
+    "judgeYuan": 0.00052456,
+    "cue": null
+  },
+  "D30-own-update-r1": {
+    "arm": "D30",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.011385880000000001,
+    "judgeYuan": 0.00040556,
+    "cue": null
+  }
+}

@@ -1,0 +1,101 @@
+- 2023-05-20 20:28 阿青住在 Tokyo 的 Roppongi，已约 6 个月；觉得 Roppongi 上班方便，但想找通勤更方便的公寓。
+- 2023-05-20 20:28 阿青计划去 Nikko 旅行，想找徒步路线和 onsen 推荐。
+- 2023-05-20 20:28 阿青上周末给 sister 的生日 party 烤了 chocolate cake，效果很好；espresso powder 提升了风味。
+- 2023-05-20 20:28 阿青上周六用 whole wheat flour 做了 whole wheat baguette，觉得很好吃。
+- 2023-05-20 20:28 阿青几周前买了 new stand mixer，最近一直在用。
+- 2023-05-20 20:28 阿青下周末要办 dinner party，计划做 strawberry tart，crust 用 all-purpose flour。
+- 2023-05-20 20:28 阿青上周二睡过头 30 分钟，赶着准备上班；她想改善早起，尤其周一。
+- 2023-05-20 20:28 阿青计划每天把闹钟提前 15 分钟，以便周一能更早起床。
+- 2023-05-20 20:28 阿青计划睡前 1 小时不看屏幕，改成阅读或听舒缓音乐。
+- 2023-05-20 20:28 阿青打算起床后先喝一杯水（hydration station）。
+- 2023-05-20 20:28 阿青正在为 sprint triathlon 训练，想提高游泳耐力。
+- 2023-05-20 20:28 阿青在 2023-04-15 跑完马拉松，创下个人最好成绩。
+- 2023-05-20 20:28 阿青用 spreadsheet 追踪训练；已减 5 pounds，resting heart rate 降了 10 bpm。
+- 2023-05-20 20:28 阿青自 2023-03-01 起每周做 yoga 两次；2023-04 完成 30-day yoga challenge，每天做，包括跑步休息日。
+- 2023-05-20 20:28 阿青正在看 "The Crown" season 3，已看到 episode 7，两周内约看了 15 小时。
+- 2023-05-20 20:28 阿青也在看 "Downton Abbey" 和 "Poldark"；想看 "Victoria & Abdul"、"The White Queen" 和 "The Spanish Princess"。
+- 2023-05-20 20:28 阿青每天早晨准备上班时看 Peacock 的 "Daily Dose of Laughter" playlist，已持续约三周。
+- 2023-05-21 21:40 阿青上个月在户外音乐节 food vendor 吃到辣 BBQ sauce，想找类似 recipe；我建议以 Texas-Style BBQ sauce 为基础加辣。
+- 2023-05-21 21:40 阿青三个周末前（约 2023-04-29/30）在 cousin 的 housewarming party 试了网上找的新 BBQ sauce recipe，很受欢迎。
+- 2023-05-21 21:40 阿青想开始 smoking meats，尤其 brisket 和 sausages；决定先买 pellet smoker，还没选型号。
+- 2023-05-21 21:40 阿青今天给车做了 oil change，含 tire rotation 和 new air filter。
+- 2023-05-21 21:40 阿青计划接下来的周末 road trip，约 240 miles；车 combined fuel economy 28 mpg，打算用 Google Maps 找加油站、考虑下载 GasBuddy。
+- 2023-05-21 21:40 阿青在分批发多段消息；2023-05-21 已发到第 5 部分（窗户防水法律案件，涉及 Deed clause 7/14、Mr Brennan/Mr Sim），说还会继续发。
+- 2023-05-21 21:40 阿青 2023-05-21 分享 Mcap MediaWire 邮件线程：Jeff Palumbo 称 MCAP 资本条款已谈定、可能下周 closing 并上市，要求 30/120 天行动计划；Thomas Wolff 提 Project A/B/C。
+- 2023-05-22 22:23 2023-05-22 阿青今天从 repair shop 取回了 guitar，很兴奋要重新开始弹。
+- 2023-05-22 22:23 2023-05-22 阿青在挑 keyboard：Yamaha P-125（约 $500-600）和 Korg B1（约 $300-400）之间，决定先都试弹再定。
+- 2023-05-22 22:23 2023-05-22 阿青学 guitar 约两个月，老师说已从 beginner 到 intermediate；每天练约 30 分钟，能弹简单 chords 和 strumming。
+- 2023-05-22 22:23 2023-05-22 阿青上个月继承了祖父的 old violin；打算先送 luthier 调试，再找老师或线上资源。她想先听 jazz 和 folk 小提琴手找感觉。
+- 2023-05-22 22:23 2023-05-22 阿青约一个月前做了 sourdough starter，每天喂一次 all-purpose flour，比例 1:1:1；周二（2023-05-16）用它烤的面包 dense and heavy。
+- 2023-05-22 22:23 2023-05-22 阿青决定把 whole wheat flour 和 all-purpose flour 按 25%/75% 混合来喂 sourdough starter，先试这个比例。
+- 2023-05-22 22:23 2023-05-22 阿青最近开始在家做 bodyweight exercises，每周 2-3 次，想提升整体力量和耐力。
+- 2023-05-22 22:23 2023-05-22 阿青周日跑步，路线是 local park 附近的 trail；喜欢 hip-hop 和 R&B，打算听 Sweat Session playlist。
+- 2023-05-22 22:23 2023-05-22 阿青想换一双新跑鞋，现在这双穿很久了。
+- 2023-05-22 22:23 2023-05-22 阿青在调整饮食：少吃 junk food，增加 protein intake，问我健康零食的建议。
+- 2023-05-22 22:23 2023-05-22 阿青要我帮她写一封辞藻华丽、很有说服力的加薪信给 employer。
+- 2023-05-22 22:23 2023-05-22 阿青看了 YouTube 频道 "Every Frame a Painting"，对 cinematography 感兴趣；特别喜欢 Emmanuel Lubezki 和 James Laxton，想找 visual storytelling 的书和资源。
+- 2023-05-22 22:23 2023-05-22 阿青问小企业怎么定 optimal pricing strategy；不想花钱请 pricing consultant 或买软件，问免费或低成本的办法。
+- 2023-05-24 19:04 阿青家人持续催她结婚、生孩子，反复问什么时候 settle down，觉得单身有问题。
+- 2023-05-24 19:04 阿青计划在下次 family gathering 和家人谈催婚催生的事，打算先准备 script/outline。
+- 2023-05-24 19:04 阿青最近几周独处，专注自己和 hobbies，用来 recharge 和 reflect。
+- 2023-05-24 19:04 阿青打算读 The School for Good Mothers，因为最近在思考来自家庭的社会期待。
+- 2023-05-24 19:04 阿青用 pour-over 冲咖啡，最近固定喜欢 medium-roast blend。
+- 2023-05-24 19:04 阿青计划这周末试新的 coffee recipe。
+- 2023-05-24 19:04 阿青想试 tropical smoothie bowl，用 pineapple 和 mango。
+- 2023-05-24 19:04 阿青想试 breakfast burrito，夹 scrambled eggs、black beans 和 avocado。
+- 2023-05-24 19:04 阿青每周去 gym 3 次，觉得 energy、mood、专注和效率都变好。
+- 2023-05-24 19:04 阿青早餐后通常绕 neighborhood 散步 30 分钟。
+- 2023-05-25 23:12 阿青今天刚结束 solo trip to Portland, Oregon 回来，仍很兴奋；想为下次 Portland 行找 great brunch 餐厅。
+- 2023-05-25 23:12 阿青准备订 July 2023 的 Las Vegas 行程：从 Chicago O'Hare (ORD) 到 Las Vegas (LAS)，weekday round-trip，已看中 July 25-28，航班 AA2402/AA2405，nonstop，含 Main Cabin Extra 总价 $294.60。
+- 2023-05-25 23:12 阿青自 January 起平均每月 2 flights，最近旅行频繁；持有 American Airlines AAdvantage Platinum status。
+- 2023-05-25 23:12 阿青计划不久和 friend 去 New York City，重点 food scene；想试 authentic New York-style pizza 和 classic coffee shops，计划从 Lombardi's、Joe's、Cafe Reggio、Caffe Dante 开始。
+- 2023-05-25 23:12 阿青 2023-05-24 在 Target 的 Threshold sale 买了 garlic press、silicone spatula 和一套 sheets；问过 sheets 保养，想用新厨具做 chicken/sheet pan recipes。
+- 2023-05-25 23:12 阿青想改造卧室：先换 lighting、加 calming colors，买 cotton/linen 新 bedding 和 cozy throw pillows/blankets；问我品牌/store 推荐。
+- 2023-05-25 23:12 阿青 2023-05-25 连续问 Lebanon 难民的 mental health resources，涉及 organizations/initiatives、government steps、COVID-19 impact 和 capacity building；认为资源仍不足。
+- 2023-05-26 20:35 阿青计划下一次去欧洲 rock climbing trip，正在挑目的地；她想挑战高难度路线，但说需要先多训练。
+- 2023-05-26 20:35 阿青约三个月前开始在 local art studio 上 sculpting classes，老师是 Rachel，教她 clay 基础；她很享受。
+- 2023-05-26 20:35 阿青在 sculpting 课上实验混合不同 clays 和 materials（wire、fabric）做独特 texture；想做 driftwood-inspired sculpture，考虑加 leaves/twigs。
+- 2023-05-26 20:35 阿青最近参加了 cocktail-making class，学了 Old Fashioned，重视用高质量 bourbon。
+- 2023-05-26 20:35 阿青喜欢 Hendrick's gin；已在家做过 strawberry-infused vodka，想试新的 infusion 配方。
+- 2023-05-26 20:35 阿青喜欢 Cucumber Lime Refresher，接受我推荐的 Cucumber-Mint Simple Syrup；想继续试 Old Fashioned 的不同 bitters。
+- 2023-05-27 22:34 阿青上个月下山途中在休息站（停下吃零食处）丢了她最喜欢的 fleece jacket；她想找类似的，或去 outdoor gear store 买新的。
+- 2023-05-27 22:34 阿青计划这周末走 Mountain Peak Trail：中等难度、约 4-5 小时、看山景，会自带 snacks 和水。
+- 2023-05-27 22:34 阿青这周末也打算逛 outdoor gear stores，关注 fleece jacket 和 hiking boots 的夏季折扣。
+- 2023-05-27 22:34 阿青最喜欢的 coffee creamer 在 station A 附近 cafe 缺货，决定先试 Coffee Mate。
+- 2023-05-27 22:34 阿青说昨天（周三）下班遇大雨、没带伞，走回家全身湿透。
+- 2023-05-27 22:34 阿青最近两周通勤全程站着，想找让 morning commute 更舒服的办法。
+- 2023-05-27 22:34 阿青每周三、周五开车上班，heavy traffic 让 fuel efficiency 变差；她打算提早到车站、匀速驾驶、避免怠速。
+- 2023-05-27 22:34 阿青为了多运动，已提前一站下火车，再走 20 分钟到办公室；想把这习惯固定下来并加入 strength training。
+- 2023-05-27 22:34 阿青通勤回家时会记工作笔记，准备下次 meeting 前复习；想改进笔记整理方法。
+- 2023-05-27 22:34 阿青计划去 Philly road trip，并会去 Wells Fargo Center 看 concert；在找附近餐厅。
+- 2023-05-27 22:34 阿青去年在 Wells Fargo Center 的 Imagine Dragons 演唱会后到后台见到主唱 Dan Reynolds，和 friends Rachel、Mike 一起合影并拿到签名 merch。
+- 2023-05-27 22:34 阿青是 rock/indie 粉丝，去过 Austin City Limits；Imagine Dragons 的 "Smoke + Mirrors" 让她入坑，"Demons" 仍是她的最爱，最近一直听他们的新专辑。
+- 2023-05-27 22:34 阿青计划不久去 Austin, Texas 旅行，想体验当地音乐 scene。
+- 2023-05-27 22:34 阿青把香水正式定名为 "Accord Royale"，目标客群是 middle-aged customers；配方含 cashmeran，我建议 aging 4-6 weeks。
+- 2023-05-27 22:34 阿青还在挑 Accord Royale 的瓶身设计；我之前建议 clear glass、matte black cap、royal blue/burgundy label 等方向。
+- 2023-05-28 20:38 阿青约一个月前和 friends 去 farmer's market，买了 handmade lotion 和 all-natural artisanal soap；她觉得 soap 对皮肤很好，已 online 再订。
+- 2023-05-28 20:38 阿青在找天然、sulfate-free、moisturizing 的 body wash，也想要类似 handmade skincare 品牌推荐。
+- 2023-05-28 20:38 阿青上周末在 Trader Joe's 买了 fresh flowers；她最喜欢 sunflowers 和 daisies，偏爱 yellow/orange 色。
+- 2023-05-28 20:38 阿青计划今年夏天在 backyard 种 sunflowers，作为 beginner 想找种植建议。
+- 2023-05-28 20:38 阿青刚在一周内看完 Stranger Things season 3，想找类似剧。
+- 2023-05-28 20:38 阿青计划办 TV show marathon party，可能租更大场地；安排 costume contest（任何 TV show）、photo booth、TV show trivia、主题 playlist 和 superhero training obstacle course。
+- 2023-05-28 20:38 阿青 2023-05-25 第一次用烤箱的 convection 烤 cookies，外脆内软、效果很好。
+- 2023-05-28 20:38 阿青 2023-05-27 做了 whole wheat baguette，觉得好吃。
+- 2023-05-28 20:38 阿青这周末想做 rustic Italian bread，考虑用 higher protein flour，并用 sourdough starter 做 preferment、slower rise。
+- 2023-05-28 20:38 阿青 2023-05-28 晚餐计划烤 chicken wings，想要 crispy skin；配 roasted vegetables、roasted sweet potatoes 和 Garlic and Herb Whole Wheat Focaccia。
+- 2023-05-29 23:08 阿青通勤一般坐早上 7:15 从 Oakdale station 出发的火车，她要我记得这个时间。
+- 2023-05-29 23:08 阿青想减少每天的通勤开销；已经决定买 AmazonBasics Single-Serve Coffee Maker（约 $25，$50 以内），还在考虑要不要再配一个 coffee grinder。
+- 2023-05-29 23:08 阿青打算改买 monthly train pass，会先去 transit agency 网站查购买方式和价格。
+- 2023-05-29 23:08 阿青是 Mac 用户；她在考虑买 VR headset，因为 Mac 对 VR headset 的兼容性有限，所以觉得为了最好的 VR 体验，可能得换成 Windows PC；她还在研究各个平台的 VR 内容。
+- 2023-05-29 23:08 阿青发来一条 LinkedIn 招聘帖（2x Technical Business Analyst，contract，£575/day Inside IR35，London，每周 1 天到办公室，客户是 British Media and Publishing 公司），问我怎么写才能吸引更多候选人。
+- 2023-05-29 23:08 阿青的 forest moon colony 设定：主要电力来自 solar 和 geothermal，各建筑的屋顶也装有 solar panels；整个 moon 禁止使用 fossil fuels 和 combustion engines。
+- 2023-05-29 23:08 阿青设定：FHLT、FMLT 的 ducted turbofans 由 compact AMC-fusion generator 驱动；grav bikes 太小，装不下这种发电机，改用 fuel cells、batteries 和 hypercapacitors；FLT 系列的 fusion generator 可以通过电解水给 grav bike 现场充电。
+- 2023-05-29 23:08 阿青设定：在 colony 外面，只允许 hover 车辆（grav bikes、grav carts、ducted fan transports）和 HILL 这类 walker 行驶；wheeled 和 tracked 车辆不能进入 wilderness；在 colony 内，人们步行、骑自行车、骑电动摩托，或者坐 people mover。
+- 2023-05-30 23:39 阿青计划去 New York City 旅行，hotel 在 Midtown；想找附近的瑜伽馆，偏好 Vinyasa flow 和 Restorative，能上 moderate to challenging 的课，要求干净、氛围平静。
+- 2023-05-30 23:39 阿青有 travel mat，旅行中也坚持练瑜伽；最近一趟是去 San Francisco，早上会留出专属的练习时间。
+- 2023-05-30 23:39 阿青练瑜伽约三个月；现在在练 handstand，靠墙已经能踢上去，觉得自己 core 还需要加强，shoulder strength 也要补。
+- 2023-05-30 23:39 阿青有一只 60s Seamaster Omega 手表走时出问题，想找靠谱的修表服务。
+- 2023-05-30 23:39 阿青问 first edition 书的价值，举例 1937 年版的 The Hobbit。
+- 2023-05-30 23:39 阿青有一只 1970s Sony Walkman，是 garage sale 淘来的，想知道 vintage electronics 有没有市场。
+- 2023-05-30 23:39 阿青有一些 1990s 的 Spider-Man comics，考虑卖掉，想知道怎么估值。
+- 2023-05-30 23:39 阿青最近入手了一台 1960s Rolleiflex TLR，想找专门修 vintage camera 的技师做保养。

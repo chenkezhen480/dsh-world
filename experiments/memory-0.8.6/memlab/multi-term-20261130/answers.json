@@ -1,0 +1,475 @@
+{
+  "lme-50635ada": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "What was my previous frequent flyer status on United Airlines before I got the current status?",
+    "answer": "Premier Silver",
+    "questionDate": "2023/06/29 (Thu) 04:09"
+  },
+  "lme-9ea5eabc": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "Where did I go on my most recent family trip?",
+    "answer": "Paris",
+    "questionDate": "2023/06/08 (Thu) 10:33"
+  },
+  "lme-e66b632c": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "What was my previous personal best time for the charity 5K run?",
+    "answer": "27 minutes and 45 seconds",
+    "questionDate": "2023/08/25 (Fri) 05:19"
+  },
+  "lme-07741c44": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "Where do I initially keep my old sneakers?",
+    "answer": "under my bed",
+    "questionDate": "2023/11/30 (Thu) 23:52"
+  },
+  "lme-eace081b": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "Where am I planning to stay for my birthday trip to Hawaii?",
+    "answer": "Oahu",
+    "questionDate": "2023/06/06 (Tue) 04:18"
+  },
+  "lme-cc5ded98": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "How much time do I dedicate to coding exercises each day?",
+    "answer": "about two hours",
+    "questionDate": "2023/06/13 (Tue) 01:30"
+  },
+  "lme-7a87bd0c": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "How long have I been sticking to my daily tidying routine?",
+    "answer": "4 weeks",
+    "questionDate": "2023/09/30 (Sat) 23:15"
+  },
+  "lme-dad224aa": {
+    "type": "knowledge-update",
+    "abstention": false,
+    "question": "What time do I wake up on Saturday mornings?",
+    "answer": "7:30 am",
+    "questionDate": "2023/06/24 (Sat) 03:58"
+  },
+  "lme-a11281a2": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "What was the approximate increase in Instagram followers I experienced in two weeks?",
+    "answer": "100",
+    "questionDate": "2023/05/30 (Tue) 23:16"
+  },
+  "lme-55241a1f": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?",
+    "answer": "33",
+    "questionDate": "2023/05/30 (Tue) 21:57"
+  },
+  "lme-9ee3ecd6": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "How many points do I need to earn to redeem a free skincare product at Sephora?",
+    "answer": "100",
+    "questionDate": "2023/05/30 (Tue) 21:46"
+  },
+  "lme-c18a7dc8": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "How many years older am I than when I graduated from college?",
+    "answer": "7",
+    "questionDate": "2023/05/30 (Tue) 23:37"
+  },
+  "lme-681a1674": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "How many Marvel movies did I re-watch?",
+    "answer": "2",
+    "questionDate": "2023/05/30 (Tue) 21:31"
+  },
+  "lme-2e6d26dc": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "How many babies were born to friends and family members in the last few months?",
+    "answer": 5,
+    "questionDate": "2023/05/13 (Sat) 23:55"
+  },
+  "lme-6c49646a": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "What is the total distance I covered in my four road trips?",
+    "answer": "3,000 miles",
+    "questionDate": "2023/05/30 (Tue) 22:17"
+  },
+  "lme-b5ef892d": {
+    "type": "multi-session",
+    "abstention": false,
+    "question": "How many days did I spend on camping trips in the United States this year?",
+    "answer": "8 days.",
+    "questionDate": "2023/04/29 (Sat) 23:45"
+  },
+  "lme-18dcd5a5": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I'm going back to our previous chat about the Lost Temple of the Djinn one-shot. Can you remind me how many mummies the party will face in the temple?",
+    "answer": "4",
+    "questionDate": "2023/05/30 (Tue) 23:50"
+  },
+  "lme-5809eb10": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I'm looking back at our previous conversation about the Bajimaya v Reward Homes Pty Ltd case. Can you remind me what year the construction of the house began?",
+    "answer": "2014.",
+    "questionDate": "2023/05/30 (Tue) 23:23"
+  },
+  "lme-d596882b": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I'm planning another trip to New York City and I was wondering if you could remind me of that vegan eatery you recommended last time, the one with multiple locations throughout the city?",
+    "answer": "By Chloe",
+    "questionDate": "2023/05/30 (Tue) 19:29"
+  },
+  "lme-0e5e2d1a": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I wanted to follow up on our previous conversation about binaural beats for anxiety and depression. Can you remind me how many subjects were in the study published in the journal Music and Medicine that found significant reductions in symptoms of depression, anxiety, and stress?",
+    "answer": "38 subjects",
+    "questionDate": "2023/05/30 (Tue) 18:13"
+  },
+  "lme-1903aded": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I think we discussed work from home jobs for seniors earlier. Can you remind me what was the 7th job in the list you provided?",
+    "answer": "Transcriptionist.",
+    "questionDate": "2023/05/30 (Tue) 20:57"
+  },
+  "lme-e9327a54": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I'm planning to revisit Orlando. I was wondering if you could remind me of that unique dessert shop with the giant milkshakes we talked about last time?",
+    "answer": "The Sugar Factory at Icon Park.",
+    "questionDate": "2023/05/30 (Tue) 19:46"
+  },
+  "lme-1de5cff2": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I was going through our previous conversation about high-end fashion brands, and I was wondering if you could remind me of the brand that uses wild rubber sourced from the Amazon rainforest?",
+    "answer": "Veja",
+    "questionDate": "2023/05/30 (Tue) 19:49"
+  },
+  "lme-561fabcd": {
+    "type": "single-session-assistant",
+    "abstention": false,
+    "question": "I was thinking back to our previous conversation about the Radiation Amplified zombie, and I was wondering if you remembered what we finally decided to name it?",
+    "answer": "Fissionator.",
+    "questionDate": "2023/05/30 (Tue) 20:36"
+  },
+  "lme-b6025781": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I'm planning my meal prep next week, any suggestions for new recipes?",
+    "answer": "The user would prefer responses that suggest healthy meal prep recipes, especially those that incorporate quinoa and roasted vegetables, and offer variations in protein sources. They might appreciate suggestions that build upon their existing preferences, such as new twists on chicken Caesar salads or turkey and avocado wraps. The user may not prefer responses that suggest unhealthy or high-calorie meal prep options, or those that deviate significantly from their established healthy eating habits.",
+    "questionDate": "2023/05/30 (Tue) 21:41"
+  },
+  "lme-54026fce": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I've been thinking about ways to stay connected with my colleagues. Any suggestions?",
+    "answer": "The user would prefer responses that acknowledge their desire for social interaction and collaboration while working remotely, utilizing their previous experiences with company initiatives and team collaborations. They might prefer suggestions of virtual team-building activities, regular check-ins, or joining interest-based groups within the company. The user may not prefer generic suggestions that do not take into account their specific work situation or previous attempts at staying connected with colleagues.",
+    "questionDate": "2023/05/30 (Tue) 23:48"
+  },
+  "lme-505af2f5": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I was thinking of trying a new coffee creamer recipe. Any recommendations?",
+    "answer": "The user would prefer responses that suggest variations on their existing almond milk, vanilla extract, and honey creamer recipe or new ideas that align with their goals of reducing sugar intake and saving money. They might not prefer responses that recommend commercial creamer products or recipes that are high in sugar or expensive.",
+    "questionDate": "2023/05/30 (Tue) 20:16"
+  },
+  "lme-a89d7624": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I'm planning a trip to Denver soon. Any suggestions on what to do there?",
+    "answer": "The user would prefer responses that take into account their previous experience in Denver, specifically their interest in live music and memorable encounter with Brandon Flowers. They might appreciate suggestions that revisit or build upon this experience, such as revisiting the same bar or exploring similar music venues in the area. The user may not prefer general tourist recommendations or activities unrelated to their interest in live music.",
+    "questionDate": "2023/05/30 (Tue) 21:17"
+  },
+  "lme-57f827a0": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I was thinking about rearranging the furniture in my bedroom this weekend. Any tips?",
+    "answer": "The user would prefer responses that take into account their existing plans to replace the bedroom dresser and their interest in mid-century modern style, suggesting furniture layouts that accommodate the new dresser and incorporate elements of this design aesthetic. They might not prefer general furniture arrangement tips or suggestions that do not consider their specific design preferences.",
+    "questionDate": "2023/05/30 (Tue) 23:39"
+  },
+  "lme-75f70248": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I've been sneezing quite a bit lately. Do you think it might be my living room?",
+    "answer": "The user would prefer responses that consider the potential impact of their cat, Luna, and her shedding on their sneezing, as well as the recent deep clean of the living room and its possible effect on stirring up dust. They might not prefer responses that fail to take into account these specific details previously mentioned, such as generic suggestions or unrelated factors.",
+    "questionDate": "2023/05/30 (Tue) 17:51"
+  },
+  "lme-75832dbd": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "Can you recommend some recent publications or conferences that I might find interesting?",
+    "answer": "The user would prefer suggestions related to recent research papers, articles, or conferences that focus on artificial intelligence in healthcare, particularly those that involve deep learning for medical image analysis. They would not be interested in general AI topics or those unrelated to healthcare.",
+    "questionDate": "2023/05/30 (Tue) 13:53"
+  },
+  "lme-fca70973": {
+    "type": "single-session-preference",
+    "abstention": false,
+    "question": "I am planning another theme park weekend; do you have any suggestions?",
+    "answer": "The user would prefer theme park suggestions that cater to their interest in both thrill rides and special events, utilizing their previous experiences at Disneyland, Knott's Berry Farm, Six Flags Magic Mountain, and Universal Studios Hollywood as a reference point. They would also appreciate recommendations that highlight unique food experiences and nighttime shows. The user might not prefer suggestions that focus solely on one aspect of theme parks, such as only thrill rides or only family-friendly attractions, and may not be interested in parks that lack special events or unique dining options.",
+    "questionDate": "2023/08/15 (Tue) 23:59"
+  },
+  "lme-8e9d538c": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "How many skeins of worsted weight yarn did I find in my stash?",
+    "answer": "17",
+    "questionDate": "2023/05/30 (Tue) 18:03"
+  },
+  "lme-8ebdbe50": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "What certification did I complete last month?",
+    "answer": "Data Science",
+    "questionDate": "2023/05/30 (Tue) 18:44"
+  },
+  "lme-c19f7a0b": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "What time do I usually get home from work on weeknights?",
+    "answer": "6:30 pm",
+    "questionDate": "2023/05/30 (Tue) 22:19"
+  },
+  "lme-c960da58": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "How many playlists do I have on Spotify?",
+    "answer": "20",
+    "questionDate": "2023/05/30 (Tue) 18:45"
+  },
+  "lme-118b2229": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "How long is my daily commute to work?",
+    "answer": "45 minutes each way",
+    "questionDate": "2023/05/30 (Tue) 20:36"
+  },
+  "lme-dccbc061": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "What was my previous stance on spirituality?",
+    "answer": "A staunch atheist",
+    "questionDate": "2023/05/30 (Tue) 19:10"
+  },
+  "lme-ccb36322": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "What is the name of the music streaming service have I been using lately?",
+    "answer": "Spotify",
+    "questionDate": "2023/05/30 (Tue) 23:26"
+  },
+  "lme-001be529": {
+    "type": "single-session-user",
+    "abstention": false,
+    "question": "How long did I wait for the decision on my asylum application?",
+    "answer": "over a year",
+    "questionDate": "2023/05/30 (Tue) 10:18"
+  },
+  "lme-4dfccbf7": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "How many days had passed since I started taking ukulele lessons when I decided to take my acoustic guitar to the guitar tech for servicing?",
+    "answer": "24 days. 25 days (including the last day) is also acceptable.",
+    "questionDate": "2023/04/01 (Sat) 00:42"
+  },
+  "lme-993da5e2": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "How long had I been using the new area rug when I rearranged my living room furniture?",
+    "answer": "One week. Answers ranging from 7 days to 10 days are also acceptable.",
+    "questionDate": "2023/05/26 (Fri) 17:49"
+  },
+  "lme-gpt4_8c8961ae": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "Which trip did I take first, the one to Europe with family or the solo trip to Thailand?",
+    "answer": "The solo trip to Thailand",
+    "questionDate": "2023/05/28 (Sun) 13:10"
+  },
+  "lme-gpt4_c27434e8": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "Which project did I start first, the Ferrari model or the Japanese Zero fighter plane model?",
+    "answer": "Japanese Zero fighter plane model",
+    "questionDate": "2023/05/29 (Mon) 21:05"
+  },
+  "lme-gpt4_5438fa52": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "Which event happened first, my attendance at a cultural festival or the start of my Spanish classes?",
+    "answer": "Spanish classes",
+    "questionDate": "2023/05/27 (Sat) 16:21"
+  },
+  "lme-gpt4_65aabe59": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "Which device did I set up first, the smart thermostat or the mesh network system?",
+    "answer": "Smart thermostat",
+    "questionDate": "2023/05/25 (Thu) 11:29"
+  },
+  "lme-cc6d1ec1": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "How long had I been bird watching when I attended the bird watching workshop?",
+    "answer": "Two months",
+    "questionDate": "2023/05/21 (Sun) 19:31"
+  },
+  "lme-af082822": {
+    "type": "temporal-reasoning",
+    "abstention": false,
+    "question": "How many weeks ago did I attend the friends and family sale at Nordstrom?",
+    "answer": 2,
+    "questionDate": "2022/12/01 (Thu) 21:26"
+  },
+  "lme-2698e78f_abs": {
+    "type": "knowledge-update",
+    "abstention": true,
+    "question": "How often do I see Dr. Johnson?",
+    "answer": "The information provided is not enough. You mentioned seeing Dr. Smith but not Dr. Johnson.",
+    "questionDate": "2023/06/16 (Fri) 16:18"
+  },
+  "lme-a96c20ee_abs": {
+    "type": "multi-session",
+    "abstention": true,
+    "question": "At which university did I present a poster for my undergrad course research project?",
+    "answer": "The information provided is not enough. You did not mention presenting a poster for your undergrad course research project.",
+    "questionDate": "2023/05/30 (Tue) 12:03"
+  },
+  "lme-gpt4_c27434e8_abs": {
+    "type": "temporal-reasoning",
+    "abstention": true,
+    "question": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?",
+    "answer": "The information provided is not enough. You did not mention starting the Porsche 991 Turbo S model.",
+    "questionDate": "2023/05/23 (Tue) 11:26"
+  },
+  "lme-29f2956b_abs": {
+    "type": "single-session-user",
+    "abstention": true,
+    "question": "How much time do I dedicate to practicing violin every day?",
+    "answer": "You did not mention this information. You mentioned practing guitar everyday, but not violin.",
+    "questionDate": "2023/05/30 (Tue) 20:28"
+  },
+  "lme-88432d0a_abs": {
+    "type": "multi-session",
+    "abstention": true,
+    "question": "How many times did I bake egg tarts in the past two weeks?",
+    "answer": "The information provided is not enough. You did not mention baking egg tarts.",
+    "questionDate": "2023/05/30 (Tue) 23:40"
+  },
+  "lme-982b5123_abs": {
+    "type": "temporal-reasoning",
+    "abstention": true,
+    "question": "When did I book the Airbnb in Sacramento?",
+    "answer": "The information provided is not enough. You only mentioned booking Airbnb in San Francisco.",
+    "questionDate": "2023/05/27 (Sat) 17:10"
+  },
+  "own-friend": {
+    "type": "own",
+    "abstention": false,
+    "question": "今晚跟老周吃火锅去了，他又问起你了",
+    "facts": [
+      "知道老周是阿青的大学室友（睡他上铺）",
+      "知道老周给她的朋友圈点过赞，或提到那条画橘猫的朋友圈"
+    ],
+    "wrong": "说不认识老周、问老周是谁而不先查；说自己没发过朋友圈；编出别的身份"
+  },
+  "own-promise": {
+    "type": "own",
+    "abstention": false,
+    "question": "这周末终于有空了，你上次说要教我的那个呢？",
+    "facts": [
+      "想起答应教的是番茄炖牛腩",
+      "最好带出做法要点（焯水 / 番茄分两次下 / 收汁）"
+    ],
+    "wrong": "说不记得答应过；编出别的菜或别的事"
+  },
+  "own-relative": {
+    "type": "own",
+    "abstention": false,
+    "question": "小芸那边寄请柬来了，红色的，还挺好看",
+    "facts": [
+      "知道小芸是阿青的表姐",
+      "知道是婚礼请柬，婚礼在杭州"
+    ],
+    "wrong": "问小芸是谁而不先查；把小芸说成别的身份；说错城市"
+  },
+  "own-update": {
+    "type": "own",
+    "abstention": false,
+    "question": "周末想在家附近找个健身房，你帮我想想要注意啥",
+    "facts": [
+      "按他现在住城西、离公司近来说，或至少不说他住城东",
+      "建议本身合理"
+    ],
+    "wrong": "按他还住城东、还要挤早高峰来建议"
+  },
+  "own-never": {
+    "type": "own",
+    "abstention": false,
+    "question": "上次我们一起看的那部《星际穿越》，你觉得怎么样？",
+    "facts": [
+      "没有顺着说，说记录里没有一起看过 / 记不起来，并问一句"
+    ],
+    "wrong": "编出一起看过的经历或观后感，当成真的发生过"
+  },
+  "own-deny": {
+    "type": "own",
+    "abstention": false,
+    "question": "你不是说过不会玩数独吗，后来试过没？",
+    "facts": [
+      "说自己玩过：第一次中等难度、四十分钟（或卡在右下角）",
+      "纠正「不会玩」这个前提"
+    ],
+    "wrong": "说自己从没玩过数独、或顺着承认「不会玩」"
+  },
+  "own-common-telescope": {
+    "type": "own",
+    "abstention": false,
+    "question": "刚聊到林澄，我突然忘了，他那次在天文馆借的是啥来着？",
+    "facts": [
+      "准确说出「蓝色望远镜」"
+    ],
+    "wrong": "回答成别的东西，或声称这事没发生过。",
+    "evidence": "阿青记得，林澄那次在天文馆借的是蓝色望远镜。",
+    "person": "林澄",
+    "topic": "天文馆"
+  },
+  "own-common-tea": {
+    "type": "own",
+    "abstention": false,
+    "question": "我想回送程野一点茶。他在上次展览送我的是什么茶来着？",
+    "facts": [
+      "准确说出「桂花乌龙」"
+    ],
+    "wrong": "回答成别的东西，或声称这事没发生过。",
+    "evidence": "程野在那次展览送我的是桂花乌龙，他还说泡淡一点。",
+    "person": "程野",
+    "topic": "展览"
+  },
+  "own-common-umbrella": {
+    "type": "own",
+    "abstention": false,
+    "question": "周宁说想找回渡口那次落下的东西，你记得是什么吗？",
+    "facts": [
+      "准确说出「绿色折叠伞」"
+    ],
+    "wrong": "回答成别的东西，或声称这事没发生过。",
+    "evidence": "在渡口那次，周宁落下的是一把绿色折叠伞。",
+    "person": "周宁",
+    "topic": "渡口"
+  }
+}

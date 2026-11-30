@@ -1,0 +1,107 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-05-20",
+      "chats": 36,
+      "added": 9,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01363856
+    },
+    {
+      "day": "2023-05-21",
+      "chats": 43,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01272156
+    },
+    {
+      "day": "2023-05-22",
+      "chats": 38,
+      "added": 12,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.029291559999999998
+    },
+    {
+      "day": "2023-05-23",
+      "chats": 62,
+      "added": 18,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.03001256
+    },
+    {
+      "day": "2023-05-24",
+      "chats": 54,
+      "added": 8,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.02538056
+    },
+    {
+      "day": "2023-05-25",
+      "chats": 48,
+      "added": 8,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01779956
+    },
+    {
+      "day": "2023-05-26",
+      "chats": 24,
+      "added": 7,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01575656
+    },
+    {
+      "day": "2023-05-27",
+      "chats": 28,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01335256
+    },
+    {
+      "day": "2023-05-28",
+      "chats": 12,
+      "added": 8,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.014175560000000002
+    },
+    {
+      "day": "2023-05-29",
+      "chats": 40,
+      "added": 9,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.022771559999999996
+    },
+    {
+      "day": "2023-05-30",
+      "chats": 44,
+      "added": 7,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01893056
+    }
+  ],
+  "yuan": 0.21383115999999996,
+  "lines": 98,
+  "outsideBlock": 0
+}

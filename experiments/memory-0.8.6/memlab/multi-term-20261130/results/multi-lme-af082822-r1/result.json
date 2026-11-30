@@ -1,0 +1,132 @@
+{
+  "arm": "multi",
+  "case": "lme-af082822",
+  "type": "temporal-reasoning",
+  "question": "How many weeks ago did I attend the friends and family sale at Nordstrom?",
+  "offsetMs": -126110387211,
+  "steps": [
+    "bridge",
+    "greeted",
+    "said",
+    "answered"
+  ],
+  "notes": 58,
+  "seeded": {
+    "records": 495,
+    "sessions": 43,
+    "asked": "2022-12-01T13:26:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2022-12-01T13:21:04.311Z",
+      "trigger": "她的时间：这是我到家时的招呼。用一句简短的话打个招呼，直接…",
+      "steps": 2,
+      "yuan": 0.02734908,
+      "hit": 47104,
+      "miss": 24815,
+      "out": 398,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2022-12-01T13:21:17.492Z",
+      "trigger": "DSH：How many weeks ago did I…",
+      "steps": 4,
+      "yuan": 0.0088468,
+      "hit": 151040,
+      "miss": 3346,
+      "out": 620,
+      "tools": {
+        "memory_find": 1,
+        "memory_read": 1,
+        "note_add": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-15dc0025-7f51-4914-8f51-4ac726e6c34d",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2022-12-01T13:21:04.307Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己用 note_add 记下的笔记（/home/node/.dsh/worlds/lab/room/note.md）最近的 58 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2022-10-23 10:34 阿青的作息：早上工作时段通常 12:00 PM 结束；午餐 12:30 PM-1:30 PM；每周二、周四 2:00 PM 有线上会议，这两个时段不能排事。\n- 2022-10-23 10:34 阿青下周要约一个客户开 1 小时会议，窗口是 12:00 PM-5:00 PM；他打算给客户提几个时段让客户选，还没定下来。\n- 2022-10-23 10:34 阿青下周还想和一个朋友通电话，决定请朋友先提几个合适的时间，还没定。\n- 2022-10-25 12:31 阿青计划 April 去 NYC，参加 Tribeca Film Festival，身份是 press delegate。\n- 2022-10-25 12:31 阿青 April 15th 到 NYC；已订 Carmel Car and Limousine Service 接机去 Tribeca。\n- 2022-10-25 12:31 阿青在找 Tribeca Film Festival 场地附近的酒店，还没定；我推荐过 The Greenwich Hotel、The Roxy Hotel、Tribeca Grand Hotel、The Beekman、Hotel 50 Bowery。\n- 2022-10-25 12:31 阿青最近去过 Sundance 和 Rotterdam 电影节。\n- 2022-10-29 22:42 阿青在安排接下来几个月的旅行日程，想参加下个月（November 2022）在 Los Angeles 的 E-commerce Expo，具体日期还没确认，需要 manager 批准。\n- 2022-10-29 22:42 阿青上个月（September 2022）在 New York City 参加了 Tech Expo，地点是 Jacob K. Javits Convention Center。\n- 2022-10-29 22:42 阿青准备把 Javits Center 附近餐厅推荐给同事，我给了 Carbone、The Smith、Hudson Yards Grill、Bubba Gump Shrimp Co.、Xi'an Famous Foods。\n- 2022-10-29 22:42 阿青在调研客服 chatbot 平台，候选有 Intercom、ManyChat、Dialogflow、IBM Watson Assistant、Zendesk Chat；重点看能否与现有 customer service software 集成，不一定换平台。\n- 2022-10-29 22:42 阿青在 Tech Expo 参加了 AI in healthcare 的 panel discussion，想找接下来 AI in healthcare 的会议/活动，还没定。\n- 2022-10-29 22:42 阿青在算液体测量的标准差：目标 100 克，液体样本 95、97、101、102、104 克；酒精样本 26、28、31、33 克。\n- 2022-10-30 07:49 阿青在 DanceFever 完成了 5-week beginner salsa class，时间是 mid-February 到 late March，已经迷上 salsa。\n- 2022-10-30 07:49 阿青每隔一个周五去 DanceFever 的 social nights 跳舞。\n- 2022-10-30 07:49 阿青在 DanceFever 的 social nights 认识了 Maria，Maria 成了他的 dance friend。\n- 2022-10-30 07:49 阿青在 March 4th 去了 downtown convention center 的 Latin dance festival，体验了 afro-cuban rhythms。\n- 2022-10-30 07:49 阿青在 March 17th 和 partner Alex 在 DanceFever 的 social dance night 表演过。\n- 2022-10-30 07:49 阿青计划再次在 DanceFever 的 social dance night 表演 salsa routine。\n- 2022-10-30 07:49 阿青为下次表演选定的曲目是 \"Guantanamera\" by Celia Cruz。\n- 2022-10-30 07:49 阿青想学 afro-cuban rhythms 和其他 Latin dance styles，还没定课程或资源。\n- 2022-10-30 07:49 阿青在找 salsa 舞鞋；我推荐了 BurjuShoes、So Danca、Capezio、Very Fine、International Dance Shoes，以及 DanceWithMe、DiscountDance、Amazon，还没定。\n- 2022-10-30 07:49 阿青在家练习 footwork 和 timing，想继续提升 salsa 水平。\n- 2022-11-02 05:48 阿青有严重食物过敏，外出就餐时会紧张焦虑，随身携带 EpiPen。\n- 2022-11-02 05:48 阿青希望更多餐厅在菜单上提供详细的过敏原信息，也希望餐厅的过敏原处理流程更一致。\n- 2022-11-02 05:48 阿青在找能查餐厅过敏原资源的渠道，我推荐了 AllergyEats、OpenTable、FAAN、Yelp。\n- 2022-11-14 08:02 阿青的笔记本电脑是 Lenovo Yoga 730，触控屏有时不响应他约两周前买的触控笔；重启电脑和清洁笔尖已试过无效，问题随机发生、没有错误提示，正在试触控屏校准等排查步骤。\n- 2022-11-17 02:35 2022-11-17 阿青想在家试做 Tonkatsu，问我用哪种猪排、面包糠选哪种；我推荐 pork loin cutlet（约 1-1.5 英寸厚）和 Panko breadcrumbs。\n- 2022-11-17 02:35 2022-11-17 阿青想在家做 kimchi，问了简单食谱；我给了 Baechu Kimchi 的做法，并说明了 gochugaru 和普通 chili powder 的区别。\n- 2022-11-17 02:35 2022-11-17 阿青想试做印度咖喱，问我必备香料；我列了 turmeric、coriander、cumin、garam masala 等。\n- 2022-11-18 23:48 阿青开始养室内植物：客厅有 fern、snake plant、spider plant，原本每周日早上浇水；我建议按每种植物看土干湿再浇。他还想在卧室加一盆耐低光的 peace lily 或 orchid，我推荐 peace lily。\n- 2022-11-18 23:48 阿青一个月前给客厅买了 Moroccan-inspired、neutral palette 的 area rug；他选 deep coral 抱枕来搭配，准备先看 West Elm、Anthropologie 和 Etsy。\n- 2022-11-18 23:48 阿青住在 Tokyo 约 6 个月，计划去 Kyoto 玩 4-5 天；行程大致包括 Fushimi Inari、Tofukuji、Philosopher's Path、Kiyomizu-dera、Kyoto Imperial Palace、Nishiki Market、Nara day trip、Ginkakuji、Kurama Onsen；具体日期未定。\n- 2022-11-18 23:48 阿青有 Nikon D750（2018 年买），主要拍 landscape 和 portrait；另有 Canon 24-70mm f/2.8 镜头，考虑卖掉。\n- 2022-11-18 23:48 阿青考虑买 Manfrotto MHXPRO-3WG 三脚架头，计划去 Alaska 或 Iceland 拍 Aurora Borealis。\n- 2022-11-18 23:48 阿青要卖 2018 年买的 Manfrotto BeFree 三脚架和旧 camera body；旧 camera body 1 月 25 日从朋友 Rachel 处拿回，Rachel 曾带它去山里拍照；他决定 camera body 单独卖，描述里提三脚架可一起买。\n- 2022-11-18 23:48 阿青已坚持健身 3 个月，用 fitness app 记录卡路里和训练；过去一个月减了约 5 磅，更在意增肌；目标是年底做到 full split；每周午休散步 30 分钟，上周末和朋友走了 5K hike。\n- 2022-11-18 23:48 阿青看 therapist Dr. Smith 约 3 个月，焦虑抑郁症状约 6 个月，曾因一次 breakdown 后求助；在练习 reframe negative thoughts、设 boundaries、优先自己的需求；和伴侣深谈后关系好转。\n- 2022-11"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我到家时的招呼。用一句简短的话打个招呼，直接结束这一轮。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2022-12-01T13:21:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_vIwuGHSyNp7gh80Qd45t1492",
+          "name": "plan_next",
+          "args": "{\"note\": \"写今天的日记：把今天发生的、想记住的片段写进 2022-12-01 那一篇，写完读一遍确认没漏\", \"after_minutes\": 45}",
+          "error": false,
+          "result": "记下了，到 2022-12-01T22:06:05+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "回来啦，我先去把今天的日记写了。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2022-12-01T13:21:17.491Z",
+      "steps": 4,
+      "inputs": [
+        {
+          "kind": "dsh-world-look-back",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "How many weeks ago did I attend the friends and family sale at Nordstrom?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_MiFN8eEj1FBmpbsr457i8658",
+          "name": "memory_find",
+          "args": "{\"query\": \"Nordstrom friends and family sale\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\",\"time\":\"2022-11-18T17:05:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm actually going to be using the TV in my living room, and I think a full-motion mount would be perfect. I've been doing some shopping lately and scored some great deals, by the way. Yesterday, I at…\"},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTgiLCI2MmIwNzMyNWQ4MjgiXQ\",\"time\":\"2022-11-18T20:48:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"tes to upload their photos to the reunion website can be a great way to create a sense of community and nostalgia. Here are some ideas to encourage photo sharing:\\n\\n1. **Create a dedicated photo galler…\",\"missing\":[\"Nordstrom\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI4LTEwIiwiZTlkYWI4OGZiN2Y4Il0\",\"time\":\"2022-11-18T15:59:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"excellent choice, especially since you're already invested in the Google ecosystem. It's a powerful and feature-rich calendar app that can help you stay organized and productive. Here are some of its …\",\"missing\":[\"Nordstrom\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI2LTQiLCIyZDYyNzlhNWMyYTIiXQ\",\"time\":\"2022-11-18T13:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"**The Alice Network** by Kate Quinn: A historical fiction novel that follows two women, a socialite and a spy, during World War I and the aftermath.\\n2. **The Lost Girls of Paris** by Pam Jenoff: A his…\",\"missing\":[\"Nordstrom\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTE4LTExIiwiYjA0MmY1MjhlYzhlIl0\",\"time\":\"2022-11-18T05:24:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm thinking of buying a new pair of sneakers, and I was wondering if you have any recommendations. I recently got a pair of Converse Chuck Taylor All Star Pros on sale at Nordstrom, and I love them. …\",\"missing\":[\"friends\",\"family\"]},{\"ref\":\"m1.WyJjIiwibG1lLTEzLTMiLCI2YTUxMjY0YjY2N2IiXQ\",\"time\":\"2022-11-18T02:37:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I got a pair of black knee-high boots that are made of leather, and a crew neck sweater that's a medium thickness, it's a dark blue color. My personal style is pretty casual, I like to keep things sim…\",\"missing\":[\"Nordstrom\",\"family\"]},{\"ref\":\"m1.WyJjIiwibG1lLTUtMTIiLCI4NTM2YTExNWZlZDAiXQ\",\"time\":\"2022-10-30T07:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"\\\"Guantanamera\\\" is a fantastic choice! Celia Cruz's energy and passion are infectious, and it's a great song to showcase your skills.\\n\\nTo create a compelling and engaging performance, here are some tip…\",\"missing\":[\"Nordstrom\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTYiLCIzOWQ0ODRkMDAzNGYiXQ\",\"time\":\"2022-11-18T21:07:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ve those ideas! I think I'll try pairing the bag with a neutral outfit first, maybe a white sweater and black jeans. That way, the bag can be the star of the show. And I definitely want to try the mon…\",\"missing\":[\"Nordstrom\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTIiLCJkYjU4NGRhN2IyOWMiXQ\",\"time\":\"2022-11-18T21:03:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Congratulations on your new statement handbag from Zara! I'd be happy to help you with styling advice.\\n\\nFirst, can you tell me a bit more about the bag? What's the style, color, and material? Is it bo…\",\"missing\":[\"Nordstrom\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTEiLCIzZGJlYjIyZGU2YWYiXQ\",\"time\":\"2022-11-18T21:02:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm looking for some advice on how to style my new statement handbag from Zara. I just got it last week and want to make the most out of it. By the way, I had an amazing time at the outlet mall with m…\",\"missing\":[\"Nordstrom\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM0LTQiLCJiMTEyMzExOWY4MjAiXQ\",\"time\":\"2022-11-18T20:45:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Adding plants is a wonderful idea! They can bring a touch of nature and elegance to your living room. Considering your grandmother's ornate and elegant vase, I'd recommend the following low-maintenanc…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTQiLCI3NzI1ZjA4NjIzZjIiXQ\",\"time\":\"2022-11-18T20:44:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Reaching out to classmates and encouraging them to attend the reunion can be a challenging but crucial step in the planning process. Here are some effective ways to reach out to your classmates and ge…\",\"missing\":[\"Nordstrom\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM0LTIiLCIyMDVmZjVlNTljNDkiXQ\",\"time\":\"2022-11-18T20:43:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Congratulations on taking the first steps to revamping your living room! Rearranging the furniture and adding personal touches like your grandmother's vase can make a huge impact on the overall feel o…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTIiLCJhMzg2N2VkZDJhZjYiXQ\",\"time\":\"2022-11-18T20:42:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"What a great idea! Planning a high school reunion can be a fun and rewarding experience. Here are some steps to help you get started:\\n\\n1. **Gather a planning committee**: Reach out to a few classmates…\",\"missing\":[\"Nordstrom\",\"friends\",\"family\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMyLTUiLCI0OWE5ZDdiODNlNzciXQ\",\"time\":\"2022-11-18T20:18:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"een doing a lot of outdoor activities lately, like going for 30-minute walks during my lunch break, and I just did a 5K hike with friends last weekend. It's been really challenging, but a lot of fun. …\",\"missing\":[\"Nordstrom\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTYiLCIwZWU4MGU0OWU4MDMiXQ\",\"time\":\"2022-11-18T17:08:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"It sounds like you're getting into the holiday spirit! It's great that you're thinking ahead and getting a head start on your holiday shopping. Those unique gifts you found at the holiday market sound…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTUiLCIzMDg2MzExNDhlMGQiXQ\",\"time\":\"2022-11-18T17:07:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm actually planning to use it for a bit of everything - gaming, movie nights, and casual viewing. I've got a pretty big family, so we'll definitely be using it for family gatherings and holidays. Sp…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTQiLCI4ZmU2MmE5OTJiMmEiXQ\",\"time\":\"2022-11-18T17:06:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"It sounds like you're a savvy shopper, congrats on scoring those deals at Nordstrom!\\n\\nNow, about the Sanus VMF408: it's a great choice for a full-motion TV mount, and I think it would be an excellent …\",\"missing\":[\"friends\",\"family\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTIiLCJmZDg2MDNmM2JkNWQiXQ\",\"time\":\"2022-11-18T17:04:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"the right TV mount can be a bit overwhelming, but don't worry, I'm here to help. Here are some tips and recommendations to consider:\\n\\n**Types of TV Mounts:**\\n\\n1. **Fixed Mount**: A fixed mount holds t…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI2LTgiLCJlMzY3ZTQ2NWVhN2YiXQ\",\"time\":\"2022-11-18T13:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"merican author known for her historical fiction novels. She was born in 1981 in Southern California and grew up in a family of readers and history buffs. Quinn developed a passion for history and lite…\",\"missing\":[\"Nordstrom\",\"friends\",\"sale\"]}],\"nextCursor\":\"eyJoYXNoIjoiMTNmMDg3Y2YzZDk0ODljNzIzMmM5M2MxNmMzOThhZTUwZmQzZDBlNDdhZmFlYmY5MzlkNjU1YzAyNzA3YjYyZCIsInVwVG8iOjQ5NywicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjIwfQ\"}"
+        },
+        {
+          "id": "call_00_rqwzrwdEn9wxH5kgkFz23312",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\", \"limit\": 2000}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2022-11-18T17:05:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-29:2\",\"content\":\"I'm actually going to be using the TV in my living room, and I think a full-motion mount would be perfect. I've been doing some shopping lately and scored some great deals, by the way. Yesterday, I attended a friends and family sale at Nordstrom and picked up a few dresses and tops for 20% off. I also got a $20 gift card for making a purchase over $100, which was a nice bonus. Anyway, back to the TV mount - what do you think about the Sanus VMF408? Is it a good option for my living room?\",\"offset\":0,\"totalChars\":492}"
+        },
+        {
+          "id": "call_00_TA1uxpQwtJSWMUgRUuGj9688",
+          "name": "note_add",
+          "args": "{\"notes\": [\"Nordstrom friends and family sale 是 2022-11-17（他 11-18 说“Yesterday”去的），买了几件 dresses 和 tops 打 20% off，满 $100 送了 $20 礼卡。以这条为准（旧那条没写日期）。\"]}",
+          "error": false,
+          "result": "记下了 1 条（2022-12-01 21:21）。"
+        }
+      ],
+      "said": [
+        "两周前，11 月 17 号那天。你 18 号跟我说“昨天去的”，挑了 dresses 和 tops，八折，还因为花过 100 拿了张 20 刀的礼卡。\n\n今天 12 月 1 号，正好隔了 14 天。"
+      ]
+    }
+  ]
+}

@@ -5,8 +5,9 @@ lib/
 *.tgz
 /artifacts/
 
-# Design notes and working logs stay local (personal paths and names).
-docs/
+# Track experiment reports and data under docs/test.
+/docs/*
+!/docs/test/
 __pycache__/
 
 # Local scratch (patch scripts, probes)

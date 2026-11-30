@@ -1,0 +1,93 @@
+{
+  "arm": "D",
+  "case": "lme-gpt4_65aabe59",
+  "type": "temporal-reasoning",
+  "question": "Which device did I set up first, the smart thermostat or the mesh network system?",
+  "offsetMs": -110939119352,
+  "steps": [
+    "seeded:452",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 452,
+    "sessions": 42,
+    "asked": "2023-05-25T03:29:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-25T03:24:04.360Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.028048959999999998,
+      "hit": 10624,
+      "miss": 12316,
+      "out": 374,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-25T03:24:18.351Z",
+      "trigger": "DSH：Which device did I set u…",
+      "steps": 1,
+      "yuan": 0.0028127200000000003,
+      "hit": 23168,
+      "miss": 167,
+      "out": 194,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-7f63c808-b81e-45c7-a0cc-a76fac199964",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-25T03:24:04.356Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 28 条，每次开始对话时读给我，每条前面是记下的时间。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-25 11:28 台式电脑约 5 年旧，会随机死机，想升级，预算 $800-$1,200；最后决定买 HP Pavilion 24-inch All-in-One Desktop，1TB SSD、Intel Iris Xe Graphics，约 $1,000，1 年保修。\n- 2023-05-25 11:28 3 周前把家里的 Wi-Fi 路由器换成了新的 mesh 网络系统，覆盖和速度都好了不少。\n- 2023-05-25 11:28 Wi-Fi 还有问题：laptop 和 smart TV 连不上，重启路由器没用；他 ISP 给的新路由器是 mid-January 装的。他说要去检查路由器设置，还没做。\n- 2023-05-25 11:28 一个月前装了 smart thermostat，会学他的作息，不在家或睡觉时自动调温，能源账单降了。\n- 2023-05-25 11:28 在转向 plant-based 饮食，在本地烹饪学校上了一堂 vegan cooking class，学了 vegan lasagna 和用 cashew-based sauce 做的 mac and cheese；说 tofu 代替 ricotta 效果很好。\n- 2023-05-25 11:28 最爱的植物奶是 oat milk，早上加进 oatmeal；决定买 unflavored 的 pea protein powder 加进 smoothies。\n- 2023-05-25 11:28 想上 vegan baking 课，但觉得 vegan baking 有点吓人。\n- 2023-05-25 11:28 皮肤是 combination，最在意 acne 和 hyperpigmentation；facial cleanser pH 约 5.5；偏好带 SPF 和 hyaluronic acid 的 lightweight moisturizer；每两天用一次 chemical exfoliant。\n- 2023-05-25 11:28 今天在 Scribd 听完 \"The Stranger Diaries\" by Elly Griffiths，喜欢它的朗读；正在听从图书馆借的 \"The 7 1/2 Deaths of Evelyn Hardcastle\" by Stuart Turton。\n- 2023-05-25 11:28 上周六在 Modern Art Museum 看了 \"Women in Art\" 展览，最喜欢 Frida Kahlo，拍了她的自画像发在 Instagram。\n- 2023-05-25 11:28 一个月前在本地游戏展试了新 VR 游戏，还赢了游戏比赛的奖。\n- 2023-05-25 11:28 想买 Razer BlackWidow Chroma V2 键盘，但要先去本地电子店试 Romer-G switches 的手感。\n- 2023-05-25 11:28 打算开 Twitch 频道分享游戏，决定先从 Twitch 起步，不先做 YouTube。\n- 2023-05-25 11:28 计划去欧洲，纠结 Paris、Rome、Amsterdam 后选了 Paris；去年夏天有过一次三周的独自欧洲旅行。\n- 2023-05-25 11:28 给一位正在难处的同事买了约 $25 的 aromatherapy candles（Amazon），准备再加一条 navy blue 或 charcoal 的 cozy throw blanket，当面送并附卡片——毯子还没买。\n- 2023-05-25 11:28 给妹妹买了一套 Target 的厨房用具，约 $70，含 frying pan、cooking pot、utensil holder；妹妹刚搬进新公寓。\n- 2023-05-25 11:28 LinkedIn 上发了两篇 digital marketing trends 文章，得 20 likes、5 comments；Instagram 上周日早餐帖 27 likes、2 comments，用了 #breakfastlover 和 #SundayFunday；Facebook 一条 productivity quote 得 9 likes、1 comment。\n- 2023-05-25 11:28 今年 2 月参加一个会议后，发现自己的热情在 data science 而不是 software engineer，现在上班更有劲，正在读数据分析和机器学习的书。\n- 2023-05-25 11:28 2023-01-08 在 St. Mary's Church 听了关于宽恕的讲道并做了笔记，想做一条宽恕主题的社交媒体帖，图片打算从 Unsplash 找。\n- 2023-05-25 11:28 想卖掉在车道上停了好几个月的 2012 Nissan Versa，打算定价 $4,500。\n- 2023-05-25 11:28 2018 Honda sedan 露天停放，怕晒，打算买 Covercraft UV108 Custom Fit Cover，约 $149.99，Amazon 上有。\n- 2023-05-25 11:28 在本地社区中心上健身课，一周去 3 次；想加进 HIIT 和 Zumba 换换花样。\n- 2023-05-25 11:28 和 Drongo 一起养了一只猫叫 Pinky，当女儿看。\n- 2023-05-25 11:28 要给手下的三个员工 Natalie、Jordan、Josh 写 HR notes。\n- 2023-05-25 11:28 ShopRite 他常口误说成 SaveRite；ShopRite Price Plus 攒了 740 points，之前用 500 points 换过账单折扣；还在用 Fetch Rewards 买 Pepsi 攒积分。\n- 2023-05-25 11:28 BBQ 想试 Sweet & Smoky BBQ Marinade 配 grilled chicken breasts，配菜定了 grilled pineapple、caramelized onions、grilled apples，用 apple wood chips；甜点想做 Smoked Peach Cobbler。\n- 2023-05-25 11:28 想搭一个 cozy movie area（投影仪加毯子枕头），还想买个不用微波炉的 popcorn maker。\n- 2023-05-25 11:28 摄影：想参加 National Geographic Photo Contest，打算投 Yosemite 的 Half Dome 日落系列照片，相机是 Sony Alpha a6400，用 Lightroom 修图。\n\n这是我最近的聊天记录：最近 20 轮，从 2023-05-25 11:28 到 2023-05-25 11:28，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-25 11:28 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-42\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-25 11:28\",\"content\":\"I'm thinking of adding a few more photos to my series, including one of El Capitan and another of the valley floor. Do you think that would strengthen my submission or detract from the focus on Half Dome?\"},{\"role\":\"小雨\",\"time\":\"2023-05-25 11:28\",\"content\":\"Adding more photos to your series can be a great way to showcase your range and provide more context to your story. However, it's essential to consider whether the additional images will strengthen or detract from your submission.\\n\\nIn your case, adding a photo of El Capitan and the valley floor could enhance your series if:\\n\\n1. **They com"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-25T03:24:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "阿青，我在呢。刚才把 note.md 里那些事又翻了一遍——你的照片系列、HIIT、还有笔记本连不上 mesh 那件事，都还挂着呢。\n\n不着急，你来了我们慢慢说。我先在这儿等你。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-25T03:24:18.349Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "Which device did I set up first, the smart thermostat or the mesh network system?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "是 smart thermostat 先。你说是一个月前装的，mesh 网络是三周前换的，前后差一个星期左右。"
+      ]
+    }
+  ],
+  "trace": []
+}

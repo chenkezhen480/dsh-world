@@ -1,0 +1,124 @@
+{
+  "byArm": {
+    "base": {
+      "all": {
+        "complete": 2,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 5,
+        "memoryCallsPerQuestion": 2.5,
+        "finds": 4,
+        "multiwordCalls": 0,
+        "multiwordQuestionCount": 0,
+        "evidenceCases": 2,
+        "evidenceFirstPage": 0,
+        "evidenceFirst8": 0,
+        "modelCost": 0.07609716
+      },
+      "lme": {
+        "complete": 1,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 2,
+        "memoryCallsPerQuestion": 2,
+        "finds": 2,
+        "multiwordCalls": 0,
+        "multiwordQuestionCount": 0,
+        "evidenceCases": 1,
+        "evidenceFirstPage": 0,
+        "evidenceFirst8": 0,
+        "modelCost": 0.051161160000000004
+      },
+      "own": {
+        "complete": 0,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 0,
+        "memoryCallsPerQuestion": null,
+        "finds": 0,
+        "multiwordCalls": 0,
+        "multiwordQuestionCount": 0,
+        "evidenceCases": 0,
+        "evidenceFirstPage": 0,
+        "evidenceFirst8": 0,
+        "modelCost": 0
+      },
+      "common": {
+        "complete": 1,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 3,
+        "memoryCallsPerQuestion": 3,
+        "finds": 2,
+        "multiwordCalls": 0,
+        "multiwordQuestionCount": 0,
+        "evidenceCases": 1,
+        "evidenceFirstPage": 0,
+        "evidenceFirst8": 0,
+        "modelCost": 0.024936
+      }
+    },
+    "multi": {
+      "all": {
+        "complete": 3,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 8,
+        "memoryCallsPerQuestion": 2.6666666666666665,
+        "finds": 6,
+        "multiwordCalls": 3,
+        "multiwordQuestionCount": 2,
+        "evidenceCases": 3,
+        "evidenceFirstPage": 3,
+        "evidenceFirst8": 3,
+        "modelCost": 0.10044291999999999
+      },
+      "lme": {
+        "complete": 1,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 2,
+        "memoryCallsPerQuestion": 2,
+        "finds": 2,
+        "multiwordCalls": 2,
+        "multiwordQuestionCount": 1,
+        "evidenceCases": 1,
+        "evidenceFirstPage": 1,
+        "evidenceFirst8": 1,
+        "modelCost": 0.051521559999999994
+      },
+      "own": {
+        "complete": 1,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 3,
+        "memoryCallsPerQuestion": 3,
+        "finds": 2,
+        "multiwordCalls": 0,
+        "multiwordQuestionCount": 0,
+        "evidenceCases": 1,
+        "evidenceFirstPage": 1,
+        "evidenceFirst8": 1,
+        "modelCost": 0.02275772
+      },
+      "common": {
+        "complete": 1,
+        "judged": 0,
+        "correct": 0,
+        "memoryCalls": 3,
+        "memoryCallsPerQuestion": 3,
+        "finds": 2,
+        "multiwordCalls": 1,
+        "multiwordQuestionCount": 1,
+        "evidenceCases": 1,
+        "evidenceFirstPage": 1,
+        "evidenceFirst8": 1,
+        "modelCost": 0.026163640000000002
+      }
+    }
+  },
+  "spend": 0.17654008,
+  "costOfJudging": 0,
+  "pass": null,
+  "annotatedQuestions": 50
+}

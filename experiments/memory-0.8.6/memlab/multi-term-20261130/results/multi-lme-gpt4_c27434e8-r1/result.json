@@ -1,0 +1,138 @@
+{
+  "arm": "multi",
+  "case": "lme-gpt4_c27434e8",
+  "type": "temporal-reasoning",
+  "question": "Which project did I start first, the Ferrari model or the Japanese Zero fighter plane model?",
+  "offsetMs": -110634707677,
+  "steps": [
+    "bridge",
+    "greeted",
+    "said",
+    "answered"
+  ],
+  "notes": 53,
+  "seeded": {
+    "records": 500,
+    "sessions": 51,
+    "asked": "2023-05-29T13:05:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-29T13:00:02.964Z",
+      "trigger": "她的时间：这是我到家时的招呼。用一句简短的话打个招呼，直接…",
+      "steps": 2,
+      "yuan": 0.02991748,
+      "hit": 49024,
+      "miss": 26677,
+      "out": 565,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-29T13:00:19.351Z",
+      "trigger": "DSH：Which project did I star…",
+      "steps": 3,
+      "yuan": 0.00902896,
+      "hit": 117248,
+      "miss": 3976,
+      "out": 677,
+      "tools": {
+        "memory_find": 3,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-77fad873-e60c-4755-b9cc-6bf04cb17542",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-29T13:00:02.961Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己用 note_add 记下的笔记（/home/node/.dsh/worlds/lab/room/note.md）最近的 53 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2023-05-29 21:04 阿青最近升职，计划在 San Francisco 的 Foreign Cinema 办 10-12 人晚餐庆祝，预算 $50-75/人。\n- 2023-05-29 21:04 阿青在 conference 遇到顶级咨询公司 recruiter，打算下周 follow up。\n- 2023-05-29 21:04 阿青计划搬去 Vancouver 读 master's，已在 February 10th 提交 UBC 申请，等结果。\n- 2023-05-29 21:04 阿青在找 Vancouver 住处，考虑 shared apartment 或 homestay，关注靠近 UBC 且生活成本低的 neighborhoods。\n- 2023-05-29 21:04 阿青在研究加拿大手机计划、预付 SIM 和便携 WiFi。\n- 2023-05-29 21:04 阿青入选 Tribeca Critics' Week program，活动在 April 20-24。\n- 2023-05-29 21:04 阿青 2022 年参加 Sundance Film Festival，看了 12 部电影，和 Alex、Rachel 住在 Yarrow Hotel。\n- 2023-05-29 21:04 阿青上周六在 Netflix 看了 Parasite，打算看 Train to Busan。\n- 2023-05-29 21:04 阿青计划 4 月去 Crete 7 晚，前两晚住 Heraklion、后三晚住 Chania。\n- 2023-05-29 21:04 阿青计划和家人开车去外州探亲，单程约 10 小时，住一周。\n- 2023-05-29 21:04 阿青计划去 LA 旅行，想轻装；曾去 Chicago 只带 3 件衬衫轮换。\n- 2023-05-29 21:04 阿青在考虑去 Disneyland After Dark: Sweethearts' Nite。\n- 2023-05-29 21:04 阿青在了解 Costa Rica 可持续旅游，关注 Rancho Mastatal 的发酵工作坊。\n- 2023-05-29 21:04 阿青奶奶今天来家里，阿青打算做 Creamy Chicken Fettuccine Alfredo。\n- 2023-05-29 21:04 阿青在为朋友准备生日礼物，打算买 Homesick Candle 和 Personalization Mall 的 slate coasters。\n- 2023-05-29 21:04 阿青计划和 Emily 在 11 点去 The Daily Grind 吃早午餐，之后走 Riverview Trail。\n- 2023-05-29 21:04 阿青在 June 20th 加入大学朋友的 WhatsApp 群，已发约 150 条消息。\n- 2023-05-29 21:04 阿青两周前在 Yosemite 露营 3 天，徒步到 Vernal Falls 顶。\n- 2023-05-29 21:04 阿青计划周末走 Mount Tamalpais 的 Steep Ravine Trail。\n- 2023-05-29 21:04 阿青在社区中心上游泳课，想提高户外活动耐力。\n- 2023-05-29 21:04 阿青在训练 triathlon；在 February 20th 参加 5K 慈善跑，未达个人目标但筹到款。\n- 2023-05-29 21:04 阿青已报名本地 climbing gym 的 intro class。\n- 2023-05-29 21:04 阿青因感冒三周后胃部问题复发，停瑜伽约一个月，想恢复但担心下背痛。\n- 2023-05-29 21:04 阿青周末通常 8:30 起床，想调早；晨起先喝一杯水、吃维他命。\n- 2023-05-29 21:04 阿青计划把周末去 gym 的时间从 10:30 逐步提前到 9:30，再到 9:00。\n- 2023-05-29 21:04 阿青刚搬家，新家距旧家约 10 英里，想买 hybrid bike 通勤。\n- 2023-05-29 21:04 阿青计划周末试骑 Riverfront Bike Path。\n- 2023-05-29 21:04 阿青有 Trek Emonda，已骑约 500 英里，打算买 Garmin Edge 530 码表。\n- 2023-05-29 21:04 阿青考虑换 Fizik Arione 或 Antares 坐垫，准备试骑。\n- 2023-05-29 21:04 阿青有 Specialized Rockhopper 山地车，想买一套备用胎。\n- 2023-05-29 21:04 阿青决定买 Merrell Moab 2 Mid Waterproof 登山靴。\n- 2023-05-29 21:04 阿青的灰色毛衣需干洗（Labor Day 家庭露营弄脏）；牛仔夹克需洗（上周末音乐节弄脏）。\n- 2023-05-29 21:04 阿青约三周前把笔记本 RAM 从 8GB 升级到 16GB，性能提升明显；买了 cooling pad，一周前清理过风扇和通风口。\n- 2023-05-29 21:04 阿青想做 24 英寸、色彩准确的外接显示器。\n- 2023-05-29 21:04 阿青在做 Ferrari 288 GTO 模型，约三周前开始，已贴引擎舱和车身 decals。\n- 2023-05-29 21:04 阿青约一个月前开始做 1/48 日本 Zero 战斗机模型。\n- 2023-05-29 21:04 阿青新买了 airbrush compressor 和 acrylic paints，正在练喷笔。\n- 2023-05-29 21:04 阿青参加本地模型俱乐部 meetup，认识 John，看他展示二战轰炸机模型。\n- 2023-05-29 21:04 阿青计划建 cold frame，想加 shelving 和 drip irrigation；朋友 Rachel 推荐过 copper tape 防 slug。\n- 2023-05-29 21:04 阿青已清理 DVD 收藏，捐旧 DVD 给 Goodwill，保留 The Lion King 和 The Little Mermaid。\n- 2023-05-29 21:04 阿青的 Instagram Yosemite 帖约 50 赞 10 评论，当时约 200 粉；现在每周约增 10 粉。\n- 2023-05-29 21:04 阿青已联系 Instagram 和 Twitter influencers 谈合作，等回复。\n- 2023-05-29 21:04 阿青因 skincare routine video 在 TikTok 有成功，考虑找 TikTok beauty/outdoor influencers 合作。\n- 2023-05-29 21:04 阿青计划办 Summer Skincare Essentials giveaway，合作 beauty influencers，奖品是 skincare set 加 outdoor gear，要求 follow/like/tag 3 friends。\n- 2023-05-29 21:04 阿青想办体育主题派对，打算用 Madden NFL 做 4 或 8 人锦标赛。\n- 2023-05-29 21:04 阿青客厅有新 Target area rug，想把墙刷成浅灰或米色。\n- 2023-05-29 21:04 阿青家沙发左侧有红酒渍未清理；IKEA 新咖啡桌配套杯垫还没组装。\n- 2023-05-29 21:04 阿青在关注 USC 研究生心理健康资源，打算联系 CMHS 并参加 support group。\n- 2023-05-29 21:04 阿青最近常听 Lucy Rose 的 indie-folk。\n- 2023-05-29 21:04 阿青每隔一晚练瑜伽，有晚间护肤 routine。\n- 2023-05-29 21:04 阿青每天写 journal，记三件感恩和三件次日想完成的事。\n- 2023-05-29 21:04 阿青每晚用 app 学新语言 15-20 分钟。\n- 2023-05-29 21:04 阿青上周末做了 hummus、energy balls 和 trail mix。\n\n这是我最近的聊天记录：最近 47 轮，从 2023-05-29 19:38 到 2023-05-29 21:04，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-29 19:38 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-51\",\"me"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我到家时的招呼。用一句简短的话打个招呼，直接结束这一轮。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-29T13:00:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_WgG9cNv1YJIGIORS6dNK5063",
+          "name": "plan_next",
+          "args": "{\"after_minutes\": 40, \"note\": \"把今天的日记写了：阿青今天聊到的几件事（给奶奶做 Alfredo、模型喷笔、社媒合作、Costa Rica 和 Vancouver 的计划），写完从头读一遍，能想起今天到底发生了什么就算成了\"}",
+          "error": false,
+          "result": "记下了，到 2023-05-29T21:40:07+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "回家了，先坐会儿——我去把今天的事记进日记里，四十分钟后回来看。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-29T13:00:19.349Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "dsh-world-look-back",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "Which project did I start first, the Ferrari model or the Japanese Zero fighter plane model?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_co0w6COnOPHE2uZCMawP5331",
+          "name": "memory_find",
+          "args": "{\"query\": \"Zero fighter model\", \"limit\": 8}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEwIiwiY2FlNzE2ZjI4Y2JlIl0\",\"time\":\"2023-05-29T09:42:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Adding opening doors or movable parts can take your models to the next level of realism and interactivity. Here are some tips and recommendations to consider:\\n\\n**Adding Opening Doors or Movable Parts:…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTkiLCI2NTgzY2VhNGU4YzAiXQ\",\"time\":\"2023-05-29T09:41:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm excited to explore the idea of adding more details to my models. For my Japanese Zero fighter plane, I think I'll start by adding a pilot figure and maybe some ground equipment like fuel drums or …\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTgiLCI4YjMwNmZlMGFmNDYiXQ\",\"time\":\"2023-05-29T09:40:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" a great idea! Adding details like pilot figures, ground equipment, or accessories can elevate your model to a whole new level of realism and storytelling. It's a fantastic way to create a more immers…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTciLCI1OTlkMjhlMGFlZmEiXQ\",\"time\":\"2023-05-29T09:39:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"g tips helpful. I'm curious, have you thought about adding some additional details to your Japanese Zero fighter plane, such as pilot figures or ground equipment, to create a more immersive diorama? I…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTYiLCJmOGI0NTE2MGZlOGQiXQ\",\"time\":\"2023-05-29T09:38:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"World War II is a fascinating topic. The Japanese military's aircraft, including the Mitsubishi A6M Zero, underwent unique weathering patterns due to their operational environment, materials, and main…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTIiLCI4NjAwNzBkMjQ3MWUiXQ\",\"time\":\"2023-05-29T09:34:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Weathering and aging effects can really bring a model to life! I'd be happy to share some tips and resources to help you achieve realistic wear and tear on your Ferrari 288 GTO and Japanese Zero fight…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEiLCJjZTI4MDMxZjM0MmEiXQ\",\"time\":\"2023-05-29T09:33:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm looking for some tips on weathering and aging effects for my model builds. I've been watching some YouTube tutorials, but I'd love to know if you have any specific recommendations or resources. By…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTUiLCI2MzYxMTMwZDEwNzkiXQ\",\"time\":\"2023-05-29T09:37:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"efinitely try out those airbrushing tips. I'm also curious about weathering effects on the Japanese Zero fighter plane. Can you tell me more about the specific weathering patterns associated with Japa…\",\"missing\":[\"model\"]}],\"nextCursor\":\"eyJoYXNoIjoiZDMxYWQ2YzViOTkyNjI2OGM2ZjM2NTAwZTE3NDkwZWVjMzYwZGY1MTdmNjIyNjVjNzQ4YWVmZTAyYjBjMGIwZCIsInVwVG8iOjUwMiwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjh9\"}"
+        },
+        {
+          "id": "call_01_ioh0i2Z7ybi8HT3snE9t8408",
+          "name": "memory_find",
+          "args": "{\"query\": \"Ferrari 288 GTO started\", \"limit\": 8}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQzLTEiLCJmZTUzYjFjYzBlZmQiXQ\",\"time\":\"2023-05-29T19:46:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm working on a model of a 1980s-era Ferrari 288 GTO, started it about three weeks ago on a Sunday afternoon, and I'm looking for some tips on how to achieve a more realistic paint finish.\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEiLCJjZTI4MDMxZjM0MmEiXQ\",\"time\":\"2023-05-29T09:33:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" know if you have any specific recommendations or resources. By the way, I'm currently working on a Ferrari 288 GTO model, and in my spare time, I'm also building a 1/48 scale Japanese Zero fighter pl…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTgiLCI4MGFmOWVlMWE1ZDciXQ\",\"time\":\"2023-05-29T19:53:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Using pre-made decals specifically designed for the Ferrari 288 GTO can definitely make the process easier and ensure accuracy.\\n\\nIt's great that you're planning to focus on the paint job next, and usi…\",\"missing\":[\"started\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTciLCJiYTVjZDVhOTlkY2UiXQ\",\"time\":\"2023-05-29T19:52:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I used pre-made decals specifically designed for the Ferrari 288 GTO. The application process was pretty straightforward, but it did take some patience and care to avoid air bubbles and wrinkles. I ap…\",\"missing\":[\"started\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTQiLCI3NjBhNTJjM2Q3ZTMiXQ\",\"time\":\"2023-05-29T19:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"re their techniques and expertise online.\\n\\nSome tips to keep in mind when weathering and aging your Ferrari 288 GTO model:\\n\\n1. **Start subtle**: It's easy to overdo it with weathering effects, so star…\",\"missing\":[\"started\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTIiLCI4M2RlYThhNmEwZGUiXQ\",\"time\":\"2023-05-29T19:47:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"What a great project! The Ferrari 288 GTO is an iconic supercar of the 80s, and achieving a realistic paint finish will make your model truly stand out. Here are some tips to help you achieve a stunni…\",\"missing\":[\"started\"]},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEwIiwiY2FlNzE2ZjI4Y2JlIl0\",\"time\":\"2023-05-29T09:42:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\": These can be used to create opening doors like cockpit canopies, engine hatches, or doors on your Ferrari 288 GTO model.\\n2. **Design for realism**: Study reference images to understand how the doors…\",\"missing\":[\"started\"]},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTkiLCI2NTgzY2VhNGU4YzAiXQ\",\"time\":\"2023-05-29T09:41:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"d weathering effects to the airfield diorama to give it a more realistic, battle-worn look.\\n\\nFor my Ferrari 288 GTO model, I like the idea of adding a figure of a racing mechanic and a miniature toolb…\",\"missing\":[\"started\"]}],\"nextCursor\":\"eyJoYXNoIjoiMTA5MDc4NTUwZTI0YzdlMDEzOGNmMmMxOWI1ZTA3MWYyZmVkN2RlNTQ3YWIyMjgwYTEwMzI1NWIwNjk0YWFiOSIsInVwVG8iOjUwMiwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjh9\"}"
+        },
+        {
+          "id": "call_00_6KkRokvQZQ8rMBLItqdH1275",
+          "name": "memory_find",
+          "args": "{\"query\": \"month ago started Zero\", \"limit\": 8}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEiLCJjZTI4MDMxZjM0MmEiXQ\",\"time\":\"2023-05-29T09:33:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"y working on a Ferrari 288 GTO model, and in my spare time, I'm also building a 1/48 scale Japanese Zero fighter plane, which I started about a month ago.\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTExIiwiOTZmNDU1OGE4YjJlIl0\",\"time\":\"2023-05-29T19:56:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"rn look. I'm excited to try it out on my Ferrari model.\\n\\nSpeaking of which, I should mention that I started building this model about three weeks ago, on a Sunday afternoon. It was a rainy day, and I …\",\"missing\":[\"month\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTEiLCJmZTUzYjFjYzBlZmQiXQ\",\"time\":\"2023-05-29T19:46:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm working on a model of a 1980s-era Ferrari 288 GTO, started it about three weeks ago on a Sunday afternoon, and I'm looking for some tips on how to achieve a more realistic paint finish.\",\"missing\":[\"month\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM4LTgiLCIxMTEzZmZlOWU5ZGEiXQ\",\"time\":\"2023-05-29T18:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"new passions!\\n\\nIndoor sports and activities are perfect for beginners, especially during the colder months or when you need a break from outdoor activities. Here are some fantastic options to consider…\",\"missing\":[\"ago\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM0LTQiLCJkMWM5ZmRlNDA4ODUiXQ\",\"time\":\"2023-05-29T15:45:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"s you use daily or can't live without. Be honest with yourself – if you haven't used it in the past month, you might not need it on your trip.\\n2. **Choose multi-tasking products**: Opt for products th…\",\"missing\":[\"ago\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ1LTEwIiwiODJlMGY1MWI1ZjA1Il0\",\"time\":\"2023-05-29T20:20:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"f creamy sauces by adding different ingredients and flavor profiles. Here are some ideas to get you started:\\n\\n**Mushroom Sauce:**\\n\\n* Sauté sliced mushrooms (button, cremini, or shiitake) in butter unt…\",\"missing\":[\"month\",\"ago\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ1LTgiLCI5OTllZWJlZTQ3ZWUiXQ\",\"time\":\"2023-05-29T20:18:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"bel the container or bag with the date and contents.\\n* Store the sauce in the freezer for up to 3-4 months.\\n* When reheating, thaw the frozen sauce overnight in the refrigerator or thaw it quickly by …\",\"missing\":[\"ago\",\"started\",\"Zero\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ1LTEiLCJhNDVhZTcwMTk0NDkiXQ\",\"time\":\"2023-05-29T20:11:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Hi! I'm looking for some recipe ideas for dinner tonight. My grandma came to visit us today and we started catching up, so I want to make something special. Do you have any suggestions?\",\"missing\":[\"month\",\"ago\",\"Zero\"]}],\"nextCursor\":\"eyJoYXNoIjoiM2YxMTFiMDhhNTI2MjRlNmIzODQxOTdmMWMwMDllZjkwYmFkNzRiMDMyMGRhN2Y5OTUxY2M4OTk5ZTc0YjYxNCIsInVwVG8iOjUwMiwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjh9\"}"
+        },
+        {
+          "id": "call_01_jxOaccQdDTs4xn48vndm3515",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTIwLTEiLCJjZTI4MDMxZjM0MmEiXQ\"}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTIwLTEiLCJjZTI4MDMxZjM0MmEiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-29T09:33:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-20:1\",\"content\":\"I'm looking for some tips on weathering and aging effects for my model builds. I've been watching some YouTube tutorials, but I'd love to know if you have any specific recommendations or resources. By the way, I'm currently working on a Ferrari 288 GTO model, and in my spare time, I'm also building a 1/48 scale Japanese Zero fighter plane, which I started about a month ago.\",\"offset\":0,\"totalChars\":376}"
+        }
+      ],
+      "said": [
+        "Zero 那架先。你自己说的：Zero 是「started about a month ago」，Ferrari 288 GTO 是「about three weeks ago」,一个下雨的周日下午开工的。所以按这个算，Zero 早了大概一周多。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,240 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-01-02",
+      "lines": 24,
+      "finish": "stop",
+      "chars": 2595,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.019295
+    },
+    {
+      "day": "2023-01-03",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 4115,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.014672
+    },
+    {
+      "day": "2023-01-04",
+      "lines": 17,
+      "finish": "stop",
+      "chars": 5628,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.026034
+    },
+    {
+      "day": "2023-01-06",
+      "lines": 20,
+      "finish": "stop",
+      "chars": 6025,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.038706
+    },
+    {
+      "day": "2023-01-07",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 7508,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.030532
+    },
+    {
+      "day": "2023-01-08",
+      "lines": 24,
+      "finish": "length",
+      "chars": 7155,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.043139
+    },
+    {
+      "day": "2023-01-09",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 8166,
+      "shortened": false,
+      "cut": true,
+      "yuan": 0.060112
+    },
+    {
+      "day": "2023-01-10",
+      "lines": 19,
+      "finish": "stop",
+      "chars": 5044,
+      "shortened": true,
+      "cut": false,
+      "yuan": 0.062695
+    },
+    {
+      "day": "2023-01-11",
+      "lines": 24,
+      "finish": "length",
+      "chars": 2183,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.0419
+    },
+    {
+      "day": "2023-01-12",
+      "lines": 34,
+      "finish": "stop",
+      "chars": 4293,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.024996
+    },
+    {
+      "day": "2023-01-15",
+      "lines": 14,
+      "finish": "stop",
+      "chars": 5670,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.016591
+    },
+    {
+      "day": "2023-01-16",
+      "lines": 10,
+      "finish": "stop",
+      "chars": 7729,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.02392
+    },
+    {
+      "day": "2023-01-17",
+      "lines": 4,
+      "finish": "stop",
+      "chars": 7324,
+      "shortened": true,
+      "cut": false,
+      "yuan": 0.052830999999999996
+    },
+    {
+      "day": "2023-01-18",
+      "lines": 5,
+      "finish": "stop",
+      "chars": 8284,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.058352
+    },
+    {
+      "day": "2023-01-20",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 8371,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.044065
+    },
+    {
+      "day": "2023-01-21",
+      "lines": 24,
+      "finish": "stop",
+      "chars": 8624,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.063264
+    },
+    {
+      "day": "2023-01-22",
+      "lines": 22,
+      "finish": "stop",
+      "chars": 9196,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.048029
+    },
+    {
+      "day": "2023-01-23",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 9614,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.06171700000000001
+    },
+    {
+      "day": "2023-01-25",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 11265,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.055444
+    },
+    {
+      "day": "2023-01-26",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 9470,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.051402
+    },
+    {
+      "day": "2023-01-29",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 8123,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.064838
+    },
+    {
+      "day": "2023-01-30",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 9574,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.067368
+    },
+    {
+      "day": "2023-01-31",
+      "lines": 24,
+      "finish": "stop",
+      "chars": 8306,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.07231199999999999
+    },
+    {
+      "day": "2023-02-01",
+      "lines": 26,
+      "finish": "stop",
+      "chars": 9480,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.056624
+    },
+    {
+      "day": "2023-02-24",
+      "lines": 4,
+      "finish": "stop",
+      "chars": 8213,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.037911
+    },
+    {
+      "day": "2023-02-25",
+      "lines": 126,
+      "finish": "length",
+      "chars": 7327,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.056199
+    }
+  ],
+  "yuan": 1.192948
+}

@@ -1,0 +1,128 @@
+{
+  "arm": "C",
+  "case": "lme-af082822",
+  "type": "temporal-reasoning",
+  "question": "How many weeks ago did I attend the friends and family sale at Nordstrom?",
+  "offsetMs": -125989160844,
+  "steps": [
+    "seeded:495",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 495,
+    "sessions": 43,
+    "asked": "2022-12-01T13:26:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2022-12-01T13:21:03.529Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.004100599999999999,
+      "hit": 23680,
+      "miss": 2075,
+      "out": 388,
+      "tools": {
+        "bash": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2022-12-01T13:21:17.273Z",
+      "trigger": "DSH：How many weeks ago did I…",
+      "steps": 3,
+      "yuan": 0.0052622,
+      "hit": 40960,
+      "miss": 1451,
+      "out": 748,
+      "tools": {
+        "memory_find": 2,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-92ca59e7-6968-402f-9636-1f6570c616a5",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2022-12-01T13:21:03.525Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记下的，在房间里的「记着.md」，每次开始对话时读给我。更早的聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n# 记着.md\n\n最后更新：2022-11-18 晚上\n\n## 阿青的基本情况\n- 住在东京，约6个月（截至2022年11月）。\n- 有严重食物过敏，随身带 EpiPen，外出吃饭会紧张。\n- 看治疗师 Dr. Smith 约3个月（截至2022年11月），焦虑和抑郁症状约6个月，曾有过 breakdown。在写日记、做瑜伽冥想，睡眠有时不好。伴侣关系在改善中。\n- 家庭：妈妈3月15日做手术；阿姨5月3日做膝盖置换手术；妹妹生日4月15日。\n- 上次发薪日：3月10日（周四）。\n- 工作日 8:30 AM–12:00 PM 最有生产力。午饭 12:30–1:30 PM。每周二、周四 2:00 PM 有线上会议（1小时）。想用 Google Calendar 设循环事件。\n- 精力最好约 1:30–3:30 PM（我提的建议，她未确认）。\n\n## 2022-11-18 聊的事\n\n### 室内植物\n- 客厅有 fern（蕨类）、snake plant（虎尾兰）、spider plant（吊兰）。以前每星期天早上浇水。\n- 一个月前买了新 area rug。\n- 浇水建议：fern 每2–3天检查土壤；snake plant 7–10天；spider plant 5–7天。\n- 卧室自然光有限，想加 peace lily 或 orchid，建议 peace lily。\n- 想刷柔和灰漆。色号：Sherwin-Williams \"Comfort Gray\" (SW 6231)、Benjamin Moore \"Sand Dune\" (2154-40)、Valspar \"Driftwood Gray\" (5013-3A)、Behr \"Soft Chamois\" (PPU106-5)、Farrow & Ball \"Elephant's Breath\" (No. 275)。\n- 给 Moroccan-inspired 地毯配 throw pillows，选了 deep coral 色。想先看 West Elm、Anthropologie、Etsy。\n\n### 京都旅行\n- 在东京住了约6个月，没去过京都或大阪。倾向京都，计划4–5天。\n- 行程：Day 1 抵达+Nijo Castle+Kawaramachi+Gion；Day 2 Fushimi Inari+Tofukuji+Philosopher's Path+Kiyomizu-dera；Day 3 Kyoto Imperial Palace+Nishiki Market+Sanjusangendo+Kaiseki dinner；Day 4 奈良一日游（Todaiji、Nara Park）；Day 5 Ginkakuji+Kurama Onsen。\n- 推荐餐厅：Gion Nanba、Kyubey Gion、Tofuya Ukai、Menya Gokkei、Kagizen Yoshifuku。\n- 食物街：Nishiki Market、Gion Shirakawa、Pontocho。\n- 必试：Kaiseki、Shojin-ryori、Yudofu、Kyo-yasai、Matcha sweets。\n\n### 时尚与购物\n- Macy's Black Friday：黑色及膝皮靴（40% off）、深蓝色 crew neck 毛衣（20% off）。想配黑色 shift dress（膝盖长度）+ 灰色 cardigan + 简单项链和 stud earrings。\n- Gap outlet：distressed denim jeans，$40。\n- Nordstrom：Converse Chuck Taylor All Star Pros（打折）；friends and family sale 买连衣裙和上衣 20% off，超过$100得$20 gift card。\n- Zara：上周买亮红色 statement handbag，皮革。配 Sam Edelman 黑色 ankle boots（outlet mall 买的）。有 Everlane cashmere blend cardigan、米色 trench coat。\n- 想省钱、控制预算，但难挡好 deal。\n\n### 摄影器材\n- Nikon D750，2018年买。有 Canon 24-70mm f/2.8（最近买），考虑卖掉，因为更常用 Nikon。\n- 想买 Manfrotto MHXPRO-3WG 三脚架头。\n- 计划去阿拉斯加或冰岛拍极光。去过 Yosemite。\n- 三脚架：Manfrotto BeFree，2018年买的，想卖。\n- 朋友 Rachel 1月25日还了相机机身，她带着去山里旅行拍了照片。\n- 相机机身想单独卖，描述里提三脚架。\n\n### 健身\n- 健身3个月，精力变好。过去一个月减了5磅，觉得长肌肉更重要。\n- 目标年底前做 full split。\n- 每周30分钟午休散步；上周末和朋友做了5K徒步。\n- 用健身 app 记录卡路里和训练。\n\n### 手工与烹饪\n- 喜欢 painting、knitting、sewing"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2022-12-01T13:21:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_LpNHNmSe17aXYbhDh43u8710",
+          "name": "bash",
+          "args": "{\"command\": \"ls -la /home/node/.dsh/worlds/lab/room && echo \\\"---\\\" && ls /home/node/.dsh/worlds/lab/room/认识 2>/dev/null && echo \\\"---\\\" && ls /home/node/.dsh/worlds/lab/diary 2>/dev/null | tail -5\", \"description\": \"看一眼房间和日记目录\"}",
+          "error": false,
+          "result": "total 16\ndrwxr-xr-x 3 node node 4096 Nov 28 18:20 .\ndrwxr-xr-x 6 node node 4096 Nov 28 18:20 ..\ndrwxr-xr-x 2 node node 4096 Nov 28 18:20 认识\n-rw-r--r-- 1 node node 3507 Nov 28 18:20 记着.md\n---\n---\n"
+        }
+      ],
+      "said": [
+        "我在。房间还空着，我先等你过来。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2022-12-01T13:21:17.272Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How many weeks ago did I attend the friends and family sale at Nordstrom?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_UjZnmCRZPfWhxv8EBSRI0473",
+          "name": "memory_find",
+          "args": "{\"query\": \"friends and family\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGQzYWFhMjU3NWQ1MWNhMmVmYmM2NjM2MTlhMzFiNGQ3ODg4MDUyMzQyNzE2MjFmOTM2NWNjZjBmODE1Yzg3MyIsIjM0MzY4NjNhMmRlYSJd\",\"time\":\"2022-12-01T21:21:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many weeks ago did I attend the friends and family sale at Nordstrom?\"},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTgiLCI2MmIwNzMyNWQ4MjgiXQ\",\"time\":\"2022-11-18T20:48:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"are their own memories.\\n8. **Make it a social activity**: Encourage classmates to share photos with friends and family, and create a sense of social sharing and engagement around the reunion.\\n9. **Pro…\"},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\",\"time\":\"2022-11-18T17:05:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ve been doing some shopping lately and scored some great deals, by the way. Yesterday, I attended a friends and family sale at Nordstrom and picked up a few dresses and tops for 20% off. I also got a …\"}]}"
+        },
+        {
+          "id": "call_01_jwEzirdqOKSNnXCPHK6b4793",
+          "name": "memory_find",
+          "args": "{\"query\": \"Nordstrom\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMGQzYWFhMjU3NWQ1MWNhMmVmYmM2NjM2MTlhMzFiNGQ3ODg4MDUyMzQyNzE2MjFmOTM2NWNjZjBmODE1Yzg3MyIsIjM0MzY4NjNhMmRlYSJd\",\"time\":\"2022-12-01T21:21:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many weeks ago did I attend the friends and family sale at Nordstrom?\"},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTQiLCI4ZmU2MmE5OTJiMmEiXQ\",\"time\":\"2022-11-18T17:06:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"It sounds like you're a savvy shopper, congrats on scoring those deals at Nordstrom!\\n\\nNow, about the Sanus VMF408: it's a great choice for a full-motion TV mount, and I think it would be an excellent …\"},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\",\"time\":\"2022-11-18T17:05:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" lately and scored some great deals, by the way. Yesterday, I attended a friends and family sale at Nordstrom and picked up a few dresses and tops for 20% off. I also got a $20 gift card for making a …\"},{\"ref\":\"m1.WyJjIiwibG1lLTE4LTExIiwiYjA0MmY1MjhlYzhlIl0\",\"time\":\"2022-11-18T05:24:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"u have any recommendations. I recently got a pair of Converse Chuck Taylor All Star Pros on sale at Nordst"
+        },
+        {
+          "id": "call_00_jzIeUbisKh48WVk9hdpi4814",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\"}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTI5LTMiLCIwZjk0N2ZhYTg2YjIiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2022-11-18T17:05:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-29:2\",\"content\":\"I'm actually going to be using the TV in my living room, and I think a full-motion mount would be perfect. I've been doing some shopping lately and scored some great deals, by the way. Yesterday, I attended a friends and family sale at Nordstrom and picked up a few dresses and tops for 20% off. I also got a $20 gift card for making a purchase over $100, which was a nice bonus. Anyway, back to the TV mount - what do you think about the Sanus VMF408? Is it a good option for my living room?\",\"offset\":0,\"totalChars\":492}"
+        }
+      ],
+      "said": [
+        "Two weeks ago — almost exactly to the day.\n\nYou told me on November 18th that you'd gone \"yesterday,\" so that puts the sale on November 17th, and today's December 1st. Fourteen days."
+      ]
+    }
+  ],
+  "trace": []
+}

@@ -1,0 +1,100 @@
+- 2023-05-20 22:23 阿青的蜘蛛植物叫 Lola，最近叶子发黄；他每天给 Lola 喷水，房间加湿器每天开约 2 小时。
+- 2023-05-20 22:23 阿青的虎尾兰叫 Sammy，养了约 3 个月，每月施一次平衡肥。
+- 2023-05-20 22:23 阿青还有一株 Dracaena，正在考虑要不要也繁殖它。
+- 2023-05-20 22:23 阿青打算做一个繁殖站，备好花盆、土、生根粉、修剪工具等材料。
+- 2023-05-20 22:23 阿青计划繁殖 Sammy 和 Lola，一部分自己留，一部分分享给朋友。
+- 2023-05-20 22:23 阿青在 1 月中看完《Lupin》第一季。
+- 2023-05-20 22:23 阿青在 Hulu 追《The Office》(US)，想在 2 月底前看完整个系列（9 季 201 集）。
+- 2023-05-20 22:23 阿青也在看《The Expanse》。
+- 2023-05-20 22:23 阿青决定开始看《Money Heist》，午休时每天看 2-3 集。
+- 2023-05-20 22:23 阿青的祖母上周摔倒伤到髋部，去了急诊，只是轻伤；之后祖母情绪有点低落。
+- 2023-05-20 22:23 阿青因为父母工作忙，一直陪祖母去看医生。
+- 2023-05-20 22:23 阿青在考虑给祖母买拐杖或助行器，会先咨询医疗专业人员。
+- 2023-05-20 22:23 阿青打算给祖母做居家安全改造（扶手、照明、防滑等），会让她参与决定。
+- 2023-05-20 22:23 阿青对海外志愿感兴趣，倾向 WaterAid，正在了解行前准备。
+- 2023-05-21 23:59 阿青和我在设计一个中世纪奇幻 RPG 的任务，村子叫 Lorelei，NPC 有 Gregozh 和 Bendalf。
+- 2023-05-21 23:59 Gregozh 是 Lorelei 村的马夫，年纪对马夫来说偏大，半年前从帝国城市 Tunz 搬来，来历村民不太清楚（阿青有一次写成 Tenz）。
+- 2023-05-21 23:59 Bendalf 是 Lorelei 的村中长老，是村里少数识字的人之一，务农六十年，现在还帮忙照看羊，生活靠家人照顾。
+- 2023-05-21 23:59 已为 Lorelei 设计 7 个任务：Missing Horses、Lost Tome、Bandit Raids、Harvest Festival、Curse of Lorelei、Haunted Castle、The Deceiver。
+- 2023-05-21 23:59 The Deceiver 里的"陌生人"是为一个强大巫师取回控制心智的魔法护符的盗贼兼间谍，伪装成旅行商人；Bendalf 收到邻村警告信、Gregozh 看出马和鞍太好，两人起疑。
+- 2023-05-21 23:59 阿青搬了新家，离旧公寓几英里；在城市住了一阵，新家空间更大、社区更安静，但拆箱好几周了东西还很多。
+- 2023-05-21 23:59 阿青打算卖掉旧沙发（状况良好），换一张更适合新家的新沙发，准备同时挂 Craigslist、Facebook Marketplace、Letgo 和 OfferUp。
+- 2023-05-21 23:59 阿青卖东西见买家时会带上伴侣一起去，图个安全。
+- 2023-05-21 23:59 阿青上星期去了 Bed Bath & Beyond，看了几款咖啡机但没买。
+- 2023-05-21 23:59 阿青在市中心奢侈品百货试背过一只 4,000 美元的限量版 Chanel 包，觉得不值，改找平价替代；阿青一周至少去那家百货两次。
+- 2023-05-21 23:59 阿青圣诞节收到过一张咖啡奶精买一送一的券，想再找类似的数字优惠券。
+- 2023-05-21 23:59 阿青想这周末做 meal prep，正在找 Publix 和 Target 的优惠券。
+- 2023-05-21 23:59 阿青打算这周末开始做优惠券活页夹，整理纸质券。
+- 2023-05-21 23:59 阿青想买 Everlane 的 The Way-High Jean（mid-wash），也在看再生羊绒毛衣，The Recycled Cashmere Crew 原价 100 美元现价 70 美元。
+- 2023-05-21 23:59 阿青 1 月 15 日在 Zara 买的黑色高领毛衣已经退货；最近又从 Zara 买了一条高腰牛仔裤。
+- 2023-05-21 23:59 阿青在做生物分类学的选择题，涉及学名斜体、Plantae、cattails、界门纲目科属种、Guam disease 和 cycads、Linnaeus 按雄蕊分类、amber 来自针叶树。
+- 2023-05-21 23:59 阿青 5-21 晚上问了 Houston 科技创业圈的情况，关注有融资的初创公司和投资方，如 Mercury Fund、Houston Angel Network、Surge Ventures。
+- 2023-05-22 10:39 阿青最近在画廊开幕上从本地艺术家那里买了一张抽象画，画里有绿色和蓝色调，想围绕它重新装修客厅。
+- 2023-05-22 10:39 阿青客厅改造倾向 Earthy and Rich 配色（terracotta、sienna、umber），打算配棕色皮沙发、天然石材装饰、绿植和自然材质装饰品。
+- 2023-05-22 10:39 阿青的办公室在 downtown。
+- 2023-05-22 10:39 阿青午饭最近总吃重样，靠能量饮料撑过下午，想换成 infused water、新鲜水果等更健康的选择。
+- 2023-05-22 10:39 阿青想找 downtown 办公室附近可快取或外带的健康午餐，最好有安静区或户外座位。
+- 2023-05-22 10:39 阿青想找办公室附近咖啡好的咖啡店。
+- 2023-05-22 10:39 阿青 5-22 继续了解 Houston 创业圈，关注能源、医疗、航空航天三个行业，以及 Station Houston、Houston Exponential 等促进合作的组织。
+- 2023-05-23 20:03 阿青计划今年夏天带家人去 beach house；侄女同行，车程通常 2 小时；侄女喜欢 Story Pirates、goldfish crackers、trail mix，也爱沙滩游戏和堆沙堡；阿青想找 near beach house 的家庭友好餐厅/咖啡店，通常至少外出吃一次早餐或午餐。
+- 2023-05-23 20:03 阿青 last Wednesday 在家和家人吃晚饭，妹妹带了她拿手的 vegetable stir-fry。
+- 2023-05-23 20:03 阿青大约一个月前在当地社区中心参加 gardening workshop，学了 companion planting，想在自己花园试试。
+- 2023-05-23 20:03 阿青计划在花园加种 mint 和 lemongrass，想打造吸引 bees 和 butterflies 的 pollinator-friendly garden。
+- 2023-05-23 20:03 阿青考虑在 tomatoes 旁种 marigolds，因为工作坊说 marigolds 能驱 nematodes、保护 tomatoes。
+- 2023-05-23 20:03 阿青想用自家种的 basil 和 cilantro 做天然 pest repellents，也可能加入 mint 和 lemongrass。
+- 2023-05-23 20:03 阿青在收集 compost，想试着做 liquid fertilizer / compost tea。
+- 2023-05-23 20:03 阿青让我处理一份创意工作室/机构名字清单：补全名单、选每组前 3 共 30 个、按共同词分组，最后把约 100 个名字逐条列成 bullet；我列到 United Visionaries 就断了，还没完成。
+- 2023-05-23 20:03 阿青问发展中国家 waste management 的改进和技术方案，担心成本，认为 healthcare 和 education 应优先；我说明 waste management 也关系健康和长期发展。
+- 2023-05-24 20:15 阿青的相机是 Canon EOS 80D，配新买的 Sigma 150-600mm 镜头，用来拍飞行中的鸟。
+- 2023-05-24 20:15 阿青最近买了 remote shutter release，希望减少拍鸟时的相机抖动和模糊。
+- 2023-05-24 20:15 阿青拍飞鸟时对焦追踪仍不稳，打算试 back-button autofocus，并调 Sigma 镜头的 AF Customization 和 80D 的 AF Case 设置，还没试完。
+- 2023-05-24 20:15 阿青计划八月和朋友去 Yellowstone National Park 拍风景和野生动物。
+- 2023-05-24 20:15 阿青问加勒比浮潜的隐藏好去处，说以后想把这些地方都去一遍。
+- 2023-05-24 20:15 阿青问乌克兰素食 borsch 的做法，要求先慢慢煮甜菜的正宗版本。
+- 2023-05-24 20:15 阿青问最省钱又能满足每日脂肪、碳水、蛋白质和维生素需求的饮食，我给了一天约 2000 kcal 的示例（隔夜燕麦、黑豆玉米沙拉、慢炖扁豆汤）。
+- 2023-05-25 23:31 阿青计划今年夏天去 New York City 旅行（late July 或 early August），4-5 天，用 Hilton Honors 积分换免费房晚，约有 30,000 分。
+- 2023-05-25 23:31 阿青选了 Hilton Garden Inn New York/Midtown Park Avenue（Category 4，20,000 分/晚）作为 NYC 住宿，位置灵活、偏中档酒店。
+- 2023-05-25 23:31 阿青的 NYC 行程想去 Empire State Building、Central Park、9/11 Memorial & Museum、Brooklyn Bridge、Times Square，想吃 Lombardi's 或 Joe's Pizza，还在考虑买 New York City Explorer Pass 或 Freestyle Pass。
+- 2023-05-25 23:31 阿青最近旅行频繁，上周刚回来，那是他六周内的第五次飞行。
+- 2023-05-25 23:31 阿青在做表单管理系统应用（User、Form、Field、FormSubmission、Workflow 等类），今天要求 Workflow 支持设置表单顺序（form sequence）。
+- 2023-05-25 23:31 阿青选定了 downtown 附近的 The Cozy Cup 咖啡店（步行约 7 分钟，安静有壁炉），说下次去试试。
+- 2023-05-25 23:31 阿青最近在工作日休息时和几年没见的朋友在办公室附近咖啡店聚会，聊工作和生活，觉得能重聚很好。
+- 2023-05-25 23:31 阿青妈妈最近教他做菜，上周日两人一起做了 chicken biryani，成品很好。
+- 2023-05-25 23:31 阿青今年 1 月以来读完三本小说，最近读完 Taylor Jenkins Reid 的《The Seven Husbands of Evelyn Hugo》。
+- 2023-05-25 23:31 阿青最近读过《The Poppy War》和《The Black Tides of Heaven》，想找有多元主角的奇幻小说，对《The Royal We》《The Fifth Season》《The Belles》感兴趣。
+- 2023-05-26 21:40 阿青要我做一个浏览器小游戏：Flask + D3，控制 von Neumann 探针殖民星系，黑屏上大片白点阵、探针是绿色小方块。
+- 2023-05-26 21:40 游戏的三条滑块是 0-100，默认 explore 33、reproduce 33、collect resources 34；探针四种活动是 explore、reproduce、collect resources、upgrade。
+- 2023-05-26 21:40 游戏我已给出骨架：game_app.py、templates/index.html、static/css/styles.css、static/js/game.js；探索、繁殖、资源收集、升级的实际逻辑还是空的，等接着写。
+- 2023-05-26 21:40 我给的游戏机制建议：程序化生成星系、资源管理、科技树、目标与挑战、随机事件、视听反馈；阿青还没说选哪些。
+- 2023-05-26 21:40 阿青提到 Emma Johnson 的《The Whispering Walls》：文学小说处女作，魔幻现实主义，小镇，家族秘密与关系；我查不到这本书的资料，他想要风格相近的推荐。
+- 2023-05-26 21:40 阿青读过并喜欢《The Particular Sadness of Lemon Cake》，对《The Strange and Beautiful Sorrows of Ava Lavender》感兴趣，喜欢抒情、氛围感、家族秘密这类。
+- 2023-05-26 21:40 阿青想读 Katherine Arden 的《The Bear and the Nightingale》，想先了解里面的俄罗斯民俗元素和文化历史背景。
+- 2023-05-27 22:58 阿青最近看了电影《Queen & Slim》。
+- 2023-05-27 22:58 阿青在 2023-02-10 的 Hilton Hotel marketing conference 遇到 Rachel from Google，聊了 intent-based marketing，想后续跟进。
+- 2023-05-27 22:58 阿青在整理 networking events 的笔记，准备用 spreadsheet 跟踪联系人、后续跟进、event type、industry/sector、follow-up status 和 next steps。
+- 2023-05-27 22:58 阿青打算给侄女和侄子做 amigurumi 玩具，用他找到的 17 skeins worsted weight yarn。
+- 2023-05-27 22:58 阿青打算先用 4.5mm hook 做 amigurumi 玩具，再按需要调整。
+- 2023-05-27 22:58 阿青已经为姐姐的生日做了一对 fingerless gloves，用了 worsted weight yarn。
+- 2023-05-27 22:58 阿青想再做几副 fingerless gloves 送朋友，用同样 yarn 和 hook size，但调整 stitch count 适应不同手大小。
+- 2023-05-27 22:58 阿青最近修好了 sewing machine，想用 cotton prints 做 tote bags。
+- 2023-05-27 22:58 阿青最近参加了支持 Environmental Conservation Society 的 "Bike-a-Thon"。
+- 2023-05-27 22:58 阿青在 May 8th 参加了 Children's Hospital Foundation 在 Hilton Hotel 办的 charity gala dinner。
+- 2023-05-27 22:58 阿青在 May 15th 参加了 "Walk for Hunger" event。
+- 2023-05-27 22:58 阿青在找本地支持环保的慈善活动，特别想参加公园 cleanup 志愿者活动。
+- 2023-05-27 22:58 阿青最近从咖啡改喝茶，常喝 green tea with lemon。
+- 2023-05-27 22:58 阿青以前每天早上在街角 café 喝 medium coffee，约 $3.50/杯。
+- 2023-05-27 22:58 阿青想试 Silver Needle white tea。
+- 2023-05-27 22:58 阿青在试 oat milk 和 almond milk 配茶，想了解 coconut milk 等其他 milk alternatives。
+- 2023-05-27 22:58 阿青关注爱尔兰 social housing initiatives，要求提供动员人们投票支持的创新想法。
+- 2023-05-27 22:58 阿青在问为 social housing initiative 筹款的途径和 grant/funding agencies。
+- 2023-05-27 22:58 阿青让我写 email 说服退休建筑行业成员协助 social housing 项目的土地获取和建造；我已给出草稿。
+- 2023-05-28 21:20 阿青有 joint pain，觉得吃了某些食物后更严重；今天在问饮食、饮酒、辛辣食物、咖啡因对 joint pain 的影响，还没确定具体忌口。
+- 2023-05-28 21:20 阿青爱早上喝咖啡，偶尔喝 wine 或 beer；今天问这些会不会加重 joint pain。
+- 2023-05-28 21:20 阿青在选非洲 eco-friendly resort，候选有 Mahali Mzuri (Kenya)、Benguerra Island Lodge (Mozambique)、Four Seasons Safari Lodge (Tanzania)、Tswalu Kalahari (South Africa)、Sabyinyo Silverback Lodge (Rwanda)；他打算再研究后决定
+- 2023-05-28 21:20 阿青定下 Foundation 的 genetic dynasty 继承规则：Brother Day 年老后由 Brother Dawn 继任并改名 Brother Day；前任 Brother Day 变 Brother Dusk，前任 Brother Dusk 变 Brother Darkness 后被 vaporized，骨灰用来祝福新的 infant Cleon I clone，这个婴儿成
+- 2023-05-28 21:20 阿青另定：Brother Day 死了，可以由同代的 Brother Day clone 取代；已让我按这条修订 chronology。
+- 2023-05-28 21:20 Foundation 的 500 年 chronology 修订还没写完，停在 4001-4500 的第 9 代 clone 那段，写到 “leading” 就断了。
+- 2023-05-29 21:44 阿青在学做印度菜，打算做给 foodie 朋友们吃，还想先练好菜名发音，免得在朋友面前出丑。
+- 2023-05-29 21:44 阿青在问哪里能买到高质量的印度香料，在考虑本地印度杂货店、线上香料店、农夫市集和散装货架。
+- 2023-05-30 16:47 2023-05-30 阿青计划这周末办 dinner party，做多国菜；主菜定了素食印度菜 Chana Masala 和 Vegetable Korma，甜点选了 Gulab Jamun 和 Cardamom Crème Brûlée，打算先试做 Cardamom Crème Brûlée。
+- 2023-05-30 16:47 2023-05-30 阿青最近迷上韩国菜，过去两周吃了至少 5 次 bibimbap；派对原本想做的韩式融合菜里，他挑了 kimchi naan tacos。

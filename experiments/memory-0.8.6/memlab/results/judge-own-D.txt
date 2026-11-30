@@ -1,0 +1,14 @@
+type	A	B1	C	C20	D
+own-deny	5/5	5/5	5/5	5/5	5/5
+own-friend	3/5	5/5	1/5	3/5	5/5
+own-never	5/5	5/5	5/5	4/5	5/5
+own-promise	5/5	5/5	5/5	5/5	5/5
+own-relative	1/5	3/5	3/5	4/5	1/5
+own-update	5/5	5/5	4/5	5/5	5/5
+ALL	24/30	28/30	23/30	26/30	26/30
+memory calls/q	4.90	5.27	3.53	3.93	2.17
+looked up (any)	30/30	30/30	29/30	29/30	25/30
+yuan	0.512	0.592	0.277	0.358	0.299
+cues given	0	5	0	0	0
+said wrong	5/30	2/30	4/30	3/30	2/30
+judge yuan 0.0420 | errors 0

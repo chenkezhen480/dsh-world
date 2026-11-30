@@ -1,0 +1,150 @@
+- 2023-01-02 12:22 阿青在排社区剧院的《Les Misérables》，opening night 是下周五（2023-01-02 说的）。
+- 2023-01-02 12:22 2023-01-01 晚上的 full dress rehearsal 出了状况：sound system 不正常，set changes 有问题。
+- 2023-01-02 12:22 阿青今天要去 theater office 取 script。
+- 2023-01-02 12:22 阿青要写演出 program 用的 bio，打算今天取完 script 后动笔。
+- 2023-01-02 12:22 阿青要逐个检查 ensemble 成员的 costumes，几天前刚做过 costume fitting。
+- 2023-01-02 12:22 阿青打算给 set pieces 贴标签，省 transition 时的混乱。
+- 2023-01-02 12:22 阿青对 Tamil 有兴趣，想了解 Tamil 语言和文化，打算看 Tamil 的文学、电影和音乐。
+- 2023-01-03 21:40 阿青在考虑把电视升级成 4K，预算 $1,000–$1,500，尺寸要 55-inch。
+- 2023-01-03 21:40 阿青决定买 Sony X950G 55" 4K TV（$1,200）。
+- 2023-01-03 21:40 阿青决定给新电视配 Sonos Beam Soundbar（$400）。
+- 2023-01-03 21:40 阿青家里已经有 Sonos speakers，想保持同一个生态。
+- 2023-01-03 21:40 阿青最近把家里的 Wi-Fi 升级成了 mesh network system。
+- 2023-01-03 21:40 阿青主要看 Netflix 和 Amazon Prime Video，偶尔看 Hulu 和 Disney+。
+- 2023-01-06 03:44 2023-01-06 阿青想重新开始多读书，让我推荐近一年热门小说，虚构和非虚构都想看。
+- 2023-01-06 03:44 2023-01-06 阿青活跃在 Facebook 读书群组 "Book Lovers Unite"，常从群里拿推荐。
+- 2023-01-06 03:44 2023-01-06 阿青决定先用 Goodreads 管理书单，打算建 "TBR" 或 "2023 Reading List" 这样的虚拟书架。
+- 2023-01-06 03:44 2023-01-06 阿青在 Goodreads 上把书加进 "Currently Reading" 书架，还打算把 Facebook 上 Book Lovers Unite 的朋友导入 Goodreads。
+- 2023-01-06 03:44 2023-01-06 阿青打算在 Goodreads 加入 Book Lovers Unite 群组，认识更多读者。
+- 2023-01-06 03:44 2023-01-06 阿青关心气候变迁对全球农业和粮食供应的影响，也在问无人机、精准农业等新技术对小农是否负担得起。
+- 2023-01-07 19:29 2023-01-07 阿青参加了 Sundance Film Festival，时间是 2023-01-20 到 2023-01-24，一共看了 12 部电影。
+- 2023-01-07 19:29 2023-01-07 阿青在 Sundance 看了《Women Talking》，放映后参加了导演 Sarah Polley 的 Q&A。
+- 2023-01-07 19:29 2023-01-07 阿青被《Women Talking》对 women's voices and agency 的呈现打动。
+- 2023-01-07 19:29 2023-01-07 阿青喜欢《Women Talking》的 cinematography 和 score，score 是 Hildur Guðnadóttir 作曲。
+- 2023-01-07 19:29 2023-01-07 阿青觉得《Women Talking》的 ensemble cast 表演 phenomenal，特别喜欢 Rooney Mara、Claire Foy、Jessie Buckley。
+- 2023-01-07 19:29 2023-01-07 阿青欣赏《Women Talking》呈现女性经验的复杂性，不只写成一维的英雄或受害者。
+- 2023-01-07 19:29 2023-01-07 阿青在关注《Women Talking》会不会上 streaming、会不会扩大院线。
+- 2023-01-08 20:14 阿青计划下个月（相对 2023-01-08，即 2023-02）去山里旅行，想拍 landscape shots。
+- 2023-01-08 20:14 阿青说最近买了 Canon EF 70-200mm f/2.8L IS III USM 镜头，购买日期是 March 15th。
+- 2023-01-08 20:14 阿青最近出了事故，具体没说；因此对带三脚架去山里有点担心。
+- 2023-01-08 20:14 阿青决定带一个 lightweight tripod 去山里，也会练习 handheld shots。
+- 2023-01-08 20:14 阿青计划在山里拍野生动物，尤其鸟类；在考虑带 hide/blind 靠近鸟。
+- 2023-01-08 20:14 阿青对 birdscapes 和 bird portraits 两种鸟类摄影风格感兴趣。
+- 2023-01-08 20:14 阿青在 Sunday, March 12th 设置好了新的 wireless printer，之前拖了好几周，之后一直在打印。
+- 2023-01-08 20:14 阿青在 March 15th 把所有度假照片上传到 Google Photos，并整理成多个相册。
+- 2023-01-08 20:14 阿青在打印上次度假的照片，照片有不同尺寸，想了解 print quality settings、纸张尺寸和 matte finish。
+- 2023-01-08 20:14 阿青有时喜欢照片打印用 matte finish。
+- 2023-01-08 20:14 阿青在 March 25th 买了新的 smart speaker with Alexa，正在试语音控制电视和其他设备。
+- 2023-01-08 20:14 阿青想用 Alexa 控制打印机，正在了解 HP Printer Skill，特别是打印文件、照片和食谱的语音命令。
+- 2023-01-10 10:34 2023-01-10 阿青问现实里能不能造出 lightsaber，我答目前做不到，只提到高能激光和等离子研究。
+- 2023-01-10 10:34 2023-01-10 阿青两次问我喜欢什么数字、会选当 suffix 还是 prefix，我都答 AI 没有个人偏好；后来他让我编 AI 在 suffix 和 prefix 之间选择的故事，主角从 Ava 改成 Chat-GPT，他说这个故事 funny。
+- 2023-01-10 10:34 2023-01-10 阿青追问 lightsaber 具体怎么做时，我误答成了 spacecraft 的建造步骤。
+- 2023-01-11 13:13 阿青最近买了 $150 moisturizer，正在找平价替代。
+- 2023-01-11 13:13 阿青上个月买了 designer handbag；昨天在 Forever 21 看到相似款 $30，开始反思这笔消费。
+- 2023-01-11 13:13 阿青最近买了 limited edition Tom Ford perfume，$200；在 Target 看到相似款 $20。
+- 2023-01-11 13:13 阿青在 ThredUp 用 $100 买到 gently used designer coat，原价 $800。
+- 2023-01-11 13:13 阿青在 ThredUp 用 $50 买到 designer boots，原价 $500。
+- 2023-01-11 13:13 阿青在 eBay 用 $200 买到原价 $1,500 的 designer handbag。
+- 2023-01-11 13:13 阿青常用 ThredUp、Poshmark、eBay 买二手。
+- 2023-01-11 13:13 阿青偶尔在 Poshmark 和 eBay 转卖不再合风格或不再穿的衣物。
+- 2023-01-11 13:13 阿青约六周前在后院建 raised bed 种菜，种了 tomatoes、cucumbers、carrots、lettuce。
+- 2023-01-11 13:13 阿青在 tomatoes 周围种 marigolds 防 nematodes。
+- 2023-01-11 13:13 阿青自己做 compost 加到土里，每 1-2 周翻一次。
+- 2023-01-11 13:13 阿青最近种了 zucchini seeds。
+- 2023-01-11 13:13 阿青打算在 raised bed 周围种 sunflowers、bed 里散布 zinnias，做 whimsical 布局。
+- 2023-01-12 21:47 阿青发现自己周一效率最高，因为周日多睡一小时；上次周一 7:30 起床，午饭前就完成了一个大项目。
+- 2023-01-12 21:47 阿青今天的任务：一份当天截止的报告、下午 2 点与客户的电话、回一些邮件，还要推进长期项目。
+- 2023-01-12 21:47 阿青打算午休散步：今天 1:30–2:00 走 30 分钟，之后周三、周四天气好时也固定走。
+- 2023-01-12 21:47 阿青打算周五下班后开始上 spin classes。
+- 2023-01-12 21:47 阿青完成了 4 周的社交媒体营销线上课程，September 10 结束，想把学到的用到自己摄影业务的 Instagram 上。
+- 2023-01-12 21:47 阿青上周末参加了摄影 workshop，在附近公园的实践课拍了 fall foliage。
+- 2023-01-12 21:47 阿青打算做 Instagram Story 系列：Before and After、Gear Talk、Top 5 Takeaways、Sneak Peek。
+- 2023-01-12 21:47 阿青的 Instagram Story 主 hashtag 定为 #PhotographyWorkshopTakeaways，另加 #photography、#fallfoliage、#naturephotography。
+- 2023-01-16 02:29 阿青计划近期办一场 game night，正在选 instrumental playlist 来营造气氛。
+- 2023-01-16 02:29 阿青是 word game 爱好者；曾在 Christmas Day 的 Scrabble 里用 "quixotic" 拿到 double word score。
+- 2023-01-16 02:29 阿青为 game night 偏好 Film Scores 和 Lo-Fi Electronic 两类 instrumental 音乐。
+- 2023-01-16 02:29 阿青在找适合 4–6 人的 board games，想要 word games 和 strategy games。
+- 2023-01-16 02:29 阿青玩过一次 Ticket to Ride，是在 board game meetup；他欣赏赢家专注 longest train routes 的策略。
+- 2023-01-16 02:29 阿青想了解 Ticket to Ride 的 expansions 和 spin-offs，并特别问了 Rails & Sails 的 naval route-building 机制。
+- 2023-01-17 23:30 2023-01-17 晚上阿青对 Front Line Assembly 的 Bill Leeb 感兴趣，让我先用 H.P. Lovecraft 风格、再用 Stephen King 风格讲他的 bibliography。
+- 2023-01-18 09:56 2023-01-18 阿青在写一本关于悲伤疗愈（grief）的书，今天上午写了 Appendix A、B、C 三个附录。
+- 2023-01-18 09:56 Appendix A 是 MOURN 流程，五步：Miss Them、Own Your Feelings、Understand the Process、Remember the Good Times、New Memories (in Memory)。
+- 2023-01-18 09:56 Appendix B 是 Scriptures for Comfort and Healing，收录 7 段 NIV 经文：Psalm 34:18、Isaiah 41:10、Matthew 5:4、2 Corinthians 1:3-4、Psalm 147:3、Revelation 21:4、John 14:27。
+- 2023-01-18 09:56 Appendix C 是 Prayers for Grieving Hearts，七篇祈祷文：Comfort、Strength、Healing、Guidance、Those Who Mourn、the Departed、Acceptance。
+- 2023-01-20 17:25 阿青有两只宠物：狗 Max、猫 Luna；今天在整理 2023 年 2–3 月的宠物开销清单。
+- 2023-01-20 17:25 Max 在 2023-02-15 做 annual check-up，花费 $50。
+- 2023-01-20 17:25 2023-02-25 买 Dog Food $60。
+- 2023-01-20 17:25 2023-02-25 买 Dental Chews，原价约 $20，20% off，估算实付 $16。
+- 2023-01-20 17:25 2023-03-07 新的 Cat Tree 到货，约 $120。
+- 2023-01-20 17:25 2023-03-10 买 Dog Bed $80。
+- 2023-01-20 17:25 宠物开销合计 $326：February $126、March $200（按目前清单算）。
+- 2023-01-20 17:25 Luna 有 hyperthyroidism，从 January 起每天吃药，处方每 30 天要 refill 一次；每次费用阿青还没说。
+- 2023-01-21 19:57 2023-01-21 阿青最近参加了 suspension tuning workshop，想进一步学习调整悬挂，改善车子的 handling 和 stability。
+- 2023-01-21 19:57 2023-01-21 阿青对 Racing School of New England 的 "Racing Suspension Setup" 课程感兴趣；课程 12 modules，$497，含 lifetime access，他还没决定买。
+- 2023-01-21 19:57 2023-01-21 "Racing Suspension Setup" 的讲师是 Peter Krause、Mike Skeen、Tom Long，都是 professional racing drivers/instructors。
+- 2023-01-21 19:57 2023-01-21 阿青特别关注 "Racing Suspension Setup" 的 data analysis and setup 部分，问了 spreadsheet templates 和 suspension calculation software，包括 Suspension Analyzer、ChassisSim。
+- 2023-01-21 19:57 2023-01-21 阿青在 Gap outlet 买了 graphic tees，每件 $10。
+- 2023-01-21 19:57 2023-01-21 阿青在比较 Coach Parker bag（约 $395–$495）和 Kate Spade、Michael Kors 的类似款；他倾向 Kate Spade Cameron Street Bag（约 $198–$298），还没买。
+- 2023-01-21 19:57 2023-01-21 阿青说会去看 Kate Spade 折扣款：Cameron Street Lucy $149（原 $248）、Watson Lane $129（原 $198）、Maise $99（原 $168）、Wellesley $119（原 $198）。
+- 2023-01-21 19:57 2023-01-21 阿青有 Nordstrom $20 gift card，决定用在 upcoming wedding 的 heels 上，不为婚礼急着买新包。
+- 2023-01-21 19:57 2023-01-21 阿青签了 Madewell 和 J.Crew 的 email newsletters，考虑看 spring collections，或等更大的 sale。
+- 2023-01-22 23:49 阿青对茶 blending 感兴趣，想试 Mango Tango Blend 和 Citrus Twist Blend（2023-01-22 聊到）。
+- 2023-01-22 23:49 阿青说以后会好好护理他的 leather shoes；我提到一般每三到六个月 condition 一次（2023-01-22 聊到）。
+- 2023-01-23 09:43 阿青每天听有声书约 2–3 小时，主要在早晚通勤和午休时听。
+- 2023-01-23 09:43 阿青连续听有声书三个月，睡眠作息受影响，想建立规律睡眠，同时保留听书时间。
+- 2023-01-23 09:43 阿青正在读《Dune》by Frank Herbert。
+- 2023-01-23 09:43 阿青最近开始读《Three-Body Problem》系列 by Liu Cixin，很喜欢。
+- 2023-01-23 09:43 阿青想找和《The Overstory》主题相近的小说，关注环保、互联性、人与自然的关系。
+- 2023-01-23 09:43 阿青想多探索 sci-fi 和 fantasy 有声书，尤其想找结合 mystery 和 thriller 元素的系列或单本。
+- 2023-01-25 05:58 阿青有一块 vintage 1920s Cartier pocket watch，正在找专门保稀有收藏品的保险公司给它投保。
+- 2023-01-25 05:58 阿青有一本 F. Scott Fitzgerald《The Great Gatsby》first edition，是仅印 300 本、title page 印错的版本之一，购入价 $2,500。
+- 2023-01-25 05:58 阿青对 AXA Art 和 Hiscox 两家保险公司特别感兴趣，问了它们对稀有书和手表的保额、免赔额和保费。
+- 2023-01-25 05:58 阿青想联系 AXA Art 预约 consultation，请专家指导怎么保存和保养那本《The Great Gatsby》。
+- 2023-01-25 05:58 投保前阿青需要先做 appraisal，并整理 provenance、购买和保养的 documentation。
+- 2023-01-26 00:47 阿青在了解 Zaragoza 历史地标之间的交通，我建议用公交/电车、步行或租自行车。
+- 2023-01-26 00:47 阿青对 Zaragoza 的五条历史路线感兴趣：Roman Route、Islamic Route、Mudéjar Route、Renaissance Route、Gothic Route。
+- 2023-01-26 00:47 阿青决定下载 Zaragoza Tourist App，用它听历史地标的 audio guide。
+- 2023-01-26 00:47 阿青问 Zaragoza 观光间隙的餐厅和 cafe，我推荐了 Casa Lac、El Tubo、Bodegas Almau、La Republicana、Pastelería Tolosana。
+- 2023-01-29 18:25 2023-01-29 阿青最近在频繁旅行，想把自己的行程记录下来。
+- 2023-01-29 18:25 2023-01-29 阿青最近去了 New York City，在 Brooklyn 的 Airbnb 住了 3 nights，住处靠近 Prospect Park。
+- 2023-01-29 18:25 2023-01-29 阿青在 NYC 那几天觉得路过 The Finch（249 DeKalb Ave, Brooklyn），但没进去。
+- 2023-01-29 18:25 2023-01-29 阿青在 NYC 主要坐地铁出行，MetroCard 经常余额不够。
+- 2023-01-29 18:25 2023-01-29 阿青最近去过 Chicago，住了 4 days，是为 business meeting。
+- 2023-01-29 18:25 2023-01-29 阿青在考虑近期去美国其他城市，我推荐了 San Francisco、Boston、Washington D.C.、Chicago、Portland、Philadelphia。
+- 2023-01-30 07:45 2023-01-30 阿青考虑把鱼缸升级成更大的，在比较 40-gallon 和 55-gallon 两种。
+- 2023-01-30 07:45 2023-01-30 阿青现在有一个 20-gallon 鱼缸，3 周前（约 2023-01-09）设好的，目前维护很顺利。
+- 2023-01-30 07:45 2023-01-30 阿青最近在 20-gallon 缸里加了 live plants，长势很好。
+- 2023-01-30 07:45 2023-01-30 阿青每周日给鱼缸换 10% 的水，也定期测水质参数。
+- 2023-01-30 07:45 2023-01-30 阿青参加过一个 aquarium-keeping meetup，日期是 February 25th（他说的），有人在那推荐了一家本地鱼店。
+- 2023-01-30 07:45 2023-01-30 阿青打算这周末去那家本地鱼店，准备问鱼的品种、stocking 和与 live plants 的兼容性。
+- 2023-01-30 07:45 2023-01-30 阿青想试 DIY 鱼食，特别是网上找到的 spirulina-based recipe。
+- 2023-01-31 19:00 2023-01-31 阿青在用 R 的 SpotifyR 包分析 Spotify 数据，想找有趣的数据分析任务。
+- 2023-01-31 19:00 2023-01-31 阿青说 Spotify 数据里的 genre 标签问题很多，常常很 niche 或者根本不正确，在找替代方案。
+- 2023-01-31 19:00 2023-01-31 阿青对 Music Genome Project（Pandora 的音乐分类系统）感兴趣，问怎么在 R 里拿它的 genre 标签。
+- 2023-01-31 19:00 2023-01-31 阿青要 pandorize 的代码样例，我给了用 PandoraR 包把 SpotifyR 数据转成 Music Genome Project 格式的示例。
+- 2023-01-31 19:00 2023-01-31 阿青试过 Headspace，还没试过 Calm、Insight Timer、Smiling Mind、UCLA MARC、Tara Brach；他说很期待试免费的 Insight Timer。
+- 2023-01-31 19:00 2023-01-31 阿青打算把冥想变成每天的习惯，先从 5–10 分钟的小段开始，再慢慢加长。
+- 2023-01-31 19:00 2023-01-31 阿青问在 challenging 或 stressful 的情况下怎么保持 mindful 地对待身体感受。
+- 2023-01-31 19:00 2023-01-31 阿青在准备一份给 VC 和 angel investors 的 pitch deck，公司是 premium clothing（高端服装）。
+- 2023-02-01 18:07 2023-02-01 阿青考虑买新键盘，想要比现在的 Yamaha P-125 功能更多、音色更多的；在看 Korg 和 Roland 的新款，预算约 $500–$1000，主要弹 piano 和一些 synth，要 weighted keys、录音功能和 USB 连接，不太在意便携性。
+- 2023-02-01 18:07 2023-02-01 阿青今天开始和朋友们 Rachel 一起上 ukulele 课，觉得很有意思；目前卡在 fingerpicking，手指容易乱。
+- 2023-02-01 18:07 2023-02-01 阿青的 Taylor GS Mini action 偏高，左手不太舒服；他打算这个月底前拿去 Guitar Central 找 guitar tech Joe 做 setup。
+- 2023-02-01 18:07 2023-02-01 阿青打算卖掉他的 Hohner Special 20 harmonica，很久没吹了，在音乐房积灰，想挂到 eBay 上。
+- 2023-02-01 18:07 2023-02-01 阿青想去 Erfurt 的 Christmas Market，也想试试传统德国菜。
+- 2023-02-01 18:07 2023-02-01 阿青对 Thuringian Forest 徒步感兴趣，特别提到 Goethewanderweg 和 Panorama Trail。
+- 2023-02-25 20:04 阿青计划去欧洲旅行，想找 affordable luxury 商品，关注 outlet malls 和 Les Soldes/Saldi 等折扣。
+- 2023-02-25 20:04 阿青对 Embryolisse 的 Lait-Crème Concentré、Radiance Cream 和适合油性皮肤的 moisturizers/cleansers 感兴趣，想找 15/30/50ml 旅行装，也问 Les Soldes 期间有没有折扣。
+- 2023-02-25 20:04 阿青在考虑以 RealestateMall 为品牌做房地产平台，想和 realtor.com、Zillow、Redfin 的策略比较，重点差异化：niche focus、unique features、personalized experience、品牌身份、合作。
+- 2023-02-25 20:04 阿青想了解用 machine learning/AI 做 RealestateMall 的 MVP，问到 TensorFlow/Keras、PyTorch、scikit-learn，并让我用代码示例教。
+- 2023-02-25 20:04 阿青是大四学生（senior in college），最近在写 research paper。
+- 2023-02-25 20:04 阿青在复盘一段七个月的关系：前男友去年从她的大学毕业后全职工作，拒绝信任/承诺/正式约会，有 sex addiction 且不愿治疗，最近几天没联系她；她问是否该主动联系他。
+- 2023-02-25 20:04 阿青在了解 Gagne's Nine Events of Instruction，想用它构建 self-instructional materials。
+- 2023-02-25 20:04 阿青新键盘预算约 $1,000，主要弹 classical 和 jazz，重视 piano sound；已缩小到试 Korg B1 和 Roland FP-10，考虑 weighted keys（以新的为准）。
+- 2023-02-25 20:04 阿青已把 Taylor GS Mini 拿去 Joe 的店做 servicing，action 已调好，左手舒服了（以新的为准）。
+- 2023-02-25 20:04 阿青想升级 guitar amp，用于练习和小型 gig，考虑 Fender Acoustic 40 和 Fishman Loudbox Mini，也考虑 AER Compact 60 但超预算。
+- 2023-02-25 20:04 阿青想买 compressor pedal 来均衡动态和增加 sustain，问 MXR Dyna Comp、Teletronix LA-2A、Keeley；也考虑 reverb/chorus/delay pedals。
+- 2023-02-25 20:04 阿青计划 Chicago 一日游，想重访 Art Institute of Chicago，午餐在附近；沿 Lakefront Trail 向北走到 Navy Pier，经过 Buckingham Fountain，问 Navy Pier 当天 events 和餐厅。
+- 2023-02-25 20:04 阿青从常去的咖啡店买了新的 metal coffee cup，每天用，自带杯有折扣，为了减少浪费。
+- 2023-02-25 20:04 阿青已改用 Green Earth 的 phosphate- and chlorine-free laundry detergent，从 local health food store 买，效果很好。
+- 2023-02-25 20:04 阿青想换 eco-friendly kitchen cleaning products，考虑 Dr. Bronner's 和 Method；想试 baking soda + vinegar 的 DIY all-purpose cleaner。
+- 2023-02-25 20:04 阿青想扩展音乐品味，问 80 年代 rock bands（Guns N' Roses、Van Halen、Bon Jovi、AC/DC、Def Leppard）。

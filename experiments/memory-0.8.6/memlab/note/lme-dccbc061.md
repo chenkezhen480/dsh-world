@@ -1,0 +1,90 @@
+- 2023-05-20 14:33 2023-05-20 阿青参加了全球 eBird count，提交了他在自己所在地区看到的鸟类清单。
+- 2023-05-20 14:33 2023-05-20 阿青说计划去 Pennsylvania 的 Raven's Peak State Park，时间定在 early April，重点想看水鸟。
+- 2023-05-20 14:33 阿青想在自家后院做一个 bird-friendly 环境，正考虑装 birdbath，问我怎么保持干净和安全。
+- 2023-05-20 14:33 2023-05-20 我一直在帮阿青写 Dubai 指南：已经写完 Chapter 10（购物点）、11（文化体验）、12（购物）、13（交通），他每次都说 continue writing，后面可能还要接着写。
+- 2023-05-20 14:33 2023-05-20 阿青聊到他对莎士比亚改编有兴趣：问过 Joel Coen 把 Macbeth 改成犯罪片 "Fled" 的动机，也提过看过一版性别反转的 Hamlet 改编。
+- 2023-05-21 07:14 阿青最近旅行多，想建旅行日志；他喜欢我给的模板，决定用 Day One（他有 iPhone）记录，想用照片和标签整理。
+- 2023-05-21 07:14 阿青的 Chicago 旅行：February 12-14 的周末，周五早上从 LaGuardia Airport (LGA) 飞过去，周日晚上回来；这是他过去一年第三次去 Chicago。
+- 2023-05-21 07:14 阿青最近每天早上看 Masters，支持 Tiger Woods，希望他赢。
+- 2023-05-21 07:14 阿青关注 NBA 季后赛，尤其关注 Los Angeles Lakers，想知道他们在 Western Conference 的排名和首轮对手。
+- 2023-05-21 07:14 阿青说每次 performance review 前都会焦虑；2023-05-21 说会用我给的准备建议。
+- 2023-05-21 07:14 阿青想改善工作表现，打算更好地给任务排优先级、多和同事协作；他问我推荐 project management app，我提了 Trello、Asana、Monday.com、Basecamp、Smartsheet，他还没说选哪个。
+- 2023-05-22 16:05 2023-04 前后，阿青参加了一个 3-day project management workshop，学了 Agile methodologies 和 Scrum framework。
+- 2023-05-22 16:05 阿青在挑项目管理工具，现在倾向 Jira（之前也考虑过 Trello）；以这条为准，之前笔记里“还没说选哪个”已经不适用了。
+- 2023-05-22 16:05 Jira 免费版最多 10 users、新客户有 7-day free trial；Trello 免费版不限 board、试用 14 天。阿青问过这些价格细节。
+- 2023-05-22 16:05 阿青准备用 Jira 建 Scrum board，问过创建和配置的步骤，但还没说建好了。
+- 2023-05-22 16:05 阿青有一部自己的短片，正在准备投电影节；问过 Sundance 和 Tribeca 的投稿期限、资格和费用。
+- 2023-05-22 16:05 阿青倾向投 SXSW 和 Berlinale，问过这两个电影节偏好什么类型的片子，以及入选后的流程。
+- 2023-05-22 16:05 阿青问过映后 Q&A 该怎么准备；我给了几条建议，包括预想问题、练习回答、讲创作过程。
+- 2023-05-22 16:05 阿青重新开始游泳，记得泳镜是在 Speedo 买的，但不记得具体时间。
+- 2023-05-22 16:05 阿青每周都上网球课，用的是新球拍；球拍大约 2023-01 中在商场的 Wilson 店买的，握把偏小，需要换。
+- 2023-05-22 16:05 阿青想买新跑鞋，看中 Brooks Ghost 系列，还没买。
+- 2023-05-22 16:05 2023 秋天，阿青打算再上几节冲浪课，天气凉一点再去。
+- 2023-05-22 16:05 阿青打算办秋季主题晚餐派对，想做 Braised Short Ribs with Apple Cider Jus，还想邀请他的冲浪教练。
+- 2023-05-22 16:05 2023 秋天，阿青想去附近州立公园走一些他没走过的步道。
+- 2023-05-22 16:05 2023-05-22 下午阿青问了不少关于 Baha'i 信仰的问题：核心信念、有没有仪式、性别平等、环保项目。
+- 2023-05-23 21:50 阿青第一次去 Banff National Park，打算以 moderate hikes 为主，状态好再试一条 difficult trail，还问了露营和观星的地点。
+- 2023-05-23 21:50 阿青说他晚上容易饿，问过不影响睡眠的夜宵建议。
+- 2023-05-23 21:50 2023-05-20/21 那个周末阿青去了 Alex's backyard barbecue party，吃了 slow-cooked ribs，想复刻那个味道。
+- 2023-05-23 21:50 阿青几周前给 coworkers 办过一次 BBQ dinner，觉得很好，现在打算再办一次。
+- 2023-05-23 21:50 阿青想试 Korean-style marinated beef short ribs，问过 marinade 配方。
+- 2023-05-23 21:50 阿青打算在下次 BBQ 前把 grill 彻底清洁一遍。
+- 2023-05-24 20:47 阿青最近在读很多佛教相关的书，说自己从坚定的无神论者转向探索其他可能性，这是他灵性上的大转变。
+- 2023-05-24 20:47 阿青在找 synchronicity（共时性）与灵性关联的书，我推荐了 Carl Jung、David Wilcock、Thich Nhat Hanh、Deepak Chopra 等。
+- 2023-05-24 20:47 阿青对 Orch-OR 理论（Penrose & Hameroff）和 Global Consciousness Project（Roger Nelson）很感兴趣，想弄明白意识和共时性怎么连起来。
+- 2023-05-24 20:47 阿青最近做饭常用 fresh basil 和 mint；自家花园种了 cherry tomatoes，已经收了一些。
+- 2023-05-24 20:47 阿青的 pepper plants 长蚜虫，试过 neem oil 没效果，打算引入 ladybugs、lacewings 这类益虫。
+- 2023-05-24 20:47 2023-05-24 阿青去了本地 gym 的 spin class，是慈善活动，为公益筹款。
+- 2023-05-24 20:47 阿青在 Valentine's Day 于本地 gym 参加过慈善 spin class，为 American Heart Association 募款。
+- 2023-05-24 20:47 阿青打算自己办一场慈善 spin class，想和本地 animal shelter 合作；已想好提案思路，下一步是发邮件联系对方。
+- 2023-05-25 23:36 2023-05-25 阿青刚跑完一场 5K charity run，为 cancer research 筹款，跑完很饿，想找 post-workout smoothie。
+- 2023-05-25 23:36 2023-05-25 阿青决定去 downtown 附近的 Smoothie King 买 smoothie。
+- 2023-05-25 23:36 2023-05-25 阿青想找 downtown 附近针对运动员、跑者的 sports massage，打算查 Massage Envy 和 Athleta 的网站，再打电话问运动员和慈善活动参与者有没有折扣或套餐。
+- 2023-05-25 23:36 2023-05-25 阿青自 February 起每周在 community center 上 soccer training，说 dribbling 进步明显。
+- 2023-05-25 23:36 2023-05-25 阿青在找 downtown 附近能帮他挑合适鞋款的跑鞋店，还没定去哪家。
+- 2023-05-25 23:36 2023-05-25 阿青在写一个 React 项目 "Fill in the blanks"：template 从 http://localhost:8080/template 取，句子里的 $变量名 要替换成 combo box（选项来自 template.choices），这部分还没做完。
+- 2023-05-25 23:36 2023-05-25 阿青的 React 项目用 React 18 的 ReactDOM.createRoot；之前 useEffect 不执行，真正原因是 index.js 里 root.render() 里是空的。我先前建议的 setTimeout 延迟 render 和改用 ReactDOM.render 都错了，以这条为准。
+- 2023-05-26 23:10 阿青预订了一个周末去 Portland, Oregon 的短途旅行，最期待试那边的 food trucks。
+- 2023-05-26 23:10 阿青在计划去欧洲旅行，倾向 Italy 的 Tuscany 路线（Spain 也在考虑），预算有限。
+- 2023-05-26 23:10 阿青想住 Siena 附近的 agriturismo，预算约 €50-70/晚；我给了 La Pietraia、Le Corti、La Fonte dei Montecchi、Il Poderino、La Canonica 几个选项，他还没定。
+- 2023-05-26 23:10 阿青把 Stranraer 的 stone-throwing ceremony（每年 9 月 Oyster Festival）列进 bucket list，也对 Castle Kennedy Gardens 的活动感兴趣。
+- 2023-05-26 23:10 阿青问过 San Francisco 入门级 marketing 岗位薪资中位数（约 $62,000/年），又问哪些公司给得更高，对我给的回答不满意。
+- 2023-05-26 23:10 阿青的菜园：April 第一个周末翻土、除草、划好分区；去年 early May 种下 bell pepper，那周很热每天浇水；现在黄瓜已收获，basil 很多。
+- 2023-05-26 23:10 阿青打算这周末做一大批 pesto 并冷冻保存。
+- 2023-05-26 23:10 阿青要给新公司的 recruiter Khalid 写信，把入职日期推迟一个月到大约 May 2；他还在办能长期出境的证件，Feb 23 在乌克兰边检被拦下，已申请额外文件，可能等一个月。
+- 2023-05-27 19:58 2023-05-27 阿青在上一门音乐剧史的在线课程，刚学完 Stephen Sondheim 单元。
+- 2023-05-27 19:58 2023-05-27 阿青在 Disney+ 看了 Hamilton，最喜欢 Leslie Odom Jr. 演的 Aaron Burr，原声带循环听了一个月，因此开始对音乐剧感兴趣。
+- 2023-05-27 19:58 2023-05-27 阿青决定看 The Lehman Trilogy，National Theatre at Home 版，三部分、总长约 8 小时 30 分钟。
+- 2023-05-27 19:58 2023-05-27 阿青决定先从 In the Heights 开始看，因为也是 Lin-Manuel Miranda 的作品；2020 年有电影版，可在 HBO Max 看或租买。
+- 2023-05-27 19:58 2023-05-27 阿青今天从 IKEA 买了一个新落地灯，放在阅读角做 task lighting。
+- 2023-05-27 19:58 2023-05-27 阿青的阅读角有浅灰色地毯，床品带细微图案；他决定用单色中性配色：深灰墙、浅灰家具和配饰。
+- 2023-05-27 19:58 2023-05-27 阿青打算在阅读角的落地灯旁边放一盆 snake plant。
+- 2023-05-27 19:58 2023-05-27 阿青在准备 Dermelect 的 influencer marketing campaign：只要 US-based 网红，粉丝分 10k-50k、50k-250k、250k-1M 三档，报酬含产品、固定费、affiliate 佣金和绩效奖金。
+- 2023-05-28 23:43 阿青从 late March 开始常去博物馆活动和导览，第一次是 Modern Art Museum 的 guided tour；最近去过 Modern Art Museum、Natural History Museum、Children's Museum、Science Center、Art Institute，目前还没有任何会员。
+- 2023-05-28 23:43 阿青决定先办 Modern Art Museum 的 basic 或 mid-level 会员；也在考虑去 Modern Art Museum 做志愿者，他以前在 Children's Museum 做过志愿者。
+- 2023-05-28 23:43 阿青在玩 Scattergories，也玩过 Boggle；Mysterium 是他上个月在本地 board game convention 买的。
+- 2023-05-28 23:43 阿青上个月在本地 board game convention 试玩了一个叫 "Galactic Conquest" 的原型游戏，喜欢它资源管理加区域控制的玩法；开发者没给具体发布日期。
+- 2023-05-28 23:43 阿青每周六早上和父母打 Bridge，想提高水平。
+- 2023-05-28 23:43 上周日（2023-05-21）阿青和家人玩 Scattergories，10 岁的侄女赢了。
+- 2023-05-28 23:43 阿青打算下次家庭游戏夜提议玩 Apples to Apples，赢家给 bragging rights 当奖品。
+- 2023-05-28 23:43 阿青的游戏耳机麦克风不被识别，已试过拔插重插，还没解决。
+- 2023-05-28 23:43 阿青想买新的游戏鼠标，预算 $50-$70，要有线、舒适准确，决定先去看 Logitech G Pro X。
+- 2023-05-28 23:43 上周阿青和朋友 Alex 打 Call of Duty: Modern Warfare 多人模式，连续玩了 6 小时。
+- 2023-05-28 23:43 阿青 February 10 买了新的 Asics Gel-Kayano 跑鞋，一直穿它跑，已跑超过 100 miles，觉得该尽快保养或换了。
+- 2023-05-28 23:43 阿青的网球拍 February 25 借给朋友 Mike，到现在还没还。
+- 2023-05-28 23:43 阿青的公路车 March 5 骑过一次，齿轮发涩、刹车有响声，一直拖着没送修，想赶在天气变暖前搞定。
+- 2023-05-28 23:43 阿青从 pandemic 开始在家做瑜伽更频繁，想买一张新瑜伽垫。
+- 2023-05-29 16:59 阿青开始整理优惠券：决定用 hybrid 分类，binder 按 store 和 product 分，digital coupons 单独放电子文件夹，节省同时记在 binder 和 spreadsheet。
+- 2023-05-29 16:59 阿青的 coupon savings 记录：H&M 20% off（4/10 拿券，4/15 买 jeans 和 t-shirt）省 $15；Target $10 off $50（4/20）省 $10；Ibotta（5 月初）返现 $25；合计 $50。
+- 2023-05-29 16:59 阿青想做投资播客：两个认识 20 多年的老朋友 Michael 和 Billy 在 WhatsApp group 争论投资，卖点是两人其实都不太懂；他明确选了名字第 2 个 "Market Musings"，要求标题写进 summary 结尾（我最后稿误用了 "Bull vs. Bear: Two Guys, One Whatsapp Group, No Clue"，下次要确认）。
+- 2023-05-29 16:59 阿青最近迷上 bulgogi，上周末（5/27-28）在家做出了不错的版本，想继续探索更多 Korean BBQ 菜。
+- 2023-05-29 16:59 阿青打算开始做印度菜，决定先从 Butter Chicken 入手，问了食谱、必备香料和印度各地区菜系。
+- 2023-05-29 16:59 阿青对 Sevilla 的 Semana Santa 和 Feria de Abril 感兴趣，问了庆祝方式、本地人怎么准备、非本地人能否参加。
+- 2023-05-30 17:30 阿青最近从 coffee 换成 tea，同时也开始在家自己做咖啡，两样都在弄。
+- 2023-05-30 17:30 阿青在家做咖啡的比例是 1 tablespoon 咖啡粉配 6 oz 水，喜欢喝浓的；oat milk 是他的首选，almond milk 和 coconut milk 都试过，还是选 oat。
+- 2023-05-30 17:30 阿青买茶一直固定在本地一家 tea shop；最近想试日本绿茶，特别看中 Ippodo Tea Co. 的 sampler 和 Matcha Starter Set，还没下单。
+- 2023-05-30 17:30 阿青上个月去 Paris 旅行一周，在 vintage store 买的黑色高领毛衣穿了三次，很满意，想找类似款。
+- 2023-05-30 17:30 阿青新买了一条高腰 floral skirt，打算这周末几个 casual gatherings 穿，想配 cropped fitted sweater 或白色 bell-sleeve linen shirt。
+- 2023-05-30 17:30 阿青有件 silk blouse 太松、一件 leather jacket 太紧，打算找专做女装的 tailor 改，还没联系。
+- 2023-05-30 17:30 阿青在练一套背部和核心的动作（bridge、side plank、cat/camel、bird dog），照着书上的步骤做。
+- 2023-05-30 17:30 2023-05-30 阿青问的都是自然疗法：headaches、colds、stomach aches、menstrual cramps，想尽量不吃药、不用止痛药。

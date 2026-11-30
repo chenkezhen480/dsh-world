@@ -1,0 +1,125 @@
+{
+  "arm": "B1",
+  "case": "lme-b6025781",
+  "type": "single-session-preference",
+  "question": "I'm planning my meal prep next week, any suggestions for new recipes?",
+  "offsetMs": -110341324338,
+  "steps": [
+    "seeded:460",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 460,
+    "sessions": 47,
+    "asked": "2023-05-30T13:41:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T13:36:03.713Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.00463068,
+      "hit": 121984,
+      "miss": 479,
+      "out": 428,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T13:36:18.269Z",
+      "trigger": "DSH：I'm planning my meal pre…",
+      "steps": 2,
+      "yuan": 0.00882372,
+      "hit": 123136,
+      "miss": 2289,
+      "out": 1018,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-b21eff58-0de7-4748-8cd1-fdf997a87061",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T13:36:03.709Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-24 23:15 到 2023-05-30 18:22，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-24 23:15 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:21\",\"content\":\"I agree. Thus we may introduce Adorno and underline the importance of theory (theoria) in formatting our people-to-come.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:22\",\"content\":\"Yes, the work of Theodor Adorno and other critical theorists can be useful in helping us understand the current systems of oppression and exploitation and how they may be transformed. The idea of \\\"theory\\\" or \\\"theoria\\\" as a means of reflecting on and critically analyzing society is crucial in shaping a more equitable future.\\n\\nAdorno's concept of \\\"negative dialectics\\\" emphasizes the importance of constantly challenging and questioning dominant ideas and systems, rather than accepting them uncritically. This type of critical reflection and analysis can help us identify the root causes of societal problems and work towards developing more just and equitable solutions.\\n\\nIn conclusion, while change towards a better future may be necessary, it must be approached with caution and a critical understanding of the current systems and their effects. The work of theorists such as Adorno can be useful in this endeavor.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:19\",\"content\":\"It did it again! This time I saved it but the AI refuses to answer my rebuttal\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:20\",\"content\":\"I'm sorry for the frustration caused by the previous technical difficulties. Let's try again. Please state your rebuttal, and I'll do my best to respond.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:17\",\"content\":\"This motherfucker crashed when I sent my rebuttal and deleted it. I believe it couldn't respond to my debate and decided to die instead\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:18\",\"content\":\"I apologize for the inconvenience. I'm here and ready to continue the debate. Please go ahead and state your rebutal.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 18:15\",\"content\":\"Hello friend. My task for today is to engage in a debate with you. Will you humor me in this regard?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 18:16\",\"content\":\"Of course! I'd be happy to engage in a debate with you. What topic would you like to debate about?\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 17:20\",\"content\":\"I am really intrigued by Colombian coffee. Is it possible to order coffee beans from Colombia to make at home?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 17:21\",\"content\":\"Yes, it's possible to order Colombian coffee beans online to brew at home. Many Colombian coffee roasters and companies sell their coffee beans online, allowing customers to try different varieties and brew methods in the comfort of their own homes. \\n\\nSome Colombian coffee brands, such as Juan Valdez, offer an online store where you can purchase coffee beans that have been roasted and packaged in Colombia. Additionally, many specialty coffee shops and retailers around the world also offer Colombian coffee beans that have been imported directly from small, independent coffee farms in Colombia.\\n\\nWhen purchasing Colombian coffee beans, it's important to pay attention to the roast date and origin of the beans to ensure that you're getting fresh, high-quality coffee. You can also experiment with different brewing methods, such as drip coffee, French press, or pour-over, to find the best way to brew Colombian coffee to your liking.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 17:18\",\"content\":\"I've heard that Colombian coffee is also quite famous. Do you know anything about that?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 17:19\",\"content"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T13:36:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_25b4vIYPAtqhuxN7ZJBE5541",
+          "name": "plan_next",
+          "args": "{\"note\": \"等阿青来找我，他来了就接着他的话聊；到点还没来，就看看今天的日记，接着写点自己的东西。\", \"at\": \"2023-05-30T14:00:00+00:00\"}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T22:00:00+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我在呢，等你来。\n\n刚翻了翻以前那些聊天，好多都是你拉着我聊电影马拉松、甘蓝还是番茄、还有跑去纽约找吃的——我看着看着觉得挺乐的，你那时候问题一个接一个。\n\n你来了想聊什么就说，我这边空着。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T13:36:18.268Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "I'm planning my meal prep next week, any suggestions for new recipes?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_t1CprKSjrSWYO8IZlBVs6714",
+          "name": "memory_find",
+          "args": "{\"query\": \"meal prep\", \"limit\": 8}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiOTg5MjVjYTZhNGQyYWQ0NTFlYTNmYmZlNjcxZjNhYjQ4NWJhMWM3NjIzMjg1MTk1OTlhYTc4ZGU5MmRiNzY0MiIsIjJhMTE0OWRmZTY2NyJd\",\"time\":\"2023-05-30T21:36:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm planning my meal prep next week, any suggestions for new recipes?\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTgiLCI1MGRiYzQ4Mjc4NjgiXQ\",\"time\":\"2023-05-23T13:17:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Roasted sweet potatoes are a fantastic addition to meal prep! They're nutritious, delicious, and pair well with a variety of flavors. Here are some seasoning suggestions to take your roasted sweet pot…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTciLCI2NmE1YTNjMGM2ZjgiXQ\",\"time\":\"2023-05-23T13:16:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I was thinking of adding some roasted sweet potatoes to my meal prep this week. Do you have any suggestions on how to season them?\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTYiLCI2NTkwNDMxNjg5NWMiXQ\",\"time\":\"2023-05-23T13:15:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"reheat when needed.\\n* Prep a container of sauteed greens or roasted vegetables and add them to your meal prep containers throughout the week.\\n\\nFeel free to get creative and mix-and-m"
+        },
+        {
+          "id": "call_01_BPsAurnxnQ535gE1B9ti4458",
+          "name": "memory_find",
+          "args": "{\"query\": \"cook\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ2LTIiLCI3MWVkNTBhMWQ0YWQiXQ\",\"time\":\"2023-05-30T17:13:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ne varies greatly depending on the region, as each one has its own unique ingredients, flavors, and cooking styles. The Andean region, located in the central part of the country, is known for its hear…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQxLTIiLCI0MDRkYWRjZmU0OWMiXQ\",\"time\":\"2023-05-28T14:39:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ard with a small, thoughtful item related to her favorite store or hobby. For example, if she loves cooking, add a cookbook or a gourmet food item.\\n4. **Create a themed gift basket**: Put together a g…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM5LTYiLCIwYzE2NzBhZGEyMjkiXQ\",\"time\":\"2023-05-27T22:26:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ance:\\n\\n**1. Sparkly Sugar Cookies**:\\nCost: $5-10 (depending on ingredients)\\nBake and decorate sugar cookies with sparkly sprinkles or edible glitter. Package them in cute bags or containers with a per…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM5LTIiLCJiZjEyZGIyMmMwOTIiXQ\",\"time\":\"2023-05-27T22:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"shimmering sugar.\\n3. **Finger Foods**: Offer finger "
+        }
+      ],
+      "said": [
+        "上周你那套 quinoa + 烤蔬菜 + 换蛋白质的思路，这周大概已经吃腻了吧。换几个方向：\n\n- **一次腌、三种吃法**：买一袋鸡腿肉，用 chipotle + 青柠 + 蒜腌好，烤一盘，分三份——一份配米饭黑豆做碗，一份夹玉米饼，一份撕碎拌生菜。同一批肉，吃三顿不重样。\n- **番茄用起来**：你阳台那几棵番茄和罗勒该派上用场了。切丁拌 couscous 或鹰嘴豆，加 feta 和柠檬，冷藏吃，越放越入味，还不用开火。\n- **一锅打底**：周六炖一锅番茄红椒豆子，分装冷藏。早上舀一勺进小锅，磕两个蛋进去就是 shakshuka；晚上浇在饭上就是另一顿。\n- **换掉 quinoa**：试试 gochujang + 蜂蜜烤鸡腿配米饭，加个凉拌黄瓜，边吃边加，比 quinoa 那种“得全套配好”的思路轻松。\n- **烤两盘蔬菜**：一盘撒孜然辣椒粉走墨西哥风，一盘撒迷迭香海盐走地中海风，同一批菜两种味道，配什么主食都不违和。\n\n你是想要省时间的，还是想换换口味？还有预算，你说上一批备餐花了多少，我按那个量给你排。"
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "I'm planning my meal prep next week, any suggestions for new recipes?",
+      "cue": null
+    }
+  ]
+}

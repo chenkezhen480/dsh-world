@@ -1,0 +1,107 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-05-20",
+      "chats": 75,
+      "added": 10,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.021486560000000002
+    },
+    {
+      "day": "2023-05-21",
+      "chats": 33,
+      "added": 16,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.028664560000000002
+    },
+    {
+      "day": "2023-05-22",
+      "chats": 54,
+      "added": 13,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.04129756
+    },
+    {
+      "day": "2023-05-23",
+      "chats": 85,
+      "added": 9,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.022421559999999997
+    },
+    {
+      "day": "2023-05-24",
+      "chats": 54,
+      "added": 7,
+      "clipped": 1,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.034989559999999996
+    },
+    {
+      "day": "2023-05-25",
+      "chats": 37,
+      "added": 7,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01471656
+    },
+    {
+      "day": "2023-05-26",
+      "chats": 26,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.020100559999999996
+    },
+    {
+      "day": "2023-05-27",
+      "chats": 88,
+      "added": 16,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.02871756
+    },
+    {
+      "day": "2023-05-28",
+      "chats": 8,
+      "added": 2,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005782560000000001
+    },
+    {
+      "day": "2023-05-29",
+      "chats": 18,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.035821559999999995
+    },
+    {
+      "day": "2023-05-30",
+      "chats": 26,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01364756
+    }
+  ],
+  "yuan": 0.26764615999999997,
+  "lines": 97,
+  "outsideBlock": 0
+}

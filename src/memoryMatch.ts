@@ -1,0 +1,52 @@
+import { MemoryError } from './memoryStore.ts';
+
+/**
+ * How a query's words meet a text, in one place: a query is split on white space into words, each matched literally and
+ * case-sensitively, and the words count together only inside one place: a section of her diary or a wiki page, one chat
+ * line. One word is the literal match a query always was.
+ */
+export const MAX_TERMS = 5;
+
+/** The words of a query, each once. Full-width spaces, tabs and new lines part words too; commas do not, since they sit inside the sentences she copies. */
+export function queryTerms(query: string): string[] {
+  const terms = [...new Set(query.split(/\s+/u).filter(Boolean))];
+  if (!terms.length) throw new MemoryError('invalidQuery', 'query 里没有可找的词');
+  if (terms.length > MAX_TERMS) throw new MemoryError('invalidQuery', `query 最多 ${MAX_TERMS} 个词，用空格隔开`);
+  return terms;
+}
+
+/** One place words count together; `offset` is where its text starts in the whole, and a `title` counts in it without being part of the text. */
+export interface MatchUnit { text: string; offset: number; title?: string }
+/**
+ * A diary or wiki page by sections: a line of one to six `#` and a space opens one, the heading in it; what comes before
+ * the first heading is a section of its own, and a page without headings is one. A wiki page's name counts in each.
+ */
+export function sections(text: string, title?: string): MatchUnit[] {
+  const units: MatchUnit[] = [];
+  let start = 0;
+  for (const heading of text.matchAll(/^#{1,6} /gm)) {
+    if (heading.index > start) units.push({ text: text.slice(start, heading.index), offset: start });
+    start = heading.index;
+  }
+  units.push({ text: text.slice(start), offset: start });
+  return title === undefined ? units : units.map(unit => ({ ...unit, title }));
+}
+
+/** How a text answers the words: how many different words its best place has, which it lacks, and where the excerpt centers. */
+export interface Match { hits: number; missing: string[]; at: number }
+/**
+ * The best place is the one with the most words; of those, the first whose words are in its text and not only in its
+ * title, else the first. The console preview centers on the earliest matched word in that place.
+ */
+export function bestMatch(units: readonly MatchUnit[], terms: readonly string[]): Match {
+  let best: Match = { hits: 0, missing: [...terms], at: 0 }, inText = false;
+  for (const unit of units) {
+    const found = terms.filter(term => unit.text.includes(term) || !!unit.title?.includes(term));
+    const positions = found.map(term => unit.text.indexOf(term)).filter(at => at >= 0);
+    if (!found.length || found.length < best.hits || (found.length === best.hits && (inText || !positions.length))) continue;
+    best = { hits: found.length, missing: terms.filter(term => !found.includes(term)), at: unit.offset + (positions.length ? Math.min(...positions) : 0) };
+    inText = positions.length > 0;
+    if (best.hits === terms.length && inText) break;
+  }
+  return best;
+}

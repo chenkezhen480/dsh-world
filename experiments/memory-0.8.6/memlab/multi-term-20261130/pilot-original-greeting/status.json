@@ -1,0 +1,13 @@
+{
+  "state": "failed",
+  "successful": 5,
+  "planned": 198,
+  "spent": 0.17654008000000002,
+  "pair": {
+    "id": "own-relative",
+    "rep": 1
+  },
+  "arms": [
+    "base"
+  ]
+}

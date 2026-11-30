@@ -1,0 +1,303 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-06-11",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 1232,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.00435212
+    },
+    {
+      "day": "2023-06-12",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 2929,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.0066568
+    },
+    {
+      "day": "2023-06-27",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 4851,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.01132288
+    },
+    {
+      "day": "2023-06-28",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 6207,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.01575216
+    },
+    {
+      "day": "2023-06-29",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 7695,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.020096560000000003
+    },
+    {
+      "day": "2023-07-04",
+      "lines": 2,
+      "finish": "stop",
+      "chars": 7578,
+      "shortened": true,
+      "cut": false,
+      "yuan": 0.03663912
+    },
+    {
+      "day": "2023-07-05",
+      "lines": 30,
+      "finish": "stop",
+      "chars": 11621,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.05223756
+    },
+    {
+      "day": "2023-07-06",
+      "lines": 18,
+      "finish": "stop",
+      "chars": 9338,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.06386955999999999
+    },
+    {
+      "day": "2023-07-14",
+      "lines": 10,
+      "finish": "stop",
+      "chars": 9154,
+      "shortened": false,
+      "cut": true,
+      "yuan": 0.05566704
+    },
+    {
+      "day": "2023-07-20",
+      "lines": 28,
+      "finish": "stop",
+      "chars": 8733,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.05857852
+    },
+    {
+      "day": "2023-07-28",
+      "lines": 6,
+      "finish": "stop",
+      "chars": 8626,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.051694359999999995
+    },
+    {
+      "day": "2023-07-29",
+      "lines": 15,
+      "finish": "stop",
+      "chars": 9887,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.043984960000000003
+    },
+    {
+      "day": "2023-07-30",
+      "lines": 17,
+      "finish": "length",
+      "chars": 11483,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.05872492
+    },
+    {
+      "day": "2023-07-31",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 10120,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.03867528
+    },
+    {
+      "day": "2023-08-05",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 10758,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.0477468
+    },
+    {
+      "day": "2023-08-09",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 10380,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.043707640000000006
+    },
+    {
+      "day": "2023-08-12",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 9133,
+      "shortened": false,
+      "cut": true,
+      "yuan": 0.05727704
+    },
+    {
+      "day": "2023-08-13",
+      "lines": 2,
+      "finish": "stop",
+      "chars": 540,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.0048722
+    },
+    {
+      "day": "2023-08-14",
+      "lines": 15,
+      "finish": "stop",
+      "chars": 1569,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.00678708
+    },
+    {
+      "day": "2023-08-18",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 2460,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.00906936
+    },
+    {
+      "day": "2023-08-20",
+      "lines": 14,
+      "finish": "stop",
+      "chars": 3784,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.0092884
+    },
+    {
+      "day": "2023-08-23",
+      "lines": 8,
+      "finish": "stop",
+      "chars": 5631,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.016799
+    },
+    {
+      "day": "2023-08-26",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 6336,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.024959
+    },
+    {
+      "day": "2023-08-29",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 6196,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.025718
+    },
+    {
+      "day": "2023-08-30",
+      "lines": 6,
+      "finish": "stop",
+      "chars": 7556,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.021524
+    },
+    {
+      "day": "2023-09-01",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 9213,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.053058
+    },
+    {
+      "day": "2023-09-12",
+      "lines": 12,
+      "finish": "length",
+      "chars": 4980,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.039927
+    },
+    {
+      "day": "2023-09-15",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 9832,
+      "shortened": true,
+      "cut": true,
+      "yuan": 0.059189
+    },
+    {
+      "day": "2023-09-16",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 2169,
+      "shortened": true,
+      "cut": false,
+      "yuan": 0.061887
+    },
+    {
+      "day": "2023-09-19",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 4589,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.01829356
+    },
+    {
+      "day": "2023-09-25",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 7332,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.023117
+    },
+    {
+      "day": "2023-09-27",
+      "lines": 12,
+      "finish": "stop",
+      "chars": 7148,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.021451
+    },
+    {
+      "day": "2023-09-30",
+      "lines": 119,
+      "finish": "length",
+      "chars": 0,
+      "shortened": false,
+      "cut": false,
+      "yuan": 0.063579
+    }
+  ],
+  "yuan": 1.1265019200000004
+}

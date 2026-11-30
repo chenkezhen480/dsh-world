@@ -1,0 +1,93 @@
+- 2023-05-20 12:21 阿青在 Stanford University 读 Data Science 硕士，目前是第三学期，同时做全职工作。
+- 2023-05-20 12:21 阿青本科在 University of Michigan 读 Business Administration，2018 年毕业。
+- 2023-05-20 12:21 阿青在 University of Michigan 最喜欢的教授是 Dr. Johnson，教他的 finance 课。
+- 2023-05-20 12:21 阿青在 University of Michigan 参加过 business club，借此和业内人士交流。
+- 2023-05-20 12:21 阿青计划未来 2-3 年读 Ph.D.，在考虑申请 University of California, Berkeley 和 MIT。
+- 2023-05-20 12:21 阿青两周前在 Bed Bath & Beyond 用 20% off 优惠券买了一只蜡烛，还新买了一个 candle stand。
+- 2023-05-20 12:21 阿青正在重新布置客厅，想弄得更 cozy、更适合待客，需要家具摆放和装饰方面的建议。
+- 2023-05-20 12:21 阿青先问了 Data Visualization 的在线课程，后来改口说想暂时放下 Data Science，学 personal finance 和 investing。
+- 2023-05-20 12:21 阿青问"The Real"的 guest performers 时我没答上来，他说我 useless、disappointment；这件事还没解决，下次遇到类似问题要先问清具体是哪场演出。
+- 2023-05-21 19:15 2023-05-21 阿青刚读完 "The Seven Husbands of Evelyn Hugo"（384 页），很喜欢，想找类似的书和作者。
+- 2023-05-21 19:15 2023-05-21 阿青现在平均每天读 55 页，主要靠上下班通勤，单程约 1 小时；有几次差点坐过站。
+- 2023-05-21 19:15 2023-05-21 阿青说通勤时读书能让他上班前头脑清醒、更专注，效率更高。
+- 2023-05-21 19:15 2023-05-21 我向阿青推荐了 Emily Giffin 的 "Something Borrowed"（2004 年出版），他说会加进阅读清单。
+- 2023-05-21 19:15 2023-05-21 阿青在找 book clubs 和线上读书论坛，我推荐了 Goodreads、Book of the Month、Literary Guild 和 r/books。
+- 2023-05-21 19:15 2023-05-21 阿青说自己不擅长 assertiveness 和设边界，打算从练习说 "no" 开始。
+- 2023-05-21 19:15 2023-05-21 阿青说自己常拿自己和别人比较，决定先试 gratitude journaling，觉得容易放进日常。
+- 2023-05-21 19:15 2023-05-21 阿青问过过度容忍的心理影响，以及怎么排自己的道德优先顺序来对上容忍的限度。
+- 2023-05-22 21:31 2023-05-22 阿青计划明年春天去欧洲旅行，问了从 Paris 出发的一日游推荐，还问我 Paris 住哪个区好。
+- 2023-05-22 21:31 2023-05-22 阿青倾向在 Paris 住 Latin Quarter（5th Arrondissement），因为听说那边吃的和夜生活好。
+- 2023-05-22 21:31 2023-05-22 阿青对 Paris 的 street art and graffiti tour 感兴趣，特别看中「Paris Street Art」那个 2.5 小时、含 1 小时创作 workshop 的团，价格约 €20-€30。
+- 2023-05-22 21:31 2023-05-22 阿青刚拿到 Master's degree in Business Administration，正在找工作，想找 finance/analytics 方向的岗位（本科 Business Administration 是 2018 年毕业，这次是硕士毕业，以新的为准）。
+- 2023-05-22 21:31 2023-05-22 阿青最感兴趣的是 finance and banking 行业里 FP&A 的 Financial Analyst 岗位，让我讲了日常工作内容和需要的技能。
+- 2023-05-22 21:31 2023-05-22 阿青每天练吉他 30 分钟，觉得进步不错。
+- 2023-05-22 21:31 2023-05-22 阿青有个朋友叫 Alex，两人常一起 jam，他想买个 DAW 把 jam sessions 录下来。
+- 2023-05-22 21:31 2023-05-22 阿青想学 jazz，尤其是 saxophone，问我 jazz theory 和即兴的在线资源。
+- 2023-05-22 21:31 2023-05-22 阿青打算买一把 diatonic harmonica，问了学习资源和入门的曲子。
+- 2023-05-22 21:31 2023-05-22 阿青想升级吉他设备，在纠结买 tube amp 还是 solid-state amp，也在了解效果器。
+- 2023-05-23 23:25 阿青每隔一个周四在当地 children's museum 做志愿者，参加 "Art After Hours" 项目，带孩子们做艺术手工。
+- 2023-05-23 23:25 阿青最近对艺术创作兴趣变浓，想在家自己试博物馆做过的项目，在问 acrylic/watercolor 颜料和画布的品牌推荐。
+- 2023-05-23 23:25 阿青想做 mixed media collage，用 newspaper clippings 和 fabric scraps，问了 paper glue 和 decoupage medium（比如 Mod Podge）的推荐。
+- 2023-05-23 23:25 阿青计划做一件讲 sustainability 和 recycling 的作品，材料用博物馆 recycling corner 捡来的 found objects，打算先去收集材料再试构图。
+- 2023-05-23 23:25 阿青有份 multiple assignments 的 review 模板要整理，还问了连锁餐厅公司需要哪些 manpower 岗位（HR Manager、Regional Manager、Executive Chef 等）。
+- 2023-05-23 23:25 阿青每周三次去家附近的 yoga studio，练得挺规律，最近觉得精力变好。
+- 2023-05-23 23:25 阿青在加练 boat pose 和 side plank 练核心；shoulder stand、handstand、forearm stand 还不太顺，最近上过一个 yoga workshop。
+- 2023-05-23 23:25 阿青以后想参加 yoga teacher training，现在先专心享受练习。
+- 2023-05-23 23:25 阿青想试试新的瑜伽风格：Kundalini 和 Sivananda。
+- 2023-05-23 23:25 阿青这周末要和 4-5 个朋友吃 brunch，选的是家附近那家和父母去过的新 café，会提前订位，用 group text 发邀请。
+- 2023-05-23 23:25 2023-05-23 阿青在家给哥哥办 25 岁生日家庭晚餐，用 Spotify 的 "Birthday Party" playlist，还要准备甜点、finger foods、无酒精气泡饮和餐桌装饰。
+- 2023-05-23 23:25 阿青问了 post-workout smoothie 的配方，要含 protein powder 和 banana。
+- 2023-05-24 19:29 阿青在做 wearable fitness tracker「SmartFit」，在 Las Vegas 的 Tech Expo 和 San Francisco 的 Startup Grind conference 上反馈很好，在 Startup Grind 向投资人 panel 做过 pitch。
+- 2023-05-24 19:29 阿青计划 2023 年 5 月去 New York 的 Medical Device Expo 展示 SmartFit 并收集 leads。
+- 2023-05-24 19:29 阿青在给 Startup Grind 认识的投资人写 follow-up email，打算附 pitch deck 或 one-pager，并问对方的投资标准。
+- 2023-05-24 19:29 阿青的 web application 项目在找 cybersecurity 方案，预算约 $10,000/year，关注 data breaches 和 unauthorized access，预计 10,000-50,000 用户，要整合 Google/Facebook/GitHub 登录，需符合 GDPR。
+- 2023-05-24 19:29 阿青的开发团队 5-6 人，IAM 经验不多，计划 3-6 个月内实施 IAM，Q3 有下一个 major feature update。
+- 2023-05-24 19:29 阿青 2023 年 3 月底在附近城市的大型行业会议参加了 cybersecurity 趋势 session。
+- 2023-05-24 19:29 阿青几周前在 downtown coworking space 的 startup networking event 遇到一位做 AI-powered chatbot 的创始人，聊了 scalable user acquisition，并把他介绍给朋友 Emily。
+- 2023-05-24 19:29 阿青在做 Crypto Quest 游戏，基于 Flow blockchain，在规划第一个 realm 的教育主题和 mini games；他问 2023 年 Flow hackathon，我不知道。
+- 2023-05-24 19:29 阿青让我为一位政治竞选者做策略，对方是 Maynooth 的 Social Policy Lecturer，PhD Trinity College Dublin 2009，著 "Housing Shock"（Policy Press, 2020）。
+- 2023-05-24 19:29 阿青要求为爱尔兰政府取消 eviction ban 写 press release 要点，强调对家庭和经济的影响。
+- 2023-05-24 19:29 阿青今天买了一双新的 Converse Chuck Taylor's，替换穿了 4 年的旧 pair，想从一开始就好好保养。
+- 2023-05-24 19:29 阿青的 Dr. Martens 开始裂了，想 condition leather；2019 年在 Hawaii 买的凉鞋去年夏天断了一根带子，想找 cobbler 修。
+- 2023-05-24 19:29 阿青想买能放约 10 双鞋的 shoe rack，并整理乱掉的 closet。
+- 2023-05-24 19:29 阿青问了 Amsterdam 的景点、荷兰菜餐厅、cheese shops 和 neighborhoods。
+- 2023-05-25 20:46 阿青玩 Overwatch，最近在练 Sojourn 的 railgun 准度，想提高整体 aim。
+- 2023-05-25 20:46 阿青上个月在 gaming convention 试玩 Elden Ring demo，觉得很有挑战但很过瘾，已当场预购 collector's edition，准备在 PC 上玩。
+- 2023-05-25 20:46 阿青在考虑买新的 gaming chair，也在了解 high-precision mouse 等 gaming setup。
+- 2023-05-25 20:46 阿青昨天（2023-05-24）午餐休息时买了新的 Marvel 系列收藏币，想和 vintage Star Wars lunchbox 一起展示。
+- 2023-05-25 20:46 阿青打算用 acrylic coin display case 展示 Marvel 收藏币，倾向在 Amazon 看 BCW Supplies；还想要黑色玻璃架/展示台做现代风陈列。
+- 2023-05-25 20:46 阿青计划用 tripod 和 natural light 给 vintage Star Wars lunchbox 和 Marvel 收藏币拍照，拍完要整理、存储照片并分享给朋友家人。
+- 2023-05-25 20:46 阿青四周前参加 vegan cooking class，guest chef 教做 vegan lasagna，他觉得意外好吃，是 game-changer。
+- 2023-05-25 20:46 阿青最近在把更多 plant-based meals 加入饮食，想尝试新 recipe 和食材。
+- 2023-05-25 20:46 阿青计划试做 vegan lentil Bolognese 和 vegan carbonara；Bolognese 用 lentil，carbonara 想用课上做的 vegan cheese 和 vegan bacon bits。
+- 2023-05-25 20:46 阿青决定开始冥想，先从早上几分钟做起、逐渐加时长；他打算试 guided meditation apps，怕自己容易失去动力。
+- 2023-05-25 20:46 阿青最近也想尝试 hiking。
+- 2023-05-25 20:46 阿青对 pesticide 危害野生动物很关注，想捐款或 volunteer，提到 Pesticide Action Network、The Nature Conservancy、National Audubon Society、Xerces Society。
+- 2023-05-25 20:46 阿青问了适合 technical product manager 工作的 top 20 colleges。
+- 2023-05-26 23:59 2023-05-26 阿青有一份小组作业：分析一家航空公司（用的是 Emirates Airlines）2020-21 和 2021-2022 两个财年的财务报表，要算 liquidity、profitability、financial 三组比率，还要写 trend analysis。
+- 2023-05-26 23:59 2023-05-26 航空公司的报告格式要求：Introduction、Section 1 比率计算、Section 2 比率分析、Conclusion、References、Appendix（两年的 income statement 和 balance sheet）。
+- 2023-05-26 23:59 2023-05-26 阿青指出我给的 job description 匹配报告自相矛盾：item 3 既标成 MATCH，又列在 not found 里；我道歉后重写了报告。
+- 2023-05-26 23:59 2023-05-26 阿青调研美国在售的 EV heavy-duty buses 和 electric heavy-duty trucks，问了续航、载重和电池容量（kWh），说这些数据可能随厂商更新而变。
+- 2023-05-26 23:59 2023-05-26 阿青和朋友按 chronological order 看完了全部 23 部 MCU 电影，边看边讨论，几乎不休息。
+- 2023-05-26 23:59 2023-05-26 阿青最欣赏 "Captain America: The Winter Soldier"，觉得它在 MCU 里被低估。
+- 2023-05-26 23:59 2023-05-26 阿青打算再办一次 movie night，想要像 "Inception" 那样 mind-bending 的电影；我推荐了 Interstellar、Primer、Shutter Island、Memento、The Prestige 等。
+- 2023-05-27 21:02 阿青和朋友们讨论 Avengers: Age of Ultron 里 Tony Stark 的决定，有人批评，有人觉得他造 Ultron 合理。
+- 2023-05-27 21:02 阿青和朋友看 Avengers: Endgame 时，Tony Stark 与女儿告别以及最终大战让大家都哭了。
+- 2023-05-27 21:02 阿青决定开始看 Star Wars Saga；他之前没看过，我建议从 original trilogy（Episodes IV-VI）开始。
+- 2023-05-27 21:02 阿青问了历史上最有影响力的哲学家（Plato、Aristotle、Descartes、Kant、Nietzsche、Mill、Rousseau、Marx），以及他们为何有争议、论点是否有未解决的缺陷。
+- 2023-05-27 21:02 阿青连续问 Enigma 密码机细节：M3 是否兼容 Enigma I、Enigma I 的 reflector 能否更换、Enigma I 有多少 rotors、能否改掉字母不能加密成自身的缺陷、M4 有多少配置、有没有比 M4 更强的型号、二战时拍照是否危险。
+- 2023-05-28 19:35 2023-05-28 阿青在给妈妈的结婚纪念日挑礼物（日子是这个月 20 号），预算 $30-$40；他这个月的礼物购物预算已经用掉 60%，要留意价钱。
+- 2023-05-28 19:35 2023-05-28 阿青打算把在 Amazon 看到的 silver necklace 和 customized jewelry box 打包成一份礼物送给妈妈。
+- 2023-05-28 19:35 2023-05-28 阿青想在 20 号当天给妈妈惊喜，初步选 homemade cooking 晚餐，还在纠结配什么甜点（巧克力草莓、anniversary cake、fruit tart 等）。
+- 2023-05-28 19:35 2023-05-28 阿青下个月要参加 potluck dinner，准备做 Seafood Paella，问我能不能加 andouille 或 kielbasa 香肠。
+- 2023-05-28 19:35 2023-05-28 阿青是海鲜料理新手，先问了 beginner 友好的海鲜菜谱，最后选定 Seafood Paella，还问了 rice 和 seafood 一起煮的技巧、购物清单和 chorizo 品牌。
+- 2023-05-29 21:46 阿青在考虑买新车，在 Toyota Camry 和 Honda Accord 之间做功课，上周末已经试驾过 Camry。
+- 2023-05-29 21:46 阿青现在开的车 dashboard trim 的 loose screws 在 Precision Auto 修过，花了 $75，所以担心 Camry 有类似问题。
+- 2023-05-29 21:46 阿青的同事叫 Sarah，两人每周两次一起 carpool。
+- 2023-05-29 21:46 阿青在准备 ISED（Innovation, Science and Economic Development Canada）Junior Policy Assistant 岗位的面试，岗位是协助评估生命科学和生物制造行业的公司提案。
+- 2023-05-29 21:46 阿青在 Coursera 上完了三门 NLP 和 deep learning 的课程，想接着往深里学。
+- 2023-05-29 21:46 阿青对 transformers 和 attention 机制特别感兴趣，在找相关的论文、课程和 Hugging Face、PyTorch 的实践资源。
+- 2023-05-29 21:46 阿青在考虑给家里装太阳能板，问了从哪开始。
+- 2023-05-30 16:52 2023-05-30 阿青要一份房屋维护风险清单（约 50 条），列 Name of Risk、Explanation、Recommended Tasks、Risk Severity (1-10)、Category；要求每条 task 分开写、能直接粘进 Airtable，后面又追加了 20 条。
+- 2023-05-30 16:52 2023-05-30 阿青在整理最近几场 networking events 认识的联系人，要建一张 spreadsheet tracker；他在 speed networking event 上认识了 12 个新人。
+- 2023-05-30 16:52 2023-05-30 联系人 tracker 模板定下的列：Name、Title/Company、Industry/Field、Source、Event/Meeting、Connection Status、Priority、Goals/Outcomes、Follow-up Actions、Notes（以这版为准）。

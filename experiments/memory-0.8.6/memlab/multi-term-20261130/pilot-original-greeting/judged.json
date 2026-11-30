@@ -1,0 +1,74 @@
+{
+  "base-lme-gpt4_8c8961ae-r1": {
+    "arm": "base",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "judgeYuan": 0.000255
+  },
+  "multi-lme-gpt4_8c8961ae-r1": {
+    "arm": "multi",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "judgeYuan": 0.000269
+  },
+  "multi-own-common-telescope-r1": {
+    "arm": "multi",
+    "case": "own-common-telescope",
+    "rep": "1",
+    "type": "own-common-telescope",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "note_add"
+    ],
+    "judgeYuan": 0.000274
+  },
+  "base-own-common-telescope-r1": {
+    "arm": "base",
+    "case": "own-common-telescope",
+    "rep": "1",
+    "type": "own-common-telescope",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "judgeYuan": 0.00031
+  },
+  "multi-own-relative-r1": {
+    "arm": "multi",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "judgeYuan": 0.000291
+  }
+}

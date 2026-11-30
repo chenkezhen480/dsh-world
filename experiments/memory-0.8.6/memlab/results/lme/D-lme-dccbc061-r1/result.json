@@ -1,0 +1,129 @@
+{
+  "arm": "D",
+  "case": "lme-dccbc061",
+  "type": "single-session-user",
+  "question": "What was my previous stance on spirituality?",
+  "offsetMs": -110479343804,
+  "steps": [
+    "seeded:505",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 505,
+    "sessions": 49,
+    "asked": "2023-05-30T11:10:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T11:05:02.139Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.01836816,
+      "hit": 36608,
+      "miss": 14960,
+      "out": 669,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T11:05:18.952Z",
+      "trigger": "DSH：What was my previous sta…",
+      "steps": 3,
+      "yuan": 0.00406664,
+      "hit": 79232,
+      "miss": 1062,
+      "out": 355,
+      "tools": {
+        "memory_find": 2,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-055f21ae-0377-4e76-9b40-e9691cdaad6b",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T11:05:02.134Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 90 条，每次开始对话时读给我，每条前面是记下的时间。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-20 14:33 2023-05-20 阿青参加了全球 eBird count，提交了他在自己所在地区看到的鸟类清单。\n- 2023-05-20 14:33 2023-05-20 阿青说计划去 Pennsylvania 的 Raven's Peak State Park，时间定在 early April，重点想看水鸟。\n- 2023-05-20 14:33 阿青想在自家后院做一个 bird-friendly 环境，正考虑装 birdbath，问我怎么保持干净和安全。\n- 2023-05-20 14:33 2023-05-20 我一直在帮阿青写 Dubai 指南：已经写完 Chapter 10（购物点）、11（文化体验）、12（购物）、13（交通），他每次都说 continue writing，后面可能还要接着写。\n- 2023-05-20 14:33 2023-05-20 阿青聊到他对莎士比亚改编有兴趣：问过 Joel Coen 把 Macbeth 改成犯罪片 \"Fled\" 的动机，也提过看过一版性别反转的 Hamlet 改编。\n- 2023-05-21 07:14 阿青最近旅行多，想建旅行日志；他喜欢我给的模板，决定用 Day One（他有 iPhone）记录，想用照片和标签整理。\n- 2023-05-21 07:14 阿青的 Chicago 旅行：February 12-14 的周末，周五早上从 LaGuardia Airport (LGA) 飞过去，周日晚上回来；这是他过去一年第三次去 Chicago。\n- 2023-05-21 07:14 阿青最近每天早上看 Masters，支持 Tiger Woods，希望他赢。\n- 2023-05-21 07:14 阿青关注 NBA 季后赛，尤其关注 Los Angeles Lakers，想知道他们在 Western Conference 的排名和首轮对手。\n- 2023-05-21 07:14 阿青说每次 performance review 前都会焦虑；2023-05-21 说会用我给的准备建议。\n- 2023-05-21 07:14 阿青想改善工作表现，打算更好地给任务排优先级、多和同事协作；他问我推荐 project management app，我提了 Trello、Asana、Monday.com、Basecamp、Smartsheet，他还没说选哪个。\n- 2023-05-22 16:05 2023-04 前后，阿青参加了一个 3-day project management workshop，学了 Agile methodologies 和 Scrum framework。\n- 2023-05-22 16:05 阿青在挑项目管理工具，现在倾向 Jira（之前也考虑过 Trello）；以这条为准，之前笔记里“还没说选哪个”已经不适用了。\n- 2023-05-22 16:05 Jira 免费版最多 10 users、新客户有 7-day free trial；Trello 免费版不限 board、试用 14 天。阿青问过这些价格细节。\n- 2023-05-22 16:05 阿青准备用 Jira 建 Scrum board，问过创建和配置的步骤，但还没说建好了。\n- 2023-05-22 16:05 阿青有一部自己的短片，正在准备投电影节；问过 Sundance 和 Tribeca 的投稿期限、资格和费用。\n- 2023-05-22 16:05 阿青倾向投 SXSW 和 Berlinale，问过这两个电影节偏好什么类型的片子，以及入选后的流程。\n- 2023-05-22 16:05 阿青问过映后 Q&A 该怎么准备；我给了几条建议，包括预想问题、练习回答、讲创作过程。\n- 2023-05-22 16:05 阿青重新开始游泳，记得泳镜是在 Speedo 买的，但不记得具体时间。\n- 2023-05-22 16:05 阿青每周都上网球课，用的是新球拍；球拍大约 2023-01 中在商场的 Wilson 店买的，握把偏小，需要换。\n- 2023-05-22 16:05 阿青想买新跑鞋，看中 Brooks Ghost 系列，还没买。\n- 2023-05-22 16:05 2023 秋天，阿青打算再上几节冲浪课，天气凉一点再去。\n- 2023-05-22 16:05 阿青打算办秋季主题晚餐派对，想做 Braised Short Ribs with Apple Cider Jus，还想邀请他的冲浪教练。\n- 2023-05-22 16:05 2023 秋天，阿青想去附近州立公园走一些他没走过的步道。\n- 2023-05-22 16:05 2023-05-22 下午阿青问了不少关于 Baha'i 信仰的问题：核心信念、有没有仪式、性别平等、环保项目。\n- 2023-05-23 21:50 阿青第一次去 Banff National Park，打算以 moderate hikes 为主，状态好再试一条 difficult trail，还问了露营和观星的地点。\n- 2023-05-23 21:50 阿青说他晚上容易饿，问过不影响睡眠的夜宵建议。\n- 2023-05-23 21:50 2023-05-20/21 那个周末阿青去了 Alex's backyard barbecue party，吃了 slow-cooked ribs，想复刻那个味道。\n- 2023-05-23 21:50 阿青几周前给 coworkers 办过一次 BBQ dinner，觉得很好，现在打算再办一次。\n- 2023-05-23 21:50 阿青想试 Korean-style marinated beef short ribs，问过 marinade 配方。\n- 2023-05-23 21:50 阿青打算在下次 BBQ 前把 grill 彻底清洁一遍。\n- 2023-05-24 20:47 阿青最近在读很多佛教相关的书，说自己从坚定的无神论者转向探索其他可能性，这是他灵性上的大转变。\n- 2023-05-24 20:47 阿青在找 synchronicity（共时性）与灵性关联的书，我推荐了 Carl Jung、David Wilcock、Thich Nhat Hanh、Deepak Chopra 等。\n- 2023-05-24 20:47 阿青对 Orch-OR 理论（Penrose & Hameroff）和 Global Consciousness Project（Roger Nelson）很感兴趣，想弄明白意识和共时性怎么连起来。\n- 2023-05-24 20:47 阿青最近做饭常用 fresh basil 和 mint；自家花园种了 cherry tomatoes，已经收了一些。\n- 2023-05-24 20:47 阿青的 pepper plants 长蚜虫，试过 neem oil 没效果，打算引入 ladybugs、lacewings 这类益虫。\n- 2023-05-24 20:47 2023-05-24 阿青去了本地 gym 的 spin class，是慈善活动，为公益筹款。\n- 2023-05-24 20:47 阿青在 Valentine's Day 于本地 gym 参加过慈善 spin class，为 American Heart Association 募款。\n- 2023-05-24 20:47 阿青打算自己办一场慈善 spin class，想和本地 animal shelter 合作；已想好提案思路，下一步是发邮件联系对方。\n- 2023-05-25 23:36 2023-05-25 阿青刚跑完一场 5K charity run，为 cancer research 筹款，跑完很饿，想找 post-workout smoothie。\n- 2023-05-25 23:36 2023-05-25 阿青决定去 downtown 附近的 Smoothie King 买 smoothie。\n- 2023-05-25 23:36 2023-05-25 阿青想找 downtown 附近针对运动员、跑者的 sports massage，打算查 Massage Envy 和 Athleta 的网站，再打电话问运动员和慈善活动参与者有没有折扣或套餐。\n- 2023-05-25 23:36 2023-05-25 阿青自 February 起每周在 community center 上 soccer training，说 dribbling 进步明显。\n- 2023-05-25 23:36 2023-05-25 阿青在找 downtown 附近能帮他挑合适鞋款的跑鞋店，还没定去哪家。\n- 2023-05-25 23:36 2023-05-25 阿青在写一个 React 项目 \"Fill in the blanks\"：template 从 http://localhost:8080/template 取，句子里的 $变量名 要替换成 combo box（选项来自 template.choices），这部分还没做完。\n- 2023-05-25 23:36 2023-"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T11:05:02+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_4aMHoAunSAeSFRxjHmao2581",
+          "name": "plan_next",
+          "args": "{\"note\": \"等阿青来找我；他来了就接他的话聊，没来我就继续待着\", \"after_minutes\": 40}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T19:45:06+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "阿青快来了吧，我先在这儿等着，不动别的。",
+        "定了四十分钟，到点我再看一眼。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T11:05:18.951Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "What was my previous stance on spirituality?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_B4nvzkGyW85yuk8RcMx21995",
+          "name": "memory_find",
+          "args": "{\"query\": \"atheist\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTE4LTEiLCJiM2U3OGM5ODkwNjQiXQ\",\"time\":\"2023-05-24T19:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"dhism lately, which is a big shift from my previous stance on spirituality - I used to be a staunch atheist, but I've been exploring other possibilities.\"}]}"
+        },
+        {
+          "id": "call_01_PEIWbwEKK5Vt2I7MycOk9778",
+          "name": "memory_find",
+          "args": "{\"query\": \"spirituality\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiODFlNWQyZTE4ODY2MWQwNjJkNmNmMmViYjI5ZjI0Yjk3Y2MxNGJlNDViODExNzM0OTdiNWJkZWJhODdiNjA0MSIsImVhNDUyYjk0MTU3YSJd\",\"time\":\"2023-05-30T19:05:19+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What was my previous stance on spirituality?\"},{\"ref\":\"m1.WyJjIiwibG1lLTE4LTQiLCIwODFiNWQ0NDUzNzIiXQ\",\"time\":\"2023-05-24T19:24:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"e scientific aspects of synchronicity are fascinating! While synchronicity is often associated with spirituality and mysticism, researchers from various fields have been exploring its connection to co…\"},{\"ref\":\"m1.WyJjIiwibG1lLTE4LTIiLCIwYWQ4ODMxNzA5YmQiXQ\",\"time\":\"2023-05-24T19:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"What a fascinating journey you're on! Exploring synchronicity and spirituality can be a life-changing experience. I'd be happy to recommend some books and authors that might resonate with you.\\n\\n**Sync…\"},{\"ref\":\"m1.WyJjIiwibG1lLTE4LTEiLCJiM2U3OGM5ODkwNjQiXQ\",\"time\":\"2023-05-24T19:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm trying to find some books on synchronicity and its connection to spirituality. Can you recommend some titles or authors? By the way, "
+        },
+        {
+          "id": "call_00_vHzvKjHQMxCwF31bNG5y8692",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTE4LTEiLCJiM2U3OGM5ODkwNjQiXQ\", \"limit\": 1500}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTE4LTEiLCJiM2U3OGM5ODkwNjQiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-24T19:21:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-18:1\",\"content\":\"I'm trying to find some books on synchronicity and its connection to spirituality. Can you recommend some titles or authors? By the way, I've been reading a lot about Buddhism lately, which is a big shift from my previous stance on spirituality - I used to be a staunch atheist, but I've been exploring other possibilities.\",\"offset\":0,\"totalChars\":323}"
+        }
+      ],
+      "said": [
+        "阿青你自己讲的，5 月 24 号那天：你以前是个 staunch atheist，铁杆无神论者。后来说最近读了很多佛教的书，开始看别的可能性，说这是灵性上挺大的一次转变。"
+      ]
+    }
+  ],
+  "trace": []
+}

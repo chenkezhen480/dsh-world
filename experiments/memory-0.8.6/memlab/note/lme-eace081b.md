@@ -1,0 +1,85 @@
+- 2023-05-01 11:27 阿青上周末在 comic-con 买了一个 limited edition 的 Iron Man Funko Pop（Marvel collection），想摆在 office desk 上展示。
+- 2023-05-01 11:27 阿青的 Funko Pop 收藏现在一共 10 个，他在收集 Avengers 套系，想凑齐。
+- 2023-05-01 11:27 阿青从本地 antique store 买了一个 vintage Star Wars action figure，打算查包装、商标和品相，还想送去专业评级鉴定真伪和价值。
+- 2023-05-01 11:27 阿青的 Pokémon TCG 收藏有 12 个 binder、超过 5,000 张卡，在找整理和存放的办法。
+- 2023-05-03 20:04 2023-05-03 阿青说他很喜欢去海边（beach），问过在海边还能为海洋保护做点什么。
+- 2023-05-03 20:04 2023-05-03 阿青决定以后只买 reef-safe、mineral-based 的防晒霜，之前不知道还有这种防晒；要避开 oxybenzone、octinoxate。
+- 2023-05-03 20:04 2023-05-03 我给阿青推荐了买 reef-safe 防晒的地方：REI、Patagonia、Whole Foods、Amazon、Thrive Market，品牌有 All Good、Badger Balm、Sun Bum。
+- 2023-05-06 17:10 2023-05-06 阿青让我整理「LSA Code」（Life-Saving Appliances Code）的关键词云，要求关键词最多 100 个，还要包含 challenges、issues、pros、cons、benefits、losses 这几类内容。
+- 2023-05-17 17:21 2023-05-17 阿青在学病理生理，问了我 edema 的 Starling forces，还有 thrombosis 的定义、分类、morphology、venous thrombus（含 Virchow's triad）。
+- 2023-05-22 22:27 2023-05-22 阿青有辆 2018 Ford Mustang GT（5.0L V8），决定用 Meguiar's Gold Class Carnauba Plus 车蜡，之前一直用 SpeedShine 的 detailing kit。
+- 2023-05-22 22:27 2023-05-22 阿青说 June 18th 在附近城市参加了「Rack Fest」活动，玩得很开心；他现在就在那个城市。
+- 2023-05-22 22:27 2023-05-22 阿青想给 Mustang 做性能升级，重点 exhaust 和 suspension（考虑 Borla／Roush／Ford Performance 排气，Koni／Eibach／Bilstein 悬挂），还想找当地改装店，也在看 track day 活动。
+- 2023-05-22 22:27 2023-05-22 阿青两周前用一款好吃的 broth 做过 tomato soup，这次要做 Creamy Carrot and Ginger Soup，用同样的 broth，打算烤胡萝卜和洋葱，再加大蒜。
+- 2023-05-22 22:27 2023-05-22 阿青本周安排：周一 2pm 有会议，周五前要交 report；工作时间周一到周五 9am–5pm，早上效率最高，周一周二最有精力。
+- 2023-05-22 22:27 2023-05-22 阿青的 personal goal 是规划一个拖了几周的项目，安排每天 5:00–5:30pm 做；周二、周四上 yoga 课，周三午休 12:30–1:00 散步；周三周四放松时间提前到 5:30–6:30pm。
+- 2023-05-22 22:27 2023-05-22 阿青要为父母 30 周年结婚纪念日办 party，约两个月后；三周前和姐姐为此大吵过，最后折中办中等规模派对。
+- 2023-05-22 22:27 2023-05-22 纪念日 party 计划：客人 30–40 人（先算上哥哥和他的新婚妻子），预算 $2,000–$3,000，场地用自家后院，buffet 形式，气球／花／蜡烛布置，还想做 slideshow 和 photo booth。
+- 2023-05-22 22:27 2023-05-22 阿青在准备 clinical informatics board exam，会用 86 道多选题来问我；要求每题给正确选项字母、解释、其他选项为何错，并标注 Bloom's Taxonomy 层级。
+- 2023-05-22 22:27 2023-05-22 阿青下个月要去首尔（Seoul），在考虑住 Myeong-dong 还是 Hongdae；近三个月出行频繁，平均每月 2–3 趟。
+- 2023-05-22 22:27 2023-05-22 阿青在考虑办一张高端旅行信用卡（候选：Chase Sapphire Reserve、Amex Platinum、Citi Prestige、Capital One Venture X），想要 lounge 和 travel insurance。
+- 2023-05-22 22:27 2023-05-22 阿青想去夏威夷 Kauai 过生日，问过徒步路线、瀑布、当地菜（laulau、kalua pig）和看海龟／monk seal 的浮潜点，打算订 Na Pali Coast 的浮潜 tour。
+- 2023-05-22 22:27 2023-05-22 阿青也在计划去东京，打算买 Suica 卡、用 Google Maps 导航，靠公共交通出行。
+- 2023-05-22 22:27 2023-05-22 阿青近三个月在家做饭变多，意大利菜成了常做的；想用 guanciale 或 pancetta 做正宗 carbonara，从图书馆借了 "The Essentials of Classic Italian Cooking" 和 "Jerusalem: A Cookbook"，想试 bulgur 和 farro。
+- 2023-05-22 22:27 2023-05-22 阿青在做的产品是 Loyalty Platform（商家积分／奖励平台），test cases 已全部通过，进入 go-to-market 阶段，要出 Product Brief、Release Notes、Internal/External FAQs、User Documentation、Newsletter Entry、Internal Presentation。
+- 2023-05-22 22:27 2023-05-22 阿青在查新加坡的 hearing research：关心哪些机构做 ENT、耳与听力、骨传导，以及新听力技术的开发与测试。
+- 2023-05-23 15:30 2023-05-23 阿青是软件工程师，在建筑公司做 consultant，正为客户 Clark/Sullivan Construction（简称 C/S）写一份工作提案，先交给对方的 IT manager，再由 IT manager 报高层审批；提案还没写完。
+- 2023-05-23 15:30 2023-05-23 C/S 是 general contractor，办公室在 Roseville, CA 和 Sparks, NV，100–200 名员工，同时管很多非全职 sub-contractors，安全和资质审核压力大。
+- 2023-05-23 15:30 2023-05-23 提案方案：用 C/S 现有的 DocuSign 订阅 + Box 云存档替换分包商 new hire packet 的 PDF／扫描流程，我这边加 custom webhook 或 integration，把文件自动复制到 Box 并自动发邮件；人工录入 accounting 仍保留。
+- 2023-05-23 15:30 2023-05-23 C/S 的 CA new hire packet 由 Sheri Angel 负责更新汇编，她还「babysit」招 field employees 的 superintendents；insurance／contribution forms 由 Kevin Stroupe 每年更新。NV 只有 Hometown Health 一家保险商，CA 有多家。
+- 2023-05-23 15:30 2023-05-23 阿青让我做 Capital One 攻击分析表格，列 six stages：anonymizing services、SSRF、WAF 配置错误、取得临时凭证、列举 S3 buckets、从 S3 外泄数据；栏目是 Stage／Step／Technical Controls／CSF NIST Failed Controls，之后还要了 Mermaid、Graphviz、Pla
+- 2023-05-23 15:30 2023-05-23 阿青在写一个叫 Kadence 的第一人称音乐人故事，今天写完「Breaking Free」一节，结尾用「that brings us to today」过渡；Kadence 从 Jamaica 搬到 Toronto，在 University of Toronto 读书。
+- 2023-05-23 15:30 2023-05-23 接下来要写 Kadence 故事的「未来规划」部分，需要 SMART 目标、品牌、受众、营销计划等内容，还没开始写。
+- 2023-05-23 15:30 2023-05-23 阿青最近在学复合材料 DMA：damping ratio 随温度的变化、用 DMA／damping ratio 测 Tg，以及 effectiveness coefficient C、degree of entanglement φ、reinforcing efficiency r、adhesion efficiency 这几个参数的意义。
+- 2023-05-23 15:30 2023-05-23 阿青看了 Disney+ 版 Hamilton，最喜欢 Leslie Odom Jr. 演的 Aaron Burr，还重看了一遍抓细节；他已经连听一个月 Hamilton 原声，并在上 musical theater history 网课，刚学完 Sondheim 单元。
+- 2023-05-23 15:30 2023-05-23 阿青对 The Lehman Trilogy 很感兴趣准备看，下一步打算先看 In the Heights（2020 电影版可在 HBO Max 看）。
+- 2023-05-24 23:24 阿青的项目里有个 detrainment device，最近在跟 LTA 谈，觉得他们很难搞；还没谈成。
+- 2023-05-24 23:24 阿青在 local community center 打 recreational volleyball league，最近两场发了 5 个 ace，想把发球练得更稳。
+- 2023-05-24 23:24 阿青刚跑完一场 charity 5K，跑出了个人最好成绩，想再缩短时间；在问怎么把骑行加进跑步训练。
+- 2023-05-24 23:24 阿青在跑 5K 前一周的 October 8th 沿 lake trail 骑了 20 miles，用时约 2 小时 15 分。
+- 2023-05-24 23:24 阿青在考虑把 brick workouts（先骑后跑）加进训练，问我怎么做、多久一次。
+- 2023-05-24 23:24 阿青常沿 lake trail 骑 scenic bike rides，在问公路骑行的安全注意事项。
+- 2023-05-24 23:24 阿青的 laptop 现在是 16GB RAM，考虑再加 8GB；同时也在考虑把存储换成 SSD。
+- 2023-05-24 23:24 阿青的新 laptop sleeve 是周五拿到的，之后一直在用，觉得保护得很好。
+- 2023-05-24 23:24 阿青三周前做过一次大整理：按 work／personal／entertainment 分了文件夹，还设了 cloud backup；这周末想再加 descriptive file names 和 tags。
+- 2023-05-24 23:24 阿青让我给 Comunidad Judía de Madrid 写 Transformation Manager 的 job description，之后让我把 qualifications 翻成西班牙语。
+- 2023-05-24 23:24 阿青对 gluten-free 替代没兴趣：觉得自己身体没问题、wheat flour 便宜好买，不想被劝；以后别在这话题上说教。
+- 2023-05-24 23:24 阿青有盆 basil 最近状态不好，问的是怎么防止浇水过多。
+- 2023-05-24 23:24 阿青有兰花，现在每两周施一次肥，在问冬天要不要改频率。
+- 2023-05-24 23:24 阿青有 mature spider plant，已经把 spider plant 的小苗上盆了，问接下来怎么养。
+- 2023-05-24 23:24 阿青想养成每天早上检查植物的习惯，在问怎么把它变成 routine。
+- 2023-05-24 23:24 阿青让我改一个妈妈带幼儿处理 diaper blowout 的短故事，反复要求调整冲厕所的顺序和内容（shirt、overalls 分开冲）。
+- 2023-05-25 21:01 2023-05-25 阿青在策划一个 May 1st 上线的社交媒体 campaign，主题是提高心理健康（mental health）意识，要我出 post ideas 和 hashtags。
+- 2023-05-25 21:01 2023-05-25 心理健康 campaign 相关：阿青问了可合作的 mental health advocates／influencers、可分享的心理健康 app 和 online resources，还想结合可持续生活（eco-friendly）内容。
+- 2023-05-25 21:01 2023-05-25 阿青在找 Kansas City-style BBQ sauce 的食谱，想试做；问过能不能用别的糖替代 brown sugar。
+- 2023-05-25 21:01 2023-05-25 阿青决定 BBQ ribs 用 hickory wood chips；打算下周末（June 3–4）给家人聚会做 ribs，用的是 gas grill，需要 indirect heat／heat deflector 的布置方法。
+- 2023-05-25 21:01 2023-05-25 阿青上个周六和同事 Rachel 去 City Art Museum 看了「Impressionist Masters」展，在了解 Monet 的 Water Lilies 系列。
+- 2023-05-25 21:01 2023-05-25 阿青打算读 "Monet: The Master of Light" 或 "Claude Monet: Life and Art"，想了解 Monet 的生平、感情和挣扎。
+- 2023-05-25 21:01 2023-05-25 阿青刚办了城市博物馆的 membership 项目，接下来一年可以免费进城里所有博物馆。
+- 2023-05-25 21:01 2023-05-25 阿青这个周末要去 Natural History Museum 看新的古代文明（ancient civilizations）展。
+- 2023-05-25 21:01 2023-05-25 阿青的朋友 Emily 是艺术爱好者，阿青想把「Impressionist Masters」展拍的照片和 Monet 的趣闻发给她。
+- 2023-05-25 21:01 2023-05-25 阿青上个月（April 2023）自驾去了 Yellowstone，全程 2,500 miles、7 天、住了 5 家酒店，还去了 Grand Teton National Park；最喜欢 Jackson Hole 那家能看 Teton Range 的酒店。
+- 2023-05-25 21:01 2023-05-25 阿青在计划 East Coast 自驾：Boston 和 NYC 各待 3–4 天，兴趣是历史、建筑、当地美食；想去 Quincy Market、Smorgasburg、Brattle Book Shop、The Strand。
+- 2023-05-25 21:01 2023-05-25 阿青的生日旅行改成去夏威夷 Oahu（October），以这条为准，之前记的 Kauai 作废；想浮潜 Hanauma Bay 和 Shark's Cove。
+- 2023-05-25 21:01 2023-05-25 Oahu 行程细节：想走 Manoa Falls Trail，出发前先去 Morning Glass Coffee + Cafe 吃早餐；生日当天想找个人少的 beach 放松。
+- 2023-05-25 21:01 2023-05-25 阿青今天在本地 thrift store 的「fill a bag for $10」sale 买了一批二手衣服，新 tops 约 70% 是 casual；具体有 coral pink 图案 T、pastel blue 麻花针织衫、白色 lace trim 背心、黑色抽象碎花 blouse。
+- 2023-05-25 21:01 2023-05-25 阿青最近买衣服买得多，衣柜有点乱，正在整理 tops，想把新买的 integrate 进现有分类（不单开新区）。
+- 2023-05-26 05:03 阿青的阿姨在 early March 2023 被诊断出 stage 4 cancer。
+- 2023-05-26 05:03 阿青因为其他 commitments 不能常去看阿姨，感到内疚，想重新安排时间多陪她。
+- 2023-05-26 05:03 阿青决定给阿姨用 Zoom 视频通话；阿姨有 tablet，对技术略懂但没用过视频会议。
+- 2023-05-26 05:03 阿青打算先和阿姨做一次 Zoom 测试通话，一步步教她怎么用。
+- 2023-05-26 05:03 阿青想让视频通话更有趣，打算一起看老照片、看喜欢的电视节目或电影。
+- 2023-05-27 18:06 阿青计划再去 Chicago 参加在 downtown Marriott 的会议（六周前刚去过一次，住 23 楼），这次想订高层、能看到 Willis Tower 的房间。
+- 2023-05-27 18:06 阿青打算买 Chicago CityPASS（成人 $109，含 5 个景点，9 天内有效），最想去 Skydeck Chicago 和 The Field Museum。
+- 2023-05-27 18:06 阿青想白天用 CityPASS 上 Skydeck（103 层），晚上再单独买票回 Willis Tower 看夜景，问过「Sun & Stars」票。
+- 2023-05-27 18:06 阿青开始试着上台表演 stand-up comedy：每周至少看两场现场演出，去 open mic nights，每天写笑话，目标是每天写 5 个，目前主攻 observational humor。
+- 2023-05-27 18:06 阿青周五在 Laugh Out Loud club 看了 Alex Stevens 的现场演出，很喜欢；他说 Alex Stevens 是他 Netflix 上关注的喜剧演员，但我查不到这个人的资料，可能名字记错了。
+- 2023-05-27 18:06 阿青用纸质 comedy journal 记笑话，觉得越来越乱，想改用 app；我推荐了 Setlist、Comedy Writer's Room、JokeTracker、Evernote、Google Docs、Scrivener。
+- 2023-05-27 18:06 阿青计划去 Colombia 旅行，会在 Medellín 待几周，想去 Mercado Minorista。
+- 2023-05-27 18:06 阿青在当地语言学校上语言交换课，tutor 叫 Juan，是哥伦比亚人，教他西语和哥伦比亚文化；他打算问 Juan 能不能介绍一个想练英语的语伴。
+- 2023-05-27 18:06 阿青在学 forex trading，问过 Wyckoff VSA 能不能用在 forex、RSI 该在超卖时进场还是等穿过超卖线、forex 和股票哪个更适合算法交易。
+- 2023-06-02 20:39 阿青养了一只狗叫 Max，今天在问怎么给 Max 清洁耳朵、做耳部护理。
+- 2023-06-02 20:39 阿青在给 Max 找 natural flea and tick prevention 的方法和产品，不想用有害化学品；我推荐了 Wondercide、Earthbath 等。
+- 2023-06-02 20:39 阿青在看 Big Barker Orthopedic Dog Bed，觉得可能是 Max 的好选择，但还没下单；Max 体型偏大，需要看 XL／XXL 尺寸。
+- 2023-06-02 20:39 阿青想给 Max 买 interactive feeder toy 来减慢进食，候选有 Outward Hound Brick Puzzle、Kong Wobbler、Tricky Treat Ball、Nina Ottosson Dog Brick。
+- 2023-06-02 20:39 阿青在给 Max 挑 stainless steel 食盆和水盆，看重耐用、好清洗、有 non-slip base。

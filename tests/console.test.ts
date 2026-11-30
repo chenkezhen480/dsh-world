@@ -461,6 +461,8 @@ test('memory lookups reach the console through the same service as the tools: pa
   assert.deepEqual((await find('limit=0')).status, 400); assert.equal((await find('limit=abc')).status, 400); assert.equal((await find('from=2026-10-23')).status, 400);
   assert.equal(((await find('limit=0')).body as { code: string }).code, 'invalidQuery');
   assert.equal((await find('turnId=home:1&order=oldest')).status, 200);
+  const words = (await find('query=' + encodeURIComponent('第2句 潮汐') + '&kinds=conversation')).body as { items: { excerpt: string; missing?: string[] }[] };
+  assert.deepEqual(words.items.map(item => [item.excerpt, item.missing]), [['第2句 潮汐', undefined], ['第3句 潮汐', ['第2句']], ['第1句 潮汐', ['第2句']]], 'the console lists words the way her tool does');
   const read = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: `/dsh-world/worlds/fish/console/memory/read?ref=${encodeURIComponent(page.items[0]!.ref)}&limit=3`, write: false });
   assert.equal(read.status, 200); assert.equal((read.body as { content: string }).content.length > 0, true);
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/read?ref=junk', write: false })).status, 400);

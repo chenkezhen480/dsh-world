@@ -1,0 +1,103 @@
+{
+  "arm": "C20",
+  "case": "lme-57f827a0",
+  "type": "single-session-preference",
+  "question": "I was thinking about rearranging the furniture in my bedroom this weekend. Any tips?",
+  "offsetMs": -110427952424,
+  "steps": [
+    "seeded:495",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 495,
+    "sessions": 51,
+    "asked": "2023-05-30T15:39:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T15:34:03.456Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.012629079999999999,
+      "hit": 37504,
+      "miss": 9651,
+      "out": 557,
+      "tools": {
+        "check_alarm": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T15:34:18.252Z",
+      "trigger": "DSH：I was thinking about rea…",
+      "steps": 1,
+      "yuan": 0.0024446,
+      "hit": 23680,
+      "miss": 231,
+      "out": 435,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-3cff3390-78fe-4129-859b-20e84470e716",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T15:34:03.452Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记下的，在房间里的「记着.md」，每次开始对话时读给我。更早的聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n# 记着\n\n## 阿青\n- 名字阿青，聊天用英文。有自己的公司，公司有 receptionist。2023-05-22 聊怎么衡量接待员代表品牌、让客户满意：顾客调查、跟踪投诉、培训和专业发展。\n- 作息：6:45 am 起床，周末一样。每周二、四早上 spin class；瑜伽原周二、五，2023-05-25 决定周二瑜伽换 strength training，周五瑜伽保留。每天早 30 分钟冥想，更专注、有能量、注意饮食；下午 2-4 效率最高，做复杂任务。早餐在冥想瑜伽后，燕麦或炒蛋加蔬菜，开始注意均衡。\n- 有妹妹。2023-05 中旬在 ASOS 给她买生日礼物。妈妈住得近，2023-05-20 周六一起去 Costco。\n- 住 downtown LA。高中打过篮球，想重新打并加入休闲联赛（2023-05-23）。\n- 睡眠：想调回作息。2023-05-26 晚看 Netflix 新剧，12:45 AM 才睡，比平常晚。上个月买了一本 self-help 书，睡前读 20-30 分钟。2023-05-27 说今晚试 progressive muscle relaxation，后续未提。\n- 2023-05-29 健身：最近喜欢 yoga，但不确定是否足够 overall fitness；决定 mix cardio and strength training。她容易对运动腻，想 mix it up。对 rock climbing 感兴趣，想试；先从 beginner class 和 easy routes 开始，注意 proper equipment、warm up、safety。她问过 rock climbing gym 推荐，但我没有她的具体位置信息。\n\n## 2023-05-30 旅行：Eiffel Tower / Paris\n- 她问怎么到 Eiffel Tower 顶端、能不能现场买票、票价贵不贵。\n- 上塔方式：elevator 可一直到 top；stairs 只到 second level（到 second floor 后可换 elevator 上 top）。还有 priority access、skip-the-line 等票种。\n- 票价（as of 2021）：到 top 的基本票约 €26；走楼梯到 second floor 再换电梯到 top 约 €19.50。guided tours、night tours 等价格不同。\n- 购票：可以现场买，但建议提前 online 买，能 skip the line，最多可提前 60 days 购买；peak season 当天票可能 sold out，现场买要排长队。\n\n## 2023-05-29 技术：TD Ameritrade streaming client\n- 她在跑一个 FastAPI/uvicorn + td-client streaming 项目，文件在 `c:\\Users\\zachf\\OneDrive\\Desktop\\benjamins\\td-ameritrade-api\\samples\\use_streaming_client.py`。端口 8000。\n- futures symbols：`[\"/ES\", \"/NQ\"]`；equity symbols：`[\"SPY\", \"QQQ\", \"AAPL\", \"TSLA\"]`。\n- 报错：`WebSocketDisconnect: 1001`，之后 `ValueError: list.remove(x): x not in list`，发生在 `unsubscribe` 移除不存在的 websocket。\n- 修复：`async def unsubscribe(self, websocket): if websocket in self.subscribers: self.subscribers.remove(websocket)`。\n\n## 2023-05-29 项目：African geomancy quiz\n- 她在做 African geomancy quiz 项目，目标 50 questions multiple-choice，每题带 correct answer 和 explanation。今天继续出题，已写一部分，还没到 50，下次继续。\n- 关键名：Yoruba 12 houses 叫 Odu；African geomancy 四元素为 Earth、Water、Light、Darkness。图名：Obara = Earth，Odi = Water，Oyeku = Light，Irosun = Darkness，Osa = Fire，Irete = Air，Ogbe = Sun，Otura = Stars。\n- Bambara geomancy 图名：Kanyi、Tugu、Yenye、Teme、Tulu、Faden、Basen、Sisi、Wurude。\n\n## 2023-05-29 车：Genesis GV70 vs GV80\n- 她在比较 Genesis GV70 和 GV80，重点问 GV70 3.5T Sport Prestige vs GV80 3.5T Prestige。\n- GV70：compact SUV，3.5L twin-turbo V6 375 horsepower，sport-tuned suspension，更灵活，价格较低；最大 cargo 62.1 cubic feet。\n- GV80：midsize SUV，3.5L twin-turbo V6 300 horsepower，更大更贵；有 14.5-inch touchscreen、12.3-inch 3D digital instrument cluster、21-speaker Lexicon premium audio；最大 cargo 84 cubic feet（rear seats folded）。\n- 外观：GV70 更 aggressive/sporty；GV80 更 refined/elegant。\n\n## 2023-05-29 旅行\n- 她刚和家人在 Hawaii 岛跳岛旅行 10-day，觉得很棒；但 family trip 要提前很久计划，难临时改。她重视 flexibility。\n- 下一次旅行在纠结 solo vs family，可能 solo。她最被 Japan 吸引，尤其 food；考虑 spring（March to May）或 autumn（September to November）去，想看 cherry blossoms/fall foliage 和 festivals。\n- 想试的日本食物：sushi、ramen、tonkatsu、udon、tempura、yakitori、bento、okonomiyaki、miso soup、matcha sweets。我提过 Sushi Saito、Ichiran Ramen、Tofuya Ukai、Ginza Kyubey、Kani Doraku、Tsukiji Outer Market、Dotonbori、Gion、Ameya Yokocho。\n\n## 2023-05-29 影视与 Apple TV+\n- 她收到 Amazon 新 earbuds，想试用。计划接下来几个周末看 Oscar-nominated films。\n- CODA：release August 13, 2021（Apple TV+），runtime 111 minutes。The Power of the Dog：November 17, 2021 limited release，December 1, 2021 wide release，runtime 125 minutes。\n- Apple TV+ 是 $4.99 per month，有 7-day free trial；她考虑用 free trial 看 CODA。\n- 她对 Ted Lasso 感兴趣，喜欢 Jason Sudeikis 的 humor。第一季 10 episodes，每集约 30-40 minutes，总约 6-8 hours；她计划几个周末看完。\n- 她也计划看 Emily in Paris，喜欢 fashion。我推荐过 Sex and the City、Younger、The Bold Type、Fashion Fund、Next in Fashion。\n\n## 2023-05-29 职业网络 meetup\n- 她计划 June 组织 professional network meetup，可能做 panel discussion。\n- 想邀请 Sarah from Google 做 panelist。Sarah 是 TechCon last week 认识的。她打算先发 LinkedIn message，几天没回再 email。考虑在邀请里提自己 April 在 Industry Summit 做 panelist，以建立 credibility。\n- 还想联系 John from StartupABC，看是否参加或参与 meetup。\n- 要 follow up Emily f"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T15:34:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_ttdMak1zmGT0qNJx7lGq3623",
+          "name": "check_alarm",
+          "args": "{}",
+          "error": false,
+          "result": "现在没有闹钟。"
+        }
+      ],
+      "said": [
+        "我在家呢，等你。今天没什么要赶的，有事就说。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T15:34:18.251Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "I was thinking about rearranging the furniture in my bedroom this weekend. Any tips?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "Furniture rearranging — fun but sneaky hard. A few things I'd keep in mind:\n\nMeasure everything first, including doorways and the path you'll actually carry stuff through. Sketch the room on paper and move paper rectangles around before you move anything heavy — way cheaper than finding out the bed doesn't fit.\n\nFor the bed: the wall opposite the door is usually the calmest spot, and try not to put the headboard under a window (drafts, light, and glare on your phone at night). Leave at least 60cm / 2 feet of walking space around the sides you use.\n\nThen check what you forget until it's too late: outlets (nightstand and lamp need to be near one, or you'll be running a cable across the floor), the radiator/vent, and whether the door still opens all the way.\n\nPractical order: clear the floor, move the small stuff out, slide the big pieces along the floor instead of lifting if you can, and put felt pads under the legs. Don't hang anything on the walls until you've lived with the layout for a couple of days — it always shifts a bit.\n\nAnd do the heavy lifting first, then treat yourself to a nice cup of something before you put everything back. What's the room like — long and narrow, or more square?"
+      ]
+    }
+  ],
+  "trace": []
+}
