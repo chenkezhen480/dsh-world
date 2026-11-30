@@ -1,4 +1,0 @@
-{"id":"lme-gpt4_8c8961ae","rep":1,"arm":"multi","code":0,"cost":0.051521559999999994,"elapsedSec":36,"complete":true}
-{"id":"lme-gpt4_8c8961ae","rep":1,"arm":"base","code":0,"cost":0.051161160000000004,"elapsedSec":39,"complete":true}
-{"id":"own-relative","rep":1,"arm":"multi","code":0,"cost":0.02275772,"elapsedSec":61,"complete":true}
-{"id":"own-relative","rep":1,"arm":"base","code":143,"cost":0,"elapsedSec":366,"complete":false}

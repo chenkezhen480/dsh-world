@@ -1,11 +1,9 @@
 import { createAuthorFiles, type AuthorDoc, type MemorySources } from './memoryFiles.ts';
 import {
   MAX_QUERY_CHARS, MEMORY_KINDS, MemoryError, chatRef, decodeRef, excerptOf, sha,
-  type FindParams, type MemoryItem, type MemoryItemMeta, type MemoryKind, type MemoryStatus, type MemoryStore, type ReadResult,
+  type FindParams, type MemoryItem, type MemoryKind, type MemoryStatus, type MemoryStore, type ReadResult,
 } from './memoryStore.ts';
-import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
-import { bestMatch, queryTerms, sections, type Match } from './memoryMatch.ts';
 import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
 
 export { MEMORY_KINDS, MemoryError } from './memoryStore.ts';
@@ -13,10 +11,7 @@ export { readStable } from './memoryFiles.ts';
 export type { MemoryErrorCode, MemoryItem, MemoryKind, MemoryStatus } from './memoryStore.ts';
 export type { MemorySources } from './memoryFiles.ts';
 
-export interface MemoryTextItem extends MemoryItemMeta { content: string }
-export interface MemoryPage<Item = MemoryItem> {
-  items: Item[]; remaining: number; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'scan'; elapsedMs: number };
-}
+export interface MemoryPage { items: MemoryItem[]; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'scan'; elapsedMs: number } }
 export interface MemoryContent {
   ref: string; sourceId: string; kind: MemoryKind; version: string; title: string; time: string; timeBasis: ReadResult['timeBasis']; current: boolean;
   content: string; offset: number; nextOffset?: number; totalChars: number; turnId?: string; origin?: ReadResult['origin'];
@@ -24,9 +19,7 @@ export interface MemoryContent {
   related?: PageRelations;
 }
 export interface MemoryService {
-  find(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage>;
-  /** The model sees full text and can page; its turn under way is already in its context. */
-  findText(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage<MemoryTextItem>>;
+  find(input: Record<string, unknown>): Promise<MemoryPage>;
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
   /** Her wiki as a whole: the catalog a session starts with, and the gaps her evening review is told about. */
@@ -48,7 +41,6 @@ export interface MemoryDeps {
   now?: () => Date;
 }
 export const DEFAULT_FIND_LIMIT = 20, MAX_FIND_LIMIT = 100, DEFAULT_READ_LIMIT = 4000, MAX_READ_LIMIT = 16000;
-export const TOOL_FIND_LIMIT = 8;
 
 const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 function text(input: Record<string, unknown>, key: string, max: number): string | undefined {
@@ -70,28 +62,21 @@ function whole(input: Record<string, unknown>, key: string, fallback: number, mi
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new MemoryError('invalidQuery', `${key} 必须是 ${min} 到 ${max} 的整数`);
   return value;
 }
-/** desc and asc are the words she reaches for out of habit; refused, they cost her a step for nothing. */
-const ORDERS = new Map<unknown, 'newest' | 'oldest'>([[undefined, 'newest'], [null, 'newest'], ['newest', 'newest'], ['oldest', 'oldest'], ['desc', 'newest'], ['asc', 'oldest']]);
-/** Newest or oldest first, from what a lookup was given. */
-export function findOrder(value: unknown): 'newest' | 'oldest' {
-  const order = ORDERS.get(value);
-  if (!order) throw new MemoryError('invalidQuery', 'order 只能是 newest 或 oldest');
-  return order;
-}
 /** The one place a query is checked, for the tools and the console alike. */
-export function normalizeFind(input: Record<string, unknown>, timeZone: string, maxLimit = MAX_FIND_LIMIT): FindParams {
+export function normalizeFind(input: Record<string, unknown>, timeZone: string): FindParams {
   const query = text(input, 'query', MAX_QUERY_CHARS * 4);
   if (query !== undefined && (Array.from(query).length > MAX_QUERY_CHARS || query.includes('\0'))) throw new MemoryError('invalidQuery', `query 不能超过 ${MAX_QUERY_CHARS} 个字符，也不能含空字符`);
   const kindsInput = input.kinds;
   if (kindsInput !== undefined && kindsInput !== null && (!Array.isArray(kindsInput) || kindsInput.some(kind => !(MEMORY_KINDS as readonly unknown[]).includes(kind)))) throw new MemoryError('invalidQuery', `kinds 只能是 ${MEMORY_KINDS.join('、')}`);
-  const order = findOrder(input.order);
+  const order = input.order ?? 'newest';
+  if (order !== 'newest' && order !== 'oldest') throw new MemoryError('invalidQuery', 'order 只能是 newest 或 oldest');
   const fromMs = time(input, 'from', timeZone), toMs = time(input, 'to', timeZone);
   if (fromMs !== undefined && toMs !== undefined && fromMs >= toMs) throw new MemoryError('invalidQuery', 'from 必须早于 to（区间左闭右开）');
   const kinds = kindsInput?.length ? [...new Set(kindsInput as MemoryKind[])] : undefined;
   const sourceId = text(input, 'sourceId', 300), turnId = text(input, 'turnId', 300), linkedTo = text(input, 'linkedTo', 2000), cursor = text(input, 'cursor', 4000);
   return {
-    order, limit: whole(input, 'limit', Math.min(DEFAULT_FIND_LIMIT, maxLimit), 1, maxLimit),
-    ...(query === undefined ? {} : { query, terms: queryTerms(query) }), ...(kinds ? { kinds } : {}), ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }),
+    order, limit: whole(input, 'limit', DEFAULT_FIND_LIMIT, 1, MAX_FIND_LIMIT),
+    ...(query === undefined ? {} : { query }), ...(kinds ? { kinds } : {}), ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }),
     ...(sourceId ? { sourceId } : {}), ...(turnId ? { turnId } : {}), ...(linkedTo ? { linkedTo } : {}), ...(cursor ? { cursor } : {}),
   };
 }
@@ -106,32 +91,22 @@ export function normalizeOpen(input: Record<string, unknown>): { title: string; 
   return { title, offset: whole(input, 'offset', 0, 0, Number.MAX_SAFE_INTEGER), limit: whole(input, 'limit', DEFAULT_READ_LIMIT, 1, MAX_READ_LIMIT) };
 }
 
-/** A hit of either source, before it becomes an item: what the filters and the ordering need. `hits`: how many of the query's words its best place has. */
-interface Candidate { item: MemoryItemMeta; content: string; at?: number; hits: number; timeMs: number }
+/** A hit of either source, before it becomes an item: what the filters and the ordering need. */
+interface Candidate { item: MemoryItem; content: string; timeMs: number }
 const chatKind = (params: FindParams) => !params.kinds || params.kinds.includes('conversation');
 const asksForChat = (params: FindParams) => chatKind(params) && (!params.sourceId || params.sourceId.startsWith('chat:'));
 /** The filters every candidate passes the same way, whichever source it came from. */
 function accepts(candidate: Candidate, params: FindParams): boolean {
   const { item } = candidate;
   return (!params.kinds || params.kinds.includes(item.kind)) && (!params.sourceId || item.sourceId === params.sourceId)
-    && (!params.exceptTurnId || item.turnId !== params.exceptTurnId)
     && (params.fromMs === undefined || candidate.timeMs >= params.fromMs) && (params.toMs === undefined || candidate.timeMs < params.toMs)
-    && (!params.terms || candidate.hits > 0);
+    && (!params.query || candidate.content.includes(params.query));
 }
-/** Only a query of several words says what a result lacks, so a partial match is never taken for a whole one. */
-const missingOf = (match: Match | undefined, terms: readonly string[] | undefined) => terms && terms.length > 1 && match?.missing.length ? { missing: match.missing } : {};
-/** Her files count words by section; a wiki page is also found by its title, its file name, which the page itself need not repeat. */
-function authorCandidate(doc: AuthorDoc, terms: readonly string[] | undefined): Candidate {
-  const match = terms && bestMatch(sections(doc.content, doc.kind === 'wiki' ? doc.title : undefined), terms);
-  const item = { ref: doc.ref, sourceId: doc.sourceId, kind: doc.kind, title: doc.title, time: doc.time, timeBasis: doc.timeBasis, current: true, ...missingOf(match, terms) };
-  return { item, content: doc.content, ...(match ? { at: match.at } : {}), hits: match?.hits ?? 0, timeMs: doc.timeMs };
+function authorItem(doc: AuthorDoc, query: string | undefined): MemoryItem {
+  return { ref: doc.ref, sourceId: doc.sourceId, kind: doc.kind, title: doc.title, time: doc.time, timeBasis: doc.timeBasis, current: true, excerpt: excerptOf(doc.content, query) };
 }
-/** A chat line is one place. */
-function chatCandidate(store: MemoryStore, record: ConversationRecord, terms: readonly string[] | undefined): Candidate {
-  const match = terms && bestMatch([{ text: record.content, offset: 0 }], terms);
-  const item = { ...store.item(record), ...missingOf(match, terms) };
-  return { item, content: record.content, ...(match ? { at: match.at } : {}), hits: match?.hits ?? 0, timeMs: Date.parse(record.occurredAt) };
-}
+/** A wiki page is also found by its title, its file name, which the page itself need not repeat. */
+const authorCandidate = (doc: AuthorDoc, query: string | undefined): Candidate => ({ item: authorItem(doc, query), content: doc.kind === 'wiki' ? `${doc.title}\n${doc.content}` : doc.content, timeMs: doc.timeMs });
 
 /** The state a page cursor was taken in: it applies only while nothing it depends on has changed. */
 interface CursorState { hash: string; upTo: number; revisions: number; files: string; offset: number }
@@ -180,14 +155,14 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     return chatRef(record.recordId, record.content) === ref ? { record } : undefined;
   }
   /** What a link-following query looks at: the files that cite the ref and what the ref's own file cites, never a line she may not see. */
-  function linked(ref: string, all: readonly AuthorDoc[], terms: readonly string[] | undefined): Candidate[] {
+  function linked(ref: string, all: readonly AuthorDoc[], query: string | undefined): Candidate[] {
     const found = new Map<string, Candidate>();
-    for (const doc of all) if (doc.links.includes(ref)) found.set(doc.ref, authorCandidate(doc, terms));
+    for (const doc of all) if (doc.links.includes(ref)) found.set(doc.ref, authorCandidate(doc, query));
     for (const target of all.find(doc => doc.ref === ref)?.links ?? []) {
       const now = resolve(target, all);
       if (typeof now !== 'object') continue;
-      if ('file' in now) found.set(now.file.ref, authorCandidate(now.file, terms));
-      else found.set(target, chatCandidate(store, now.record, terms));
+      if ('file' in now) found.set(now.file.ref, authorCandidate(now.file, query));
+      else found.set(target, { item: store.item(now.record, query), content: now.record.content, timeMs: Date.parse(now.record.occurredAt) });
     }
     return [...found.values()];
   }
@@ -200,7 +175,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     return { ...pageRelations(doc, wikiPages(all)), ...(stale.length ? { staleRefs: stale.slice(0, 5) } : {}) };
   }
   /** A wiki page comes back with its relations; any other item as it is. */
-  function withRelations<Item extends MemoryItemMeta>(item: Item, all: readonly AuthorDoc[]): Item {
+  function withRelations(item: MemoryItem, all: readonly AuthorDoc[]): MemoryItem {
     const doc = item.kind === 'wiki' ? all.find(each => each.sourceId === item.sourceId) : undefined;
     return doc ? { ...item, related: relationsOf(doc, all) } : item;
   }
@@ -229,47 +204,36 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     },
   };
 
-  async function findPage<Item extends MemoryItemMeta>(
-    input: Record<string, unknown>,
-    exceptTurnId: string | undefined,
-    project: (candidate: Candidate) => Item,
-    maxLimit = MAX_FIND_LIMIT,
-  ): Promise<MemoryPage<Item>> {
+  async function find(input: Record<string, unknown>): Promise<MemoryPage> {
     const started = performance.now();
-    const params = { ...normalizeFind(input, timeZone, maxLimit), ...(exceptTurnId ? { exceptTurnId } : {}) };
+    const params = normalizeFind(input, timeZone);
     const all = await docs();
     const sessions = sessionsInScope();
     if (params.linkedTo) {
       const session = store.refSession(params.linkedTo);
       if (session !== undefined && !canSee(session)) throw new MemoryError('outOfScope', 'linkedTo 指向的聊天不在当前可读范围内');
     }
-    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort()]));
+    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, [...sessions].sort()]));
     const files = sha(all.map(doc => doc.sourceId + doc.ref).sort().join('\n'));
     const resumed = params.cursor ? readCursor(params.cursor, hash, files) : undefined;
     const upTo = resumed?.upTo ?? store.snapshot().head, offset = resumed?.offset ?? 0;
     const want = offset + params.limit + 1;
     let candidates: Candidate[];
-    let total: number;
-    if (params.linkedTo) {
-      candidates = linked(params.linkedTo, all, params.terms).filter(candidate => accepts(candidate, params));
-      total = candidates.length;
-    } else {
-      const chat = asksForChat(params) ? store.find(params, sessions, upTo, want).map(record => chatCandidate(store, record, params.terms)) : [];
-      const written = params.turnId ? [] : all.map(doc => authorCandidate(doc, params.terms)).filter(candidate => accepts(candidate, params));
+    if (params.linkedTo) candidates = linked(params.linkedTo, all, params.query).filter(candidate => accepts(candidate, params));
+    else {
+      const chat = asksForChat(params) ? store.find(params, sessions, upTo, want).map((record): Candidate => ({ item: store.item(record, params.query), content: record.content, timeMs: Date.parse(record.occurredAt) })) : [];
+      const written = params.turnId ? [] : all.map(doc => authorCandidate(doc, params.query)).filter(candidate => accepts(candidate, params));
       candidates = [...chat, ...written];
-      // A full SQL batch may have left more chat lines on disk. Count those under the same filters and snapshot.
-      total = (chat.length === want ? store.count(params, sessions, upTo) : chat.length) + written.length;
     }
-    // A turn is read in the order it was said; everything else by how many of the words it has, then by time, ties keeping the order the sources gave.
-    if (!params.turnId) { const way = params.order === 'newest' ? -1 : 1; candidates = candidates.map((candidate, index) => ({ candidate, index })).sort((a, b) => b.candidate.hits - a.candidate.hits || way * (a.candidate.timeMs - b.candidate.timeMs) || a.index - b.index).map(entry => entry.candidate); }
+    // A turn is read in the order it was said; everything else by time, ties keeping the order the sources gave.
+    if (!params.turnId) { const way = params.order === 'newest' ? -1 : 1; candidates = candidates.map((candidate, index) => ({ candidate, index })).sort((a, b) => way * (a.candidate.timeMs - b.candidate.timeMs) || a.index - b.index).map(entry => entry.candidate); }
     const page = candidates.slice(offset, offset + params.limit);
     // Membership is asked again on what is about to be returned: a session that left the scope meanwhile is refused, not trimmed.
     for (const { item } of page) if (item.kind === 'conversation' && item.origin?.sessionId && !canSee(item.origin.sessionId)) throw new MemoryError('scopeChanged', '查询期间可读范围变了，请重新查询');
-    const remaining = Math.max(0, total - offset - page.length);
+    const more = candidates.length > offset + params.limit;
     return {
-      items: page.map(candidate => withRelations(project(candidate), all)),
-      remaining,
-      ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions: store.snapshot().revisions, files, offset: offset + page.length }) } : {}),
+      items: page.map(candidate => withRelations(candidate.item, all)),
+      ...(more ? { nextCursor: cursorOf({ hash, upTo, revisions: store.snapshot().revisions, files, offset: offset + params.limit }) } : {}),
       coverage: status(), search: { method: params.query ? 'scan' : 'browse', elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
     };
   }
@@ -290,11 +254,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     }
     return contentPage(found, offset, limit, related);
   }
-  return {
-    find: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content, at }) => ({ ...item, excerpt: excerptOf(content, at) })),
-    findText: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content }) => ({ ...item, content }), TOOL_FIND_LIMIT),
-    read, status, wiki,
-  };
+  return { find, read, status, wiki };
 }
 
 function fileFound(doc: AuthorDoc): ReadResult {

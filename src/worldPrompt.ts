@@ -28,8 +28,6 @@ export interface WorldPrompt {
   memoryTools?: boolean;
   /** Her wiki's folder (`<room>/认识`): what it is for and when she writes a page. */
   wikiDir?: string;
-  /** Her notes (`<room>/note.md`): what to note, and that the newest are read to her. */
-  noteFile?: string;
 }
 export interface TemplateRead { text: string; error?: string }
 /** Never throws: a template that cannot be read falls back to the shipped one and says why. */
@@ -63,8 +61,8 @@ export function renderTemplate(template: string, flags: Record<string, boolean>,
  */
 export function renderWorldPrompt(prompt: WorldPrompt, template: string, self: { file: string; text: string } | undefined, home: boolean): string {
   const { life, names } = prompt;
-  return renderTemplate(template, { life: Boolean(life), home, selfFile: Boolean(self), conversationsDir: Boolean(prompt.conversationsDir), memoryTools: Boolean(prompt.memoryTools), wikiDir: Boolean(prompt.wikiDir), noteFile: Boolean(prompt.noteFile) }, {
-    name: names.companion, partner: names.partner, homeTitle: homeTitle(names), selfFile: self?.file ?? '', self: self?.text ?? '', conversationsDir: prompt.conversationsDir ?? '', wikiDir: prompt.wikiDir ?? '', noteFile: prompt.noteFile ?? '',
+  return renderTemplate(template, { life: Boolean(life), home, selfFile: Boolean(self), conversationsDir: Boolean(prompt.conversationsDir), memoryTools: Boolean(prompt.memoryTools), wikiDir: Boolean(prompt.wikiDir) }, {
+    name: names.companion, partner: names.partner, homeTitle: homeTitle(names), selfFile: self?.file ?? '', self: self?.text ?? '', conversationsDir: prompt.conversationsDir ?? '', wikiDir: prompt.wikiDir ?? '',
     ...(life ? { roomDir: life.roomDir, diaryDir: life.diaryDir, fallbackWakeTime: life.schedule().wake } : {}),
   });
 }

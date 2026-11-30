@@ -78,18 +78,5 @@ test('stats count records and distinct source sessions', async t => {
   t.after(() => store.close());
   t.after(() => rm(root, { recursive: true, force: true }));
   await store.commitRecords([record('a1', { sourceSessionId: 's1' }), record('a2', { sourceSessionId: 's1' }), record('a3', { sourceSessionId: 's2' })]);
-  assert.deepEqual(store.stats(), { records: 3, sessions: 2, retiredNotes: 0 });
-});
-
-test('notes that leave note.md are kept once each, in the order they left, and a new store keeps the table', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-world-notes-'));
-  const config = { root, worldId: 'fish', agentPreset: 'companion', timeZone: 'UTC' };
-  const store = createArchiveStore(config);
-  store.retireNotes(['- 2026-11-01 21:00 一', '- 2026-11-01 21:00 二']);
-  store.retireNotes(['- 2026-11-01 21:00 二', '- 2026-11-02 21:00 三']);
-  assert.equal(store.stats().retiredNotes, 3, 'a line kept again after a failed rewrite is not a second note');
-  store.close();
-  const reopened = createArchiveStore(config);
-  t.after(() => { reopened.close(); return rm(root, { recursive: true, force: true }); });
-  assert.equal(reopened.stats().retiredNotes, 3);
+  assert.deepEqual(store.stats(), { records: 3, sessions: 2 });
 });

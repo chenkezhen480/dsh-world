@@ -119,14 +119,9 @@ test('paging, same-turn reading, direct links and back references, invalid and c
  
   const one = await s.memory.find({ limit: 2 }), two = await s.memory.find({ limit: 2, cursor: one.nextCursor! }), three = await s.memory.find({ limit: 2, cursor: two.nextCursor! });
   assert.deepEqual([...excerpts(one), ...excerpts(two), ...excerpts(three)], ['第5句', '第4句', '第3句', '第2句', '第1句']);
-  assert.deepEqual([one.remaining, two.remaining, three.remaining], [3, 1, 0]);
   assert.equal(three.nextCursor, undefined);
   assert.deepEqual(excerpts(await s.memory.find({ turnId: 'a:1', limit: 2 })), ['第3句', '第2句']);
   assert.deepEqual(excerpts(await s.memory.find({ turnId: 'a:1', order: 'oldest' })), ['第1句', '第2句', '第3句']);
-  // desc and asc, which she writes out of habit, mean newest and oldest first instead of costing her a refused step.
-  assert.deepEqual(excerpts(await s.memory.find({ limit: 2, order: 'desc' })), ['第5句', '第4句']);
-  assert.deepEqual(excerpts(await s.memory.find({ limit: 2, order: 'asc' })), ['第1句', '第2句']);
-  await assert.rejects(s.memory.find({ order: 'latest' }), code('invalidQuery'));
   await assert.rejects(s.memory.find({ limit: 2, cursor: one.nextCursor!, query: '第' }), code('cursorExpired'));
   await assert.rejects(s.memory.find({ limit: 0 }), code('invalidQuery')); await assert.rejects(s.memory.find({ limit: 101 }), code('invalidQuery'));
   await assert.rejects(s.memory.find({ from: '2026-10-23' }), code('invalidQuery')); await assert.rejects(s.memory.find({ kinds: ['x'] }), code('invalidQuery'));
@@ -170,7 +165,6 @@ test('narrowing the scope hides group lines and their counts but not what she wr
   s.gate.visible = id => id === 'home';
   const scoped = await s.memory.find({ query: '小橘', limit: 1 });
   assert.equal(scoped.items.length, 1);
-  assert.equal(scoped.remaining, 2, 'only the visible chat and the two diary pages count');
   const everything = await s.memory.find({ query: '小橘' });
   assert.deepEqual(everything.items.map(item => item.sourceId).sort(), ['chat:home', 'diary:小橘.md', 'diary:想法.md']);
   assert.equal(JSON.stringify(everything).includes('群里提到'), false);

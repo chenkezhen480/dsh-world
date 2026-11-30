@@ -1,7 +1,0 @@
-{"name":"base-lme-gpt4_8c8961ae-r1","cost":0.051161160000000004}
-{"name":"base-own-common-telescope-r1","cost":0.024936}
-{"name":"multi-lme-gpt4_8c8961ae-r1","cost":0.051521559999999994}
-{"name":"multi-own-common-telescope-r1","cost":0.026163640000000002}
-{"name":"multi-own-relative-r1","cost":0.02275772}
-{"name":"interrupted-legacy-greeting","cost":0.00603008}
-{"name":"pilot-judging","cost":0.0013989999999999999}

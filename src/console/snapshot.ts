@@ -13,8 +13,6 @@ import type { HomeApplyState } from './homeApply.ts';
 import type { PhotoStore } from '../life/photos.ts';
 import type { DailySchedule } from '../life/types.ts';
 import type { MemoryService } from '../memory.ts';
-import { blockShares, notesSection, type Notes } from '../notes.ts';
-import { errorText } from '../faults.ts';
 import type { compactionPresetOverride } from '../compactionSwap.ts';
 
 const SNAPSHOT_TTL_MS = 5000;
@@ -40,10 +38,8 @@ export interface SnapshotDeps {
   running(): boolean;
   /** CNY a day for her home; undefined is no limit. */
   dailyBudget(): number | undefined;
-  /** Places in her memory block: her notes, and turns for the rest. */
+  /** Turns her memory block carries. */
   memoryTurns(): number;
-  /** Her notes, the first part of her memory block. */
-  notes?: Notes;
   /** Hours of silence after which a session re-reads her memory block and prompt. */
   coldHours?(): number;
   selectedArchiveScope?(): MemoryArchiveScope;
@@ -80,11 +76,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
     const life = deps.life()?.snapshot();
     const home = life?.homeSessionId ? deps.ctx.agents.get(SessionId(life.homeSessionId)) : undefined;
     const window = deps.memoryTurns();
-    // Read the way her block is built, so the console shows what her next block holds.
-    let lines: string[] = [], noteFailure: string | undefined;
-    if (deps.notes) try { lines = await deps.notes.lines(); } catch (error) { noteFailure = errorText(error); }
-    const shares = blockShares(window, lines.length), shown = shares.notes ? lines.slice(-shares.notes) : [];
-    const turns = (await history.loadRecentTurns(window, deps.archiveSession)).slice(0, shares.turns);
+    const turns = await history.loadRecentTurns(window, deps.archiveSession);
     const archiveScope = config.archiveScope ?? 'workspace';
     const selectedArchiveScope = deps.selectedArchiveScope?.() ?? archiveScope;
     const native = deps.native?.() ?? null;
@@ -99,8 +91,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       promptMerge: deps.promptMerge?.() ?? null,
       compactionPreset: deps.compactionPreset?.() ?? null,
       health: [...(life?.faults ?? []), ...deps.faults()],
-      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns: window, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
-        approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
+      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns: window, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, approxTokens: estimateTokens(renderHistory(turns, config.timeZone, deps.names(), archiveScope === 'home')), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       diaryDates: diary.dates(), activityDays: lifeStore?.activityDays() ?? [],
