@@ -39,3 +39,10 @@ manager RTTI. Eleven complete entry functions and eleven context vtable slots
 match after relative-address normalization. Changes inside text sending were
 reviewed separately; the native text manager fields that moved are not accessed
 by this bridge. The existing request ABI and static-image sticker path are retained.
+
+The 4.2.1.11 mapping was independently compared with the fingerprint-verified
+4.2.1.9 DLL. The new DLL was extracted offline from the same Tencent 4.2.1
+installer URL, and both installer and DLL signatures were verified. Comparison
+covered all twelve entry functions, direct callees, scheduler literals,
+account-root references and context and manager RTTI. The existing native
+bridge ABI and static-image sticker path are retained.
