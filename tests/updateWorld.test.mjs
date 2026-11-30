@@ -320,14 +320,22 @@ test('profile backup and restore preserve internal dependency directory links wi
     processes: async () => [], log() {},
     run: async (file, args, settings) => {
       const result = await f.runner(file, args, settings);
-      if (args[0] === f.options.pnpm) throw new Error('installation interrupted');
+      if (args[0] === f.options.pnpm) {
+        await writeFile(join(target, 'value.js'), 'changed by installation');
+        throw new Error('installation interrupted');
+      }
       return result;
     },
   }), /installation interrupted.*restored/is);
   assert.equal(await readFile(join(link, 'value.js'), 'utf8'), 'retained dependency');
   assert.ok((await lstat(link)).isSymbolicLink());
   const [backup] = await readdir(join(f.root, 'backups'));
-  assert.ok((await lstat(join(f.root, 'backups', backup, 'profile', 'node_modules', 'linked-dependency'))).isSymbolicLink());
+  const saved = join(f.root, 'backups', backup, 'profile', 'node_modules');
+  assert.ok((await lstat(join(saved, 'linked-dependency'))).isSymbolicLink());
+  if (process.platform === 'win32') {
+    assert.equal(await realpath(join(saved, 'linked-dependency')), await realpath(join(saved, '.pnpm', 'shared-dependency')));
+    assert.equal(await realpath(link), await realpath(target));
+  }
 });
 
 test('a relative directory link is backed up as a junction to where it led, so the backup and a restore from it still open', async t => {

@@ -32,7 +32,7 @@ export interface LifeOptions {
   worldDir: string; roomDir: string; diaryDir: string; selfFile: string; timeZone: string;
   /** Her wiki (`<room>/认识`): only her home writes it, so two of her sessions never write one page at once. */
   wikiDir?: string;
-  /** Her notes (`<room>/note.md`): she adds to them with note_add, never with the file tools. */
+  /** Her notes (`<room>/note.md`), shown in the evening review. */
   noteFile?: string;
   /** Local HH:MM of the evening look back and of the morning wake when nothing is pending; read each time, since the console can change them. */
   schedule(): DailySchedule;

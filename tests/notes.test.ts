@@ -79,9 +79,10 @@ test('her file tools never change note.md, from any session; reading it and writ
   assert.equal(noteRefusal('write', write(join(cwd, 'notes.md')), file, cwd), undefined);
 });
 
-test('notes added from two sessions at once are both kept, one after the other', async t => {
+test('two note owners on the same file serialize both successful writes', async t => {
   const file = await place(t);
-  const notes = createNotes({ file, timeZone: 'UTC', retire: () => {}, now: () => new Date('2026-11-29T10:00:00Z') });
-  await Promise.all([notes.add({ notes: ['家里记的', '家里第二条'] }), notes.add({ notes: ['微信里记的'] })]);
+  const deps = { file, timeZone: 'UTC', retire: () => {}, now: () => new Date('2026-11-29T10:00:00Z') };
+  const notes = createNotes(deps), other = createNotes(deps);
+  await Promise.all([notes.add({ notes: ['家里记的', '家里第二条'] }), other.add({ notes: '微信里记的' })]);
   assert.deepEqual(await notes.lines(), ['- 2026-11-29 10:00 家里记的', '- 2026-11-29 10:00 家里第二条', '- 2026-11-29 10:00 微信里记的']);
 });

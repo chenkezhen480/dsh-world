@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { durableWrite } from './life/lifeStore.ts';
 import { readStable } from './memoryFiles.ts';
 import { formatLocalTime } from './timeContext.ts';
 
@@ -42,23 +42,19 @@ export function normalizeNotes(input: Record<string, unknown>): string[] {
   return notes;
 }
 
-/** Writes a whole file in one step, so a reader sees the old text or the new, never half of it. */
-async function replaceFile(file: string, text: string): Promise<void> {
-  const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`;
-  try { await writeFile(temporary, text, 'utf8'); await rename(temporary, file); }
-  catch (error) { await rm(temporary, { force: true }); throw error; }
-}
-
 export interface NotesDeps {
   file: string; timeZone: string;
   /** Keeps the lines leaving the file; called before the file is rewritten, and again with the same lines if that failed. */
   retire(lines: readonly string[]): void;
   now?: () => Date;
 }
+/** Only pending writes are kept, shared by owners of the same note file during a runtime reload. */
+const noteWrites = new Map<string, Promise<void>>();
 /** Owns `note.md`: every session adds through it, one after another, so two notes never overwrite each other. */
 export function createNotes(deps: NotesDeps) {
   const now = deps.now ?? (() => new Date());
-  let writing: Promise<unknown> = Promise.resolve();
+  const file = resolve(deps.file);
+  const key = process.platform === 'win32' ? file.toLowerCase() : file;
   /** The file's lines, oldest first; none while it does not exist. A file that cannot be read is a failure, never an empty list. */
   async function lines(): Promise<string[]> {
     const read = await readStable(deps.file);
@@ -70,15 +66,17 @@ export function createNotes(deps: NotesDeps) {
     const all = [...await lines(), ...notes.map(note => `- ${time} ${note}`)];
     const leaving = all.slice(0, Math.max(0, all.length - NOTE_LINES));
     if (leaving.length) deps.retire(leaving);
-    await replaceFile(deps.file, all.slice(leaving.length).join('\n') + '\n');
+    durableWrite(file, all.slice(leaving.length).join('\n') + '\n');
     return { count: notes.length, time };
   }
   /** Adds what she wrote, stamped with the time now; nothing is written when any of it is refused. */
   async function add(input: Record<string, unknown>): Promise<{ count: number; time: string }> {
     const notes = normalizeNotes(input);
-    const run = writing.then(() => append(notes));
-    writing = run.catch(() => {});
-    return run;
+    const run = (noteWrites.get(key) ?? Promise.resolve()).then(() => append(notes));
+    const settled = run.then(() => {}, () => {});
+    noteWrites.set(key, settled);
+    try { return await run; }
+    finally { if (noteWrites.get(key) === settled) noteWrites.delete(key); }
   }
   return { file: deps.file, lines, add };
 }

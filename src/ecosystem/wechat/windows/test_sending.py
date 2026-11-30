@@ -81,9 +81,10 @@ class SendingTest(unittest.TestCase):
             row = dict(local_id=11, shard='m.db', sort_seq=11, type='文本', sender_username='owner', content='在吗')
             database = Mock(); database.get_messages.side_effect = lambda _chat, limit, offset=0: [row][offset:offset + limit]
             job = dict(id='a' * 64, accountId='bot', chatId='private', messages=[dict(type='text', text='已经生成的回复')])
-            sent, polls = [], [0]
-            def poll(_config):
+            sent, polls, reports = [], [0], []
+            def poll(config):
                 polls[0] += 1
+                if config.get('_pendingInbound'): reports.append(config['_pendingInbound'])
                 if polls[0] > 4 and sent: raise StopIteration('done')
                 return dict(job=job) if store.seen('private', 'm.db:11') and not sent else {}
             error = HTTPError('http://127.0.0.1:1234', 503, 'Unavailable', {}, io.BytesIO(b'{"error":"delivery must be checked"}'))
@@ -94,6 +95,13 @@ class SendingTest(unittest.TestCase):
                 self.assertEqual(sent, job['messages'])
                 self.assertEqual(store.cursor('private'), 10)
                 with self.assertRaisesRegex(RuntimeError, 'm.db:11'): store.checkPending()
+                self.assertEqual(reports[-1], dict(items=[dict(chatId='private', messageId='m.db:11', error='DSH HTTP 503: delivery must be checked')], total=1))
+            finally: store.close()
+            store = MessageStore(root / 'state.sqlite')
+            try:
+                self.assertEqual(store.pendingInbound(store.pendingChats(), config['chats']), reports[-1])
+                store.acknowledge('private', 'm.db:11')
+                self.assertEqual(store.pendingInbound(store.pendingChats(), config['chats']), dict(items=[], total=0))
             finally: store.close()
 
     def test_model_wait_does_not_block_native_delivery_or_require_the_turn_to_end(self):

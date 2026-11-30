@@ -1088,6 +1088,45 @@ test('stop requested during archive startup leaves the world stopped', { timeout
   assert.doesNotMatch(textOf(requests.at(-1)!), /我的世界/);
 });
 
+test('the first console start archives eligible host history, while resuming skips conversations from the pause', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const worldDir = join(root, 'worlds/fish'), room = join(worldDir, 'room');
+  await mkdir(room, { recursive: true });
+  await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 60 }));
+  const createSession = async (id: string, cwd: string) => (await ctx.agents.create({
+    sessionId: SessionId(id), meta: { agentPreset: config.agentPreset, cwd }, agentOptions: { provider: 'test', model: 'test' },
+  })).agent;
+  const inside = await createSession('host-only-history', room), outside = await createSession('outside-history', root);
+  const say = async (agent: typeof inside, text: string) => { agent.followup(user(text)); await agent.whenIdle(); await ctx.sessions.flush(agent.session); };
+  await say(inside, 'history before installing');
+  await say(outside, 'history from another workspace');
+  ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: [inside.id] }, { path: root, sessionIds: [outside.id] }] });
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: false, updateCheck: false }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  const control = '/dsh-world/worlds/fish/console/';
+  await consolePost(routes, `${control}start`);
+  await consolePost(routes, `${control}stop`);
+  await say(inside, 'history during a deliberate pause');
+  const entered = deferred<void>(), release = deferred<void>();
+  const list = ctx.sessionPersistence.list.bind(ctx.sessionPersistence);
+  t.mock.method(ctx.sessionPersistence, 'list', async (options?: Parameters<typeof list>[0]) => {
+    entered.resolve(); await release.promise; return list(options);
+  });
+  const resume = consolePost(routes, `${control}start`);
+  await entered.promise;
+  try { await say(inside, 'history while session inventory is pending'); }
+  finally { release.resolve(); await resume; }
+  await say(inside, 'history after resuming');
+  await plugin.dispose();
+
+  const archive = createArchiveStore({ ...config, root });
+  const records = await archive.readPage({ limit: 20 }).then(page => page.records).finally(() => archive.close());
+  assert.deepEqual(records.filter(record => record.role === 'user').map(record => record.content).sort(), [
+    'history after resuming', 'history before installing', 'history while session inventory is pending',
+  ]);
+});
+
 test('her world waits for start in the console; start builds the home and greets her, stop takes everything down and outlasts a reload', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });

@@ -107,6 +107,17 @@ test('two accounts sharing a group nickname are told apart by their tails', () =
   const [row] = rows(renderHistory([{ turnId: 't', occurredAt: messages[0].occurredAt, messages }], 'UTC', { companion: '鲸鲸', partner: '伙伴' }));
   assert.deepEqual(row.messages.map((message: { role: string }) => message.role), ['小王（尾号 1111）', '小王（尾号 2222）']);
 });
+test('a private chat title without a sender nickname follows the same name collision rules', () => {
+  const chat = { role: 'user' as const, ...wechat, conversationType: 'private' as const };
+  const messages = [
+    record('a', { role: 'user' }),
+    record('b', { ...chat, conversationId: 'wxid_friend_1001', speakerId: 'wechat:wxid_friend_1001', conversationName: '伙伴' }),
+    record('c', { ...chat, conversationId: 'wxid_friend_1002', speakerId: 'wechat:wxid_friend_1002', conversationName: '小王' }),
+    record('d', { ...chat, conversationId: 'wxid_friend_1003', speakerId: 'wechat:wxid_friend_1003', speakerName: '小王' }),
+  ];
+  const [row] = rows(renderHistory([{ turnId: 't', occurredAt: messages[0].occurredAt, messages }], 'UTC', { companion: '鲸鲸', partner: '伙伴' }));
+  assert.deepEqual(row.messages.map((message: { role: string }) => message.role), ['伙伴', '伙伴（尾号 1001）', '小王（尾号 1002）', '小王（尾号 1003）']);
+});
 test('the partner’s own accounts elsewhere read as the partner; someone else going by the partner’s name keeps a tail', () => {
   const partnerChat = { ...wechat, conversationId: 'wxid_partner', conversationType: 'private' as const, conversationName: 'viva' };
   const messages = [

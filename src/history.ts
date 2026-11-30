@@ -71,12 +71,15 @@ function chatNames(messages: readonly ConversationRecord[]): Map<string, string>
  * Nicknames, with a short account tail where two accounts in the block share one, or where someone else goes by
  * a name she uses for herself or her partner (`reserved`): role is the only place that says who spoke.
  */
-function speakerNames(messages: readonly ConversationRecord[], reserved: ReadonlySet<string>): (message: ConversationRecord) => string | undefined {
+function speakerNames(messages: readonly ConversationRecord[], reserved: ReadonlySet<string>, displayName: (message: ConversationRecord) => string | undefined): (message: ConversationRecord) => string | undefined {
   const accounts = new Map<string, Set<string>>();
-  for (const { speakerName, speakerId } of messages) if (speakerName && speakerId) accounts.set(speakerName, (accounts.get(speakerName) ?? new Set()).add(speakerId));
-  return ({ speakerName, speakerId }) => {
-    const name = speakerName ?? speakerId;
-    return name && speakerName && speakerId && (accounts.get(speakerName)!.size > 1 || reserved.has(speakerName)) ? `${name}（尾号 ${speakerId.slice(-4)}）` : name;
+  for (const message of messages) {
+    const name = displayName(message);
+    if (name && message.speakerId) accounts.set(name, (accounts.get(name) ?? new Set()).add(message.speakerId));
+  }
+  return message => {
+    const name = displayName(message), { speakerId } = message;
+    return name && speakerId && (accounts.get(name)!.size > 1 || reserved.has(name)) ? `${name}（尾号 ${speakerId.slice(-4)}）` : name ?? speakerId;
   };
 }
 function sentState({ status, confirmed, total }: NonNullable<ConversationRecord['wechatDelivery']>): string {
@@ -110,14 +113,16 @@ export function renderHistory(turns: readonly ConversationTurn[], timeZone: stri
   const selfName = names.companion, partnerAccounts = options.partnerAccounts ?? new Set<string>();
   if (!turns.length) return '';
   const all = turns.flatMap(turn => turn.messages);
-  const chats = chatNames(all), who = speakerNames(all, new Set([selfName, names.partner]));
+  const chats = chatNames(all);
+  const displayName = (message: ConversationRecord) => message.speakerName
+    ?? (message.conversationType !== 'group' && message.conversationId ? chats.get(message.conversationId) : undefined);
   const minute = (iso: string) => formatLocalTime(new Date(iso), timeZone).slice(0, 16).replace('T', ' ');
   const byPartner = (message: ConversationRecord) => !message.channel || (!!message.speakerId && partnerAccounts.has(message.speakerId));
+  const who = speakerNames(all.filter(message => message.role === 'user' && !byPartner(message)), new Set([selfName, names.partner]), displayName);
   /** A private chat with her partner is only the app it was on; their nickname there says nothing she needs. */
   const withPartner = (message: ConversationRecord) => !!message.channel && message.conversationType !== 'group' && partnerAccounts.has(`${message.channel}:${message.conversationId}`);
   // Without a nickname of their own, a private chat's name is the person; an account is the last resort.
-  const speaker = (message: ConversationRecord) => message.role === 'assistant' ? selfName : byPartner(message) ? names.partner
-    : (message.speakerName ? who(message) : message.conversationType !== 'group' && message.conversationId ? chats.get(message.conversationId) : undefined) ?? who(message) ?? message.role;
+  const speaker = (message: ConversationRecord) => message.role === 'assistant' ? selfName : byPartner(message) ? names.partner : who(message) ?? message.role;
   const lines = turns.map(turn => JSON.stringify({
     session: sessionMarker(turn.messages[0]!.sourceSessionId),
     messages: turn.messages.map(message => {

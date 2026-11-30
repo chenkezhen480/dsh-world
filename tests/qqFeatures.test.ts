@@ -83,6 +83,8 @@ test('the host\'s time lines, copied source headers and transport refs never rea
   assert.equal(stripHostNoise(`${header}\n好呀`), '好呀');
   assert.equal(stripHostNoise('【消息来源 {"channel":"qq","conversationId":"42"}】\n好呀'), '好呀', 'the 0.7.0 header too');
   assert.equal(stripHostNoise('Time sampled: 2026-11-03T12:00\r\nBrowser time zone: Asia/Seoul\r\n\r\n晚上好'), '晚上好');
+  assert.equal(stripHostNoise('现在是 2026-11-30 23:11:51。我的时间没有限制，不用着急做什么。今天是星期一。\n\n晚上好'), '晚上好');
+  assert.equal(stripHostNoise('现在是 2026-11-30 23:11:51。该睡了。'), '现在是 2026-11-30 23:11:51。该睡了。');
   assert.equal(stripHostNoise('好呀 m00123\n第二行 text">m00042 还在'), '好呀\n第二行 还在', 'a ref at the end of any line, a text"> ref anywhere');
   assert.equal(stripHostNoise('【旁白】时间过得真快 room00123'), '【旁白】时间过得真快 room00123', 'brackets, 时间 and words ending in digits are hers');
   assert.deepEqual(planReply(`${header}\n\nm00123`), { messages: [], stickers: [], qzone: [] }, 'a reply that was only plumbing sends nothing');

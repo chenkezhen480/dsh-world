@@ -31,12 +31,13 @@ class GroupTest(unittest.TestCase):
 
     def test_only_real_bot_mentions_trigger_with_sender_identified_context(self):
         before = dict(local_id=1, shard='m.db', sort_seq=1, create_time=1700000000, type='文本', sender_username='wxid_dad', content='昨天的话')
-        current = dict(local_id=2, shard='m.db', sort_seq=2, create_time=1700000001, type='文本', sender_username='wxid_mom', content='@鲸鲸 在吗')
+        senderless = dict(before, local_id=2, sort_seq=2, sender_username='', content='没有发言人')
+        current = dict(local_id=3, shard='m.db', sort_seq=3, create_time=1700000002, type='文本', sender_username='wxid_mom', content='@鲸鲸 在吗')
         class Database:
             source = '<msgsource/>'
             def get_message_row(self, *args, **kwargs): return dict(source=self.source)
             def get_nickname(self, user): return {'wxid_mom': '妈妈', 'wxid_dad': '爸爸'}[user]
-            def get_messages(self, _chat, limit, offset=0): return [current, before][offset:offset+limit]
+            def get_messages(self, _chat, limit, offset=0): return [current, senderless, before][offset:offset+limit]
         database = Database()
         config = dict(selfId='wxid_bot')
         chat = dict(id='family@chatroom', name='家庭群', trigger='mention')
@@ -45,8 +46,9 @@ class GroupTest(unittest.TestCase):
         message = incomingMessage(database, chat, current, config)
         self.assertEqual(message['identity']['speakerId'], 'wechat:wxid_mom')
         self.assertEqual(message['identity']['conversationType'], 'group')
-        self.assertEqual(message['identity']['platformMessageId'], 'm.db:2')
+        self.assertEqual(message['identity']['platformMessageId'], 'm.db:3')
         self.assertEqual(message['identity']['mentionIds'], ['wechat:wxid_bot'])
+        self.assertEqual([item['id'] for item in message['context']], ['m.db:1'])
         self.assertEqual(message['context'][0]['identity']['speakerId'], 'wechat:wxid_dad')
         self.assertEqual(message['context'][0]['text'], '昨天的话')
 

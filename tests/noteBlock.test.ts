@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
+import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createMemory } from '../src/memory.ts';
 import { createNotes, LOOK_BACK } from '../src/notes.ts';
@@ -86,7 +87,7 @@ test('the reminder comes before his words on every turn, not on her own turns, a
 });
 
 test('a note written mid-session waits for her next block, so the cached prefix stays; her other sessions read it in theirs', async t => {
-  const calls = [{ name: 'note_add', args: { notes: ['答应周末教他做番茄炖牛腩'] } }];
+  const calls = [{ name: 'note_add', args: { notes: '答应周末教他做番茄炖牛腩' } }];
   const { open, say, file, requests, errors } = await world(t, 100, calls);
   const home = await open('home');
   const asked = await say(home, user('周末教我做饭吧'));
@@ -99,4 +100,17 @@ test('a note written mid-session waits for her next block, so the cached prefix 
   const other = await say(await open('other'), user('在吗'));
   assert.match(block(other), /答应周末教他做番茄炖牛腩/);
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
+});
+
+test('the note file is still guarded in a world with no life line', async t => {
+  const calls: { name: string; args: unknown }[] = [];
+  const { ctx, file, open, say } = await world(t, 100, calls);
+  let writes = 0;
+  ctx.tools.register(defineTool({ name: 'edit', description: 'test', parameters: { file_path: { type: 'string' } },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => { writes++; return 'edited'; } }));
+  calls.push({ name: 'edit', args: { file_path: file } });
+  const replied = await say(await open('home'), user('记一条新的'));
+  assert.equal(writes, 0);
+  assert.match(JSON.stringify(replied.messages), /笔记只用 note_add 往后加/);
 });

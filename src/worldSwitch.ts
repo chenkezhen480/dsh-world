@@ -4,8 +4,8 @@ import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 
-interface WorldSettings { running: boolean; dailyBudget?: number; memoryTurns?: number; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
-/** How many of the newest turns the memory block carries when nothing else is set. */
+interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+/** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_TURNS = 100;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
 export const DEFAULT_COLD_HOURS = 24, MAX_COLD_HOURS = 720;
@@ -33,8 +33,12 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
   const file = join(worldDir, 'world.json');
   const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Partial<WorldSettings> : undefined;
   const turnPrompt = typeof stored?.turnPrompt === 'string' ? stored.turnPrompt.trim() : '';
+  const hasLife = existsSync(join(worldDir, 'life.json'));
+  const running = stored ? stored.running === true : hasLife;
   let settings: WorldSettings = {
-    running: stored ? stored.running === true : existsSync(join(worldDir, 'life.json')),
+    running,
+    ...(stored?.started === true || running || hasLife ? { started: true } : {}),
+    ...(typeof stored?.resumeAt === 'number' && Number.isSafeInteger(stored.resumeAt) && stored.resumeAt > 0 ? { resumeAt: stored.resumeAt } : {}),
     ...(typeof stored?.dailyBudget === 'number' ? { dailyBudget: stored.dailyBudget } : {}),
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
@@ -97,7 +101,14 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     compactionSwapped: () => settings.compactionSwapped === true,
     markCompactionSwapped: () => save({ ...settings, compactionSwapped: true }),
     running: () => settings.running,
-    set: (running: boolean) => save({ ...settings, running }),
+    resumeAt: () => settings.resumeAt,
+    /** Existing archives also identify a previously started world with the life line disabled. */
+    start(hasArchiveHistory: () => boolean): 'first' | 'resume' {
+      const mode = settings.started || hasArchiveHistory() ? 'resume' : 'first';
+      save({ ...settings, running: true, started: true, ...(mode === 'resume' ? { resumeAt: Date.now() } : {}) });
+      return mode;
+    },
+    stop: () => save({ ...settings, running: false }),
     /** CNY a day for her home; undefined is no limit. */
     dailyBudget: () => settings.dailyBudget,
     setDailyBudget(yuan: number | undefined): void {

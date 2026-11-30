@@ -1,6 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
-import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
+import { defineTool, type ToolDefinition, type ToolGuard } from '@deepseek-ai/dsh-tools';
 import { errorText, type Faults } from './faults.ts';
 import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from './images.ts';
 import { findOrder, TOOL_FIND_LIMIT, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
@@ -33,8 +33,14 @@ export const NO_LITERAL_MATCH = '照字面没找到。原文可能用的是别�
 function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: boolean) {
   return {
     items: page.items.map(item => ({
-      ref: item.ref, time: item.time, kind: item.kind, ...(item.kind === 'conversation' ? {} : { title: item.title }),
-      ...(who(item.origin) ? { who: who(item.origin) } : {}), ...(item.current ? {} : { old: true }), text: shortenArchivedImages(item.content), ...(item.missing ? { missing: item.missing } : {}),
+      ref: item.ref, time: item.time, kind: item.kind, ...(item.kind === 'conversation' ? {} : { title: item.title, timeBasis: item.timeBasis }),
+      ...(item.path ? { path: item.path } : {}),
+      ...(who(item.origin) ? { who: who(item.origin) } : {}), ...(item.current ? {} : { old: true }),
+      ...(item.content === undefined ? {} : { text: shortenArchivedImages(item.content) }),
+      ...(item.excerpt ? { excerpt: shortenArchivedImages(item.excerpt) } : {}),
+      ...(item.matches ? { matches: item.matches.map(({ line, text }) => ({ line, text: shortenArchivedImages(text) })) } : {}),
+      ...(item.nextOffset === undefined ? {} : { nextOffset: item.nextOffset, totalChars: item.totalChars }),
+      ...(item.missing ? { missing: item.missing } : {}),
       ...compactRelated(item.related),
     })),
     remaining: page.remaining,
@@ -70,7 +76,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
   return [
     defineTool({
       name: 'memory_find',
-      description: `什么时候查：对方提到一个人、一样东西或一件以前的事，眼前又没有它的细节，就先查再接话；要说「没有」「从没」「第一次」「不认识」之前，也先查一次，查不到再这么说。在我自己的长期记忆里按线索查找：原始聊天（conversation）、日记（diary）${service.wiki.dir ? '和认识（wiki）' : ''}；这一轮里说的话就在眼前，不在结果里。文件只看${service.wiki.dir ? '日记和认识这两个文件夹' : '日记文件夹'}里的，不进子文件夹；房间里别的文件不在这里，用 grep 照字面找，写完就找得到，不用另建索引。${service.wiki.dir ? '认识是我对人和事现在的理解，这里能照字面搜到哪一页提到过什么；要看整页和它连着哪些页，用 wiki_open 写页名（结果里的 related 就是这些关系）。' : ''}query 照字面找，区分大小写。几个词用空格隔开（最多 5 个）：同一处都有的排前面（日记、认识按小节，聊天按一句），只中了一部分的排后面，并用 missing 标出没中的词。没有 query 就按时间或来源翻页。kinds 限定种类；from / to 是带时区的 ISO 时间，左闭右开（日期请换成当天零点，如 2026-10-30T00:00:00+08:00）；time 的含义看 timeBasis：聊天是发言时间，日记是文件名里的日期（文件名没有日期时是它最后改动的时间，不一定是事情发生的时间）。sourceId 限定来源；turnId 取同一轮的全部发言。limit 默认和最多都是 ${TOOL_FIND_LIMIT} 条；remaining 是这次查找还没返回的条数，有 nextCursor 就用 cursor 翻下一页。cursorExpired 说明资料变了、要重新查。零命中不等于从没发生过：返回里若带 coverage，说明有来源没能读到。每条结果的 text 是原文。`,
+      description: `什么时候查：对方提到一个人、一样东西或一件以前的事，眼前又没有它的细节，就先查再接话；要说「没有」「从没」「第一次」「不认识」之前，也先查一次，查不到再这么说。在我自己的长期记忆里按线索查找：原始聊天（conversation）、日记（diary）${service.wiki.dir ? '和认识（wiki）' : ''}；这一轮里说的话就在眼前，不在结果里。文件只看${service.wiki.dir ? '日记和认识这两个文件夹' : '日记文件夹'}里的，不进子文件夹；房间里别的文件不在这里，用 grep 照字面找，写完就找得到，不用另建索引。${service.wiki.dir ? '认识是我对人和事现在的理解；要看整页和它连着哪些页，用 wiki_open 写页名（结果里的 related 就是这些关系）。' : ''}query 照字面找，区分大小写。几个词用空格隔开（最多 5 个）：同一处都有的排前面（日记、认识按小节，聊天按一句），只中了一部分的排后面，并用 missing 标出没中的词。没有 query 就按时间或来源翻页。kinds 限定种类；from / to 是带时区的 ISO 时间，左闭右开（日期请换成当天零点，如 2026-10-30T00:00:00+08:00）；聊天的 time 是发言时间。文件的 timeBasis 标出是日记文件名里的日期还是最后改动的时间。sourceId 限定来源；turnId 取同一轮的全部发言。limit 默认和最多都是 ${TOOL_FIND_LIMIT} 条；remaining 是这次查找还没返回的条数，有 nextCursor 就用 cursor 翻下一页。cursorExpired 说明资料变了、要重新查。返回里若带 coverage，说明有来源没能读到。聊天的 text 是原话，有 nextOffset 就把 ref 和这个字数偏移交给 memory_read 续读。日记、认识返回文件路径 path，按词查找时返回 matches（命中小节里的原文和从 1 开始的行号）。沿 path 用 grep 看附近，或用 memory_read 按 ref 分段读原文。不带 query 时只列出文件。`,
       parameters: {
         query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
         linkedTo: { type: 'string' }, order: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' },
@@ -124,7 +130,7 @@ export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[]
   return [defineTool({
     name: 'note_add',
     description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。最近的 ${NOTE_LINES} 条在每次开始对话、压缩之后读给我；记下的这几条，下次读给我时才在里面。`,
-    parameters: { notes: { type: 'array', items: { type: 'string' }, required: true } },
+    parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {
       if (!inside()) throw new OutsideWorldError();
@@ -138,7 +144,7 @@ export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[]
  * Gives world sessions their long-term memory tools, whatever the life line does: a session has them
  * while it is in her world, and loses them when it leaves. A registration that fails is a fault, never a broken agent.
  */
-export function createWorldToolRegistry(deps: { tools(inside: () => boolean, agent: Agent): ToolDefinition[]; inWorld(agent: Agent): boolean; faults: Faults; logger: { error(...args: unknown[]): void } }) {
+export function createWorldToolRegistry(deps: { tools(inside: () => boolean, agent: Agent): ToolDefinition[]; inWorld(agent: Agent): boolean; guard?: ToolGuard; faults: Faults; logger: { error(...args: unknown[]): void } }) {
   const registered = new Map<Agent, (() => void)[]>();
   const key = (agent: Agent) => `world-tools:${agent.id}`;
   function undo(agent: Agent): boolean {
@@ -153,7 +159,9 @@ export function createWorldToolRegistry(deps: { tools(inside: () => boolean, age
       if (registered.get(agent)?.length) return false;
       const done: (() => void)[] = [];
       try {
-        for (const tool of deps.tools(() => deps.inWorld(agent), agent)) done.push(registerScopedTool(agent, tool, () => deps.inWorld(agent)));
+        const inside = () => deps.inWorld(agent);
+        for (const tool of deps.tools(inside, agent)) done.push(registerScopedTool(agent, tool, inside));
+        if (deps.guard) done.push(agent.ctx.tools.guard(execution => inside() ? deps.guard!(execution) : undefined));
         registered.set(agent, done); deps.faults.clear(key(agent));
         return true;
       } catch (error) {

@@ -113,3 +113,59 @@ test('what did not change: the turn under way is left out, a turn reads in the o
   await assert.rejects(s.memory.find({ query: '一 二 三 四 五 六' }), code('invalidQuery'));
   await assert.rejects(s.memory.find({ query: '　 ' }), code('invalidQuery'));
 });
+
+test('written hits expose only relevant lines from the best section, while a browse lists file refs', async t => {
+  const s = await setup(t);
+  await writeFile(join(s.paths.diaryDir, '2026-11-01.md'), '# 早上\r\n火锅\r\n# 晚上\r\n老周来了\r\n无关的一行\r\n和他吃火锅\r\n');
+  await writeFile(join(s.paths.wikiDir, '老周.md'), `# 认识\n${'甲'.repeat(6000)}火锅${'乙'.repeat(6000)}`);
+  const page = await s.memory.findText({ query: '老周 火锅' });
+  const diary = page.items.find(item => item.kind === 'diary')!;
+  assert.equal(diary.content, undefined);
+  assert.equal(diary.path, join(s.paths.diaryDir, '2026-11-01.md'));
+  assert.deepEqual(diary.matches, [{ line: 4, text: '老周来了' }, { line: 6, text: '和他吃火锅' }]);
+  const wiki = page.items.find(item => item.kind === 'wiki')!;
+  assert.equal(wiki.title, '老周'); assert.equal(wiki.missing, undefined);
+  assert.equal(wiki.matches?.[0]?.line, 2);
+  assert.match(wiki.matches?.[0]?.text ?? '', /火锅/);
+  assert.ok((wiki.matches?.[0]?.text.length ?? Infinity) < 500);
+  const browse = await s.memory.findText({ kinds: ['diary', 'wiki'] });
+  assert.ok(browse.items.every(item => item.ref && item.title && item.content === undefined && item.matches === undefined));
+  assert.match((await s.memory.read({ ref: diary.ref })).content, /无关的一行/);
+});
+
+test('archive-local days do not change paging order after a time zone change', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-world-ranking-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const options = { root, worldId: 'fish', agentPreset: 'companion' };
+  const put = (n: number, occurredAt: string) => record(`mixed${n}`, { content: `老周 火锅 ${n}`, occurredAt });
+  const previous = createArchiveStore({ ...options, timeZone: 'Asia/Taipei' });
+  try { await previous.commitRecords([put(1, '2026-11-02T01:00:00.000Z'), put(2, '2026-11-02T02:00:00.000Z')]); }
+  finally { previous.close(); }
+  const store = createArchiveStore({ ...options, timeZone: 'America/Los_Angeles' });
+  try {
+    await store.commitRecords([put(3, '2026-11-01T20:00:00.000-07:00'), put(4, '2026-11-01T21:00:00.000-07:00')]);
+    const memory = createMemory({ store: store.memory, timeZone: 'America/Los_Angeles', sources: {}, visible: () => true });
+    let cursor: string | undefined;
+    for (const [i, n] of [4, 3, 2, 1].entries()) {
+      const page = await memory.findText({ query: '老周 火锅', limit: 1, cursor });
+      assert.deepEqual(page.items.map(item => item.content), [`老周 火锅 ${n}`]);
+      assert.equal(page.remaining, 3 - i); cursor = page.nextCursor;
+    }
+    assert.equal(cursor, undefined);
+    assert.equal(memory.hasConversations(Date.parse('2026-11-02T03:00:00Z'), Date.parse('2026-11-02T03:30:00Z')), true);
+    assert.equal(memory.hasConversations(Date.parse('2026-11-02T03:00:00Z'), Date.parse('2026-11-02T04:00:00Z')), true);
+    assert.equal(memory.hasConversations(Date.parse('2026-11-02T04:00:01Z'), Date.parse('2026-11-02T05:00:00Z')), false);
+  } finally { store.close(); }
+});
+
+test('oversized chat keeps a bounded beginning and a real continuation in memory_read', async t => {
+  const s = await setup(t);
+  const content = `潮汐${'甲'.repeat(20_000)}盐度异常`;
+  await s.store.commitRecords([record('huge', { content })]);
+  const hit = (await s.memory.findText({ query: '潮汐 盐度异常' })).items[0]!;
+  assert.ok(hit.nextOffset && hit.nextOffset < 10_000);
+  assert.equal(hit.totalChars, content.length);
+  assert.equal(hit.content, content.slice(0, hit.nextOffset));
+  assert.match(hit.excerpt ?? '', /盐度异常/);
+  assert.equal((await s.memory.read({ ref: hit.ref, offset: hit.nextOffset, limit: 10 })).content, content.slice(hit.nextOffset, hit.nextOffset + 10));
+});

@@ -91,7 +91,18 @@ export function createDesktop(deps: {
     input: {
       click: (at, how) => call('click', { hwnd: current().hwnd, ...at, ...how }),
       stroke: (points, how) => call('stroke', { hwnd: current().hwnd, xs: points.map(point => point.x), ys: points.map(point => point.y), ...how }),
-      type: text => call('type', { hwnd: current().hwnd, text }),
+      type: async (text, { at, submit }, check) => {
+        const hwnd = current().hwnd;
+        if (at) {
+          await call('click', { hwnd, ...at, right: false, count: 1, hold: 0 });
+          check();
+        }
+        await call('type', { hwnd, text });
+        if (submit) {
+          check();
+          await call('key', { hwnd, vk: VK.return!, modifiers: [] });
+        }
+      },
       key: (key, hold) => call('key', { hwnd: current().hwnd, ...key, ...(hold === undefined ? {} : { hold }) }),
       scroll: (at, up, right) => call('scroll', { hwnd: current().hwnd, ...at, up, right }),
     },
@@ -154,7 +165,7 @@ export function createDesktop(deps: {
       };
     },
   });
-  const run: Record<string, (input: DesktopInput) => Promise<DesktopResult>> = {
+  const run: Record<string, (input: DesktopInput, check: () => void) => Promise<DesktopResult>> = {
     record: input => watch.record(input), stop: () => watch.stop(), review: input => watch.review(input),
     open: input => open(input.app), ...actions.run,
   };

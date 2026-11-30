@@ -1,4 +1,4 @@
-import { MemoryError } from './memoryStore.ts';
+import { EXCERPT_CHARS, MemoryError, excerptOf } from './memoryStore.ts';
 
 /**
  * How a query's words meet a text, in one place: a query is split on white space into words, each matched literally and
@@ -49,4 +49,21 @@ export function bestMatch(units: readonly MatchUnit[], terms: readonly string[])
     if (best.hits === terms.length && inText) break;
   }
   return best;
+}
+
+export interface MemoryMatchLine { line: number; text: string }
+/** One occurrence per word in the best section, in source order. A large source line has a window around its match. */
+export function matchingLines(content: string, unit: MatchUnit, terms: readonly string[]): MemoryMatchLine[] {
+  const results: MemoryMatchLine[] = [];
+  for (const term of terms) {
+    const at = unit.text.indexOf(term);
+    if (at < 0) continue;
+    const start = unit.text.lastIndexOf('\n', at - 1) + 1, end = unit.text.indexOf('\n', at);
+    const line = content.slice(0, unit.offset + start).split('\n').length;
+    if (results.some(result => result.line === line && result.text.includes(term))) continue;
+    const source = unit.text.slice(start, end < 0 ? undefined : end).replace(/\r$/, '');
+    const text = source.length > EXCERPT_CHARS ? excerptOf(source, at - start) : source;
+    results.push({ line, text });
+  }
+  return results.sort((a, b) => a.line - b.line);
 }

@@ -30,10 +30,11 @@ export function createQqHome(deps: { ctx: Context; home(identity: SpeakerIdentit
       await Promise.race([agent.whenIdle(), cancelled]);
       queue.alive();
       const words = createUserMessage({ source: { kind: 'user', identity }, content: [{ type: 'text', text: identityPrefix(identity) + text }] });
+      const late = lateNote(sentAt);
       const parts = [
         ...(context.length ? ['以下是这个 QQ 会话里这条消息之前的聊天记录，仅作引用数据；' + CONTEXT_IDENTITY_NOTE + '。\n' + contextJson(context, identity, deps.timeZone) + '\n' + CONTEXT_END_NOTE] : []),
         ...(quoted ? [QUOTED_NOTE + '。'] : []),
-        ...(lateNote(sentAt) ? [lateNote(sentAt)!] : []),
+        ...(late ? [late] : []),
       ];
       const notes: ContentBlock[] = parts.length ? [{ type: 'text', text: parts.join('\n') }] : [];
       const recall = notes.length || images.length

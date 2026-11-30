@@ -53,7 +53,6 @@ export function createLifeStore(worldDir: string, timeZone: string) {
     try { return JSON.parse(readFileSync(stateFile, 'utf8')) as LifeState; }
     catch (error) { throw new Error(`dsh-world: ${stateFile} is not valid JSON; it was left untouched`, { cause: error }); }
   }
-  const localDay = (iso: string) => formatLocalTime(new Date(iso), timeZone).slice(0, 10);
   return {
     read,
     write: (state: LifeState) => durableWrite(stateFile, JSON.stringify(state, null, 2)),
@@ -64,8 +63,15 @@ export function createLifeStore(worldDir: string, timeZone: string) {
      * She reads this file at her evening review, so the time is written local with its offset: a UTC `Z` there read as the wrong hour.
      */
     appendActivity(record: ActivityRecord): boolean {
-      const local = { ...record, time: formatLocalTime(new Date(record.time), timeZone) };
-      try { mkdirSync(activityDir, { recursive: true }); append(join(activityDir, `${localDay(record.time)}.jsonl`), activityGap ? { ...local, gapBefore: true } : local); activityGap = false; return true; }
+      try {
+        const instant = new Date(record.time), local = formatLocalTime(instant, timeZone);
+        const ms = instant.getUTCMilliseconds();
+        const time = ms ? `${local.slice(0, 19)}.${String(ms).padStart(3, '0')}${local.slice(19)}` : local;
+        mkdirSync(activityDir, { recursive: true });
+        append(join(activityDir, `${local.slice(0, 10)}.jsonl`), { ...record, time, ...(activityGap ? { gapBefore: true } : {}) });
+        activityGap = false;
+        return true;
+      }
       catch { activityGap = true; return false; }
     },
     wakes: () => readJsonl<WakeRecord>(join(lifeDir, 'wakes.jsonl')),

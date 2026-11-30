@@ -214,7 +214,7 @@ export interface QqTransportOptions {
 /** One message to send, kept as it was so a retry sends exactly the same. */
 interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[] }
 /** What one conversation said while its words were gathering. */
-interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: string }
+interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: number }
 
 /**
  * QQ as another way into the same home, without a bridge process in between.
@@ -385,7 +385,7 @@ export function createQqNativeModule(deps: {
   }
 
   // Close messages of one conversation are asked together; each keeps who said it (a group has several voices).
-  const batches = createBatcher<Gathered>({ quietMs: () => settings().batchQuietMs, flush: (key, items) => { void answer(key, items); } });
+  const batches = createBatcher<Gathered>({ quietMs: () => settings().batchQuietMs, sentAt: item => item.sentAt, flush: (key, items) => { void answer(key, items); } });
 
   function deliver(message: QqIncoming) {
     if (stopped) return;
@@ -426,15 +426,16 @@ export function createQqNativeModule(deps: {
       return;
     }
     const key = conversationKey(identity);
+    const sentAt = new Date((message.time ?? 0) * 1000).getTime();
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
     if ((isGroup && !directedAtHer(message, config)) || mutedUntil(config) || !config.autoReply) {
-      pushContext(key, { id: messageId || String(Date.now()), occurredAt: new Date().toISOString(), text, identity }, config.contextMessages);
+      pushContext(key, { id: messageId || String(Date.now()), occurredAt: new Date(sentAt > 0 ? sentAt : Date.now()).toISOString(), text, identity }, config.contextMessages);
       return;
     }
     const images = (message.segments ?? []).filter(segment => segment?.type === 'image')
       .slice(0, MAX_KEPT_IMAGES + 1).map(segment => ({ file: segment.data?.file, url: segment.data?.url }));
-    batches.add(key, { text, identity, who: speakerName, images, messageId, ...(message.time ? { sentAt: new Date(message.time * 1000).toISOString() } : {}) });
+    batches.add(key, { text, identity, who: speakerName, images, messageId, ...(sentAt > 0 ? { sentAt } : {}) });
   }
 
   /**
@@ -495,9 +496,10 @@ export function createQqNativeModule(deps: {
       for (const item of gathered) { await transcribeVoices(item); await resolveQuote(item); }
       const text = gathered.length === 1 ? gathered[0]!.text : gathered.map(item => isGroup && item.who ? `${item.who}: ${item.text}` : item.text).join('\n');
       const images = gathered.flatMap(item => item.images.map(image => ({ ...image, identity: item.identity })));
+      const sentAt = gathered.findLast(item => item.sentAt !== undefined)?.sentAt;
       const reply = await home.ask(text, identity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
-        : undefined, gathered.some(item => item.quoted), gathered.at(-1)!.sentAt);
+        : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
       const words = stripHostNoise(reply.text);
       // 提醒过一次还是没有能发的话：不发，但要留下痕迹，分得清「她没说出话」和「路丢了」（#34）；
       // 只剩复述的聊天记录、工具标签这些（#35）也一样。

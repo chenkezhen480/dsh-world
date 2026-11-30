@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { errorText } from '../../../faults.ts';
-import { desktopKey, DRAG_MS, DRAG_PAUSE_MS, dragged, holdMs, MAX_SWIPE_POINTS, NOTCHES, pressed, SWIPE_PAUSE_MS, swipeMs, VK, type DesktopInput, type Point } from './input.ts';
+import { desktopKey, DRAG_MS, DRAG_PAUSE_MS, dragged, holdMs, MAX_SWIPE_POINTS, NOTCHES, pressed, SWIPE_PAUSE_MS, swipeMs, type DesktopInput, type Point } from './input.ts';
 import type { DesktopResult } from './turns.ts';
 
 /** The screenshot's long edge; her coordinates are in this image's pixels and are mapped back to real ones. */
@@ -21,20 +21,20 @@ export const SETTLE_MS = 400;
 export interface Framing { file: string; edge: number; grow: number; x: number; y: number; w: number; h: number; marks: number[] }
 /** How a mode sends input. Positions are real pixels: the window's client area in the background, the screen in front. */
 export interface Input {
-  click(at: Point, how: { right: boolean; count: number; hold: number }): Promise<unknown>;
+  click(at: Point, how: { right: boolean; count: number; hold: number }, foreground?: number): Promise<unknown>;
   /** Pressed at the first point, `pause` there, through the rest in `ms`, let go at the last: a drag or a swipe. */
-  stroke(points: Point[], how: { right: boolean; pause: number; ms: number }): Promise<unknown>;
-  type(text: string): Promise<unknown>;
+  stroke(points: Point[], how: { right: boolean; pause: number; ms: number }, foreground?: number): Promise<unknown>;
+  type(text: string, how: { at: Point | undefined; submit: boolean; foreground: number | undefined }, check: () => void): Promise<unknown>;
   /** Without `hold`, a plain stroke. */
-  key(key: { vk: number; modifiers: number[] }, hold?: number): Promise<unknown>;
-  scroll(at: Point, up: number, right: number): Promise<unknown>;
+  key(key: { vk: number; modifiers: number[] }, hold?: number, foreground?: number): Promise<unknown>;
+  scroll(at: Point, up: number, right: number, foreground?: number): Promise<unknown>;
 }
 /**
  * The last picture she was given: how many real pixels one of its pixels is, its size, where it starts, its print, and
  * the window that was in front when it was taken (where that can change under her).
  */
 interface View { scale: number; width: number; height: number; left: number; top: number; print: string; front?: number }
-type Action = (input: DesktopInput) => Promise<DesktopResult>;
+type Action = (input: DesktopInput, check: () => void) => Promise<DesktopResult>;
 
 /**
  * What she does with what she sees, the same in both modes: she is given a picture and acts by its pixels, and every
@@ -69,7 +69,8 @@ export function createActions(deps: {
     const file = join(tmpdir(), `dsh-world-${deps.kind}-${process.pid}-${++shots}.png`);
     try {
       const { shot, also = '' } = await deps.picture({ file, edge: IMAGE_EDGE, grow: region ? ZOOM_GROW : 1, ...(region ?? { x: 0, y: 0, w: 0, h: 0 }), marks: marks.flatMap(mark => [mark.x, mark.y]) });
-      return { data: readFileSync(file), width: Number(shot.width), height: Number(shot.height), clientWidth: Number(shot.clientWidth), left: Number(shot.left ?? 0), top: Number(shot.top ?? 0), print: String(shot.print ?? ''), also };
+      const foreground = typeof shot.foreground === 'number' && shot.foreground > 0 ? shot.foreground : undefined;
+      return { data: readFileSync(file), width: Number(shot.width), height: Number(shot.height), clientWidth: Number(shot.clientWidth), left: Number(shot.left ?? 0), top: Number(shot.top ?? 0), print: String(shot.print ?? ''), foreground, also };
     } finally { rmSync(file, { force: true }); }
   }
   /** A picture pixel to a real one (`local` is on the pictured area itself); outside the picture is refused, it would land somewhere she never saw. */
@@ -83,8 +84,10 @@ export function createActions(deps: {
   }
   /** `before`: the print of the picture a held press or a drag started from, to tell her when nothing at all changed. */
   async function shot(said = '', marks: Point[] = [], before?: string): Promise<DesktopResult> {
+    if (deps.front) view = undefined;
     const taken = await take(undefined, marks);
-    const front = deps.front ? (await deps.front()).hwnd : undefined;
+    const front = taken.foreground;
+    if (deps.front && front === undefined) throw new Error('截图时最前面的窗口换了，先 desktop shot 看看现在的样子');
     view = { scale: taken.clientWidth / taken.width, width: taken.width, height: taken.height, left: taken.left, top: taken.top, print: taken.print, ...(front === undefined ? {} : { front }) };
     if (deps.unmoved && before && taken.print === before) said += deps.unmoved;
     if (marks.length === 1) said += '图上的红圈是刚才点到的地方，没点中就看偏了多少，改了再点。';
@@ -98,10 +101,11 @@ export function createActions(deps: {
     return shot(done, marks, before);
   }
   /** Checked just before her input is sent, once it is known to be well formed: what she saw must still be in front. */
-  async function stillInFront(): Promise<void> {
-    if (!deps.front || view?.front === undefined) return;
+  async function stillInFront(): Promise<number | undefined> {
+    if (!deps.front) return;
+    if (view?.front === undefined) throw new Error(deps.unseen);
     const now = await deps.front();
-    if (now.hwnd === view.front) return;
+    if (now.hwnd === view.front) return view.front;
     view = undefined;
     throw new Error(`最前面的窗口换成了「${now.title || '别的窗口'}」，刚才那张截图已经不是现在的样子，这一下没做。先 desktop shot 看看现在的样子；可能是伙伴在用电脑，要接着操作原来的程序就 desktop open 它，会把伙伴正在用的窗口挤到后面。`);
   }
@@ -116,47 +120,51 @@ export function createActions(deps: {
 
   const run = {
     shot: () => shot(),
-    click: async input => {
+    click: async (input, check) => {
       const { real, local } = at(input.x, input.y), hold = holdMs(input.hold);
-      await stillInFront();
-      await deps.input.click(real, { right: input.right === true, count: input.double ? 2 : 1, hold });
+      const front = await stillInFront();
+      check();
+      await deps.input.click(real, { right: input.right === true, count: input.double ? 2 : 1, hold }, front);
       return after(pressed('点击', input.hold), [local], hold > 0);
     },
-    drag: async input => {
+    drag: async (input, check) => {
       const from = at(input.x, input.y), to = at(input.x2, input.y2), hold = holdMs(input.hold);
-      await stillInFront();
-      await deps.input.stroke([from.real, to.real], { right: input.right === true, pause: hold || DRAG_PAUSE_MS, ms: DRAG_MS });
+      const front = await stillInFront();
+      check();
+      await deps.input.stroke([from.real, to.real], { right: input.right === true, pause: hold || DRAG_PAUSE_MS, ms: DRAG_MS }, front);
       return after(dragged(input.hold), [from.local, to.local], true);
     },
-    swipe: async input => {
+    swipe: async (input, check) => {
       const points = path(input.path), ms = swipeMs(input.seconds, length(input.path!));
-      await stillInFront();
-      await deps.input.stroke(points.map(point => point.real), { right: input.right === true, pause: SWIPE_PAUSE_MS, ms });
+      const front = await stillInFront();
+      check();
+      await deps.input.stroke(points.map(point => point.real), { right: input.right === true, pause: SWIPE_PAUSE_MS, ms }, front);
       return after('已滑过去。', points.map(point => point.local), true);
     },
-    type: async input => {
+    type: async (input, check) => {
       if (typeof input.text !== 'string' || !input.text) throw new Error('text 不能是空的');
       const point = input.x !== undefined || input.y !== undefined ? at(input.x, input.y) : undefined;
-      await stillInFront();
-      if (point) await deps.input.click(point.real, { right: false, count: 1, hold: 0 });
-      await deps.input.type(input.text);
-      if (input.submit) await deps.input.key({ vk: VK.return!, modifiers: [] });
+      const foreground = await stillInFront();
+      check();
+      await deps.input.type(input.text, { at: point?.real, submit: input.submit === true, foreground }, check);
       return after(input.submit ? '已输入并回车。' : '已输入。', point ? [point.local] : []);
     },
-    press: async input => {
+    press: async (input, check) => {
       const key = desktopKey(String(input.key ?? '')), hold = holdMs(input.hold);
-      await stillInFront();
-      await deps.input.key(key, hold);
+      const front = await stillInFront();
+      check();
+      await deps.input.key(key, hold, front);
       return after(pressed(`按 ${input.key}`, input.hold), [], hold > 0);
     },
-    scroll: async input => {
+    scroll: async (input, check) => {
       const step = { up: [NOTCHES, 0], down: [-NOTCHES, 0], left: [0, -NOTCHES], right: [0, NOTCHES] }[String(input.direction)];
       if (!step) throw new Error('direction 只能是 up、down、left 或 right');
       deps.ready?.();
       if (!view) throw new Error(deps.unseen);
       const point = input.x === undefined && input.y === undefined ? at(view.width / 2, view.height / 2) : at(input.x, input.y);
-      await stillInFront();
-      await deps.input.scroll(point.real, step[0]!, step[1]!);
+      const front = await stillInFront();
+      check();
+      await deps.input.scroll(point.real, step[0]!, step[1]!, front);
       return after('已滚动。');
     },
     zoom: async input => {

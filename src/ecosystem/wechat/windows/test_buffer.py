@@ -41,6 +41,13 @@ class BufferTest(unittest.TestCase):
         ids, waited = self.buffer([(0, text(1, '在吗')), (3.5, text(2, '晚点再说'))])
         self.assertEqual(ids, [1]); self.assertAlmostEqual(waited, 3, delta=0.2)
 
+    def test_backlogged_rows_are_batched_by_when_they_were_sent(self):
+        first = text(1, '旧话')
+        unrelated = dict(text(2, '现在的话'), create_time=first['create_time'] + 7200)
+        self.assertEqual(self.buffer([(0, first), (0, unrelated)])[0], [1])
+        oldBurst = [dict(text(index + 1, f'第{index}句'), create_time=100 + index * 3) for index in range(16)]
+        self.assertEqual(self.buffer([(0, row) for row in oldBurst])[0], list(range(1, 12)), 'a batch spans at most thirty seconds of send time')
+
     def test_someone_else_speaking_ends_the_wait_at_once(self):
         ids, waited = self.buffer([(0, text(1, '大家好', 'aunt')), (0.5, text(2, '你好', 'uncle'))], chat='family@chatroom')
         self.assertEqual(ids, [1]); self.assertLess(waited, 1)

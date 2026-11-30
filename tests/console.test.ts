@@ -63,6 +63,24 @@ test('the turn prompt saves and clears through the console without changing anot
   assert.equal(reopened.memoryTurns(), 60);
 });
 
+test('world settings distinguish the first activation from a pause across restarts, even without an archive', t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-world-activation-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  createWorldSwitch(root).setMemoryTurns(60);
+  const world = createWorldSwitch(root);
+  assert.equal(world.start(() => false), 'first');
+  assert.equal(world.resumeAt(), undefined);
+  world.stop();
+
+  const reopened = createWorldSwitch(root);
+  assert.equal(reopened.running(), false);
+  assert.equal(reopened.start(() => false), 'resume');
+  assert.equal(reopened.memoryTurns(), 60);
+  assert.ok(Number.isSafeInteger(reopened.resumeAt()));
+  assert.equal(createWorldSwitch(root).resumeAt(), reopened.resumeAt());
+});
+
 test('album metadata is paginated and image bytes stay in a same-origin no-store endpoint', async () => {
   const image = { ref: { mediaType: 'image/png' }, data: new Uint8Array([1, 2, 3, 4]) };
   const view = { ...sources, photos: (limit: number, offset: number) => ({ photos: [], total: 0, hasMore: false, limit, offset }), photo: (id: string) => id === 'kept' ? image as never : undefined };

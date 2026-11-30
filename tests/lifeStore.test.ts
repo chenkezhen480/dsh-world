@@ -43,6 +43,16 @@ test('wake and compaction logs append and skip a half-written tail', async t => 
   store.appendCompaction({ time: 't', sessionId: 's', ok: true, shadowedTokens: 10 });
   assert.deepEqual(store.compactions(), [{ time: 't', sessionId: 's', ok: true, shadowedTokens: 10 }]);
 });
+
+test('local activity keeps the instant for alarm comparisons and signals invalid records as gaps', async t => {
+  const store = createLifeStore(await dir(t), 'Asia/Seoul');
+  const record = { sessionId: 'home', callId: 'c', tool: 'read', summary: 'x', outside: false };
+  assert.equal(store.appendActivity({ ...record, time: 'invalid' }), false);
+  assert.equal(store.appendActivity({ ...record, time: '2026-10-22T15:30:00.500Z' }), true);
+  const [saved] = store.activity('2026-10-23');
+  assert.equal(saved?.time, '2026-10-23T00:30:00.500+09:00');
+  assert.equal(saved?.gapBefore, true);
+});
 test('a half-written tail does not swallow the next record', async t => {
   const root = await dir(t); const store = createLifeStore(root, 'UTC'); const file = join(root, 'life', 'wakes.jsonl');
   store.appendWake({ scheduledAt: 'a', deliveredAt: 'b', source: 'first', lateMs: 0 });
@@ -84,8 +94,8 @@ test('a new world waits for start; a world with a life line from before the swit
   const old = await dir(t); await writeFile(join(old, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home' }));
   const power = createWorldSwitch(old);
   assert.equal(power.running(), true);
-  power.set(false);
+  power.stop();
   assert.equal(createWorldSwitch(old).running(), false, 'stopped stays stopped, life.json or not');
-  createWorldSwitch(fresh).set(true);
+  assert.equal(createWorldSwitch(fresh).start(() => false), 'first');
   assert.equal(createWorldSwitch(fresh).running(), true);
 });

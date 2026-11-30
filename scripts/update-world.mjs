@@ -33,41 +33,48 @@ async function copyDirectory(from, to) {
     recursive: true, verbatimSymlinks: true, preserveTimestamps: true,
     filter: process.platform === 'win32' ? async (source, dest) => {
       if (!(await lstat(source)).isSymbolicLink()) return true;
-      // Resolved from where the link is. A relative one copied as written points elsewhere from the backup folder,
-      // so Windows makes it a file link, and a directory behind a file link cannot be opened: DSH failed to start
-      // with EPERM on realpath after such a backup was put back.
       const target = await readlink(source);
       const absolute = isAbsolute(target) ? target : resolve(dirname(source), target);
       const info = await stat(absolute).catch(error => {
         if (error.code !== 'ENOENT') throw error;
       });
       if (info && !info.isDirectory()) return true;
-      // A directory, or nothing there any more (a removed plugin's link): copied as a symlink, a dangling one needs a
-      // privilege most accounts lack and stopped the whole backup with EPERM. Junctions need none and lead to the
-      // same place wherever the copy lands.
-      await symlink(absolute, dest, 'junction');
+      // Junctions need no symlink privilege. Internal links must read the copy, while external plugins stay in place.
+      await symlink(copiedTarget(absolute, from, to), dest, 'junction');
       return false;
     } : undefined,
   });
 }
-/** Package links in node_modules, and one level into @scopes, that cannot be resolved the way DSH resolves them at start. */
-async function unreadableLinks(modules) {
-  const names = [];
+/** Readable package links in node_modules and one level into @scopes, as resolved by DSH at startup. */
+async function packageLinks(modules) {
+  const links = new Map();
   const check = async name => {
     const path = join(modules, name);
     if (!(await lstat(path)).isSymbolicLink()) return;
-    try { await realpath(path); } catch { names.push(name); }
+    try { links.set(name, await realpath(path)); } catch { /* A link that was already broken cannot be verified. */ }
   };
-  if (!await exists(modules)) return names;
+  if (!await exists(modules)) return links;
   for (const entry of await readdir(modules, { withFileTypes: true })) {
     if (entry.name.startsWith('@') && entry.isDirectory()) for (const inner of await readdir(join(modules, entry.name))) await check(join(entry.name, inner));
     else await check(entry.name);
   }
-  return names;
+  return links;
 }
 function within(parent, file) {
   const below = relative(parent, file);
   return below !== '..' && !below.startsWith('..' + sep) && !isAbsolute(below);
+}
+function copiedTarget(target, from, to) {
+  return within(from, target) ? resolve(to, relative(from, target)) : target;
+}
+async function verifyPackageLinks(before, from, to) {
+  const after = await packageLinks(join(to, 'node_modules'));
+  const changed = [];
+  for (const [name, target] of before) {
+    const actual = after.get(name);
+    if (!actual || relative(copiedTarget(target, from, to), actual)) changed.push(name);
+  }
+  if (changed.length) throw new Error(`These package links do not open at their expected locations in ${to}: ${changed.join(', ')}`);
 }
 async function fingerprint(root, excluded = []) {
   const files = Object.create(null);
@@ -167,21 +174,16 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
   try { lock = await open(lockPath, 'wx', 0o600); }
   catch (error) { if (error.code === 'EEXIST') throw new Error(`Another updater owns the lock: ${lockPath}`); throw error; }
   let backup, installing = false;
-  /** Links that did not open before the update; only ones the update broke are its fault. */
-  let unreadableBefore = new Set();
+  let linksBefore;
   try {
     await lock.writeFile(String(process.pid));
     const backupParent = join(home, 'backups');
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
-    unreadableBefore = new Set(await unreadableLinks(modules));
+    linksBefore = await packageLinks(modules);
     log(`Backing up profile and world data to ${backup}; every file is copied, which can take a few minutes`);
     await copyDirectory(profile, join(backup, 'profile'));
-    // Windows links are copied as junctions to where they led; a copy that does not open would be no backup at all.
-    if (process.platform === 'win32') {
-      const broken = (await unreadableLinks(join(backup, 'profile', 'node_modules'))).filter(name => !unreadableBefore.has(name));
-      if (broken.length) throw new Error(`The backup copy of these package links does not open: ${broken.join(', ')}`);
-    }
+    if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
     log('Backed up the profile');
     const protectedFiles = new Map();
     protectedFiles.set(profile, await fingerprint(profile, ['node_modules', 'package.json', 'pnpm-lock.yaml']));
@@ -260,9 +262,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
         await stopped();
         await rename(profile, join(backup, 'failed-profile'));
         await copyDirectory(join(backup, 'profile'), profile);
-        // Said here rather than by DSH failing to start on a link it cannot open.
-        const broken = (await unreadableLinks(modules)).filter(name => !unreadableBefore.has(name));
-        if (broken.length) throw new Error(`these package links do not open after the restore: ${broken.join(', ')}`);
+        await verifyPackageLinks(linksBefore, profile, profile);
         failure = new Error(`Update failed: ${error.message}. Old profile restored. Backup: ${backup}`, { cause: error });
       } catch (restoreError) {
         failure = new Error(`Update failed: ${error.message}. Profile restore failed: ${restoreError.message}. Keep DSH closed and restore from backup: ${backup}`, { cause: error });

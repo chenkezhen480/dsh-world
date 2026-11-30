@@ -65,6 +65,29 @@ test('a session whose log vanished is skipped with a warning and does not count 
   assert.deepEqual(forgotten, ['a']);
   assert.equal(warned.length, 1); assert.match(warned[0], /session a is no longer stored/);
 });
+
+test('a stored log replay uses the saved resume time and keeps the turn of the first eligible message', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-source-resume-'));
+  const options = { worldId: 'fish', agentPreset: 'companion', timeZone: 'UTC' };
+  const store = createArchiveStore({ ...options, root });
+  t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
+  const header: SessionHeader = { id: SessionId('cold'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
+  const words = (seq: number, time: number, text: string): SessionEvent => ({ type: 'user/message', seq: SessionSeq(seq), time, surfaceOp: 'append', data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
+  const events: SessionEvent[] = [
+    { type: 'turn/start', seq: SessionSeq(0), time: 100, data: { turn: 1 } } as SessionEvent,
+    words(1, 199, 'paused'), words(2, 200, 'after resume'),
+  ];
+  const ctx = { sessions: { get: () => undefined }, logger: { warn() {}, error() {} }, sessionPersistence: {
+    list: async () => [{ header }],
+    open: async () => ({ header, inheritedEventCount: 0, close: async () => {}, read: async (offset: number, limit: number) => ({ events: events.slice(offset, offset + limit) }) }),
+  } } as unknown as Context;
+  const archive = createSourceArchive(ctx, options, store);
+  archive.resumeAt(200, false);
+  await archive.catchUp();
+  const { records } = await store.readPage({ limit: 10 });
+  assert.deepEqual(records.map(({ turnId, content }) => ({ turnId, content })), [{ turnId: 'cold:1', content: 'after resume' }]);
+  assert.equal(store.progress('cold').nextSeq, 3);
+});
 test('one session failing does not stop catch-up of the next, and flush still reports it', async () => {
   const { archive, opened } = fixture(async id => { if (id === 'a') throw new Error('disk error'); return emptyLog; });
   await archive.catchUp();
@@ -95,7 +118,7 @@ test('cancelling catch-up drains the current write without opening another sessi
   };
   t.mock.method(store, 'commitRecords', commit);
   const controller = new AbortController();
-  const catchUp = archive.catchUp(false, controller.signal);
+  const catchUp = archive.catchUp(controller.signal);
   await writing;
   controller.abort();
   const drained = Promise.all([catchUp, archive.flush()]);
@@ -149,12 +172,14 @@ test('a deleted corrupt source clears its gap and resume point', async () => {
   assert.deepEqual(archive.faults(), []);
 });
 
-test('skipping a corrupt source reports a gap, while a normal I/O error remains fatal', async () => {
+test('replaying after a pause reports a corrupt source as a gap and preserves other I/O errors', async () => {
   const corrupt = fixture(async () => { throw new Error('stored log is corrupt'); }).archive;
-  await corrupt.skip('a'); await corrupt.flush();
+  corrupt.resumeAt(Date.now(), false);
+  await corrupt.schedule('a'); await corrupt.flush();
   assert.match(corrupt.faults()[0]!, /a.*归档/);
   const denied = fixture(async () => { throw new Error('EACCES: permission denied'); }).archive;
-  await assert.rejects(denied.skip('a'), /EACCES/);
+  denied.resumeAt(Date.now(), false);
+  await assert.rejects(denied.schedule('a'), /EACCES/);
   await assert.rejects(denied.flush(), /unresolved failures/);
 });
 

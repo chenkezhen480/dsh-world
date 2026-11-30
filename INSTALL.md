@@ -54,7 +54,7 @@ node .\scripts\update-world.mjs `
 
 `node` 可以使用本机 Node 或 DSH 提供的 Node 命令。DSH Next 用户可在退出前从桌面设置打开实际 profile 和独立终端，在该终端使用它提供的 `node`，并把 `--pnpm` 指向它自带的 `pnpm.mjs`。macOS / Linux 使用同一脚本和参数，将换行符换成相应 shell 的写法即可。
 
-脚本先检查包名和编译入口，再把整个 profile（含依赖）、`worlds` 和 `sessions` 备份到 `<DSH_HOME>/backups/dsh-world-<profile>-<随机后缀>/`。符号链接保留为链接，不复制链接指向的外部目录；Windows 上指向目录的链接（junction，或相对、绝对路径的符号链接）一律按它原来指向的位置重建成 junction，这样备份放在哪里都打得开，也不需要建符号链接的权限。复制完会检查备份里的链接都还能打开，打不开就在动 profile 之前停下。安装包也保存到备份目录，profile 长期引用这份副本，下载文件随后移动或删除不影响启动。**不要删除当前 profile 仍在引用的备份目录。** 完整备份所需空间约为上述目录总大小，要复制每一个文件，可能要几分钟，期间终端会报每复制完一部分；脚本说的话同时写进备份目录里的 `update.log`，出了问题把它发给我们。
+脚本先检查包名和编译入口，再把整个 profile（含依赖）、`worlds` 和 `sessions` 备份到 `<DSH_HOME>/backups/dsh-world-<profile>-<随机后缀>/`。Windows 上的目录链接重建为 junction，复制范围内的目标指向对应副本，外部目标仍由链接访问。复制完成后会核对原来可用的依赖链接是否指向预期位置，检查失败会在更新 profile 前停下。安装包也保存到备份目录，profile 长期引用这份副本，下载文件随后移动或删除不影响启动。**不要删除当前 profile 仍在引用的备份目录。** 完整备份所需空间约为上述目录总大小，复制可能要几分钟。终端会分段报告进度，备份目录里的 `update.log` 也会保留这些信息。
 
 如果旧版是通过 Windows junction 或 `link:` 接进来的，脚本会备份原链接，再把当前 profile 改为使用新版编译包。链接指向的源目录不会被覆盖。更新失败时，原链接会随 profile 一起恢复。
 

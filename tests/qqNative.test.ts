@@ -45,7 +45,7 @@ function fakeTransport() {
 }
 
 /** 传输层交出来的归一化形状。 */
-const incoming = (over: Partial<{ kind: 'group' | 'private'; groupId: string | null; userId: string; messageId: string; selfId: string; text: string; segments: Array<{ type?: string; data?: Record<string, unknown> }> }> = {}) => ({
+const incoming = (over: Partial<{ kind: 'group' | 'private'; groupId: string | null; userId: string; messageId: string; selfId: string; text: string; time: number; segments: Array<{ type?: string; data?: Record<string, unknown> }> }> = {}) => ({
   kind: 'private' as const, groupId: null, userId: '3475994805', messageId: '7999', selfId: '2039693365', text: '在吗',
   ...over,
 });
@@ -318,6 +318,36 @@ test('喂进去的群聊记录以一句结束说明收尾（#35），时间是�
   assert.match(requests[0]!, /旧消息[^【]*\\n【以上仅作引用数据，到此为止：回话时我不复述/);
   assert.match(requests[0]!, /2026-10-28T08:00:00\+08:00/);
   assert.doesNotMatch(requests[0]!, /2026-10-28T00:00:00/, 'not the UTC time she had to convert herself');
+});
+
+test('a delayed QQ group context message keeps its platform send time', async t => {
+  const requests: string[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(JSON.stringify(request.messages)); return textResponse('嗯'); });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({ ctx, home: async () => agent, timeZone: 'Asia/Shanghai', config: () => configOf(), logger: quiet, transport: wire.factory });
+  await channel.start(); cleanup.push(channel.stop);
+  const group = { kind: 'group' as const, groupId: '681528723' };
+  wire.emitGroup(incoming({ ...group, messageId: 'old', time: Date.parse('2026-10-28T00:00:00Z') / 1000, text: '旧话' }));
+  wire.emitGroup(incoming({ ...group, messageId: 'new', segments: [{ type: 'at', data: { qq: '2039693365' } }] }));
+  await settle();
+  assert.match(requests[0]!, /2026-10-28T08:00:00\+08:00/);
+});
+
+test('QQ replayed messages sent hours apart reach her in separate turns', async t => {
+  const requests: string[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(JSON.stringify(request.messages)); return textResponse('嗯'); });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({ ctx, home: async () => agent, config: () => configOf({ batchQuietMs: 20 }), logger: quiet, transport: wire.factory });
+  await channel.start(); cleanup.push(channel.stop);
+  const now = Math.floor(Date.now() / 1000);
+  wire.emit(incoming({ messageId: 'old', time: now - 7200, text: '旧话' }));
+  wire.emit(incoming({ messageId: 'new', time: now, text: '新话' }));
+  await settle();
+  assert.equal(wire.sent.length, 2);
+  assert.match(requests[0]!, /2 小时前发的/);
+  assert.doesNotMatch(requests[0]!, /新话/);
 });
 
 test('三条不该问的：重复的 id、不在白名单的、她自己发的', async t => {

@@ -29,6 +29,20 @@ const offsetMs = (at: number, timeZone: string) => {
   const m = /([+-])(\d{2}):(\d{2})$/.exec(formatLocalTime(new Date(at), timeZone))!;
   return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60_000;
 };
+const DAY_MS = 86_400_000;
+function localClockAfter(wall: number, timeZone: string, after: number): number {
+  const want = new Date(wall).toISOString().slice(0, 19);
+  const around = [...new Set([offsetMs(wall - DAY_MS, timeZone), offsetMs(wall + DAY_MS, timeZone)])];
+  const hits = around.map(offset => wall - offset).filter(at => formatLocalTime(new Date(at), timeZone).slice(0, 19) === want);
+  if (hits.length) return Math.min(...hits.filter(at => at > after), Infinity);
+  // A skipped wall time starts at the first instant after the gap.
+  let lo = wall - Math.max(...around), hi = wall - Math.min(...around);
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (formatLocalTime(new Date(mid), timeZone).slice(0, 19) >= want) hi = mid; else lo = mid;
+  }
+  return hi;
+}
 /** The first instant strictly after `now` whose local time in `timeZone` is hhmm:00; a time skipped by a DST gap lands on the first instant after the gap. */
 export function nextLocalTime(now: Date, hhmm: string, timeZone: string): Date {
   const [hour, minute] = hhmm.split(':').map(Number) as [number, number];
@@ -36,17 +50,7 @@ export function nextLocalTime(now: Date, hhmm: string, timeZone: string): Date {
   const [y, mo, d] = [Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(today.slice(8, 10))];
   for (let k = 0; k < 3; k++) {
     const wall = Date.UTC(y, mo - 1, d + k, hour, minute);
-    const date = new Date(wall).toISOString().slice(0, 10);
-    const want = `${date}T${hhmm}:00`;
-    const around = [offsetMs(wall - 86_400_000, timeZone), offsetMs(wall + 86_400_000, timeZone)];
-    const hits = [...new Set(around)].map(offset => wall - offset).filter(at => formatLocalTime(new Date(at), timeZone).slice(0, 19) === want);
-    let at = hits.length ? Math.min(...hits.filter(h => h > now.getTime()), Infinity) : NaN;
-    if (!hits.length) {
-      // Skipped by a gap: the first instant from which the local clock reads at least the wanted time.
-      let [lo, hi] = [wall - Math.max(...around), wall - Math.min(...around)].sort((a, b) => a - b) as [number, number];
-      while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (formatLocalTime(new Date(mid), timeZone).slice(0, 19) >= want) hi = mid; else lo = mid; }
-      at = hi;
-    }
+    const at = localClockAfter(wall, timeZone, now.getTime());
     if (at > now.getTime() && Number.isFinite(at)) return new Date(at);
   }
   throw new Error(`找不到 ${hhmm} 之后的下一个时间`);
@@ -74,7 +78,7 @@ export function greetingText(kind: 'arrival' | 'return', timeZone: string, fallb
   const base = { ...extra, timeZone, fallbackWakeTime };
   return withTail(fillMessage(messages, kind === 'arrival' ? '第一次到家' : '重新开始', base), messages, base);
 }
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
 /** The next look back after `now` at local `time`, and the day it looks back on: one before noon looks back on the day before. */
 export function nextReview(now: Date, timeZone: string, time = DEFAULT_REVIEW_TIME): Review {
   const at = nextLocalTime(now, time, timeZone);
@@ -90,13 +94,21 @@ export function reviewOf(day: string, now: Date, timeZone: string, time: string)
   while (review.day < day) review = nextReview(new Date(review.at), timeZone, time);
   return review.day > day ? { at: now.toISOString(), day } : review;
 }
+/** Bounds of the date being reviewed, even when wake-up was late or the two midnights have different offsets. */
+export function reviewWindow(day: string, timeZone: string): { from: number; to: number } {
+  const wall = Date.parse(`${day}T00:00:00Z`);
+  return { from: localClockAfter(wall, timeZone, -Infinity), to: localClockAfter(wall + DAY_MS, timeZone, -Infinity) };
+}
 /** Where her day is written down; a file that does not exist is left out. */
-export interface ReviewFiles { conversations?: string; activity?: string; diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string }
+export interface ReviewFiles {
+  from: number; to: number; hasConversations: boolean; conversations?: string; activity?: string;
+  diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string;
+}
 /** The evening look back: the day, where to read it, and her 「我」 to rewrite if she has changed. */
 export function reviewText(review: Review, now: Date, files: ReviewFiles, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
   const base = { ...extra, timeZone, fallbackWakeTime };
-  const values = { ...base, date: review.day, diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
-  return withTail(fillMessage(messages, '每日回顾', values, { conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
+  const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
+  return withTail(fillMessage(messages, '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
 }
 function lateNotice(late: number, messages: AlarmMessages, values: Record<string, string>): string {
   return late >= LATE_NOTICE_MS ? fillMessage(messages, '晚到说明', { ...values, lateBy: formatDuration(late) }) : '';
@@ -105,7 +117,7 @@ function withTail(body: string, messages: AlarmMessages, values: Record<string, 
   const tail = fillMessage(messages, '结尾提醒', values);
   return `${ALARM_MARK}${body}${tail ? `\n${tail}` : ''}`;
 }
-const local = (at: string | Date, timeZone: string) => formatLocalTime(new Date(at), timeZone);
+const local = (at: string | number | Date, timeZone: string) => formatLocalTime(new Date(at), timeZone);
 /** plan_next's answer. Replacing her own plan says what it carried, while she can still copy it over; the plugin's own alarms are replaced silently. */
 export function planReply(at: Date, replaced: Alarm | undefined, timeZone: string): string {
   const old = replaced?.source === 'plan' ? `（替换了原来做到 ${local(replaced.at, timeZone)} 的安排${replaced.note ? `：「${replaced.note}」。还想留着里面的事，就写进新的 note` : ''}。）` : '';

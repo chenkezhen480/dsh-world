@@ -156,13 +156,17 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     const way = params.order === 'newest' ? 'DESC' : 'ASC';
     // Lines with more of the words come first, so the limit keeps the best: `bestMatch` on one line, in SQL.
     const ranked = terms.length > 1 && !params.turnId;
-    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `(${terms.map(() => `(${HAS_TERM})`).join('+')}) DESC, ` : ''}day ${way}, occurredAt ${way}, recordId ${way}`;
+    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `(${terms.map(() => `(${HAS_TERM})`).join('+')}) DESC, ` : ''}${SQL_INSTANT} ${way}, recordId ${way}`;
     const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? terms : []), take) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }
   function count(params: FindParams, sessions: readonly string[], upTo: number): number {
     const { where, values } = findFilter(params, sessions, upTo);
     return Number(db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...values)?.n);
+  }
+  function has(params: FindParams, sessions: readonly string[]): boolean {
+    const { where, values } = findFilter(params, sessions, head());
+    return Boolean(db.prepare(`SELECT 1 FROM records WHERE ${where} LIMIT 1`).get(...values));
   }
   function item(record: ConversationRecord): MemoryItemMeta {
     const timeMs = Date.parse(record.occurredAt);
@@ -194,6 +198,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, count, item, byRecordId, refSession, read, sessionIds, snapshot, revised };
+  return { find, count, has, item, byRecordId, refSession, read, sessionIds, snapshot, revised };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

@@ -18,7 +18,6 @@ import { consoleSources } from './console/snapshot.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
 import { createPromptMerge } from './console/promptMerge.ts';
 import { errorText, Faults } from './faults.ts';
-import { formatLocalTime } from './timeContext.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
 import { hostLife } from './life/host.ts';
 import { createLifeStore, durableWrite } from './life/lifeStore.ts';
@@ -228,12 +227,12 @@ export function apply(ctx: Context, config: Config): void {
    * A memory line that cannot start is a fault, never a failed plugin: the console must still open to say so, and
    * the life line and channels run on. Stopping and starting the world from the console tries again.
    */
-  async function startMemory(fresh: boolean): Promise<void> {
+  async function startMemory(skipPausedHistory = false): Promise<void> {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
       memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
-      await memory.start({ fresh }); faults.clear('memory');
+      await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
   async function stopMemory(): Promise<void> {
@@ -258,7 +257,7 @@ export function apply(ctx: Context, config: Config): void {
     };
   }, 'dsh-world memory line');
   // Archive replay may outlast a host reload. Register all effects in this apply call.
-  if (power.running()) lifecycle = startMemory(false);
+  if (power.running()) lifecycle = startMemory();
   // The host's workspace service may come up after this plugin; what the first catch-up could not place is read then.
   ctx.inject(['workspaceRegistry'], injected => {
     void changeWorld(async () => { if (!disposed) await memory?.retryCatchUp(); }).catch(error => injected.logger.error(error));
@@ -315,10 +314,14 @@ export function apply(ctx: Context, config: Config): void {
     });
     let bridge: Bridge | undefined;
     let wechat: WechatModule | undefined;
-    /** A message WeChat could not hand to her: the adapter then holds that chat for a person to check, so health says why. */
     const wechatFailure = () => {
-      const failure = wechat?.status().lastFailure;
-      return failure ? [`微信：${formatLocalTime(new Date(failure.at), config.timeZone).slice(0, 16).replace('T', ' ')} 有一条消息没能交给她（${failure.error}），适配器会停下这个聊天等核对`] : [];
+      const pending = wechat?.status().pendingInbound;
+      if (!pending) return [];
+      const messages = pending.items.map(({ chatId, messageId, error }) =>
+        `微信「${chatId}」：消息 ${messageId} 待核对${error ? `（${error}）` : ''}`);
+      const remaining = pending.total - pending.items.length;
+      if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天待核对`);
+      return messages;
     };
     let qqNative: QqNativeModule | undefined;
     let computer: ComputerModule | undefined;
@@ -479,6 +482,7 @@ export function apply(ctx: Context, config: Config): void {
         const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
         const notifier: Notifier = { ...(config.toast && toastSupported() ? { toast: windowsToast(config.toastAppId || undefined) } : {}), outlets };
         const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, notifier, dailyBudget: power.dailyBudget, inWorkspace, photos, alarmContext: now => alarmContext(now), reviewContext: () => memoryService.wiki.gaps(),
+          reviewHasConversations: memoryService.hasConversations,
           homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request(); }, partnerSpoke: () => computer?.partnerSpoke() });
         life = current = runtime; isHome = runtime.isHome;
         if (config.bridge) { bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion }); bridge.start(); }
@@ -521,12 +525,12 @@ export function apply(ctx: Context, config: Config): void {
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
-        power.set(true);
-        try { await startMemory(true); await startLife(true); } finally { sources.invalidate(); }
+        const mode = power.start(() => store.lastSequence() > 0 || store.sourcePage('', 1).length > 0);
+        try { await startMemory(mode === 'resume'); await startLife(true); } finally { sources.invalidate(); }
       }),
       stop: () => changeWorld(async () => {
         if (disposed || !power.running()) return;
-        power.set(false);
+        power.stop();
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),

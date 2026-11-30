@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import { createWechatModule } from '../src/ecosystem/wechat/index.ts';
 import { replyMessages } from '../src/ecosystem/wechat/messages.ts';
 import { createWechatRecorder } from '../src/ecosystem/wechat/archive.ts';
 import { createArchiveStore } from '../src/store.ts';
+import { extractConversationRecords } from '../src/archive.ts';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { channelContext, contextJson } from '../src/ecosystem/shared/context.ts';
 
@@ -306,6 +308,15 @@ test('the independent WeChat endpoint authenticates and validates before enterin
   const response = await request({ text: 'hello', identity });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).text, '');
+  const chats = [{ id: identity.conversationId, name: '家庭群' }, { id: 'owner', name: '私聊' }];
+  const pendingInbound = { items: [{ chatId: 'owner', messageId: 'm.db:8', error: '发送结果待核对' }], total: 1 };
+  assert.equal((await request({ outbox: { accountId: identity.accountId, chats, pendingInbound } })).status, 200);
+  assert.deepEqual(channel.status().pendingInbound, pendingInbound);
+  assert.equal((await request({ text: 'another chat succeeded', identity })).status, 200);
+  assert.deepEqual(channel.status().pendingInbound, pendingInbound);
+  const cleared = { items: [], total: 0 };
+  assert.equal((await request({ outbox: { accountId: identity.accountId, chats, pendingInbound: cleared } })).status, 200);
+  assert.deepEqual(channel.status().pendingInbound, cleared);
   assert.ok(agent.ctx.tools.get('wechat_send', agent));
   assert.ok(agent.ctx.tools.get('wechat_history', agent));
   assert.equal(other.ctx.tools.get('wechat_send', other), undefined);
@@ -313,6 +324,47 @@ test('the independent WeChat endpoint authenticates and validates before enterin
   assert.equal((await request({ text: 'hello', identity })).status, 503);
   await writeFile(file, JSON.stringify({ token: 'newer-module' }));
   channel.stop(); assert.equal(existsSync(file), true);
+});
+
+test('WeChat outbox telemetry leaves room for a full legacy binding without growing other requests', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const file = join(root, 'wechat.json');
+  const channel = createWechatModule({ ctx, file, home: async () => { throw new Error('an outbox poll does not enter home'); }, origin: () => 'http://127.0.0.1:1', allowedHosts: [] });
+  channel.start(); cleanup.push(channel.stop);
+  const { token } = JSON.parse(await readFile(file, 'utf8'));
+  const chats = Array.from({ length: 900 }, (_, index) => {
+    const suffix = String(index).padStart(4, '0');
+    return { id: `wxid_test_${suffix}`, name: `已配置${'群'.repeat(8)}${suffix}` };
+  });
+  const outbox = { accountId: 'wxid_bot', chats };
+  const pendingInbound = { items: chats.slice(0, 8).map((chat, i) => ({ chatId: chat.id, messageId: `message__message_0.db:${100 + i}`, error: '请求处理超时'.repeat(20) })), total: 8 };
+  const withReport = { outbox: { ...outbox, pendingInbound } };
+  assert.ok(Buffer.byteLength(JSON.stringify({ outbox })) <= 64 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(withReport)) > 64 * 1024);
+
+  async function request(body: unknown, auth = token): Promise<number> {
+    const req = new IncomingMessage(new Socket());
+    req.method = 'POST';
+    req.headers = { host: 'localhost', 'x-dsh-world-token': auth };
+    req.push(Buffer.from(JSON.stringify(body))); req.push(null);
+    const res = new ServerResponse(req);
+    await channel.route.handler(req, res);
+    return res.statusCode;
+  }
+
+  assert.equal(await request({ outbox }), 200);
+  assert.equal(await request(withReport, 'invalid'), 403);
+  assert.equal(await request(withReport), 200);
+  assert.deepEqual(channel.status().pendingInbound, pendingInbound);
+  assert.equal(await request({ outbox: { ...outbox, pendingInbound: { ...pendingInbound, total: 0 } } }), 400);
+  assert.equal(await request({ ...withReport, status: { wechat: 'offline' } }), 400);
+  assert.equal(await request({ status: { wechat: 'offline', extra: 'a'.repeat(64 * 1024) } }), 400);
+  const larger = { ...outbox, chats: chats.map(chat => ({ ...chat, name: `${chat.name}群群群` })) };
+  assert.equal(await request({ outbox: larger }), 400);
+  assert.equal(await request({ outbox: { ...larger, pendingInbound } }), 400);
+  const oversizedReport = { ...pendingInbound, extra: 'a'.repeat(42 * 1024) };
+  assert.equal(await request({ outbox: { ...outbox, chats: chats.slice(0, 400), pendingInbound: oversizedReport } }), 400);
+  assert.deepEqual(channel.status().pendingInbound, pendingInbound);
 });
 
 test('in her home WeChat words reach her at the next step of what she is doing; elsewhere they wait for it to end', async t => {
@@ -429,6 +481,22 @@ test('a picture that cannot be read still hands the words over, with a note that
   const seen = JSON.stringify(requests[0]!.messages);
   assert.match(seen, /看这个/);
   assert.match(seen, /这次的图片没能读进来（图片下载超时），只知道收到了图片，没看到内容。/);
+});
+
+test('an acknowledged quote marks an unread image honestly in the model and the archive', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('嗯'); });
+  const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const channel = createWechatHome({ ctx, home: async () => home, images: async () => { throw new Error('图片下载超时'); } }); cleanup.push(channel.stop);
+  const reference = { id: '123', type: 'image', speakerId: identity.speakerId, text: '【引用图片】', image: { file: `${'a'.repeat(64)}.png`, quality: 'original' } } as const;
+  const reply = await channel.ask('看这个', identity, [], [], reference);
+  await home.whenIdle();
+  const event = home.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.id === reply.id)!;
+  const [record] = extractConversationRecords(event, { header: home.session.header, turn: 1, inheritedEventCount: 0, worldId: 'default' });
+  assert.match(record!.content, /引用图片，未读取/);
+  const model = JSON.stringify(requests[0]!.messages);
+  assert.match(model, /引用图片，未读取/);
+  assert.doesNotMatch(model, /当时已读取/);
 });
 
 test('a message that reached her late says how long ago it was sent; one that came as it was sent says nothing (#72)', async t => {

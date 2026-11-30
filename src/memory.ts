@@ -5,7 +5,7 @@ import {
 } from './memoryStore.ts';
 import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
-import { bestMatch, queryTerms, sections, type Match } from './memoryMatch.ts';
+import { bestMatch, matchingLines, queryTerms, sections, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
 import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
 
 export { MEMORY_KINDS, MemoryError } from './memoryStore.ts';
@@ -13,7 +13,14 @@ export { readStable } from './memoryFiles.ts';
 export type { MemoryErrorCode, MemoryItem, MemoryKind, MemoryStatus } from './memoryStore.ts';
 export type { MemorySources } from './memoryFiles.ts';
 
-export interface MemoryTextItem extends MemoryItemMeta { content: string }
+export interface MemoryTextItem extends MemoryItemMeta {
+  content?: string;
+  path?: string;
+  matches?: MemoryMatchLine[];
+  excerpt?: string;
+  nextOffset?: number;
+  totalChars?: number;
+}
 export interface MemoryPage<Item = MemoryItem> {
   items: Item[]; remaining: number; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'scan'; elapsedMs: number };
 }
@@ -25,8 +32,9 @@ export interface MemoryContent {
 }
 export interface MemoryService {
   find(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage>;
-  /** The model sees full text and can page; its turn under way is already in its context. */
+  /** The model sees chat text and matching lines in written files. Its turn under way is already in its context. */
   findText(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage<MemoryTextItem>>;
+  hasConversations(fromMs: number, toMs: number): boolean;
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
   /** Her wiki as a whole: the catalog a session starts with, and the gaps her evening review is told about. */
@@ -49,6 +57,7 @@ export interface MemoryDeps {
 }
 export const DEFAULT_FIND_LIMIT = 20, MAX_FIND_LIMIT = 100, DEFAULT_READ_LIMIT = 4000, MAX_READ_LIMIT = 16000;
 export const TOOL_FIND_LIMIT = 8;
+const TOOL_CHAT_CHARS = 8000;
 
 const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 function text(input: Record<string, unknown>, key: string, max: number): string | undefined {
@@ -107,7 +116,7 @@ export function normalizeOpen(input: Record<string, unknown>): { title: string; 
 }
 
 /** A hit of either source, before it becomes an item: what the filters and the ordering need. `hits`: how many of the query's words its best place has. */
-interface Candidate { item: MemoryItemMeta; content: string; at?: number; hits: number; timeMs: number }
+interface Candidate { item: MemoryItemMeta; content: string; path?: string; at?: number; matchedSection?: MatchUnit; hits: number; timeMs: number }
 const chatKind = (params: FindParams) => !params.kinds || params.kinds.includes('conversation');
 const asksForChat = (params: FindParams) => chatKind(params) && (!params.sourceId || params.sourceId.startsWith('chat:'));
 /** The filters every candidate passes the same way, whichever source it came from. */
@@ -122,15 +131,30 @@ function accepts(candidate: Candidate, params: FindParams): boolean {
 const missingOf = (match: Match | undefined, terms: readonly string[] | undefined) => terms && terms.length > 1 && match?.missing.length ? { missing: match.missing } : {};
 /** Her files count words by section; a wiki page is also found by its title, its file name, which the page itself need not repeat. */
 function authorCandidate(doc: AuthorDoc, terms: readonly string[] | undefined): Candidate {
-  const match = terms && bestMatch(sections(doc.content, doc.kind === 'wiki' ? doc.title : undefined), terms);
+  const units = terms && sections(doc.content, doc.kind === 'wiki' ? doc.title : undefined);
+  const match = units && terms && bestMatch(units, terms);
+  const matchedSection = match?.hits ? units?.findLast(unit => unit.offset <= match.at) : undefined;
   const item = { ref: doc.ref, sourceId: doc.sourceId, kind: doc.kind, title: doc.title, time: doc.time, timeBasis: doc.timeBasis, current: true, ...missingOf(match, terms) };
-  return { item, content: doc.content, ...(match ? { at: match.at } : {}), hits: match?.hits ?? 0, timeMs: doc.timeMs };
+  return { item, content: doc.content, path: doc.path, ...(match ? { at: match.at } : {}), ...(matchedSection ? { matchedSection } : {}), hits: match?.hits ?? 0, timeMs: doc.timeMs };
 }
 /** A chat line is one place. */
 function chatCandidate(store: MemoryStore, record: ConversationRecord, terms: readonly string[] | undefined): Candidate {
   const match = terms && bestMatch([{ text: record.content, offset: 0 }], terms);
   const item = { ...store.item(record), ...missingOf(match, terms) };
   return { item, content: record.content, ...(match ? { at: match.at } : {}), hits: match?.hits ?? 0, timeMs: Date.parse(record.occurredAt) };
+}
+
+function toolItem({ item, content, path, matchedSection }: Candidate, params: FindParams): MemoryTextItem {
+  if (item.kind !== 'conversation') return { ...item, path, ...(matchedSection && params.terms ? { matches: matchingLines(content, matchedSection, params.terms) } : {}) };
+  if (content.length <= TOOL_CHAT_CHARS) return { ...item, content };
+  const chars = Array.from(content);
+  if (chars.length <= TOOL_CHAT_CHARS) return { ...item, content };
+  const start = chars.slice(0, TOOL_CHAT_CHARS).join('');
+  const beyond = params.terms?.find(term => !start.includes(term) && content.includes(term));
+  return {
+    ...item, content: start, nextOffset: TOOL_CHAT_CHARS, totalChars: chars.length,
+    ...(beyond ? { excerpt: excerptOf(content, content.indexOf(beyond)) } : {}),
+  };
 }
 
 /** The state a page cursor was taken in: it applies only while nothing it depends on has changed. */
@@ -232,7 +256,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   async function findPage<Item extends MemoryItemMeta>(
     input: Record<string, unknown>,
     exceptTurnId: string | undefined,
-    project: (candidate: Candidate) => Item,
+    project: (candidate: Candidate, params: FindParams) => Item,
     maxLimit = MAX_FIND_LIMIT,
   ): Promise<MemoryPage<Item>> {
     const started = performance.now();
@@ -267,7 +291,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     for (const { item } of page) if (item.kind === 'conversation' && item.origin?.sessionId && !canSee(item.origin.sessionId)) throw new MemoryError('scopeChanged', '查询期间可读范围变了，请重新查询');
     const remaining = Math.max(0, total - offset - page.length);
     return {
-      items: page.map(candidate => withRelations(project(candidate), all)),
+      items: page.map(candidate => withRelations(project(candidate, params), all)),
       remaining,
       ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions: store.snapshot().revisions, files, offset: offset + page.length }) } : {}),
       coverage: status(), search: { method: params.query ? 'scan' : 'browse', elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
@@ -292,7 +316,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   }
   return {
     find: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content, at }) => ({ ...item, excerpt: excerptOf(content, at) })),
-    findText: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content }) => ({ ...item, content }), TOOL_FIND_LIMIT),
+    findText: (input, exceptTurnId) => findPage(input, exceptTurnId, toolItem, TOOL_FIND_LIMIT),
+    hasConversations: (fromMs, toMs) => store.has({ fromMs, toMs, order: 'newest', limit: 1 }, sessionsInScope()),
     read, status, wiki,
   };
 }

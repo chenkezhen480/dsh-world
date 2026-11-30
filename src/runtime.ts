@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -13,6 +14,8 @@ import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
 import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
+import { createTimeNotice } from './timeContext.ts';
+import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
 import { assembledWorlds, createPromptSections, type WorldPromptSource } from './promptSection.ts';
 import { belongsToWorld, createSourceArchive, inWorld, sessionPreset } from './sourceArchive.ts';
@@ -208,6 +211,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const history = createHistory(store);
   const names = () => world?.names?.() ?? world?.prompt.names ?? worldNames(config);
   const included = (session: Session) => inWorld(session, config, world?.inWorkspace);
+  const timeNotice = createTimeNotice();
   const ownMemory = (source: UserMessage['source'] | undefined) => isRecall(source, config.worldId);
   const faults = new Faults();
   const scopeToken = Symbol();
@@ -216,6 +220,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const service = world?.memory;
   const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
+  const notes = world?.notes;
   const tools = service ? createWorldToolRegistry({
     tools: (inside, agent) => [...memoryTools(service, inside, {
       looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
@@ -223,7 +228,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       inGroup: () => inGroup(agent.session),
       // A tool runs inside the request that called it, so the latest request's turn is the one under way.
       turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
-    }), ...(world?.notes ? noteTools(world.notes, inside) : [])],
+    }), ...(notes ? noteTools(notes, inside) : [])],
+    ...(notes ? { guard: ({ name, arguments: args, agent }) => noteRefusal(name, args, notes.file, agent?.session.header.cwd ?? dirname(notes.file)) } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
   /** The world's memory tools follow world membership, whatever the life line does. */
@@ -381,13 +387,31 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   async function retryCatchUp(): Promise<void> {
     if (!undecided) return;
     undecided = false;
-    await archive.catchUp(false, catchUpController.signal);
+    await archive.catchUp(catchUpController.signal);
   }
 
-  /** `fresh`: her world was just started from the console, so what was said while it was stopped is not archived. */
-  async function start(options: { fresh?: boolean } = {}): Promise<void> {
+  let disposeTimeNotice: (() => void) | undefined;
+  /** The clock prepends its pre-step listener. Install ours after prompt assembly, just before pre-step. */
+  function prependTimeNotice(): void {
+    disposeTimeNotice?.();
+    disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+      const decision = await next();
+      if (stopped || decision.kind === 'reject' || signal.aborted || !included(agent.session)) return decision;
+      return { ...decision, messages: decision.messages.map(timeNotice) };
+    }, { prepend: true });
+  }
+
+  /** `fresh` is set when resuming a paused world and skips what was said during the pause. */
+  async function start({ fresh = false, resumeAt }: { fresh?: boolean; resumeAt?: number | undefined } = {}): Promise<void> {
     try {
+      if (fresh || resumeAt !== undefined) archive.resumeAt(resumeAt ?? Date.now(), fresh);
       if (sessionNews && world?.elsewhere) disposers.push(world.elsewhere.register(sessionNews.source));
+      disposers.push(() => disposeTimeNotice?.());
+      disposers.push(ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
+        const result = await next();
+        if (!stopped && agent && included(agent.session)) prependTimeNotice();
+        return result;
+      }));
       disposers.push(ctx.on('session/event', (session, event) => {
         if (event.type === 'agent-preset/selected') {
           const agent = ctx.agents.get(session.id);
@@ -492,11 +516,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         syncTools(agent);
       }
       const { signal } = catchUpController;
-      await archive.catchUp(options.fresh, signal);
-      if (options.fresh) for (const agent of ctx.agents.list()) {
-        if (signal.aborted) return;
-        if (included(agent.session)) await archive.skip(agent.id);
-      }
+      await archive.catchUp(signal);
       for (const agent of ctx.agents.list()) {
         if (signal.aborted) return;
         await attach(agent);
