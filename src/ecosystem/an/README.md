@@ -2,7 +2,7 @@
 
 给她配一部手机。Android 壳（WebView）打开就是一张极简聊天页，能聊天、看小屋、翻记录、发表情和照片。
 
-**这是初版接入，还没按仓库规范拆分文件。** 现在 `index.js` 是一个整文件（约 65 KB），后面应该拆成
+**这是初版接入，还没按仓库规范拆分文件。** 现在 `index.js` 是一个整文件（约 73 KB），后面应该拆成
 `channel.ts` / `http.ts` / `pages.ts` / `photos.ts`，排队走 `shared/turn.ts` 的 `askTurn`。
 先把能跑的东西放上来，等确认方向再重构。
 
@@ -17,7 +17,8 @@
 ```yaml
 - id: dsh-an-shore
   config:
-    worldId: default        # 接哪个世界
+    worldId: default        # 默认接哪个世界
+    worldIds: []            # 还能切到哪些世界（多世界）；空=只连 worldId
     host: 0.0.0.0           # 监听地址，手机要连就得 0.0.0.0
     port: 8899              # 端口
     secret: ''              # 口令，必填。手机上要用 口令 才能进
@@ -28,6 +29,14 @@
 ```
 
 模块默认**关闭**，`port` 为空就不启动监听。关掉后释放 http 端口，不影响其他通道。
+
+### 多世界
+
+`worldIds` 里列出的世界会出现在手机顶栏的切换下拉里（只有一个世界时下拉隐藏）。
+每个世界的聊天记录、她主动说的话、照片/文件、队列都**按 worldId 隔离**，互不串：
+请求带 `?world=<id>`，服务端用 `AsyncLocalStorage` 贯穿；全局 `session/event` 靠
+`worldOfSession(session.id)` 反查各世界 `life.json` 的家会话来认领。只认配置里有的世界，
+非法/越界 id 一律退回默认世界。
 
 ## 支持的消息
 
@@ -90,25 +99,32 @@ DN: CN=An Shore, OU=dev, O=an, C=CN
 ## 目录
 
 ```
-index.js        插件入口（http 服务、路由、转发、读记录）
+index.js        插件入口（http 服务、路由、转发、读记录、多世界隔离）
 web/page.html   手机页面（单文件，内联 CSS/JS）
 web/world.js    读 bridge.json
 web/room-lite.js 注入小屋的低画质补丁
 web/avatar-*.png 顶栏三个状态的头像
+tools/pet/      小人动画导帧工具（prep-src.cjs / export-frames.cjs）
 ```
+
+> 目录用 `web/` 而不是 `lib/`：仓库 `.gitignore` 忽略了 `lib/`（TS 编译产物）。
 
 ## 她的小人（可选）
 
-顶栏下面那个会动的小人用的是 dsh-pet 的动画（`node_modules/dsh-pet/assets/webm`，素材禁止商用、二创公开须署名）。
+右下角那个会动的小人用的是 dsh-pet 的动画（`node_modules/dsh-pet/assets/webm`，
+**素材禁止商用、二创公开须署名**，作者 PC2005-cloud）。共 31 个动作：idle/thinking/sleep
+由状态驱动，点一下从其余 28 个里**洗牌袋**随机播一个（轮完一圈才重复）。
 
-因为 Android WebView 解不出 VP9 的 alpha，帧是**预先导出**成带透明通道的 WebP 序列的，
-480 帧共 8.3 MB——**太大，不进仓库**。要用就自己导：
+因为 Android WebView 解不出 VP9 的 alpha，帧是**预先导出**成带透明通道的 WebP 序列：
+264x314、12 帧/秒、每动作 60 帧，31 个共约 26 MB——**太大，不进仓库**。
+导帧工具在 `tools/pet/`，装了 dsh-pet 后自己跑：
 
 ```bash
-# 264x314，12 帧/秒，每动作 120 帧
-ffmpeg -c:v libvpx-vp9 -i 源.webm \
-  -vf "crop=260:310:190:44,scale=264:314,fps=12,format=bgra,lutrgb=a='if(eq(val,1),0,val)'" \
-  -frames:v 120 out/%03d.webp
+node tools/pet/prep-src.cjs        # 从 dsh-pet 原片裁出 264x314 带 alpha 的源
+node tools/pet/export-frames.cjs   # 导成逐帧透明 WebP 到 web/pet/<动作>/
 ```
 
-没有帧文件时页面不会报错，只是不显示小人。
+（`prep-src` 默认从 `$DSH_HOME/profiles/desktop/node_modules/dsh-pet/assets/webm` 取原片，
+可用 `DSH_PET_WEBM` 环境变量指到别处。）
+
+没有帧文件时页面不报错，只是不显示小人，**不影响聊天**。

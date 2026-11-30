@@ -15,6 +15,7 @@
  */
 import http from 'node:http'
 import { createHash } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { gzipSync } from 'node:zlib'
 import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, readdirSync, openSync, closeSync, unlinkSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
@@ -51,7 +52,10 @@ try {
 
 export const Config = Schema
   ? Schema.object({
-      worldId: Schema.string().default('default').description('接哪个 dsh-world 世界（默认 default）。'),
+      worldId: Schema.string().default('default').description('接哪个 dsh-world 世界（默认 default）。多个世界时这是默认打开的那个。'),
+      worldIds: Schema.array(Schema.string())
+        .default([])
+        .description('还可以切到哪些世界（多世界）。留空就只连 worldId 一个。'),
       host: Schema.string().default('0.0.0.0').description('监听地址。默认 0.0.0.0 手机才连得到；只给本机用就填 127.0.0.1。'),
       port: Schema.number().default(8899).description('监听端口。手机地址里的端口就是它。'),
       secret: Schema.string().default('').description('手机地址里那段口令；留空等于不设防。'),
@@ -67,6 +71,7 @@ export const Config = Schema
 
 const DEFAULTS = {
   worldId: 'default',
+  worldIds: [],
   host: '0.0.0.0',
   port: 8899,
   secret: '',
@@ -92,6 +97,15 @@ export function apply(ctx, config = {}) {
   }
 
   const world = createWorldProbe()
+  /**
+   * 多世界：请求里用 ?w=<worldId> 指定，没给就用配置里的默认那个。
+   * 用 AsyncLocalStorage 存，省得把 worldId 顺着二十来个函数签名一路传下去。
+   */
+  const worldCtx = new AsyncLocalStorage()
+  function worldId() {
+    const picked = worldCtx.getStore()
+    return typeof picked === 'string' && picked ? picked : opts.worldId
+  }
   const pluginDir = dirname(fileURLToPath(import.meta.url))
   /**
    * 页面每次按 mtime 重读：改 web/page.html 不用重启 DSH，也不用等插件重新加载。
@@ -128,12 +142,58 @@ export function apply(ctx, config = {}) {
 
   /** 待取的回答：手机不能一直挂着一条连接，所以贴上去只回编号，结果另取。 */
   const jobs = new Map()
-  const queue = []
-  let inflight
-  let seq = 0
+  /**
+   * 每个世界一条独立车道：自己一个队列、一个「在等回复」的 job。
+   * 在 A 世界发的消息不会因为切到 B 就串线。
+   */
+  const lanes = new Map()
+  function laneOf(wid = worldId()) {
+    let lane = lanes.get(wid)
+    if (!lane) {
+      lane = { queue: [], inflight: undefined, seq: 0 }
+      lanes.set(wid, lane)
+    }
+    return lane
+  }
+
+  /** 配置里所有世界的 id（默认世界永远在里面）。 */
+  function configuredWorlds() {
+    const extra = Array.isArray(opts.worldIds) ? opts.worldIds : []
+    return Array.from(new Set([opts.worldId, ...extra])).filter((id) => validWorldId(id))
+  }
+
+  /**
+   * 反查一个会话属于哪个世界。
+   * session/event 是全局的，没有请求上下文，只能拿 session.id 去比各世界的家会话。
+   * 比不到就返回 undefined —— 那多半不是她的会话，别乱认领。
+   *
+   * 这个函数每个 session 事件都会跑一次，所以命中过的缓存起来（只缓存命中：
+   * 没命中的可能是刚建的新会话，下次也许就命中了）。
+   */
+  const sessionWorldCache = new Map()
+  function worldOfSession(sessionId) {
+    if (typeof sessionId !== 'string' || !sessionId) return undefined
+    const hit = sessionWorldCache.get(sessionId)
+    if (hit) return hit
+    for (const id of configuredWorlds()) {
+      if (world.homeSessionId(id) === sessionId) {
+        sessionWorldCache.set(sessionId, id)
+        return id
+      }
+    }
+    return undefined
+  }
   /** 她主动找你、或者没有对应问题的回话，进这里等页面来取。 */
-  const inbox = []
-  let inboxSeq = 0
+  /** 她主动找你说的话，按世界分开：切到另一条鱼时不能看到这条鱼的话。 */
+  const inboxes = new Map()
+  function inboxOf(wid = worldId()) {
+    let box = inboxes.get(wid)
+    if (!box) {
+      box = { items: [], seq: 0 }
+      inboxes.set(wid, box)
+    }
+    return box
+  }
 
   /**
    * 能从手机上改的设置：静态配置是默认值，改了之后落一份到
@@ -179,24 +239,29 @@ export function apply(ctx, config = {}) {
   const notifyQueue = []
   let notifySeq = 0
 
-  function pushNotify(text) {
+  function pushNotify(wid, text) {
     const said = String(text ?? '').trim()
     if (!said) return
-    notifyQueue.push({ seq: ++notifySeq, text: said.replace(/[\r\n]+/g, ' ').slice(0, 200), at: Date.now() })
+    // 多条鱼时，通知里得说清是谁说的；只有一条鱼也这么显示，不刺眼
+    const name = world.bridge(wid)?.name ?? wid
+    const line = `${name}｜${said.replace(/[\r\n]+/g, ' ').slice(0, 180)}`
+    notifyQueue.push({ seq: ++notifySeq, world: wid, text: line, at: Date.now() })
     if (notifyQueue.length > 50) notifyQueue.splice(0, notifyQueue.length - 50)
   }
 
   function settle(job, patch) {
     Object.assign(job, patch, { at: Date.now() })
     if (job.timer) clearTimeout(job.timer)
-    if (inflight === job) inflight = undefined
-    if (patch?.status === 'done' && patch.reply) pushNotify(patch.reply)
-    pump()
+    if (job.busyTimer) clearTimeout(job.busyTimer)
+    const lane = laneOf(job.world)
+    if (lane.inflight === job) lane.inflight = undefined
+    if (patch?.status === 'done' && patch.reply) pushNotify(job.world ?? worldId(), patch.reply)
+    pump(job.world)
   }
 
   /** 递一句进她的家。返回 dsh-world 给的 words.id。 */
-  async function hand(text) {
-    const door = world.bridge(opts.worldId)
+  async function hand(text, wid = worldId()) {
+    const door = world.bridge(wid)
     if (!door) throw new Error('找不到 bridge.json：她的世界生活线没开，或 dsh-world 没开 bridge')
     const res = await fetch(new URL(door.sayPath, door.origin), {
       method: 'POST',
@@ -212,21 +277,22 @@ export function apply(ctx, config = {}) {
     return String(body.id)
   }
 
-  async function pump() {
-    if (inflight || !queue.length) return
-    const job = queue.shift()
-    inflight = job
+  async function pump(wid = worldId()) {
+    const lane = laneOf(wid)
+    if (lane.inflight || !lane.queue.length) return
+    const job = lane.queue.shift()
+    lane.inflight = job
     job.status = 'sent'
     job.sentAt = Date.now()
     try {
-      job.wordsId = await hand(job.text)
+      job.wordsId = await hand(job.text, wid)
       job.timer = setTimeout(() => {
-        if (inflight === job && job.status === 'sent') {
+        if (lane.inflight === job && job.status === 'sent') {
           settle(job, { status: 'error', error: `等了 ${Math.round(replyTimeoutMs / 60000)} 分钟没等到回话` })
         }
       }, replyTimeoutMs)
       job.busyTimer = setTimeout(() => {
-        if (inflight === job && job.status === 'sent') job.busy = true
+        if (lane.inflight === job && job.status === 'sent') job.busy = true
       }, busyAfterMs)
     } catch (error) {
       settle(job, { status: 'error', error: error?.message ?? String(error) })
@@ -234,11 +300,14 @@ export function apply(ctx, config = {}) {
   }
 
   function enqueue(text) {
-    const id = `${++seq}-${Date.now().toString(36)}`
-    const job = { id, text, status: 'queued', at: Date.now(), busy: false }
+    const wid = worldId()
+    const lane = laneOf(wid)
+    // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
+    const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
+    const job = { id, text, status: 'queued', at: Date.now(), busy: false, world: wid }
     jobs.set(id, job)
-    queue.push(job)
-    void pump()
+    lane.queue.push(job)
+    void pump(wid)
     return job
   }
 
@@ -255,14 +324,18 @@ export function apply(ctx, config = {}) {
   }
 
   function jobOfSession(sessionId) {
-    if (!inflight || inflight.status !== 'sent') return undefined
-    return inflight.admitted && inflight.sessionId === sessionId ? inflight : undefined
+    for (const lane of lanes.values()) {
+      const job = lane.inflight
+      if (job && job.status === 'sent' && job.admitted && job.sessionId === sessionId) return job
+    }
+    return undefined
   }
 
   /** 她主动说的一句，排队等页面来取；只留最近 50 条，免得越攒越多。 */
-  function pushInbox(kind, text) {
-    inbox.push({ seq: ++inboxSeq, kind, text, at: Date.now() })
-    if (inbox.length > 50) inbox.splice(0, inbox.length - 50)
+  function pushInbox(kind, text, wid = worldId()) {
+    const box = inboxOf(wid)
+    box.items.push({ seq: ++box.seq, kind, text, at: Date.now() })
+    if (box.items.length > 50) box.items.splice(0, box.items.length - 50)
   }
 
   /** 没在等我回话时，她在别处说的那一段先按会话攒着，等 turn 结束再入队。 */
@@ -270,50 +343,57 @@ export function apply(ctx, config = {}) {
 
   function onSessionEvent(session, event) {
     if (!event || typeof event.type !== 'string') return
+    const sid = session?.id
+    // 事件是全局来的，先认出它属于哪个世界；认不出就当默认世界
+    const wid = worldOfSession(sid) ?? opts.worldId
 
-    // 没有「我递进去、等她回」那条线时，这就是她自己说的（QQ、生活线唤醒、想起什么）。
-    // 默认不推，免得她在家自言自语也刷到手机上；要在设置里打开「她主动说的」。
-    if (!inflight || inflight.status !== 'sent' || !inflight.wordsId) {
-      if (!settings.listen) return
-      const key = session?.id ?? ''
+    // 1) 认出「这条是我递进去的」：任何世界的 user/message 都试着认领。
+    //    必须放在最前——认领之后 jobOfSession 才认得这个会话。
+    if (event.type === 'user/message') {
+      for (const lane of lanes.values()) {
+        const job = lane.inflight
+        if (job && job.wordsId && job.wordsId === event.data?.id) {
+          job.admitted = true
+          job.sessionId = sid
+        }
+      }
+      return
+    }
+
+    // 2) 这个会话是不是「正在等回复」的那条？是 → 当作回复。
+    //    按会话判断，不能用全局 anyInflight：否则 A 在等回复时，B 主动说的话会被当成
+    //    「不是回复」又找不到 job 而丢掉。
+    const job = jobOfSession(sid)
+    if (job) {
       if (event.type === 'assistant/message') {
-        const said = speechOf(event.data?.message)
-        if (said) heardElsewhere.set(key, said)
+        // 同一回合多次 assistant/message：最后一条才是她这一轮的话
+        job.finalText = speechOf(event.data?.message)
         return
       }
       if (event.type === 'turn/end') {
-        const said = heardElsewhere.get(key)
-        heardElsewhere.delete(key)
-        if (said && event.data?.reason?.kind === 'completed') pushInbox('say', said)
+        const text = job.finalText
+        job.finalText = undefined
+        if (event.data?.reason?.kind !== 'completed') return
+        if (!text) return
+        settle(job, { status: 'done', reply: text })
       }
       return
     }
 
-    if (event.type === 'user/message') {
-      // 认出「这条是我递进去的」，从此只盯这个会话
-      if (event.data?.id === inflight.wordsId) {
-        inflight.admitted = true
-        inflight.sessionId = session?.id
-      }
-      return
-    }
-
-    const job = jobOfSession(session?.id)
-    if (!job) return
-
+    // 3) 不是等回复的会话 → 她自己在别处说的（QQ、生活线唤醒、想起什么）。
+    //    默认不推，免得她在家自言自语也刷到手机上；要在设置里打开「她主动说的」。
+    //    按世界进各自的 inbox，A 的话不会跑到 B 那儿。
+    if (!settings.listen) return
+    const key = sid ?? ''
     if (event.type === 'assistant/message') {
-      const text = speechOf(event.data?.message)
-      // 同一回合多次 assistant/message：最后一条才是她这一轮的话
-      job.finalText = text
+      const said = speechOf(event.data?.message)
+      if (said) heardElsewhere.set(key, said)
       return
     }
-
     if (event.type === 'turn/end') {
-      const text = job.finalText
-      job.finalText = undefined
-      if (event.data?.reason?.kind !== 'completed') return
-      if (!text) return
-      settle(job, { status: 'done', reply: text })
+      const said = heardElsewhere.get(key)
+      heardElsewhere.delete(key)
+      if (said && event.data?.reason?.kind === 'completed') pushInbox('say', said, wid)
     }
   }
 
@@ -408,7 +488,7 @@ export function apply(ctx, config = {}) {
   /** 小屋的低画质是靠替换 stage.js 里那几行实现的，dsh-world 一升级就可能对不上。 */
   async function probeRoomPatch(door) {
     if (!door) return { ok: false, note: '没有 bridge.json，查不了' }
-    const prefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${opts.worldId}`
+    const prefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
     try {
       const r = await fetch(`${door.origin}${prefix}/room/js/stage.js`, { signal: AbortSignal.timeout(6000) })
       if (!r.ok) return { ok: false, note: `取不到 stage.js（HTTP ${r.status}）` }
@@ -428,19 +508,19 @@ export function apply(ctx, config = {}) {
 
   async function selfCheck() {
     const out = []
-    const room = join(world.dshHome, 'worlds', opts.worldId, 'room')
-    const door = world.bridge(opts.worldId)
+    const room = join(world.dshHome, 'worlds', worldId(), 'room')
+    const door = world.bridge(worldId())
     const push = (name, ok, note) => out.push({ name, ok, note })
 
     push('世界的桥', Boolean(door), door ? door.origin : '找不到 bridge.json —— 她的生活线没开')
 
     try {
-      const names = readdirSync(CONV_DIR).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort()
+      const names = readdirSync(convDir()).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort()
       push('对话记录', names.length > 0, names.length
         ? `${names.length} 天，最新 ${names[names.length - 1].slice(0, 10)}`
         : '目录是空的')
     } catch {
-      push('对话记录', false, `读不到 ${CONV_DIR}`)
+      push('对话记录', false, `读不到 ${convDir()}`)
     }
 
     try {
@@ -467,17 +547,22 @@ export function apply(ctx, config = {}) {
   }
 
   async function diag() {
-    const door = world.bridge(opts.worldId)
+    const door = world.bridge(worldId())
     return {
       now: new Date().toISOString(),
-      world: opts.worldId,
-      home: world.homeSessionId(opts.worldId) ?? null,
+      world: worldId(),
+      home: world.homeSessionId(worldId()) ?? null,
       listen: `${opts.host}:${opts.port}${base}`,
       urls: lanUrls(),
       door: door ? { file: door.file, origin: door.origin, sayPath: door.sayPath, name: door.name, token: `…${door.token.slice(-6)}` } : null,
-      inflight: inflight ? { id: inflight.id, status: inflight.status, busy: inflight.busy, admitted: Boolean(inflight.admitted), waitedMs: Date.now() - (inflight.sentAt ?? inflight.at) } : null,
-      queued: queue.length,
-      inbox: inbox.length,
+      inflight: (() => {
+        const job = laneOf().inflight
+        return job ? { id: job.id, status: job.status, busy: job.busy, admitted: Boolean(job.admitted), waitedMs: Date.now() - (job.sentAt ?? job.at) } : null
+      })(),
+      queued: laneOf().queue.length,
+      lanes: [...lanes.entries()].map(([wid, lane]) => ({ world: wid, queued: lane.queue.length, busy: Boolean(lane.inflight && lane.inflight.status === 'sent') })),
+      inbox: inboxOf().items.length,
+      inboxes: [...inboxes.entries()].map(([wid, box]) => ({ world: wid, pending: box.items.length })),
       tunnel: {
         mode: settings.tunnel || 'off',
         on: tunnel.on,
@@ -498,9 +583,9 @@ export function apply(ctx, config = {}) {
    * 顺带把 CSP 头摘掉，小屋页面才能被手机页面用 iframe 框住。
    */
   async function proxyWorld(req, res, rest, search = '') {
-    const door = world.bridge(opts.worldId)
+    const door = world.bridge(worldId())
     if (!door) return send(res, 503, { error: '找不到 bridge.json：她的世界生活线没开' })
-    const worldPrefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${opts.worldId}`
+    const worldPrefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
     // 低画质版本：手机上直接跑原画质会卡，这里注入一点改动，路径仍映射到 /room/
     const lite = rest.startsWith('/room-lite/')
     const upstreamRest = lite ? rest.replace('/room-lite/', '/room/') : rest
@@ -664,7 +749,10 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
    * 一天一个文件，QQ 的和家会话的都在里面（带 channel 的就是从 QQ 来的）。
    * 手机上的「聊天记录」直接读这份，从世界建立那天起就不会缺。
    */
-  const CONV_DIR = join(world.dshHome, 'worlds', opts.worldId, 'conversations')
+  // 注意：这里必须是函数。写成 const 就只在启动时算一次，切世界后会一直读默认世界的目录。
+  function convDir() {
+    return join(world.dshHome, 'worlds', worldId(), 'conversations')
+  }
 
   /** 读一天，转成页面要的形状。scope='shore' 时把 QQ 的滤掉。 */
   function readConvDay(text, scope) {
@@ -699,9 +787,9 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   function convStamp() {
     let newest = 0
     try {
-      for (const name of readdirSync(CONV_DIR)) {
+      for (const name of readdirSync(convDir())) {
         if (!/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)) continue
-        const at = statSync(join(CONV_DIR, name)).mtimeMs
+        const at = statSync(join(convDir(), name)).mtimeMs
         if (at > newest) newest = at
       }
     } catch {
@@ -711,19 +799,20 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   }
 
   function convDays(scope) {
-    const key = `${scope}:${convStamp()}`
+    // 键里必须带 worldId：两条鱼的目录 mtime 可能撞，撞了就会把 A 的索引发给 B
+    const key = `${worldId()}:${scope}:${convStamp()}`
     if (convCache.days && convCache.key === key) return convCache.days
     const days = []
     let names = []
     try {
-      names = readdirSync(CONV_DIR).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))
+      names = readdirSync(convDir()).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))
     } catch {
       names = []
     }
     for (const name of names) {
       const day = name.slice(0, 10)
       let items = []
-      try { items = readConvDay(readFileSync(join(CONV_DIR, name), 'utf8'), scope) } catch { continue }
+      try { items = readConvDay(readFileSync(join(convDir(), name), 'utf8'), scope) } catch { continue }
       if (!items.length) continue
       const first = items.find((one) => one.who === 'me') || items[0]
       const flat = String(first.text).replace(/\s+/g, ' ')
@@ -742,7 +831,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   }
 
   function habitsOf() {
-    const room = join(world.dshHome, 'worlds', opts.worldId, 'room')
+    const room = join(world.dshHome, 'worlds', worldId(), 'room')
     const read = (name) => {
       try { return readFileSync(join(room, name), 'utf8') } catch { return '' }
     }
@@ -864,10 +953,28 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
 
     const out = []
     let list = null
+    let fence = false
+    let fenceBuf = []
     const closeList = () => { if (list) { out.push(`</${list}>`); list = null } }
+    const closeFence = () => {
+      if (!fence) return
+      // 代码块里只做转义，不再过 inline——不然 < 会被转义两遍
+      out.push(`<pre class="md-code"><code>${esc(fenceBuf.join('\n').replace(/^\n+|\n+$/g, ''))}</code></pre>`)
+      fence = false
+      fenceBuf = []
+    }
 
     for (const raw of String(text).split(/\r?\n/)) {
       const line = raw.replace(/\s+$/, '')
+
+      // 三反引号代码块：里面的行原样，不当标题、不当列表
+      if (/^\s*```/.test(line)) {
+        if (fence) closeFence()
+        else { closeList(); fence = true; fenceBuf = [] }
+        continue
+      }
+      if (fence) { fenceBuf.push(raw); continue }
+
       const head = /^(#{1,3})\s+(.+)$/.exec(line)
       if (head) {
         closeList()
@@ -875,6 +982,14 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         out.push(`<h${n}>${inline(head[2])}</h${n}>`)
         continue
       }
+      // 引用：一行一条竖线就够，不追求把连续几行并成一块
+      const quote = /^\s*>\s?(.*)$/.exec(line)
+      if (quote) {
+        closeList()
+        out.push(`<blockquote>${inline(quote[1])}</blockquote>`)
+        continue
+      }
+
       const bullet = /^\s*[-*]\s+(.+)$/.exec(line)
       if (bullet) {
         if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul' }
@@ -892,6 +1007,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       out.push(`<p>${inline(line)}</p>`)
     }
     closeList()
+    closeFence()
     return out.join('\n')
   }
 
@@ -910,19 +1026,22 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   /**
    * 她的「认识」：room/认识/*.md，一页一个主题。
    * 目录.md 里用 [[页名]] 互链，所以这里也把名字对回文件名。
+   * 同样必须是函数——切世界后要跟着变。
    */
-  const KNOW_DIR = join(world.dshHome, 'worlds', opts.worldId, 'room', '认识')
+  function knowDir() {
+    return join(world.dshHome, 'worlds', worldId(), 'room', '认识')
+  }
 
   function knowPages() {
     let names = []
     try {
-      names = readdirSync(KNOW_DIR).filter((name) => name.endsWith('.md'))
+      names = readdirSync(knowDir()).filter((name) => name.endsWith('.md'))
     } catch {
       return []
     }
     return names
       .map((name) => {
-        const file = join(KNOW_DIR, name)
+        const file = join(knowDir(), name)
         let stat = { size: 0, mtimeMs: 0 }
         try { stat = statSync(file) } catch { /* 拿不到就算了 */ }
         const page = name.slice(0, -3)
@@ -944,7 +1063,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
 
   function knowPage(page) {
     if (!/^[^/\\:*?"<>|]{1,80}$/.test(page)) return undefined
-    const file = join(KNOW_DIR, `${page}.md`)
+    const file = join(knowDir(), `${page}.md`)
     if (!existsSync(file)) return undefined
     const text = readFileSync(file, 'utf8')
     return { page, text, html: mdToHtml(text) }
@@ -953,6 +1072,14 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
+    // 这个请求属于哪个世界：手机上切换世界时所有请求都会带上 ?w=<worldId>
+    // 这个请求属于哪个世界：手机上切换世界时所有请求都会带上 ?world=<worldId>
+    // 用 world 而不是 w，是因为 /file?w=480 里的 w 是图片宽度，会撞。
+    // 兜底必须用 opts.worldId，不能用 worldId()——那会读到上一个请求的世界。
+    // 也不认配置里没有的 id：手机上存过一个后来被删掉的世界时，退回默认。
+    const wantWorld = url.searchParams.get('world')
+    const allowedWorlds = [opts.worldId, ...(Array.isArray(opts.worldIds) ? opts.worldIds : [])]
+    worldCtx.enterWith(wantWorld && allowedWorlds.includes(wantWorld) ? wantWorld : opts.worldId)
 
     // 把 dsh-world 自己的页面和接口原样转给手机：/an/<secret>/w/<rest> → {她的 origin}{世界前缀}/<rest>
     // 小屋（room）、快照、相册、日记都靠这一条，不用改 dsh-world 一行代码。
@@ -969,8 +1096,21 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       return send(res, 200, pageText().replaceAll('__TITLE__', escapeHtml(settings.pageTitle)), 'text/html; charset=utf-8')
     }
     if (path === `${base}/health` && req.method === 'GET') {
-      const door = world.bridge(opts.worldId)
+      const door = world.bridge(worldId())
       return send(res, 200, { ok: true, name: door?.name ?? null, port: opts.port })
+    }
+    /**
+     * 可选的世界列表。默认世界永远在里面，worldIds 只用来补「还能切到哪」。
+     * 手机上靠这个画切换器；ready=false 表示那个世界现在没开 bridge。
+     */
+    if (path === `${base}/worlds` && req.method === 'GET') {
+      const extra = Array.isArray(opts.worldIds) ? opts.worldIds : []
+      const ids = Array.from(new Set([opts.worldId, ...extra])).filter((id) => validWorldId(id))
+      const list = ids.map((id) => {
+        const door = world.bridge(id)
+        return { id, name: door?.name ?? id, ready: Boolean(door) }
+      })
+      return send(res, 200, { current: worldId(), list })
     }
     if (path === `${base}/diag` && req.method === 'GET') {
       // 自检里有 fetch，得等一下；出错了也要把能给的给出去
@@ -985,15 +1125,18 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     if (path === `${base}/settings` && req.method === 'GET') {
       return send(res, 200, {
-        world: opts.worldId,
+        world: worldId(),
         settings,
         urls: lanUrls(),
         publicUrl: tunnel.url ? `${tunnel.url}${base}` : null,
         tunnel: { on: tunnel.on, restarts: tunnel.restarts, lastError: tunnel.lastError },
-        name: world.bridge(opts.worldId)?.name ?? null,
-        home: world.homeSessionId(opts.worldId) ?? null,
-        inflight: inflight ? { status: inflight.status, busy: inflight.busy, waitedMs: Date.now() - (inflight.sentAt ?? inflight.at) } : null,
-        queued: queue.length,
+        name: world.bridge(worldId())?.name ?? null,
+        home: world.homeSessionId(worldId()) ?? null,
+        inflight: (() => {
+          const job = laneOf().inflight
+          return job ? { status: job.status, busy: job.busy, waitedMs: Date.now() - (job.sentAt ?? job.at) } : null
+        })(),
+        queued: laneOf().queue.length,
       })
     }
     if (path === `${base}/settings` && req.method === 'POST') {
@@ -1071,7 +1214,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
           const buf = await readBinary(req, 16 * 1024 * 1024)
           const kind = sniffImage(buf)
           if (!kind) return send(res, 400, { error: '只收 png / jpg / webp / gif' })
-          const dir = join(world.dshHome, 'an-shore-photos')
+          const dir = join(world.dshHome, 'an-shore-photos', worldId())
           mkdirSync(dir, { recursive: true })
           const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
           const file = join(dir, `${stamp}-${Math.random().toString(36).slice(2, 6)}.${kind.ext}`)
@@ -1096,7 +1239,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
           const raw = url.searchParams.get('name') ?? 'file.bin'
           // 只留文件名常用字符，长度截到 60，别让路径跑出目录
           const safe = raw.replace(/[\\/:*?"<>|\r\n]/g, '_').trim().slice(-60) || 'file.bin'
-          const dir = join(world.dshHome, 'an-shore-files')
+          const dir = join(world.dshHome, 'an-shore-files', worldId())
           mkdirSync(dir, { recursive: true })
           const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
           const file = join(dir, `${stamp}-${Math.random().toString(36).slice(2, 6)}-${safe}`)
@@ -1150,12 +1293,12 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       return serveLocalImage(res, url.searchParams.get('path') ?? '', wantW)
     }
     // ---- 她的小动画：预抠好 alpha 的 WebP 帧序列（_tools/pet/export-frames.cjs 导的）----
-    // 一帧一个文件：web/pet/<动作>/<NNN>.webp，12 帧/秒、每动作 120 帧、264x314。
+    // 一帧一个文件：web/pet/<动作>/<NNN>.webp，12 帧/秒、每动作 60 帧、264x314。
     if (path === `${base}/pet-frame` && req.method === 'GET') {
       const name = url.searchParams.get('name') ?? 'idle'
       const n = Number(url.searchParams.get('n'))
-      const known = { idle: 1, thinking: 1, poke: 1, sleep: 1 }
-      if (!known[name] || !Number.isInteger(n) || n < 0 || n >= 120) return send(res, 404, { error: '没有这一帧' })
+      const known = { idle: 1, thinking: 1, sleep: 1, wave: 1, shy: 1, jump: 1, tickle: 1, angry: 1, startled: 1, mirror: 1, cat: 1, balloon: 1, flower: 1, dance: 1, swing: 1, maid: 1, whalebubble: 1, bluewhale: 1, tailslap: 1, stretch: 1, yawn: 1, lookaround: 1, hum: 1, float: 1, spin: 1, mutter: 1, celebrate: 1, doze: 1, curtsey: 1, ghost: 1, lion: 1 }
+      if (!known[name] || !Number.isInteger(n) || n < 0 || n >= 60) return send(res, 404, { error: '没有这一帧' })
       try {
         const data = readFileSync(join(pluginDir, 'web', 'pet', name, `${String(n).padStart(3, '0')}.webp`))
         res.writeHead(200, {
@@ -1290,15 +1433,16 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         if (!sharp) return send(res, 501, { error: '这个环境没有 sharp，没法缩图' })
         const width = Math.min(640, Math.max(80, Number(url.searchParams.get('w') ?? 320) || 320))
         const dir = join(world.dshHome, 'an-shore-thumbs')
-        const file = join(dir, `${id}-${width}.jpg`)
+        // 缓存名带世界：两条鱼的照片 id 可能撞，不带会把 A 的缩略图发给 B
+        const file = join(dir, `${worldId()}-${id}-${width}.jpg`)
         if (existsSync(file)) {
           const data = readFileSync(file)
           res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': data.byteLength, 'cache-control': 'public, max-age=86400' })
           return res.end(data)
         }
-        const door = world.bridge(opts.worldId)
+        const door = world.bridge(worldId())
         if (!door) return send(res, 503, { error: '找不到 bridge.json' })
-        const prefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${opts.worldId}`
+        const prefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
         try {
           const upstream = await fetch(`${door.origin}${prefix}/console/photo?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20_000) })
           if (!upstream.ok) return send(res, upstream.status, { error: '取原图失败' })
@@ -1331,7 +1475,8 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     if (path === `${base}/result` && req.method === 'GET') {
       const job = jobs.get(url.searchParams.get('id') ?? '')
-      if (!job) return send(res, 404, { status: 'unknown' })
+      // 只认本世界的 job：拿着 A 的编号来 B 这儿取，当不存在
+      if (!job || (job.world && job.world !== worldId())) return send(res, 404, { status: 'unknown' })
       if (job.status === 'done') return send(res, 200, { status: 'done', text: job.reply ?? '' })
       if (job.status === 'error') return send(res, 200, { status: 'error', error: job.error })
       return send(res, 200, {
@@ -1352,7 +1497,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       const hits = []
       let names = []
       try {
-        names = readdirSync(CONV_DIR).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort().reverse()
+        names = readdirSync(convDir()).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort().reverse()
       } catch {
         names = []
       }
@@ -1361,7 +1506,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         if (hits.length >= limit) break
         const day = name.slice(0, 10)
         let items = []
-        try { items = readConvDay(readFileSync(join(CONV_DIR, name), 'utf8'), scope) } catch { continue }
+        try { items = readConvDay(readFileSync(join(convDir(), name), 'utf8'), scope) } catch { continue }
         for (const one of items) {
           scanned++
           if (!one.text.toLowerCase().includes(needle)) continue
@@ -1384,7 +1529,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       const before = Number(url.searchParams.get('before') ?? 0) || 0
       let items = []
       try {
-        items = readConvDay(readFileSync(join(CONV_DIR, `${day}.jsonl`), 'utf8'), scope)
+        items = readConvDay(readFileSync(join(convDir(), `${day}.jsonl`), 'utf8'), scope)
       } catch {
         items = []
       }
@@ -1407,8 +1552,9 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     if (path === `${base}/inbox` && req.method === 'GET') {
       const since = Number(url.searchParams.get('since') ?? 0) || 0
-      const items = inbox.filter((one) => one.seq > since).map((one) => ({ seq: one.seq, kind: one.kind, text: one.text, at: one.at }))
-      return send(res, 200, { cursor: inboxSeq, items })
+      const box = inboxOf()
+      const items = box.items.filter((one) => one.seq > since).map((one) => ({ seq: one.seq, kind: one.kind, text: one.text, at: one.at }))
+      return send(res, 200, { cursor: box.seq, items })
     }
     return send(res, 404, { error: 'not found' })
   }
@@ -1558,7 +1704,9 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   setInterval(() => {
     const now = Date.now()
     for (const [id, job] of jobs) if (now - job.at > RESULT_KEEP_MS) jobs.delete(id)
-    while (inbox.length && now - inbox[0].at > RESULT_KEEP_MS) inbox.shift()
+    for (const box of inboxes.values()) {
+      while (box.items.length && now - box.items[0].at > RESULT_KEEP_MS) box.items.shift()
+    }
   }, 5 * 60_000).unref?.()
 
   log.info('[dsh-an-shore] 已装好；手机地址见 /diag 或启动日志')

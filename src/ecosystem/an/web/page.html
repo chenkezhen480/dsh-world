@@ -93,6 +93,14 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   header .spacer { flex: 1; }
+  /* 多世界切换器：只有一个世界时整块隐藏 */
+  header #world-pick {
+    flex: none; max-width: 96px; margin-left: 4px;
+    padding: 3px 6px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: inherit; font-size: 12px;
+    -webkit-appearance: none; appearance: none;
+  }
+  :root.night header #world-pick { background: #1e1b15; border-color: #3a352b; }
   header .hint { color: var(--dim); font-size: 11.5px; white-space: nowrap; letter-spacing: .06em; }
   header button.icon {
     flex: none; width: 32px; height: 32px; border-radius: 50%;
@@ -267,6 +275,21 @@
   .md-p + .md-p, .md-p + .md-h, .md-h + .md-p, .md-list + .md-p, .md-list + .md-h { margin-top: 8px; }
   .md-list { margin: 7px 0 0; padding-left: 20px; }
   .md-list li { margin: 3px 0; }
+  /* 引用：被戳过的.md 里全用这个写「感觉」「怎么核」 */
+  .md-quote {
+    margin: 6px 0 0; padding: 1px 0 1px 10px;
+    border-left: 3px solid var(--line); color: var(--dim);
+  }
+  /* 三反引号代码块：横向能滚、不换行，缩进得留住 */
+  .md-code {
+    margin: 8px 0 0; padding: 9px 11px; border-radius: 8px;
+    background: var(--soft); overflow-x: auto; line-height: 1.55;
+  }
+  .md-code code {
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+    padding: 0; background: none; color: inherit;
+    white-space: pre; word-break: normal; display: block;
+  }
   .bubble strong { font-weight: 650; }
   .bubble code {
     font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
@@ -570,7 +593,8 @@
     opacity: 0; transition: opacity .25s;
   }
   #pet:active .pet-hint, #pet.show-hint .pet-hint { opacity: 1; }
-  :root.night #pet { box-shadow: 0 10px 26px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .05); }
+  /* pet 现在是透明帧，不能再给矩形容器描边/投影——那会在夜间显出一个方框。
+     要立体感只能用 drop-shadow（跟着透明轮廓走），这里先不加，保持干净。 */
   #menu-btn {
     position: fixed; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 80px);
     width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--line);
@@ -679,6 +703,7 @@
       <i class="bubble-dot"></i>
     </span>
     <span class="name" id="title">__TITLE__</span>
+    <select id="world-pick" hidden aria-label="切换世界"></select>
     <span class="spacer"></span>
     <span class="hint" id="hint"></span>
   </header>
@@ -940,6 +965,28 @@
   var log = document.getElementById('log');
   var input = document.getElementById('input');
   var send = document.getElementById('send');
+  // ---- 多世界：所有同源请求自动带上 ?world=<当前世界> ----
+  // 页面切世界后整页重载，所以这里只管「带上参数」，不用管状态同步。
+  // 注意是 world 不是 w：/file?w=480 的 w 是图片宽度，会撞。
+  var WORLD_KEY = 'an.world';
+  function currentWorld() {
+    try { return localStorage.getItem(WORLD_KEY) || ''; } catch (e) { return ''; }
+  }
+  // 给一个相对 URL 补上当前世界。fetch 之外的地方（iframe.src、img.src）用它，
+  // 因为那些不走下面的 fetch 拦截器。
+  function withWorld(url) {
+    var wid = currentWorld();
+    if (!wid || typeof url !== 'string' || /^(https?:|data:|blob:|\/)/.test(url)) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'world=' + encodeURIComponent(wid);
+  }
+  (function () {
+    var raw = window.fetch;
+    window.fetch = function (input, init) {
+      if (typeof input === 'string') input = withWorld(input);
+      return raw.call(this, input, init);
+    };
+  })();
+
   var dot = document.getElementById('dot');
   var fishState = '';
 
@@ -971,11 +1018,29 @@
 
   // ---- 她的小窗：轮播导出时就抠好透明的 WebP 帧（WebView 解不出 VP9 的 alpha，
   //      页面自己逐像素抠又太贵——现在只画不读，实测每帧 0.2ms 不到）----
-  // 帧来自 _tools/pet/export-frames.cjs：12 帧/秒、每动作 120 帧、264x314。
+  // 帧来自 _tools/pet/export-frames.cjs：12 帧/秒、每动作 60 帧（5 秒）、264x314。
   // 重新导了帧就把 PET_VERSION 加一，URL 变了手机上的旧缓存才会作废。
   var PET_FPS = 12;
-  var PET_FRAMES = 120;
-  var PET_VERSION = 1;
+  var PET_FRAMES = 60;
+  var PET_VERSION = 2;
+  // 点一下随机播一个反应（idle/thinking/sleep 是状态驱动，不在这个池里）
+  var PET_REACTIONS = ['wave', 'shy', 'jump', 'tickle', 'angry', 'startled', 'mirror',
+    'cat', 'balloon', 'flower', 'dance', 'swing', 'maid', 'whalebubble', 'bluewhale',
+    'tailslap', 'stretch', 'yawn', 'lookaround', 'hum', 'float', 'spin', 'mutter',
+    'celebrate', 'doze', 'curtsey', 'ghost', 'lion'];
+  // 洗牌袋：把 28 个反应洗乱逐个发，发完一轮再洗——保证轮完一圈才可能重复，
+  // 比「纯随机+避开上次」更不容易让人觉得老重复同一个。
+  var petBag = [];
+  function nextReaction() {
+    if (!petBag.length) {
+      petBag = PET_REACTIONS.slice();
+      for (var i = petBag.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = petBag[i]; petBag[i] = petBag[j]; petBag[j] = t;
+      }
+    }
+    return petBag.pop();
+  }
   var petBox = document.getElementById('pet');
   var petCanvas = document.getElementById('pet-canvas');
   var petCtx = petCanvas ? petCanvas.getContext('2d') : null;
@@ -1003,14 +1068,18 @@
     return b;
   }
 
-  /** 换一个动作。旧动作的帧库用不到了就放掉，别攒着。 */
+  /** 换一个动作。反应动作的帧库用完放掉；idle/thinking/sleep 留着，回位时不用重新拉。 */
+  var PET_STATES = { idle: 1, thinking: 1, sleep: 1 };
   function playPet(name) {
     if (!petCtx || petName === name) return;
     var old = petName;
     petName = name;
     petCur = 0;
     petBankOf(name);
-    if (old && petBank[old]) delete petBank[old];
+    if (old && petBank[old] && !PET_STATES[old]) delete petBank[old];
+  }
+  function petStateAction() {
+    return fishState === 'thinking' ? 'thinking' : fishState === 'off' ? 'sleep' : 'idle';
   }
 
   function paintPetFrame() {
@@ -1029,18 +1098,36 @@
     petTimer = setInterval(paintPetFrame, Math.round(1000 / PET_FPS));
   }
 
-  /** 点一下她 —— 把「元气挥手」整条播完（挥手在 2.3~7.3s，别半截切走）再回待机。 */
+  /** 点一下她 —— 随机播一个反应。关键：帧拉齐了才切过去，拉齐前继续播当前动作，
+      不能切到一个还没帧的动作上干等（那就是「卡住不动」）；回位定时器也从「真开始播」算起。 */
+  var petReturnTimer = 0;
+  var petPokeGen = 0;
   function pokePet() {
     if (!petCtx) return;
-    playPet('poke');
+    var pick = nextReaction();
+    var gen = ++petPokeGen;
+    var b = petBankOf(pick);   // 开始拉帧，但先不切过去
     if (petBox) {
       petBox.classList.add('show-hint');
       setTimeout(function () { if (petBox) petBox.classList.remove('show-hint'); }, 1400);
     }
-    setTimeout(function () {
-      petName = '';   // 清掉，强制重设一次
-      playPet(fishState === 'thinking' ? 'thinking' : fishState === 'off' ? 'sleep' : 'idle');
-    }, Math.round(PET_FRAMES / PET_FPS * 1000) + 100);
+    if (petReturnTimer) { clearTimeout(petReturnTimer); petReturnTimer = 0; }
+    var t0 = Date.now();
+    (function ready() {
+      if (gen !== petPokeGen) return;   // 被更新的一次点击取代了
+      if (b.ok) {
+        playPet(pick);                  // 帧齐了，切过去播
+        petReturnTimer = setTimeout(function () {
+          petReturnTimer = 0;
+          if (gen !== petPokeGen) return;
+          petName = '';
+          playPet(petStateAction());
+        }, Math.round(PET_FRAMES / PET_FPS * 1000) + 100);
+      } else if (Date.now() - t0 < 10000) {
+        setTimeout(ready, 120);         // 还没齐，当前动作继续播，不卡
+      }
+      // 10 秒还没拉齐就放弃这次反应，保持当前动作
+    })();
   }
 
   if (petBox) {
@@ -1068,9 +1155,16 @@
     return hm;
   }
 
+  /** 只要时分；搜索结果左侧已经写了日期，右边再跟一个日期就是重复。 */
+  function fmtHM(ts) {
+    var d = new Date(ts || Date.now());
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
   // ---- 聊天记录：只存在这台手机上，最近 120 条 ----
-  // 以前一关 App 就清零，最烦的就是“刚才说到哪儿了”。
-  var HISTORY_KEY = 'anHistory';
+  // 以前一关 App 就清零，最烦的就是「刚才说到哪儿了」。
+  // 按世界分开存：切到另一个世界不能把这边的话带过去。
+  var HISTORY_KEY = 'anHistory:' + (currentWorld() || 'default');
   var HISTORY_MAX = 120;
   var history = loadHistory();
 
@@ -1123,41 +1217,69 @@
    * 规则跟插件里的 mdToHtml 保持一致，改一边记得改另一边。
    * 全部用 createElement + textContent，绝不拼 innerHTML——她写的东西里可能有尖括号。
    */
-  function renderRich(box, text) {
-    var INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[(?!表情:|img:)[^\]]+\]\])/g;
+  var MD_INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[(?!表情:|img:)[^\]]+\]\])/g;
 
-    function fill(parent, s) {
-      var last = 0, m;
-      INLINE.lastIndex = 0;
-      while ((m = INLINE.exec(s))) {
-        if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
-        var tok = m[0];
-        if (tok.slice(0, 2) === '**') {
-          var strong = document.createElement('strong');
-          strong.textContent = tok.slice(2, -2);
-          parent.appendChild(strong);
-        } else if (tok.charAt(0) === '`') {
-          var code = document.createElement('code');
-          code.textContent = tok.slice(1, -1);
-          parent.appendChild(code);
-        } else {
-          var link = document.createElement('a');
-          link.className = 'know-link';
-          link.textContent = tok.slice(2, -2);
-          link.setAttribute('data-page', tok.slice(2, -2));
-          parent.appendChild(link);
-        }
-        last = m.index + tok.length;
+  /**
+   * 行内替换：粗体、行内代码、页间链接。
+   * 单独提出来是因为气泡里既有图又有字的那段（paintContent）也要走它。
+   */
+  function fillInline(parent, s) {
+    var last = 0, m;
+    MD_INLINE.lastIndex = 0;
+    while ((m = MD_INLINE.exec(s))) {
+      if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      var tok = m[0];
+      if (tok.slice(0, 2) === '**') {
+        var strong = document.createElement('strong');
+        strong.textContent = tok.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (tok.charAt(0) === '`') {
+        var codeSpan = document.createElement('code');
+        codeSpan.textContent = tok.slice(1, -1);
+        parent.appendChild(codeSpan);
+      } else {
+        var link = document.createElement('a');
+        link.className = 'know-link';
+        link.textContent = tok.slice(2, -2);
+        link.setAttribute('data-page', tok.slice(2, -2));
+        parent.appendChild(link);
       }
-      if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+      last = m.index + tok.length;
     }
+    if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+  }
+
+  function renderRich(box, text) {
+    var fill = fillInline;
 
     var listTag = null;
     var listEl = null;
     function closeList() { listTag = null; listEl = null; }
 
+    // 三反引号代码块：里面的行一律原样，不当标题、不当列表、不做行内替换
+    var fencePre = null, fenceCode = null, fenceBuf = [];
+    function closeFence() {
+      if (fenceCode) fenceCode.textContent = fenceBuf.join('\n').replace(/^\n+|\n+$/g, '');
+      fencePre = null; fenceCode = null; fenceBuf = [];
+    }
+
     String(text).split(/\r?\n/).forEach(function (raw) {
       var line = raw.replace(/\s+$/, '');
+
+      if (/^\s*```/.test(line)) {
+        if (fencePre) closeFence();
+        else {
+          closeList();
+          fencePre = document.createElement('pre');
+          fencePre.className = 'md-code';
+          fenceCode = document.createElement('code');
+          fencePre.appendChild(fenceCode);
+          box.appendChild(fencePre);
+          fenceBuf = [];
+        }
+        return;
+      }
+      if (fencePre) { fenceBuf.push(raw); return; }
 
       var head = /^(#{1,3})\s+(.+)$/.exec(line);
       if (head) {
@@ -1166,6 +1288,16 @@
         h.className = 'md-h md-h' + head[1].length;
         fill(h, head[2]);
         box.appendChild(h);
+        return;
+      }
+
+      var quote = /^\s*>\s?(.*)$/.exec(line);
+      if (quote) {
+        closeList();
+        var bq = document.createElement('div');
+        bq.className = 'md-quote';
+        fill(bq, quote[1]);
+        box.appendChild(bq);
         return;
       }
 
@@ -1206,6 +1338,7 @@
       fill(p, line);
       box.appendChild(p);
     });
+    if (fencePre) closeFence();
   }
 
   /**
@@ -1222,7 +1355,7 @@
       if (before.trim()) only = false;
       if (before) {
         var t = document.createElement('span');
-        t.textContent = before;
+        fillInline(t, before);
         b.appendChild(t);
       }
       var kind = m[1], ref = m[2];
@@ -1275,7 +1408,7 @@
     if (tail.trim()) only = false;
     if (tail) {
       var t2 = document.createElement('span');
-      t2.textContent = tail;
+      fillInline(t2, tail);
       b.appendChild(t2);
     }
     return only ? 'only' : 'mixed';
@@ -1458,25 +1591,25 @@
           .then(function (j) {
             if (settled) return;
             if (j.status === 'done') {
-              settled = true; clearInterval(timer); placeholder.remove();
+              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
               var said = String(j.text || '').trim();
               sayAll(said);
               notifyAway('岸', said);
               setFish('ok'); hint.textContent = '';
               resolve();
             } else if (j.status === 'error') {
-              settled = true; clearInterval(timer); placeholder.remove();
+              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
               errorBubble('（' + (j.error || '出错了') + '）');
               resolve();
             } else if (j.status === 'unknown') {
-              settled = true; clearInterval(timer); placeholder.remove();
+              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
               errorBubble('（这条找不到了，重发一次）');
               resolve();
             } else {
               placeholder.textContent = j.queued ? '… 排队中' : (j.busy ? '… 她在忙，忙完就回' : '… ' + ticks + 's');
               hint.textContent = j.busy ? '她忙' : '在想';
               if (ticks > 900) {
-                settled = true; clearInterval(timer); placeholder.remove();
+                settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
                 errorBubble('（等太久了，可能已经断了）');
                 resolve();
               }
@@ -1499,7 +1632,7 @@
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok || !res.body || !res.body.id) {
-          holder.remove();
+          if (holder.parentElement) holder.parentElement.remove();
           errorBubble('（没接上：' + ((res.body && res.body.error) || '未知错误') + '）', text);
           input.value = text; autosize();
           return;
@@ -1507,7 +1640,7 @@
         return poll(res.body.id, holder);
       })
       .catch(function () {
-        holder.remove();
+        if (holder.parentElement) holder.parentElement.remove();
         errorBubble('（这次没连上，点重发）', text);
         input.value = text; autosize();
         setFish('off');
@@ -1698,7 +1831,7 @@
 
   /** 小屋的绝对地址（状态栏和「浏览器打开」都用它）。 */
   function roomHref() {
-    try { return new URL(ROOM_PATH, location.href).href; } catch (e) { return ''; }
+    try { return new URL(withWorld(ROOM_PATH), location.href).href; } catch (e) { return ''; }
   }
   function roomLoading(on) {
     var el = document.getElementById('room-loading');
@@ -1777,7 +1910,7 @@
     roomFrame.setAttribute('src', 'about:blank');
     setTimeout(function () {
       if (!roomOpen) return;      // 这 50 毫秒里已经被关掉了，就别再加载
-      roomFrame.setAttribute('src', ROOM_PATH + '?t=' + started);
+      roomFrame.setAttribute('src', withWorld(ROOM_PATH + '?t=' + started));
       probeRoom(started);
     }, 50);
   }
@@ -1799,7 +1932,7 @@
     var started = Date.now();
     setTimeout(function () {
       if (!roomOpen) return;
-      roomFrame.setAttribute('src', ROOM_PATH + '?t=' + started);
+      roomFrame.setAttribute('src', withWorld(ROOM_PATH + '?t=' + started));
       probeRoom(started);
     }, 60);
     toast('小屋重载中…');
@@ -1931,7 +2064,8 @@
   }
   function prettyDay(day) {
     var d = dayDate(day);
-    return isNaN(d.getTime()) ? day : (d.getMonth() + 1) + '日';
+    // 分组标题已经写了「2026 年 11 月」，这一格只放日；以前写成了 getMonth()，整列都显「11日」
+    return isNaN(d.getTime()) ? day : d.getDate() + '日';
   }
   function dayMonth(day) {
     var d = dayDate(day);
@@ -1982,7 +2116,7 @@
       row.className = 'hit-row';
       var meta = document.createElement('div');
       meta.className = 'meta';
-      meta.textContent = one.day.slice(5) + ' · ' + (one.who === 'me' ? '我' : '她') + ' · ' + fmt(one.at);
+      meta.textContent = one.day.slice(5) + ' · ' + (one.who === 'me' ? '我' : '她') + ' · ' + fmtHM(one.at);
       var txt = document.createElement('div');
       txt.className = 'txt';
       txt.textContent = snippetOf(one.text, j.q);
@@ -2214,7 +2348,9 @@
     fetch('w/console/diary?date=' + iso, { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        box.textContent = j && j.text ? j.text : '这天没有日记。';
+        box.textContent = '';
+        if (j && j.text) renderRich(box, j.text);
+        else box.textContent = '这天没有日记。';
       })
       .catch(function () { box.textContent = '读不到日记'; });
   }
@@ -2309,7 +2445,7 @@
       return;
     }
     if (bg.indexOf('photo:') === 0) {
-      document.body.style.backgroundImage = "url('w/console/photo?id=" + encodeURIComponent(bg.slice(6)) + "')";
+      document.body.style.backgroundImage = "url('" + withWorld('w/console/photo?id=' + encodeURIComponent(bg.slice(6))) + "')";
       return;
     }
     document.body.style.backgroundImage = '';
@@ -2457,9 +2593,9 @@
     var img = document.createElement('img');
     img.loading = 'lazy';
     img.decoding = 'async';
-    img.src = 'thumb?w=320&id=' + encodeURIComponent(photo.id);
+    img.src = withWorld('thumb?w=320&id=' + encodeURIComponent(photo.id));
     cell.appendChild(img);
-    cell.addEventListener('click', function () { openLightbox('w/console/photo?id=' + encodeURIComponent(photo.id), photo.id); });
+    cell.addEventListener('click', function () { openLightbox(withWorld('w/console/photo?id=' + encodeURIComponent(photo.id)), photo.id); });
     return cell;
   }
 
@@ -2744,7 +2880,7 @@
   document.getElementById('b-teach-phone').addEventListener('click', function () {
     var text = '手机接通了：你的屏幕我能看见，也能点、能滑、能按键。'
       + '工具在 D:\\小肥鱼工作台\\岸桥v2\\_tools\\phone.mjs（shot 截图 / tap x y / swipe / key back / shell "命令"），'
-      + '手机是 192.168.1.100:5555，adb 在 D:\\platform-tools\\adb.exe，断了就 adb connect 192.168.1.100:5555。'
+      + '手机是 100.81.114.41:5555，adb 在 D:\\platform-tools\\adb.exe，断了就 adb connect 100.81.114.41:5555。'
       + '规矩我写进 room\\怎么用手机.md 了：点之前先截图、坐标按 1080x2504 算；钱、删东西、替我给别人发消息，都要先问我；23:30 以后别碰。'
       + '你先截一张看看，告诉我你在哪儿。';
     sheet.classList.remove('open');
@@ -2916,10 +3052,10 @@
     } catch (e) { /* 起不来也还有页面自己的轮询 */ }
   })();
 
-  // 小窗里先放个待机动作，等 setFish 接手；顺手把点她要用的「挥手」也拉好
+  // 小窗里先放个待机动作，等 setFish 接手；顺手预载一个反应，第一下点不至于空等
   playPet('idle');
   startPetLoop();
-  setTimeout(function () { petBankOf('poke'); }, 3000);
+  setTimeout(function () { petBankOf('wave'); }, 3000);
 
   // ---- 可拖动：左下角菜单球、右下角小人 ----
   // 位置记在 localStorage，下次打开还在那儿。拖完那一下不算点击。
@@ -3015,6 +3151,37 @@
   restoreDraggable(document.getElementById('pet'), 'an.pos.pet');
   makeDraggable(document.getElementById('menu-btn'), 'an.pos.menu');
   makeDraggable(document.getElementById('pet'), 'an.pos.pet');
+
+  // 多世界：有多个世界才显示切换器；切了整页重载（每个世界的记录是分开的）
+  (function () {
+    var pick = document.getElementById('world-pick');
+    if (!pick) return;
+    fetch('worlds', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var list = (j && j.list) || [];
+        if (!list.length) return;
+        // 手机上存的世界已经不在配置里了（被删掉/改名），纠正回服务端认定的那个
+        if (j.current && currentWorld() !== j.current) {
+          try { localStorage.setItem(WORLD_KEY, j.current); } catch (e) { }
+        }
+        if (list.length < 2) return;   // 只有一个世界，不显示切换器
+        pick.innerHTML = '';
+        list.forEach(function (one) {
+          var opt = document.createElement('option');
+          opt.value = one.id;
+          opt.textContent = (one.name || one.id) + (one.ready ? '' : '（没开）');
+          if (one.id === j.current) opt.selected = true;
+          pick.appendChild(opt);
+        });
+        pick.hidden = false;
+        pick.addEventListener('change', function () {
+          try { localStorage.setItem(WORLD_KEY, pick.value); } catch (e) { }
+          location.reload();
+        });
+      })
+      .catch(function () { /* 拿不到就不显示 */ });
+  })();
 
   check(2);
   setInterval(function () { check(2); }, 30000);
