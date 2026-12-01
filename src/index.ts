@@ -424,6 +424,7 @@ export function apply(ctx: Context, config: Config): void {
           inWorld: inWorldSession,
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
+          sessionKey: id => store.channelKey(id),
           // `none` keeps private test traffic out of her real home, as groups are by default.
           home: identity => {
             const bind = q.bindHomeSession ?? 'owner';

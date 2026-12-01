@@ -217,6 +217,8 @@ export interface QqNativeStatus {
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
   lastBlockedAt: string | null;
+  /** 没有开启对话、也尚未查阅的 QQ 消息总数。 */
+  unanswered: number;
   /** 最近被白名单拦下的账号/群明细（最多 15 条，供面板一键放行）。 */
   recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
   ownerQQ: string;
@@ -320,6 +322,8 @@ export function createQqNativeModule(deps: {
   inWorld?: InWorld;
   /** Whether the session is her home now: what she says there on her own goes to the owner too. */
   isHome?(sessionId: string): boolean;
+  /** Conversation bound to the current session, used to omit its own QQ news. */
+  sessionKey?(sessionId: string): string | undefined;
   config(): QqNativeConfig;
   /** 她的房间：语音、视频、文件只从这里发。不给就一个都不发。 */
   roomDir?: string;
@@ -810,16 +814,9 @@ export function createQqNativeModule(deps: {
     const sentAt = new Date((message.time ?? 0) * 1000).getTime();
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
-    if ((isGroup && !directedAtHer(message, config)) || mutedUntil(config) || !config.autoReply) {
-      pushContext(key, { id: messageId || String(Date.now()), occurredAt: new Date(sentAt > 0 ? sentAt : Date.now()).toISOString(), text, identity }, config.contextMessages);
-      presence.record({
-        kind: isGroup ? 'group' : 'private',
-        id: conversationId,
-        name: config.aliases?.[conversationId] || (isGroup ? `群 ${conversationId}` : speakerName || conversationId),
-        speaker: speakerName || userId,
-        at: message.time ? message.time * 1000 : Date.now(),
-        unread: true,
-      });
+    const directed = !isGroup || directedAtHer(message, config);
+    if (!directed || mutedUntil(config) || !config.autoReply) {
+      rememberWithoutTurn(key, { text, identity, who: speakerName, messageId, sentAt }, config, directed);
       return;
     }
     const images = (message.segments ?? []).filter(segment => segment?.type === 'image')
@@ -1027,10 +1024,33 @@ export function createQqNativeModule(deps: {
     item.text = replaced;
   }
 
+  function rememberWithoutTurn(key: string, item: Pick<Gathered, 'text' | 'identity' | 'who' | 'messageId' | 'sentAt'>, config: QqNativeConfig, unread: boolean): void {
+    const { identity, text, who, messageId, sentAt } = item;
+    const kind = identity.conversationType ?? 'private';
+    const id = identity.conversationId;
+    const at = sentAt && sentAt > 0 ? sentAt : Date.now();
+    pushContext(key, { id: messageId || String(Date.now()), occurredAt: new Date(at).toISOString(), text, identity }, config.contextMessages);
+    presence.record({
+      kind, id, conversationKey: key,
+      name: config.aliases?.[id] || identity.conversationName || who || id,
+      speaker: who || identity.speakerId.slice(3),
+      at, unread,
+    });
+  }
+
+  function holdBatch(key: string, gathered: Gathered[], config: QqNativeConfig): boolean {
+    if (stopped) return true;
+    if (config.autoReply && !mutedUntil(config)) return false;
+    for (const item of gathered) {
+      if (allowed(item.identity, config)) rememberWithoutTurn(key, item, config, true);
+    }
+    return true;
+  }
+
   async function answer(key: string, gathered: Gathered[]): Promise<void> {
     const config = settings();
     // 攒着的这几秒里开关可能被关掉，或者开始静默：那就别问了。
-    if (stopped || !config.autoReply || mutedUntil(config)) return;
+    if (holdBatch(key, gathered, config)) return;
     // The first speaker's identity carries the turn; a group's lines keep their names in the text.
     const { identity } = gathered[0]!;
     const isGroup = identity.conversationType === 'group';
@@ -1062,10 +1082,14 @@ export function createQqNativeModule(deps: {
       const text = gathered.length === 1 ? gathered[0]!.text : gathered.map(item => isGroup && item.who ? `${item.who}: ${item.text}` : item.text).join('\n');
       const images = gathered.flatMap(item => item.images.map(image => ({ ...image, identity: item.identity })));
       const sentAt = gathered.findLast(item => item.sentAt !== undefined)?.sentAt;
+      if (holdBatch(key, gathered, settings())) return;
+      const kind = isGroup ? 'group' : 'private';
+      const acknowledge = presence.acknowledge(kind, identity.conversationId);
       const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
         : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
       asked = true;
+      acknowledge();
       const words = stripHostNoise(reply.text);
       if (isSilentReply(words)) {
         deps.logger.info(`QQ 回复 ${key} 主动静默收尾（[[silent]]），不投递文字消息`);
@@ -1086,8 +1110,9 @@ export function createQqNativeModule(deps: {
       // 记过滤后的：复述的记录若回到上下文里，下一轮她更容易接着念。
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
-      await say(isGroup ? 'group' : 'private', identity.conversationId, words);
-      presence.markRead(isGroup ? 'group' : 'private', identity.conversationId, {
+      await say(kind, identity.conversationId, words);
+      presence.record({
+        kind, id: identity.conversationId, conversationKey: key,
         name: config.aliases?.[identity.conversationId] || (isGroup ? `群 ${identity.conversationId}` : identity.conversationId),
         speaker: '我自己',
         at: Date.now(),
@@ -1199,6 +1224,7 @@ export function createQqNativeModule(deps: {
       lastEventAt: stats.lastEventAt,
       blocked: stats.blocked,
       lastBlockedAt: stats.lastBlockedAt,
+      unanswered: presence.totalUnread(),
       recentBlocked: recentBlocked.map(item => ({ ...item })),
       ownerQQ: config.ownerQQ,
       supervise: config.supervise,
@@ -1347,7 +1373,7 @@ export function createQqNativeModule(deps: {
     presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
     elsewhere: {
       look: 'QQ 群或私聊用 qq_history 看，用 qq_send 发言',
-      news: now => !stopped && client?.getState() === 'online' ? presence.unread(now) : [],
+      news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
