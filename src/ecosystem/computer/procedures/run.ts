@@ -91,7 +91,7 @@ export function describeStep(step: Step | DesktopStep): string {
  */
 export async function runProcedure(procedure: Procedure, args: Args, driver: Driver | Hands, signal?: AbortSignal): Promise<RunResult> {
   if (procedure.where !== undefined) {
-    if (!('act' in driver)) throw new Error(`${procedurePath(procedure)} 是伙伴电脑上的操作，要在「她用电脑」里跑`);
+    if (!('act' in driver)) throw new Error(`${procedurePath(procedure)} 是伙伴电脑上的操作，要在「我用电脑」里跑`);
     return runDesktop(procedure, args, driver, signal);
   }
   if (!('open' in driver)) throw new Error(`${procedurePath(procedure)} 是网页上的操作，要在我的浏览器里跑`);

@@ -58,12 +58,12 @@
     var statusLabel = { running: '正在做事', idle: '空闲', cold: '休息中' }
 
     var LAYERS = [
-      { key: '名字', hint: '她叫什么。家的标题、记忆里她的署名都用它。', rows: 1 },
-      { key: '她是谁', hint: '一句话：她是什么样的存在。', rows: 2 },
-      { key: '性格', hint: '她的脾气、偏好和小习惯。', rows: 4 },
+      { key: '名字', hint: '我叫什么。家的标题和记忆里我的署名都用它。', rows: 1 },
+      { key: '她是谁', label: '我是谁', hint: '用一句话写我是什么样的存在。', rows: 2 },
+      { key: '性格', hint: '我的脾气、偏好和小习惯。', rows: 4 },
       { key: '说话方式', hint: '口吻、句子长短、会不会用表情。', rows: 3 },
-      { key: '愿景', hint: '你希望她成为什么样子。', rows: 4 },
-      { key: '补充', hint: '其他想让她知道的：底线、默契、约定。', rows: 3 },
+      { key: '愿景', hint: '你希望我成为什么样子。', rows: 4 },
+      { key: '补充', hint: '其他想让我知道的底线、默契和约定。', rows: 3 },
     ]
     /** 和宿主半侧 renderPersona 一样拼：她读到的就是这段。 */
     function renderPersona(p) {
@@ -211,15 +211,15 @@
         return function () { alive = false }
       }, [offset, props.tick])
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '她收藏的照片' },
-          h('div', { className: 'dw-muted' }, '由她用 keep_photo 决定收藏。列表只读取说明，点开才加载图片。'),
+        h(Card, { title: '我收藏的照片' },
+          h('div', { className: 'dw-muted' }, '我用 keep_photo 收藏照片。列表只读取说明，点开才加载图片。'),
           error ? h('div', { className: 'dw-bad', role: 'alert' }, error) : null,
           page.photos.length ? page.photos.map(function (photo) {
             return h('div', { className: 'dw-setting', key: photo.id },
               h('span', { style: { flex: '1 1 180px', overflowWrap: 'anywhere' } }, photo.description || '未写说明', ' · ', photo.width + '×' + photo.height, ' · ', local(photo.savedAt, props.zone), photo.tags.length ? ' · ' + photo.tags.join('、') : ''),
               h('button', { className: 'dw-btn', onClick: function () { setOpen(open === photo.id ? null : photo.id) } }, open === photo.id ? '收起照片' : '查看照片'),
               open === photo.id ? h('img', { src: prefix + '/console/photo?id=' + encodeURIComponent(photo.id), alt: photo.description || '收藏的照片', style: { display: 'block', width: '100%', maxHeight: 480, objectFit: 'contain' }, onError: function () { setError('照片读取失败，请刷新后重试。') } }) : null)
-          }) : h('div', { className: 'dw-muted' }, '她还没有收藏照片。'),
+          }) : h('div', { className: 'dw-muted' }, '我还没有收藏照片。'),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', disabled: offset === 0, onClick: function () { setOffset(Math.max(0, offset - 12)); setOpen(null) } }, '上一页'),
             h('span', { className: 'dw-muted' }, '共 ' + page.total + ' 张 · 第 ' + (Math.floor(offset / 12) + 1) + ' 页'),
@@ -244,14 +244,14 @@
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '她是谁' }, h('div', { className: 'dw-muted' }, '这里写的会取代 DSH 自带的那句默认身份（“You are an AI agent powered by DeepSeek Harness.”）；如果你在 DSH 里已经设过系统人设，它原样保留，这里写的排在它后面。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '这里写的会取代 DSH 自带的默认身份（“You are an AI agent powered by DeepSeek Harness.”）。如果你已经在 DSH 里设过系统人设，这里写的会排在它后面。'), LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
-            h('label', { htmlFor: common.id }, layer.key),
+            h('label', { htmlFor: common.id }, layer.label || layer.key),
             layer.rows === 1 ? h('input', Object.assign({ type: 'text', className: 'dw-name', placeholder: '比如：鲸鲸' }, common)) : h('textarea', Object.assign({ rows: layer.rows }, common)),
             h('small', null, layer.hint))
         })),
-        h(Card, { title: '她读到的样子', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还什么都没写。没写的时候，她沿用 DSH 自带的默认身份和你在 DSH 里设的系统人设。')),
+        h(Card, { title: '我读到的样子', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还什么都没写。我现在沿用 DSH 自带的默认身份和你在 DSH 里设的系统人设。')),
         h('div', { className: 'dw-bar' },
           h('button', { className: 'dw-btn primary', disabled: !dirty || busy, onClick: save }, busy ? '保存中…' : '保存人设'),
           h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg || (dirty ? '有改动还没保存' : ''))))
@@ -265,14 +265,14 @@
             : [h('div', { key: 'note', className: 'dw-muted' }, props.note)].concat(gaps.map(function (gap) {
               var id = props.kind + ':' + gap.heading
               return h('div', { key: gap.heading, style: { marginTop: 10 } },
-                props.onPick ? h('input', { type: 'checkbox', 'aria-label': '交给她融「' + gap.heading + '」', checked: props.picked(id), onChange: function (e) { props.onPick(id, e.target.checked) } }) : null,
+                props.onPick ? h('input', { type: 'checkbox', 'aria-label': '交给我融「' + gap.heading + '」', checked: props.picked(id), onChange: function (e) { props.onPick(id, e.target.checked) } }) : null,
                 h('b', null, '「' + gap.heading + '」'),
                 h('span', { className: 'dw-muted' }, gap.missing ? ' 自带的用到了 ' + gap.missing.map(function (name) { return '{{' + name + '}}' }).join('、') + '，你的没有'
                   : gap.renamed ? ' 改了名，你的还叫「' + gap.renamed.from + '」：' + gap.renamed.note : ' 自带有这一段，你的没有'),
                 h('pre', { className: 'dw-diary' }, gap.text))
             })))
     }
-    var MERGE_STATUS = { waiting: '等她手上这一轮做完就交给她…', merging: '她在融…' }
+    var MERGE_STATUS = { waiting: '等我手上这一轮做完就开始融合…', merging: '我在融…' }
     var CHANGE_KIND = { added: '新加', changed: '改了', removed: '删了' }
     /**
      * 交给她融：勾上的差距发到家里，她按你的写法融进模板；插件事先留底稿，事后只查格式，读不通就换回去。
@@ -287,15 +287,15 @@
         post('prompt-merge', { items: chosen }).then(function () { if (props.onSent) props.onSent() }, failedTo(setMsg))
       }
       function undo() {
-        if (!window.confirm('把两份模板和她的「我」换回融合之前的样子？融合之后再改过的也会一起没了。')) return
+        if (!window.confirm('把两份模板和我的「我」文件换回融合前的样子？融合之后的改动也会一起撤掉。')) return
         post('prompt-merge/undo', {}).then(function () { if (props.onSent) props.onSent() }, failedTo(setMsg))
       }
-      return h(Card, { title: '交给她融', delay: 90 },
-        h('div', { className: 'dw-muted' }, '把上面勾上的几处交给她：她读你的模板，按你的写法融进去，然后自动压缩家会话。改之前插件把两份模板和她的「我」各留一份底稿（她要是跟着改名去改「我」里的小标题，也在底稿里）；改完只检查模板的格式（开关成对、没有不认识的变量），读不通就都换回去。内容由她来写，「大事先问」这类规矩她也能改到，改完请看一眼下面列出的改动。'),
+      return h(Card, { title: '交给我融', delay: 90 },
+        h('div', { className: 'dw-muted' }, '把上面勾上的几处交给我。我会读你的模板，按你的写法融进去，然后自动压缩家会话。插件会先备份两份模板和我的「我」文件。改完只检查模板格式，读不通就都换回去。「大事先问」这类规矩我也能改到，改完请看一眼下面列出的改动。'),
         h('div', { className: 'dw-bar' },
-          h('button', { className: 'dw-btn primary', disabled: busy || !chosen.length || !props.running, onClick: ask }, '交给她融进去（' + chosen.length + ' 处）'),
+          h('button', { className: 'dw-btn primary', disabled: busy || !chosen.length || !props.running, onClick: ask }, '交给我融进去（' + chosen.length + ' 处）'),
           m.undoable && !busy ? h('button', { className: 'dw-btn', onClick: undo }, '撤销这次融合') : null,
-          h('span', { className: m.status === 'failed' || msg ? 'dw-bad' : 'dw-muted' }, msg || (!props.running ? '世界开始后才能交给她。' : MERGE_STATUS[m.status] || m.message || ''))),
+          h('span', { className: m.status === 'failed' || msg ? 'dw-bad' : 'dw-muted' }, msg || (!props.running ? '世界开始后才能交给我。' : MERGE_STATUS[m.status] || m.message || ''))),
         list(m.changes).map(function (file) {
           return h('div', { key: file.file, style: { marginTop: 8 } }, h('b', null, file.file),
             list(file.sections).map(function (change, i) {
@@ -336,8 +336,8 @@
           h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
             h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
           h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
-        prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题对照：下面这几段自带的有、你的这份没有（改过标题的也算在这里）。她读不到这几段，工具照样能用。插件不会自己改你的模板：可以自己贴进去，也可以勾上交给她融。' }) : null,
-        alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '你自己写过的这几段，没用到自带那段里的变量，多半是写完以后插件才加的能力。没写的段落本来就用自带的，不算差距。插件不会自己改你的 alarm.md：可以照自带的那段自己改，也可以勾上交给她融。' }) : null,
+        prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题找出自带模板有、你的这份没有的段落，改过标题的也会列在这里。我读不到这些段落，工具照样能用。你可以自己贴进去，也可以勾上交给我融。' }) : null,
+        alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '这些自定义段落少了自带模板中的变量。没写的段落会沿用自带的版本。你可以照着自带模板改，也可以勾上交给我融。' }) : null,
         ids.length || list(merge.changes).length || merge.undoable ? h(PromptMerge, { merge: props.merge, running: props.running, ids: ids, picked: picked, onSent: props.refresh }) : null,
         h('div', { className: 'dw-bar' },
           h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。新会话或下次压缩后生效，也可点击「应用并压缩家会话」。') } }, '保存'),
@@ -432,7 +432,7 @@
       return h(Card, { title: '今日花费', delay: 240 },
         h('div', null, h('span', { className: 'dw-big' + (over ? ' dw-bad' : '') }, '¥' + spent.toFixed(2)), h('span', { className: 'dw-muted' }, daily == null ? ' · 不限额' : ' / ¥' + Number(daily).toFixed(2) + ' 每天')),
         daily != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: Math.min(100, daily > 0 ? Math.round(spent / daily * 100) : 100) + '%' } })) : null,
-        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里；按 DeepSeek 官方价与峰谷时段估算。超过后提醒她一次。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里的花费，按 DeepSeek 官方价与峰谷时段估算。超过后提醒我一次。'),
         turns.length ? h('div', { className: 'dw-turns' },
           h('div', { className: 'dw-muted dw-turns-head' }, '最近 ' + turns.length + ' 次对话（每次从开始到结束）· token：命中缓存 / 未命中 / 输出'),
           turns.slice(at * TURNS_PER_PAGE, (at + 1) * TURNS_PER_PAGE).map(function (turn, i) {
@@ -493,7 +493,7 @@
             h('option', { value: 'home' }, '仅家会话'), h('option', { value: 'workspace' }, '家所在工作区')),
           h('button', { className: 'dw-btn', onClick: saveScope }, '保存范围')),
         mem.restartRequired ? h('div', { key: 'restart', className: 'dw-muted', role: 'status' }, '范围已修改，请重启 DSH。重启前继续使用当前范围。') : null,
-        h('div', { key: 'sd', className: 'dw-muted' }, '记忆块一共这么多个位置：前面是她最近的笔记，原话至少留 20 轮；笔记不够时，空出的位置由更早的原话补上。'),
+        h('div', { key: 'sd', className: 'dw-muted' }, '记忆块先放我最近的笔记，至少留 20 轮原话。笔记空出来的位置由更早的原话补上。'),
         h('div', { key: 's', className: 'dw-setting' },
           h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆块的位置数', placeholder: '几个位置，留空为 100', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
@@ -537,12 +537,12 @@
       function toggle(on) {
         setBusy(true)
         post('compact-after-review', { on: on }).then(function () {
-          setMsg(on ? '已开启。每晚回顾后会自动压缩家会话。' : '已关闭。她改过的「我」要等下一次压缩才生效。')
+          setMsg(on ? '已开启。每晚回顾后会自动压缩家会话。' : '已关闭。我改过的「我」文件要等下一次压缩才生效。')
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
       return h(Card, { title: '回顾后自动压缩' },
-        h('div', { className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上她刚改写的「我」，并重读近期聊天。'),
+        h('div', { className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上我刚改写的「我」文件，再重读近期聊天。'),
         h('label', { className: 'dw-setting' },
           h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '回顾后自动压缩', onChange: function (e) { toggle(e.target.checked) } }),
           ' ', props.on ? '已开启' : '已关闭'),
@@ -560,17 +560,17 @@
         if (values.some(function (v) { return v !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v) })) { setMsg('请填 HH:MM 格式的时间（00:00–23:59），留空恢复默认'); return }
         post('schedule', { review: values[0] || null, wake: values[1] || null }).then(function () {
           if (!values[0]) setReview(s.defaults.review); if (!values[1]) setWake(s.defaults.wake)
-          setMsg('已保存。已排好的回顾和早上闹钟已改到新时间，她自己定的闹钟不变。')
+          setMsg('已保存。回顾和早上闹钟已改到新时间。我自己定的闹钟照旧。')
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg))
       }
       return h(Card, { title: '作息' },
-        h('div', { className: 'dw-muted' }, '每日回顾：她回头看一天、写日记的时间，定在中午以前就回顾前一天。早上：她没定闹钟时醒来的时间。留空恢复默认（回顾 ' + s.defaults.review + '，早上 ' + s.defaults.wake + '）。'),
+        h('div', { className: 'dw-muted' }, '每日回顾是我回头看一天、写日记的时间。定在中午以前就回顾前一天。我没定闹钟时会按设置的早上时间醒来。留空恢复默认（回顾 ' + s.defaults.review + '，早上 ' + s.defaults.wake + '）。'),
         h('div', { className: 'dw-setting' },
           h('label', null, '每日回顾 ', h('input', { type: 'time', 'aria-label': '每日回顾时间', value: review, disabled: off, onChange: function (e) { setReview(e.target.value); setMsg('') } })),
           h('label', null, '早上 ', h('input', { type: 'time', 'aria-label': '早上醒来时间', value: wake, disabled: off, onChange: function (e) { setWake(e.target.value); setMsg('') } })),
           h('button', { className: 'dw-btn', disabled: off, onClick: save }, '保存')),
-        h('div', { className: 'dw-muted' }, off ? '配置里写了 life: false，生活线没开：不会回顾，也不会叫醒她。在 cordis.patch.yml 里删掉这一行或改成 true，重启 DSH 后这里就能改。' : '她看到的工具说明里写的早上时间，要等新开的会话或重启 DSH 后才更新。'),
+        h('div', { className: 'dw-muted' }, off ? '配置里写了 life: false，生活线没有开启。我不会回顾，也不会被叫醒。在 cordis.patch.yml 里删掉这一行或改成 true，重启 DSH 后这里就能改。' : '我看到的工具说明里写的早上时间，要等新开的会话或重启 DSH 后才更新。'),
         h(Status, { msg: msg }))
     }
     /** 微信：适配器每约 2 秒来问一次，最近一次来问的时间就是连接状态；两个读取参数在它下次来问时同步。 */
@@ -607,7 +607,7 @@
         var id = e.target.value
         setPartnerMsg('正在保存…')
         post('wechat', { partner: id || null }).then(function () {
-          setPartnerMsg(id ? '已保存。她下次重读记忆时（新会话、压缩后），你在微信上说的话就写成你说的。' : '已取消。')
+          setPartnerMsg(id ? '已保存。我下次重读记忆时（新会话、压缩后），你在微信上说的话就写成你说的。' : '已取消。')
           if (props.onSaved) props.onSaved()
         }, failedTo(setPartnerMsg))
       }
@@ -628,13 +628,13 @@
           h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '群聊读取上文条数', placeholder: '上文条数，默认 5', value: context, onChange: function (e) { setContext(e.target.value); setMsg('') } }),
           h('input', { type: 'text', inputMode: 'decimal', 'aria-label': '消息缓冲秒数', placeholder: '缓冲秒数，默认 3', value: buffer, onChange: function (e) { setBuffer(e.target.value); setMsg('') } }),
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
-        h('div', { className: 'dw-muted' }, '上文按消息条数算（群聊被 @ 时带上之前几条）；缓冲是收到消息后等对方说完的秒数：同一个人在这段时间里又发来消息就重新计时，安静下来再合成一条交给她（最长等 30 秒），0 = 不等。与共享记忆的 200 轮无关。'),
+        h('div', { className: 'dw-muted' }, '群聊里被 @ 时，上文按消息条数算。缓冲是收到消息后等对方说完的秒数。同一个人又发来消息时重新计时，安静下来再合成一条交给我，最多等 30 秒。填 0 就直接交给我。'),
         h(Status, { msg: msg }),
         h('div', { className: 'dw-setting' },
           h('label', null, '你的微信 ', h('select', { value: w.partner || '', 'aria-label': '伙伴的微信', onChange: choosePartner },
             h('option', { value: '' }, '不设'),
             chats.map(function (c) { return h('option', { key: c.id, value: c.id }, c.name || c.id) })))),
-        h('div', { className: 'dw-muted' }, '选你自己和她的那个私聊：她的记忆里，你在微信上说的话就写成你说的。不选的话，写的是这个私聊里对方的微信昵称。'),
+        h('div', { className: 'dw-muted' }, '选你和我的那个私聊，我的记忆里就会把你在微信上说的话记为你说的。留空时用这个私聊里对方的微信昵称。'),
         h(Status, { msg: partnerMsg }))
     }
     /** QQ：她自己那条 OneBot 通道（原生），以及 SnowLuma 控制台的入口。 */
@@ -787,7 +787,7 @@
         var bad = words.find(function (w) { return w.length > 32 })
         if (bad) { setMsg('唤醒词最长 32 个字：「' + bad.slice(0, 12) + '…」太长了'); return }
         change({ groupKeywords: words }, function () {
-          return words.length ? '存好了：' + words.length + ' 个唤醒词，mention 的群里带其中一个就算在叫她' : '存好了：现在唤醒词清空，mention 只认 @ 和引用她的消息'
+          return words.length ? '已保存 ' + words.length + ' 个唤醒词。群聊设为「只接被叫到的」时，带其中一个就算在叫我。' : '已清空唤醒词。群聊设为「只接被叫到的」时，只认 @ 和引用我的消息。'
         })
       }
       function dropKeyword(i) {
@@ -808,13 +808,13 @@
       }
       return h(Card, { title: 'QQ', delay: 240 }, [
         props.native ? (function (n) {
-          if (!n) return h('div', { key: 'n', className: 'dw-muted' }, '她自己的通道：没开')
+          if (!n) return h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开')
           return h('div', { key: 'n' }, [
-            h('span', { key: 'a', className: n.connected ? 'dw-ok' : 'dw-muted' }, n.connected ? '● 她自己连着 ' + n.url : '● 她自己的通道没连上'),
+            h('span', { key: 'a', className: n.connected ? 'dw-ok' : 'dw-muted' }, n.connected ? '● 我连着 ' + n.url : '● 我的通道没连上'),
             h('span', { key: 'b', className: 'dw-muted' }, ' · 收 ' + (n.conversations || 0) + ' 个会话 · 发 ' + (n.sent || 0) + ' 条' + (n.failed ? ' · 失败 ' + n.failed : '') + (n.rejected ? ' · 排满被拒 ' + n.rejected : '') + (n.dropped ? ' · 放弃 ' + n.dropped + (n.lastDroppedReason === 'stop' ? '（通道关掉）' : n.lastDroppedReason === 'ttl' ? '（等太久）' : '') : '') + (n.outbox ? ' · 排队待发 ' + n.outbox : '') + (n.blocked ? ' · 挡下 ' + n.blocked : '') + (n.autoReply ? ' · 会自己回' : ' · 只看不回')),
             n.lastError ? h('span', { key: 'c', className: 'dw-bad' }, ' · ' + n.lastError) : null,
           ])
-        })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '她自己的通道：没开（配置里 qqNative.enabled）'),
+        })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（配置项 qqNative.enabled）'),
         (function (n) {
           if (!n) return null
           // 自动回复是个闸门，不是状态展示：文案固定，动作是明确的按钮。
@@ -835,10 +835,10 @@
         // 关掉之后她歇着、收工这种话就不吵你了；有事的轮次她自己会找你。
         props.native ? (function (n) {
           return h('div', { key: 'fo', className: 'dw-setting' }, [
-            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? '她自己时间说的话：不推到你 QQ' : '她自己时间说的话：也推到你 QQ'),
+            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? '我自己时间说的话不推到你 QQ' : '我自己时间说的话也推到你 QQ'),
             n.forwardOwn === false
-              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开：她那段话说完会推给你' }) } }, '要推')
-              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关：她歇着、收工这类话不再吵你' }) } }, '不推'),
+              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开。我说完会把那段话推给你。' }) } }, '要推')
+              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关。我自己时间说的话会留在家里。' }) } }, '不推'),
           ])
         })(props.native) : null,
         (function (n) {
@@ -896,7 +896,7 @@
           h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: saveTriggers }, '存群的规矩'),
         ]) : null,
         kw.words ? h('div', { key: 'keywords', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
-          h('div', { key: 'note', style: { flexBasis: '100%' } }, '唤醒词（mention 的群里，消息带其中一个就算在叫她；清空后只认 @ 和引用）：'),
+          h('div', { key: 'note', style: { flexBasis: '100%' } }, '群聊设为「只接被叫到的」时，带一个唤醒词就算在叫我。清空后只认 @ 和引用。'),
           kw.words.length ? kw.words.map(function (w, i) {
             return h('span', { key: w + '.' + i }, [
               h('span', { key: 'w' }, w),
@@ -918,7 +918,7 @@
             h('div', { key: 'l', className: 'dw-muted' },
               h('span', { className: b.serving ? 'dw-ok' : 'dw-muted' }, b.serving ? '● 阳台开着 ' + (b.url || '') : '● 阳台关着'),
               ' · ' + ((b.lines || 0) ? '连着 ' + b.lines + ' 条线' : '还没人敲门')
-                + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、她开口 ' + (b.spoken || 0) + ' 次'),
+                + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、我开口 ' + (b.spoken || 0) + ' 次'),
             b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
             h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
             h('div', { key: 'y', className: 'dw-setting' }, [
@@ -997,10 +997,10 @@
       }
       return h(Card, { title: '信箱', delay: 60 },
         h('div', { className: 'dw-muted', style: { marginBottom: 8 } }, props.listening
-          ? '她用电脑开着时，信箱替她看任务栏：有程序在闪或弹通知，等安静 10 秒告诉她一句。微信、QQ 有自己的通道，不算。'
-          : '她用电脑关着，信箱现在没在听。名单先存着，在概览的「接入」里打开她用电脑后照它来。'),
+          ? '我用电脑时，信箱替我看任务栏。有程序在闪或弹通知，等安静 10 秒再告诉我。微信、QQ 有自己的通道，不算。'
+          : '「我用电脑」关着，信箱现在没在听。名单可以先存，等在概览的「接入」里打开「我用电脑」后生效。'),
         h('div', { className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
-          h('div', { key: 'note', style: { flexBasis: '100%' } }, '信箱不理会这些程序（写她听到的名字，或程序的 exe 名）：'),
+          h('div', { key: 'note', style: { flexBasis: '100%' } }, '信箱不理会这些程序（写我听到的名字，或程序的 exe 名）：'),
           names.length ? names.map(function (name) {
             return h('span', { key: name }, [
               h('span', { key: 'w' }, name),
@@ -1014,7 +1014,7 @@
           told.length ? h('div', { key: 'told', style: { flexBasis: '100%' } }, ['最近报过：'].concat(told.map(function (name) {
             return h('button', { key: name, className: 'dw-btn', disabled: busy, onClick: function () { add(name) } }, '不再报「' + name + '」')
           }))) : null,
-          h('div', { key: 'about', className: 'dw-muted', style: { flexBasis: '100%' } }, '默认的是 Windows 自己的程序，它们不会是有人在叫她：控制台窗口（conhost、OpenConsole）、远程桌面（msrdc、mstsc）、资源管理器（explorer），以及 Windows 自己的通知（Windows.SystemToast、Microsoft.Windows）。不分大小写；写「Microsoft.Windows」也算上以「Microsoft.Windows.」开头的。DSH 自己（DeepSeek Harness，她的家）不在名单里，也永远不报：那是她自己的话。'),
+          h('div', { key: 'about', className: 'dw-muted', style: { flexBasis: '100%' } }, '默认的是 Windows 自己的程序，它们不会是有人在叫我：控制台窗口（conhost、OpenConsole）、远程桌面（msrdc、mstsc）、资源管理器（explorer），以及 Windows 自己的通知（Windows.SystemToast、Microsoft.Windows）。不分大小写；写「Microsoft.Windows」也算上以「Microsoft.Windows.」开头的。DSH 自己（DeepSeek Harness，我的家）不在名单里，也永远不报：那是我自己的话。'),
         ]),
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
@@ -1042,7 +1042,7 @@
         var d = m.desktop, f = m.foreground || {}
         // Not Windows: still listed, so nobody wonders where it went.
         if (!d.available) return h('div', { key: 'desktop', className: 'dw-setting' },
-          h('span', null, h('b', null, '她用电脑'), h('span', { className: 'dw-muted' }, ' · 这台电脑用不了')),
+          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · 这台电脑用不了')),
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, d.reason))
         var mode = !d.enabled ? 'off' : f.enabled ? 'front' : 'back'
         function choose(next) {
@@ -1054,16 +1054,16 @@
         var state = busy === 'front' ? '等你在弹出的 Windows 窗口里点「是」，确认管理员权限…' : busy === 'desktop' ? '切换中…'
           : mode === 'off' ? '已关闭' : !d.running ? (props.running ? '启动中' : '已开启，世界启动后生效') : mode === 'front' ? '前台模式' : '后台模式'
         var about = {
-          off: '她用不了你的电脑。',
-          back: '后台模式：她每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑她也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。',
-          front: '前台模式：你把电脑交给她。她看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被她挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。',
+          off: '我用不了你的电脑。',
+          back: '后台模式下，我每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑我也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。',
+          front: '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。',
         }[mode]
         return h('div', { key: 'desktop', className: 'dw-setting' },
-          h('span', null, h('b', null, '她用电脑'), h('span', { className: 'dw-muted' }, ' · ' + state)),
-          h('span', { className: 'dw-seg', role: 'group', 'aria-label': '她用电脑的模式' }, [['off', '关闭'], ['back', '后台'], ['front', '前台']].map(function (option) {
+          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · ' + state)),
+          h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, [['off', '关闭'], ['back', '后台'], ['front', '前台']].map(function (option) {
             return h('button', { key: option[0], className: mode === option[0] ? 'on' : '', disabled: !!busy, 'aria-pressed': mode === option[0], onClick: function () { choose(option[0]) } }, option[1])
           })),
-          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about + (mode === 'off' ? '' : '她操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。开着时她的信箱也在听：任务栏上有程序在闪或弹通知，等安静 10 秒告诉她一句（微信、QQ 有自己的通道，不算；不理会哪些程序在「她的电脑」页里改）。')))
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about + (mode === 'off' ? '' : '我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。开着时我的信箱也在听：任务栏上有程序在闪或弹通知，等安静 10 秒告诉我一句（微信、QQ 有自己的通道，不算；不理会哪些程序在「我的电脑」页里改）。')))
       }
       /**
        * Every row is always listed; only its button follows what the config and this machine allow. `setup` says what is
@@ -1082,9 +1082,9 @@
           '配置里还没允许微信：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 wechat: true，重启 DSH 后这里就能开。微信还要另外准备 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启时检查 SDK；缺少时按需安装并提示重启 DSH。',
           '配置里还没允许 QQ：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 qqNative（enabled: true，再填 OneBot 的 wsUrl 和 accessToken，见 INSTALL.md），重启 DSH 后这里就能开。'),
-        m.computer ? row('computer', '她的浏览器', m.computer, '她有一个自己的 Edge 浏览器，是单独的窗口，登录的是她自己的账号，不用你的鼠标键盘；她学会的操作也存在这里，可以直接再跑。只在她的家里能用。', '她没有自己的浏览器。开启后她下一步就能用；她用电脑也要先开这一项。') : null,
+        m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。') : null,
         m.desktop ? desktopRow() : null,
-        m.cottage ? row('cottage', '她住进小屋', m.cottage, '她有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，她下一次醒着时会在「别处的动静」里看到（不会叫醒她）。她在哪、在忙什么，小屋里看得到。只在她的家里能用。', '小屋只是画面，她自己看不到也用不了。开启后她才住进去，她的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
+        m.cottage ? row('cottage', '我住进小屋', m.cottage, '我有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，我下一次醒着时会在「别处的动静」里看到（不会叫醒我）。我在哪、在忙什么，小屋里看得到。只在我的家里能用。', '小屋只是画面，我自己看不到也用不了。开启后我才住进去，我的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
     /** 她的浏览器：Edge 在不在、她按分类学会了哪些操作、各自最近一次结果；按钮把窗口拿到前面来扫码。 */
@@ -1093,24 +1093,24 @@
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var stateLabel = { missing: '找不到 Edge', stopped: '未打开', running: '运行中' }
       function open() { setMsg(''); post('computer/open', {}).then(function () { setMsg('窗口已拿到前面') }, function (e) { setMsg('打不开：' + (e.message || e)) }) }
-      return h(Card, { title: '她的浏览器', delay: 300 },
+      return h(Card, { title: '我的浏览器', delay: 300 },
         KV([['浏览器', stateLabel[c.browser.state] || c.browser.state], ['操作目录', c.dir]]),
-        categories.length ? categories.map(ComputerCategory) : h('div', { className: 'dw-muted' }, '她还没有学会的操作'),
+        categories.length ? categories.map(ComputerCategory) : h('div', { className: 'dw-muted' }, '我还没学会任何操作'),
         c.desktop ? ComputerDesktop(c.desktop, props.zone) : null,
-        h('button', { className: 'dw-btn', disabled: c.browser.state === 'missing', onClick: open }, '打开她的浏览器'),
+        h('button', { className: 'dw-btn', disabled: c.browser.state === 'missing', onClick: open }, '打开我的浏览器'),
         msg ? h('div', { className: msg.indexOf('打不开') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
     /** 她用电脑：驱动在不在跑，和她最近做的几个动作（不含她输入的文字）。 */
     function ComputerDesktop(desktop, zone) {
       var recent = list(desktop.recent)
       return h('div', { key: 'desktop', style: { marginTop: 8 } },
-        h('div', null, h('b', null, '她用电脑'), h('span', { className: 'dw-muted' }, desktop.running ? ' · 驱动运行中' : ' · 还没开始用')),
+        h('div', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, desktop.running ? ' · 驱动运行中' : ' · 还没开始用')),
         recent.map(function (a, i) { return h('div', { key: i, className: a.ok ? 'dw-muted' : 'dw-bad' }, clock(a.at, zone) + ' ' + a.action + (a.app ? ' · ' + a.app : '') + (a.ok ? '' : ' · 没做成')) }))
     }
     function ComputerCategory(category) {
       var operations = list(category.operations)
       return h('div', { key: category.name, style: { marginTop: 8 } },
-        h('div', null, h('b', null, category.name), h('span', { className: 'dw-muted' }, category.guide ? ' · 她写了说明' : ' · 还没写说明')),
+        h('div', null, h('b', null, category.name), h('span', { className: 'dw-muted' }, category.guide ? ' · 我写了说明' : ' · 还没写说明')),
         operations.length ? operations.map(function (p) { return h('div', { key: p.name, className: p.last && !p.last.ok ? 'dw-bad' : 'dw-muted' }, p.name + ' · ' + p.description + (p.onAlarm ? '（闹钟前）' : '') + (p.last ? (p.last.ok ? ' · 最近成功' : ' · 最近失败：' + (p.last.detail || '')) : '')) }) : h('div', { className: 'dw-muted' }, '这一类还没有操作'))
     }
     function Health(props) {
@@ -1131,7 +1131,7 @@
       }
       if (u.newer) return h(Card, { title: '有新版本' },
         h('div', null, 'dsh-world ' + u.latest + ' 已经发布，现在用的是 ' + u.current + '。'),
-        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '升级要先正常退出 DSH，再用更新脚本装上；她的归档、日记和设置都会保留。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '升级要先正常退出 DSH，再用更新脚本装上；我的归档、日记和设置都会保留。'),
         u.command ? h('div', { style: { marginTop: 8 } },
           h('button', { className: 'dw-btn', onClick: copy }, '更新'),
           msg ? h('span', { className: 'dw-muted', role: 'status', style: { marginLeft: 10 } }, msg) : null,
@@ -1148,12 +1148,12 @@
       return h('div', { className: 'dw-pane' },
         h(UpdateNotice, { update: snap.update }),
         welcome ? h(Card, null, h('div', { className: 'dw-welcome' },
-          h('h3', null, '她还没有住进来'),
-          h('div', { className: 'dw-muted' }, '先写下她是谁，再按右上角的「开始」。'),
+          h('h3', null, '我还没有住进来'),
+          h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
           h('ol', { className: 'dw-steps' },
-            h('li', null, '在「人设」里写她的名字、性格和你对她的愿景'),
-            h('li', null, '需要的话，在「世界提示词」里写你想对她说的话'),
-            h('li', null, '按「开始」：插件建好她的房间和家，叫醒她')))) : null,
+            h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
+            h('li', null, '需要的话，在「世界提示词」里写你想对我说的话'),
+            h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
         life ? h('div', { className: 'dw-grid' },
           h(Card, { title: '此刻', delay: 0 },
             h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
@@ -1255,7 +1255,7 @@
       var cov = result && result.coverage
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '总归档查找' },
-          h('div', { className: 'dw-muted' }, '查她的聊天原文和日记。关键词按原文字面匹配、区分大小写；这里只读。'),
+          h('div', { className: 'dw-muted' }, '查我的聊天原文和日记。关键词按原文字面匹配、区分大小写；这里只读。'),
           h('form', { className: 'dw-setting', onSubmit: function (e) { if (e && e.preventDefault) e.preventDefault(); run(form) } },
             h('input', { type: 'text', 'aria-label': '关键词', placeholder: '关键词（可留空，按时间翻）', value: form.query, style: { maxWidth: 'none' }, onChange: function (e) { change({ query: e.target.value }) } }),
             h('button', { className: 'dw-btn primary', type: 'submit', disabled: busy }, busy ? '查找中…' : '查找')),
@@ -1306,7 +1306,7 @@
         post('cottage/weather', { weather: next }).then(function () { props.refresh() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
       }
       return h('div', { className: 'dw-setting' },
-        h('span', null, h('b', null, '天气'), h('span', { className: 'dw-muted' }, ' · 你来定，她看得到')),
+        h('span', null, h('b', null, '天气'), h('span', { className: 'dw-muted' }, ' · 你来定，我看得到')),
         h('span', { className: 'dw-seg', role: 'group', 'aria-label': '小屋的天气' }, [['sunny', '晴'], ['cloudy', '阴'], ['rain', '雨']].map(function (option) {
           return h('button', { key: option[0], className: now === option[0] ? 'on' : '', disabled: busy, 'aria-pressed': now === option[0], onClick: function () { choose(option[0]) } }, option[1])
         })),
@@ -1332,19 +1332,19 @@
         return h('div', { className: 'dw-pane' },
           h('div', null, update
             ? '装着的小屋是 ' + room.version + '，这一版插件要 ' + room.wanted + '，更新后才能打开。'
-            : '小屋是另装的一部分：她的房间画成一间三渲二的小屋，她做事、休息、闲逛都在里面。约 10 MB，装进当前 profile，装一次所有世界都能用；不装也不影响别的功能。'),
+            : '小屋是另装的一部分：我的房间画成一间三渲二的小屋，我做事、休息、闲逛都在里面。约 10 MB，装进当前 profile，装一次所有世界都能用；不装也不影响别的功能。'),
           room && room.error ? h('div', { className: 'dw-bad' }, room.error) : null,
           h('div', null, h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在安装…' : update ? '更新小屋' : '安装小屋')),
           h(Status, { msg: msg }))
       }
       return h('div', { className: 'dw-pane' },
-        h('iframe', { ref: frame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '她') + '的小屋', allow: 'fullscreen' }),
+        h('iframe', { ref: frame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
         h('div', null, h('button', { className: 'dw-btn', onClick: full }, '全屏'), h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
-        h('div', { className: 'dw-muted' }, room.life ? (props.name || '她') + '住在这里：她走到哪、锅里煮着什么、晾着的衣服和菜圃，都是她自己做的。' : '现在只是画面：在概览的「接入」里打开「她住进小屋」，她就会自己住进来。'),
+        h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
     }
 
-    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '她的电脑']]
+    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑']]
     /** 一份快照的画面；life 为 null（停着，或生活线没能启动）或缺了哪一块都不会崩。 */
     function View(props) {
       var snap = props.snap, error = props.error
@@ -1369,7 +1369,7 @@
         }, function (e) { setAddBusy(false); setAddMsg('添加失败：' + (e.message || e)) })
       }
       function power() {
-        if (running && !window.confirm('停止后，她不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
+        if (running && !window.confirm('停止后，我不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
         setBusy(true); setFail(null)
         post(running ? 'stop' : 'start').then(function () { props.refresh() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
       }
@@ -1377,7 +1377,7 @@
         h('header', { className: 'dw-head' + (running ? ' dw-on' : '') },
           h('div', { className: 'dw-title' },
             h('small', null, 'world · ' + snap.worldId),
-            h('h2', null, (name || '她') + '的世界'),
+            h('h2', null, (name || '我') + '的世界'),
             h('div', { className: 'dw-state' }, h('i', { className: 'dw-dot' }), running ? '运行中' : '已停止', ' · ', local(snap.now, snap.timeZone),
               error ? h('span', { className: 'dw-bad' }, ' · 刷新失败：' + error) : null,
               fail ? h('span', { className: 'dw-bad' }, ' · ' + fail) : null)),
@@ -1386,7 +1386,7 @@
             h('button', { className: 'dw-power' + (running ? ' stop' : ''), disabled: busy, onClick: power }, busy ? '……' : running ? '停止' : '开始')),
           adding ? h('div', { className: 'dw-newworld' },
             h('input', { type: 'text', 'aria-label': '世界的名字', placeholder: '世界的名字：字母、数字、- _', value: newId, onChange: function (e) { setNewId(e.target.value) } }),
-            h('input', { type: 'text', 'aria-label': '她叫什么', placeholder: '她叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
+            h('input', { type: 'text', 'aria-label': '我叫什么', placeholder: '我叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
             h('button', { className: 'dw-btn primary', disabled: addBusy, onClick: add }, addBusy ? '添加中…' : '添加'),
             h('button', { className: 'dw-btn', onClick: function () { setAdding(false); setAddMsg('') } }, '取消'),
             h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在最上面选它，再按「开始」。')) : null),
@@ -1407,7 +1407,7 @@
           : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。'))) : null,
         tab === 'computer' ? h('div', { className: 'dw-pane' }, snap.computer
           ? h(Computer, { computer: snap.computer, zone: snap.timeZone })
-          : h(Card, { title: '她的浏览器' }, h('div', { className: 'dw-muted' }, '她的浏览器没有开启，请在概览的「接入」中检查配置和开关。')),
+          : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')),
           // The inbox exists only where she can use the computer (Windows); its list can be set before that is on.
           desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null,
           panel ? h(Panel, { kind: panel, onClose: function () { setPanel(null) } }) : null)

@@ -166,8 +166,8 @@ export function computerTools(deps: { agent: Agent; browser: Pick<Browser, 'run'
     const kept = deps.library.kept(path);
     // Each mode replays what was found in it: one window in the background, the whole screen in the foreground.
     const live = procedure.where === 'screen' ? deps.screen : procedure.where === 'desktop' ? deps.desktop : undefined;
-    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是伙伴电脑上的操作（后台模式），要先打开「她用电脑」`);
-    if (procedure.where === 'screen' && !live) throw new Error(`${path} 是在整个屏幕上做的操作（前台模式），要请伙伴把「她用电脑」切到「前台」`);
+    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是伙伴电脑上的操作（后台模式），要先打开「我用电脑」`);
+    if (procedure.where === 'screen' && !live) throw new Error(`${path} 是在整个屏幕上做的操作（前台模式），要请伙伴把「我用电脑」切到「前台」`);
     let outcome, last: DesktopResult['image'];
     // On the desktop every step answers with a picture; the last one is what she checks the run by.
     const hands = live && { act: async (input: DesktopInput) => { const result = await live.act(input); last = result.image ?? last; return result; } };

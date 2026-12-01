@@ -55,7 +55,7 @@ test('the client registers the world console settings section under the bundle i
   assert.match(permissions, /工作区权限/); assert.match(permissions, /我的只读权限/);
   assert.doesNotThrow(() => text(react.createElement(tested.View, { snap: { worldId: 'fish', timeZone: 'UTC', life: null }, error: null, tick: 0, refresh: () => {} })), 'missing sections never crash the view');
   const fresh = text(react.createElement(tested.View, { snap: { ...degraded, health: [], running: false, name: 'TA' }, error: null, tick: 0, refresh: () => {} }));
-  assert.match(fresh, /她的世界/); assert.match(fresh, /她还没有住进来/); assert.match(fresh, /开始/);
+  assert.match(fresh, /我的世界/); assert.match(fresh, /我还没有住进来/); assert.match(fresh, /开始/);
   const running = text(react.createElement(tested.View, { snap: { ...degraded, health: [], running: true, name: '小鱼', life: { homeSessionId: 'session-abcdef12', status: 'idle', alarm: { at: '2026-10-23T01:00:00.000Z', source: 'plan', note: '看书' }, recentWakes: [] } }, error: null, tick: 0, refresh: () => {} }));
   assert.match(running, /小鱼的世界/); assert.match(running, /运行中/); assert.match(running, /停止/); assert.match(running, /看书/); assert.doesNotMatch(running, /还没有住进来/);
   const pendingScope = text(react.createElement(tested.View, { snap: { ...degraded, memory: { ...degraded.memory, archiveScope: 'home', selectedArchiveScope: 'workspace', restartRequired: true } }, error: null, tick: 0, refresh: () => {} }));
@@ -66,10 +66,17 @@ test('the client registers the world console settings section under the bundle i
   for (const persona of [{ 名字: '小鱼', 她是谁: '一条鱼。', 性格: '嘴硬', 说话方式: '', 愿景: '自由', 补充: '别复述' }, { 名字: '', 她是谁: '', 性格: '', 说话方式: '短句', 愿景: '', 补充: '' }]) {
     assert.equal(tested.renderPersona(persona), renderPersona(persona), 'the console previews exactly what she reads');
   }
+  const storedPersona = { 她是谁: '一条鱼。' };
+  const editorReact = { ...react, useState: (value: unknown) => react.useState(value === null ? storedPersona : value) };
+  const editor = (loaded!.factory(() => editorReact) as unknown as { __test(id: string): { PersonaEditor: unknown } }).__test('fish').PersonaEditor;
+  const personaPanel = text(react.createElement(editor, {}));
+  assert.match(personaPanel, /我是谁/);
+  assert.match(personaPanel, /一条鱼。/);
+  assert.doesNotMatch(personaPanel, /她是谁/);
   // QQ 卡：外面那个 qq-bridge 拆掉以后，这张卡只剩她自己那条原生通道 —— 状态、两个勾、SnowLuma 的门。
   const native = { connected: true, url: 'ws://127.0.0.1:3003', conversations: 2, sent: 3, failed: 0, blocked: 2, autoReply: true, lastError: null };
   const card = text(react.createElement(tested.Qq, { native }));
-  assert.match(card, /她自己连着 ws:\/\/127\.0\.0\.1:3003/);
+  assert.match(card, /我连着 ws:\/\/127\.0\.0\.1:3003/);
   assert.match(card, /收 2 个会话 · 发 3 条 · 挡下 2 · 会自己回/);
   assert.match(card, /打开 SnowLuma 控制台/);
   assert.doesNotMatch(card, /QQ Bridge/, '那扇门跟着桥一起没了，界面上别再留一个点了就出错的按钮');
@@ -78,10 +85,10 @@ test('the client registers the world console settings section under the bundle i
   assert.match(muted, /只看不回/);
   assert.doesNotMatch(muted, /挡下/, '没被挡过就别写这个数');
   const offline = text(react.createElement(tested.Qq, { native: { ...native, connected: false, lastError: 'WS 错误：Unexpected server response: 401' } }));
-  assert.match(offline, /她自己的通道没连上/);
+  assert.match(offline, /我的通道没连上/);
   assert.match(offline, /401/);
   const nothing = text(react.createElement(tested.Qq, { native: null }));
-  assert.match(nothing, /她自己的通道：没开/);
+  assert.match(nothing, /我的通道没开/);
   assert.doesNotMatch(nothing, /收 0 个会话/, '没开的时候不该画一行零');
 });
 
@@ -121,7 +128,7 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   assert.ok(!overview.some(node => node.type === ui.Wechat || node.type === ui.Qq));
   // A first install: nothing allowed in the config and no browser found (a Mac); the switches are still there to say so.
   const nothing = { available: false, enabled: false, running: false };
-  const fresh = nodes(ui.Overview({ snap: { ...snap, modules: { wechat: nothing, qq: nothing, computer: { ...nothing, reason: '这台电脑上找不到 Edge 或 Chrome' }, desktop: { ...nothing, reason: '她用电脑目前只支持 Windows。' }, cottage: nothing, foreground: nothing } }, refresh }));
+  const fresh = nodes(ui.Overview({ snap: { ...snap, modules: { wechat: nothing, qq: nothing, computer: { ...nothing, reason: '这台电脑上找不到 Edge 或 Chrome' }, desktop: { ...nothing, reason: '我用电脑目前只支持 Windows。' }, cottage: nothing, foreground: nothing } }, refresh }));
   assert.ok(fresh.some(node => node.type === ui.Modules), 'the 接入 card is shown with nothing configured');
   const wechat = open('微信').find(node => node.type === ui.Wechat);
   assert.ok(wechat);
@@ -146,12 +153,12 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   at = 0;
   states[0] = 'computer';
   const page = nodes(ui.View({ snap: { ...stopped, modules }, refresh }));
-  assert.ok(page.some(node => node.type === 'button' && text(node) === '她的电脑'), 'the tab is named for the whole computer');
+  assert.ok(page.some(node => node.type === 'button' && text(node) === '我的电脑'), 'the tab is named for the whole computer');
   const card = page.find(node => node.type === ui.Inbox);
   assert.ok(card, 'the inbox settings live on her computer page');
   assert.deepEqual([card.props!.inbox, card.props!.listening, card.props!.onSaved], [inbox, false, refresh]);
   at = 0;
-  assert.ok(!nodes(ui.View({ snap: { ...stopped, modules: { ...modules, desktop: { ...modules.desktop, available: false, reason: '她用电脑目前只支持 Windows。' } } }, refresh })).some(node => node.type === ui.Inbox), 'no inbox where she cannot use the computer');
+  assert.ok(!nodes(ui.View({ snap: { ...stopped, modules: { ...modules, desktop: { ...modules.desktop, available: false, reason: '我用电脑目前只支持 Windows。' } } }, refresh })).some(node => node.type === ui.Inbox), 'no inbox where she cannot use the computer');
 });
 
 test('workspace permissions render host options, preserve dirty drafts on polls and save the selected value with errors shown', async () => {
@@ -303,7 +310,7 @@ test('the compact-after-review switch saves at once, says what it does and shows
   const render = () => { at = 0; tree = expand(component({ on, onSaved: () => { refreshed++; } })); };
   const box = () => tree.find(el => el.type === 'input')!;
   render();
-  assert.equal(box().props!.checked, false); assert.match(text(tree), /自动压缩一次家会话，换上她刚改写的「我」/); assert.match(text(tree), /已关闭/);
+  assert.equal(box().props!.checked, false); assert.match(text(tree), /自动压缩一次家会话，换上我刚改写的「我」文件/); assert.match(text(tree), /已关闭/);
   box().props!.onChange({ target: { checked: true } }); render(); assert.equal(box().props!.disabled, true, 'busy while saving');
   await new Promise(setImmediate); render();
   assert.equal(requests.length, 1); assert.equal(requests[0].url, '/dsh-world/worlds/fish/console/compact-after-review');
@@ -493,22 +500,22 @@ test('the module switches say what is on, what is off and what the config does n
   const render = (modules: unknown, running = true) => text(react.createElement(Modules, { modules, running }));
   const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false } });
   // Nothing to write in the config: her browser is the console's switch alone, and says what her use of the computer needs.
-  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /她的浏览器 · 已关闭开启她没有自己的浏览器。开启后她下一步就能用；她用电脑也要先开这一项。/);
-  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true } }), /她的浏览器 · 运行中/);
-  const elsewhere = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: { available: false, reason: '她用电脑目前只支持 Windows。', enabled: false, running: false } });
-  assert.match(elsewhere, /她用电脑 · 这台电脑用不了她用电脑目前只支持 Windows。/, 'not Windows: listed, and why it cannot be used');
-  const noBrowser = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: false, reason: '这台电脑上找不到 Edge 或 Chrome，她的浏览器要用其中一个。', enabled: false, running: false } });
-  assert.match(noBrowser, /她的浏览器 · 这台电脑用不了开启这台电脑上找不到 Edge 或 Chrome，她的浏览器要用其中一个。/, 'no browser on this machine: said, not offered as a config line');
+  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。/);
+  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true } }), /我的浏览器 · 运行中/);
+  const elsewhere = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: { available: false, reason: '我用电脑目前只支持 Windows。', enabled: false, running: false } });
+  assert.match(elsewhere, /我用电脑 · 这台电脑用不了我用电脑目前只支持 Windows。/, 'not Windows: listed, and why it cannot be used');
+  const noBrowser = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: false, reason: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。', enabled: false, running: false } });
+  assert.match(noBrowser, /我的浏览器 · 这台电脑用不了开启这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。/, 'no browser on this machine: said, not offered as a config line');
   assert.doesNotMatch(elsewhere, /关闭后台前台/);
   const desktop = (d: object, f: object = { available: false, enabled: false, running: false }) => render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: d, foreground: f });
   // One row for her use of the computer: off, background or foreground, and what the mode on means.
-  assert.match(desktop({ available: true, enabled: false, running: false }), /她用电脑 · 已关闭关闭后台前台她用不了你的电脑。$/);
-  assert.match(desktop({ available: true, enabled: true, running: true }), /她用电脑 · 后台模式关闭后台前台后台模式：她每次只看一个窗口的截图[^]*连按两下 Esc/);
-  assert.match(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /她用电脑 · 前台模式[^]*前台模式：你把电脑交给她[^]*确认一次管理员权限/);
+  assert.match(desktop({ available: true, enabled: false, running: false }), /我用电脑 · 已关闭关闭后台前台我用不了你的电脑。$/);
+  assert.match(desktop({ available: true, enabled: true, running: true }), /我用电脑 · 后台模式关闭后台前台后台模式下，我每次只看一个窗口的截图[^]*连按两下 Esc/);
+  assert.match(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /我用电脑 · 前台模式[^]*前台模式下，我看整个屏幕[^]*确认一次管理员权限/);
   assert.doesNotMatch(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /前台模式 · /, 'no second row for it');
   assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 未配置关闭配置里还没允许 QQ：[^]*qqNative[^]*重启 DSH 后这里就能开/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } }), /微信 · 未配置开启配置里还没允许微信：[^]*wechat: true/, 'not configured: what to write, not what the switch would do');
-  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } }), /她住进小屋 · 未安装开启小屋还没装：先在顶部「小屋」标签里安装/, 'the cottage row is listed before the room is installed');
+  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } }), /我住进小屋 · 未安装开启小屋还没装：先在顶部「小屋」标签里安装/, 'the cottage row is listed before the room is installed');
   const off = render({ wechat: { available: true, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } });
   assert.match(off, /微信 · 已关闭/); assert.match(off, /QQ · 已关闭/); assert.match(off, /工具未注册/);
   assert.match(render({ wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: true, running: false } }, false), /已开启，世界启动后生效/);
@@ -530,17 +537,17 @@ test('her browser card lists what she learned by category, with her note and eac
     return text(el.children);
   };
   const render = (categories: unknown, desktop: unknown = null) => text(react.createElement(Computer, { zone: 'Asia/Shanghai', computer: { browser: { state: 'stopped', binary: null }, dir: 'D:/w/procedures', categories, desktop } }));
-  assert.match(render([]), /她还没有学会的操作/);
+  assert.match(render([]), /我还没学会任何操作/);
   const shown = render([
     { name: 'bilibili', guide: true, operations: [{ name: '看私信', description: '读 B站 私信', onAlarm: true, last: { at: 'x', ok: false, detail: '第 2 步找不到' } }] },
     { name: 'wechat', guide: false, operations: [] },
   ]);
-  assert.match(shown, /bilibili · 她写了说明看私信 · 读 B站 私信（闹钟前） · 最近失败：第 2 步找不到/);
+  assert.match(shown, /bilibili · 我写了说明看私信 · 读 B站 私信（闹钟前） · 最近失败：第 2 步找不到/);
   assert.match(shown, /wechat · 还没写说明这一类还没有操作/);
   assert.doesNotMatch(shown, /my_/);
-  assert.doesNotMatch(shown, /她用电脑/, 'nothing about the desktop while its switch is off');
+  assert.doesNotMatch(shown, /我用电脑/, 'nothing about the desktop while its switch is off');
   const desktop = render([], { running: true, recent: [{ at: '2026-11-15T12:30:00Z', action: 'click', app: '微信', ok: false }, { at: '2026-11-15T12:29:00Z', action: 'open', app: '微信', ok: true }] });
-  assert.match(desktop, /她用电脑 · 驱动运行中20:30 click · 微信 · 没做成20:29 open · 微信/);
+  assert.match(desktop, /我用电脑 · 驱动运行中20:30 click · 微信 · 没做成20:29 open · 微信/);
 });
 
 test('the archive tab builds its query in the configured zone, drops a late answer to an old query and keeps the error code', async () => {
@@ -607,10 +614,10 @@ test('the inbox list on her computer page saves each change at once and offers t
   const settle = async () => { await new Promise(setImmediate); render(); };
   at = 0;
   const switches = text(expand(Modules({ running: true, modules: { wechat: off, qq: off, computer: { available: true, enabled: true, running: true }, desktop: { available: true, enabled: true, running: true, inbox }, foreground: off } })));
-  assert.match(switches, /她用电脑 · 后台模式[^]*不理会哪些程序在「她的电脑」页里改/);
+  assert.match(switches, /我用电脑 · 后台模式[^]*不理会哪些程序在「我的电脑」页里改/);
   assert.doesNotMatch(switches, /信箱不理会这些程序/, 'the 接入 card keeps the switches only');
   render();
-  assert.match(text(tree), /^信箱她用电脑开着时，信箱替她看任务栏/);
+  assert.match(text(tree), /^信箱我用电脑时，信箱替我看任务栏/);
   assert.match(text(tree), /信箱不理会这些程序[^]*conhost×msrdc×[^]*最近报过：不再报「远程桌面」不再报「Microsoft Edge」[^]*默认的是 Windows 自己的程序/, 'a told name already left out, in any case, is not offered');
   assert.equal(tree.some(el => el.type === 'button' && text(el) === '恢复默认'), false, 'nothing to go back to while it is the default');
   button('不再报「远程桌面」').props!.onClick(); await settle();
@@ -633,7 +640,7 @@ test('the inbox list on her computer page saves each change at once and offers t
   error = 'names 必须是名字列表'; button('恢复默认').props!.onClick(); await settle();
   assert.match(text(tree), /保存失败：names 必须是名字列表/);
   enabled = false; render();
-  assert.match(text(tree), /她用电脑关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
+  assert.match(text(tree), /「我用电脑」关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
 });
 
 test('her own templates are compared with the shipped ones: a section she lacks, a variable hers does not use, and the shipped words to copy', async () => {
@@ -674,15 +681,15 @@ test('handing the gaps to her: a button for what is ticked, nothing while she is
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
   const render = (props: object) => expand(react.createElement(PromptMerge, { ids: ['world:认识', 'alarm:每日回顾'], picked: (id: string) => id !== 'alarm:每日回顾', running: true, ...props }));
-  const ask = (tree: El[]) => tree.find(el => el.type === 'button' && /交给她融进去/.test(text(el)))!;
+  const ask = (tree: El[]) => tree.find(el => el.type === 'button' && /交给我融进去/.test(text(el)))!;
   const idle = render({ merge: { status: 'idle' } });
-  assert.equal(text(ask(idle)), '交给她融进去（1 处）'); assert.equal(ask(idle).props!.disabled, false);
-  assert.match(text(idle), /「大事先问」这类规矩她也能改到/, 'the risk of the choice made is said where it is pressed');
+  assert.equal(text(ask(idle)), '交给我融进去（1 处）'); assert.equal(ask(idle).props!.disabled, false);
+  assert.match(text(idle), /「大事先问」这类规矩我也能改到/, 'the risk of the choice made is said where it is pressed');
   const away = render({ merge: { status: 'idle' }, running: false });
-  assert.equal(ask(away).props!.disabled, true); assert.match(text(away), /世界开始后才能交给她/);
+  assert.equal(ask(away).props!.disabled, true); assert.match(text(away), /世界开始后才能交给我/);
   assert.equal(ask(render({ merge: { status: 'merging' } })).props!.disabled, true);
-  const done = render({ merge: { status: 'done', message: '她改了 1 处', undoable: true, changes: [{ file: 'W/world-prompt.md', sections: [{ heading: '认识', kind: 'added', after: '## 认识\n…' }] }] } });
-  assert.match(text(done), /她改了 1 处[^]*W\/world-prompt\.md新加「认识」现在：\n## 认识/);
+  const done = render({ merge: { status: 'done', message: '我改了 1 处', undoable: true, changes: [{ file: 'W/world-prompt.md', sections: [{ heading: '认识', kind: 'added', after: '## 认识\n…' }] }] } });
+  assert.match(text(done), /我改了 1 处[^]*W\/world-prompt\.md新加「认识」现在：\n## 认识/);
   assert.ok(done.some(el => el.type === 'button' && text(el) === '撤销这次融合'));
   assert.ok(!render({ merge: { status: 'failed', message: '读不通' } }).some(el => el.type === 'button' && text(el) === '撤销这次融合'), 'a failed merge was put back already');
 });

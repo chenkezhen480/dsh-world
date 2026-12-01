@@ -36,7 +36,7 @@ export function createBrowser(deps: {
   /** Failures to reach the browser itself are faults; a page that refuses a click is not. */
   async function reach<T>(work: () => Promise<T>): Promise<T> {
     try { const value = await work(); deps.faults.clear('computer'); return value; }
-    catch (error) { deps.faults.set('computer', `她的浏览器没能打开：${errorText(error)}`); throw error; }
+    catch (error) { deps.faults.set('computer', `我的浏览器没能打开：${errorText(error)}`); throw error; }
   }
   function dropMain(): void { main?.cdp.close(); main = undefined; }
   /** Runs `job` in the queue with a signal that aborts when the queue cancels it (timeout or stop). */

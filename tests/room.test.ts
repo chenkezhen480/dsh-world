@@ -175,9 +175,9 @@ test('the room tab frames this world\'s room once it is installed, and offers to
   const frame = nodes(pane).find(node => node.type === 'iframe')!;
   assert.equal(frame.props!.src, `${ROOM}/`);
   assert.equal(frame.props!.title, '鲸鲸的小屋');
-  assert.match(text(pane), /现在只是画面：在概览的「接入」里打开「她住进小屋」/, 'before she lives there, the tab says where to turn it on');
+  assert.match(text(pane), /现在只供你观看。在概览的「接入」里打开「我住进小屋」/, 'before she lives there, the tab says where to turn it on');
   const living = Room({ name: '鲸鲸', room: { installed: true, version: '0.1.0', wanted, current: true, life: { at: 'room', weather: { kind: 'sunny', since: null } } }, refresh: () => {} });
-  assert.match(text(living), /鲸鲸住在这里/);
+  assert.match(text(living), /我是鲸鲸，住在这里/);
   assert.ok(!nodes(pane).some(node => typeof node.type === 'function' && node.type.name === 'Weather'), 'no weather to set before she lives there');
   const weather = nodes(living).find(node => typeof node.type === 'function' && node.type.name === 'Weather')!;
   const buttons = nodes((weather.type as (props: unknown) => El)(weather.props)).filter(node => node.type === 'button');

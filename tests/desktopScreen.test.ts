@@ -245,7 +245,7 @@ test('the module turns foreground mode on only once the administrator helper is 
     desktopDriver: () => ({ call: h.eyes.call, running: () => false, stop() {} }),
     foregroundDriver: () => ({ call: h.hands.call, running: () => true, stop: () => { stoppedForeground++; }, start: async () => { if (refuse) throw new Error(refuse); } }) });
   const description = () => module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')?.description ?? '';
-  assert.equal(await module.setForeground(true), '先打开「她用电脑」');
+  assert.equal(await module.setForeground(true), '先打开「我用电脑」');
   module.setDesktop(true);
   const background = module.revision();
   assert.match(description(), /^用伙伴的电脑（后台模式）/);

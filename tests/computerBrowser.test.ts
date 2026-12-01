@@ -38,7 +38,7 @@ test('starts the browser when none runs, and a missing browser is a fault, not a
   const none = createBrowser({ profileDir: 'P', faults, find: () => undefined, running: async () => 0 });
   assert.equal(none.status().state, 'missing');
   await assert.rejects(none.run(async () => undefined), /找不到 Edge 或 Chrome/);
-  assert.match(faults.list().join(), /她的浏览器没能打开：.*找不到 Edge 或 Chrome/);
+  assert.match(faults.list().join(), /我的浏览器没能打开：.*找不到 Edge 或 Chrome/);
 });
 
 test('work runs one at a time', async () => {

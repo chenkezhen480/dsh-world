@@ -23,8 +23,8 @@ export const desktopSupported = (platform: NodeJS.Platform = process.platform) =
  */
 export function moduleLimits(platform: NodeJS.Platform = process.platform, browser: () => string | undefined = findBrowser): { computer?: string; desktop?: string } {
   return {
-    ...(browser() ? {} : { computer: '这台电脑上找不到 Edge 或 Chrome，她的浏览器要用其中一个。' }),
-    ...(desktopSupported(platform) ? {} : { desktop: '她用电脑目前只支持 Windows。' }),
+    ...(browser() ? {} : { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。' }),
+    ...(desktopSupported(platform) ? {} : { desktop: '我用电脑目前只支持 Windows。' }),
   };
 }
 
@@ -99,7 +99,7 @@ export function createComputerModule(deps: {
     setDesktop(on: boolean): void {
       if (!on) { stopDesktop(); deps.faults.clear('desktop'); return; }
       if (desktopUse) return;
-      if (!windows()) { deps.faults.set('desktop', '她用电脑目前只支持 Windows'); return; }
+      if (!windows()) { deps.faults.set('desktop', '我用电脑目前只支持 Windows'); return; }
       const driver = deps.desktopDriver?.(events) ?? createDesktopDriver({ faults: deps.faults, events });
       const desktop = createDesktop({ driver, ...(deps.companion ? { companion: deps.companion } : {}), signFault });
       desktopUse = { driver, desktop, ...(deps.inbox ? { inbox: startInbox(deps.inbox) } : {}) };
@@ -112,12 +112,12 @@ export function createComputerModule(deps: {
      */
     async setForeground(on: boolean): Promise<string | undefined> {
       if (!on) { stopForeground(); return undefined; }
-      if (!desktopUse) return '先打开「她用电脑」';
+      if (!desktopUse) return '先打开「我用电脑」';
       if (desktopUse.foreground) return undefined;
       const driver = deps.foregroundDriver?.(events) ?? createDesktopDriver({ faults: deps.faults, events, elevated: true });
       try { await driver.start?.(); }
       catch (error) { driver.stop(); return error instanceof Error ? error.message : String(error); }
-      if (!desktopUse) { driver.stop(); return '她用电脑已经关掉了'; }
+      if (!desktopUse) { driver.stop(); return '我用电脑已经关掉了'; }
       desktopUse.foreground = { driver, screen: createScreen({ hands: driver, eyes: desktopUse.driver, ...(deps.companion ? { companion: deps.companion } : {}), signFault }) };
       return undefined;
     },

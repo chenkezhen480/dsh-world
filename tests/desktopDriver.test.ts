@@ -24,7 +24,7 @@ test('a crash fails what is pending and is a fault; the next call starts it agai
   t.after(() => driver.stop());
   await driver.call('windows');
   await assert.rejects(driver.call('crash'), /助手退出了/);
-  assert.match(faults.list().join(), /她用电脑的助手退出了/);
+  assert.match(faults.list().join(), /我用电脑的助手退出了/);
   assert.deepEqual(await driver.call('windows'), { op: 'windows', args: {} });
   assert.deepEqual(faults.list(), [], 'a working call clears it');
 });
@@ -35,7 +35,7 @@ test('a helper that dies before answering is tried twice, then says why and stay
   t.after(() => driver.stop());
   await assert.rejects(driver.call('windows'), /无法编译/);
   await assert.rejects(driver.call('windows'), /无法编译/);
-  await assert.rejects(driver.call('windows'), /^Error: 她用电脑的助手起不来：Add-Type : 无法编译/);
+  await assert.rejects(driver.call('windows'), /^Error: 我用电脑的助手起不来：Add-Type : 无法编译/);
   assert.equal(driver.running(), false, 'not relaunched on every step');
   driver.stop();
   assert.deepEqual(faults.list(), []);

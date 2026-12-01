@@ -58,7 +58,7 @@ test('a desktop step that fails stops the run and says whether something may hav
   assert.deepEqual(early.ok ? null : [early.step, early.action, early.outwardDone], [4, '打开 朋友圈', false]);
   const late = await runProcedure(parseProcedure(POST), { text: '扒' }, hands(input => input.x === 253 ? '没做成：window is gone' : undefined));
   assert.deepEqual(late.ok ? null : [late.step, late.action, late.outwardDone], [8, '点（253, 878）', true]);
-  await assert.rejects(runProcedure(parseProcedure(POST), { text: '扒' }, { open: async () => {} } as never), /是伙伴电脑上的操作，要在「她用电脑」里跑/);
+  await assert.rejects(runProcedure(parseProcedure(POST), { text: '扒' }, { open: async () => {} } as never), /是伙伴电脑上的操作，要在「我用电脑」里跑/);
 });
 
 // Her first saved desktop operation, as she wrote it: no pause before the windows a click opens, nothing marked outward.
@@ -90,7 +90,7 @@ test('procedure_run replays a desktop operation and hands her the picture it end
   assert.equal(text, '做完了。\n最后一张截图附在下一条消息里，看看做成了没有。');
   assert.equal(saved.length, 1);
   assert.match(JSON.stringify(deferred), /这是操作跑完时伙伴电脑上当前窗口的截图/);
-  await assert.rejects(make().execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /要先打开「她用电脑」/);
+  await assert.rejects(make().execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /要先打开「我用电脑」/);
 });
 
 // Daily rewards in a game that only foreground mode can reach: a long press, a drag, a key held.
@@ -124,7 +124,7 @@ test('procedure_run replays a whole-screen operation only in foreground mode, an
   const context = { signal: new AbortController().signal, deferContext: () => {} } as never;
   const make = (live: { desktop?: ReturnType<typeof hands>; screen?: ReturnType<typeof hands> }) => computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => { throw new Error('the browser is not used'); } }, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => store as never, ...live }).find(tool => tool.name === 'procedure_run')!;
   const background = hands();
-  await assert.rejects(make({ desktop: background }).execute({ path: 'starrail/每日奖励', args: {} } as never, context), /前台模式），要请伙伴把「她用电脑」切到「前台」/);
+  await assert.rejects(make({ desktop: background }).execute({ path: 'starrail/每日奖励', args: {} } as never, context), /前台模式），要请伙伴把「我用电脑」切到「前台」/);
   assert.equal(background.done.length, 0, 'background mode never tries it');
   const screen = hands(), window = hands(), deferred: unknown[] = [];
   const watched = { signal: new AbortController().signal, deferContext: (message: unknown) => { deferred.push(message); } } as never;

@@ -36,6 +36,7 @@ import { qqRoute } from './ecosystem/qq/route.ts';
 import { createConsoleDoors, discoverSnowlumaHome } from './ecosystem/qq/panel.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
+import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
@@ -91,7 +92,7 @@ export const Config = z.object({
     batchQuietMs: z.number().default(10_000),
     // 群里什么时候接话。量出来的事实是：不做这个判断的话，群里每句都会让她跑完一轮、还往群里冒一条
     // （她自己会在话里写「这句不接」，但那句话本身也发到群里了）。默认只接被叫到的。
-    groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用她的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
+    groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
     // 每个群自己那条规矩，键是群号：{ '681528723': 'all' }。没写的群照上面的 groupTrigger 走。
     // 面板上每个群一行，改完不用重启通道；群号填错的、值认不出的，都当没写 —— 不能让一个填坏的群从此不开口。
     groupTriggers: z.dict(z.union([z.const('mention').description('只接被叫到的'), z.const('all').description('每句都接')])).default({}),
@@ -105,7 +106,7 @@ export const Config = z.object({
     supervise: z.boolean().default(true),
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
-    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用她的家会话'), z.const('all').description('都用她的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
+    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用我的家会话'), z.const('all').description('都用我的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
     // 阳台：给这台机器上别的程序留的一条线。口令空着就由插件自己生成一条并存在世界目录里。
     bridge: z.object({
       port: z.number().default(0),
@@ -125,6 +126,7 @@ export const Config = z.object({
 interface WebServer { register(route: ReturnType<typeof consoleRoute> | ReturnType<typeof bridgeRoute> | ReturnType<typeof compactRoute> | ReturnType<typeof qqRoute> | ReturnType<typeof worldListRoute>): () => void }
 interface ProfileWorlds {
   rooms: Map<string, { path: string; authorize(session: Session): symbol | false | undefined }>;
+  promptAssemblies: WorldPromptAssemblies;
   consoles: Map<string, readonly string[]>;
   profileEdits: Promise<void>;
   unregisterList?: () => void;
@@ -133,9 +135,10 @@ interface ProfileWorlds {
 function profileWorlds(root: Context): ProfileWorlds {
   const existing = root.get('dshWorldProfile') as ProfileWorlds | undefined;
   if (existing) return existing;
-  const worlds: ProfileWorlds = { rooms: new Map(), consoles: new Map(), profileEdits: Promise.resolve() };
+  // The root request guard survives a reload of a world's modules.
+  const worlds: ProfileWorlds = { rooms: new Map(), promptAssemblies: new WeakMap(), consoles: new Map(), profileEdits: Promise.resolve() };
   root.provide('dshWorldProfile', worlds);
-  guardWorldContext(root, (session, worldId) => {
+  guardWorldContext(root, worlds.promptAssemblies, (session, worldId) => {
     if (worldId !== undefined) return worlds.rooms.get(worldId)?.authorize(session);
     for (const room of worlds.rooms.values()) {
       const token = room.authorize(session);
@@ -231,7 +234,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -340,7 +343,7 @@ export function apply(ctx: Context, config: Config): void {
           companion: () => names().companion, notice: text => life?.notice(text) });
         computer.setDesktop(power.desktopEnabled());
         faults.clear('computer-module');
-      } catch (error) { faults.set('computer-module', `她的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
+      } catch (error) { faults.set('computer-module', `我的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
     }
     /** The WeChat line is worked out first and never waits on her tools; if they fail, that is a fault and the line still goes out. */
     async function alarmContext(now: Date): Promise<string | undefined> {
@@ -350,7 +353,7 @@ export function apply(ctx: Context, config: Config): void {
         faults.clear('computer-alarm');
         return [presence, facts].filter(Boolean).join('\n') || undefined;
       } catch (error) {
-        faults.set('computer-alarm', `她闹钟前的工具没能跑：${errorText(error)}`);
+        faults.set('computer-alarm', `我的闹钟前工具没能运行：${errorText(error)}`);
         return presence;
       }
     }
@@ -369,7 +372,7 @@ export function apply(ctx: Context, config: Config): void {
     async function startCottage(): Promise<void> {
       if (cottage || !power.cottageEnabled()) return;
       const installed = room();
-      if (!installed.current) { faults.set('cottage-module', '她的小屋开着，但小屋没装好或版本不对，请在「小屋」标签里安装或更新'); return; }
+      if (!installed.current) { faults.set('cottage-module', '我的小屋开着，但小屋没装好或版本不对，请在「小屋」标签里安装或更新'); return; }
       try {
         const layout = await loadLayout(installedRoom(profileDir())!.dir);
         // The world may have stopped, or the switch gone off, while the room package was read.
@@ -377,7 +380,7 @@ export function apply(ctx: Context, config: Config): void {
         cottage = createCottageModule({ worldDir, layout, timeZone: config.timeZone, partner: () => names().partner, isHome: id => isHome(id) });
         unregisterCottageNews = elsewhere.register(cottage.elsewhere);
         faults.clear('cottage-module');
-      } catch (error) { faults.set('cottage-module', `她的小屋没能打开：${errorText(error)}`); lifeCtx.logger.error(error); }
+      } catch (error) { faults.set('cottage-module', `我的小屋没能打开：${errorText(error)}`); lifeCtx.logger.error(error); }
     }
     function stopCottage(): void { unregisterCottageNews?.(); unregisterCottageNews = undefined; cottage = undefined; faults.clear('cottage-module'); }
     let qqChannels: ReturnType<typeof createChannelSessions> | undefined;
@@ -562,7 +565,7 @@ export function apply(ctx: Context, config: Config): void {
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
         // Her use of the computer runs inside the browser module; switched on alone it would wait forever.
-        if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「她的浏览器」：她用电脑和它在同一个模块里';
+        if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「我的浏览器」才能启用「我用电脑」';
         if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
         const change = patch.qq === undefined ? qqChange : ++qqChange;
         let restartRequired = false;
@@ -577,15 +580,15 @@ export function apply(ctx: Context, config: Config): void {
           if (patch.wechat === true && life) await startWechat(life);
           if (patch.computer === false) stopComputer();
           if (patch.computer === true && life) startComputer();
-          if (patch.computer === true && life && !computer) return '她的浏览器模块没能启动，请查看健康状态';
+          if (patch.computer === true && life && !computer) return '我的浏览器模块没能启动，请查看健康状态';
           if (patch.cottage === false) stopCottage();
           if (patch.cottage === true && life) await startCottage();
-          if (patch.cottage === true && life && !cottage) return '她的小屋没能打开，请查看健康状态';
+          if (patch.cottage === true && life && !cottage) return '我的小屋没能打开，请查看健康状态';
           if (patch.desktop !== undefined) computer?.setDesktop(patch.desktop);
-          if (patch.desktop === true && computer && !computer.desktopOn()) return '她用电脑没能打开，请查看健康状态';
+          if (patch.desktop === true && computer && !computer.desktopOn()) return '我用电脑没能打开，请查看健康状态';
           // Not kept in world.json: every time it is on, the partner has just approved it.
           if (patch.foreground !== undefined) {
-            if (!computer) return '她的浏览器模块没有运行';
+            if (!computer) return '我的浏览器模块没有运行';
             const refused = await computer.setForeground(patch.foreground);
             if (refused) return refused;
           }
@@ -604,12 +607,12 @@ export function apply(ctx: Context, config: Config): void {
         finally { sources.invalidate(); }
       },
       setCottageWeather: (weather) => {
-        if (!cottage) return '她还没住进小屋（在「接入」里打开「她住进小屋」，世界要在运行）';
+        if (!cottage) return '我还没住进小屋（在「接入」里打开「我住进小屋」，世界要在运行）';
         try { cottage.setWeather(weather); return undefined; } finally { sources.invalidate(); }
       },
       showComputer: async () => {
-        if (!computer) return '她的浏览器模块没有运行';
-        try { await computer.show(); return undefined; } catch (error) { return `打不开她的浏览器：${errorText(error)}`; }
+        if (!computer) return '我的浏览器模块没有运行';
+        try { await computer.show(); return undefined; } catch (error) { return `打不开我的浏览器：${errorText(error)}`; }
       },
       restartWechatAdapter: async () => { if (!adapter) return false; try { await adapter.restart(); } finally { sources.invalidate(); } return true; },
       setWechatSettings: next => { power.setWechat(next); sources.invalidate(); },
