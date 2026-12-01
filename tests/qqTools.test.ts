@@ -62,6 +62,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   const reacts: Array<{ messageId: string; emojiId: string }> = [];
   let historyCalls = 0;
   let historyFail = false;
+  let historySequence: number[] = [];
   let opts: QqTransportOptions | undefined;
 
   const transportFactory = (options: QqTransportOptions): QqTransport => {
@@ -72,9 +73,13 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
       getState: () => 'online',
       async sendGroup(groupId, parts) { sent.push({ kind: 'group', to: groupId, parts }); return { messageId: String(sent.length) }; },
       async sendPrivate(userId, parts) { sent.push({ kind: 'private', to: userId, parts }); return { messageId: String(sent.length) }; },
-      async getGroupHistory(groupId, count = 10) {
+      async getGroupHistory(groupId, count = 10, beforeSeq) {
         historyCalls += 1;
         if (historyFail) throw new Error('not supported');
+        if (historySequence.length) {
+          return historySequence.filter(seq => beforeSeq === undefined || seq <= Number(beforeSeq)).slice(-count)
+            .map(seq => ({ id: `h${seq}`, seq, userId: '10001', name: '群友A', time: 1, text: `历史消息${seq}` }));
+        }
         return [{ id: 'h1', userId: '10001', name: '群友A', time: Math.floor(Date.now() / 1000) - 60, text: `历史消息(${groupId},${count})` }];
       },
       async sendPoke(target) { pokes.push(target); },
@@ -141,6 +146,14 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.equal(hist1.source, 'onebot');
   assert.equal(hist1.messages[0].text, '历史消息(200,5)');
   assert.equal(qq.elsewhere.news(new Date()).length, 0);
+
+  // OneBot can include the cursor row in the next batch.
+  historySequence = [4, 7, 9];
+  const firstPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1 }, toolCtx()) as string);
+  assert.equal(firstPage.nextBeforeSeq, '9');
+  const nextPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1, beforeSeq: firstPage.nextBeforeSeq }, toolCtx()) as string);
+  assert.deepEqual(nextPage.messages.map(({ id }: { id: string }) => id), ['h7']);
+  assert.equal(nextPage.nextBeforeSeq, '7');
 
   // Fallback to cache when OneBot getGroupHistory fails
   historyFail = true;

@@ -119,10 +119,12 @@ export function createQqTools(deps: QqToolsDeps) {
         if (kind === 'group' && deps.getGroupHistory && !cacheCursor) {
           if (beforeSeq !== undefined && !/^\d+$/.test(beforeSeq)) throw new Error('无效的 QQ 历史游标');
           try {
-            const rows = await deps.getGroupHistory(targetId, limit, beforeSeq);
+            // Leave room for adapters that include the cursor message in the response.
+            const count = beforeSeq === undefined ? limit : Math.min(limit + 1, 20);
+            const rows = await deps.getGroupHistory(targetId, count, beforeSeq);
             const page = (beforeSeq === undefined ? rows : rows.filter(row => row.seq !== undefined && row.seq < Number(beforeSeq))).slice(-limit);
             const earliest = Math.min(...page.flatMap(row => row.seq === undefined ? [] : [row.seq]));
-            if (rows.length >= limit && Number.isFinite(earliest) && earliest > 0) nextBeforeSeq = String(earliest);
+            if (rows.length >= count && Number.isFinite(earliest) && earliest > 0) nextBeforeSeq = String(earliest);
             source = 'onebot';
             messages = page.map(row => ({
               id: row.id,
