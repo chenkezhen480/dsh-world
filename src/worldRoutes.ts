@@ -10,11 +10,23 @@ export const WRITE_HEADER = 'x-dsh-world';
 const MAX_BODY_BYTES = 4 * 1024;
 const MAX_NAME = 40;
 
-/** The worlds this profile has loaded, and one more added on request: `add` throws its refusal in words for the partner. */
-export function worldListRoute(worlds: ReadonlyMap<string, readonly string[]>, add?: (worldId: string, companionName: string) => Promise<void>) {
-  async function addOne(req: IncomingMessage, res: ServerResponse): Promise<void> {
+export interface SelectedWorldStore {
+  get(): string | undefined;
+  set(worldId: string): void;
+}
+
+/** The worlds this profile has loaded, plus adding another or remembering the active selection on request. */
+export function worldListRoute(
+  worlds: ReadonlyMap<string, readonly string[]>,
+  add?: (worldId: string, companionName: string) => Promise<void>,
+  selected?: SelectedWorldStore,
+) {
+  async function readWriteBody(req: IncomingMessage): Promise<Record<string, unknown> | undefined> {
     const written = req.headers[WRITE_HEADER] === '1' && String(req.headers['content-type'] ?? '').startsWith('application/json');
-    const body = written ? jsonObject(await readBody(req, MAX_BODY_BYTES)) : undefined;
+    return written ? jsonObject(await readBody(req, MAX_BODY_BYTES)) : undefined;
+  }
+  async function addOne(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readWriteBody(req);
     const worldId = body?.worldId, companionName = body?.companionName ?? '';
     if (typeof worldId !== 'string' || typeof companionName !== 'string' || [...companionName].length > MAX_NAME) {
       sendJson(res, { status: 400, body: { error: '请填世界的名字' } }); return;
@@ -22,6 +34,14 @@ export function worldListRoute(worlds: ReadonlyMap<string, readonly string[]>, a
     try { await add!(worldId.trim(), companionName.trim()); }
     catch (error) { sendJson(res, { status: 409, body: { error: errorText(error) } }); return; }
     sendJson(res, { status: 200, body: { ok: true, worldId: worldId.trim(), restartRequired: true } });
+  }
+  async function selectOne(req: IncomingMessage, res: ServerResponse, ids: readonly string[]): Promise<void> {
+    const body = await readWriteBody(req);
+    const worldId = typeof body?.worldId === 'string' ? body.worldId.trim() : '';
+    if (!worldId) { sendJson(res, { status: 400, body: { error: '请填世界的名字' } }); return; }
+    if (!ids.includes(worldId)) { sendJson(res, { status: 400, body: { error: '未找到这个世界' } }); return; }
+    selected!.set(worldId);
+    sendJson(res, { status: 200, body: { ok: true, worldId } });
   }
   return {
     kind: 'exact' as const, path: WORLDS_PATH,
@@ -31,8 +51,10 @@ export function worldListRoute(worlds: ReadonlyMap<string, readonly string[]>, a
         sendJson(res, { status: 403, body: { error: 'forbidden' } }); return;
       }
       if (req.method === 'POST' && add) return addOne(req, res);
+      if (req.method === 'PUT' && selected) return selectOne(req, res, ids);
       if (req.method !== 'GET') {
-        sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow: add ? 'GET, POST' : 'GET' } }); return;
+        const allow = ['GET', ...(add ? ['POST'] : []), ...(selected ? ['PUT'] : [])].join(', ');
+        sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow } }); return;
       }
       const { searchParams } = new URL(req.url ?? WORLDS_PATH, 'http://localhost');
       const limit = Number(searchParams.get('limit') ?? 20), offset = Number(searchParams.get('offset') ?? 0);
@@ -41,7 +63,9 @@ export function worldListRoute(worlds: ReadonlyMap<string, readonly string[]>, a
       }
       const worldIds = ids.slice(offset, offset + limit);
       const nextOffset = offset + worldIds.length < ids.length ? offset + worldIds.length : null;
-      sendJson(res, { status: 200, body: { worldIds, nextOffset } });
+      const saved = selected?.get()?.trim();
+      const defaultWorldId = saved && ids.includes(saved) ? saved : undefined;
+      sendJson(res, { status: 200, body: { worldIds, nextOffset, ...(defaultWorldId ? { defaultWorldId } : {}) } });
     },
   };
 }

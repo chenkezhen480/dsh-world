@@ -693,3 +693,136 @@ test('handing the gaps to her: a button for what is ticked, nothing while she is
   assert.ok(done.some(el => el.type === 'button' && text(el) === '撤销这次融合'));
   assert.ok(!render({ merge: { status: 'failed', message: '读不通' } }).some(el => el.type === 'button' && text(el) === '撤销这次融合'), 'a failed merge was put back already');
 });
+
+test('the world switcher stays visible beside add-world inside the header and remembers the last selected world', async () => {
+  type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const slots = new Map<string, { states: unknown[]; effects: unknown[][] }>();
+  let currentPath = '';
+  let stateIdx = 0;
+  let effectIdx = 0;
+  let dirty = false;
+  let pending: (() => void)[] = [];
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const slot = slots.get(currentPath)!;
+      const i = stateIdx++;
+      if (!(i in slot.states)) slot.states[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [slot.states[i], (value: unknown) => {
+        const next = typeof value === 'function' ? (value as (old: unknown) => unknown)(slot.states[i]) : value;
+        if (!Object.is(next, slot.states[i])) { slot.states[i] = next; dirty = true; }
+      }];
+    },
+    useEffect(effect: () => unknown, deps?: unknown[]) {
+      const slot = slots.get(currentPath)!;
+      const i = effectIdx++, prev = slot.effects[i];
+      if (!deps || !prev || deps.some((v, k) => !Object.is(v, prev[k]))) { slot.effects[i] = deps ?? []; pending.push(() => effect()); }
+    },
+    useRef: (current: unknown) => ({ current }),
+  };
+
+  let defaultWorldId = 'tata';
+  const worldIds = ['fish', 'tata'];
+  const puts: { url: string; body: string }[] = [];
+  const storage = new Map<string, string>();
+  const localStorage = {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => { storage.set(k, String(v)); },
+  };
+  let loaded: { factory: (require: (name: string) => unknown) => { apply(ctx: unknown): void; __test(worldId: string): { View: (p: unknown) => unknown } } } | undefined;
+  const source = await readFile('client/index.js', 'utf8');
+  runInNewContext(source, {
+    fetch: async (url: string, options?: { method?: string; body?: string }) => {
+      if (url.startsWith('/dsh-world/worlds?')) {
+        return { ok: true, status: 200, json: async () => ({ worldIds, nextOffset: null, ...(defaultWorldId ? { defaultWorldId } : {}) }) };
+      }
+      if (url === '/dsh-world/worlds' && options?.method === 'PUT') {
+        puts.push({ url, body: options.body ?? '' });
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      if (url.endsWith('/console/snapshot')) {
+        const id = decodeURIComponent(url.split('/')[3]!);
+        return { ok: true, status: 200, json: async () => ({ worldId: id, name: id === 'tata' ? '塔塔' : '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], diaryDates: [], activityDays: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    window: { localStorage, __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    document: { visibilityState: 'visible', getElementById: () => ({}), createElement: () => ({}), head: { appendChild: () => {} }, addEventListener: () => {}, removeEventListener: () => {} },
+    setInterval: () => 0,
+    clearInterval: () => {},
+  });
+
+  const plugin = loaded!.factory(() => react);
+  let settingsRender: (() => unknown) | undefined;
+  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (_m: unknown, r: () => unknown) => { settingsRender = r; return () => {}; } } });
+
+  const expand = (node: unknown, path = 'root'): El[] => {
+    if (node == null || typeof node !== 'object' || typeof node === 'boolean') return [];
+    if (Array.isArray(node)) return node.flatMap((item, i) => expand(item, `${path}.${i}`));
+    const el = node as El;
+    if (typeof el.type === 'function') {
+      const key = el.props?.key != null ? `${path}[${String(el.props.key)}]` : path;
+      if (!slots.has(key)) slots.set(key, { states: [], effects: [] });
+      const prevPath = currentPath, prevState = stateIdx, prevEffect = effectIdx;
+      currentPath = key; stateIdx = 0; effectIdx = 0;
+      let out: unknown;
+      try { out = (el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }); }
+      finally { currentPath = prevPath; stateIdx = prevState; effectIdx = prevEffect; }
+      return expand(out, `${key}>`);
+    }
+    return [el, ...el.children.flatMap((item, i) => expand(item, `${path}.${i}`))];
+  };
+  const renderRoot = async () => {
+    let tree: El[] = [];
+    for (let i = 0; i < 6; i++) {
+      dirty = false; pending = [];
+      tree = expand(settingsRender!());
+      for (const effect of pending) effect();
+      await new Promise(setImmediate);
+      if (!dirty) break;
+    }
+    return tree;
+  };
+  const text = (v: unknown): string => Array.isArray(v) ? v.map(text).join('') : v && typeof v === 'object' ? text((v as El).children) : v == null || typeof v === 'boolean' ? '' : String(v);
+
+  // 1. Check View standalone with a single world: world switcher stays rendered beside + 新增世界 inside .dw-acts.
+  const { View } = plugin.__test('fish');
+  const singleWorldSlot = 'single';
+  slots.set(singleWorldSlot, { states: [], effects: [] });
+  currentPath = singleWorldSlot; stateIdx = 0; effectIdx = 0;
+  const singleTree = expand(View({ snap: { worldId: 'fish', name: '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null }, error: null, tick: 0, refresh: () => {}, worlds: ['fish'], onSelectWorld: () => {} }), singleWorldSlot);
+  const acts = singleTree.find(el => el.props?.className === 'dw-acts')!;
+  assert.ok(acts, 'renders action bar in header');
+  const actChildren = acts.children.filter(Boolean) as El[];
+  const switcherIdx = actChildren.findIndex(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'));
+  const addIdx = actChildren.findIndex(el => el.type === 'button' && text(el).includes('新增世界'));
+  assert.ok(switcherIdx !== -1, 'world switcher dropdown stays visible even with a single world');
+  assert.ok(addIdx !== -1 && switcherIdx === addIdx - 1, 'world switcher sits immediately beside + 新增世界');
+
+  // 2. Opening WorldSettings uses defaultWorldId ('tata'), and switching persists via PUT + localStorage.
+  const tree1 = await renderRoot();
+  assert.ok(!tree1.some(el => el.type === 'label' && text(el).startsWith('世界 ')), 'no raw unstyled top label above console');
+  const select1 = tree1.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!;
+  assert.equal(select1.props!.value, 'tata');
+  assert.match(text(tree1), /塔塔的世界/);
+
+  select1.props!.onChange({ target: { value: 'fish' } });
+  const tree2 = await renderRoot();
+  assert.equal(puts.length, 1);
+  assert.deepEqual(JSON.parse(puts[0].body), { worldId: 'fish' });
+  assert.equal(storage.get('dsh-world.selected'), 'fish');
+  const select2 = tree2.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!;
+  assert.equal(select2.props!.value, 'fish');
+  assert.match(text(tree2), /小鱼的世界/);
+
+  // 3. Reopening without server defaultWorldId falls back to localStorage ('fish'); stale localStorage falls back to worldIds[0].
+  slots.clear();
+  defaultWorldId = '';
+  const tree3 = await renderRoot();
+  assert.equal(tree3.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!.props!.value, 'fish');
+
+  slots.clear();
+  storage.set('dsh-world.selected', 'deleted-world');
+  const tree4 = await renderRoot();
+  assert.equal(tree4.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!.props!.value, 'fish');
+});

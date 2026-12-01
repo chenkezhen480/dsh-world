@@ -83,3 +83,21 @@ test('the world list takes a new world only as a write from this machine, and sa
   assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['jingjing'], nextOffset: null });
   assert.equal((await ask(worldListRoute(new Map([['jingjing', []]])), 'POST', WRITE, { worldId: 'x' })).status, 405, 'a list that cannot add says so');
 });
+
+test('the world list remembers the last selected world across openings and drops stale ones', async () => {
+  let saved: string | undefined;
+  const route = worldListRoute(
+    new Map([['alpha', []], ['beta', []]]),
+    undefined,
+    { get: () => saved, set: id => { saved = id; } },
+  );
+  assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['alpha', 'beta'], nextOffset: null });
+  assert.equal((await ask(route, 'PUT', { 'content-type': 'application/json' }, { worldId: 'beta' })).status, 400, 'requires write header');
+  assert.equal((await ask(route, 'PUT', { ...WRITE, 'sec-fetch-site': 'cross-site' }, { worldId: 'beta' })).status, 403);
+  assert.equal((await ask(route, 'PUT', WRITE, { worldId: 'missing' })).status, 400, 'refuses unknown worlds');
+  assert.deepEqual(await ask(route, 'PUT', WRITE, { worldId: ' beta ' }), { status: 200, body: { ok: true, worldId: 'beta' } });
+  assert.equal(saved, 'beta');
+  assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['alpha', 'beta'], nextOffset: null, defaultWorldId: 'beta' });
+  saved = 'removed';
+  assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['alpha', 'beta'], nextOffset: null }, 'stale saved world falls back on client');
+});

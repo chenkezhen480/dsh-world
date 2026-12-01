@@ -51,7 +51,7 @@ import { createChannelSessions } from './ecosystem/shared/sessions.ts';
 import { canonicalPath, createArchiveSelection, createWorkspaceMembership } from './archiveSelection.ts';
 import { inWorld } from './sourceArchive.ts';
 import { addWorldEntry } from './worldAdd.ts';
-import { validWorldId, worldListRoute, worldPath } from './worldRoutes.ts';
+import { validWorldId, worldListRoute, worldPath, type SelectedWorldStore } from './worldRoutes.ts';
 import { createWorkspacePermissions } from './workspacePermissions.ts';
 import { createPhotoStore, type PhotoStore } from './life/photos.ts';
 import { createPackageInstaller, ownPackage, type ProfileContext } from './packageInstall.ts';
@@ -620,7 +620,12 @@ export function apply(ctx: Context, config: Config): void {
         if (!patchFile) throw new Error('宿主没有给出配置文件的位置，请手动添加（见 README「添加第二个世界」）');
         addWorldEntry(patchFile, id, companionName);
       });
-      worlds.unregisterList ??= webServer.register(worldListRoute(worlds.consoles, addWorld));
+      const selectedFile = join(dshHome, 'worlds', '.selected-world');
+      const selected: SelectedWorldStore = {
+        get: () => { try { return existsSync(selectedFile) ? readFileSync(selectedFile, 'utf8').trim() || undefined : undefined; } catch { return undefined; } },
+        set: id => { mkdirSync(dirname(selectedFile), { recursive: true }); durableWrite(selectedFile, `${id}\n`); },
+      };
+      worlds.unregisterList ??= webServer.register(worldListRoute(worlds.consoles, addWorld, selected));
       worlds.consoles.set(worldId, config.allowedHosts);
       return () => {
         worlds.consoles.delete(worldId);

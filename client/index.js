@@ -80,16 +80,16 @@
       '--glow:color-mix(in srgb,var(--gold) 22%,transparent);--warn:#c4553a;--serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;',
       'max-width:780px;display:flex;flex-direction:column;gap:18px;font-size:13px;line-height:1.65;color:var(--ink)}',
       '.dw *{box-sizing:border-box}',
-      '.dw-head{position:relative;display:flex;align-items:flex-end;gap:16px;padding:18px 20px 16px;border:1px solid var(--line);border-radius:14px;',
+      '.dw-head{position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 16px;padding:18px 20px 16px;border:1px solid var(--line);border-radius:14px;',
       'background:radial-gradient(120% 140% at 100% 0%,var(--glow),transparent 55%),var(--paper);overflow:hidden}',
       '.dw-head:after{content:"";position:absolute;left:20px;right:20px;bottom:0;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);opacity:.55}',
-      '.dw-title{flex:1;min-width:0}.dw-title small{display:block;letter-spacing:.24em;font-size:10px;text-transform:uppercase;color:var(--soft)}',
+      '.dw-title{flex:1 1 200px;min-width:0}.dw-title small{display:block;letter-spacing:.24em;font-size:10px;text-transform:uppercase;color:var(--soft)}',
       '.dw-title h2{margin:2px 0 0;font:600 24px/1.25 var(--serif);letter-spacing:.04em}',
       '.dw-state{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--soft);margin-top:6px}',
       '.dw-dot{width:8px;height:8px;border-radius:50%;background:var(--soft);opacity:.6}',
       '.dw-on .dw-dot{background:var(--gold);opacity:1;box-shadow:0 0 0 0 var(--glow);animation:dw-breathe 2.6s ease-in-out infinite}',
       '@keyframes dw-breathe{0%,100%{box-shadow:0 0 0 0 var(--glow)}50%{box-shadow:0 0 0 7px transparent}}',
-      '.dw-power{font:600 13px var(--serif);letter-spacing:.2em;padding:9px 20px 9px 22px;border-radius:999px;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s;',
+      '.dw-power{font:600 13px/1.2 var(--serif);letter-spacing:.2em;white-space:nowrap;padding:8px 20px 8px 22px;border-radius:999px;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s;',
       'border:1px solid var(--gold);background:var(--gold);color:#fffaf0;box-shadow:0 6px 18px -8px var(--gold)}',
       '.dw-power:hover{transform:translateY(-1px);box-shadow:0 10px 22px -8px var(--gold)}',
       '.dw-power.stop{background:transparent;color:var(--ink);border-color:var(--line);box-shadow:none}.dw-power.stop:hover{border-color:var(--warn);color:var(--warn)}',
@@ -97,9 +97,19 @@
       '.dw-turns{margin-top:10px;font-size:12px;font-variant-numeric:tabular-nums}.dw-turns-head{font-size:11px;letter-spacing:.04em;margin-bottom:2px}',
       '.dw-turn{padding:6px 0;border-top:1px solid var(--line)}.dw-turn-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.dw-turn-top b{font-weight:600}',
       '.dw-turn-what{margin-top:2px;overflow-wrap:anywhere}.dw-turn-tools{font-size:11px;overflow-wrap:anywhere}.dw-turns .dw-miss{color:var(--warn)}',
-      '.dw-head{flex-wrap:wrap}.dw-acts{display:flex;align-items:center;gap:10px}',
-      '.dw-ghost{font:500 12px var(--serif);letter-spacing:.14em;padding:8px 16px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--soft);transition:border-color .2s,color .2s}',
+      '.dw-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}',
+      '.dw-ghost{font:500 12px/1.2 var(--serif);letter-spacing:.14em;white-space:nowrap;padding:8px 16px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--soft);transition:border-color .2s,color .2s}',
       '.dw-ghost:hover,.dw-ghost.on{border-color:var(--gold);color:var(--ink)}',
+      '.dw select.dw-world-select{appearance:base-select;min-width:104px;max-width:188px;font:500 12px/1.2 var(--serif);letter-spacing:.08em;padding:8px 14px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:color-mix(in srgb,currentColor 4%,transparent);color:var(--ink);transition:border-color .2s,background .2s,box-shadow .2s}',
+      '.dw select.dw-world-select:hover,.dw select.dw-world-select:open{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}',
+      '.dw select.dw-world-select:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--glow)}',
+      '.dw select.dw-world-select::picker-icon{color:var(--soft);transition:transform .2s,color .2s}',
+      '.dw select.dw-world-select:open::picker-icon{color:var(--gold);transform:rotate(180deg)}',
+      '.dw select.dw-world-select::picker(select){appearance:base-select;margin-top:6px;padding:4px;border-radius:12px;border:1px solid var(--line);background:var(--dsw-alias-background-primary,Canvas);color:var(--ink);box-shadow:0 14px 30px -12px color-mix(in srgb,#000 35%,transparent)}',
+      '.dw select.dw-world-select option{padding:7px 12px;border-radius:8px;font:500 12px/1.4 var(--serif);letter-spacing:.05em;color:var(--ink);background:var(--dsw-alias-background-primary,Canvas);cursor:pointer}',
+      '.dw select.dw-world-select option:hover,.dw select.dw-world-select option:focus-visible{background:var(--glow)}',
+      '.dw select.dw-world-select option:checked{font-weight:600}',
+      '.dw select.dw-world-select option::checkmark{color:var(--gold);font-size:11px}',
       '.dw-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.dw-seg button{font:inherit;border:0;border-left:1px solid var(--line);background:transparent;color:inherit;padding:6px 14px;cursor:pointer;transition:background .2s}',
       '.dw-seg button:first-child{border-left:0}.dw-seg button:hover{background:var(--glow)}.dw-seg button.on{background:var(--gold);color:#fffaf0}.dw-seg button:disabled{opacity:.45;cursor:default}',
       '.dw-newworld{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:2px;padding-top:14px;border-top:1px dashed var(--line);animation:dw-rise .3s both}',
@@ -1454,13 +1464,14 @@
       var newNameState = useState(''), newName = newNameState[0], setNewName = newNameState[1]
       var addMsgState = useState(''), addMsg = addMsgState[0], setAddMsg = addMsgState[1]
       var addBusyState = useState(false), addBusy = addBusyState[0], setAddBusy = addBusyState[1]
+      var worldOptions = list(props.worlds).length ? props.worlds : (snap.worldId ? [snap.worldId] : [])
       /** 新增的世界写进 profile 配置；宿主启动时才读配置，所以要重启 DSH 后才出现。 */
       function add() {
         if (!newId.trim()) { setAddMsg('请填世界的名字'); return }
         setAddBusy(true); setAddMsg('')
         addWorld(newId.trim(), newName.trim()).then(function (added) {
           setAddBusy(false); setNewId(''); setNewName('')
-          setAddMsg('已添加「' + added.worldId + '」。重启 DSH 后在最上面选它，再按「开始」。')
+          setAddMsg('已添加「' + added.worldId + '」。重启 DSH 后在「新增世界」旁选它，再按「开始」。')
         }, function (e) { setAddBusy(false); setAddMsg('添加失败：' + (e.message || e)) })
       }
       function power() {
@@ -1477,6 +1488,17 @@
               error ? h('span', { className: 'dw-bad' }, ' · 刷新失败：' + error) : null,
               fail ? h('span', { className: 'dw-bad' }, ' · ' + fail) : null)),
           h('div', { className: 'dw-acts' },
+            worldOptions.length ? h('select', {
+              className: 'dw-world-select',
+              name: 'world',
+              'aria-label': '切换世界',
+              title: '切换世界',
+              value: snap.worldId || worldOptions[0],
+              onChange: function (e) {
+                var next = e.target.value
+                if (typeof props.onSelectWorld === 'function' && next && next !== snap.worldId) props.onSelectWorld(next)
+              },
+            }, worldOptions.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
             h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setAddMsg('') } }, '＋ 新增世界'),
             h('button', { className: 'dw-power' + (running ? ' stop' : ''), disabled: busy, onClick: power }, busy ? '……' : running ? '停止' : '开始')),
           adding ? h('div', { className: 'dw-newworld' },
@@ -1484,7 +1506,7 @@
             h('input', { type: 'text', 'aria-label': '我叫什么', placeholder: '我叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
             h('button', { className: 'dw-btn primary', disabled: addBusy, onClick: add }, addBusy ? '添加中…' : '添加'),
             h('button', { className: 'dw-btn', onClick: function () { setAdding(false); setAddMsg('') } }, '取消'),
-            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在最上面选它，再按「开始」。')) : null),
+            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null),
         h('nav', { className: 'dw-tabs' }, TABS.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (tab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
         tab === 'persona' || tab === 'prompt' ? h('div', { className: 'dw-pane' },
           h(HomeApply, { snap: snap, refresh: props.refresh }),
@@ -1508,7 +1530,7 @@
           panel ? h(Panel, { kind: panel, onClose: function () { setPanel(null) } }) : null)
     }
 
-    function Console() {
+    function Console(props) {
       var snapState = useState(null), snap = snapState[0], setSnap = snapState[1]
       var errorState = useState(null), error = errorState[0], setError = errorState[1]
       var offState = useState(false), off = offState[0], setOff = offState[1]
@@ -1539,22 +1561,37 @@
       }, [])
       if (off) return h('div', { className: 'dw' }, h('div', { className: 'dw-muted' }, '世界控制台需要桌面版宿主'))
       if (!snap) return h('div', { className: 'dw' }, error ? h('div', { className: 'dw-bad' }, '读取失败：' + error) : h('div', { className: 'dw-muted' }, '读取中…'))
-      return h(View, { snap: snap, error: error, tick: tick, refresh: function () { if (loadRef.current) loadRef.current() } })
+      return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
     return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Panel: Panel, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
-  async function loadWorldIds() {
-    var ids = [], offset = 0
+  var SELECTED_WORLD_KEY = 'dsh-world.selected'
+  function readSavedWorld() {
+    try { return (window.localStorage && window.localStorage.getItem(SELECTED_WORLD_KEY)) || '' } catch (e) { return '' }
+  }
+  function writeSavedWorld(worldId) {
+    try { if (window.localStorage && worldId) window.localStorage.setItem(SELECTED_WORLD_KEY, worldId) } catch (e) {}
+  }
+  async function loadWorldSelection() {
+    var ids = [], offset = 0, defaultWorldId = ''
     do {
       var response = await fetch(worldsPath + '?limit=100&offset=' + offset, { cache: 'no-store' })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       var page = await response.json()
       ids.push.apply(ids, page.worldIds)
+      if (!defaultWorldId && typeof page.defaultWorldId === 'string') defaultWorldId = page.defaultWorldId
       offset = page.nextOffset
     } while (offset !== null)
-    return ids
+    return { ids: ids, defaultWorldId: defaultWorldId }
+  }
+  /** 记住上次选择的世界，关闭重开设置或重启 DSH 后默认打开它。 */
+  async function saveWorldSelection(worldId) {
+    writeSavedWorld(worldId)
+    try {
+      await fetch(worldsPath, { method: 'PUT', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId }) })
+    } catch (e) {}
   }
   /** 往 profile 的配置里加一个世界；宿主启动时才读配置，所以要重启后才出现。 */
   async function addWorld(worldId, companionName) {
@@ -1571,7 +1608,7 @@
       var h = react.createElement
       function SelectedWorld(props) {
         var components = react.useState(function () { return worldConsole(react, props.worldId) })[0]
-        return h(components.Console)
+        return h(components.Console, { worlds: props.worlds, onSelectWorld: props.onSelectWorld })
       }
       function WorldSettings() {
         var idsState = react.useState(null), ids = idsState[0], setIds = idsState[1]
@@ -1579,18 +1616,28 @@
         var errorState = react.useState(''), error = errorState[0], setError = errorState[1]
         react.useEffect(function () {
           var alive = true
-          loadWorldIds().then(function (items) {
-            if (alive) { setIds(items); select(items[0] || '') }
+          loadWorldSelection().then(function (result) {
+            if (!alive) return
+            var saved = readSavedWorld()
+            var initial = result.defaultWorldId && result.ids.indexOf(result.defaultWorldId) !== -1
+              ? result.defaultWorldId
+              : saved && result.ids.indexOf(saved) !== -1
+                ? saved
+                : (result.ids[0] || '')
+            if (initial) writeSavedWorld(initial)
+            setIds(result.ids); select(initial)
           }, function (e) { if (alive) setError(String(e.message || e)) })
           return function () { alive = false }
         }, [])
+        function choose(nextId) {
+          if (!nextId || nextId === selected) return
+          select(nextId)
+          void saveWorldSelection(nextId)
+        }
         if (error) return h('p', { role: 'alert' }, '读取世界列表失败：' + error)
         if (!ids) return h('p', null, '读取中…')
         if (!selected) return h('p', null, '没有已加载的世界')
-        return h('div', null,
-          ids.length > 1 ? h('label', null, '世界 ', h('select', { value: selected, onChange: function (event) { select(event.target.value) } },
-            ids.map(function (id) { return h('option', { key: id, value: id }, id) }))) : null,
-          h(SelectedWorld, { key: selected, worldId: selected }))
+        return h('div', null, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
       }
 
       var exports = { inject: ['slots'] }
