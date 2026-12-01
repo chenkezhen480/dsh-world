@@ -344,7 +344,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     /** The WeChat line is worked out first and never waits on her tools; if they fail, that is a fault and the line still goes out. */
     async function alarmContext(now: Date): Promise<string | undefined> {
-      const presence = wechat?.presence(now);
+      const presence = [wechat?.presence(now), qqNative?.presence(now)].filter(Boolean).join('\n') || undefined;
       try {
         const facts = await computer?.alarmFacts();
         faults.clear('computer-alarm');
@@ -381,6 +381,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     function stopCottage(): void { unregisterCottageNews?.(); unregisterCottageNews = undefined; cottage = undefined; faults.clear('cottage-module'); }
     let qqChannels: ReturnType<typeof createChannelSessions> | undefined;
+    let unregisterQqNews: (() => void) | undefined;
     let adapter: AdapterSupervisor | undefined;
     let channels: ReturnType<typeof createChannelSessions> | undefined;
     let unregisterWechat: (() => void) | undefined;
@@ -459,13 +460,14 @@ export function apply(ctx: Context, config: Config): void {
           }),
         });
         qqNative.start();
+        unregisterQqNews = elsewhere.register(qqNative.elsewhere);
         faults.clear('qq');
       } catch (error) {
         stopQqNative();
         faults.set('qq', `QQ 模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error);
       }
     }
-    function stopQqNative(): void { qqNative?.stop(); qqNative = undefined; qqChannels?.stop(); qqChannels = undefined; faults.clear('qq'); }
+    function stopQqNative(): void { unregisterQqNews?.(); unregisterQqNews = undefined; qqNative?.stop(); qqNative = undefined; qqChannels?.stop(); qqChannels = undefined; faults.clear('qq'); }
     async function startLife(resumed: boolean): Promise<void> {
       if (!lifeStore || life) return;
       let current: LifeRuntime | undefined;

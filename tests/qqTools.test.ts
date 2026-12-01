@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { hostFixture, textResponse } from './hostFixture.ts';
+import { createQqNativeModule, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
+
+const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+
+const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
+  enabled: true,
+  wsUrl: 'ws://127.0.0.1:1',
+  accessToken: '',
+  allowPrivate: ['100'],
+  ownerQQ: '100',
+  allowGroups: ['200'],
+  autoReply: true,
+  contextMessages: 6,
+  batchQuietMs: 0,
+  groupTrigger: 'mention',
+  groupTriggers: {},
+  groupKeywords: [],
+  mutedUntil: '',
+  forwardOwn: true,
+  aliases: { '100': '小明', '200': '测试群' },
+  snowlumaHome: '',
+  supervise: false,
+  bindHomeSession: 'none',
+  bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
+  ...over,
+});
+
+function toolCtx() {
+  const controller = new AbortController();
+  return {
+    signal: controller.signal,
+    deferContext() {},
+    abort: () => controller.abort(),
+  } as unknown as import('@deepseek-ai/dsh-tools').ToolRunContext;
+}
+
+test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_file 与 elsewhere/presence 集成', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('收到'));
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('qq-tools-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const outsideAgent = (await ctx.agents.create({ sessionId: SessionId('qq-tools-outside'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+
+  const roomDir = mkdtempSync(join(tmpdir(), 'qq-tools-room-'));
+  t.after(() => rmSync(roomDir, { recursive: true, force: true }));
+  const incomingDir = join(roomDir, 'qq收到的文件');
+  mkdirSync(incomingDir, { recursive: true });
+  writeFileSync(join(incomingDir, 'note.txt'), '房间里的附件正文', 'utf8');
+  writeFileSync(join(incomingDir, 'doc.pdf'), Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]));
+  const outsideFile = join(roomDir, 'secret.txt');
+  writeFileSync(outsideFile, '不该直接读到的文件', 'utf8');
+
+  const sent: Array<{ kind: string; to: string; parts: string | QqPart[] }> = [];
+  const pokes: Array<{ groupId?: string; userId: string }> = [];
+  const qzones: string[] = [];
+  const recalls: string[] = [];
+  const reacts: Array<{ messageId: string; emojiId: string }> = [];
+  let historyCalls = 0;
+  let historyFail = false;
+  let opts: QqTransportOptions | undefined;
+
+  const transportFactory = (options: QqTransportOptions): QqTransport => {
+    opts = options;
+    return {
+      async start() {},
+      async stop() {},
+      getState: () => 'online',
+      async sendGroup(groupId, parts) { sent.push({ kind: 'group', to: groupId, parts }); return { messageId: String(sent.length) }; },
+      async sendPrivate(userId, parts) { sent.push({ kind: 'private', to: userId, parts }); return { messageId: String(sent.length) }; },
+      async getGroupHistory(groupId, count = 10) {
+        historyCalls += 1;
+        if (historyFail) throw new Error('not supported');
+        return [{ id: 'h1', userId: '10001', name: '群友A', time: Math.floor(Date.now() / 1000) - 60, text: `历史消息(${groupId},${count})` }];
+      },
+      async sendPoke(target) { pokes.push(target); },
+      async publishQzone(content) { qzones.push(content); return { tid: 'qz1' }; },
+      async deleteMessage(messageId) { recalls.push(messageId); },
+      async setMsgEmojiLike(messageId, emojiId) { reacts.push({ messageId, emojiId }); },
+      async getGroupMemberList() {
+        return [
+          { userId: '101', nickname: '阿轩', card: '轩轩', role: 'owner' },
+          { userId: '102', nickname: '小鱼', card: '', role: 'member' },
+        ];
+      },
+    };
+  };
+
+  const qq = createQqNativeModule({
+    ctx,
+    roomDir,
+    inWorld: session => session.id === homeAgent.id,
+    home: async () => homeAgent,
+    config: () => configOf(),
+    logger: quiet,
+    transport: transportFactory,
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  // Scoped tools attached only to inWorld agent
+  const qqChats = homeAgent.ctx.tools.get('qq_chats', homeAgent);
+  const qqHistory = homeAgent.ctx.tools.get('qq_history', homeAgent);
+  const qqSend = homeAgent.ctx.tools.get('qq_send', homeAgent);
+  const qqRecall = homeAgent.ctx.tools.get('qq_recall', homeAgent);
+  const qqReact = homeAgent.ctx.tools.get('qq_react', homeAgent);
+  const qqMembers = homeAgent.ctx.tools.get('qq_members', homeAgent);
+  const qqFile = homeAgent.ctx.tools.get('qq_file', homeAgent);
+  assert.ok(qqChats && qqHistory && qqSend && qqRecall && qqReact && qqMembers && qqFile, 'all 7 qq tools should be registered for inWorld agent');
+  assert.equal(outsideAgent.ctx.tools.get('qq_chats', outsideAgent), undefined, 'outside agent must not get qq tools');
+
+  // Unmentioned group message becomes unread in elsewhere
+  opts!.onGroupMessage?.({
+    kind: 'group',
+    groupId: '200',
+    userId: '10001',
+    messageId: 'm1',
+    selfId: '9',
+    time: Math.floor(Date.now() / 1000) - 120,
+    text: '群里聊了两句',
+    sender: { nickname: '群友A', card: null },
+    segments: [{ type: 'text', data: { text: '群里聊了两句' } }],
+  });
+
+  const newsBefore = qq.elsewhere.news(new Date());
+  assert.equal(newsBefore.length, 1);
+  assert.match(newsBefore[0]!.text, /QQ 群「测试群」1 条我还没看到，最后是群友A/);
+
+  const chatsRes = JSON.parse(await qqChats.execute({}, toolCtx()) as string);
+  assert.equal(chatsRes.chats.length, 2);
+  assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '200').unread, 1);
+  assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '100').isOwner, true);
+
+  // qq_history reads via OneBot & clears unread
+  const hist1 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
+  assert.equal(historyCalls, 1);
+  assert.equal(hist1.source, 'onebot');
+  assert.equal(hist1.messages[0].text, '历史消息(200,5)');
+  assert.equal(qq.elsewhere.news(new Date()).length, 0);
+
+  // Fallback to cache when OneBot getGroupHistory fails
+  historyFail = true;
+  const hist2 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
+  assert.equal(hist2.source, 'cache');
+  assert.equal(hist2.messages[0].text, '群里聊了两句');
+
+  // Whitelist guard
+  await assert.rejects(() => qqHistory.execute({ targetId: '999', kind: 'group' }, toolCtx()), /不在白名单/);
+  await assert.rejects(() => qqSend.execute({ action: 'message', kind: 'private', targetId: '999', text: 'hi' }, toolCtx()), /不在白名单/);
+  await assert.rejects(() => qqMembers.execute({ groupId: '999' }, toolCtx()), /不在白名单/);
+
+  // qq_send: message, poke, qzone
+  await qqSend.execute({ action: 'message', kind: 'group', targetId: '200', text: '我来接话了' }, toolCtx());
+  await qqSend.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, toolCtx());
+  await qqSend.execute({ action: 'qzone', text: '今天天气不错' }, toolCtx());
+  assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }]);
+  assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
+  assert.deepEqual(qzones, ['今天天气不错']);
+
+  // qq_recall & qq_react
+  await qqRecall.execute({ messageId: '-239574434' }, toolCtx());
+  assert.deepEqual(recalls, ['-239574434']);
+  await assert.rejects(() => qqRecall.execute({ messageId: 'bad-id' }, toolCtx()), /platformMessageId/);
+  await qqReact.execute({ messageId: '42', emoji: '赞' }, toolCtx());
+  await qqReact.execute({ messageId: '43', emoji: '78' }, toolCtx());
+  assert.deepEqual(reacts, [{ messageId: '42', emojiId: '66' }, { messageId: '43', emojiId: '78' }]);
+
+  // qq_members
+  const memOut = await qqMembers.execute({ groupId: '200', search: '小鱼' }, toolCtx()) as string;
+  assert.ok(memOut.includes('102'));
+  assert.ok(!memOut.includes('101'));
+
+  // qq_file: reads room incoming file by bare name & full path, rejects outside paths, URLs, and binary PDFs
+  const fileOut = await qqFile.execute({ path: 'note.txt' }, toolCtx()) as string;
+  assert.match(fileOut, /房间里的附件正文/);
+  const fullPathOut = await qqFile.execute({ path: join(incomingDir, 'note.txt') }, toolCtx()) as string;
+  assert.match(fullPathOut, /房间里的附件正文/);
+  const pdfOut = await qqFile.execute({ path: 'doc.pdf' }, toolCtx()) as string;
+  assert.match(pdfOut, /二进制/);
+  await assert.rejects(() => qqFile.execute({ path: outsideFile }, toolCtx()), /已存到/);
+  await assert.rejects(() => qqFile.execute({ path: 'https://example.com/a.txt' }, toolCtx()), /直链/);
+
+  // presence() summarizes quiet chats
+  const quietSummary = qq.presence(new Date());
+  assert.ok(quietSummary && quietSummary.includes('QQ：「测试群」'));
+
+  // stop() detaches all 7 tools cleanly
+  qq.stop();
+  for (const name of ['qq_chats', 'qq_history', 'qq_send', 'qq_recall', 'qq_react', 'qq_members', 'qq_file']) {
+    assert.equal(homeAgent.ctx.tools.get(name, homeAgent), undefined);
+  }
+});
