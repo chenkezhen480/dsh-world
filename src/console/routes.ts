@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
-import { PERSONA_LAYERS, type Persona } from '../persona.ts';
+import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
 import type { TemplateGap } from '../templateGaps.ts';
 import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxIgnore, MAX_INBOX_IGNORE, MAX_INBOX_NAME } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
@@ -95,9 +95,11 @@ const bad = (error: string): JsonResult => ({ status: 400, body: { error } });
 
 function persona(body: Record<string, unknown> | undefined): Partial<Persona> | undefined {
   if (!body) return undefined;
-  const entries = Object.entries(body);
-  if (!entries.every(([key, value]) => (PERSONA_LAYERS as readonly string[]).includes(key) && typeof value === 'string')) return undefined;
-  return Object.fromEntries(entries) as Partial<Persona>;
+  const { [LEGACY_PERSONA_IDENTITY]: legacyIdentity, ...layers } = body;
+  if (legacyIdentity !== undefined && typeof legacyIdentity !== 'string') return undefined;
+  if (!Object.entries(layers).every(([key, value]) => (PERSONA_LAYERS as readonly string[]).includes(key) && typeof value === 'string')) return undefined;
+  if (legacyIdentity !== undefined && layers.我是谁 === undefined) layers.我是谁 = legacyIdentity;
+  return layers as Partial<Persona>;
 }
 async function write(actions: ConsoleActions, path: string, body: Record<string, unknown> | undefined): Promise<JsonResult> {
   switch (path) {

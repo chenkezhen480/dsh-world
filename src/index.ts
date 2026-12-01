@@ -36,6 +36,7 @@ import { qqRoute } from './ecosystem/qq/route.ts';
 import { createConsoleDoors, discoverSnowlumaHome } from './ecosystem/qq/panel.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
+import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
@@ -91,7 +92,7 @@ export const Config = z.object({
     batchQuietMs: z.number().default(10_000),
     // 群里什么时候接话。量出来的事实是：不做这个判断的话，群里每句都会让她跑完一轮、还往群里冒一条
     // （她自己会在话里写「这句不接」，但那句话本身也发到群里了）。默认只接被叫到的。
-    groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用她的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
+    groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
     // 每个群自己那条规矩，键是群号：{ '681528723': 'all' }。没写的群照上面的 groupTrigger 走。
     // 面板上每个群一行，改完不用重启通道；群号填错的、值认不出的，都当没写 —— 不能让一个填坏的群从此不开口。
     groupTriggers: z.dict(z.union([z.const('mention').description('只接被叫到的'), z.const('all').description('每句都接')])).default({}),
@@ -105,7 +106,7 @@ export const Config = z.object({
     supervise: z.boolean().default(true),
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
-    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用她的家会话'), z.const('all').description('都用她的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
+    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用我的家会话'), z.const('all').description('都用我的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
     // 阳台：给这台机器上别的程序留的一条线。口令空着就由插件自己生成一条并存在世界目录里。
     bridge: z.object({
       port: z.number().default(0),
@@ -125,6 +126,7 @@ export const Config = z.object({
 interface WebServer { register(route: ReturnType<typeof consoleRoute> | ReturnType<typeof bridgeRoute> | ReturnType<typeof compactRoute> | ReturnType<typeof qqRoute> | ReturnType<typeof worldListRoute>): () => void }
 interface ProfileWorlds {
   rooms: Map<string, { path: string; authorize(session: Session): symbol | false | undefined }>;
+  promptAssemblies: WorldPromptAssemblies;
   consoles: Map<string, readonly string[]>;
   profileEdits: Promise<void>;
   unregisterList?: () => void;
@@ -133,9 +135,10 @@ interface ProfileWorlds {
 function profileWorlds(root: Context): ProfileWorlds {
   const existing = root.get('dshWorldProfile') as ProfileWorlds | undefined;
   if (existing) return existing;
-  const worlds: ProfileWorlds = { rooms: new Map(), consoles: new Map(), profileEdits: Promise.resolve() };
+  // The root request guard survives a reload of a world's modules.
+  const worlds: ProfileWorlds = { rooms: new Map(), promptAssemblies: new WeakMap(), consoles: new Map(), profileEdits: Promise.resolve() };
   root.provide('dshWorldProfile', worlds);
-  guardWorldContext(root, (session, worldId) => {
+  guardWorldContext(root, worlds.promptAssemblies, (session, worldId) => {
     if (worldId !== undefined) return worlds.rooms.get(worldId)?.authorize(session);
     for (const room of worlds.rooms.values()) {
       const token = room.authorize(session);
@@ -231,7 +234,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -286,13 +289,10 @@ export function apply(ctx: Context, config: Config): void {
     lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
     let life: LifeRuntime | undefined;
     const hostAbort = new AbortController();
-    const sdkAvailable = () => { try { import.meta.resolve('@snowluma/sdk'); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND') return false; throw error; } };
     const profile = () => lifeCtx.get('profileContext') as ProfileContext | undefined;
-    const qqSdk = createPackageInstaller({ name: '@snowluma/sdk', label: 'SnowLuma SDK', available: sdkAvailable, profile, signal: hostAbort.signal });
     /** Her room page, where this profile has it installed. */
     const room = () => roomStatus(() => installedRoom(profileDir()));
     const roomPackage = createPackageInstaller({ name: ROOM_PACKAGE, label: '小屋', available: () => room().current, profile, signal: hostAbort.signal });
-    let qqChange = 0;
     const homeApply = createHomeApply({
       ctx: lifeCtx,
       home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
@@ -340,17 +340,17 @@ export function apply(ctx: Context, config: Config): void {
           companion: () => names().companion, notice: text => life?.notice(text) });
         computer.setDesktop(power.desktopEnabled());
         faults.clear('computer-module');
-      } catch (error) { faults.set('computer-module', `她的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
+      } catch (error) { faults.set('computer-module', `我的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
     }
     /** The WeChat line is worked out first and never waits on her tools; if they fail, that is a fault and the line still goes out. */
     async function alarmContext(now: Date): Promise<string | undefined> {
-      const presence = wechat?.presence(now);
+      const presence = [wechat?.presence(now), qqNative?.presence(now)].filter(Boolean).join('\n') || undefined;
       try {
         const facts = await computer?.alarmFacts();
         faults.clear('computer-alarm');
         return [presence, facts].filter(Boolean).join('\n') || undefined;
       } catch (error) {
-        faults.set('computer-alarm', `她闹钟前的工具没能跑：${errorText(error)}`);
+        faults.set('computer-alarm', `我的闹钟前工具没能运行：${errorText(error)}`);
         return presence;
       }
     }
@@ -369,7 +369,7 @@ export function apply(ctx: Context, config: Config): void {
     async function startCottage(): Promise<void> {
       if (cottage || !power.cottageEnabled()) return;
       const installed = room();
-      if (!installed.current) { faults.set('cottage-module', '她的小屋开着，但小屋没装好或版本不对，请在「小屋」标签里安装或更新'); return; }
+      if (!installed.current) { faults.set('cottage-module', '我的小屋开着，但小屋没装好或版本不对，请在「小屋」标签里安装或更新'); return; }
       try {
         const layout = await loadLayout(installedRoom(profileDir())!.dir);
         // The world may have stopped, or the switch gone off, while the room package was read.
@@ -377,10 +377,11 @@ export function apply(ctx: Context, config: Config): void {
         cottage = createCottageModule({ worldDir, layout, timeZone: config.timeZone, partner: () => names().partner, isHome: id => isHome(id) });
         unregisterCottageNews = elsewhere.register(cottage.elsewhere);
         faults.clear('cottage-module');
-      } catch (error) { faults.set('cottage-module', `她的小屋没能打开：${errorText(error)}`); lifeCtx.logger.error(error); }
+      } catch (error) { faults.set('cottage-module', `我的小屋没能打开：${errorText(error)}`); lifeCtx.logger.error(error); }
     }
     function stopCottage(): void { unregisterCottageNews?.(); unregisterCottageNews = undefined; cottage = undefined; faults.clear('cottage-module'); }
     let qqChannels: ReturnType<typeof createChannelSessions> | undefined;
+    let unregisterQqNews: (() => void) | undefined;
     let adapter: AdapterSupervisor | undefined;
     let channels: ReturnType<typeof createChannelSessions> | undefined;
     let unregisterWechat: (() => void) | undefined;
@@ -413,8 +414,6 @@ export function apply(ctx: Context, config: Config): void {
       const q = config.qqNative;
       if (qqNative || !q?.enabled || !power.qqEnabled()) return;
       try {
-        if (qqSdk.needsRestart()) throw new Error('SDK 已安装，请重启 DSH 后启用 QQ');
-        if (!sdkAvailable()) throw new Error('QQ 缺少 SnowLuma SDK，请关闭再开启 QQ，按需安装依赖');
         const { createQqNativeModule } = await import('./ecosystem/qq-native/index.ts');
         if (qqNative || life !== current || disposed || hostAbort.signal.aborted || !power.running() || !power.qqEnabled()) return;
         const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
@@ -461,13 +460,14 @@ export function apply(ctx: Context, config: Config): void {
           }),
         });
         qqNative.start();
+        unregisterQqNews = elsewhere.register(qqNative.elsewhere);
         faults.clear('qq');
       } catch (error) {
         stopQqNative();
         faults.set('qq', `QQ 模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error);
       }
     }
-    function stopQqNative(): void { qqNative?.stop(); qqNative = undefined; qqChannels?.stop(); qqChannels = undefined; faults.clear('qq'); }
+    function stopQqNative(): void { unregisterQqNews?.(); unregisterQqNews = undefined; qqNative?.stop(); qqNative = undefined; qqChannels?.stop(); qqChannels = undefined; faults.clear('qq'); }
     async function startLife(resumed: boolean): Promise<void> {
       if (!lifeStore || life) return;
       let current: LifeRuntime | undefined;
@@ -521,7 +521,7 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined, ...(qqSdk.needsRestart() ? { restartRequired: true } : {}) }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -562,40 +562,32 @@ export function apply(ctx: Context, config: Config): void {
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
         // Her use of the computer runs inside the browser module; switched on alone it would wait forever.
-        if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「她的浏览器」：她用电脑和它在同一个模块里';
+        if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「我的浏览器」才能启用「我用电脑」';
         if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
-        const change = patch.qq === undefined ? qqChange : ++qqChange;
-        let restartRequired = false;
-        if (patch.qq === true) {
-          try { restartRequired = await qqSdk.ensure(); hostAbort.signal.throwIfAborted(); faults.clear('qq-sdk'); }
-          catch (error) { const message = `QQ 依赖安装失败：${errorText(error)}`; faults.set('qq-sdk', message); return message; }
-          if (change !== qqChange) return 'QQ 开关已被更新，本次安装不会重新开启 QQ';
-        }
         power.setModules(patch);
         try {
           if (patch.wechat === false) await stopWechat();
           if (patch.wechat === true && life) await startWechat(life);
           if (patch.computer === false) stopComputer();
           if (patch.computer === true && life) startComputer();
-          if (patch.computer === true && life && !computer) return '她的浏览器模块没能启动，请查看健康状态';
+          if (patch.computer === true && life && !computer) return '我的浏览器模块没能启动，请查看健康状态';
           if (patch.cottage === false) stopCottage();
           if (patch.cottage === true && life) await startCottage();
-          if (patch.cottage === true && life && !cottage) return '她的小屋没能打开，请查看健康状态';
+          if (patch.cottage === true && life && !cottage) return '我的小屋没能打开，请查看健康状态';
           if (patch.desktop !== undefined) computer?.setDesktop(patch.desktop);
-          if (patch.desktop === true && computer && !computer.desktopOn()) return '她用电脑没能打开，请查看健康状态';
+          if (patch.desktop === true && computer && !computer.desktopOn()) return '我用电脑没能打开，请查看健康状态';
           // Not kept in world.json: every time it is on, the partner has just approved it.
           if (patch.foreground !== undefined) {
-            if (!computer) return '她的浏览器模块没有运行';
+            if (!computer) return '我的浏览器模块没有运行';
             const refused = await computer.setForeground(patch.foreground);
             if (refused) return refused;
           }
           if (patch.qq === false) stopQqNative();
-          if (patch.qq === true && life && !restartRequired) await startQqNative(life);
-          if (patch.qq === true && life && !restartRequired && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
+          if (patch.qq === true && life) await startQqNative(life);
+          if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
         } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
         finally { sources.invalidate(); }
         faults.clear('wechat');
-        if (restartRequired) return { restartRequired: true, message: 'SnowLuma SDK 已安装。请重启 DSH，QQ 会按已保存的开关启用。' };
         return undefined;
       },
       installRoom: async () => {
@@ -604,12 +596,12 @@ export function apply(ctx: Context, config: Config): void {
         finally { sources.invalidate(); }
       },
       setCottageWeather: (weather) => {
-        if (!cottage) return '她还没住进小屋（在「接入」里打开「她住进小屋」，世界要在运行）';
+        if (!cottage) return '我还没住进小屋（在「接入」里打开「我住进小屋」，世界要在运行）';
         try { cottage.setWeather(weather); return undefined; } finally { sources.invalidate(); }
       },
       showComputer: async () => {
-        if (!computer) return '她的浏览器模块没有运行';
-        try { await computer.show(); return undefined; } catch (error) { return `打不开她的浏览器：${errorText(error)}`; }
+        if (!computer) return '我的浏览器模块没有运行';
+        try { await computer.show(); return undefined; } catch (error) { return `打不开我的浏览器：${errorText(error)}`; }
       },
       restartWechatAdapter: async () => { if (!adapter) return false; try { await adapter.restart(); } finally { sources.invalidate(); } return true; },
       setWechatSettings: next => { power.setWechat(next); sources.invalidate(); },

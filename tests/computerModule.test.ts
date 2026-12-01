@@ -40,7 +40,7 @@ test('stopping clears the browser fault and the faults of her broken tool files'
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: null }), stop() {} };
   const module = createComputerModule({ worldDir, worldId: 'w', faults, store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never });
   module.status();
-  faults.set('computer', '她的浏览器没能打开：x');
+  faults.set('computer', '我的浏览器没能打开：x');
   assert.ok(faults.list().some(line => line.includes('broken.json')));
   module.stop();
   assert.deepEqual(faults.list(), []);
@@ -48,8 +48,8 @@ test('stopping clears the browser fault and the faults of her broken tool files'
 
 test('what this machine cannot run is said once, for the console row and its refusal alike', () => {
   assert.deepEqual(moduleLimits('win32', () => 'C:\\Edge\\msedge.exe'), {});
-  assert.deepEqual(moduleLimits('win32', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，她的浏览器要用其中一个。' });
-  assert.deepEqual(moduleLimits('darwin', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，她的浏览器要用其中一个。', desktop: '她用电脑目前只支持 Windows。' });
+  assert.deepEqual(moduleLimits('win32', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。' });
+  assert.deepEqual(moduleLimits('darwin', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。', desktop: '我用电脑目前只支持 Windows。' });
 });
 
 test('her desktop switch adds and removes the desktop tool; on another system it is a fault, not a tool', async t => {
@@ -74,7 +74,7 @@ test('her desktop switch adds and removes the desktop tool; on another system it
   const elsewhere = make('linux');
   elsewhere.setDesktop(true);
   assert.equal(elsewhere.tools(agent).some(tool => tool.name === 'desktop'), false);
-  assert.deepEqual(faults.list(), ['她用电脑目前只支持 Windows']);
+  assert.deepEqual(faults.list(), ['我用电脑目前只支持 Windows']);
   elsewhere.stop();
   assert.deepEqual(faults.list(), []);
 });
@@ -102,7 +102,7 @@ test('her inbox goes on and off with her use of the computer, with a helper of i
   assert.deepEqual([helpers, stopped], [2, 2]);
   const elsewhere = make('linux');
   elsewhere.setDesktop(true);
-  assert.deepEqual([elsewhere.status().inbox, faults.list()], [null, ['她用电脑目前只支持 Windows']]);
+  assert.deepEqual([elsewhere.status().inbox, faults.list()], [null, ['我用电脑目前只支持 Windows']]);
   elsewhere.stop();
   assert.deepEqual(faults.list(), []);
 });

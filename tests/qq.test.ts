@@ -167,3 +167,30 @@ test('面板密码只走 POST，还得带 x-dsh-world 头；密码要是空的�
   assert.deepEqual(ok.body.snowluma, { url: 'http://127.0.0.1:5099/?token=abc' });
   assert.deepEqual(seen, ['admin:hunter2']);
 });
+
+test('热配置校验：wsUrl / accessToken / ownerQQ / groupTrigger / supervise / snowlumaHome', async () => {
+  const patches: unknown[] = [];
+  const route = qqRoute('/dsh-world/worlds/fish', [], doors(), native, patch => { patches.push(patch); return { ok: true }; });
+  const post = (body: unknown) => call(route, request('POST', '/native', { headers: WRITE, body }));
+  assert.equal((await post({ wsUrl: 'http://127.0.0.1:3003' })).status, 400);
+  assert.equal((await post({ wsUrl: '' })).status, 400);
+  assert.equal((await post({ ownerQQ: 'abc' })).status, 400);
+  assert.equal((await post({ groupTrigger: 'everyone' })).status, 400);
+  assert.equal((await post({ supervise: 'yes' })).status, 400);
+  assert.equal((await post({
+    wsUrl: 'ws://127.0.0.1:3005',
+    accessToken: 'tok-1',
+    ownerQQ: '123456',
+    groupTrigger: 'all',
+    supervise: false,
+    snowlumaHome: 'D:\\SnowLuma',
+  })).status, 200);
+  assert.deepEqual(patches, [{
+    wsUrl: 'ws://127.0.0.1:3005',
+    accessToken: 'tok-1',
+    ownerQQ: '123456',
+    groupTrigger: 'all',
+    supervise: false,
+    snowlumaHome: 'D:\\SnowLuma',
+  }]);
+});

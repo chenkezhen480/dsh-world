@@ -82,7 +82,7 @@ test('a merge that leaves a template unreadable to the plugin is put back, and t
       s.merge.request(['world:认识']);
       const failed = await s.settled();
       assert.equal(failed.status, 'failed');
-      assert.match(failed.message!, /她融完的模板读不通，已换回融合之前的样子/);
+      assert.match(failed.message!, /我融完的模板读不通，已换回融合之前的样子/);
       assert.match(failed.message!, reason);
       assert.equal(await readFile(s.files.world, 'utf8'), OWN_WORLD, 'her template is as it was');
       assert.equal(s.applied(), 0, 'nothing broken is applied');
@@ -108,7 +108,7 @@ test('nothing chosen is refused before anything is copied; a turn that changes n
   assert.equal(s.requests.length, 0);
   s.merge.request(['world:认识']);
   const done = await s.settled();
-  assert.deepEqual([done.status, done.message, done.undoable], ['done', '她这一轮什么都没改。', false]);
+  assert.deepEqual([done.status, done.message, done.undoable], ['done', '我这一轮什么都没改。', false]);
   assert.equal(s.applied(), 0);
 });
 

@@ -203,7 +203,7 @@ catch { if ($_.Exception.InnerException.Message -ne 'foreground window changed')
 [StrokeTest]::Events.Clear()
 [StrokeTest]::RealType(3, $null, $null, 'a', $false)
 [string]::Join(' ', [StrokeTest]::Events)`;
-  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 10_000 });
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 30_000 });
   assert.deepEqual(out.trim().split(/\r?\n/), [
     '10,10 2 10,100 100,100 4', '10,10 2 10,10 4', '0', '0', '10,10 2 10,100 100,100 4',
     '10,10 2 4 2/0/97/4 2/0/97/6 2/13/13/0 2/13/13/2', '10,10 2 4', '3/0/97/4 3/0/97/6',
@@ -245,7 +245,7 @@ test('the module turns foreground mode on only once the administrator helper is 
     desktopDriver: () => ({ call: h.eyes.call, running: () => false, stop() {} }),
     foregroundDriver: () => ({ call: h.hands.call, running: () => true, stop: () => { stoppedForeground++; }, start: async () => { if (refuse) throw new Error(refuse); } }) });
   const description = () => module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')?.description ?? '';
-  assert.equal(await module.setForeground(true), '先打开「她用电脑」');
+  assert.equal(await module.setForeground(true), '先打开「我用电脑」');
   module.setDesktop(true);
   const background = module.revision();
   assert.match(description(), /^用伙伴的电脑（后台模式）/);

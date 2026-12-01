@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
+import { registerHooks } from 'node:module';
 import { setImmediate as nextImmediate } from 'node:timers/promises';
 import type { Context } from '@deepseek-ai/cordis';
 import { join } from 'node:path';
@@ -482,6 +483,47 @@ test('Cordis plugin mounting uses isolated DSH_HOME and unload/reload disposes a
   handle.agent.followup(user('mounted second')); await handle.agent.whenIdle();
   assert.equal(errors.length, 0); assert.equal(requests.length, 2);
 });
+test('profile reload keeps prompt assembly working for existing and new world conversations (#80)', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return textResponse('reply'); });
+  isolateHome(t, root);
+  const worldDir = join(root, 'worlds/fish');
+  await mkdir(worldDir, { recursive: true });
+  await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: true }));
+  await writeFile(join(worldDir, 'world-prompt.md'), 'WORLD_PROMPT_ACROSS_RELOAD');
+  ctx.provide('workspaceRegistry', { list: () => [{ path: join(worldDir, 'room'), sessionIds: ['hmr-open', 'hmr-new'] }] });
+  const mount = async (plugin: typeof worldPlugin) => {
+    const fiber = ctx.plugin(plugin, config); cleanup.push(() => fiber.dispose()); await fiber.await(); return fiber;
+  };
+  const open = (id: string) => ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
+  const original = await mount(worldPlugin);
+  const { agent } = await open('hmr-open');
+  agent.followup(user('before reload')); await agent.whenIdle();
+  assert.equal(requests.length, 1);
+  assert.match(textOf(requests[0]), /WORLD_PROMPT_ACROSS_RELOAD/);
+  await original.dispose();
+  const restarted = await mount(worldPlugin);
+  agent.followup(user('after reapply')); await agent.whenIdle();
+  assert.equal(requests.length, 2);
+  await restarted.dispose();
+
+  // Reload the plugin's modules while retaining the profile's services and open sessions.
+  const source = new URL('../src/', import.meta.url).href;
+  const reload = '?world-reload';
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    const result = next(specifier, context);
+    return context.parentURL?.endsWith(reload) && result.url.startsWith(source) ? { ...result, url: result.url + reload } : result;
+  } });
+  try { await mount(await import(`${source}index.ts${reload}`) as typeof worldPlugin); }
+  finally { hooks.deregister(); }
+  agent.followup(user('after module reload')); await agent.whenIdle();
+  const { agent: fresh } = await open('hmr-new');
+  fresh.followup(user('new conversation after module reload')); await fresh.whenIdle();
+  assert.equal(requests.length, 4);
+  for (const request of requests.slice(2)) assert.match(textOf(request), /WORLD_PROMPT_ACROSS_RELOAD/);
+  assert.deepEqual(errors, []);
+});
+
 test('works as installed: with no config the standard preset gets the world prompt and a world named default, and <world>/world-prompt.md replaces the shipped template', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
@@ -1345,7 +1387,7 @@ test('a module the config does not provide cannot be switched on from the consol
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
   assert.equal(desktopAlone.status, 400);
-  assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「她的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
+  assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「我的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
@@ -1390,7 +1432,7 @@ test('with the room installed in the profile, her cottage is switched on from th
   assert.ok(existsSync(join(root, 'worlds/fish/cottage.json')), 'her room is kept for the next time it is on');
   const refused = await routeCall(routes, world, world + '/console/cottage/weather', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ weather: 'sunny' }));
   assert.equal(refused.status, 400);
-  assert.match(JSON.stringify(refused.body), /她还没住进小屋/);
+  assert.match(JSON.stringify(refused.body), /我还没住进小屋/);
 });
 
 test('QQ stays off until switched on; the off switch survives world restart and plugin reload, and re-enabling opens one connection', async t => {

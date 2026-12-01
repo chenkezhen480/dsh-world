@@ -39,7 +39,7 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
   const [program, ...programArgs] = deps.command ?? POWERSHELL, callMs = deps.callMs ?? CALL_MS;
   const { fault: FAULT, name, stopped } = deps.as ?? (deps.elevated
     ? { fault: 'computer-foreground', name: '前台模式的助手', stopped: '前台模式关掉了' }
-    : { fault: 'computer-desktop', name: '她用电脑的助手', stopped: '她用电脑的开关关掉了' });
+    : { fault: 'computer-desktop', name: '我用电脑的助手', stopped: '我用电脑的开关关掉了' });
   const pending = new Map<number, Pending>();
   let link: Link | undefined, starting: Promise<Link> | undefined, nextId = 1, failedStarts = 0, answered = false, halted: string | undefined;
 

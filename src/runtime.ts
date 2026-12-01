@@ -17,7 +17,7 @@ import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
 import { createTimeNotice } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
-import { assembledWorlds, createPromptSections, type WorldPromptSource } from './promptSection.ts';
+import { createPromptSections, type WorldPromptAssemblies, type WorldPromptSource } from './promptSection.ts';
 import { belongsToWorld, createSourceArchive, inWorld, sessionPreset } from './sourceArchive.ts';
 import type { ArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
@@ -66,6 +66,7 @@ function retireContext(session: Session, retiring: readonly SessionSeq[], positi
 /** A session can outlive its world. Authorization returns false for a stopped world and undefined outside it. */
 export function guardWorldContext(
   ctx: Context,
+  promptAssemblies: WorldPromptAssemblies,
   authorize: (session: Session, worldId?: string) => symbol | false | undefined,
   hasWorldRoom: (session: Session) => boolean,
 ): void {
@@ -122,7 +123,7 @@ export function guardWorldContext(
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const result = await next();
     if (context.signal && context.agent) {
-      const prompt = assembledWorlds.get(context);
+      const prompt = promptAssemblies.get(context);
       if (prompt) assemblies.set(context.signal, { worldId: prompt.worldId, token: prompt.token, digest: digestPrompt(prompt.text) });
       else assemblies.delete(context.signal);
     }

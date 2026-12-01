@@ -113,11 +113,11 @@ export function createPromptMerge(deps: {
     const { problems, changes } = check(list);
     if (problems.length) {
       restore();
-      update({ status: 'failed', message: `她融完的模板读不通，已换回融合之前的样子：${problems.join('；')}` });
+      update({ status: 'failed', message: `我融完的模板读不通，已换回融合之前的样子：${problems.join('；')}` });
       return;
     }
-    if (!changes.length) { update({ status: 'done', message: '她这一轮什么都没改。', undoable: false }); return; }
-    update({ status: 'done', message: `她改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处，正在压缩家会话，她下一轮就读到。`, changes, undoable: true });
+    if (!changes.length) { update({ status: 'done', message: '我这一轮什么都没改。', undoable: false }); return; }
+    update({ status: 'done', message: `我改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处，正在压缩家会话，我下一轮就读到。`, changes, undoable: true });
     deps.apply();
   }
   return {
@@ -146,17 +146,17 @@ export function createPromptMerge(deps: {
       const { signal } = controller;
       update({ status: 'waiting', undoable: true });
       pending = run(list, chosen.join('\n\n'), signal).catch(error => {
-        update({ ...state, status: signal.reason === stopped ? 'cancelled' : 'failed', message: signal.reason === stopped ? '世界停了，这次融合没做完；她已经改了的留着，可以撤销。' : `融合没做成：${errorText(signal.aborted ? signal.reason : error)}` });
+        update({ ...state, status: signal.reason === stopped ? 'cancelled' : 'failed', message: signal.reason === stopped ? '世界停了，这次融合没做完。已经改的部分会保留，你也可以撤销。' : `融合没做成：${errorText(signal.aborted ? signal.reason : error)}` });
       }).finally(() => { controller = undefined; pending = undefined; });
       return undefined;
     },
     /** Puts back the copies taken before her last merge; what was changed since is lost with it. */
     undo(): string | undefined {
-      if (pending) return '融合还没做完，等她这一轮结束再撤销';
+      if (pending) return '融合还没做完，等我这一轮结束再撤销';
       if (!state.undoable || !saved) return '没有可以撤销的融合';
       restore();
       saved = undefined;
-      update({ status: 'idle', message: '已撤销，模板和她的「我」换回了融合之前的样子。点「应用并压缩家会话」后她就读到。' });
+      update({ status: 'idle', message: '已撤销，模板和我的「我」文件已换回融合之前的样子。点「应用并压缩家会话」后我就读到。' });
       return undefined;
     },
     async cancel(): Promise<void> { controller?.abort(stopped); await pending; },

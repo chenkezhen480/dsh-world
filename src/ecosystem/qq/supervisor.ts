@@ -29,7 +29,7 @@ function probePort(host: string, port: number, timeoutMs: number): Promise<boole
 
 export function createSnowlumaSupervisor(options: {
   /** SnowLuma 的家目录；空字符串表示不知道。给函数就每轮现读，面板上改过之后下一轮探的就是新的那个。 */
-  homeDir: string | (() => string); host: string; port: number | (() => number);
+  homeDir: string | (() => string); host: string | (() => string); port: number | (() => number);
   intervalMs?: number; probeTimeoutMs?: number;
   /** 测试替身。 */
   probe?: (host: string, port: number, timeoutMs: number) => Promise<boolean>;
@@ -37,9 +37,10 @@ export function createSnowlumaSupervisor(options: {
   log(message: string): void;
 }) {
   const probe = options.probe ?? probePort;
-  // homeDir / port 可以给函数：面板上改过之后再探，要用改过的那份；写成固定值的话，
+  // homeDir / host / port 可以给函数：面板上改过之后再探，要用改过的那份；写成固定值的话，
   // 改完端口看门狗还在敲旧端口，报「不通」然后一遍遍拉起一个根本不需要拉的 SnowLuma。
   const homeDir = () => typeof options.homeDir === 'function' ? options.homeDir() : options.homeDir;
+  const host = () => typeof options.host === 'function' ? options.host() : options.host;
   const port = () => typeof options.port === 'function' ? options.port() : options.port;
   const launch = options.launch ?? (() => startSnowluma(homeDir()));
   const state: SnowlumaStatus = { watching: false, alive: false, lastCheckAt: null, restarts: 0, lastRestartAt: null, lastError: null };
@@ -50,7 +51,7 @@ export function createSnowlumaSupervisor(options: {
     if (busy) return;
     busy = true;
     try {
-      state.alive = await probe(options.host, port(), options.probeTimeoutMs ?? 3_000);
+      state.alive = await probe(host(), port(), options.probeTimeoutMs ?? 3_000);
       if (!state.watching) return;
       state.lastCheckAt = new Date().toISOString();
       if (state.alive) { state.lastError = null; return; }

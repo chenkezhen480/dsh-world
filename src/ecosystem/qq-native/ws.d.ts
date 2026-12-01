@@ -14,6 +14,7 @@ declare module 'ws' {
     constructor(address: string, protocolsOrOptions?: string | string[] | Record<string, unknown>, options?: Record<string, unknown>);
     static readonly CONNECTING: number;
     static readonly OPEN: number;
+    static readonly CLOSED: number;
     readonly readyState: number;
     send(data: string): void;
     close(code?: number, reason?: string): void;

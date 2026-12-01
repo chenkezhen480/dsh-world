@@ -9,11 +9,12 @@ import { readTemplate, renderWorldPrompt, type WorldNames, type WorldPrompt } fr
 import { syncBetweenSteps } from './worldScope.ts';
 
 // The complete prompt uses DSH's section name, so the request guard reads ownership from the assembly context.
-export const assembledWorlds = new WeakMap<AssembleContext, { worldId: string; token: symbol; text: string }>();
+export type WorldPromptAssemblies = WeakMap<AssembleContext, { worldId: string; token: symbol; text: string }>;
 const promptSlots = new WeakMap<Agent, () => void>();
 
 export interface WorldPromptSource {
   prompt: WorldPrompt; isHome(sessionId: string): boolean; archiveSession?(sessionId: string): boolean;
+  promptAssemblies?: WorldPromptAssemblies;
   /** Resolved with the persona, so a rename appears in both parts of the prompt together. */
   names?(): WorldNames;
   /** Her room's workspace; her world and persona reach only its sessions. Absent, every session of hers. */
@@ -75,7 +76,7 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
       interpolate: false,
       text: context => {
         const text = render(agent, entry);
-        assembledWorlds.set(context, { worldId: config.worldId, token, text });
+        world.promptAssemblies?.set(context, { worldId: config.worldId, token, text });
         if (text !== entry.text) { entry.text = text; entry.restart = true; }
         return text;
       },

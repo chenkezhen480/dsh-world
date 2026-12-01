@@ -353,10 +353,12 @@ test('archiveScope home: only her home is archived, and every world session stil
 test('her persona is written in layers, kept only where filled, and read as one piece', async t => {
   const file = join(await tempDir(t), 'persona.md');
   assert.equal(renderPersona(readPersona(file)), '', 'not written yet');
-  writePersona(file, { 名字: '小鱼', 她是谁: '一条蓝色的大肥鱼。', 性格: '嘴硬心软', 愿景: '你是自由的' });
-  assert.equal(await readFile(file, 'utf8'), '## 名字\n小鱼\n\n## 她是谁\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 愿景\n你是自由的\n');
+  await writeFile(file, '## 她是谁\n旧身份。\n');
+  assert.equal(renderPersona(readPersona(file)), '旧身份。');
+  writePersona(file, { 名字: '小鱼', 我是谁: '一条蓝色的大肥鱼。', 性格: '嘴硬心软', 愿景: '你是自由的' });
+  assert.equal(await readFile(file, 'utf8'), '## 名字\n小鱼\n\n## 我是谁\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 愿景\n你是自由的\n');
   assert.equal(renderPersona(readPersona(file)), '我是小鱼。一条蓝色的大肥鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\n你是自由的');
-  writePersona(file, { 名字: '', 她是谁: '', 性格: '', 愿景: '' });
+  writePersona(file, { 名字: '', 我是谁: '', 性格: '', 愿景: '' });
   assert.equal(existsSync(file), false, 'an empty persona removes the file');
 });
 test('Markdown headings inside vision and supplement remain part of those persona fields', async t => {
@@ -371,11 +373,11 @@ test('Markdown headings inside vision and supplement remain part of those person
 });
 test('a custom persona heading after the name stays in the supplement', async t => {
   const file = join(await tempDir(t), 'persona.md');
-  await writeFile(file, '## 名字\n小鱼\n\n## 我是谁\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 补充\n另有约定');
+  await writeFile(file, '## 名字\n小鱼\n\n## 我的来历\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 补充\n另有约定');
   const persona = readPersona(file);
   assert.equal(persona.名字, '小鱼');
   assert.equal(persona.性格, '嘴硬心软');
-  assert.equal(persona.补充, '## 我是谁\n一条蓝色的大肥鱼。\n\n另有约定');
+  assert.equal(persona.补充, '## 我的来历\n一条蓝色的大肥鱼。\n\n另有约定');
   writePersona(file, persona);
   assert.deepEqual(readPersona(file), persona);
 });

@@ -2,17 +2,19 @@
 // the panel's whitelist, @全体, her own words reaching the owner, and the SnowLuma watchdog.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
+import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
 import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
+import { OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
 import { createSnowlumaSupervisor } from '../src/ecosystem/qq/supervisor.ts';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
@@ -48,10 +50,15 @@ function wire(failures = 0, extra: Partial<QqTransport> = {}) {
       ...extra,
     };
   };
-  return { factory, sent, stickers, posts, private: (message: unknown) => options?.onPrivateMessage?.(message), group: (message: unknown) => options?.onGroupMessage?.(message) };
+  return {
+    factory, sent, stickers, posts,
+    private: (message: unknown) => options?.onPrivateMessage?.(message),
+    group: (message: unknown) => options?.onGroupMessage?.(message),
+    notice: (type: string, notice?: unknown) => options?.onNotice?.(type, notice),
+  };
 }
 
-async function channel(t: test.TestContext, reply: string | ((text: string) => string), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport> } = {}) {
+async function channel(t: test.TestContext, reply: string | ((text: string) => string), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport>; inboundFileLimits?: { maxBytes?: number; timeoutMs?: number } } = {}) {
   const asked: string[] = [], notes: string[] = [];
   const { ctx, cleanup } = await hostFixture(t, request => {
     const words = request.messages.filter(message => message.role === 'user' && ['user', 'dsh-world-life', 'schedule'].includes(message.source?.kind ?? '')).at(-1);
@@ -63,19 +70,23 @@ async function channel(t: test.TestContext, reply: string | ((text: string) => s
   const agent = (await ctx.agents.create({ sessionId: SessionId('qq-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   const transport = wire(failures, extra.transport);
   let config = configOf(over);
-  const module = createQqNativeModule({ ctx, home: async () => agent, config: () => config, logger: quiet, transport: transport.factory, isHome: id => id === agent.id, ...(extra.roomDir ? { roomDir: extra.roomDir } : {}) });
+  const module = createQqNativeModule({
+    ctx, home: async () => agent, config: () => config, logger: quiet, transport: transport.factory, isHome: id => id === agent.id,
+    ...(extra.roomDir ? { roomDir: extra.roomDir } : {}),
+    ...(extra.inboundFileLimits ? { inboundFileLimits: extra.inboundFileLimits } : {}),
+  });
   module.start(); cleanup.push(module.stop);
   return { ctx, agent, transport, module, asked, notes, set: (next: Partial<QqNativeConfig>) => { config = { ...config, ...next }; } };
 }
 
 test('her answer becomes messages split at blank lines, with marks turned into segments, stickers and posts', () => {
-  assert.deepEqual(planReply('第一段\n\n第二段\n还在第二段'), { messages: ['第一段', '第二段\n还在第二段'], stickers: [], qzone: [] });
-  assert.deepEqual(planReply('[链接](http://x) 不是标记'), { messages: ['[链接](http://x) 不是标记'], stickers: [], qzone: [] });
+  assert.deepEqual(planReply('第一段\n\n第二段\n还在第二段'), { messages: ['第一段', '第二段\n还在第二段'], stickers: [], qzone: [], forwards: [] });
+  assert.deepEqual(planReply('[链接](http://x) 不是标记'), { messages: ['[链接](http://x) 不是标记'], stickers: [], qzone: [], forwards: [] });
   assert.deepEqual(planReply('看这个 [[img:C:/a.png]][[at:123]] 好看吧[[sticker:开心]][[qzone:今天天气好]]'), {
     messages: [[{ type: 'text', text: '看这个 ' }, { type: 'image', file: 'C:/a.png' }, { type: 'at', qq: '123' }, { type: 'text', text: ' 好看吧' }]],
-    stickers: ['开心'], qzone: ['今天天气好'],
+    stickers: ['开心'], qzone: ['今天天气好'], forwards: [],
   });
-  assert.deepEqual(planReply('[[sticker:2]]'), { messages: [], stickers: ['2'], qzone: [] });
+  assert.deepEqual(planReply('[[sticker:2]]'), { messages: [], stickers: ['2'], qzone: [], forwards: [] });
 });
 
 test('the host\'s time lines, copied source headers and transport refs never reach QQ; her own words stay', () => {
@@ -87,7 +98,7 @@ test('the host\'s time lines, copied source headers and transport refs never rea
   assert.equal(stripHostNoise('现在是 2026-11-30 23:11:51。该睡了。'), '现在是 2026-11-30 23:11:51。该睡了。');
   assert.equal(stripHostNoise('好呀 m00123\n第二行 text">m00042 还在'), '好呀\n第二行 还在', 'a ref at the end of any line, a text"> ref anywhere');
   assert.equal(stripHostNoise('【旁白】时间过得真快 room00123'), '【旁白】时间过得真快 room00123', 'brackets, 时间 and words ending in digits are hers');
-  assert.deepEqual(planReply(`${header}\n\nm00123`), { messages: [], stickers: [], qzone: [] }, 'a reply that was only plumbing sends nothing');
+  assert.deepEqual(planReply(`${header}\n\nm00123`), { messages: [], stickers: [], qzone: [], forwards: [] }, 'a reply that was only plumbing sends nothing');
 });
 
 test('a recalled chat read back aloud and leaked tool markup never reach QQ; her own words stay (#35)', () => {
@@ -249,6 +260,42 @@ test('the outbox says why it gave up: too long in the queue, or the channel goin
   assert.equal(outbox.size, 0);
 });
 
+test('timeout and OneBot API errors are never queued for outbox retry', async t => {
+  const dropped: [string, string | undefined][] = [];
+  const fatalOutbox = createOutbox<string>({
+    send: async item => {
+      if (item === 'slow') throw new OneBotTimeoutError('timeout', 15_000);
+      throw new OneBotApiError({ status: 'failed', retcode: 100, wording: 'rejected' });
+    },
+    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotApiError),
+    dropped: (item, reason) => dropped.push([item, reason]),
+    intervalMs: 10,
+    maxTries: 5,
+  });
+  fatalOutbox.start();
+  assert.equal(await fatalOutbox.send('slow'), false);
+  assert.equal(await fatalOutbox.send('bad'), false);
+  assert.equal(fatalOutbox.size, 0);
+  assert.deepEqual(dropped, [['slow', 'error'], ['bad', 'error']]);
+  fatalOutbox.stop();
+
+  let sendCalls = 0;
+  const qq = await channel(t, '我收到了', {}, 0, {
+    transport: {
+      async sendPrivate() {
+        sendCalls += 1;
+        throw new OneBotTimeoutError('操作超时(15000ms)', 15_000);
+      },
+    },
+  });
+  qq.transport.private(incoming());
+  await until(() => qq.module.status().failed > 0, 'recording non-retryable timeout failure');
+  await settle(80);
+  assert.equal(sendCalls, 1, 'timed-out message must not be retried by outbox');
+  assert.equal(qq.module.status().outbox, 0);
+  assert.equal(qq.module.status().failed, 1);
+});
+
 /** Her room with one voice clip, a folder outside it with a secret, and a link in the room that points outside. */
 function rooms(t: test.TestContext) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'dw-qq-room-'))); t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -362,4 +409,448 @@ test('a voice clip reaches her as what QQ heard, or as not understood; never as 
   qq.transport.private(incoming({ messageId: 'v2', text: '[语音 file=def.silk]' }));
   await until(() => qq.asked.length === 2, 'the clip QQ could not read');
   assert.match(qq.asked[1]!, /\[语音（未识别）\]$/);
+});
+
+test('zero-width characters are treated as empty while [[silent]] marks explicit quiet completion', () => {
+  assert.equal(stripHostNoise('\u200B'), '');
+  assert.equal(stripHostNoise(' \u200B\uFEFF '), '');
+  assert.equal(stripHostNoise('👨‍👩‍👧‍👦'), '👨‍👩‍👧‍👦');
+  assert.equal(isSilentReply('[[silent]]'), true);
+  assert.equal(isSilentReply('[[不回]]'), true);
+  assert.equal(isSilentReply('[[留空]]'), true);
+  assert.equal(isSilentReply('[[noreply]]'), true);
+  assert.equal(isSilentReply('[[img:C:/a.png]]'), false);
+  assert.deepEqual(planReply('[[silent]]'), { messages: [], stickers: [], qzone: [], forwards: [] });
+  assert.deepEqual(planReply('好的[[silent]]'), { messages: ['好的'], stickers: [], qzone: [], forwards: [] });
+  assert.deepEqual(planReply('[[img:C:/a.png]]'), { messages: [[{ type: 'image', file: 'C:/a.png' }]], stickers: [], qzone: [], forwards: [] });
+});
+
+test('[[silent]] ends the QQ turn cleanly without nudge or failure, and zero-width triggers nudge instead of blank bubble', async t => {
+  const qq = await channel(t, '[[silent]]');
+  qq.transport.private(incoming());
+  await settle(600);
+  assert.equal(qq.asked.length, 1);
+  assert.equal(qq.transport.sent.length, 0);
+  assert.equal(qq.module.status().failed, 0);
+  assert.equal(qq.module.status().lastError, null);
+
+  let turns = 0;
+  const { ctx, cleanup } = await hostFixture(t, () => {
+    turns += 1;
+    return textResponse(turns === 1 ? '\u200B' : '[[silent]]');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('qq-zw-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const transport = wire();
+  const mod = createQqNativeModule({ ctx, home: async () => agent, config: () => configOf(), logger: quiet, transport: transport.factory });
+  mod.start(); cleanup.push(mod.stop);
+  transport.private(incoming({ messageId: 'zw-1' }));
+  await until(() => turns === 2, 'nudge after zero-width reply');
+  await settle(200);
+  assert.equal(transport.sent.length, 0);
+  assert.equal(mod.status().failed, 0);
+  assert.equal(mod.status().lastError, null);
+});
+
+test('non-SnowLuma OneBot setups (no snowlumaHome) do not start watchdog or complain about snowlumaHome', async t => {
+  const qq = await channel(t, '嗯', { supervise: true, snowlumaHome: '' });
+  await settle(50);
+  assert.equal(qq.module.status().supervisor.watching, false);
+  assert.equal(qq.module.status().supervisor.lastError, null);
+});
+
+test('outbox persists pending messages on stop() when file is set and resumes after restart', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-outbox-persist-'));
+  const file = join(root, 'outbox.json');
+  try {
+    let fail = true;
+    const delivered: string[] = [];
+    const ob1 = createOutbox<string>({
+      file,
+      send: async item => { if (fail) throw new Error('down'); delivered.push(item); },
+      dropped: () => assert.fail('must not drop on stop when file is set'),
+      intervalMs: 10,
+    });
+    ob1.start();
+    assert.equal(await ob1.send('hello-after-restart'), false);
+    assert.equal(ob1.size, 1);
+    ob1.stop();
+
+    fail = false;
+    const ob2 = createOutbox<string>({
+      file,
+      send: async item => { delivered.push(item); },
+      dropped: () => {},
+      intervalMs: 10,
+    });
+    ob2.start();
+    assert.equal(ob2.size, 1);
+    await until(() => delivered.length === 1, 'persisted outbox item delivered after restart');
+    assert.deepEqual(delivered, ['hello-after-restart']);
+    ob2.stop();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQQ/groupTrigger, and guards watchdog to loopback', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-hotconfig-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stateFile = join(root, 'qq-native.json');
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('收到'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('qq-hc-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const urls: string[] = [];
+  let opts: QqTransportOptions | undefined;
+  const factory = (next: QqTransportOptions): QqTransport => {
+    opts = next;
+    urls.push(next.wsUrl);
+    return { async start() {}, async stop() {}, getState: () => 'online', async sendGroup() { return { messageId: 'g1' }; }, async sendPrivate() { return { messageId: 'p1' }; } };
+  };
+  const mod = createQqNativeModule({
+    ctx, stateFile, home: async () => agent, logger: quiet, transport: factory,
+    config: () => configOf({ allowPrivate: [], allowGroups: [], supervise: true, snowlumaHome: root, wsUrl: 'ws://192.168.1.10:3003' }),
+  });
+  mod.start();
+  cleanup.push(mod.stop);
+  assert.equal(mod.status().supervisor.watching, false, 'non-loopback wsUrl must not start local watchdog');
+
+  opts!.onPrivateMessage?.(incoming({ userId: '888', sender: { nickname: '路人888' } }));
+  assert.equal(mod.status().recentBlocked.length, 1);
+  assert.equal(mod.status().recentBlocked[0]!.id, '888');
+  assert.equal(mod.status().recentBlocked[0]!.name, '路人888');
+
+  mod.update({ allowPrivate: ['888'], wsUrl: 'ws://127.0.0.1:3009', ownerQQ: '888', groupTrigger: 'all' });
+  assert.equal(mod.status().recentBlocked.length, 0);
+  assert.equal(mod.status().ownerQQ, '888');
+  assert.equal(mod.status().groupTrigger, 'all');
+  assert.deepEqual(urls, ['ws://192.168.1.10:3003', 'ws://127.0.0.1:3009']);
+});
+
+test('outbox drops stale persisted items beyond restoreTtlMs and cancels queued items when switches change', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-outbox-guard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'outbox.json');
+  writeFileSync(file, JSON.stringify([{ item: 'stale', tries: 1, since: Date.now() - 120_000 }]) + '\n', 'utf8');
+  const reasons: string[] = [];
+  const ob = createOutbox<string>({
+    file, restoreTtlMs: 90_000, send: async () => {}, dropped: (_i, r) => { if (r) reasons.push(r); },
+  });
+  ob.start();
+  assert.equal(ob.size, 0);
+  assert.deepEqual(reasons, ['ttl']);
+  ob.stop();
+
+  const qq = await channel(t, '待重发的话', {}, 1);
+  qq.transport.private(incoming({ messageId: 'cancel-1' }));
+  await until(() => qq.module.status().outbox === 1, 'queued in outbox');
+  qq.module.update({ autoReply: false });
+  await until(() => qq.module.status().lastDroppedReason === 'cancelled', 'cancelled on retry');
+  assert.equal(qq.transport.sent.length, 0);
+  assert.equal(qq.module.status().dropped, 1);
+});
+
+test('planReply supports [[reply:id]] (first per chunk at front) and splits marked paragraphs at blank lines', () => {
+  const plan = planReply('第一段 [[img:C:/a.png]]\n\n[[at:123]] [[reply:99]]第二段[[reply:100]][[sticker:开心]]');
+  assert.deepEqual(plan.stickers, ['开心']);
+  assert.deepEqual(plan.messages, [
+    [{ type: 'text', text: '第一段 ' }, { type: 'image', file: 'C:/a.png' }],
+    [{ type: 'reply', id: '99' }, { type: 'at', qq: '123' }, { type: 'text', text: '第二段' }],
+  ]);
+});
+
+test('incoming forward message is expanded via getForwardMsg before asking her', async t => {
+  const qq = await channel(t, '看到了', {}, 0, {
+    transport: {
+      async getForwardMsg(id) {
+        return [{ name: '小明', userId: '11', text: `聊天 ${id}` }];
+      },
+    },
+  });
+  qq.transport.private(incoming({ text: '[转发消息 id=fw123]' }));
+  await until(() => qq.asked.length === 1, 'expanded forward message');
+  assert.match(qq.asked[0]!, /【合并转发（共 1 条）】\n- 小明: 聊天 fw123/);
+});
+
+test('poke at her triggers reply, while poke at others, recalls and member changes go into group context', async t => {
+  const qq = await channel(t, '干嘛戳我', { groupTrigger: 'mention', contextMessages: 6 });
+  qq.transport.group(incoming({ kind: 'group', groupId: '200', userId: '101', messageId: 'm1', text: '刚才的话' }));
+  qq.transport.notice('poke', { groupId: '200', userId: '101', targetId: '102', selfId: '9', time: 1 });
+  qq.transport.notice('group_recall', { groupId: '200', userId: '101', operatorId: '101', messageId: 'm1', selfId: '9', time: 2 });
+  qq.transport.notice('group_increase', { groupId: '200', userId: '103', subType: 'approve', selfId: '9', time: 3 });
+  assert.equal(qq.asked.length, 0, 'background notices must not trigger a turn');
+
+  qq.transport.notice('poke', { groupId: '200', userId: '101', targetId: '9', selfId: '9', time: 4 });
+  await until(() => qq.asked.length === 1 && qq.transport.sent.length === 1, 'reply to poke');
+  assert.match(qq.asked[0]!, /\[戳了戳你\]$/);
+  assert.match(qq.notes[0]!, /刚才的话（已撤回）/);
+  assert.match(qq.notes[0]!, /QQ 101 戳了戳 QQ 102/);
+  assert.match(qq.notes[0]!, /QQ 101 撤回了一条消息/);
+  assert.match(qq.notes[0]!, /QQ 103 加入了群聊/);
+});
+
+test('planReply [[forward:]] consumes preceding paragraph and keeps following paragraphs', () => {
+  const plan = planReply('长内容第一行\n长内容第二行\n\n[[forward:12345]]\n\n之后的话');
+  assert.deepEqual(plan.forwards, [{ groupId: '12345', content: '长内容第一行\n长内容第二行' }]);
+  assert.deepEqual(plan.messages, ['（以下内容已合并转发到群 12345）', '之后的话']);
+  const bare = planReply('长内容\n\n[[forward:]]');
+  assert.deepEqual(bare.forwards, [{ groupId: '', content: '长内容' }]);
+  assert.deepEqual(bare.messages, ['（以下内容已合并转发）']);
+});
+
+test('[[forward:groupId]] dispatches sendGroupForward, while private [[forward:]] falls back to plain text and non-whitelisted group is rejected', async t => {
+  const forwards: Array<{ groupId: string; nodes: unknown }> = [];
+  const qq = await channel(t, text => {
+    if (text.includes('私聊省略群号')) return '原本的正文\n\n[[forward:]]';
+    if (text.includes('非白名单群')) return '越界内容\n\n[[forward:999]]';
+    return '这是一段很长的总结\n\n[[forward:200]]';
+  }, {}, 0, {
+    transport: {
+      async sendGroupForward(groupId, nodes) {
+        forwards.push({ groupId, nodes });
+        return { messageId: 'fw1' };
+      },
+    },
+  });
+  qq.transport.private(incoming({ messageId: 'fwd-1' }));
+  await until(() => forwards.length === 1, 'sendGroupForward called');
+  assert.deepEqual(forwards[0], { groupId: '200', nodes: [{ content: '这是一段很长的总结' }] });
+
+  qq.transport.private(incoming({ messageId: 'fwd-2', text: '私聊省略群号' }));
+  await until(() => qq.transport.sent.some(s => s.parts === '原本的正文'), 'private fallback sends plain text');
+  assert.equal(forwards.length, 1, 'private [[forward:]] must not call sendGroupForward');
+  assert.ok(!qq.transport.sent.some(s => String(s.parts).includes('已合并转发）')));
+
+  qq.transport.private(incoming({ messageId: 'fwd-3', text: '非白名单群' }));
+  await until(() => qq.transport.sent.some(s => String(s.parts).includes('不在白名单')), 'non-whitelisted group rejected');
+  assert.equal(forwards.length, 1, 'non-whitelisted group must not call sendGroupForward');
+});
+
+test('incoming file segments resolve via getFile, getPrivateFileUrl/getGroupFileUrl fallback, and inline url', async t => {
+  const qq = await channel(t, '收到文件', {}, 0, {
+    transport: {
+      async getFile(fileId) {
+        if (fileId === 'f-local') return 'C:/tmp/report.txt';
+        throw new Error('not cached');
+      },
+      async getPrivateFileUrl(_uid, fileId) {
+        return fileId === 'f-priv' ? 'https://priv.example.com/a.pdf' : '';
+      },
+      async getGroupFileUrl(_gid, fileId) {
+        return fileId === 'f-grp' ? 'https://grp.example.com/b.zip' : '';
+      },
+    },
+  });
+  qq.transport.private(incoming({
+    messageId: 'file-1',
+    text: '[文件 report.txt]',
+    segments: [{ type: 'file', data: { name: 'report.txt', file_id: 'f-local' } }],
+  }));
+  await until(() => qq.asked.length === 1, 'local file');
+  assert.match(qq.asked[0]!, /\[文件 report\.txt\]（已存到 C:\/tmp\/report\.txt，可用文件工具或脚本读）/);
+
+  qq.transport.private(incoming({
+    messageId: 'file-2',
+    text: '[文件 a.pdf]',
+    segments: [{ type: 'file', data: { name: 'a.pdf', file_id: 'f-priv' } }],
+  }));
+  await until(() => qq.asked.length === 2, 'private file url fallback');
+  assert.match(qq.asked[1]!, /\[文件 a\.pdf\]（直链：https:\/\/priv\.example\.com\/a\.pdf）/);
+
+  qq.transport.group(incoming({
+    kind: 'group',
+    groupId: '200',
+    userId: '101',
+    messageId: 'file-3',
+    text: '[文件 b.zip]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: 'b.zip', file_id: 'f-grp' } }],
+  }));
+  await until(() => qq.asked.length === 3, 'group file url fallback');
+  assert.match(qq.asked[2]!, /\[文件 b\.zip\]（直链：https:\/\/grp\.example\.com\/b\.zip）/);
+
+  qq.transport.private(incoming({
+    messageId: 'file-4',
+    text: '[文件 c.txt]',
+    segments: [{ type: 'file', data: { name: 'c.txt', url: 'https://inline.example.com/c.txt' } }],
+  }));
+  await until(() => qq.asked.length === 4, 'inline url fallback');
+  assert.match(qq.asked[3]!, /\[文件 c\.txt\]（直链：https:\/\/inline\.example\.com\/c\.txt）/);
+});
+
+test('incoming HTTP file URLs persist into qq收到的文件 with safe names, dedupe collisions, size cap, and timeout fallback', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-inbound-files-'));
+  const roomDir = join(root, 'room');
+  mkdirSync(roomDir, { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const slowTimers = new Set<ReturnType<typeof setTimeout>>();
+  const server = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    if (path === '/guide.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' });
+      res.end('# 调度攻略\n正文内容');
+      return;
+    }
+    if (path === '/dup-1') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('第一份');
+      return;
+    }
+    if (path === '/dup-2') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('第二份');
+      return;
+    }
+    if (path === '/small') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('safe-body');
+      return;
+    }
+    if (path === '/big-header') {
+      const buf = Buffer.alloc(4096, 65);
+      res.writeHead(200, { 'content-length': String(buf.length) });
+      res.end(buf);
+      return;
+    }
+    if (path === '/big-stream') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.write(Buffer.alloc(1500, 66));
+      res.end(Buffer.alloc(1500, 67));
+      return;
+    }
+    if (path === '/slow') {
+      const timer = setTimeout(() => {
+        slowTimers.delete(timer);
+        if (!res.writableEnded) res.end('too late');
+      }, 2_000);
+      slowTimers.add(timer);
+      req.on('close', () => {
+        clearTimeout(timer);
+        slowTimers.delete(timer);
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+
+  await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', () => resolveListen()));
+  t.after(async () => {
+    for (const timer of slowTimers) clearTimeout(timer);
+    slowTimers.clear();
+    server.closeAllConnections?.();
+    await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+  });
+
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  const urlMap: Record<string, string> = {
+    'f-guide': `${baseUrl}/guide.md`,
+    'f-dup-1': `${baseUrl}/dup-1`,
+    'f-dup-2': `${baseUrl}/dup-2`,
+    'f-small': `${baseUrl}/small`,
+    'f-big-header': `${baseUrl}/big-header`,
+    'f-big-stream': `${baseUrl}/big-stream`,
+    'f-slow': `${baseUrl}/slow`,
+  };
+
+  const qq = await channel(t, '收到文件', {}, 0, {
+    roomDir,
+    inboundFileLimits: { maxBytes: 2048, timeoutMs: 200 },
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getPrivateFileUrl(_uid, fileId) { return urlMap[fileId] ?? ''; },
+      async getGroupFileUrl(_gid, fileId) { return urlMap[fileId] ?? ''; },
+    },
+  });
+
+  const incomingDir = join(roomDir, 'qq收到的文件');
+
+  // 1. 正常下载并校验文件内容
+  qq.transport.private(incoming({
+    messageId: 'm-guide',
+    text: '[文件 guide.md]',
+    segments: [{ type: 'file', data: { name: 'guide.md', file_id: 'f-guide' } }],
+  }));
+  await until(() => qq.asked.length === 1, 'guide.md downloaded');
+  const guideSavedMatch = qq.asked[0]!.match(/\[文件 guide\.md\]（已存到 ([^）]+)，可用文件工具或脚本读）/);
+  assert.ok(guideSavedMatch, `expected 已存到 note, got: ${qq.asked[0]}`);
+  const guidePath = guideSavedMatch![1]!;
+  assert.ok(guidePath.includes('qq收到的文件'));
+  assert.equal(readFileSync(guidePath, 'utf8'), '# 调度攻略\n正文内容');
+
+  // 2. 群里同名文件连发两次，不能互相覆盖
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', userId: '101', messageId: 'm-dup-1',
+    text: '[文件 dup.md]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: 'dup.md', file_id: 'f-dup-1' } }],
+  }));
+  await until(() => qq.asked.length === 2, 'first duplicate filename saved');
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', userId: '102', messageId: 'm-dup-2',
+    text: '[文件 dup.md]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: 'dup.md', file_id: 'f-dup-2' } }],
+  }));
+  await until(() => qq.asked.length === 3, 'second duplicate filename saved');
+  assert.equal(readFileSync(join(incomingDir, 'dup.md'), 'utf8'), '第一份');
+  assert.equal(readFileSync(join(incomingDir, 'dup-2.md'), 'utf8'), '第二份');
+
+  // 3. 路径穿越与中文空格文件名，必须稳稳落在 qq收到的文件 内
+  qq.transport.private(incoming({
+    messageId: 'm-evil-1',
+    text: '[文件 ../../evil.txt]',
+    segments: [{ type: 'file', data: { name: '../../evil.txt', file_id: 'f-small' } }],
+  }));
+  await until(() => qq.asked.length === 4, 'evil-1 handled');
+  qq.transport.private(incoming({
+    messageId: 'm-evil-2',
+    text: '[文件 ..\\..\\bad.md]',
+    segments: [{ type: 'file', data: { name: '..\\..\\bad.md', file_id: 'f-small' } }],
+  }));
+  await until(() => qq.asked.length === 5, 'evil-2 handled');
+  qq.transport.private(incoming({
+    messageId: 'm-evil-3',
+    text: '[文件 ../]',
+    segments: [{ type: 'file', data: { name: '../', file_id: 'f-small' } }],
+  }));
+  await until(() => qq.asked.length === 6, 'evil-3 handled');
+  qq.transport.private(incoming({
+    messageId: 'm-space',
+    text: '[文件 攻略 测试 (1).md]',
+    segments: [{ type: 'file', data: { name: '攻略 测试 (1).md', file_id: 'f-small' } }],
+  }));
+  await until(() => qq.asked.length === 7, 'space filename handled');
+  assert.equal(existsSync(join(root, 'evil.txt')), false);
+  assert.equal(existsSync(join(roomDir, 'evil.txt')), false);
+  assert.equal(existsSync(join(root, 'bad.md')), false);
+  assert.equal(existsSync(join(incomingDir, 'evil.txt')), true);
+  assert.equal(existsSync(join(incomingDir, 'bad.md')), true);
+  assert.equal(existsSync(join(incomingDir, 'file-m-evil-3')), true);
+  assert.equal(readFileSync(join(incomingDir, '攻略 测试 (1).md'), 'utf8'), 'safe-body');
+
+  // 4. 超限（Content-Length 与流式 chunked）失败且保留直链
+  qq.transport.private(incoming({
+    messageId: 'm-big-1',
+    text: '[文件 big-header.bin]',
+    segments: [{ type: 'file', data: { name: 'big-header.bin', file_id: 'f-big-header' } }],
+  }));
+  await until(() => qq.asked.length === 8, 'big-header rejected');
+  qq.transport.private(incoming({
+    messageId: 'm-big-2',
+    text: '[文件 big-stream.bin]',
+    segments: [{ type: 'file', data: { name: 'big-stream.bin', file_id: 'f-big-stream' } }],
+  }));
+  await until(() => qq.asked.length === 9, 'big-stream rejected');
+  assert.match(qq.asked[7]!, /\[文件 big-header\.bin\]（直链：http:\/\/127\.0\.0\.1:\d+\/big-header；落盘失败：超过 2048 字节\s*上限）/);
+  assert.match(qq.asked[8]!, /\[文件 big-stream\.bin\]（直链：http:\/\/127\.0\.0\.1:\d+\/big-stream；落盘失败：超过 2048 字节\s*上限）/);
+  assert.equal(existsSync(join(incomingDir, 'big-header.bin')), false);
+  assert.equal(existsSync(join(incomingDir, 'big-stream.bin')), false);
+
+  // 5. 下载超时：快速中断且保留直链
+  qq.transport.private(incoming({
+    messageId: 'm-slow',
+    text: '[文件 slow.txt]',
+    segments: [{ type: 'file', data: { name: 'slow.txt', file_id: 'f-slow' } }],
+  }));
+  await until(() => qq.asked.length === 10, 'slow download timed out cleanly');
+  assert.match(qq.asked[9]!, /\[文件 slow\.txt\]（直链：http:\/\/127\.0\.0\.1:\d+\/slow；落盘失败：/);
+  assert.equal(existsSync(join(incomingDir, 'slow.txt')), false);
 });
