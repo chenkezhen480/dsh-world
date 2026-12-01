@@ -9,6 +9,7 @@ import {
   buildSegments,
   normalizeMessageEvent,
   normalizeNoticeEvent,
+  normalizeRequestEvent,
   normalizeNoticeType,
   parseSegments,
   requirePartField,
@@ -28,6 +29,7 @@ export {
   buildSegments,
   normalizeMessageEvent,
   normalizeNoticeEvent,
+  normalizeRequestEvent,
   normalizeNoticeType,
   parseSegments,
   segmentsToText,
@@ -218,6 +220,9 @@ export function createBridge(options: Loose) {
       else if (event?.message_type === 'private') handlePrivateEvent(event);
     } else if (post === 'notice') {
       handleNoticeEvent(event);
+    } else if (post === 'request') {
+      const request = normalizeRequestEvent(event);
+      if (request) safeInvoke('onRequest', callbackOf('onRequest'), request);
     } else if (post === 'meta_event') {
       handleMetaEvent(event);
     }
@@ -256,6 +261,16 @@ export function createBridge(options: Loose) {
       }
       return { messageId };
     });
+  }
+
+  let loginCache: { at: number; info: { userId: string; nickname: string } } | undefined;
+  async function loginInfo(): Promise<{ userId: string; nickname: string }> {
+    if (loginCache && Date.now() - loginCache.at < 5 * 60_000) return loginCache.info;
+    if (!client) throw new Error('QQ 桥未启动或已停止，取不到登录信息');
+    const data = await withTimeout(client.call('get_login_info', {}), SEND_TIMEOUT_MS, '取登录信息') as Loose;
+    const info = { userId: String(data?.user_id ?? ''), nickname: String(data?.nickname ?? '') };
+    loginCache = { at: Date.now(), info };
+    return info;
   }
 
   let faces: { at: number; list: { id: string; desc: string }[] } | undefined;
@@ -336,6 +351,7 @@ export function createBridge(options: Loose) {
     async stop() {
       stopped = true;
       lastHeartbeatOnline = undefined;
+      loginCache = undefined;
       const bot = client;
       client = null;
       if (bot) {
@@ -393,6 +409,64 @@ export function createBridge(options: Loose) {
         const data = raw?.data ?? raw;
         return { tid: String(data?.tid ?? ''), time: Number(data?.time ?? 0) };
       });
+    },
+
+    async getForwardMsg(id: string): Promise<Array<{ name: string; userId: string; text: string }>> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法展开合并转发');
+      const data = await withTimeout(client.call('get_forward_msg', { id }), SEND_TIMEOUT_MS, '展开合并转发') as Loose;
+      const rawNodes = Array.isArray(data?.messages) ? data.messages
+        : Array.isArray(data?.message) ? data.message
+          : Array.isArray(data) ? data : [];
+      const items: Array<{ name: string; userId: string; text: string }> = [];
+      for (const node of (rawNodes as Loose[]).slice(0, 20)) {
+        const d = (node?.data && typeof node.data === 'object') ? node.data : node;
+        const sender = (d?.sender && typeof d.sender === 'object') ? d.sender : {};
+        const name = String(d?.name ?? d?.nickname ?? sender?.card ?? sender?.nickname ?? '');
+        const userId = String(d?.uin ?? d?.user_id ?? sender?.user_id ?? '');
+        const text = segmentsToText(d?.content ?? d?.message ?? node?.message ?? '').replace(/\s+/g, ' ').trim();
+        if (text || name || userId) items.push({ name, userId, text });
+      }
+      return items;
+    },
+
+    async sendGroupForward(groupId: string, nodes: Array<{ userId?: string; nickname?: string; content: Loose }>): Promise<{ messageId: string }> {
+      if (!Array.isArray(nodes) || !nodes.length) throw new Error('sendGroupForward: 至少要有一个节点');
+      const gid = Number(groupId);
+      if (!Number.isFinite(gid)) throw new Error(`sendGroupForward: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法发合并转发');
+      const me = await loginInfo();
+      const messages = nodes.map(node => {
+        const segments = buildSegments(node.content ?? '');
+        const userId = Number(node.userId) || Number(me.userId);
+        const nickname = String(node.nickname ?? '') || me.nickname || String(node.userId ?? me.userId);
+        return { type: 'node', data: { user_id: userId, nickname, content: segments } };
+      });
+      return serial('发合并转发', async bot => {
+        const data = await bot.call('send_group_forward_msg', { group_id: gid, messages });
+        return { messageId: String(data?.message_id ?? '') };
+      });
+    },
+
+    async getFile(fileId: string): Promise<string> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取文件');
+      const data = await withTimeout(client.call('get_file', { file_id: String(fileId) }), 120_000, '取文件') as Loose;
+      return String(data?.file ?? data?.base64 ?? data?.url ?? '');
+    },
+
+    async getGroupFileUrl(groupId: string, fileId: string): Promise<string> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取群文件链接');
+      const data = await withTimeout(client.call('get_group_file_url', { group_id: Number(groupId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取群文件链接') as Loose;
+      return String(data?.url ?? '');
+    },
+
+    async getPrivateFileUrl(userId: string, fileId: string): Promise<string> {
+      if (!client) throw new Error('QQ 桥未启动或已停止，无法取私聊文件链接');
+      const data = await withTimeout(client.call('get_private_file_url', { user_id: Number(userId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取私聊文件链接') as Loose;
+      return String(data?.url ?? '');
+    },
+
+    async getLoginInfo(): Promise<{ userId: string; nickname: string }> {
+      return loginInfo();
     },
 
     getState(): BridgeState {

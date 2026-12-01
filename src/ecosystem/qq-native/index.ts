@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
@@ -30,9 +31,19 @@ const SPLIT_PAUSE_MS = 600;
 const VOICE_MARK = /\[语音(?: file=[^\]]*)?\]/;
 const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
 const QUOTE_ANY = /\[引用消息 id=-?\d+\]/g;
+const FORWARD_MARK = /\[转发消息 id=([^\]]+)\]/;
+const MAX_FORWARD_CHARS = 1_500;
 /** How much of a quoted message she reads. */
 const MAX_QUOTED = 300;
 const RESTORE_OUTBOX_TTL_MS = 90_000;
+/** OneBot `get_file` 交回的本机路径形状（Windows/Linux 各一种）。 */
+const LOCAL_FILE_PATH = /^([a-zA-Z]:[\\/].+|\/.+)/;
+const FILE_MARK = /\[文件\s*([^\]]+)\]/g;
+/** 入站附件落盘大小上限（25 MB）；超限保留直链不落盘，避免拖死内存。 */
+const MAX_INBOUND_FILE_BYTES = 25 * 1024 * 1024;
+/** 入站附件下载超时（30 秒），避免慢链卡住整轮。 */
+const INBOUND_FILE_TIMEOUT_MS = 30_000;
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 /** The file a voice, video or file part carries out of this computer; web addresses leave nothing behind. */
 function carriedFile(part: QqPart): string | undefined {
@@ -88,6 +99,26 @@ export function truncateIncoming(raw: string, limit = MAX_INCOMING): string {
   const kept = limit - note(chars.length).length;
   if (kept <= 0) return chars.slice(0, limit).join('');
   return chars.slice(0, kept).join('') + note(chars.length - kept);
+}
+
+function safeInboundFileName(rawName: string, messageId: string): string {
+  const leaf = rawName.replace(/\\/g, '/').split('/').pop() ?? '';
+  let cleaned = leaf
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  const fallbackBase = () => {
+    const safeId = messageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    return `file-${safeId || Date.now()}`;
+  };
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallbackBase();
+  if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
+  const ext = extname(cleaned);
+  const safeExt = ext.length <= 20 ? ext : '';
+  const stem = safeExt ? cleaned.slice(0, -safeExt.length) : cleaned;
+  const trimmedStem = Array.from(stem).slice(0, 120).join('').replace(/[\s.]+$/g, '');
+  if (!trimmedStem) return `${fallbackBase()}${safeExt}`;
+  return `${trimmedStem}${safeExt}`;
 }
 
 /**
@@ -219,6 +250,15 @@ export interface QqTransport {
   sendCustomFace?(emojiId: string, target: { groupId?: string; userId?: string }): Promise<{ messageId: string }>;
   /** 发一条 QQ 空间说说；测试替身可以不实现。 */
   publishQzone?(content: string): Promise<{ tid: string }>;
+  /** 展开合并转发消息；测试替身可以不实现。 */
+  getForwardMsg?(id: string): Promise<Array<{ name: string; userId: string; text: string }>>;
+  /** 发送合并转发；测试替身可以不实现。 */
+  sendGroupForward?(groupId: string, nodes: Array<{ userId?: string; nickname?: string; content: unknown }>): Promise<{ messageId: string }>;
+  /** 取收到的文件本机路径或链接；测试替身可以不实现。 */
+  getFile?(fileId: string): Promise<string>;
+  getGroupFileUrl?(groupId: string, fileId: string): Promise<string>;
+  getPrivateFileUrl?(userId: string, fileId: string): Promise<string>;
+  getLoginInfo?(): Promise<{ userId: string; nickname: string }>;
 }
 
 /** createBridge 认的那几个选项，通道只用到这几个。 */
@@ -229,12 +269,22 @@ export interface QqTransportOptions {
   onGroupMessage?(message: unknown): void;
   onPrivateMessage?(message: unknown): void;
   onNotice?(type: string, notice?: unknown): void;
+  onRequest?(request: unknown): void;
 }
 
 /** One message to send, kept as it was so a retry sends exactly the same. */
 interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' }
 /** What one conversation said while its words were gathering. */
-interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: number }
+interface Gathered {
+  text: string;
+  identity: SpeakerIdentity;
+  who: string;
+  images: QqImageSegment[];
+  messageId: string;
+  quoted?: true;
+  sentAt?: number;
+  files?: Array<{ name: string; fileId: string; data?: Record<string, unknown> }>;
+}
 
 /**
  * QQ as another way into the same home, without a bridge process in between.
@@ -259,6 +309,8 @@ export function createQqNativeModule(deps: {
   logger: { info(...args: unknown[]): void; warn(...args: unknown[]): void; error(...args: unknown[]): void };
   /** 传输层；不给就用默认实现（onebot.js 那条线）。测试靠它把合成事件灌进来。 */
   transport?(options: QqTransportOptions): QqTransport;
+  /** 入站附件下载上限与超时；默认 25MB / 30 秒，测试可覆写。 */
+  inboundFileLimits?: { maxBytes?: number; timeoutMs?: number };
 }) {
   const home = createQqHome({ ctx: deps.ctx, home: deps.home, inWorld: deps.inWorld, timeZone: deps.timeZone });
   const seen = recentIds(SEEN_LIMIT);
@@ -396,10 +448,49 @@ export function createQqNativeModule(deps: {
     },
   });
 
-  /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers and posts. */
+  /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
   async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' }): Promise<void> {
     const plan = planReply(text);
-    for (const [index, planned] of plan.messages.entries()) {
+    const messages = plan.messages.map(m => (Array.isArray(m) ? m.map(p => ({ ...p })) : m));
+    const replacePlaceholder = (needle: string, replacement: string): boolean => {
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i]!;
+        if (typeof m === 'string') {
+          if (m.includes(needle)) {
+            messages[i] = m.replace(needle, replacement);
+            return true;
+          }
+        } else {
+          for (const part of m) {
+            if (part.type === 'text' && part.text.includes(needle)) {
+              part.text = part.text.replace(needle, replacement);
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const activeForwards: Array<{ group: string; content: string }> = [];
+    const allowGroups = settings().allowGroups;
+    for (const forward of plan.forwards) {
+      if (kind === 'private' && !forward.groupId) {
+        deps.logger.warn('QQ 私聊合并转发未指定群号，退回按普通文本发送');
+        if (!replacePlaceholder('（以下内容已合并转发）', forward.content)) messages.push(forward.content);
+        continue;
+      }
+      const group = forward.groupId || target;
+      if (!allowGroups.includes(group)) {
+        deps.logger.warn(`QQ 合并转发被拒绝：群 ${group} 不在白名单`);
+        replacePlaceholder(
+          forward.groupId ? `（以下内容已合并转发到群 ${forward.groupId}）` : '（以下内容已合并转发）',
+          `（未能合并转发：群 ${group} 不在白名单）`,
+        );
+        continue;
+      }
+      activeForwards.push({ group, content: forward.content });
+    }
+    for (const [index, planned] of messages.entries()) {
       const { parts, refused } = roomFilesOnly(planned, deps.roomDir);
       if (refused.length) {
         stats.lastError = `只能发她房间里的文件，这些没发：${refused.join('、')}`;
@@ -417,6 +508,13 @@ export function createQqNativeModule(deps: {
     for (const content of plan.qzone) {
       try { await client?.publishQzone?.(content); }
       catch (error) { deps.logger.warn(`QQ 空间那条没发出去：${errorText(error)}`); }
+    }
+    for (const forward of activeForwards) {
+      try {
+        const result = await client?.sendGroupForward?.(forward.group, [{ content: forward.content }]);
+        if (result?.messageId) sentIds.add(String(result.messageId));
+        deps.logger.info(`QQ 合并转发到 ${forward.group}：${result?.messageId ?? '没有回执 id'}`);
+      } catch (error) { deps.logger.warn(`QQ 合并转发没发出去：${errorText(error)}`); }
     }
   }
 
@@ -515,7 +613,17 @@ export function createQqNativeModule(deps: {
     }
     const images = (message.segments ?? []).filter(segment => segment?.type === 'image')
       .slice(0, MAX_KEPT_IMAGES + 1).map(segment => ({ file: segment.data?.file, url: segment.data?.url }));
-    batches.add(key, { text, identity, who: speakerName, images, messageId, ...(sentAt > 0 ? { sentAt } : {}) });
+    const files = (message.segments ?? []).filter(segment => segment?.type === 'file')
+      .map(segment => ({
+        name: String(segment.data?.name ?? segment.data?.file ?? ''),
+        fileId: String(segment.data?.file_id ?? segment.data?.file ?? ''),
+        ...(segment.data ? { data: segment.data } : {}),
+      }));
+    batches.add(key, {
+      text, identity, who: speakerName, images, messageId,
+      ...(files.length ? { files } : {}),
+      ...(sentAt > 0 ? { sentAt } : {}),
+    });
   }
 
   /**
@@ -554,6 +662,159 @@ export function createQqNativeModule(deps: {
     item.quoted = true;
   }
 
+  /** 将 [转发消息 id=...] 展开为可读的多人聊天摘要，总长受 MAX_FORWARD_CHARS 限制。 */
+  async function resolveForward(item: Gathered): Promise<void> {
+    const mark = FORWARD_MARK.exec(item.text);
+    if (!mark || !client?.getForwardMsg) return;
+    const id = mark[1]!.trim();
+    let expansion: string;
+    try {
+      const nodes = await client.getForwardMsg(id);
+      if (!nodes.length) {
+        expansion = '[转发消息（内容为空）]';
+      } else {
+        const lines = nodes.map(node => {
+          const who = node.name || (node.userId ? `QQ ${node.userId}` : '某人');
+          const snippet = Array.from(node.text).slice(0, 200).join('');
+          return `- ${who}: ${snippet || '（空消息）'}`;
+        });
+        const joined = `【合并转发（共 ${nodes.length} 条）】\n${lines.join('\n')}`;
+        expansion = Array.from(joined).slice(0, MAX_FORWARD_CHARS).join('');
+      }
+    } catch (error) {
+      deps.logger.warn(`QQ 展开合并转发失败: ${errorText(error)}`);
+      expansion = `[转发消息（展开失败：${errorText(error)}）]`;
+    }
+    item.text = item.text.replace(mark[0], expansion).trim();
+  }
+
+  async function downloadInboundFile(url: string, rawName: string, messageId: string): Promise<string> {
+    if (!deps.roomDir) throw new Error('未配置房间目录');
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('不支持的文件链接协议');
+    const maxBytes = deps.inboundFileLimits?.maxBytes ?? MAX_INBOUND_FILE_BYTES;
+    const timeoutMs = deps.inboundFileLimits?.timeoutMs ?? INBOUND_FILE_TIMEOUT_MS;
+    const maxLabel = maxBytes >= 1024 * 1024
+      ? `${Math.round((maxBytes / (1024 * 1024)) * 10) / 10}MB`
+      : `${maxBytes} 字节`;
+    const controller = new AbortController();
+    let data: Buffer;
+    try {
+      const response = await fetch(parsed, {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const contentLength = Number(response.headers.get('content-length'));
+      if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        throw new Error(`超过 ${maxLabel} 上限`);
+      }
+      if (!response.body) {
+        const arr = Buffer.from(await response.arrayBuffer());
+        if (arr.byteLength > maxBytes) throw new Error(`超过 ${maxLabel} 上限`);
+        data = arr;
+      } else {
+        const chunks: Uint8Array[] = [];
+        let bytes = 0;
+        for await (const chunk of response.body) {
+          bytes += chunk.byteLength;
+          if (bytes > maxBytes) throw new Error(`超过 ${maxLabel} 上限`);
+          chunks.push(chunk);
+        }
+        data = Buffer.concat(chunks, bytes);
+      }
+    } finally {
+      controller.abort();
+    }
+    const incomingDir = resolve(deps.roomDir, 'qq收到的文件');
+    await mkdir(incomingDir, { recursive: true });
+    const safe = safeInboundFileName(rawName, messageId);
+    const ext = extname(safe);
+    const stem = ext ? safe.slice(0, -ext.length) : safe;
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const candidateName = attempt === 0 ? safe : `${stem}-${attempt + 1}${ext}`;
+      const target = resolve(incomingDir, candidateName);
+      if (!insideDir(incomingDir, target)) throw new Error('非法文件名');
+      try {
+        await writeFile(target, data, { flag: 'wx' });
+        return target;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') continue;
+        throw error;
+      }
+    }
+    throw new Error('同名文件过多，未能分配文件名');
+  }
+
+  /**
+   * 收到的附件换成她读得到的：`get_file` 优先，失败时按会话类型换 `get_group_file_url` / `get_private_file_url`，
+   * 再不行用段自带的直链。拿到链接且配有房间目录时直接落盘到 `qq收到的文件/`，拿不到或落盘失败时如实标注。
+   */
+  async function admitIncomingFiles(item: Gathered): Promise<void> {
+    const matches = [...item.text.matchAll(FILE_MARK)];
+    if (!matches.length) return;
+    let position = 0;
+    let replaced = '';
+    for (const match of matches) {
+      replaced += item.text.slice(position, match.index);
+      position = match.index + match[0].length;
+      const name = match[1]!.trim();
+      let note: string;
+      const segment = (item.files ?? []).find(file => file.name.trim() === name || basename(file.fileId) === name);
+      const fileId = segment?.fileId ?? '';
+      const inlineUrl = typeof segment?.data?.url === 'string' && /^https?:\/\//i.test(segment.data.url) ? segment.data.url : '';
+      const group = item.identity.conversationType === 'group' ? item.identity.conversationId : '';
+      const from = item.identity.speakerId.slice('qq:'.length);
+      let localPath = '';
+      let fileUrl = '';
+      let fetchError = '';
+      if (fileId) {
+        try {
+          let returned = '';
+          try {
+            if (client?.getFile) returned = String((await client.getFile(fileId)) || '');
+          } catch {
+            returned = '';
+          }
+          if (!returned) {
+            if (group && client?.getGroupFileUrl) returned = String((await client.getGroupFileUrl(group, fileId)) || '');
+            else if (!group && client?.getPrivateFileUrl) returned = String((await client.getPrivateFileUrl(from, fileId)) || '');
+          }
+          if (returned && LOCAL_FILE_PATH.test(returned)) localPath = returned;
+          else if (returned && /^https?:\/\//i.test(returned)) fileUrl = returned;
+          else if (inlineUrl) fileUrl = inlineUrl;
+        } catch (error) {
+          if (inlineUrl) fileUrl = inlineUrl;
+          else fetchError = errorText(error);
+        }
+      } else if (inlineUrl) {
+        fileUrl = inlineUrl;
+      }
+
+      if (localPath) {
+        note = `[文件 ${name}]（已存到 ${localPath}，可用文件工具或脚本读）`;
+      } else if (fileUrl) {
+        if (deps.roomDir) {
+          try {
+            const savedPath = await downloadInboundFile(fileUrl, name, item.messageId);
+            note = `[文件 ${name}]（已存到 ${savedPath}，可用文件工具或脚本读）`;
+          } catch (error) {
+            note = `[文件 ${name}]（直链：${fileUrl}；落盘失败：${errorText(error)}）`;
+          }
+        } else {
+          note = `[文件 ${name}]（直链：${fileUrl}）`;
+        }
+      } else if (fileId) {
+        note = fetchError ? `[文件 ${name}]（取文件失败：${fetchError}）` : `[文件 ${name}]（QQ 侧没给出文件）`;
+      } else {
+        note = `[文件 ${name}]（这条通道取不了文件）`;
+      }
+      deps.logger.info(`QQ 附件 ${name}: ${note}`);
+      replaced += note;
+    }
+    replaced += item.text.slice(position);
+    item.text = replaced;
+  }
+
   async function answer(key: string, gathered: Gathered[]): Promise<void> {
     const config = settings();
     // 攒着的这几秒里开关可能被关掉，或者开始静默：那就别问了。
@@ -573,8 +834,13 @@ export function createQqNativeModule(deps: {
     answering.add(key);
     let asked = false;
     try {
-      // 语音和引用先换成能读的文字再拼：一批最多几条，挨个查就够。
-      for (const item of gathered) { await transcribeVoices(item); await resolveQuote(item); }
+      // 语音、引用、合并转发与附件先换成能读的文字再拼：一批最多几条，挨个查就够。
+      for (const item of gathered) {
+        await transcribeVoices(item);
+        await resolveQuote(item);
+        await resolveForward(item);
+        await admitIncomingFiles(item);
+      }
       const text = gathered.length === 1 ? gathered[0]!.text : gathered.map(item => isGroup && item.who ? `${item.who}: ${item.text}` : item.text).join('\n');
       const images = gathered.flatMap(item => item.images.map(image => ({ ...image, identity: item.identity })));
       const sentAt = gathered.findLast(item => item.sentAt !== undefined)?.sentAt;
@@ -744,10 +1010,10 @@ export function createQqNativeModule(deps: {
       // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
       onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
       onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
-      // bot_status 是 SnowLuma 的自有扩展：账号掉线时让它显示成「QQ 账号离线」，别和「桥挂了」混在一起。
-      onNotice: (type: string) => {
-        if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
-        if (type === 'bot_online') stats.lastError = null;
+      onNotice: handleNotice,
+      onRequest: (raw: unknown) => {
+        const request = raw as { requestType?: string; userId?: string };
+        deps.logger.info(`QQ 收到请求（${request.requestType ?? '未知'}），来自 ${request.userId ?? '未知'}`);
       },
     });
     client.start().catch((error: unknown) => {
@@ -761,6 +1027,95 @@ export function createQqNativeModule(deps: {
     supervisor.stop();
     // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
     if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
+  }
+
+  function handleNotice(type: string, raw: unknown): void {
+    if (type === 'bot_offline') { stats.lastError = 'QQ 账号离线'; return; }
+    if (type === 'bot_online') { stats.lastError = null; return; }
+    if (stopped) return;
+    const config = settings();
+    if (!config.enabled) return;
+    const notice = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {};
+    const groupId = notice.groupId != null ? String(notice.groupId) : '';
+    const userId = notice.userId != null ? String(notice.userId) : '';
+    const targetId = notice.targetId != null ? String(notice.targetId) : '';
+    const operatorId = notice.operatorId != null ? String(notice.operatorId) : '';
+    const messageId = notice.messageId != null ? String(notice.messageId) : '';
+    const selfId = String(notice.selfId ?? '');
+    const subType = notice.subType != null ? String(notice.subType) : '';
+    const time = typeof notice.time === 'number' ? notice.time : 0;
+    const isGroup = Boolean(groupId);
+    const conversationId = isGroup ? groupId : userId;
+    if (!conversationId) return;
+    const actorId = userId || operatorId || '0';
+    let identity: SpeakerIdentity;
+    try {
+      identity = speakerIdentity({
+        channel: 'qq',
+        accountId: selfId || '0',
+        speakerId: `qq:${actorId}`,
+        conversationId,
+        conversationType: isGroup ? 'group' : 'private',
+        ...(isGroup ? { conversationName: `群 ${conversationId}` } : {}),
+      });
+    } catch { return; }
+    if (!allowed(identity, config)) return;
+    const key = conversationKey(identity);
+    const occurredAt = new Date().toISOString();
+
+    if (type === 'poke') {
+      if (!userId || userId === selfId) return;
+      if (targetId && selfId && targetId === selfId) {
+        deliver({
+          kind: isGroup ? 'group' : 'private',
+          groupId: isGroup ? groupId : null,
+          userId,
+          messageId: messageId || `poke:${time || Date.now()}:${userId}`,
+          selfId,
+          time,
+          text: '[戳了戳你]',
+          segments: [{ type: 'at', data: { qq: selfId } }],
+        });
+      } else if (isGroup) {
+        pushContext(key, {
+          id: messageId || `poke:${time || Date.now()}:${userId}`,
+          occurredAt,
+          text: `[QQ ${userId} 戳了戳 ${targetId ? `QQ ${targetId}` : '别人'}]`,
+          identity,
+        }, config.contextMessages);
+      }
+      return;
+    }
+
+    if (type === 'group_recall' || type === 'friend_recall') {
+      if (messageId) {
+        const list = contexts.get(key);
+        const hit = list?.find(entry => entry.id === messageId);
+        if (hit && !hit.text.endsWith('（已撤回）')) hit.text = `${hit.text}（已撤回）`;
+      }
+      const opNote = operatorId && operatorId !== userId ? `，操作者=${operatorId}` : '';
+      pushContext(key, {
+        id: `recall:${messageId || Date.now()}`,
+        occurredAt,
+        text: `【通知】QQ ${userId || '有人'} 撤回了一条消息（id=${messageId || '未知'}${opNote}）`,
+        identity,
+      }, config.contextMessages);
+      return;
+    }
+
+    if (type === 'group_increase' || type === 'group_decrease' || type === 'group_admin') {
+      const label = type === 'group_increase'
+        ? `加入了群聊${subType ? `（${subType}）` : ''}`
+        : type === 'group_decrease'
+          ? `离开了群聊${subType ? `（${subType}）` : ''}`
+          : `群管理员身份变动（${subType || '变更'}）`;
+      pushContext(key, {
+        id: `${type}:${time || Date.now()}:${actorId}`,
+        occurredAt,
+        text: `【通知】QQ ${actorId} ${label}`,
+        identity,
+      }, config.contextMessages);
+    }
   }
 
   return {

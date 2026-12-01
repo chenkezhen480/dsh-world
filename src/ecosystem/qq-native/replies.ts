@@ -1,8 +1,8 @@
 import { IDENTITY_HEADER_LINE } from '../shared/identity.ts';
 import { isTimeNotice } from '../../timeContext.ts';
 
-/** One piece of a QQ message: text, @, an image, a QQ face, a voice clip or a video (the segments `onebot-codec.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
-export type QqPart = { type: 'text'; text: string } | { type: 'at'; qq: string } | { type: 'image'; file: string } | { type: 'face'; id: string } | { type: 'record'; file: string } | { type: 'video'; file: string } | { type: 'file'; path: string };
+/** One piece of a QQ message: text, reply, @, an image, a QQ face, a voice clip or a video (the segments `onebot-codec.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
+export type QqPart = { type: 'text'; text: string } | { type: 'reply'; id: string } | { type: 'at'; qq: string } | { type: 'image'; file: string } | { type: 'face'; id: string } | { type: 'record'; file: string } | { type: 'video'; file: string } | { type: 'file'; path: string };
 
 /** What one of her answers becomes on QQ. */
 export interface ReplyPlan {
@@ -12,9 +12,13 @@ export interface ReplyPlan {
   stickers: string[];
   /** QQ Zone posts: not chat at all, published separately. */
   qzone: string[];
+  /** Merged forwards (`send_group_forward_msg`): each node is the paragraph right before its `[[forward:群号]]`. */
+  forwards: { groupId: string; content: string }[];
 }
 
-const MARK = /\[\[(img|face|at|sticker|qzone|voice|video|file):([^[\]]+)\]\]/g;
+const MARK = /\[\[(img|face|at|reply|voice|video|file):([^[\]]+)\]\]/g;
+const ACTION_MARK = /\[\[(sticker|qzone):([^[\]]+)\]\]/g;
+const FORWARD_MARK = /\[\[forward:([^[\]]*)\]\]/g;
 const SILENT_MARK = /\[\[(?:silent|noreply|不回|留空)\]\]/gi;
 const INVISIBLE_ONLY = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
 
@@ -85,22 +89,68 @@ export function isSilentReply(raw: string): boolean {
 }
 
 /**
- * 读她的回答。`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
- * 成为这条消息的段，`[[sticker:…]]`（收藏表情的 emoji_id、序号或一个意思如「开心」）与 `[[qzone:…]]`
- * 单独发。多数回答没有标记，按空行切成几条纯文本；双中括号不会误伤 markdown 链接。
+ * 读她的回答。先摘出单独发送的 `[[sticker:…]]` 与 `[[qzone:…]]`，再按空行拆段；
+ * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
+ * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
 export function planReply(raw: string): ReplyPlan {
-  const text = stripHostNoise(raw).replace(SILENT_MARK, '').trim();
-  const parts: QqPart[] = [], stickers: string[] = [], qzone: string[] = [];
-  let last = 0, marked = false;
-  for (const match of text.matchAll(MARK)) {
-    if (match.index > last) parts.push({ type: 'text', text: text.slice(last, match.index) });
-    last = match.index + match[0].length;
-    const [, kind, raw = ''] = match, value = raw.trim();
-    if (kind === 'sticker') stickers.push(value);
-    else if (kind === 'qzone') qzone.push(value);
-    else {
+  const cleaned = stripHostNoise(raw).replace(SILENT_MARK, '').trim();
+  const stickers: string[] = [], qzone: string[] = [];
+  const body = cleaned.replace(ACTION_MARK, (_full, kind: string, value: string) => {
+    const trimmed = value.trim();
+    if (trimmed) {
+      if (kind === 'sticker') stickers.push(trimmed);
+      else qzone.push(trimmed);
+    }
+    return '';
+  });
+  const messages: (string | QqPart[])[] = [];
+  const forwards: { groupId: string; content: string }[] = [];
+  for (const rawChunk of body.split(/\n{2,}/)) {
+    let chunk = rawChunk.trim();
+    if (!chunk) continue;
+    FORWARD_MARK.lastIndex = 0;
+    if (FORWARD_MARK.test(chunk)) {
+      FORWARD_MARK.lastIndex = 0;
+      let pos = 0;
+      let rebuilt = '';
+      for (const match of chunk.matchAll(FORWARD_MARK)) {
+        const prefix = chunk.slice(pos, match.index);
+        pos = match.index + match[0].length;
+        const gid = (match[1] ?? '').trim();
+        let forwardBody = prefix.trim();
+        if (!forwardBody && messages.length > 0) {
+          const prev = messages.pop()!;
+          if (typeof prev === 'string') {
+            forwardBody = prev.trim();
+          } else {
+            forwardBody = prev.map(p => (p.type === 'text' ? p.text : '')).join('').trim();
+          }
+          if (!forwardBody) messages.push(prev);
+        }
+        if (forwardBody) {
+          forwards.push({ groupId: gid, content: forwardBody });
+          rebuilt += gid ? `（以下内容已合并转发到群 ${gid}）` : '（以下内容已合并转发）';
+        }
+      }
+      rebuilt += chunk.slice(pos);
+      chunk = rebuilt.trim();
+      if (!chunk) continue;
+    }
+    const parts: QqPart[] = [];
+    let last = 0, marked = false, hasReply = false;
+    for (const match of chunk.matchAll(MARK)) {
+      if (match.index > last) parts.push({ type: 'text', text: chunk.slice(last, match.index) });
+      last = match.index + match[0].length;
+      const [, kind, rawVal = ''] = match, value = rawVal.trim();
       marked = true;
+      if (kind === 'reply') {
+        if (!hasReply && value) {
+          hasReply = true;
+          parts.unshift({ type: 'reply', id: value });
+        }
+        continue;
+      }
       parts.push(kind === 'img' ? { type: 'image', file: value }
         : kind === 'face' ? { type: 'face', id: value }
           : kind === 'voice' ? { type: 'record', file: value }
@@ -108,9 +158,13 @@ export function planReply(raw: string): ReplyPlan {
               : kind === 'file' ? { type: 'file', path: value }
                 : { type: 'at', qq: value });
     }
+    if (!marked) {
+      messages.push(chunk);
+      continue;
+    }
+    if (last < chunk.length) parts.push({ type: 'text', text: chunk.slice(last) });
+    const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
+    if (kept.length) messages.push(kept);
   }
-  if (last < text.length) parts.push({ type: 'text', text: text.slice(last) });
-  const plain = parts.map(part => part.type === 'text' ? part.text : '').join('');
-  const messages = marked ? [parts.filter(part => part.type !== 'text' || part.text.trim())] : plain.split(/\n{2,}/).map(chunk => chunk.trim()).filter(Boolean);
-  return { messages, stickers, qzone };
+  return { messages, stickers, qzone, forwards };
 }

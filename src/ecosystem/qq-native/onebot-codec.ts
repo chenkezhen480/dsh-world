@@ -200,12 +200,34 @@ export function normalizeNoticeEvent(event: Loose) {
     subType: event?.sub_type != null ? String(event.sub_type) : null,
     groupId: event?.group_id != null ? String(event.group_id) : null,
     userId: event?.user_id != null ? String(event.user_id) : null,
+    targetId: event?.target_id != null ? String(event.target_id) : null,
     operatorId: event?.operator_id != null ? String(event.operator_id) : null,
+    messageId: event?.message_id != null ? String(event.message_id) : null,
     selfId: String(event?.self_id ?? ''),
     time: Number(event?.time ?? 0),
     raw: event,
   };
 }
+
+/** Normalize an incoming OneBot request event (friend/group add or invite). */
+export function normalizeRequestEvent(event: Loose) {
+  if (event?.post_type !== 'request') return null;
+  const requestType = event?.request_type;
+  if (requestType !== 'friend' && requestType !== 'group') return null;
+  return {
+    kind: 'request' as const,
+    requestType: requestType as 'friend' | 'group',
+    subType: event?.sub_type != null ? String(event.sub_type) : null,
+    groupId: event?.group_id != null ? String(event.group_id) : null,
+    userId: String(event?.user_id ?? ''),
+    comment: String(event?.comment ?? ''),
+    flag: String(event?.flag ?? ''),
+    selfId: String(event?.self_id ?? ''),
+    time: Number(event?.time ?? 0),
+    raw: event,
+  };
+}
+
 
 /** Read a required field from an outbound part or throw a descriptive error. */
 export function requirePartField(part: Loose, field: string, kind: string): unknown {
