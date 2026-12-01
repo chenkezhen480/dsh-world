@@ -55,7 +55,7 @@
   "scripts": {
     "build": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/**/*.test.{js,mjs,ts}\"",
     "test:package": "node scripts/check-package.mjs",
     "prepack": "npm run typecheck && npm run build"
   },
