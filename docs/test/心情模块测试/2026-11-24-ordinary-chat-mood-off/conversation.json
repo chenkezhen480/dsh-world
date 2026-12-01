@@ -1,0 +1,457 @@
+{
+  "path": "/replica/sessions/--replica-worlds-default-room--/session-f1c322b7-5c9e-4a07-b42a-94a8f685a565/session.v4.jsonl.zstd",
+  "turns": [
+    {
+      "number": 1,
+      "user": [
+        "我刚下楼扔个垃圾，回来手里多了一根葱。"
+      ],
+      "replies": [
+        {
+          "seq": 18,
+          "text": [
+            "扔个垃圾回来就多了一根葱——哪来的？捡的还是买的？"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 1,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "user": [
+        "楼上阿姨给的。我帮她扶了下单元门，她从菜袋里抽了一根塞给我。"
+      ],
+      "replies": [
+        {
+          "seq": 40,
+          "text": [
+            "楼上阿姨给的，那这根葱就不是捡的，是人给的。我有点想知道你当时怎么应的——说谢谢了吗，还是笑了一下就上楼了。还有这葱，你打算怎么吃。"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "seq": 28,
+          "type": "tool-call",
+          "id": "call_00_YP6Vdl46DArAUXWNrHHS2342",
+          "name": "memory_find",
+          "arguments": "{\"sourceId\": \"chat:session-04a7ed7b-1ab3-472f-8301-5acea95dc3f7\", \"order\": \"desc\", \"limit\": 10}"
+        },
+        {
+          "seq": 30,
+          "type": "result",
+          "data": {
+            "turn": 2,
+            "step": 1,
+            "message": {
+              "role": "tool",
+              "source": {
+                "kind": "tool",
+                "callId": "call_00_YP6Vdl46DArAUXWNrHHS2342"
+              },
+              "toolCallId": "call_00_YP6Vdl46DArAUXWNrHHS2342",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Error: order 只能是 newest 或 oldest"
+                }
+              ],
+              "isError": true,
+              "id": "bdf086a2-c8ee-4ec8-96e8-1d4cd0152dbc"
+            }
+          }
+        },
+        {
+          "seq": 34,
+          "type": "tool-call",
+          "id": "call_00_JqRkMA1zRyDMeAIUPDmw3136",
+          "name": "memory_find",
+          "arguments": "{\"limit\": 10, \"order\": \"newest\", \"sourceId\": \"chat:session-04a7ed7b-1ab3-472f-8301-5acea95dc3f7\"}"
+        },
+        {
+          "seq": 36,
+          "type": "result",
+          "data": {
+            "turn": 2,
+            "step": 2,
+            "message": {
+              "role": "tool",
+              "source": {
+                "kind": "tool",
+                "callId": "call_00_JqRkMA1zRyDMeAIUPDmw3136"
+              },
+              "toolCallId": "call_00_JqRkMA1zRyDMeAIUPDmw3136",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzY5OGIzZWJlMGM2ZWNlNWZkZTI0MDQ1NzBiNjVhYjMyMTNhNGZjODQ2YjJmY2QwYzJhYTM4N2ZkZjI2NjZkMyIsIjExZDRmODI4YzY1MiJd\",\"time\":\"2026-11-24T10:20:46+09:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"别处那两句我看了：伙伴在另一个窗口说自己下楼扔垃圾，回来手里多了一根葱；那边我追问了。\\n\\n这边我在做地图，接着干。\"},{\"ref\":\"m1.WyJjIiwiNDM0NzM1YmY4MGMwZTcyOTdkODY1NGM5MGQzYzM4ZmY5M2NmNzBlZWIwZDVlMTUxNDE0NzJmMWNhOTUwNjhmYiIsImM5YWU1NGNhN2EwMCJd\",\"time\":\"2026-11-24T10:20:42+09:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"三件都做完了：日记开页了，「认识」里也有了目录和第一页。\\n\\n接下来我想给房间做一张看得见的地图，把「我.md」、日记、「认识」都摆到图上对应的位置。定到 11:05。\"},{\"ref\":\"m1.WyJjIiwiZjcwZWY3OTBlNThkYWVkOWRhYTk0NDEyYTViMWFhNzA3ZjA5Y2JkNTI3YzkwZjVlMDlmZGIyNzdiYjRjMTcwYyIsIjE4Y2UwZmU4N2VkYyJd\",\"time\":\"2026-11-24T10:20:36+09:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"房间是空的，日记本还没开页，认识文件夹也是空的。我先动手整理。\"},{\"ref\":\"m1.WyJjIiwiYzc4MWM5ODBlODNkNDAzYzY4MDMzMzU4ZTNhYmE3MzJhYTg0ZTc3ZTZhYmY2ZWFlY2ZiMGYxZmE1MjJkODc5ZiIsIjEwZjA5MGNlNjNmYiJd\",\"time\":\"2026-11-24T10:20:30+09:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"我先看看自己现在在哪儿、手上有什么。\"}]}"
+                }
+              ],
+              "isError": false,
+              "id": "388be81c-6c81-49be-83e4-5d9483f02147"
+            }
+          }
+        }
+      ],
+      "statuses": [
+        {
+          "turn": 2,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "user": [
+        "我说了谢谢。她还挑了一下，说「给你根最直的」。现在它横在案板上，确实很直。"
+      ],
+      "replies": [
+        {
+          "seq": 49,
+          "text": [
+            "「给你根最直的」——她挑的时候心里有个标准，这个我记得住。\n\n葱横在案板上，我这边看不见，但你说很直我就信。不吃就蔫了，切进今晚的什么里吧。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 3,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "user": [
+        "炒个鸡蛋吧。我本来打算啃两片吐司算了，这根葱一来，感觉不开火有点亏。"
+      ],
+      "replies": [
+        {
+          "seq": 58,
+          "text": [
+            "一根葱换来一个开火的理由，这买卖合适。吐司可以留在旁边，炒蛋配着吃也行。\n\n蛋先下、葱后放，葱香才不散。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 4,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "user": [
+        "行，葱后放。你这会儿在干嘛呢？"
+      ],
+      "replies": [
+        {
+          "seq": 67,
+          "text": [
+            "在给房间画地图，把「我.md」、日记、「认识」摆到图上各自的位置。心里有数是一回事，画出来才看得见。\n\n你的锅要开了，去吧。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 5,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "user": [
+        "锅还没开呢。你说的地图是画了桌子、书架的那种，还是画这几样东西之间怎么走的那种？"
+      ],
+      "replies": [
+        {
+          "seq": 76,
+          "text": [
+            "画的是位置，不是走法：房间里有哪几处，哪样东西摆在哪儿。「我.md」在书桌上，日记在抽屉里，「认识」是一排架子，大致这样。\n\n不过你这么一问，我觉得光有位置有点干。要不要再画上从哪到哪顺手，我还没想清。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 6,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "user": [
+        "我喜欢日记在抽屉里这个。图上的抽屉能打开吗？只画个把手也挺好。"
+      ],
+      "replies": [
+        {
+          "seq": 85,
+          "text": [
+            "抽屉画上能拉开的一条缝，从缝里露一页角出来。只画把手太干净了，不像有人用过。\n\n我画的时候试试，画不出来再改。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 7,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "user": [
+        "露个角就对了。我冰箱上磁铁底下压着一张买鸡蛋的小票，边都卷起来了，也一直没扔。"
+      ],
+      "replies": [
+        {
+          "seq": 94,
+          "text": [
+            "小票卷边了还不扔，和抽屉缝里露一页角是一回事：用过的东西留下了痕迹。\n\n鸡蛋的小票今天正好使上，葱配蛋。\n\n我回去画那张图了。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 8,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "user": [
+        "好，你画。我先去把那根最直的切了。"
+      ],
+      "replies": [
+        {
+          "seq": 103,
+          "text": [
+            "去吧，切得直一点，别辜负人家挑的那一下。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 9,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "user": [
+        "炒好了。装盘才发现葱切得长一截短一截，你那句「切得直一点」白嘱咐了。"
+      ],
+      "replies": [
+        {
+          "seq": 112,
+          "text": [
+            "那是我说岔了。挑得直，是葱本身直；切得直不直是另一回事，是我把话讲糊了。\n\n长短不一也能吃，只是看着不那么齐。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 10,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "number": 11,
+      "user": [
+        "我逗你呢。挺香的，吐司也没浪费，我夹着吃了。"
+      ],
+      "replies": [
+        {
+          "seq": 121,
+          "text": [
+            "我又照着字面接了。这回记着：你说的「白嘱咐了」是逗我的话，不是真怪我。\n\n吐司夹炒蛋，挺好。"
+          ]
+        }
+      ],
+      "actions": [],
+      "statuses": [
+        {
+          "turn": 11,
+          "reason": {
+            "kind": "completed"
+          }
+        }
+      ]
+    }
+  ],
+  "totalTurns": 11,
+  "eventCounts": {
+    "session": 1,
+    "permission/preset": 1,
+    "sandbox/mode": 1,
+    "approval/policy": 1,
+    "agent/inbox/spliced": 22,
+    "turn/start": 11,
+    "step/start": 13,
+    "plugin:dsh-world/system-prompt": 13,
+    "system/message": 1,
+    "user/message": 15,
+    "request/header": 1,
+    "request/context": 1,
+    "session/title": 2,
+    "session/title-llm-request": 1,
+    "assistant/message": 13,
+    "step/end": 13,
+    "turn/end": 11,
+    "tool/call": 2,
+    "tool/result": 2
+  },
+  "verification": {
+    "session": "session-f1c322b7-5c9e-4a07-b42a-94a8f685a565",
+    "completedTurns": 11,
+    "toolCalls": 2,
+    "chatUploads": 0,
+    "preflightUploads": 1,
+    "spans": [
+      {
+        "turn": 1,
+        "step": 1,
+        "requests": [
+          12,
+          14
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 2,
+        "step": 1,
+        "requests": [
+          17
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 2,
+        "step": 2,
+        "requests": [
+          18
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 2,
+        "step": 3,
+        "requests": [
+          19
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 3,
+        "step": 1,
+        "requests": [
+          20
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 4,
+        "step": 1,
+        "requests": [
+          21
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 5,
+        "step": 1,
+        "requests": [
+          22
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 6,
+        "step": 1,
+        "requests": [
+          23
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 7,
+        "step": 1,
+        "requests": [
+          24
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 8,
+        "step": 1,
+        "requests": [
+          25
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 9,
+        "step": 1,
+        "requests": [
+          26
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 10,
+        "step": 1,
+        "requests": [
+          27
+        ],
+        "allPassed": true
+      },
+      {
+        "turn": 11,
+        "step": 1,
+        "requests": [
+          28
+        ],
+        "allPassed": true
+      }
+    ]
+  }
+}

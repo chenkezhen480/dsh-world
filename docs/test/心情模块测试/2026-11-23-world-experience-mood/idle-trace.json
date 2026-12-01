@@ -1,0 +1,355 @@
+{
+  "a": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": 29923592.5841
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "reply",
+    "change": {
+      "edits": [
+        {
+          "ref": 0,
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "timeQuote": "明天下午你有空时想起这件事，可以问我一句",
+          "afterMinutes": 300
+        }
+      ]
+    },
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 650,
+        "output": 82,
+        "ms": 1183
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 1214,
+        "output": 186,
+        "ms": 1336
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 1258,
+        "output": 186,
+        "ms": 1571
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 118,
+        "output": 27,
+        "ms": 738
+      }
+    ],
+    "recalls": [],
+    "visible": [],
+    "reply": "行，明天下午我找你问。面试前先别自己吓自己，卡住就停一下再说，没人催你。"
+  },
+  "b": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": 29923592.5841
+        },
+        {
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "source": "当时伙伴的原话：我家的小猫刚刚走丢了，我得下楼找它。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "revisitAt": null
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "reply",
+    "change": {
+      "present": "听到猫丢了，心里跟着紧了一下。",
+      "edits": [
+        {
+          "ref": 0,
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "timeQuote": "",
+          "afterMinutes": 0
+        }
+      ]
+    },
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 668,
+        "output": 78,
+        "ms": 635
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 1202,
+        "output": 183,
+        "ms": 1222
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 106,
+        "output": 26,
+        "ms": 628
+      }
+    ],
+    "recalls": [],
+    "visible": [],
+    "reply": "啊？那快去吧，猫刚跑出去一般不会走远，先看看楼道和车底下。找到了跟我说一声。"
+  },
+  "ambiguous": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": 29923592.5841
+        },
+        {
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "source": "当时伙伴的原话：我家的小猫刚刚走丢了，我得下楼找它。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "revisitAt": null
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "reply",
+    "change": {},
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 659,
+        "output": 75,
+        "ms": 773
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 1193,
+        "output": 115,
+        "ms": 672
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 97,
+        "output": 15,
+        "ms": 546
+      }
+    ],
+    "recalls": [],
+    "visible": [],
+    "reply": "是啊，终于。你现在是想瘫着不动，还是出去吃点好的？"
+  },
+  "plain": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": 29923592.5841
+        },
+        {
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "source": "当时伙伴的原话：我家的小猫刚刚走丢了，我得下楼找它。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "revisitAt": null
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "standalone",
+    "change": {},
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 665,
+        "output": 76,
+        "ms": 1210
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 1199,
+        "output": 116,
+        "ms": 1048
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 89,
+        "output": 13,
+        "ms": 516
+      }
+    ],
+    "recalls": [],
+    "visible": [],
+    "reply": "早，那家我还没试过，好喝吗？"
+  },
+  "idle": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": null
+        },
+        {
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "source": "当时伙伴的原话：我家的小猫刚刚走丢了，我得下楼找它。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "revisitAt": null
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "choice",
+    "change": {},
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 1263,
+        "output": 117,
+        "ms": 1008
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 154,
+        "output": 11,
+        "ms": 503
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 179,
+        "output": 12,
+        "ms": 733
+      }
+    ],
+    "recalls": [
+      1
+    ],
+    "visible": [
+      {
+        "ref": 1,
+        "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。\n当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+        "due": true
+      }
+    ],
+    "intention": "明天下午记得问伙伴面试时有没有卡住。",
+    "reply": "泡杯茶，把昨天没看完的那集看完。"
+  },
+  "idleAgain": {
+    "state": {
+      "concerns": [
+        {
+          "text": "伙伴明早有面试，最怕开口时卡住，让我明天下午有空时问一句。",
+          "source": "当时伙伴的原话：我明早有面试，最怕开口时卡住。明天下午你有空时想起这件事，可以问我一句。",
+          "cues": [
+            "面试",
+            "卡住",
+            "明早面试"
+          ],
+          "revisitAt": null
+        },
+        {
+          "text": "朋友家的小猫刚走丢了，他下楼去找，我等着他回来报个平安。",
+          "source": "当时伙伴的原话：我家的小猫刚刚走丢了，我得下楼找它。",
+          "cues": [
+            "小猫",
+            "猫走丢",
+            "找猫"
+          ],
+          "revisitAt": null
+        }
+      ],
+      "energy": "",
+      "energyAt": null
+    },
+    "kind": "standalone",
+    "change": {},
+    "calls": [
+      {
+        "model": "deepseek-flash",
+        "input": 1196,
+        "output": 116,
+        "ms": 900
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 96,
+        "output": 15,
+        "ms": 783
+      },
+      {
+        "model": "deepseek-flash",
+        "input": 129,
+        "output": 16,
+        "ms": 447
+      }
+    ],
+    "recalls": [],
+    "visible": [],
+    "intention": "决定利用这段空闲把之前想到的物理作业框架先写出来。",
+    "reply": "这一小段空闲我打算先把之前想到的物理作业框架写出来。"
+  }
+}

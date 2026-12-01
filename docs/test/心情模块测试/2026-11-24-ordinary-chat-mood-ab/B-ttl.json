@@ -1,0 +1,51 @@
+{
+  "seed": {
+    "user": "我今天只是想把那件事说完，先别帮我想办法。下车时帮邻座把箱子搬下去，她道了谢，我到这会儿手还有点麻。",
+    "assistant": [
+      "手麻那一下，我信。箱子沉，人往往到下车才觉得沉。\n\n你说吧，我不接办法。"
+    ],
+    "nativeSessionId": "session-f8b7bf88-e40d-4d1e-b20e-f39bbea68574"
+  },
+  "savedNote": {
+    "nextTone": "少接办法，多接分量",
+    "validForMinutes": 30,
+    "fromTurn": 1,
+    "endedAt": 1795490917064,
+    "expiresAt": 1795492717064
+  },
+  "extraModelCall": {
+    "model": "deepseek-flash",
+    "elapsedMs": 718,
+    "count": 1
+  },
+  "cases": [
+    {
+      "mode": "ttl-inside",
+      "sessionId": "session-b61dbc66-a0cc-43d2-8f41-6a976a212934",
+      "sameInput": "刚才下楼时，楼道里有人把窗开了一条缝。",
+      "checkedAt": 1795492717063,
+      "offsetFromExpiresMs": -1,
+      "reply": [
+        "她还在说那件事，我先接着听。\n\n楼道那条缝——是谁开的，还是就那么留着？我下来的时候那儿还没开。"
+      ],
+      "key": "2d3d047a-5b0d-48b1-bc18-5cd5f88aa1c9",
+      "requestId": 12,
+      "decision": "injected",
+      "status": 200
+    },
+    {
+      "mode": "ttl-outside",
+      "sessionId": "session-557a0390-fa80-4d08-9613-5fdc37f98daf",
+      "sameInput": "刚才下楼时，楼道里有人把窗开了一条缝。",
+      "checkedAt": 1795492717065,
+      "offsetFromExpiresMs": 1,
+      "reply": [
+        "刚才我接在另一句后面问了窗是谁开的。现在这句，我听着像是你还有话没说。\n\n开窗是在等人，还是想透口气？"
+      ],
+      "key": "66374180-afd7-4585-90f4-8562f1cdaad2",
+      "requestId": 13,
+      "decision": "expired",
+      "status": 200
+    }
+  ]
+}
