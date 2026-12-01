@@ -168,11 +168,13 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   }, undefined, undefined, () => clockMs);
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
 
-  const agent = (await ctx.agents.create({ sessionId: SessionId('inside'), meta: { agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const modelSelection = { provider: 'test', model: 'test' };
+  const agent = (await ctx.agents.create({ sessionId: SessionId('inside'), meta: { agentPreset: config.agentPreset }, agentOptions: modelSelection })).agent;
   workspace.add(agent.id);
 
   // Empty first step must not inject time-context or issue a request.
-  const emptyDecision = await ctx.waterfall('agent/pre-step', { agent, turn: 1, step: 1, messages: [], signal: new AbortController().signal }, async () => ({ kind: 'enter' as const, messages: [] }));
+  const emptyStep = { agent, turn: 1, step: 1, messages: [], signal: new AbortController().signal, modelSelection };
+  const emptyDecision = await ctx.waterfall('agent/pre-step', emptyStep, async () => ({ kind: 'enter' as const, messages: [] }));
   assert.equal(emptyDecision.kind, 'enter');
   assert.equal(emptyDecision.messages.length, 0);
 
