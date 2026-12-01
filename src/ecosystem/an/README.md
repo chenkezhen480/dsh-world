@@ -87,7 +87,10 @@
 - 签名密钥不外传，使用者自己生成
 - 装它需要开 USB 调试（或别的安装途径），这一步由使用者自己决定
 
-**从哪拿**：作者发布在 `<这里填 APK 的发布地址>`。
+**从哪拿**：GitHub Release（本 fork）——
+
+- 直链：`https://github.com/lin12318nnn/dsh-world/releases/download/an-shell-v1/an-shore-v1.0.apk`
+- Release 页：`https://github.com/lin12318nnn/dsh-world/releases/tag/an-shell-v1`
 
 签名指纹（升级必须同一个签名，否则装不上）：
 
