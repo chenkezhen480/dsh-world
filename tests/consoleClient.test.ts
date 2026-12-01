@@ -63,10 +63,10 @@ test('the client registers the world console settings section under the bundle i
   assert.match(pendingScope, /家所在工作区/);
   assert.match(pendingScope, /请重启 DSH/);
   assert.doesNotMatch(pendingScope, /所有会话/);
-  for (const persona of [{ 名字: '小鱼', 她是谁: '一条鱼。', 性格: '嘴硬', 说话方式: '', 愿景: '自由', 补充: '别复述' }, { 名字: '', 她是谁: '', 性格: '', 说话方式: '短句', 愿景: '', 补充: '' }]) {
+  for (const persona of [{ 名字: '小鱼', 我是谁: '一条鱼。', 性格: '嘴硬', 说话方式: '', 愿景: '自由', 补充: '别复述' }, { 名字: '', 我是谁: '', 性格: '', 说话方式: '短句', 愿景: '', 补充: '' }]) {
     assert.equal(tested.renderPersona(persona), renderPersona(persona), 'the console previews exactly what she reads');
   }
-  const storedPersona = { 她是谁: '一条鱼。' };
+  const storedPersona = { 我是谁: '一条鱼。' };
   const editorReact = { ...react, useState: (value: unknown) => react.useState(value === null ? storedPersona : value) };
   const editor = (loaded!.factory(() => editorReact) as unknown as { __test(id: string): { PersonaEditor: unknown } }).__test('fish').PersonaEditor;
   const personaPanel = text(react.createElement(editor, {}));

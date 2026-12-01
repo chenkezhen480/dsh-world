@@ -59,7 +59,7 @@
 
     var LAYERS = [
       { key: '名字', hint: '我叫什么。家的标题和记忆里我的署名都用它。', rows: 1 },
-      { key: '她是谁', label: '我是谁', hint: '用一句话写我是什么样的存在。', rows: 2 },
+      { key: '我是谁', hint: '用一句话写我是什么样的存在。', rows: 2 },
       { key: '性格', hint: '我的脾气、偏好和小习惯。', rows: 4 },
       { key: '说话方式', hint: '口吻、句子长短、会不会用表情。', rows: 3 },
       { key: '愿景', hint: '你希望我成为什么样子。', rows: 4 },
@@ -67,7 +67,7 @@
     ]
     /** 和宿主半侧 renderPersona 一样拼：她读到的就是这段。 */
     function renderPersona(p) {
-      var opening = (p['名字'] ? '我是' + p['名字'] + '。' : '') + (p['她是谁'] || '')
+      var opening = (p['名字'] ? '我是' + p['名字'] + '。' : '') + (p['我是谁'] || '')
       var parts = [opening]
       ;['性格', '说话方式', '愿景'].forEach(function (k) { if (p[k]) parts.push('# ' + k + '\n' + p[k]) })
       parts.push(p['补充'] || '')
@@ -247,7 +247,7 @@
         h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '这里写的会取代 DSH 自带的默认身份（“You are an AI agent powered by DeepSeek Harness.”）。如果你已经在 DSH 里设过系统人设，这里写的会排在它后面。'), LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
-            h('label', { htmlFor: common.id }, layer.label || layer.key),
+            h('label', { htmlFor: common.id }, layer.key),
             layer.rows === 1 ? h('input', Object.assign({ type: 'text', className: 'dw-name', placeholder: '比如：鲸鲸' }, common)) : h('textarea', Object.assign({ rows: layer.rows }, common)),
             h('small', null, layer.hint))
         })),
