@@ -18,6 +18,7 @@ import {
 import {
   OneBotApiError,
   OneBotConnectionError,
+  OneBotDeliveryUnknownError,
   OneBotTimeoutError,
   OneBotWsClient,
 } from './onebot-ws.ts';
@@ -32,6 +33,7 @@ export {
   segmentsToText,
   OneBotApiError,
   OneBotConnectionError,
+  OneBotDeliveryUnknownError,
   OneBotTimeoutError,
 };
 

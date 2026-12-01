@@ -28,6 +28,14 @@ export class OneBotConnectionError extends Error {
   }
 }
 
+/** The socket closed after a request was sent but before its delivery could be confirmed. */
+export class OneBotDeliveryUnknownError extends OneBotConnectionError {
+  constructor(cause: Error) {
+    super(cause.message, { cause });
+    this.name = 'OneBotDeliveryUnknownError';
+  }
+}
+
 /** Raised when the OneBot server responds with failed status or non-zero retcode. */
 export class OneBotApiError extends Error {
   readonly retcode: number;
@@ -280,7 +288,8 @@ export class OneBotWsClient {
   }
 
   private rejectAllPending(err: Error): void {
-    for (const pending of this.pending.values()) pending.reject(err);
+    const unconfirmed = new OneBotDeliveryUnknownError(err);
+    for (const pending of this.pending.values()) pending.reject(unconfirmed);
     this.pending.clear();
   }
 }

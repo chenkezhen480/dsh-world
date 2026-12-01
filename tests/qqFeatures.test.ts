@@ -447,3 +447,93 @@ test('non-SnowLuma OneBot setups (no snowlumaHome) do not start watchdog or comp
   assert.equal(qq.module.status().supervisor.watching, false);
   assert.equal(qq.module.status().supervisor.lastError, null);
 });
+
+test('outbox persists pending messages on stop() when file is set and resumes after restart', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-outbox-persist-'));
+  const file = join(root, 'outbox.json');
+  try {
+    let fail = true;
+    const delivered: string[] = [];
+    const ob1 = createOutbox<string>({
+      file,
+      send: async item => { if (fail) throw new Error('down'); delivered.push(item); },
+      dropped: () => assert.fail('must not drop on stop when file is set'),
+      intervalMs: 10,
+    });
+    ob1.start();
+    assert.equal(await ob1.send('hello-after-restart'), false);
+    assert.equal(ob1.size, 1);
+    ob1.stop();
+
+    fail = false;
+    const ob2 = createOutbox<string>({
+      file,
+      send: async item => { delivered.push(item); },
+      dropped: () => {},
+      intervalMs: 10,
+    });
+    ob2.start();
+    assert.equal(ob2.size, 1);
+    await until(() => delivered.length === 1, 'persisted outbox item delivered after restart');
+    assert.deepEqual(delivered, ['hello-after-restart']);
+    ob2.stop();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQQ/groupTrigger, and guards watchdog to loopback', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-hotconfig-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stateFile = join(root, 'qq-native.json');
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('收到'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('qq-hc-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const urls: string[] = [];
+  let opts: QqTransportOptions | undefined;
+  const factory = (next: QqTransportOptions): QqTransport => {
+    opts = next;
+    urls.push(next.wsUrl);
+    return { async start() {}, async stop() {}, getState: () => 'online', async sendGroup() { return { messageId: 'g1' }; }, async sendPrivate() { return { messageId: 'p1' }; } };
+  };
+  const mod = createQqNativeModule({
+    ctx, stateFile, home: async () => agent, logger: quiet, transport: factory,
+    config: () => configOf({ allowPrivate: [], allowGroups: [], supervise: true, snowlumaHome: root, wsUrl: 'ws://192.168.1.10:3003' }),
+  });
+  mod.start();
+  cleanup.push(mod.stop);
+  assert.equal(mod.status().supervisor.watching, false, 'non-loopback wsUrl must not start local watchdog');
+
+  opts!.onPrivateMessage?.(incoming({ userId: '888', sender: { nickname: '路人888' } }));
+  assert.equal(mod.status().recentBlocked.length, 1);
+  assert.equal(mod.status().recentBlocked[0]!.id, '888');
+  assert.equal(mod.status().recentBlocked[0]!.name, '路人888');
+
+  mod.update({ allowPrivate: ['888'], wsUrl: 'ws://127.0.0.1:3009', ownerQQ: '888', groupTrigger: 'all' });
+  assert.equal(mod.status().recentBlocked.length, 0);
+  assert.equal(mod.status().ownerQQ, '888');
+  assert.equal(mod.status().groupTrigger, 'all');
+  assert.deepEqual(urls, ['ws://192.168.1.10:3003', 'ws://127.0.0.1:3009']);
+});
+
+test('outbox drops stale persisted items beyond restoreTtlMs and cancels queued items when switches change', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-outbox-guard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'outbox.json');
+  writeFileSync(file, JSON.stringify([{ item: 'stale', tries: 1, since: Date.now() - 120_000 }]) + '\n', 'utf8');
+  const reasons: string[] = [];
+  const ob = createOutbox<string>({
+    file, restoreTtlMs: 90_000, send: async () => {}, dropped: (_i, r) => { if (r) reasons.push(r); },
+  });
+  ob.start();
+  assert.equal(ob.size, 0);
+  assert.deepEqual(reasons, ['ttl']);
+  ob.stop();
+
+  const qq = await channel(t, '待重发的话', {}, 1);
+  qq.transport.private(incoming({ messageId: 'cancel-1' }));
+  await until(() => qq.module.status().outbox === 1, 'queued in outbox');
+  qq.module.update({ autoReply: false });
+  await until(() => qq.module.status().lastDroppedReason === 'cancelled', 'cancelled on retry');
+  assert.equal(qq.transport.sent.length, 0);
+  assert.equal(qq.module.status().dropped, 1);
+});

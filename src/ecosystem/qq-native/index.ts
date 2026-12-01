@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
-import { createBridge, OneBotApiError, OneBotTimeoutError } from './onebot.ts';
+import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
@@ -32,6 +32,7 @@ const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
 const QUOTE_ANY = /\[引用消息 id=-?\d+\]/g;
 /** How much of a quoted message she reads. */
 const MAX_QUOTED = 300;
+const RESTORE_OUTBOX_TTL_MS = 90_000;
 
 /** The file a voice, video or file part carries out of this computer; web addresses leave nothing behind. */
 function carriedFile(part: QqPart): string | undefined {
@@ -171,8 +172,8 @@ export interface QqNativeStatus {
   rejected: number;
   /** 话生成了、但没递出去的条数（队里等太久，或者通道关掉了）。 */
   dropped: number;
-  /** 上一次放弃是因为什么：ttl 等太久，stop 通道关掉。 */
-  lastDroppedReason: 'ttl' | 'stop' | null;
+  /** 上一次放弃是因为什么：ttl 等太久，stop 通道关掉，cancelled 开关变化取消。 */
+  lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   /** 发不出去、在队里等重试的条数。 */
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
@@ -181,6 +182,12 @@ export interface QqNativeStatus {
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
   lastBlockedAt: string | null;
+  /** 最近被白名单拦下的账号/群明细（最多 15 条，供面板一键放行）。 */
+  recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
+  ownerQQ: string;
+  supervise: boolean;
+  snowlumaHome: string;
+  hasAccessToken: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
   groupTrigger: 'mention' | 'all';
@@ -225,7 +232,7 @@ export interface QqTransportOptions {
 }
 
 /** One message to send, kept as it was so a retry sends exactly the same. */
-interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[] }
+interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' }
 /** What one conversation said while its words were gathering. */
 interface Gathered { text: string; identity: SpeakerIdentity; who: string; images: QqImageSegment[]; messageId: string; quoted?: true; sentAt?: number }
 
@@ -261,22 +268,30 @@ export function createQqNativeModule(deps: {
   const answering = new Set<string>();
   /** 上一个会话正在回话时又到的几句，等那一轮结束再排（不能并进正在跑的那轮，也不能丢）。 */
   const deferred = new Map<string, Gathered[]>();
+  const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
   let nativeBridge: NativeBridge | undefined;
+  let started = false;
   let stopped = false;
   const disposers: (() => void)[] = [];
   // 面板要的那几个数自己记：传输层只交出一个 getState()，不带计数。
   const stats: {
     sent: number; failed: number; rejected: number; dropped: number; blocked: number;
     lastEventAt: string | null; lastBlockedAt: string | null; lastError: string | null;
-    lastDroppedReason: 'ttl' | 'stop' | null;
+    lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   } = {
     sent: 0, failed: 0, rejected: 0, dropped: 0, blocked: 0,
     lastEventAt: null, lastBlockedAt: null, lastError: null, lastDroppedReason: null,
   };
 
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
-  type Overrides = { autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null; allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; groupTriggers?: Record<string, 'mention' | 'all'>; groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string> };
+  type Overrides = {
+    autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
+    allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
+    groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
+    groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string; supervise?: boolean; snowlumaHome?: string;
+  };
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
     if (!deps.stateFile) return {};
@@ -307,6 +322,12 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupKeywords === undefined ? {} : { groupKeywords: overrides.groupKeywords }),
       ...(overrides.forwardOwn === undefined ? {} : { forwardOwn: overrides.forwardOwn }),
       ...(overrides.aliases === undefined ? {} : { aliases: overrides.aliases }),
+      ...(overrides.wsUrl === undefined ? {} : { wsUrl: overrides.wsUrl }),
+      ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
+      ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
+      ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
+      ...(overrides.supervise === undefined ? {} : { supervise: overrides.supervise }),
+      ...(overrides.snowlumaHome === undefined ? {} : { snowlumaHome: overrides.snowlumaHome }),
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -344,8 +365,20 @@ export function createQqNativeModule(deps: {
   // 混在一个数里，面板上只看到失败往上走，分不清是排队排爆了还是模型炸了。
   const outbox = createOutbox<Outgoing>({
     send: sendNow,
-    // 发送超时时服务端可能已实际发出了，接口参数报错重发也没用；只对断线等传输异常排队重试，防止慢响应导致重复连发。
-    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotApiError),
+    // A timeout or a closed socket awaiting an acknowledgement can mean the message already went out.
+    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotDeliveryUnknownError || error instanceof OneBotApiError),
+    ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
+    restoreTtlMs: RESTORE_OUTBOX_TTL_MS,
+    stillAllowed: item => {
+      const config = settings();
+      if (!config.enabled || mutedUntil(config)) return false;
+      const targetOk = item.kind === 'group'
+        ? config.allowGroups.includes(item.target)
+        : (config.allowPrivate.includes(item.target) || (item.source === 'own' && config.ownerQQ === item.target));
+      if (!targetOk) return false;
+      if (item.source === 'own') return config.forwardOwn;
+      return config.autoReply;
+    },
     dropped: (_item, reason, error) => {
       if (reason === 'error') {
         stats.failed += 1;
@@ -354,13 +387,17 @@ export function createQqNativeModule(deps: {
         return;
       }
       stats.dropped += 1;
-      stats.lastDroppedReason = reason === 'stop' ? 'stop' : 'ttl';
-      stats.lastError = reason === 'stop' ? 'QQ 通道关掉时还有话没发出去' : '排在队里太久，放弃了';
+      stats.lastDroppedReason = reason === 'stop' ? 'stop' : reason === 'cancelled' ? 'cancelled' : 'ttl';
+      stats.lastError = reason === 'stop'
+        ? 'QQ 通道关掉时还有话没发出去'
+        : reason === 'cancelled'
+          ? '等待重发期间白名单、静默或回复开关已变化，已取消发送'
+          : '排在队里太久，放弃了';
     },
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers and posts. */
-  async function say(kind: 'group' | 'private', target: string, text: string): Promise<void> {
+  async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' }): Promise<void> {
     const plan = planReply(text);
     for (const [index, planned] of plan.messages.entries()) {
       const { parts, refused } = roomFilesOnly(planned, deps.roomDir);
@@ -371,7 +408,7 @@ export function createQqNativeModule(deps: {
       if (!parts.length) continue;
       if (index) await pause(SPLIT_PAUSE_MS);
       const queuedBefore = outbox.size;
-      if (!await outbox.send({ kind, target, parts }) && outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+      if (!await outbox.send({ kind, target, parts, ...(options?.source ? { source: options.source } : {}) }) && outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
     }
     for (const sticker of plan.stickers) {
       try { await client?.sendCustomFace?.(sticker, kind === 'group' ? { groupId: target } : { userId: target }); }
@@ -462,6 +499,10 @@ export function createQqNativeModule(deps: {
     if (!allowed(identity, config)) {
       stats.blocked += 1;
       stats.lastBlockedAt = new Date().toISOString();
+      const idx = recentBlocked.findIndex(item => item.kind === (isGroup ? 'group' : 'private') && item.id === conversationId);
+      if (idx >= 0) recentBlocked.splice(idx, 1);
+      recentBlocked.unshift({ kind: isGroup ? 'group' : 'private', id: conversationId, name: isGroup ? `群 ${conversationId}` : (speakerName || conversationId), at: stats.lastBlockedAt });
+      if (recentBlocked.length > 15) recentBlocked.length = 15;
       return;
     }
     const key = conversationKey(identity);
@@ -617,7 +658,7 @@ export function createQqNativeModule(deps: {
       const owner = config.ownerQQ || config.allowPrivate[0];
       // 「歇着」「收工」这种也是话：面板上有开关，她歇着的时候可以不吵人。
       if (!turn.own || !turn.said || isSilentReply(turn.said) || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
-      void say('private', owner, turn.said).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
+      void say('private', owner, turn.said, { source: 'own' }).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
     });
   }
 
@@ -668,6 +709,11 @@ export function createQqNativeModule(deps: {
       lastEventAt: stats.lastEventAt,
       blocked: stats.blocked,
       lastBlockedAt: stats.lastBlockedAt,
+      recentBlocked: recentBlocked.map(item => ({ ...item })),
+      ownerQQ: config.ownerQQ,
+      supervise: config.supervise,
+      snowlumaHome: config.snowlumaHome,
+      hasAccessToken: Boolean(config.accessToken),
       lastError: stats.lastError,
       sent: stats.sent,
       failed: stats.failed,
@@ -681,11 +727,47 @@ export function createQqNativeModule(deps: {
     };
   }
 
+  function startClient(config: QqNativeConfig): void {
+    client = (deps.transport ?? createBridge)({
+      wsUrl: config.wsUrl,
+      ...(config.accessToken ? { accessToken: config.accessToken } : {}),
+      log: (level: string, message: string) => {
+        const line = `QQ 原生通道：${message}`;
+        // 连回来就把上次的报错擦掉（不然面板上挂着一句昨天的错，会让人以为现在还坏着）。
+        // 「QQ 账号离线」不是这一层的事，留着。
+        if (level === 'info') {
+          if (message.startsWith('WS 已连接') && stats.lastError !== 'QQ 账号离线') stats.lastError = null;
+          deps.logger.info(line);
+        } else if (level === 'warn') deps.logger.warn(line);
+        else { stats.lastError = message; deps.logger.error(line); }
+      },
+      // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
+      onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
+      onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
+      // bot_status 是 SnowLuma 的自有扩展：账号掉线时让它显示成「QQ 账号离线」，别和「桥挂了」混在一起。
+      onNotice: (type: string) => {
+        if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
+        if (type === 'bot_online') stats.lastError = null;
+      },
+    });
+    client.start().catch((error: unknown) => {
+      if (stopped) return;
+      stats.lastError = errorText(error);
+      deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
+    });
+  }
+
+  function reconcileSupervisor(config: QqNativeConfig): void {
+    supervisor.stop();
+    // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
+    if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
+  }
+
   return {
     status,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关），以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
+     * 阳台端口（当场关掉重开那条线，0 就是关），连接配置热更新以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
@@ -694,6 +776,7 @@ export function createQqNativeModule(deps: {
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
       if (patch.bridge) overrides.bridge = { port: patch.bridge.port };
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
+      if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
       // 给空对象就是全部回到全局默认。
       if (patch.groupTriggers !== undefined) overrides.groupTriggers = patch.groupTriggers;
@@ -701,50 +784,44 @@ export function createQqNativeModule(deps: {
       if (patch.groupKeywords !== undefined) overrides.groupKeywords = patch.groupKeywords;
       if (patch.forwardOwn !== undefined) overrides.forwardOwn = patch.forwardOwn;
       if (patch.aliases !== undefined) overrides.aliases = patch.aliases;
+      if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
+      if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
+      if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
+      if (patch.supervise !== undefined) overrides.supervise = patch.supervise;
+      if (patch.snowlumaHome !== undefined) overrides.snowlumaHome = patch.snowlumaHome;
       writeOverrides();
-      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(settings()); }
-      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(settings().snowlumaHome) } : {}) };
+      const next = settings();
+      for (let i = recentBlocked.length - 1; i >= 0; i--) {
+        const b = recentBlocked[i]!;
+        const nowAllowed = b.kind === 'group' ? next.allowGroups.includes(b.id) : next.allowPrivate.includes(b.id);
+        if (nowAllowed) recentBlocked.splice(i, 1);
+      }
+      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(next); }
+      if (started && !stopped && (patch.wsUrl !== undefined || patch.accessToken !== undefined)) {
+        void client?.stop();
+        client = undefined;
+        startClient(next);
+      }
+      if (started && !stopped && (patch.supervise !== undefined || patch.snowlumaHome !== undefined || patch.wsUrl !== undefined)) {
+        reconcileSupervisor(next);
+      }
+      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(next.snowlumaHome) } : {}) };
     },
     start() {
-      if (stopped) return;
+      if (stopped || started) return;
       const config = settings();
       if (!config.enabled) return;
-      client = (deps.transport ?? createBridge)({
-        wsUrl: config.wsUrl,
-        ...(config.accessToken ? { accessToken: config.accessToken } : {}),
-        log: (level: string, message: string) => {
-          const line = `QQ 原生通道：${message}`;
-          // 连回来就把上次的报错擦掉（不然面板上挂着一句昨天的错，会让人以为现在还坏着）。
-          // 「QQ 账号离线」不是这一层的事，留着。
-          if (level === 'info') {
-            if (message.startsWith('WS 已连接') && stats.lastError !== 'QQ 账号离线') stats.lastError = null;
-            deps.logger.info(line);
-          } else if (level === 'warn') deps.logger.warn(line);
-          else { stats.lastError = message; deps.logger.error(line); }
-        },
-        // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
-        onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
-        onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
-        // 兼容 SnowLuma bot_status 与标准 OneBot heartbeat 在线状态变化：掉线时显示「QQ 账号离线」，别和「桥挂了」混在一起。
-        onNotice: (type: string) => {
-          if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
-          if (type === 'bot_online') stats.lastError = null;
-        },
-      });
+      started = true;
+      startClient(config);
       outbox.start();
-      // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
-      if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
+      reconcileSupervisor(config);
       startBridge(config);
       disposers.push(forwardOwnTurns());
-      client.start().catch((error: unknown) => {
-        if (stopped) return;
-        stats.lastError = errorText(error);
-        deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
-      });
     },
     stop() {
       if (stopped) return;
       stopped = true;
+      started = false;
       for (const dispose of disposers.splice(0)) dispose();
       supervisor.stop();
       batches.clear();

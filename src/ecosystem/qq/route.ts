@@ -40,7 +40,25 @@ function allowed(req: IncomingMessage, allowedHosts: readonly string[]): boolean
  * What the panel may change about her own channel: replying, the balcony's port, staying quiet until a time
  * (`null` speaks again at once), who may talk to her, and starting SnowLuma once by hand.
  */
-export interface NativePatch { autoReply?: boolean; bridge?: { port: number }; mutedUntil?: string | null; allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; groupTriggers?: Record<string, 'mention' | 'all'>; groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>; startSnowluma?: true }
+export interface NativePatch {
+  autoReply?: boolean;
+  bridge?: { port: number };
+  mutedUntil?: string | null;
+  allowPrivate?: string[];
+  allowGroups?: string[];
+  batchQuietMs?: number;
+  groupTrigger?: 'mention' | 'all';
+  groupTriggers?: Record<string, 'mention' | 'all'>;
+  groupKeywords?: string[];
+  forwardOwn?: boolean;
+  aliases?: Record<string, string>;
+  wsUrl?: string;
+  accessToken?: string;
+  ownerQQ?: string;
+  supervise?: boolean;
+  snowlumaHome?: string;
+  startSnowluma?: true;
+}
 type SetNative = (patch: NativePatch) => unknown;
 
 /** A whitelist from the panel: QQ numbers as strings or numbers, blanks dropped; an empty list lets nobody in. */
@@ -145,6 +163,36 @@ async function write(doors: ConsoleDoors | undefined, path: string, body: Record
         if (typeof map === 'string') return bad(map);
         patch.aliases = map;
       }
+      if (body?.wsUrl !== undefined) {
+        if (typeof body.wsUrl !== 'string' || !body.wsUrl.trim()) return bad('wsUrl 不能为空');
+        try {
+          const parsed = new URL(body.wsUrl.trim());
+          if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return bad('wsUrl 协议只能是 ws: 或 wss:');
+        } catch { return bad('wsUrl 不是合法的 WebSocket 地址'); }
+        patch.wsUrl = body.wsUrl.trim();
+      }
+      if (body?.accessToken !== undefined) {
+        if (typeof body.accessToken !== 'string' || body.accessToken.length > 512) return bad('accessToken 要是 512 字以内的字符串');
+        patch.accessToken = body.accessToken;
+      }
+      if (body?.ownerQQ !== undefined) {
+        if (typeof body.ownerQQ !== 'string' && typeof body.ownerQQ !== 'number') return bad('ownerQQ 要是 QQ 号或空字符串');
+        const id = String(body.ownerQQ).trim();
+        if (id && !/^[0-9]+$/.test(id)) return bad(`ownerQQ 不是合法 QQ 号：${id}`);
+        patch.ownerQQ = id;
+      }
+      if (body?.groupTrigger !== undefined) {
+        if (body.groupTrigger !== 'mention' && body.groupTrigger !== 'all') return bad('groupTrigger 只能是 mention 或 all');
+        patch.groupTrigger = body.groupTrigger;
+      }
+      if (body?.supervise !== undefined) {
+        if (typeof body.supervise !== 'boolean') return bad('supervise 要是一个开关（true/false）');
+        patch.supervise = body.supervise;
+      }
+      if (body?.snowlumaHome !== undefined) {
+        if (typeof body.snowlumaHome !== 'string' || body.snowlumaHome.length > 512) return bad('snowlumaHome 要是 512 字以内的路径字符串');
+        patch.snowlumaHome = body.snowlumaHome.trim();
+      }
       if (body?.startSnowluma === true) patch.startSnowluma = true;
       // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
       const rawBridge = body?.bridge;
@@ -155,7 +203,7 @@ async function write(doors: ConsoleDoors | undefined, path: string, body: Record
         if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 要是 0 到 65535 之间的整数');
         patch.bridge = { port };
       }
-      if (!Object.keys(patch).length) return bad('autoReply、bridge、mutedUntil、allowPrivate、allowGroups、batchQuietMs、groupTriggers、groupKeywords、forwardOwn、aliases、startSnowluma 至少要给一个');
+      if (!Object.keys(patch).length) return bad('至少要给一个有效的配置项（如 autoReply、allowPrivate、allowGroups、wsUrl、ownerQQ、groupTrigger 等）');
       return ok(setNative(patch));
     }
     case '/open': {
