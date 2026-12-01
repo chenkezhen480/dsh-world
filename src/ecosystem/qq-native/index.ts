@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
-import { createBridge } from './snowluma.ts';
+import { createBridge, OneBotApiError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
@@ -79,7 +79,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 /**
  * What we actually read off an incoming message.
  *
- * The transport (`snowluma.ts`) hands over its own normalized shape; this is the part of it the
+ * The transport (`onebot.ts`) hands over its own normalized shape; this is the part of it the
  * module depends on, written out here so the wiring does not lean on that file's type names.
  */
 interface QqIncoming {
@@ -183,7 +183,7 @@ export interface QqNativeStatus {
   launch?: StartResult;
 }
 
-/** 传输层交给通道的那几件（真身上是 snowluma.js 的 createBridge，测试可以换掉）。 */
+/** 传输层交给通道的那几件（默认是 onebot.js 的 createBridge，测试可以换掉）。 */
 export interface QqTransport {
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -237,7 +237,7 @@ export function createQqNativeModule(deps: {
   /** 面板拨的开关存这儿；不给就只在内存里活到下一次重载。 */
   stateFile?: string;
   logger: { info(...args: unknown[]): void; warn(...args: unknown[]): void; error(...args: unknown[]): void };
-  /** 传输层；不给就用真身（snowluma.js 那条线）。测试靠它把合成事件灌进来。 */
+  /** 传输层；不给就用默认实现（onebot.js 那条线）。测试靠它把合成事件灌进来。 */
   transport?(options: QqTransportOptions): QqTransport;
 }) {
   const home = createQqHome({ ctx: deps.ctx, home: deps.home, inWorld: deps.inWorld, timeZone: deps.timeZone });
@@ -294,13 +294,22 @@ export function createQqNativeModule(deps: {
     return until && Date.now() < Date.parse(until) ? until : null;
   };
 
-  // 端口和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
+  // 端口、主机和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
   // 写成固定值的话，改完端口看门狗还一直敲旧端口，报「不通」然后一遍遍去拉起一个根本用不上的 SnowLuma。
-  const supervisorPort = (): number => {
-    try { return Number(new URL(settings().wsUrl).port || 3003); } catch { return 3003; }
+  const supervisorEndpoint = (): { host: string; port: number } => {
+    try {
+      const parsed = new URL(settings().wsUrl);
+      return { host: parsed.hostname || '127.0.0.1', port: Number(parsed.port || 3003) };
+    } catch {
+      return { host: '127.0.0.1', port: 3003 };
+    }
+  };
+  const isLoopbackHost = (host: string): boolean => {
+    const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
+    return clean === '127.0.0.1' || clean === 'localhost' || clean === '::1';
   };
   const supervisor = createSnowlumaSupervisor({
-    homeDir: () => settings().snowlumaHome, host: '127.0.0.1', port: supervisorPort,
+    homeDir: () => settings().snowlumaHome, host: () => supervisorEndpoint().host, port: () => supervisorEndpoint().port,
     log: message => deps.logger.info(message),
   });
 
@@ -314,7 +323,15 @@ export function createQqNativeModule(deps: {
   // 混在一个数里，面板上只看到失败往上走，分不清是排队排爆了还是模型炸了。
   const outbox = createOutbox<Outgoing>({
     send: sendNow,
-    dropped: (_item, reason) => {
+    // 发送超时时服务端可能已实际发出了，接口参数报错重发也没用；只对断线等传输异常排队重试，防止慢响应导致重复连发。
+    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotApiError),
+    dropped: (_item, reason, error) => {
+      if (reason === 'error') {
+        stats.failed += 1;
+        stats.lastError = error ? errorText(error) : 'QQ 发送超时或接口报错';
+        deps.logger.warn(`QQ 发送未重试（避免重复或无效重发）：${stats.lastError}`);
+        return;
+      }
       stats.dropped += 1;
       stats.lastDroppedReason = reason === 'stop' ? 'stop' : 'ttl';
       stats.lastError = reason === 'stop' ? 'QQ 通道关掉时还有话没发出去' : '排在队里太久，放弃了';
@@ -332,7 +349,8 @@ export function createQqNativeModule(deps: {
       }
       if (!parts.length) continue;
       if (index) await pause(SPLIT_PAUSE_MS);
-      if (!await outbox.send({ kind, target, parts })) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+      const queuedBefore = outbox.size;
+      if (!await outbox.send({ kind, target, parts }) && outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
     }
     for (const sticker of plan.stickers) {
       try { await client?.sendCustomFace?.(sticker, kind === 'group' ? { groupId: target } : { userId: target }); }
@@ -674,14 +692,15 @@ export function createQqNativeModule(deps: {
         // 传输层只交出一条归一化过的消息，形状见 QqIncoming；两边对不上的字段这里本来也不用。
         onGroupMessage: (message: unknown) => deliver(message as QqIncoming),
         onPrivateMessage: (message: unknown) => deliver(message as QqIncoming),
-        // bot_status 是 SnowLuma 的自有扩展：账号掉线时让它显示成「QQ 账号离线」，别和「桥挂了」混在一起。
+        // 兼容 SnowLuma bot_status 与标准 OneBot heartbeat 在线状态变化：掉线时显示「QQ 账号离线」，别和「桥挂了」混在一起。
         onNotice: (type: string) => {
           if (type === 'bot_offline') stats.lastError = 'QQ 账号离线';
           if (type === 'bot_online') stats.lastError = null;
         },
       });
       outbox.start();
-      if (config.supervise) supervisor.start();
+      // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
+      if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
       startBridge(config);
       disposers.push(forwardOwnTurns());
       client.start().catch((error: unknown) => {

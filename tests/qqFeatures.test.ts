@@ -13,6 +13,7 @@ import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-na
 import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
+import { OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
 import { createSnowlumaSupervisor } from '../src/ecosystem/qq/supervisor.ts';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
@@ -249,6 +250,42 @@ test('the outbox says why it gave up: too long in the queue, or the channel goin
   assert.equal(outbox.size, 0);
 });
 
+test('timeout and OneBot API errors are never queued for outbox retry', async t => {
+  const dropped: [string, string | undefined][] = [];
+  const fatalOutbox = createOutbox<string>({
+    send: async item => {
+      if (item === 'slow') throw new OneBotTimeoutError('timeout', 15_000);
+      throw new OneBotApiError({ status: 'failed', retcode: 100, wording: 'rejected' });
+    },
+    retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotApiError),
+    dropped: (item, reason) => dropped.push([item, reason]),
+    intervalMs: 10,
+    maxTries: 5,
+  });
+  fatalOutbox.start();
+  assert.equal(await fatalOutbox.send('slow'), false);
+  assert.equal(await fatalOutbox.send('bad'), false);
+  assert.equal(fatalOutbox.size, 0);
+  assert.deepEqual(dropped, [['slow', 'error'], ['bad', 'error']]);
+  fatalOutbox.stop();
+
+  let sendCalls = 0;
+  const qq = await channel(t, '我收到了', {}, 0, {
+    transport: {
+      async sendPrivate() {
+        sendCalls += 1;
+        throw new OneBotTimeoutError('操作超时(15000ms)', 15_000);
+      },
+    },
+  });
+  qq.transport.private(incoming());
+  await until(() => qq.module.status().failed > 0, 'recording non-retryable timeout failure');
+  await settle(80);
+  assert.equal(sendCalls, 1, 'timed-out message must not be retried by outbox');
+  assert.equal(qq.module.status().outbox, 0);
+  assert.equal(qq.module.status().failed, 1);
+});
+
 /** Her room with one voice clip, a folder outside it with a secret, and a link in the room that points outside. */
 function rooms(t: test.TestContext) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'dw-qq-room-'))); t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -402,4 +439,11 @@ test('[[silent]] ends the QQ turn cleanly without nudge or failure, and zero-wid
   assert.equal(transport.sent.length, 0);
   assert.equal(mod.status().failed, 0);
   assert.equal(mod.status().lastError, null);
+});
+
+test('non-SnowLuma OneBot setups (no snowlumaHome) do not start watchdog or complain about snowlumaHome', async t => {
+  const qq = await channel(t, '嗯', { supervise: true, snowlumaHome: '' });
+  await settle(50);
+  assert.equal(qq.module.status().supervisor.watching, false);
+  assert.equal(qq.module.status().supervisor.lastError, null);
 });

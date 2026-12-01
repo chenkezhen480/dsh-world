@@ -2,9 +2,11 @@
 
 这份文件不是给人看的，是给 **DSH 里的陪伴角色**看的：谁把仓库地址发过来，谁就照着这份说明，把 `dsh-world` 装进 DSH、把 QQ 接上，最后让 QQ 里的她和人说话。
 
-先说清 QQ 现在长什么样：**只有一条路——插件自己连 OneBot**（代码在 `src/ecosystem/qq-native/`，对外叫「原生通道」）。以前那个外部的桥进程已经在 2026-10-27 整段拆掉了，连它那几个配置项一起没了。所以这份说明里不会出现第二个进程，只有两样东西：插件，和负责登录 QQ 的 SnowLuma。
+先说清 QQ 现在长什么样：**只有一条路——插件自己连 OneBot v11**（代码在 `src/ecosystem/qq-native/`，对外叫「原生通道」）。以前那个外部的桥进程已经在 2026-10-27 整段拆掉了，连它那几个配置项一起没了。**插件不依赖任何私有 SDK**，原生 WebSocket 客户端内置在插件里——你只需要一个能输出 OneBot v11 WS 正向服务端的程序（SnowLuma、NapCat、Lagrange、LLOneBot 等任意一个）。
 
-一句话说清边界：**第二步只有人能做——装 SnowLuma、拿手机扫码登录。这两件事你替不了，其余步骤你自己做。**
+这份说明以 **SnowLuma** 为例示范，但第二步以外的所有步骤对其他实现同样适用：把 `wsUrl` 和 `accessToken` 换成那个实现暴露出来的值就行，`snowlumaHome` 和 `supervise` 两项只在用 SnowLuma 时有意义，用其他实现时留空或忽略。
+
+一句话说清边界：**第二步只有人能做——装登录工具、拿手机扫码登录。这两件事你替不了，其余步骤你自己做。**
 
 ---
 
@@ -75,8 +77,6 @@ node <pnpm.cjs 路径> add dsh-world@latest --ignore-scripts --registry=https://
 
 `--registry` 指定官方源，避免镜像还没同步到新版本。这条命令也可将旧的本地 `.tgz` 引用切换到 npm 版本，之后更新继续执行同一命令；但它不做备份，操作前退出 DSH 并备份原 profile 和世界数据，完成后重启，保留后文的 bundle 登记及个人配置。需要自动备份和失败恢复时，改用前文的 `scripts/update-world.mjs`。
 
-QQ 功能额外依赖 **SnowLuma SDK（`@snowluma/sdk`）**。首次在控制台手动开启 QQ 时，若缺少 SDK，插件使用宿主提供的包管理器按需安装到当前 DSH profile，禁用安装脚本并检查 SDK 的 Node 要求；安装成功后提示重启 DSH，再启用 QQ。仅安装或启动 dsh-world 不会下载 SDK，不使用 QQ 时无需安装。插件不修补 SDK，也不自动升级 Node。
-
 想用仓库里的源码（例如尚未发布的改动），自己打包再装：
 
 ```bash
@@ -92,12 +92,6 @@ npm pack      # 会先 typecheck + build，产出 dsh-world-<版本>.tgz
 ```bash
 cd <DSH_HOME>/profiles/<你的 profile>
 node <pnpm.cjs 路径> add <tgz 的绝对路径>
-```
-
-也可以自行安装；宿主未提供按需安装能力时，在同一个 profile 目录安装满足声明范围的 SDK（当前为 `^2.2.1`），确认 DSH 使用的 Node 满足 SDK 要求后再重启：
-
-```bash
-node <pnpm.cjs 路径> add @snowluma/sdk@^2.2.1
 ```
 
 **不要用 `link:` 指向 clone 下来的目录。** 那样会加载项目自带的一份 Cordis，和 DSH 自己的打架。README 里也写了这句，别忽略。
@@ -132,21 +126,24 @@ node <pnpm.cjs 路径> add @snowluma/sdk@^2.2.1
           groupTriggers: {}                     # 每个群自己的规矩：{ '681528723': all }；没写的群照 groupTrigger
           groupKeywords: []
           bindHomeSession: none                 # owner = 群各自独立、主人私聊用她的家会话；all = 都用家会话；none = 各建一个
-          snowlumaHome: 'D:\SnowLuma'           # 去哪儿读 SnowLuma 的 config/runtime.json（控制台那扇门要用）；不填按 D:\SnowLuma、C:\SnowLuma、E:\SnowLuma、~/SnowLuma、~/snowluma 挨个认
+          snowlumaHome: 'D:\SnowLuma'           # 可选（SnowLuma 专用）：去哪儿读 config/runtime.json；其他 OneBot 实现留空即可
           supervise: true                       # 看门狗：QQ 开着时端口不通就把 SnowLuma 拉起来；不想让插件动手就写 false
 ```
 
-> 这一段**先照抄**：token、白名单、端口这些真值要等第二步人把 SnowLuma 装好才有，第五步再填。
+> 这一段**先照抄**：token、白名单、端口这些真值要等第二步人把 OneBot 实现装好才有，第五步再填。
 > `qqNative.enabled` 写 `false`（或者整段不写）= 不接 QQ，控制台「QQ」页提示通道未开启。
-> 写 `true` 也只是**允许**接 QQ：还要在控制台「概览 → 接入」把 QQ 拨开；缺少 SDK 时会按需安装并提示重启。没装 SDK 不影响插件的其他功能。
+> 写 `true` 也只是**允许**接 QQ：还要在控制台「概览 → 接入」把 QQ 拨开。
 > 示例里 `bindHomeSession` 写了 `none`，是为了第一次联调不往她真正生活着的家会话里写东西；通道顺了以后改回默认的 `owner`（群各自独立、主人私聊用她的家会话）。
+> `snowlumaHome` 和 `supervise` 两项只在用 SnowLuma 时有意义；使用 NapCat / Lagrange / LLOneBot 等其他实现时，把 `snowlumaHome` 留空（或整行不写），`supervise` 随意（留空也不影响）。
 > 路径写 Windows 绝对路径，用正斜杠或单反斜杠都行。
 
 ---
 
-## 第二步：装 SnowLuma，扫码登录，开 OneBot，把参数交给你（**只有人能做**）
+## 第二步：装 OneBot v11 服务端，扫码登录，把参数交给你（**只有人能做**）
 
-### 2.1 装 SnowLuma 并扫码登录 QQ
+只要能对外提供 **OneBot v11 正向 WebSocket 服务端**（`ws://…`）的实现都可以用，例如 **NapCat**、**Lagrange.Core**、**LLOneBot** 或 **SnowLuma**。下文以 SnowLuma 为例，用其他实现时在对应界面开启「正向 WebSocket（WS Server）」并取出 WS 地址与 token 即可。
+
+### 2.1 以 SnowLuma 为例：安装并扫码登录 QQ（其他实现见各自文档）
 
 - 下载：<https://github.com/SnowLuma/SnowLuma/releases/latest> 选 `SnowLuma-v<版本>-win-x64.zip`（完整版自带 Node 运行时；Lite 版要本机 Node 22.13+）
 - 解压到任意目录，双击 `launcher.bat`
@@ -156,17 +153,17 @@ node <pnpm.cjs 路径> add @snowluma/sdk@^2.2.1
 > **为什么这两件事不能自动化**：SnowLuma 的 EULA §5.4 明确禁止「通过自动化脚本部署」和「并入第三方安装包」。所以插件既不代装、也不代启动它，只连它开出来的 OneBot；装好一次之后，插件再也不碰它的安装目录。这不是我们偷懒，是对面写死的规矩。
 > 另外扫码本身也要人拿手机。装好一次之后，以后重启不用再扫。
 
-### 2.2 在 SnowLuma 里开 OneBot，把参数交给你
+### 2.2 开启 OneBot WebSocket 服务端，把参数交给你
 
-让人在 SnowLuma WebUI 里：
+让人在 SnowLuma（或 NapCat / Lagrange / LLOneBot）WebUI 里：
 
-1. 开启 **WebSocket 服务端** → 记下端口（示例里写 `3003`，**以它页面上显示的为准**）
-2. 开启 **HTTP API** → 也记下端口，但插件**不用**它，记下来只是为了别填错
+1. 开启 **正向 WebSocket 服务端（WS Server）** → 记下连接地址与端口（示例里写 `ws://127.0.0.1:3003`，**以它页面上显示的为准**）
+2. 开启 **HTTP API** → 若界面开了也记下端口，但插件**不用**它，记下来只是为了别填错
 3. 如果设了 accessToken，记下来 —— 你要的是 **WebSocket 服务端自己那个**
 
-然后人把这几样告诉你：**WS 端口、WS 服务端的 accessToken（可能为空）、放行的 QQ 号、放行的群号**。
+然后人把这几样告诉你：**WS 地址/端口、WS 服务端的 accessToken（可能为空）、放行的 QQ 号、放行的群号**。
 
-> **分不清两个 token 就看这里。** SnowLuma 给 HTTP 和 WebSocket 各生成一份 token，插件走的是 WebSocket 那条握手，拿 HTTP 那份会得到 `401`，卡上会直接写出来：`WS 错误: Unexpected server response: 401`。token 存在 SnowLuma 的 `config/onebot_*.json` 里 —— **认 `enableWebSocket` 为真的那个文件**，里面的 token 就是你要的。
+> **分不清两个 token 就看这里（SnowLuma）。** SnowLuma 给 HTTP 和 WebSocket 各生成一份 token，插件走的是 WebSocket 那条握手，拿 HTTP 那份会得到 `401`，卡上会直接写出来：`WS 错误: Unexpected server response: 401`。token 存在 SnowLuma 的 `config/onebot_*.json` 里 —— **认 `enableWebSocket` 为真的那个文件**，里面的 token 就是你要的。
 
 ---
 
@@ -216,7 +213,7 @@ node <pnpm.cjs 路径> add @snowluma/sdk@^2.2.1
           groupTriggers: {}                     # 哪个群想句句都接，就写它的群号：{ '681528723': all }
           groupKeywords: [ '小鱼' ]
           bindHomeSession: owner
-          snowlumaHome: 'D:\SnowLuma'
+          snowlumaHome: 'D:\SnowLuma'           # 可选（SnowLuma 专用）：其他 OneBot 实现留空即可
 ```
 
 改完重载插件（或者重启一次 DSH）就生效。**没有第二个进程要起**，QQ 这条线跑在插件自己的进程里。
@@ -341,6 +338,6 @@ node <pnpm.cjs 路径> add @snowluma/sdk@^2.2.1
 
 ## 一句话总结给主人听
 
-「装好了。以后重启电脑只要两件事：DSH 起来（QQ 那条通道跟着生活线一起起）、SnowLuma 自己重连。除非换 QQ 号，否则不用再扫码。」
+「装好了。以后重启电脑只要两件事：DSH 起来（QQ 那条通道跟着生活线一起起）、OneBot 服务端自己重连。除非换 QQ 号，否则不用再扫码。」
 
 然后把「动手之前」那一步里跟主人说过的要点再说一遍，尤其是装上以后会自动发生的事，以及哪些功能还关着、要用得他自己打开。

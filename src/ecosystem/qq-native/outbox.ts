@@ -4,11 +4,14 @@
  */
 export function createOutbox<T>(options: {
   send(item: T): Promise<void>;
-  /** Called once for an item given up on: `ttl` for too long in the queue, `stop` for the channel going away. */
-  dropped(item: T, reason?: 'ttl' | 'stop'): void;
+  /** Return false for errors that must not be retried (e.g. timeouts where server may have sent). Defaults to true. */
+  retryable?(error: unknown): boolean;
+  /** Called once for an item given up on: `ttl` for too long in the queue, `stop` for the channel going away, `error` for non-retryable failure. */
+  dropped(item: T, reason?: 'ttl' | 'stop' | 'error', error?: unknown): void;
   intervalMs?: number; ttlMs?: number; maxTries?: number;
 }) {
   const ttlMs = options.ttlMs ?? 5 * 60_000, maxTries = options.maxTries ?? 40;
+  const canRetry = options.retryable ?? (() => true);
   const waiting: { item: T; tries: number; since: number }[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
   let flushing = false;
@@ -19,15 +22,23 @@ export function createOutbox<T>(options: {
       for (const entry of [...waiting]) {
         const remove = () => waiting.splice(waiting.indexOf(entry), 1);
         if (Date.now() - entry.since > ttlMs || entry.tries >= maxTries) { remove(); options.dropped(entry.item, 'ttl'); continue; }
-        try { await options.send(entry.item); remove(); } catch { entry.tries += 1; }
+        try { await options.send(entry.item); remove(); }
+        catch (error) {
+          if (!canRetry(error)) { remove(); options.dropped(entry.item, 'error', error); continue; }
+          entry.tries += 1;
+        }
       }
     } finally { flushing = false; }
   }
   return {
-    /** Sends now; a failure is queued for later instead of thrown. True when it went out. */
+    /** Sends now; a retryable failure is queued for later instead of thrown. True when it went out. */
     async send(item: T): Promise<boolean> {
       try { await options.send(item); return true; }
-      catch { waiting.push({ item, tries: 1, since: Date.now() }); return false; }
+      catch (error) {
+        if (!canRetry(error)) { options.dropped(item, 'error', error); return false; }
+        waiting.push({ item, tries: 1, since: Date.now() });
+        return false;
+      }
     },
     get size() { return waiting.length; },
     start(): void {

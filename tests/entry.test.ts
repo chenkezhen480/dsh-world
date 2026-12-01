@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
-test('QQ SDK is supplied by the profile and installation needs no repair script', async () => {
+test('QQ native transport needs no @snowluma/sdk dependency and installation needs no repair script', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(manifest.dependencies?.['@snowluma/sdk'], undefined);
   assert.equal(manifest.optionalDependencies?.['@snowluma/sdk'], undefined);
-  assert.equal(manifest.peerDependenciesMeta?.['@snowluma/sdk']?.optional, true);
-  assert.ok(manifest.peerDependencies['@snowluma/sdk']);
+  assert.equal(manifest.peerDependencies?.['@snowluma/sdk'], undefined);
+  assert.equal(manifest.devDependencies?.['@snowluma/sdk'], undefined);
   assert.equal(manifest.scripts.postinstall, undefined);
 });
 
