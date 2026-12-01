@@ -71,7 +71,8 @@ export function createWorldProbe(dshHome = resolveDshHome()) {
       const sayPath = typeof info.sayPath === 'string' ? info.sayPath : undefined
       const token = typeof info.token === 'string' ? info.token : undefined
       if (!origin || !sayPath || !token) return undefined
-      return { file, origin, sayPath, token, name: info.name, pid: info.pid, startedAt: info.startedAt }
+      const name = typeof info.name === 'string' ? info.name.trim() || undefined : undefined
+      return { file, origin, sayPath, token, name, pid: info.pid, startedAt: info.startedAt }
     })
   }
 

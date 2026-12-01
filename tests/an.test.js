@@ -33,8 +33,12 @@ test('an serves the phone page behind its secret and only streams configured hom
     const worldDir = join(dir, 'worlds', id);
     await mkdir(worldDir, { recursive: true });
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ homeSessionId: `${id}-home` }));
+    await writeFile(join(worldDir, 'bridge.json'), JSON.stringify({
+      origin: 'http://127.0.0.1:1', sayPath: `/dsh-world/worlds/${id}/bridge/say`, token: 'fixture',
+      name: id === 'default' ? '青鱼' : '蓝鱼 <&>',
+    }));
   }
-  await writeFile(join(dir, 'an-shore-settings.json'), JSON.stringify({ listen: true }));
+  await writeFile(join(dir, 'an-shore-settings.json'), JSON.stringify({ listen: true, pageTitle: '旧标题' }));
 
   const effects = [];
   const handlers = new Map();
@@ -66,7 +70,22 @@ test('an serves the phone page behind its secret and only streams configured hom
   const page = await fetch(`${origin}${base}/chat`);
   assert.equal(page.status, 200);
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
-  assert.match(await page.text(), /'我是谁'/);
+  const html = await page.text();
+  assert.match(html, /'我是谁'/);
+  assert.match(html, /data-world="default"/);
+  assert.match(html, /<title>青鱼<\/title>/);
+  assert.match(html, /id="title">青鱼<\/span>/);
+  assert.match(html, /<h2 id="menu-title">青鱼<\/h2>/);
+  const otherPage = await (await fetch(`${origin}${base}/chat?world=other`)).text();
+  assert.match(otherPage, /data-world="other"/);
+  assert.match(otherPage, /<title>蓝鱼 &lt;&amp;&gt;<\/title>/);
+  assert.match(otherPage, /<h2 id="menu-title">蓝鱼 &lt;&amp;&gt;<\/h2>/);
+  const settings = await (await fetch(`${origin}${base}/settings?world=other`)).json();
+  assert.equal(settings.name, '蓝鱼 <&>');
+  assert.equal('pageTitle' in settings.settings, false);
+  const unknown = await (await fetch(`${origin}${base}/chat?world=unknown`)).text();
+  assert.match(unknown, /data-world="default"/);
+  assert.match(unknown, /<title>青鱼<\/title>/);
 
   const onEvent = handlers.get('session/event');
   for (const id of ['unfinished-project', 'other-home']) {

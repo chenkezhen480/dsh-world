@@ -26,7 +26,6 @@
     secret: ''              # 启用前填随机口令，使用字母、数字、下划线或连字符
     busyAfterSec: 180       # 多久没回就当她在忙
     replyTimeoutSec: 600    # 等一次回复的上限
-    pageTitle: 岸           # 手机页面标题
     tunnel: ''              # 可选 Cloudflare Quick Tunnel，填 cloudflare 并配置 cloudflaredPath
 ```
 
@@ -35,6 +34,7 @@
 ### 多世界
 
 `worldIds` 里列出的世界会出现在手机顶栏的切换下拉里（只有一个世界时下拉隐藏）。
+页面标题、顶栏和菜单显示当前世界公布的鱼鱼名字。世界桥尚未启动时显示世界 ID。
 每个世界的聊天记录、她主动说的话、照片/文件、队列都**按 worldId 隔离**，互不串：
 请求带 `?world=<id>`，服务端用 `AsyncLocalStorage` 贯穿；全局 `session/event` 靠
 `worldOfSession(session.id)` 反查各世界 `life.json` 的家会话来认领。只认配置里有的世界，
@@ -81,20 +81,7 @@
 
 ## 外部程序
 
-手机壳是一个 Android APK（WebView 壳，约 826 KB），**不在本仓库**：
-
-- 它只做三件事：加载 `http://<电脑>:<端口>/an/<口令>/chat`、把文件选择交给系统、转发通知
-- 签名密钥不外传，使用者自己生成
-- 装它需要开 USB 调试（或别的安装途径），这一步由使用者自己决定
-
-**从哪拿**：作者发布在 `<这里填 APK 的发布地址>`。
-
-签名指纹（升级必须同一个签名，否则装不上）：
-
-```
-SHA-256: ec5a7553ad33e1b77d217ed6d59bf9d9c8c65db91d2e5b093b2a5fe38602f49c
-DN: CN=An Shore, OU=dev, O=an, C=CN
-```
+手机浏览器可直接打开聊天页面。另行安装的 Android WebView 壳可以加载同一地址，并按其支持情况调用系统文件选择和原生通知。
 
 ## 目录
 

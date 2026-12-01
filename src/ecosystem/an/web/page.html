@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-world="__WORLD__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -768,7 +768,7 @@
   <div class="sheet-card">
 
     <section class="pane" data-pane="menu">
-      <h2>岸</h2>
+      <h2 id="menu-title">__TITLE__</h2>
       <button class="menu-item" data-go="room"><b>她的小屋</b><span>三渲二的那个房间</span></button>
       <button class="menu-item" data-go="album"><b>相册</b><span>她拍的照片，点开看大图</span></button>
       <button class="menu-item" data-go="know"><b>她的认识</b><span>她自己写的那些页，按主题</span></button>
@@ -825,7 +825,7 @@
       <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>聊天记录</h2></div>
 
       <div class="scope-row">
-        <button id="scope-shore" class="on">只看岸</button>
+        <button id="scope-shore" class="on">只看手机聊天</button>
         <button id="scope-all">全部（含 QQ）</button>
       </div>
 
@@ -927,6 +927,19 @@
 
 <script>
 (function () {
+  var WORLD_KEY = 'an.world';
+  var selectedWorld = document.documentElement.dataset.world;
+  var pageUrl = new URL(location.href);
+  try {
+    var savedWorld = localStorage.getItem(WORLD_KEY);
+    if (!pageUrl.searchParams.has('world') && savedWorld && savedWorld !== selectedWorld) {
+      pageUrl.searchParams.set('world', savedWorld);
+      location.replace(pageUrl.href);
+      return;
+    }
+    localStorage.setItem(WORLD_KEY, selectedWorld);
+  } catch (e) { /* 浏览器禁用本地存储时仍可使用当前世界 */ }
+
   // 现场诊断：脚本出错时直接在页面底部显示出来，免得只能看到「空白」
   var faultTimer = null;
   function showFault(text) {
@@ -968,14 +981,10 @@
   // ---- 多世界：所有同源请求自动带上 ?world=<当前世界> ----
   // 页面切世界后整页重载，所以这里只管「带上参数」，不用管状态同步。
   // 注意是 world 不是 w：/file?w=480 的 w 是图片宽度，会撞。
-  var WORLD_KEY = 'an.world';
-  function currentWorld() {
-    try { return localStorage.getItem(WORLD_KEY) || ''; } catch (e) { return ''; }
-  }
   // 给一个相对 URL 补上当前世界。fetch 之外的地方（iframe.src、img.src）用它，
   // 因为那些不走下面的 fetch 拦截器。
   function withWorld(url) {
-    var wid = currentWorld();
+    var wid = selectedWorld;
     if (!wid || typeof url !== 'string' || /^(https?:|data:|blob:|\/)/.test(url)) return url;
     return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'world=' + encodeURIComponent(wid);
   }
@@ -1136,6 +1145,13 @@
   }
   var hint = document.getElementById('hint');
   var title = document.getElementById('title');
+  var menuTitle = document.getElementById('menu-title');
+  function showName(name) {
+    if (!name) return;
+    document.title = name;
+    title.textContent = name;
+    menuTitle.textContent = name;
+  }
   var sheet = document.getElementById('sheet');
   var room = document.getElementById('room');
   var roomFrame = document.getElementById('room-frame');
@@ -1164,7 +1180,7 @@
   // ---- 聊天记录：只存在这台手机上，最近 120 条 ----
   // 以前一关 App 就清零，最烦的就是「刚才说到哪儿了」。
   // 按世界分开存：切到另一个世界不能把这边的话带过去。
-  var HISTORY_KEY = 'anHistory:' + (currentWorld() || 'default');
+  var HISTORY_KEY = 'anHistory:' + selectedWorld;
   var HISTORY_MAX = 120;
   var history = loadHistory();
 
@@ -1520,7 +1536,7 @@
       if (!document.hidden) return;                       // 人正看着，不用弹
       if (!window.anNative || typeof window.anNative.notify !== 'function') return;
       var text = String(body || '').replace(/\s+/g, ' ').trim();
-      window.anNative.notify(title || '岸', text.slice(0, 80));
+      window.anNative.notify(title || document.title, text.slice(0, 80));
     } catch (e) { /* 通知失败不影响消息 */ }
   }
 
@@ -1570,7 +1586,7 @@
     fetch('health', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (j && j.name) title.textContent = j.name;
+        if (j) showName(j.name);
         if (!busy) setFish('ok');
       })
       .catch(function () {
@@ -1594,7 +1610,7 @@
               settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
               var said = String(j.text || '').trim();
               sayAll(said);
-              notifyAway('岸', said);
+              notifyAway(document.title, said);
               setFish('ok'); hint.textContent = '';
               resolve();
             } else if (j.status === 'error') {
@@ -2566,7 +2582,7 @@
     });
   });
 
-  // 岸这个壳没开系统选图，点不动时用手机浏览器打开同一条地址来选
+  // 外部手机壳未提供系统选图时，可以用手机浏览器打开同一地址。
   document.getElementById('b-open-browser').addEventListener('click', function () {
     copy(location.href);
     toast('地址已复制，用手机浏览器打开它就能选图');
@@ -2683,7 +2699,7 @@
     var pubEl = document.getElementById('s-pub');
     pubEl.textContent = data.publicUrl ? ('跨网：' + data.publicUrl) : '跨网：未开';
     pubEl.className = 'addr' + (data.publicUrl ? '' : ' empty');
-    if (s.pageTitle) title.textContent = s.pageTitle;
+    showName(data.name);
     applyBackground();
   }
 
@@ -2757,7 +2773,7 @@
     });
   }
 
-  // 只看岸 / 全部
+  // 手机聊天 / 全部
   var scopeShore = document.getElementById('scope-shore');
   var scopeAll = document.getElementById('scope-all');
   if (scopeShore) scopeShore.addEventListener('click', function () { setScope('shore'); loadHistoryDays(); });
@@ -2926,11 +2942,11 @@
   if (testNotify) {
     testNotify.addEventListener('click', function () {
       if (!window.anNative || typeof window.anNative.notify !== 'function') {
-        toast('这个壳没有通知桥（要装「岸-通知版」）');
+        toast('当前手机壳不支持原生通知');
         return;
       }
       try {
-        window.anNative.notify('岸', '这是一条测试通知，收到就说明桥通了');
+        window.anNative.notify(document.title, '这是一条测试通知，收到就说明桥通了');
         toast('已发出，看通知栏');
       } catch (e) {
         toast('发不出去：' + (e.message || e));
@@ -3148,10 +3164,8 @@
       .then(function (j) {
         var list = (j && j.list) || [];
         if (!list.length) return;
-        // 手机上存的世界已经不在配置里了（被删掉/改名），纠正回服务端认定的那个
-        if (j.current && currentWorld() !== j.current) {
-          try { localStorage.setItem(WORLD_KEY, j.current); } catch (e) { }
-        }
+        var active = list.find(function (one) { return one.id === j.current; });
+        if (active) showName(active.name);
         if (list.length < 2) return;   // 只有一个世界，不显示切换器
         pick.innerHTML = '';
         list.forEach(function (one) {
@@ -3163,8 +3177,9 @@
         });
         pick.hidden = false;
         pick.addEventListener('change', function () {
-          try { localStorage.setItem(WORLD_KEY, pick.value); } catch (e) { }
-          location.reload();
+          var next = new URL(location.href);
+          next.searchParams.set('world', pick.value);
+          location.assign(next.href);
         });
       })
       .catch(function () { /* 拿不到就不显示 */ });

@@ -1,7 +1,7 @@
 /**
- * dsh-an-shore · 岸
+ * dsh-an-shore 手机端通道
  *
- * 给 dsh-world 的鲸鲸开一个手机直连的极简聊天口。关键点：**端口开在 DSH 自己的进程里**，
+ * 为 dsh-world 提供手机端聊天页面。端口开在 DSH 进程里，
  * 随 DSH 启停，不需要另起任何程序（没有 .bat、没有第二个 node 进程）。
  *
  * 两头都走 dsh-world 已经给出的口子，一行它的源码都不改：
@@ -61,7 +61,6 @@ export const Config = Schema
       secret: Schema.string().default('').description('启动监听必须设置口令，可用字母、数字、下划线、连字符。'),
       busyAfterSec: Schema.number().default(180).description('多少秒还没回话就告诉她「她在忙」（不发话，只改页面上的提示）。'),
       replyTimeoutSec: Schema.number().default(600).description('最多等多少秒，超过就报「等了太久」。'),
-      pageTitle: Schema.string().default('岸').description('页头那个名字。'),
       tunnel: Schema.string()
         .default('')
         .description("跨网用的隧道：'cloudflare' = 启动时自动拉 cloudflared 开一条 quick tunnel（地址每次变）；'' = 只留局域网。"),
@@ -77,7 +76,6 @@ const DEFAULTS = {
   secret: '',
   busyAfterSec: 180,
   replyTimeoutSec: 600,
-  pageTitle: '岸',
   tunnel: '',
   cloudflaredPath: '',
 }
@@ -196,11 +194,10 @@ export function apply(ctx, config = {}) {
    * $DSH_HOME/an-shore-settings.json，下次启动以文件为准。
    */
   const SETTINGS_FILE = join(world.dshHome, 'an-shore-settings.json')
-  const settings = { tunnel: opts.tunnel, pageTitle: opts.pageTitle, background: '', listen: false }
+  const settings = { tunnel: opts.tunnel, background: '', listen: false }
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
     if (saved?.tunnel === '' || saved?.tunnel === 'cloudflare') settings.tunnel = saved.tunnel
-    if (typeof saved?.pageTitle === 'string' && saved.pageTitle.trim()) settings.pageTitle = saved.pageTitle.trim()
     if (typeof saved?.background === 'string') settings.background = saved.background
     // 她在别处（QQ、生活线唤醒）真正说出口的话，要不要也推到手机上
     if (typeof saved?.listen === 'boolean') settings.listen = saved.listen
@@ -1043,8 +1040,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     // 兜底必须用 opts.worldId，不能用 worldId()——那会读到上一个请求的世界。
     // 也不认配置里没有的 id：手机上存过一个后来被删掉的世界时，退回默认。
     const wantWorld = url.searchParams.get('world')
-    const allowedWorlds = [opts.worldId, ...(Array.isArray(opts.worldIds) ? opts.worldIds : [])]
-    worldCtx.enterWith(wantWorld && allowedWorlds.includes(wantWorld) ? wantWorld : opts.worldId)
+    worldCtx.enterWith(wantWorld && configuredWorlds().includes(wantWorld) ? wantWorld : opts.worldId)
 
     // 把 dsh-world 自己的页面和接口原样转给手机：/an/<secret>/w/<rest> → {她的 origin}{世界前缀}/<rest>
     // 小屋（room）、快照、相册、日记都靠这一条，不用改 dsh-world 一行代码。
@@ -1054,11 +1050,14 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
 
     if (path === base || path === `${base}/`) {
-      res.writeHead(302, { location: `${base}/chat`, 'cache-control': 'no-store' })
+      const query = wantWorld ? `?world=${encodeURIComponent(worldId())}` : ''
+      res.writeHead(302, { location: `${base}/chat${query}`, 'cache-control': 'no-store' })
       return res.end()
     }
     if (path === `${base}/chat` && req.method === 'GET') {
-      return send(res, 200, pageText().replaceAll('__TITLE__', escapeHtml(settings.pageTitle)), 'text/html; charset=utf-8')
+      const name = world.bridge(worldId())?.name ?? worldId()
+      const html = pageText().replace('__WORLD__', worldId()).replaceAll('__TITLE__', () => escapeHtml(name))
+      return send(res, 200, html, 'text/html; charset=utf-8')
     }
     if (path === `${base}/health` && req.method === 'GET') {
       const door = world.bridge(worldId())
@@ -1069,9 +1068,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
      * 手机上靠这个画切换器；ready=false 表示那个世界现在没开 bridge。
      */
     if (path === `${base}/worlds` && req.method === 'GET') {
-      const extra = Array.isArray(opts.worldIds) ? opts.worldIds : []
-      const ids = Array.from(new Set([opts.worldId, ...extra])).filter((id) => validWorldId(id))
-      const list = ids.map((id) => {
+      const list = configuredWorlds().map((id) => {
         const door = world.bridge(id)
         return { id, name: door?.name ?? id, ready: Boolean(door) }
       })
@@ -1113,7 +1110,6 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
             settings.tunnel = body.tunnel
             settings.tunnel === 'cloudflare' ? startTunnel() : stopTunnel()
           }
-          if (typeof body?.pageTitle === 'string' && body.pageTitle.trim()) settings.pageTitle = body.pageTitle.trim().slice(0, 24)
           if (typeof body?.background === 'string') {
             // '' = 默认底色；'photo:<id>' = 她相册里那张
             if (body.background !== '' && !/^(photo:[A-Za-z0-9_-]{1,64}|file:an-shore-bg\.(png|jpg|webp|gif))$/.test(body.background)) return send(res, 400, { error: 'background 只能是 \'\'、photo:<id> 或 file:an-shore-bg.<ext>' })
@@ -1543,7 +1539,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
 
   ctx.effect(() => {
     server.listen(opts.port, opts.host, () => {
-      log.info(`[dsh-an-shore] ${opts.pageTitle} 开始监听 ${opts.host}:${opts.port}`)
+      log.info(`[dsh-an-shore] 开始监听 ${opts.host}:${opts.port}`)
     })
     return () => {
       for (const job of jobs.values()) {

@@ -15,6 +15,19 @@ class PollComplete(Exception):
 
 
 class ReconnectTest(unittest.TestCase):
+    def test_stall_deadline_wraps_connection_and_clears_before_receiving_messages(self):
+        database, send = Mock(), Mock(processId=10)
+        send.probe.return_value = dict(version='4.2.0.53')
+        with patch('faulthandler.dump_traceback_later') as arm, patch('faulthandler.cancel_dump_traceback_later') as cancel:
+            def connect(*_):
+                arm.assert_called_once_with(300, file=2, exit=True)
+                return database, send
+            def watch(*_):
+                cancel.assert_called_once_with()
+            with patch('adapter.watch', side_effect=watch):
+                watchConnected({}, None, None, connect)
+            send.close.assert_called_once_with()
+
     def test_reconnecting_same_pid_logs_the_reason_and_periodic_attempts_with_timestamps(self):
         original, reconnected = Mock(processId=10), Mock(processId=10)
         original.probe.return_value = reconnected.probe.return_value = dict(version='4.2.0.53')
@@ -62,7 +75,7 @@ class ReconnectTest(unittest.TestCase):
                 self.assertEqual([call.args[1] for call in status.call_args_list],['offline','offline'], 'the console is told while waiting for the account')
                 self.assertEqual(connector.call_count,3)
                 self.assertEqual(sleep.call_count,2)
-                self.assertEqual(sum('指定微信账号已离线' in str(call.args) for call in logs.call_args_list),2)
+                self.assertEqual(sum('暂未连接指定微信账号' in str(call.args) for call in logs.call_args_list),2)
                 self.assertTrue(any('4.1.15.13' in str(call.args) for call in logs.call_args_list))
                 self.assertTrue(any('4.1.15.56' in str(call.args) for call in logs.call_args_list))
                 oldSend.probe.assert_called_once_with()

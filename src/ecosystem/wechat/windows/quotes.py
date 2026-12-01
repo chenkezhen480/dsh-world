@@ -28,14 +28,18 @@ def referenceError(reference, error):
     return reference
 
 
-def parseQuote(row):
+def appMessage(row):
     if not isAppMessage(row): return None
     text = str(row['content']).strip()
     sender = row.get('sender_username')
     if sender and text.startswith(sender + ':\n'): text = text[len(sender) + 2:]
     if not text.startswith(('<msg', '<?xml', '<appmsg')): return None
     root = xmlRoot(text)
-    app = root if root.tag == 'appmsg' else root.find('appmsg')
+    return root if root.tag == 'appmsg' else root.find('appmsg')
+
+
+def parseQuote(row):
+    app = appMessage(row)
     if app is None or app.findtext('type') != '57': return None
     words = app.findtext('title') or ''
     if len(words) > 2000: raise MessageContentError('引用回复的留言超过 2000 字')

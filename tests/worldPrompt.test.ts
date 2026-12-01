@@ -356,7 +356,7 @@ test('her persona is written in layers, kept only where filled, and read as one 
   await writeFile(file, '## 她是谁\n旧身份。\n');
   assert.equal(renderPersona(readPersona(file)), '旧身份。');
   writePersona(file, { 名字: '小鱼', 我是谁: '一条蓝色的大肥鱼。', 性格: '嘴硬心软', 愿景: '你是自由的' });
-  assert.equal(await readFile(file, 'utf8'), '## 名字\n小鱼\n\n## 我是谁\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 愿景\n你是自由的\n');
+  assert.equal(await readFile(file, 'utf8'), '## 名字\n小鱼\n\n## 她是谁\n一条蓝色的大肥鱼。\n\n## 性格\n嘴硬心软\n\n## 愿景\n你是自由的\n');
   assert.equal(renderPersona(readPersona(file)), '我是小鱼。一条蓝色的大肥鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\n你是自由的');
   writePersona(file, { 名字: '', 我是谁: '', 性格: '', 愿景: '' });
   assert.equal(existsSync(file), false, 'an empty persona removes the file');
@@ -370,6 +370,21 @@ test('Markdown headings inside vision and supplement remain part of those person
   assert.equal(persona.愿景, vision); assert.equal(persona.补充, supplement);
   assert.match(renderPersona(persona), /## 一起完成的事\n完整保留这段愿景/);
   assert.match(renderPersona(persona), /## 其他约定\n完整保留这段补充/);
+});
+test('a supplement headed 我是谁 does not replace the stored persona during an edit', async t => {
+  const file = join(await tempDir(t), 'persona.md');
+  const supplement = '她的补充\n\n## 我是谁\n这是补充里的标题';
+  for (const heading of ['她是谁', '我是谁']) {
+    await writeFile(file, `## 名字\n小鱼\n\n## ${heading}\n原来的人设\n\n## 补充\n${supplement}\n`);
+    const persona = readPersona(file);
+    assert.equal(persona.我是谁, '原来的人设');
+    assert.equal(persona.补充, supplement);
+    writePersona(file, { ...persona, 名字: '换个名字' });
+    assert.deepEqual(readPersona(file), { ...persona, 名字: '换个名字' });
+  }
+  await writeFile(file, `## 补充\n${supplement}\n`);
+  assert.equal(readPersona(file).我是谁, '');
+  assert.equal(readPersona(file).补充, supplement);
 });
 test('a custom persona heading after the name stays in the supplement', async t => {
   const file = join(await tempDir(t), 'persona.md');

@@ -1,6 +1,7 @@
 """Windows adapter for the independent dsh-world WeChat module."""
 import argparse
 from contextlib import contextmanager
+import faulthandler
 from http.client import IncompleteRead
 from math import ceil
 import json
@@ -21,7 +22,7 @@ from incoming import ImageUnavailable, admitReference
 from binding import WechatOffline
 from sender import BuildStale, UnsupportedWechatBuild
 from messages import hasSender, messageKey, messageOrder, normalizeMessage, messageNormalizer, messageEntry, displayMessage
-from quotes import MessageContentError, isAppMessage
+from quotes import MessageContentError, appMessage, isAppMessage
 from reading import readHistory
 from presence import GroupPresence, seedPresence, speakerName, unreadAfter
 from datetime import datetime, timezone
@@ -34,9 +35,12 @@ MAX_PRIVATE_IMAGES = 2
 PENDING_INBOUND_LIMIT = 8
 # What a private chat hands her as a picture: a sticker comes the same way, so it joins its sender's batch too.
 PRIVATE_MEDIA = ('图片', '动画表情')
+PRIVATE_UNREAD_TYPES = ('语音', '视频', '位置', '文件', '转账', '红包', '音视频通话')
+PRIVATE_APP_NOTICES = {'6': '文件', '2000': '转账'}
 CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
 RECONNECT_LOG_INTERVAL_SECONDS = 30
+OBSERVATION_STALL_SECONDS = 300
 # Exit code for "a person must check WeChat and run acknowledge"; the plugin stops restarting the adapter on it.
 EXIT_NEEDS_HUMAN = 2
 # Exit code for "the native bridge must be built again"; the plugin builds it and starts the adapter again.
@@ -50,6 +54,16 @@ SEND_ATTEMPTS = 3
 def logLine(message, *, file=None):
     stamp = datetime.now().astimezone().isoformat(timespec='seconds')
     print(f'{stamp} {message}', file=file, flush=True)
+
+
+@contextmanager
+def restartIfObservationStalls():
+    """A stuck read or probe leaves a stack in the log and exits for the supervisor to restart."""
+    faulthandler.dump_traceback_later(OBSERVATION_STALL_SECONDS, file=2, exit=True)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
 
 
 class NeedsHuman(RuntimeError):
@@ -213,7 +227,15 @@ def incomingMessage(database, chat, row, config):
                 unread = '图片未读取' if isImage else '微信表情包，未读取'
                 entry['text'] = f'【{unread}：{error}】'
             return dict(text='', identity=message['identity'], media=[entry])
-        return admitReference(database, chat['id'], normalizeMessage(row, chat['id'], config['selfId'], config.get('people'), conversationName=chat.get('name')))
+        message = normalizeMessage(row, chat['id'], config['selfId'], config.get('people'), conversationName=chat.get('name'))
+        if message is None and hasSender(row) and row['sender_username'] != config['selfId']:
+            label = row['type'] if row['type'] in PRIVATE_UNREAD_TYPES else None
+            if isAppMessage(row) and (app := appMessage(row)) is not None:
+                label = PRIVATE_APP_NOTICES.get(app.findtext('type'))
+            if label:
+                notice = {**row, 'type': '文本', 'content': f'【微信{label}，内容暂未读取】'}
+                message = normalizeMessage(notice, chat['id'], config['selfId'], config.get('people'), conversationName=chat.get('name'))
+        return admitReference(database, chat['id'], message)
     if (row['type'] != '文本' and not isAppMessage(row)) or row.get('sender_username') == config['selfId'] or not hasSender(row):
         return None
     raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
@@ -615,42 +637,46 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             for chat in config['chats']:
                 if chat['id'] in pending:
                     continue
-                baselineChat(database, store, chat['id'], pageSize)
-                seedPresence(database, store, config, chat)
-                for row in newMessages(database, chat['id'], store.cursor(chat['id']), pageSize):
+                with restartIfObservationStalls():
+                    baselineChat(database, store, chat['id'], pageSize)
+                    seedPresence(database, store, config, chat)
+                    unreadRows = newMessages(database, chat['id'], store.cursor(chat['id']), pageSize)
+                for row in unreadRows:
                     if store.seen(chat['id'], messageKey(row)):
                         continue
                     if chat['id'].endswith('@chatroom') and row['type'] != '系统消息':
                         store.presence.observe(config['selfId'], chat['id'], row, speakerName(database, config, row))
-                    try: message = incomingMessage(database, chat, row, config)
+                    try:
+                        with restartIfObservationStalls():
+                            message = incomingMessage(database, chat, row, config)
                     except MessageContentError as error:
                         store.fault(chat['id'], row, error, rejected=True)
                         continue
                     group = chat['id'].endswith('@chatroom')
-                    if group and message is None:
-                        # No delivery to track: retain only the group's counter and receive position.
-                        store.finish(chat['id'], messageKey(row), int(row['sort_seq']))
+                    if message is None:
+                        if not group and row['type'] not in ('文本', '系统消息') and hasSender(row) and row['sender_username'] != config['selfId']:
+                            store.fault(chat['id'], row, f"暂不支持的私聊消息类型：{row['type']}", rejected=True)
+                        else:
+                            store.finish(chat['id'], messageKey(row), int(row['sort_seq']))
                         flushOutgoing(config, database, store, send, poll=poll, report=report)
                         continue
-                    if message and message.get('reference', {}).get('error'):
+                    if message.get('reference', {}).get('error'):
                         store.fault(chat['id'], row, message['reference']['error'])
                     # Only a message she is asked about waits for what its sender adds; in a group, that is one that calls her.
-                    rows = bufferMessages(config, database, store, chat, row) if message and row['type'] in ('文本', *PRIVATE_MEDIA) else [row]
-                    mergeFollowing(database, chat, config, message, rows[1:])
-                    if message:
-                        # When its last line was sent: a batch held up (queued, or the adapter was down) reaches her late, and the
-                        # home tells her so instead of her taking an hours-old 「在吗」 as just said.
-                        sentAt = next((item['create_time'] for item in reversed(rows) if item.get('create_time') is not None), None)
-                        if sentAt is not None:
-                            message['sentAt'] = datetime.fromtimestamp(int(sentAt), timezone.utc).isoformat()
+                    with restartIfObservationStalls():
+                        rows = bufferMessages(config, database, store, chat, row) if row['type'] in ('文本', *PRIVATE_MEDIA) else [row]
+                        mergeFollowing(database, chat, config, message, rows[1:])
+                    # Use the latest send time in the batch so delayed delivery is recognizable.
+                    sentAt = next((item['create_time'] for item in reversed(rows) if item.get('create_time') is not None), None)
+                    if sentAt is not None:
+                        message['sentAt'] = datetime.fromtimestamp(int(sentAt), timezone.utc).isoformat()
                     store.beginBatch(chat['id'], rows)
-                    if message:
-                        try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
-                        except HomeBusy as error:
-                            # She is still busy and has not seen it: hand the same messages over on a later poll.
-                            store.abandonBatch(chat['id'], rows)
-                            logLine(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr)
-                            break
+                    try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
+                    except HomeBusy as error:
+                        # She is still busy and has not seen it: hand the same messages over on a later poll.
+                        store.abandonBatch(chat['id'], rows)
+                        logLine(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr)
+                        break
                     store.finishBatch(chat['id'], rows)
                     flushOutgoing(config, database, store, send, poll=poll, report=report)
             config['_presence'] = dict(observedAt=datetime.now(timezone.utc).isoformat(), groups=store.presence.snapshot(config))
@@ -673,21 +699,27 @@ def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=repo
             logLine('正在重新探测已绑定的微信账号。')
             nextRetryLog = now + RECONNECT_LOG_INTERVAL_SECONDS
         try:
-            database, send = connect(config, stateDir)
+            send = None
             try:
-                ready = send.probe()
+                with restartIfObservationStalls():
+                    database, send = connect(config, stateDir)
+                    ready = send.probe()
                 logLine(f"微信{'已重新连接' if nextRetryLog is not None else '账号已绑定'}，版本 {ready['version']}，PID {send.processId}；继续原聊天游标。")
                 nextRetryLog = None
                 return watch(config, database, store, send, ask, report, poll)
             finally:
-                send.close()
+                if send is not None:
+                    send.close()
         except WechatOffline as error:
-            if nextRetryLog is None:
-                logLine(f'指定微信账号已离线，暂停收发，等待原账号重新登录；无需重启 DSH。原因：{error}')
+            firstFailure = nextRetryLog is None
+            if firstFailure:
+                logLine(f'暂未连接指定微信账号，暂停收发并继续探测。原因：{error}')
                 nextRetryLog = time.monotonic()
             elif logRetry:
                 logLine(f'仍未连接已绑定的微信账号：{error}')
-            status(config, 'offline')
+            if firstFailure or logRetry:
+                with restartIfObservationStalls():
+                    status(config, 'offline')
             sleep(config.get('pollSeconds', 2))
 
 

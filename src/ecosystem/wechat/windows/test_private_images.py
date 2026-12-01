@@ -11,6 +11,39 @@ from incoming import ImageUnavailable
 
 
 class PrivateImageTest(unittest.TestCase):
+    def test_private_nontext_is_delivered_as_a_marker_or_logged_as_rejected(self):
+        messages = [
+            ('语音', 'unread body'),
+            ('文件/链接/卡片', '<appmsg><type>6</type><title>示例文件</title></appmsg>'),
+            ('文件/链接/卡片', '<appmsg><type>2000</type><title>示例转账</title></appmsg>'),
+            ('文件/链接/卡片', '<appmsg><type>51</type><finderFeed/></appmsg>'),
+            ('其他未识别类型', 'unread body'),
+            ('系统消息', 'unread body'),
+        ]
+        rows = [dict(local_id=index, shard='m.db', sort_seq=10 + index, create_time=100, type=kind,
+                     sender_username='owner', content=body) for index, (kind, body) in enumerate(messages, 1)]
+        database = SimpleNamespace(get_messages=lambda _chat, limit, offset=0: list(reversed(rows))[offset:offset + limit])
+        config = dict(selfId='bot', moduleFile='unused', chats=[dict(id='owner')], pollSeconds=0, bufferSeconds=0)
+        requests = Mock(return_value=dict(text='ok'))
+        with tempfile.TemporaryDirectory() as directory:
+            store = MessageStore(Path(directory) / 'state.sqlite')
+            store.baseline('owner', 10)
+            try:
+                def poll(_config):
+                    if store.cursor('owner') == 16: raise StopIteration
+                    return {}
+                with self.assertRaises(StopIteration):
+                    adapter.watch(config, database, store, Mock(), ask=requests, poll=poll)
+                self.assertEqual([call.args[1]['text'] for call in requests.call_args_list],
+                                 [f'【微信{kind}，内容暂未读取】' for kind in ('语音', '文件', '转账')])
+                self.assertEqual([call.args[1]['identity']['platformMessageId'] for call in requests.call_args_list],
+                                 ['m.db:1', 'm.db:2', 'm.db:3'])
+                self.assertEqual(store.db.execute("SELECT messageId FROM messages WHERE status='rejected' ORDER BY seq").fetchall(), [('m.db:4',), ('m.db:5',)])
+                self.assertEqual(store.cursor('owner'), 16)
+                store.checkPending()
+            finally:
+                store.close()
+
     def test_private_picture_is_a_media_request_with_no_fake_user_text(self):
         row = dict(local_id=1, shard='m.db', sort_seq=11, create_time=100, type='图片', sender_username='owner', content='image metadata')
         database = SimpleNamespace(readImage=Mock(return_value=dict(file='a' * 64 + '.png', quality='cached')))
