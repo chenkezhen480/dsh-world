@@ -23,6 +23,7 @@ import {
   OneBotTimeoutError,
   OneBotWsClient,
 } from './onebot-ws.ts';
+import type { QqHistoryRow } from './tools.ts';
 
 export type { OneBotSegment };
 export {
@@ -486,7 +487,7 @@ export function createBridge(options: Loose) {
       return { card: String(data?.card ?? '').trim(), nickname: String(data?.nickname ?? '').trim() };
     },
 
-    async getGroupHistory(groupId: string, count = 10, messageSeq?: string): Promise<Array<{ id: string; userId: string; name: string; time: number; text: string }>> {
+    async getGroupHistory(groupId: string, count = 10, messageSeq?: string): Promise<QqHistoryRow[]> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法拉群历史记录');
       const gid = Number(groupId);
       if (!Number.isFinite(gid)) throw new Error(`getGroupHistory: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
@@ -498,8 +499,10 @@ export function createBridge(options: Loose) {
       const list = Array.isArray(data?.messages) ? data.messages as Loose[] : [];
       return list.map(m => {
         const sender = (m?.sender && typeof m.sender === 'object') ? m.sender : {};
+        const seq = Number(m?.message_seq ?? m?.seq);
         return {
           id: String(m?.message_id ?? ''),
+          ...(Number.isSafeInteger(seq) && seq > 0 ? { seq } : {}),
           userId: String(m?.user_id ?? sender?.user_id ?? ''),
           name: String(sender?.card || sender?.nickname || ''),
           time: Number(m?.time ?? 0),

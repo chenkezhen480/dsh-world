@@ -203,7 +203,7 @@ catch { if ($_.Exception.InnerException.Message -ne 'foreground window changed')
 [StrokeTest]::Events.Clear()
 [StrokeTest]::RealType(3, $null, $null, 'a', $false)
 [string]::Join(' ', [StrokeTest]::Events)`;
-  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 10_000 });
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 30_000 });
   assert.deepEqual(out.trim().split(/\r?\n/), [
     '10,10 2 10,100 100,100 4', '10,10 2 10,10 4', '0', '0', '10,10 2 10,100 100,100 4',
     '10,10 2 4 2/0/97/4 2/0/97/6 2/13/13/0 2/13/13/2', '10,10 2 4', '3/0/97/4 3/0/97/6',

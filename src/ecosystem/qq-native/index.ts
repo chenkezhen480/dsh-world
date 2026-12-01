@@ -21,7 +21,7 @@ import { createNativeBridge, type BridgeStatus, type NativeBridge } from './nati
 import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
-import { createQqTools } from './tools.ts';
+import { createQqTools, type QqHistoryRow } from './tools.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -268,7 +268,7 @@ export interface QqTransport {
   /** 获取群成员资料（群名片/昵称）；测试替身可以不实现。 */
   getGroupMemberInfo?(groupId: string, userId: string): Promise<{ card: string; nickname: string }>;
   /** 拉取群历史消息；测试替身可以不实现。 */
-  getGroupHistory?(groupId: string, count?: number, messageSeq?: string): Promise<Array<{ id: string; userId: string; name: string; time: number; text: string }>>;
+  getGroupHistory?(groupId: string, count?: number, messageSeq?: string): Promise<QqHistoryRow[]>;
   /** 发送戳一戳；测试替身可以不实现。 */
   sendPoke?(target: { groupId?: string; userId: string }): Promise<void>;
   /** 撤回一条消息；测试替身可以不实现。 */
@@ -502,7 +502,21 @@ export function createQqNativeModule(deps: {
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
     if (!deps.stateFile) return {};
-    const loaded = readJsonState(deps.stateFile, (v): v is Overrides => Boolean(v) && typeof v === 'object' && !Array.isArray(v));
+    const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+    const loaded = readJsonState(deps.stateFile, (value): value is Overrides => {
+      if (!record(value)) return false;
+      const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
+      const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
+      return ['autoReply', 'forwardOwn', 'supervise'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+        && ['wsUrl', 'accessToken', 'ownerQQ', 'snowlumaHome'].every(key => value[key] === undefined || typeof value[key] === 'string')
+        && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
+        && (mutedUntil == null || typeof mutedUntil === 'string')
+        && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
+        && (groupTrigger === undefined || validTrigger(groupTrigger))
+        && (groupTriggers === undefined || (record(groupTriggers) && Object.values(groupTriggers).every(validTrigger)))
+        && (aliases === undefined || (record(aliases) && Object.values(aliases).every(alias => typeof alias === 'string')))
+        && (bridge === undefined || (record(bridge) && (bridge.port === undefined || Number.isInteger(bridge.port))));
+    });
     if (!loaded.ok) {
       overridesReadOnly = true;
       deps.logger.warn(`QQ 原生通道：状态覆盖文件损坏，已降级只读并保留原文件（${deps.stateFile}）：${loaded.error}`);
