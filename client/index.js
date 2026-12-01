@@ -361,10 +361,26 @@
           h('span', { role: 'status', 'aria-live': 'polite', className: error || state.status === 'failed' ? 'dw-bad' : 'dw-muted' }, error || (waiting ? '已排队，不打断当前对话。' : compacting ? '正在执行，请稍候。' : state.message) || (!snap.running || !snap.life ? '请先启动世界生活线。' : ''))))
     }
 
-    function CompactionPreset(props) {
+    function SessionPreset(props) {
       var info = props.info
       var sendingState = useState(false), sending = sendingState[0], setSending = sendingState[1]
       var resultState = useState(null), result = resultState[0], setResult = resultState[1]
+      var editable = typeof props.turnPrompt === 'string', saved = editable ? props.turnPrompt : ''
+      var promptState = useState({ saved: saved, draft: saved }), prompt = promptState[0], setPrompt = promptState[1]
+      var promptBusyState = useState(false), promptBusy = promptBusyState[0], setPromptBusy = promptBusyState[1]
+      var promptMessageState = useState(''), promptMessage = promptMessageState[0], setPromptMessage = promptMessageState[1]
+      useEffect(function () {
+        setPrompt(function (old) { return old.saved === saved ? old : { saved: saved, draft: old.draft === old.saved ? saved : old.draft } })
+      }, [saved])
+      function savePrompt() {
+        if (promptBusy || prompt.draft.trim() === prompt.saved) return
+        setPromptBusy(true); setPromptMessage('')
+        post('turn-prompt', { text: prompt.draft }).then(function (body) {
+          setPrompt({ saved: body.turnPrompt, draft: body.turnPrompt })
+          setPromptMessage(body.turnPrompt ? '已保存，从下一轮开始使用。' : '已清空，从下一轮起停止追加。')
+          props.refresh()
+        }, failedTo(setPromptMessage)).then(function () { setPromptBusy(false) })
+      }
       function restore() {
         if (!window.confirm('还原预设「' + info.preset + '」？这会移除该预设在当前 profile 中的整份覆盖（包括你自己改过的设置），操作前会备份。')) return
         setSending(true); setResult(null)
@@ -373,11 +389,18 @@
           props.refresh()
         }, function (e) { setResult({ text: e.message || String(e), error: true }) }).then(function () { setSending(false) })
       }
-      if (!info && !result) return null
+      if (!editable && !info && !result) return null
       return h(Card, { title: '会话预设' },
         info ? h('div', { className: 'dw-muted' }, '预设「' + info.preset + '」正在使用 profile 中的压缩配置副本。DSH 升级时，自带预设的更新不会合入这份副本。') : null,
         info && info.canRestore ? h('div', { className: 'dw-setting' }, h('button', { className: 'dw-btn', disabled: sending, onClick: restore }, sending ? '还原中…' : '还原 DSH 预设')) : null,
-        result ? h('div', { role: 'status', className: result.error ? 'dw-bad' : 'dw-muted' }, result.text) : null)
+        result ? h('div', { role: 'status', className: result.error ? 'dw-bad' : 'dw-muted' }, result.text) : null,
+        editable ? h('form', { style: { marginTop: info ? 10 : 0 }, onSubmit: function (e) { e.preventDefault(); savePrompt() } },
+          h('label', null, '每轮开头提示',
+            h('textarea', { rows: 3, value: prompt.draft, disabled: promptBusy, style: { boxSizing: 'border-box', marginTop: 6 }, onChange: function (e) { setPrompt({ saved: prompt.saved, draft: e.target.value }); setPromptMessage('') } })),
+          h('div', { className: 'dw-muted' }, '在每轮新消息前加一次。留空就停止追加。'),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', type: 'submit', disabled: promptBusy || prompt.draft.trim() === prompt.saved }, promptBusy ? '保存中…' : '保存提示'),
+            h(Status, { msg: promptMessage }))) : null)
     }
 
     /** 今日花费里一页列几次对话：卡片不被拉得太长。 */
@@ -433,9 +456,10 @@
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h(Status, { msg: msg }))
     }
-    /** 记忆块带最近几轮：默认 200，下次开始对话或压缩之后生效；隔多少小时没开口就重新读：默认 24，下一轮生效。 */
+    /** 记忆块一共几个位置：默认 100，她的笔记在前、原话至少 20 轮，下次开始对话或压缩之后生效；隔多少小时没开口就重新读：默认 24，下一轮生效。 */
     function Memory(props) {
-      var mem = props.mem, window_ = mem && mem.windowTurns || 200
+      var mem = props.mem, window_ = mem && mem.windowTurns || 100
+      var notes = mem && mem.notes, inBlock = notes && notes.inBlock || 0
       var activeScope = mem && mem.archiveScope || 'workspace'
       var scopeNames = { home: '仅家会话', workspace: '家所在工作区' }
       var scopeState = useState(mem && mem.selectedArchiveScope || activeScope), scope = scopeState[0], setScope = scopeState[1]
@@ -444,8 +468,8 @@
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       function save() {
         var text = String(draft).trim(), value = text === '' ? null : Number(text)
-        if (value !== null && !(Number.isInteger(value) && value >= 1)) { setMsg('请填一个不小于 1 的整数，留空恢复默认 200'); return }
-        post('memory', { turns: value }).then(function () { setMsg('已保存。下次开始对话或压缩之后生效。'); if (value === null) setDraft('200'); if (props.onSaved) props.onSaved() }, failedTo(setMsg))
+        if (value !== null && !(Number.isInteger(value) && value >= 1)) { setMsg('请填一个不小于 1 的整数，留空恢复默认 100'); return }
+        post('memory', { turns: value }).then(function () { setMsg('已保存。下次开始对话或压缩之后生效。'); if (value === null) setDraft('100'); if (props.onSaved) props.onSaved() }, failedTo(setMsg))
       }
       function saveCold() {
         var text = String(cold).trim(), value = text === '' ? null : Number(text)
@@ -459,17 +483,19 @@
         }, failedTo(setMsg))
       }
       return h(Card, { title: '记忆', delay: 180 }, mem ? [
-        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, mem.turns), h('span', { className: 'dw-muted' }, ' / ' + window_ + ' 轮')),
-        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: Math.min(100, Math.round((mem.turns || 0) / window_ * 100)) + '%' } })),
-        h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话'),
+        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + (mem.turns || 0)), h('span', { className: 'dw-muted' }, ' / ' + window_ + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原话 ' + (mem.turns || 0) + ' 轮')),
+        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: Math.min(100, Math.round((inBlock + (mem.turns || 0)) / window_ * 100)) + '%' } })),
+        h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话' + (mem.retiredNotes ? ' · 移出笔记的 ' + mem.retiredNotes + ' 条' : '')),
+        notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记读不到，这期间位置都给原话：' + notes.failure) : null,
         h('div', { key: 'active', className: 'dw-muted' }, '当前归档：' + scopeNames[activeScope]),
         h('div', { key: 'scope', className: 'dw-setting' },
           h('select', { value: scope, 'aria-label': '记忆归档范围', onChange: function (e) { setScope(e.target.value); setMsg('') } },
             h('option', { value: 'home' }, '仅家会话'), h('option', { value: 'workspace' }, '家所在工作区')),
           h('button', { className: 'dw-btn', onClick: saveScope }, '保存范围')),
         mem.restartRequired ? h('div', { key: 'restart', className: 'dw-muted', role: 'status' }, '范围已修改，请重启 DSH。重启前继续使用当前范围。') : null,
+        h('div', { key: 'sd', className: 'dw-muted' }, '记忆块一共这么多个位置：前面是她最近的笔记，原话至少留 20 轮；笔记不够时，空出的位置由更早的原话补上。'),
         h('div', { key: 's', className: 'dw-setting' },
-          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆带最近几轮', placeholder: '最近几轮，留空为 200', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
+          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆块的位置数', placeholder: '几个位置，留空为 100', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h('div', { key: 'cd', className: 'dw-muted' }, '一个窗口隔这么久再开口，就重新读一遍记忆块、人设和「我」；正在聊的窗口不受影响。'),
         h('div', { key: 'c', className: 'dw-setting' },
@@ -565,13 +591,25 @@
       }
       function save() {
         var c = String(context).trim() === '' ? null : Number(context), b = String(buffer).trim() === '' ? null : Number(buffer)
-        if (c !== null && !(Number.isInteger(c) && c >= 1 && c <= 20)) { setMsg('请填 1–20 的整数，留空恢复默认 8'); return }
+        if (c !== null && !(Number.isInteger(c) && c >= 1 && c <= 20)) { setMsg('请填 1–20 的整数，留空恢复默认 5'); return }
         if (b !== null && !(b >= 0 && b <= 30)) { setMsg('请填 0–30 秒，留空恢复默认 3'); return }
         post('wechat', { contextMessages: c, bufferSeconds: b }).then(function () {
           setMsg('已保存。适配器下次轮询时同步，当前这一批沿用原值。')
-          if (c === null) setContext('8'); if (b === null) setBuffer('3')
+          if (c === null) setContext('5'); if (b === null) setBuffer('3')
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg))
+      }
+      // 选的是哪个私聊是伙伴自己的微信；适配器没连上时名单是空的，已选的那个照样列着。
+      var partnerMsgState = useState(''), partnerMsg = partnerMsgState[0], setPartnerMsg = partnerMsgState[1]
+      var chats = (w.privateChats || []).slice()
+      if (w.partner && !chats.some(function (c) { return c.id === w.partner })) chats.unshift({ id: w.partner, name: w.partner })
+      function choosePartner(e) {
+        var id = e.target.value
+        setPartnerMsg('正在保存…')
+        post('wechat', { partner: id || null }).then(function () {
+          setPartnerMsg(id ? '已保存。她下次重读记忆时（新会话、压缩后），你在微信上说的话就写成你说的。' : '已取消。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setPartnerMsg))
       }
       return h(Card, { title: '微信', delay: 300 },
         h('div', null, h('span', { className: 'dw-big ' + (contacted && !offline ? 'dw-ok' : 'dw-bad') }, stateText)),
@@ -587,11 +625,17 @@
         blocked ? h('div', { className: 'dw-bad' }, '上次有消息处理到一半、结果不明。先在微信里核对是否真的发出，再用适配器的 acknowledge 确认（见适配器 README），然后点下面的重启。') : null,
         ad ? h('div', { className: 'dw-bar' }, h('button', { className: 'dw-btn', onClick: restartAdapter }, '重启适配器'), adMsg ? h('span', { className: adMsg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, adMsg) : null) : null,
         h('div', { className: 'dw-setting' },
-          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '群聊读取上文条数', placeholder: '上文条数，默认 8', value: context, onChange: function (e) { setContext(e.target.value); setMsg('') } }),
+          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '群聊读取上文条数', placeholder: '上文条数，默认 5', value: context, onChange: function (e) { setContext(e.target.value); setMsg('') } }),
           h('input', { type: 'text', inputMode: 'decimal', 'aria-label': '消息缓冲秒数', placeholder: '缓冲秒数，默认 3', value: buffer, onChange: function (e) { setBuffer(e.target.value); setMsg('') } }),
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h('div', { className: 'dw-muted' }, '上文按消息条数算（群聊被 @ 时带上之前几条）；缓冲是收到消息后等对方说完的秒数：同一个人在这段时间里又发来消息就重新计时，安静下来再合成一条交给她（最长等 30 秒），0 = 不等。与共享记忆的 200 轮无关。'),
-        h(Status, { msg: msg }))
+        h(Status, { msg: msg }),
+        h('div', { className: 'dw-setting' },
+          h('label', null, '你的微信 ', h('select', { value: w.partner || '', 'aria-label': '伙伴的微信', onChange: choosePartner },
+            h('option', { value: '' }, '不设'),
+            chats.map(function (c) { return h('option', { key: c.id, value: c.id }, c.name || c.id) })))),
+        h('div', { className: 'dw-muted' }, '选你自己和她的那个私聊：她的记忆里，你在微信上说的话就写成你说的。不选的话，写的是这个私聊里对方的微信昵称。'),
+        h(Status, { msg: partnerMsg }))
     }
     /** QQ：她自己那条 OneBot 通道（原生），以及 SnowLuma 控制台的入口。 */
     function Qq(props) {
@@ -1124,7 +1168,7 @@
           h(Health, { faults: snap.health }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
-          h(CompactionPreset, { info: snap.compactionPreset, refresh: props.refresh }),
+          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, refresh: props.refresh }),
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
@@ -1233,6 +1277,7 @@
             return h('div', { className: 'dw-hit', key: item.ref },
               h('div', { className: 'dw-muted' }, [(KINDS.filter(function (k) { return k[0] === item.kind })[0] || [0, item.kind])[1], item.title, item.time + '（' + (basisLabel[item.timeBasis] || item.timeBasis) + '）', item.current ? '' : '旧版本'].filter(Boolean).join(' · ')),
               h('div', { style: { overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' } }, item.excerpt),
+              item.missing ? h('div', { className: 'dw-muted' }, '缺：' + item.missing.join('、')) : null,
               h('div', { className: 'dw-setting' },
                 h('button', { className: 'dw-btn', onClick: function () { show(item, 0) } }, '读原文'),
                 h('button', { className: 'dw-btn', onClick: function () { change({ linkedTo: item.ref }); run(Object.assign({}, form, { linkedTo: item.ref })) } }, '看关联'),

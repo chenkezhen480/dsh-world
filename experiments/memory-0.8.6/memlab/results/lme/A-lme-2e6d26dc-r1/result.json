@@ -1,0 +1,139 @@
+{
+  "arm": "A",
+  "case": "lme-2e6d26dc",
+  "type": "multi-session",
+  "question": "How many babies were born to friends and family members in the last few months?",
+  "offsetMs": -111801037140,
+  "steps": [
+    "seeded:494",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 494,
+    "sessions": 54,
+    "asked": "2023-05-13T15:55:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-13T15:50:03.288Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.05128548,
+      "hit": 10624,
+      "miss": 50621,
+      "out": 113,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-13T15:50:15.203Z",
+      "trigger": "DSH：How many babies were bor…",
+      "steps": 4,
+      "yuan": 0.0134836,
+      "hit": 250880,
+      "miss": 3358,
+      "out": 1277,
+      "tools": {
+        "memory_find": 5,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-3f50d716-47dc-42b2-abd9-52b33a91dc5d",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-13T15:50:03.285Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-13 14:40 到 2023-05-13 23:54，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-13 14:40 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-54\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-13 23:54\",\"content\":\"Continue\"},{\"role\":\"小雨\",\"time\":\"2023-05-13 23:54\",\"content\":\"'re unstoppable, we're unbreakable\\nWe'll make our mark and we'll leave our trail\\nWe're unstoppable, we're unbreakable\\nWe'll make our dreams come true\\n\\nBridge:\\nWe'll break through every barrier\\nWe'll never back down or surrender\\nWe're unstoppable, we're unbreakable\\nWe'll make our dreams come true\\n\\nOn the day of the performance, we walked out on stage and introduced ourselves to the crowd. \\\"Hello everyone, we are Harmony Hearts, and we are here to perform our original song called \\\"Unstoppable\\\" for you.\\\"\\n\\nAs we began to perform, the crowd was immediately captivated by the song's energy and message. They sang along with us, and we could see the inspiration on their faces. The song had become an anthem for our group, and it was a symbol of our determination and resilience.\\n\\nAfter the performance, we received a standing ovation and numerous compliments on the song. \\\"Unstoppable\\\" had become a fan favorite and it was a reminder of the impact that music can have on people. We were grateful for the opportunity to perform at the music festival and we couldn't wait to continue to chase our dreams and make a difference through our music.\"}]}\n{\"session\":\"lme-54\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-13 23:54\",\"content\":\"include to the chapter 5, they perform a song for their local music festival. suggest a song and it's lyrics. and on the day of their performance they introduce themselves, and their song\"},{\"role\":\"小雨\",\"time\":\"2023-05-13 23:54\",\"content\":\"As \\\"Harmony Hearts,\\\" we were on a roll, our performances had been received well by our schoolmates and the community. We had become an inspiration to many, and our music had become a source of hope and motivation.\\n\\nOne day, we received an invitation to perform at a local music festival, which was a huge opportunity for us to showcase our talents to a larger audience and gain more exposure.\\n\\n\\\"Wow, this is amazing! We've been invited to perform at a local music festival,\\\" said Rachel, her eyes wide with excitement.\\n\\n\\\"This is a huge opportunity for us to showcase our talents and gain more exposure,\\\" added Emma, a huge smile on her face.\\n\\n\\\"We have to take this chance and give it our all,\\\" said Olivia, determination in her voice.\\n\\n\\\"We've come so far, and we deserve this opportunity,\\\" I said, feeling a sense of pride.\\n\\nWe knew that for this performance, we had to come up with a new song that would capture the hearts of the crowd and make a lasting impression. Madison, one of our members, wrote a song called \\\"Unstoppable\\\" and the lyrics were:\\n\\nVerse 1:\\nWe've got a fire burning in our hearts\\nAnd we're not gonna stop till we reach the stars\\nWe'll chase our dreams and we'll make them real\\nWe'll be unstoppable\\n\\nChorus:\\nWe're unstoppable, we're unbreakable\\nWe'll make our mark and we'll leave our trail\\nWe're unstoppable, we're unbreakable\\nWe'll make our dreams come true\\n\\nVerse 2:\\nWe'll take on the world, we'll make our stand\\nWe'll be the ones who will change the land\\nWe'll rise up and we'll make our mark\\nWe'll be unstoppable\\n\\nChorus:\\nWe\"}]}\n{\"session\":\"lme-54\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-13 23:54\",\"content\":\"write the entire chapter 5 of that story as Mia's perspective with conversation between the characters\"},{\"role\":\"小雨\",\"time\":\"2023-05-13 23:54\",\"content\":\"As \\\"Harmony Hearts,\\\" we were on a roll, our performances had been received well by our schoolmates and the community. We had become an inspiration to many, and our music had become a source of hope and motivation.\\n\\nOne day, we r"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-13T15:50:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "我在家等着，你来了就说。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-13T15:50:15.202Z",
+      "steps": 4,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How many babies were born to friends and family members in the last few months?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_gKsBVkNCNvAFX2tGYbja3121",
+          "name": "memory_find",
+          "args": "{\"query\": \"Charlotte\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTIiLCI4MjU4ZTI3MjVhM2YiXQ\",\"time\":\"2023-05-13T14:50:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ould ask them if they know any updates about the kids in your circle.\\n\\nAs for Mike and Emma's baby, Charlotte, congratulations to them! You might want to send them a belated congratulations message or…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEiLCIzMGEzMzVlYWM1MmYiXQ\",\"time\":\"2023-05-13T14:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"y the way, I just remembered that our friends Mike and Emma welcomed their first baby, a girl named Charlotte, a few weeks after Rachel's baby shower.\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtMTAiLCJiMmU5MmVmZjcyZjMiXQ\",\"time\":\"2023-05-13T02:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"inking of all the special people in your life and wanting to celebrate their birthdays. Adding Max, Charlotte, Ava, and Lily to your calendar will ensure that you don't miss their special days.\\n\\nAs yo…\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtOSIsIjliMTViMzE4ZDg2YyJd\",\"time\":\"2023-05-13T02:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"usin Rachel's son Max, who was born in March. I should also add my friends Mike and Emma's daughter Charl"
+        },
+        {
+          "id": "call_01_CVsVe1FikexOV3IN5zgY9201",
+          "name": "memory_find",
+          "args": "{\"query\": \"Jasper\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTUiLCI2N2Q4OWExYzdmNzMiXQ\",\"time\":\"2023-05-13T14:53:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" probably make sure to invite David and his wife, they just had their third child, a baby boy named Jasper, a few weeks ago.\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtOCIsImUyZWY0YThmNDNjYSJd\",\"time\":\"2023-05-13T02:20:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"send a congratulatory message will ensure that you don't forget to reach out to him and his wife on Jasper's birthday. It's great that you want to stay connected and celebrate this special day with th…\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtNyIsImQzMDQ1ZWMzNTIxYyJd\",\"time\":\"2023-05-13T02:19:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"nk I'll add David's phone number and a note to send a congratulatory message to him and his wife on Jasper's birthday. I want to make sure I reach out to them on that day and catch up.\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtNCIsIjA0YmNmMzNkZDVkZCJd\",\"time\":\"2023-05-13T02:16:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" a date on the calendar to create a new event.\\n3. Enter the name of the event, such as \\\"David's son Jasper's Birthday\\\" or \\\"John's 30th Birthday.\\\"\\n4. S"
+        },
+        {
+          "id": "call_00_HUlJwhEuZ7YKAvk0z0Nk7903",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTUtOSIsIjliMTViMzE4ZDg2YyJd\"}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTUtOSIsIjliMTViMzE4ZDg2YyJd\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-13T02:21:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-5:5\",\"content\":\"I think I'll add a few more birthdays to the calendar, including my cousin Rachel's son Max, who was born in March. I should also add my friends Mike and Emma's daughter Charlotte, who was born around the same time. And let me not forget my aunt's twins, Ava and Lily, who were born in April.\",\"offset\":0,\"totalChars\":292}"
+        },
+        {
+          "id": "call_01_mgl7wtVFre1me3NmZGPt7682",
+          "name": "memory_find",
+          "args": "{\"limit\": 10, \"query\": \"baby\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTUiLCI2N2Q4OWExYzdmNzMiXQ\",\"time\":\"2023-05-13T14:53:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"which, I should probably make sure to invite David and his wife, they just had their third child, a baby boy named Jasper, a few weeks ago.\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTIiLCI4MjU4ZTI3MjVhM2YiXQ\",\"time\":\"2023-05-13T14:50:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" you could ask them if they know any updates about the kids in your circle.\\n\\nAs for Mike and Emma's baby, Charlotte, congratulations to them! You might want to send them a belated congratulations mess…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEiLCIzMGEzMzVlYWM1MmYiXQ\",\"time\":\"2023-05-13T14:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"n our circle? Oh, by the way, I just remembered that our friends Mike and Emma welcomed their first baby, a girl named Charlotte, a few weeks after Rachel's baby shower.\"},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTEyIiwiYmZmZmRiNTFhYTY0Il0\",\"time\":\"2023-05-13T09:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"eed further guidance, feel free to ask. Otherwise, I hope you find the perfect neutral personalized baby blanket for your friend's little one!\"},{\""
+        },
+        {
+          "id": "call_00_ssUgz0DPUaDUFi829Pvc1454",
+          "name": "memory_find",
+          "args": "{\"limit\": 10, \"query\": \"born in\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTE4LTEiLCIzMzdlMGM1Y2ZmYmUiXQ\",\"time\":\"2023-05-13T07:51:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm planning a baby gift for my aunt's twins, Ava and Lily, who were born in April. Can you give me some gift ideas for newborn twins?\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtOSIsIjliMTViMzE4ZDg2YyJd\",\"time\":\"2023-05-13T02:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" think I'll add a few more birthdays to the calendar, including my cousin Rachel's son Max, who was born in March. I should also add my friends Mike and Emma's daughter Charlotte, who was born around …\"}]}"
+        },
+        {
+          "id": "call_01_GAUgJEGBhp1AtOgZuzIp1595",
+          "name": "memory_find",
+          "args": "{\"limit\": 10, \"query\": \"welcomed\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEiLCIzMGEzMzVlYWM1MmYiXQ\",\"time\":\"2023-05-13T14:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"new babies and kids in our circle? Oh, by the way, I just remembered that our friends Mike and Emma welcomed their first baby, a girl named Charlotte, a few weeks after Rachel's baby shower.\"}]}"
+        }
+      ],
+      "said": [
+        "我翻了翻，一共 5 个，来自 4 家：\n\n- **Max**：你表亲 Rachel 的儿子，三月出生，二月你还去了她的宝宝派对。\n- **Charlotte**：朋友 Mike 和 Emma 的第一个孩子，Rachel 宝宝派对后几周出生，大概也是三月。\n- **Ava 和 Lily**：你阿姨的双胞胎女儿，四月。这个算两个。\n- **Jasper**：大学朋友 David 和妻子的第三个孩子，男孩，几周前。\n\n要说最新的，就是 Jasper。"
+      ]
+    }
+  ],
+  "trace": []
+}

@@ -29,6 +29,7 @@ import { readPersona, writePersona } from './persona.ts';
 import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { WIKI_FOLDER } from './wiki.ts';
+import { createNotes, NOTE_FILE } from './notes.ts';
 import { createElsewhere } from './elsewhere.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
@@ -170,6 +171,11 @@ export function apply(ctx: Context, config: Config): void {
   const store = createArchiveStore({ ...config, root: dshHome });
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config as LegacyModuleConfig);
   const memoryConfig = { ...config, archiveScope: power.archiveScope() };
+  /** Her partner's own accounts elsewhere: the QQ owner from the config, and the WeChat chat chosen in the console. */
+  const partnerAccounts = (): ReadonlySet<string> => new Set([
+    ...config.qqNative?.ownerQQ ? [`qq:${config.qqNative.ownerQQ}`] : [],
+    ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
+  ]);
   const faults = new Faults();
   let photoStore: PhotoStore | undefined;
   const photos = () => {
@@ -190,7 +196,10 @@ export function apply(ctx: Context, config: Config): void {
   const wikiDir = join(roomDir, WIKI_FOLDER);
   try { mkdirSync(wikiDir, { recursive: true }); faults.clear('wiki-dir'); }
   catch (error) { faults.set('wiki-dir', `认识页的文件夹建不出来：${errorText(error)}`); }
-  const options: LifeOptions = { worldDir, roomDir, diaryDir: config.diaryDir || join(worldDir, 'diary'), wikiDir, selfFile, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime() }), timeZone: config.timeZone, alarmFile: config.alarmTemplateFile || join(worldDir, 'alarm.md') };
+  // Her notes, a file in her room that her first note makes; the lines that leave it go to the archive.
+  const noteFile = join(roomDir, NOTE_FILE);
+  const notes = createNotes({ file: noteFile, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
+  const options: LifeOptions = { worldDir, roomDir, diaryDir: config.diaryDir || join(worldDir, 'diary'), wikiDir, noteFile, selfFile, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime() }), timeZone: config.timeZone, alarmFile: config.alarmTemplateFile || join(worldDir, 'alarm.md') };
   /** The name in her persona comes first, then the configured one. */
   const names = () => worldNames({ ...config, companionName: readPersona(personaFile).名字 || config.companionName });
   const lifeStore = (() => {
@@ -218,12 +227,12 @@ export function apply(ctx: Context, config: Config): void {
    * A memory line that cannot start is a fault, never a failed plugin: the console must still open to say so, and
    * the life line and channels run on. Stopping and starting the world from the console tries again.
    */
-  async function startMemory(fresh: boolean): Promise<void> {
+  async function startMemory(skipPausedHistory = false): Promise<void> {
     if (memory || disposed) return;
     try {
-      const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, elsewhere }, power.memoryTurns, power.coldHours);
-      await memory.start({ fresh }); faults.clear('memory');
+      const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
+      await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
   async function stopMemory(): Promise<void> {
@@ -248,7 +257,7 @@ export function apply(ctx: Context, config: Config): void {
     };
   }, 'dsh-world memory line');
   // Archive replay may outlast a host reload. Register all effects in this apply call.
-  if (power.running()) lifecycle = startMemory(false);
+  if (power.running()) lifecycle = startMemory();
   // The host's workspace service may come up after this plugin; what the first catch-up could not place is read then.
   ctx.inject(['workspaceRegistry'], injected => {
     void changeWorld(async () => { if (!disposed) await memory?.retryCatchUp(); }).catch(error => injected.logger.error(error));
@@ -305,6 +314,15 @@ export function apply(ctx: Context, config: Config): void {
     });
     let bridge: Bridge | undefined;
     let wechat: WechatModule | undefined;
+    const wechatFailure = () => {
+      const pending = wechat?.status().pendingInbound;
+      if (!pending) return [];
+      const messages = pending.items.map(({ chatId, messageId, error }) =>
+        `微信「${chatId}」：消息 ${messageId} 待核对${error ? `（${error}）` : ''}`);
+      const remaining = pending.total - pending.items.length;
+      if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天待核对`);
+      return messages;
+    };
     let qqNative: QqNativeModule | undefined;
     let computer: ComputerModule | undefined;
     /** Her own browser follows the life line and its console switch; a failure to start is a fault, never a broken plugin. */
@@ -403,6 +421,7 @@ export function apply(ctx: Context, config: Config): void {
         qqChannels = groupSessions;
         qqNative = createQqNativeModule({
           ctx: lifeCtx,
+          timeZone: config.timeZone,
           inWorld: inWorldSession,
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
@@ -463,6 +482,7 @@ export function apply(ctx: Context, config: Config): void {
         const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
         const notifier: Notifier = { ...(config.toast && toastSupported() ? { toast: windowsToast(config.toastAppId || undefined) } : {}), outlets };
         const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, notifier, dailyBudget: power.dailyBudget, inWorkspace, photos, alarmContext: now => alarmContext(now), reviewContext: () => memoryService.wiki.gaps(),
+          reviewHasConversations: memoryService.hasConversations,
           homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request(); }, partnerSpoke: () => computer?.partnerSpoke() });
         life = current = runtime; isHome = runtime.isHome;
         if (config.bridge) { bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion }); bridge.start(); }
@@ -497,19 +517,20 @@ export function apply(ctx: Context, config: Config): void {
     if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryTurns: power.memoryTurns, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryTurns: power.memoryTurns, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
+      turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined, ...(qqSdk.needsRestart() ? { restartRequired: true } : {}) }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined, ...(qqSdk.needsRestart() ? { restartRequired: true } : {}) }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
-        power.set(true);
-        try { await startMemory(true); await startLife(true); } finally { sources.invalidate(); }
+        const mode = power.start(() => store.lastSequence() > 0 || store.sourcePage('', 1).length > 0);
+        try { await startMemory(mode === 'resume'); await startLife(true); } finally { sources.invalidate(); }
       }),
       stop: () => changeWorld(async () => {
         if (disposed || !power.running()) return;
-        power.set(false);
+        power.stop();
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
@@ -527,6 +548,7 @@ export function apply(ctx: Context, config: Config): void {
         alarm: alarmTemplate(options.alarmFile),
       }),
       savePersona: persona => { writePersona(personaFile, { ...readPersona(personaFile), ...persona }); sources.invalidate(); },
+      setTurnPrompt: text => { const turnPrompt = power.setTurnPrompt(text); sources.invalidate(); return turnPrompt; },
       setDailyBudget: yuan => { power.setDailyBudget(yuan); sources.invalidate(); },
       setMemoryTurns: turns => { power.setMemoryTurns(turns); sources.invalidate(); },
       setColdHours: hours => { power.setColdHours(hours); sources.invalidate(); },

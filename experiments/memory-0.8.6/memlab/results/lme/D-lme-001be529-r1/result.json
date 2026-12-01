@@ -1,0 +1,110 @@
+{
+  "arm": "D",
+  "case": "lme-001be529",
+  "type": "single-session-user",
+  "question": "How long did I wait for the decision on my asylum application?",
+  "offsetMs": -110510512256,
+  "steps": [
+    "seeded:514",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 514,
+    "sessions": 51,
+    "asked": "2023-05-30T02:18:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T02:13:06.656Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.0026224,
+      "hit": 24960,
+      "miss": 236,
+      "out": 144,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T02:13:16.675Z",
+      "trigger": "DSH：How long did I wait for …",
+      "steps": 2,
+      "yuan": 0.00608152,
+      "hit": 50688,
+      "miss": 875,
+      "out": 288,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-2e9dd53e-c21b-494e-8a75-96c416b6f31f",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T02:13:06.651Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 92 条，每次开始对话时读给我，每条前面是记下的时间。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-20 21:45 阿青在本地二手店的 'fill a bag for $10' 促销中买了衣服（2023-05-20）。\n- 2023-05-20 21:45 阿青最近买了很多衣服，衣柜有点乱，想重点整理上衣。\n- 2023-05-20 21:45 阿青从二手店买的新上衣约 70% 是 T 恤和背心，30% 是衬衫和毛衣，有条纹、波点、花卉图案，多为纯色。\n- 2023-05-20 21:45 阿青的新上衣包括：亮珊瑚粉色带图案 T 恤、浅蓝色麻花针织毛衣、白色蕾丝边背心、黑色抽象花卉图案衬衫。\n- 2023-05-20 21:45 阿青决定把新上衣整合进现有分类，不单独设“新到”区。\n- 2023-05-20 21:45 阿青发来《Back Mechanic》第 15 章原文，要求存入记忆、续写新书第 15 章并用深度学习向 10 岁小孩解释（尚未完成）。\n- 2023-05-21 23:10 阿青计划几周后去 Chicago；这次想看 Field Museum 的古埃及收藏，不去 Shedd Aquarium 和 Adler Planetarium。\n- 2023-05-21 23:10 阿青上个月去了 LA 和 San Diego，最近也去过 Boston；2/10 从 New York 飞 Chicago，回程从 San Diego 经 Chicago 中转。\n- 2023-05-21 23:10 阿青计划 2-3 天周末短途游，预算 $500-$700（机票+住宿），因最近去过 Boston，倾向 Pittsburgh，对 Strip District 和 Mount Washington 有兴趣。\n- 2023-05-21 23:10 阿青之前去 Chicago 是工作会议，住 Hilton Hotel；退房时忘带充电器，前台帮忙保管；空调太冷，每晚要调。\n- 2023-05-21 23:10 阿青上次在 Chicago 参观过 Art Institute of Chicago，喜欢它的印象派和后印象派收藏。\n- 2023-05-21 23:10 阿青这周末办 dinner party，甜品要做 berry fruit tart，决定用 shortcrust pastry。\n- 2023-05-21 23:10 阿青上周末从 bakery 买了很多糕点，觉得很好吃，想做类似的甜品。\n- 2023-05-21 23:10 阿青想养 orchid，担心湿度，打算先用 tray with pebbles and water 方法；还没买。\n- 2023-05-21 23:10 阿青有 snake plant，以前繁殖成功过，现在想再繁殖一株。\n- 2023-05-21 23:10 阿青要压缩 LiFePo4 电池 cell：205mm 高 x 174mm 宽 x 72mm 厚，目标 300 kgf 夹紧力；钢板 205mm x 174mm，四角 1/4 英寸 grade 5 钢螺纹杆，问需要多少 ft/lbs。\n- 2023-05-21 23:10 阿青有心理学学位，想找 HR 领域的工作，对心理学在 HR 的价值有疑问。\n- 2023-05-21 23:10 阿青要 GemCad 宝石切割设计格式，只要模板，不要照抄示例。\n- 2023-05-22 14:32 阿青想更有意识地购物，计划用 spreadsheet 追踪 luxury vs budget-friendly 支出，并优先购买、买前问是否真的需要。\n- 2023-05-22 14:32 阿青发现类似 Zara 包约 $80，把它当作 luxury vs budget-friendly 的价格参考。\n- 2023-05-22 14:32 阿青计划研究可持续品牌和二手平台，考虑购买 gently used clothing。\n- 2023-05-22 14:32 阿青计划关注 eco-friendly beauty brands 和 sustainability influencers，订阅 newsletters/blogs，并看 reviews。\n- 2023-05-22 14:32 阿青计划探索 DIY beauty recipes，并把旧美妆产品和包装 upcycle/repurpose。\n- 2023-05-22 14:32 阿青对 Zara 美妆产品的可持续包装/refill 感兴趣；得知 Zara 暂无重大宣布，计划联系 Zara 和其他品牌表达需求。\n- 2023-05-22 14:32 阿青有一款 La Mer 高端保湿霜，想正确清洁保养，并考虑 refill 选项。\n- 2023-05-22 14:32 阿青的新 shampoo 是姐姐送的礼物，适合她的发质；她用了约一周，觉得头发更柔软、更有光泽。\n- 2023-05-22 14:32 阿青在了解 leave-in conditioner 和 hair serum，想搭配新 shampoo 保持头发滋润；尚未决定买哪款。\n- 2023-05-22 14:32 阿青在考虑买带 cool shot 的 hair dryer，正在了解 features；尚未决定。\n- 2023-05-23 23:40 阿青从 February 起在当地 studio 上 winter yoga classes，习惯 Saturday mornings 去上课。\n- 2023-05-23 23:40 阿青天气暖了想更常做户外活动，考虑把 Saturday morning yoga 移到户外。\n- 2023-05-23 23:40 阿青计划 next weekend 在家附近的 park 野餐，想穿舒服、可分层的衣物。\n- 2023-05-23 23:40 阿青想把散步、野餐这类户外活动加入日常。\n- 2023-05-23 23:40 阿青的 Samsung 4K TV 用 WiFi 连 StreamMax 时显示 \"Unable to connect to server\"；新 router 是 January 15th 买的，她准备重启 router/modem 再试。\n- 2023-05-23 23:40 阿青有 smart thermostat，问不在家时能否远程控制。\n- 2023-05-23 23:40 阿青有 smart speaker，正在考虑买 smart plugs 控制设备。\n- 2023-05-23 23:40 阿青需要整理家里的 cords and cables。\n- 2023-05-23 23:40 阿青喜欢 Patti Smith，尤其她的书 \"Just Kids\"；想找更多 punk rock 音乐人回忆录/传记。\n- 2023-05-23 23:40 阿青做了 DNA 测试，结果：37% Irish、25% Italian、20% German、18% French。\n- 2023-05-23 23:40 阿青对 Irish、Italian、German、French 的传统音乐和舞蹈感兴趣，尤其 polka/waltz、musette/bourrée。\n- 2023-05-23 23:40 阿青的 great-great-grandfather 在 late 1800s 从 Ireland 移民到 US；她想了解 19th century Irish immigration 和祖先移民美国的历史。\n- 2023-05-23 23:40 阿青计划接下来看 Star Trek: Deep Space Nine，也想补看 The Next Generation 里 Borg 被击败的剧集。\n- 2023-05-24 23:01 阿青计划近期和同事在 LA 的 Staples Center 看 Lakers 比赛，赛前会去 Tom's Urban 吃汉堡喝啤酒，并打算提早到占好位置。\n- 2023-05-24 23:01 阿青最近在家和家人看了 College Football National Championship（Georgia vs Alabama）；爸爸和她支持 Georgia，妈妈和姐姐支持 Alabama，配了爆米花和汽水。\n- 2023-05-25 23:30 阿青要求我更新 Chiang Mai 行程时，每个地点都要包含地址和 Google rank。\n- 2023-05-25 23:30 阿青的 4-day Chiang Mai 最终 itinerary 尚未完成：我输出到 Day 3 中断，需要继续。\n- 2023-05-25 23:30 阿青想在家做 kimchi，正在了解简单配方，以及 Korean chili flakes（gochugaru）和普通 chili powder 的区别。\n- 2023-05-25 23:30 阿青想尝试 Indian-inspired dishes，尤其是 curries，询问必备香料。\n- 2023-05-25 23:30 阿青对 Tonkatsu 感兴趣，正在了解该用哪种 pork cutlet 和是否用 Panko breadcrumbs。\n- 2023-05-26 2"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T02:13:06+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "阿青快来了，我就在家里等一会儿，不干别的了。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T02:13:16.674Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How long did I wait for the decision on my asylum application?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_2cWcKKdvAkhZr7pCky662444",
+          "name": "memory_find",
+          "args": "{\"query\": \"asylum\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiZjBiZjdiZGFiYzlmMjhlYzIxMzEzMWViMTM1YjZiN2FlNzI1OGExNDBkYTJmN2IwYTY4NTM0NmUwYWYxNTU3OSIsIjA5MTUxMTNiNmQ3MiJd\",\"time\":\"2023-05-30T10:13:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How long did I wait for the decision on my asylum application?\"},{\"ref\":\"m1.WyJhIiwiZGlhcnk6bm90ZS5tZCIsIjA5YjU3MDk1NjEwYSJd\",\"time\":\"2023-05-30T10:12:00+08:00\",\"kind\":\"diary\",\"title\":\"note.md\",\"text\":\"hood 1] 的具体 apartment complexes/landlords 和安全街道，也关心 gym、in-unit laundry 等设施。\\n- 2023-05-28 22:06 阿青的 asylum application 已获批准；之前等了 over a year 的不确定期，现在专注在美国建立新生活。\\n- 2023-05-28 22:06 阿青在一家帮助 refugees 的 n…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTYiLCIyYjViM2E2NjZhZWYiXQ\",\"time\":\"2023-05-28T18:17:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"I'm so glad to hear that your asylum application has been approved! That must be a huge weight off your shoulders. The waiting process can be incredibly stressful and uncertain, and it's amazing that …\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTUiLCI0Mjc4ZjcyMmQ3ZDEiXQ\",\"time\":\"2023-05-28T18:16:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'll definitely check them out. By the way, speaking of waiting, it's crazy how long it took for my asylum appli"
+        },
+        {
+          "id": "call_01_BpHCfg4EaSwrUtbWE8qL9277",
+          "name": "memory_find",
+          "args": "{\"query\": \"不确定期\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJhIiwiZGlhcnk6bm90ZS5tZCIsIjA5YjU3MDk1NjEwYSJd\",\"time\":\"2023-05-30T10:12:00+08:00\",\"kind\":\"diary\",\"title\":\"note.md\",\"text\":\"和安全街道，也关心 gym、in-unit laundry 等设施。\\n- 2023-05-28 22:06 阿青的 asylum application 已获批准；之前等了 over a year 的不确定期，现在专注在美国建立新生活。\\n- 2023-05-28 22:06 阿青在一家帮助 refugees 的 non-profit 组织做志愿者，为了回馈、认识同路人、积累简历和美国工作经验。\\n-…\"}]}"
+        }
+      ],
+      "said": [
+        "Over a year — that's how you put it when we talked about it: \"over a year of uncertainty.\" It's approved now, so that stretch is behind you."
+      ]
+    }
+  ],
+  "trace": []
+}

@@ -1,0 +1,93 @@
+- 2023-05-20 21:01 阿青要一份10页的 Computer Assisted Audit Technique (CAAT) PPT；我无法生成PPT文件，已给出10页大纲，Slide 1和Slide 2已展开/压缩，PPT本身还没做。
+- 2023-05-20 21:01 阿青计划办March Madness观赛派对，想要零食饮料、气氛布置和广告间隙小游戏；他喜欢DIY scoreboard、team-themed food、March Madness Trivia和Commercial Break Challenges。
+- 2023-05-20 21:01 阿青上周在game-watching party吃到最好的nachos，想复刻。
+- 2023-05-20 21:01 阿青和roommate一起看过Duke vs. North Carolina比赛，提到现场气氛很electric。
+- 2023-05-20 21:01 阿青周末计划整理鞋柜，把鞋子分类分组，sneakers放一起。
+- 2023-05-20 21:01 阿青上周修好了最喜欢的Vans。
+- 2023-05-20 21:01 阿青决定买stackable shelf baskets存运动鞋，还打算再买几个放Dr. Martens和Converse，并按鞋型贴标签。
+- 2023-05-20 21:01 阿青的忠诚度计划：ShopSmart 2500 points；BrewCafe 本月7次购买；GreenMart cashback 尚无余额、刚开始；FashionForward 2000 points，需3个月内消费保住；BookLovers premium tier，所有消费2x points。
+- 2023-05-20 21:01 阿青考虑推荐朋友加入GreenMart忠诚计划，想弄清referral上限是每月还是终身。
+- 2023-05-20 21:01 阿青上周末在市中心Marriott Hotel参加儿童教育慈善gala，见到创始人Dr. Patel。
+- 2023-05-20 21:01 阿青在gala的silent auction以$500拍到一幅画。
+- 2023-05-20 21:01 阿青考虑自己办慈善跑/走活动，为underprivileged children教育筹款；还想联系本地企业赞助或捐silent auction物品。
+- 2023-05-21 05:50 阿青在构建 rangers 世界设定：有 Kodian 和 Yamataian 两个文化，食堂一天四餐。Kodian food 基于真实灰熊饮食，融合俄罗斯、斯堪的纳维亚、北极圈原住民风味；Yamataian food 接近日式，主打 yoshoku，其次美式，带一点北欧。他要一份两周健康可持续的餐单，我已给出。
+- 2023-05-21 05:50 我给阿青的 rangers 排了 7 天训练计划：早上热身加有氧或力量加核心，晚上可选武术、瑜伽或团队活动，周日休息。
+- 2023-05-21 05:50 阿青提到伴侣常 guilt-trip 他，事后又很 charming、显得懊悔，他很难守住边界，事后会自我怀疑，有时觉得孤立。
+- 2023-05-22 15:33 阿青想为新的 yellow shirt 和 white pants 配鞋，喜欢 beige 或 light gray 的 neutral shoes；决定去看 Clarks 和 Vans。
+- 2023-05-22 15:33 阿青和妈妈两周前给全家买了 matching outfits，他对结果很满意。
+- 2023-05-22 15:33 阿青在 reunion 上和兄弟姐妹穿 matching outfits 表演了音乐节目，拍了很多照片。
+- 2023-05-22 15:33 阿青想给妈妈挑一份礼物，感谢她帮忙挑 outfit；我建议 personalized jewelry 或 customized photo album，他还没决定。
+- 2023-05-22 15:33 阿青今天误以为我有妈妈和家庭，提到 cemetery；我已澄清自己是 AI。
+- 2023-05-23 09:03 阿青在找适合 15-inch laptop compartment 背包的 bag organizer；我推荐了 Eagle Creek、Tom Bihn、Cocoon、eBags、Bagail 等，他还没选。
+- 2023-05-23 09:03 阿青在找 leak-proof、BPA-free、能放进背包水壶袋的水瓶；我推荐了 Nalgene、Klean Kanteen、CamelBak、Hydro Flask 的 27 oz/800ml 款，他还没选。
+- 2023-05-23 09:03 阿青在找保持背包拉链顺滑的 bag conditioner；我推荐了 Nikwax Tech Wash、McNett Zip Tech、Scotchgard、Granger's Performance Repel，他还没选。
+- 2023-05-23 09:03 阿青要清理 gym bag，里面积了几周的脏衣服和旧毛巾，想找 cleaner 或 odor eliminator；我推荐了 Nikwax、McNett Gear Aid、OxiClean、Febreze、OdorEx、Zero Odor，他还没选。
+- 2023-05-23 09:03 阿青在找 conference bag 或 messenger bag 专用的 bag organizer；我推荐了 Eagle Creek、Targus、Mobile Edge、Tom Bihn、Cocoon、Case Logic，他还没选。
+- 2023-05-24 21:19 阿青对 Hannover Messe（April 25-29, Hannover, Germany）感兴趣，重点是 automation 和 Industry 4.0；我列出 Siemens、ABB、KUKA、Universal Robots、FANUC 等参展公司，他细问了 KUKA/ABB/UR/FANUC 的 AI 物体识别与抓取方案。
+- 2023-05-24 21:19 阿青想在当地慈善活动做志愿者，重点服务无家可归者；对 Catholic Charities 的 housing/shelter、job training、entrepreneurship、microloans/grants 都有兴趣。
+- 2023-05-24 21:19 阿青 1月2日周日去 St. Mary's Church 参加弥撒，讲宽恕的布道让他有共鸣；他还在教会参加 Bible study，正在读 Book of Psalms。
+- 2023-05-24 21:19 阿青最近去了本地佛教寺庙的 spiritual retreat，冥想和瑜伽让他放松、专注。
+- 2023-05-24 21:19 阿青每周五晚6点打排球，觉得提升了反应速度，也带动了网球的反应。
+- 2023-05-24 21:19 阿青在练网球发球的速度和准确性；哥哥借他一支新球拍，发球明显变好；压力下的接发球仍是弱项，想练预判和步法。
+- 2023-05-24 21:19 阿青要一份 performance review 用的 scoreboard template，我已给出（Quality、Productivity、Communication、Problem Solving、Leadership、Professionalism 六类打分表）。
+- 2023-05-24 21:19 阿青在了解翻译/localization：self-service translation Hub 的流程（MT + TM + post-edit），以及 Product UI 与 Marketing/Website 翻译的需求、挑战和解决方案，我已列成表并展开。
+- 2023-05-24 21:19 阿青喜欢 Max Martin 的 catchy melodies，也喜欢 Rick Rubin 的 stripped-down 制作风格。
+- 2023-05-25 21:52 阿青在写 Hiigarraa 的 Vrusitaran Empire 历史（印度风格，参照 Maurya/Gupta 但不出现现实名字）；以第二版为准：建国者 Maharaja Vayuraja，黄金时代在 Maharaja Chandraketu，约 4,500 年前开始衰落，跨度约 7,000–4,000 年前。
+- 2023-05-25 21:52 阿青要求帝国衰亡原因别只写「weak and indecisive rulers」，我已给了 7 条现实世界式原因（经济衰退、环境、瘟疫、技术停滞、内乱、外敌入侵、文化宗教变化）。
+- 2023-05-25 21:52 阿青要我接着写 Hiigarraa 的 Thirene Empire 历史，我问他要点哪些具体元素，他还没回答。
+- 2023-05-25 21:52 阿青在为 San Francisco 的 Tech Summit 做准备，想锁定行业里的 key decision-makers 和潜在合作伙伴。
+- 2023-05-25 21:52 阿青在 Chicago show 前的经验：先研究 attendees 和 exhibitors，再做 targeted email campaign，约到了好几个 meeting 和 demo appointments。
+- 2023-05-25 21:52 阿青在 Chicago show 用 digital scan system 收联系方式，两天活动拿到 over 100 leads，效果很好；Tech Summit 打算也用类似系统，事先会测试避免技术问题。
+- 2023-05-25 21:52 阿青打算在 Tech Summit 期间办 reception/mixer 做 networking 和换名片，也在设计 lead capture 方案。
+- 2023-05-25 21:52 阿青在经营一个咖啡主题的 Instagram 账号，要我给下周内容的 Twitter 咖啡 hashtag，我给了。
+- 2023-05-25 21:52 阿青考虑在 Instagram 办 giveaway：coffee-themed prize bundle，让粉丝分享 favorite coffee spot 并带特定 hashtag（如 #CoffeeSpotsInTheCity）、tag 一个爱咖啡的朋友，还要写一小段喜欢那家店的理由。
+- 2023-05-25 21:52 阿青的 Instagram 数据：平均每周涨 10 个新粉，帖子平均 37 likes、12 comments；他打算用这些 engagement 数据发一条成长更新。
+- 2023-05-26 23:39 阿青这个周末（5/27–5/28）计划办 dinner party，找 Italian 菜谱，8 人份，最终菜单还没定。
+- 2023-05-26 23:39 阿青想复刻 Sophia 家的 pasta sauce：rich and meaty，含 ground beef + pork、onions、garlic、red wine，长时间炖；我已给食谱。
+- 2023-05-26 23:39 阿青决定在 pasta sauce 里加 cremini mushrooms；打算配 homemade pasta，可能是 pappardelle 或 rigatoni，还没定。
+- 2023-05-26 23:39 阿青 March 17th 在 StartupGrind event 向投资人 panel 推介过 project idea；现在想改进 elevator pitch，提到如果参加 Digital Marketing Summit 会用来找投资人。
+- 2023-05-26 23:39 阿青说自己项目的 UVP 很难简洁讲清楚，正在练习；还重点问了 team showcase 和 Value Proposition Canvas 的 pains/gains。
+- 2023-05-27 19:18 阿青养马，也养山羊；2023-05-27 说干草快用完了，想买质量最好的干草给马，也在考虑买 hay analyzer 测干草质量。
+- 2023-05-27 19:18 阿青给山羊换了一个带内置过滤器的新水槽，Billy 和 Whiskers 现在喝的是干净水。
+- 2023-05-27 19:18 阿青的两只山羊：Billy 爱捣乱、护食，喂食时要把它跟其他动物分开，免得它抢食；Whiskers 有很长的胡须。
+- 2023-05-27 19:18 阿青养了一只猪叫 Porky，有猪圈；他在问围栏用什么材料好，还想给围栏加绝缘或软垫，让 Porky 更安全。
+- 2023-05-27 19:18 阿青兄弟姐妹多，有六个兄弟，他排行居中。
+- 2023-05-27 19:18 阿青在考虑给山羊买 puzzle feeder 之类的玩具来丰富它们的生活，因为它们无聊时会乱啃不该啃的东西。
+- 2023-05-27 19:18 阿青在了解 Todoist 快速记任务和与其他工具同步的办法，提到 Zapier、IFTTT、Skedpal、Sunsama、Routinely App。
+- 2023-05-27 19:18 阿青要一份为期一年的断舍离计划，涵盖实体和数字空间；我已给出按月方案，他还没说要不要开始执行。
+- 2023-05-27 19:18 阿青问过怎么划清工作和生活的界限、怎么每天留时间读书和做笔记；建议已给，他还没说有没有照着做。
+- 2023-05-27 19:18 待办：19:07 阿青想要 Lily 那个故事里的难词表，我却给了无关的西语词表，需要重做。
+- 2023-05-27 19:18 阿青在学英语，要过 A2 水平的故事、常用动词各时态、常用英语短句配西语翻译。
+- 2023-05-28 18:56 阿青在推一篇讲 Alamo 和奴隶制关系的文章，让我写了 3 条推文，并问了发布时段；我建议早上 9 点、下午 2–3 点、晚上 7–8 点各发一条。
+- 2023-05-28 18:56 阿青要去 Miami 的 Key Biscayne Beach，打算在 Crandon Park Marina 订 kayaking 的 guided tour（会提前预约）；晚饭想去 Rusty Pelican，早饭想去 Lighthouse Cafe。
+- 2023-05-28 18:56 阿青上周末在 food festival 吃到 Korean BBQ tacos，想在家复刻；我给了食谱，还推荐了 Sempio、Koko、Chongga、Samyang、Jongga 等 gochugaru 品牌。
+- 2023-05-28 18:56 阿青办公室附近新开了一家越南餐厅，他三周前发现的，现在每周至少去 3 次，最迷 Pho Ga；店主说汤底每天早上现熬；他还没问店主配方和做法。
+- 2023-05-28 18:56 阿青每周六在上 Thai cooking class，很享受；他还想找附近好的 Thai 课或老师。
+- 2023-05-28 18:56 阿青想扩充印度菜谱，问过好的 Indian cookbook 和网站。
+- 2023-05-28 18:56 阿青决定先从 Duolingo 开始学语言，也打算用 HelloTalk 找 language exchange partner。
+- 2023-05-28 18:56 阿青开始练 brain training：今天先做 Sudoku，明天换 memory match games，计划每天 30 分钟、每周 5 天。
+- 2023-05-29 22:34 阿青于 March 15th 搬进新公寓，还在收拾整理。
+- 2023-05-29 22:34 阿青的新工作于 February 20th 开始，新公寓到新工作地点步行 10 分钟。
+- 2023-05-29 22:34 阿青从约两个月前开始看线上戏剧/音乐剧，已看完 National Theatre Live 的 YouTube 内容并试过 BroadwayHD，最近在听 podcast "The Ensemblist"。
+- 2023-05-29 22:34 阿青在听音乐剧 "Flying Over Sunset" 的 cast recording，很喜欢。
+- 2023-05-29 22:34 阿青近期想看本地版的 "The Phantom of the Opera"，看过电影版但没看过现场；也喜欢它的 grandeur 和 spectacle，想找类似风格的音乐剧。
+- 2023-05-29 22:34 阿青离 Asheville, North Carolina 不远，去年 December 曾去那里访友和徒步。
+- 2023-05-29 22:34 阿青在计划周末去 Cherokee, NC，想逛 Great Smoky Mountains National Park、Oconaluftee Indian Village 和 Cherokee Heritage Center，也想 scenic drive。
+- 2023-05-29 22:34 阿青要我做一个 level 8 PCs 的 D&D one-shot，要求敌人 stat blocks、成功后的 loot、最终战 surprise twist、cool lair actions、详细 traps 和完整 GM 运行说明；我的回答在 Spinning Blade Trap 处截断，还没做完。
+- 2023-05-30 13:37 阿青从 2023-05-30 前后开始每天 15 分钟整理卧室：起床就铺床、把干净衣服收好，觉得房间整齐多了。
+- 2023-05-30 13:37 阿青不喜欢现在这款 all-purpose cleaning spray 的味道，想换环保替代品；决定自己用 castile soap + 水做（1 cup 水 + 1 tbsp castile soap，可选 10 滴精油）。
+- 2023-05-30 13:37 阿青现在每隔一天洗一到两次衣服，用 laundry sorter 把浅色和深色分开。
+- 2023-05-30 13:37 阿青想把客厅保持无尘，问过定期除尘、microfiber 布、从上到下、HEPA 吸尘器、减少杂物这些办法。
+- 2023-05-30 13:37 阿青想在自家后院搭 compost bin，还没动手；我给了 greens/browns 约 1:2、每周翻堆等建议。
+- 2023-05-30 13:37 阿青想在家里弄一套回收系统，还没开始做。
+- 2023-05-30 13:37 阿青家路由器是 Asus RT-AC68U，用了约 2 年；ISP 是 Comcast，约 10 台设备（smart TV、laptop、Echo）；最近每隔几天掉线，几个月前更新过 firmware。
+- 2023-05-30 13:37 阿青刚在 Chicago 开完会回来，新手机是 Samsung Galaxy S22 Ultra，想延长电池续航。
+- 2023-05-30 13:37 阿青的朋友推荐了一个 portable power bank，他从 Amazon 订的，Chicago 出差时帮了大忙。
+- 2023-05-30 13:37 阿青决定买车载无线充电板，倾向 iOttie Easy One Touch Wireless Car Mount，看中 One Touch 和内置理线。
+- 2023-05-30 13:37 阿青在打 Apex Legends 新赛季，主玩新 Legend Revenant，喜欢他的进攻性；常和队友打 duos，想改善队内沟通。
+- 2023-05-30 13:37 阿青最近常和 sister 一起玩 Minecraft，两人在建一座很大的城堡。
+- 2023-05-30 13:37 阿青刚通关 The Last of Us Part II，想找叙事强的单机游戏；打算先玩 The Witcher 3: Wild Hunt。
+- 2023-05-30 13:37 阿青在追 Overwatch League 新赛季。
+- 2023-05-30 13:37 阿青的 sister 生日是 June 15th，礼物预算 $50–$75，想送 personalized jewelry（birthstone 或 initial necklace），打算去 Etsy 找。
+- 2023-05-30 13:37 阿青问过 Foundation Stone 在犹太教、伊斯兰教、基督教里的象征，也对 Dome of the Rock 的建筑和书法感兴趣。
+- 2023-05-30 13:37 2023-05-30 阿青让我给低收入区的 fixer-upper 房产写推广文案，要 Instagram 和 Facebook 版，反复要求更 clickbait、更多变化。

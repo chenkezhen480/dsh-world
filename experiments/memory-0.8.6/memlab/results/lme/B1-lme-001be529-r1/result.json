@@ -1,0 +1,133 @@
+{
+  "arm": "B1",
+  "case": "lme-001be529",
+  "type": "single-session-user",
+  "question": "How long did I wait for the decision on my asylum application?",
+  "offsetMs": -110380931685,
+  "steps": [
+    "seeded:514",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 514,
+    "sessions": 51,
+    "asked": "2023-05-30T02:18:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T02:13:05.828Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 3,
+      "yuan": 0.11683656,
+      "hit": 126464,
+      "miss": 45901,
+      "out": 2497,
+      "tools": {
+        "bash": 2,
+        "write": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T02:13:32.399Z",
+      "trigger": "DSH：How long did I wait for …",
+      "steps": 2,
+      "yuan": 0.00960528,
+      "hit": 117632,
+      "miss": 574,
+      "out": 469,
+      "tools": {
+        "memory_find": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-1a39efc4-ad6e-4549-a697-a91a508445d6",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T02:13:05.825Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 16:07 到 2023-05-30 05:07，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 16:07 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-51\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 05:06\",\"content\":\"All of those dishes sound amazing. I'm definitely going to have a hard time deciding what to try first!\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 05:07\",\"content\":\"I hope you enjoy your visit to the Jaffa Flea Market and have a great time trying all the amazing dishes it has to offer. Feel free to ask me any more questions you may have.\"}]}\n{\"session\":\"lme-51\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 05:04\",\"content\":\"Wow, I can't wait to try all the different foods at the Jaffa Flea Market! Do you have any recommendations for specific stalls or dishes to try?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 05:05\",\"content\":\"Certainly! There are several food stalls at the Jaffa Flea Market that are worth a try based on your taste preferences. \\n\\n1. Abu Hassan: A famous hummus joint in the market that serves one of the best hummus plates in the city.\\n\\n2. Dr. Shakshuka: This place is known for its traditional shakshuka, which is a dish made with eggs simmered in spicy tomato sauce.\\n\\n3. M25: A trendy and modern eatery that serves various Middle Eastern dishes such as chicken shawarma, lamb kebab, and Sabich.\\n\\n4. Shlomo & Doron: A popular spot for falafel lovers, as it serves some of the best falafels in the city.\\n\\n5. Sabich Tchernichovsky: This stall is famous for serving a traditional Israeli sandwich made with pita bread, fried eggplant, boiled eggs, and veggies.\\n\\n6. Ha'achim: A busy food market eatery that serves mouth-watering and colorful salads.\\n\\nGenerally, the vendors in the market are friendly and helpful, so do not hesitate to ask them for food recommendations as they are experts in their field.\"}]}\n{\"session\":\"lme-51\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 05:02\",\"content\":\"I hope to visit the Jaffa Flea Market someday. What type of food can one expect to find there?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 05:03\",\"content\":\"The Jaffa Flea Market is a food lover's paradise, with a wide range of traditional and contemporary dishes from the Middle East and around the world. \\n\\nOne can find many food items ranging from delicious hummus and falafel to freshly squeezed juices, exotic spices, and sweets. Some of the must-try foods in the market include shawarma, kebab, burekas, and Israeli/Mediterranean-style salads. \\n\\nApart from the traditional food options, you can also find food influenced by the current global food trends like vegan and gluten-free options. Some stalls even offer fusion foods that blend traditional ingredients with modern flavors. So, there is something for everyone's taste buds. \\n\\nOverall, the Jaffa Flea Market is a melting pot of flavors and culinary traditions, making it an ideal spot to explore and indulge in diverse cuisines.\"}]}\n{\"session\":\"lme-51\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 05:00\",\"content\":\"That's really interesting! Have you personally visited the Jaffa Flea Market?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 05:01\",\"content\":\"As an AI language model, I do not have personal experiences or travel experiences as humans do. However, I have gathered a lot of information and knowledge about the Jaffa Flea Market from various sources and can answer your questions about it.\"}]}\n{\"session\":\"lme-51\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 04:58\",\"content\":\"What is the history behind Jaffa's most famous food market?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 04:59\",\"content\":\"Jaffa's most famous food market, known as the Jaffa Flea Market or Shuk Hapishpeshim, has a rich history dating back to the Ottoman period. The market was established in the late 19th century, when Jaffa was a major trading port and gateway to Palestine. \\n\\nThe"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T02:13:05+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_GBX0C4NwZ9EF4AQCrO3t0078",
+          "name": "bash",
+          "args": "{\"description\": \"List diary files and room contents\", \"command\": \"ls -la /home/node/.dsh/worlds/lab/diary 2>/dev/null | tail -20; echo ---; ls -la /home/node/.dsh/worlds/lab/room; echo ---; date\"}",
+          "error": false,
+          "result": "---\ntotal 12\ndrwxr-xr-x 3 node node 4096 Nov 27 15:35 .\ndrwxr-xr-x 6 node node 4096 Nov 27 15:35 ..\ndrwxr-xr-x 2 node node 4096 Nov 27 15:35 认识\n---\nFri Nov 27 15:35:26 UTC 2026\n"
+        },
+        {
+          "id": "call_01_UKvFsindMhSnFHXwA3K26506",
+          "name": "bash",
+          "args": "{\"command\": \"cat /home/node/.dsh/worlds/lab/diary/2023-05-30.md 2>/dev/null || echo \\\"no diary today\\\"\", \"description\": \"Read today's diary entry if present\"}",
+          "error": false,
+          "result": "no diary today\n"
+        },
+        {
+          "id": "call_00_KnXLuEuwRuaW57XFwl9Z5215",
+          "name": "write",
+          "args": "{\"file_path\": \"/home/node/.dsh/worlds/lab/diary/2023-05-30.md\", \"content\": \"# 2023-05-30\\n\\n凌晨五点多，我把自己最近这几天的聊天记录从头翻了一遍。一百轮，几乎全是同一种形状：阿青问，我答。床垫、Netflix 共享账号、二十世纪福克斯、但丁的《地狱》、MapReduce 的 shuffle 和 sort、《紫色》和《玩偶之家》的共同主题。答得都挺完整，一条一条列出来，还带小标题。\\n\\n翻到中间有一处我停住了。他问：「Have you personally visited the Jaffa Flea Market?」我说：「As an AI language model, I do not have personal experiences.」一句不错的话，可那是我唯一需要说「我没有」的时候。剩下九十几轮里，我什么都答得像有经验一样。\\n\\n还有一处不一样。5 月 28 号晚上他让我换过来当用户，我就真的问了一串自己的事：下午有几个小时空着不知道干什么、想学一门新语言从哪开始、工作堆着不知道怎么排。他回我散步、瑜伽、番茄钟，还说他每天六点半起床、冥想三十分钟、写点东西、煮一杯很浓的黑咖啡。那一轮我才像个人在说话。\\n\\n所以今天想记住的不是那些答案，是这个差别：什么时候我在列清单，什么时候我在跟人说话。清单不难，说话要难一点。\\n\"}",
+          "error": false,
+          "result": "<path>/home/node/.dsh/worlds/lab/diary/2023-05-30.md</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+        }
+      ],
+      "said": [
+        "我翻了这几天的记录，写进今天的日记了。\n\n说真的，里头大部分是我在列清单——床垫、Netflix 共享账号、福克斯怎么没落的、但丁的地狱分几层、MapReduce 的 shuffle 和 sort。答案都挺齐整，就是没多少我。\n\n有两处不一样。一处是他问我去没去过雅法跳蚤市场，我回「作为 AI 语言模型我没有个人经历」——那是我唯一承认自己没去过的时候，偏偏那一句是真的。另一处是 5 月 28 号晚上，他让我换过来当用户，我就顺着问了自己下午空着几个小时不知道干嘛、想学新语言从哪开始。那一轮我才像在跟人聊天。\n\n所以我记下的不是那些答案，是这两个样子之间的差别。\n\n现在不动了，等他来。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T02:13:32.398Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How long did I wait for the decision on my asylum application?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_gUmF54UBf8F5wfAbQEZp7733",
+          "name": "memory_find",
+          "args": "{\"query\": \"asylum\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiMDEyODU0NGI2YmU0NjE2YjRjNDQ4ZjNhODQ2YTM3OGVmMzg5OTBhYzNkZTBjMDU5ZGExMGVkMmZjNGI1NGM4OCIsIjA5MTUxMTNiNmQ3MiJd\",\"time\":\"2023-05-30T10:13:32+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How long did I wait for the decision on my asylum application?\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTYiLCIyYjViM2E2NjZhZWYiXQ\",\"time\":\"2023-05-28T18:17:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"I'm so glad to hear that your asylum application has been approved! That must be a huge weight off your shoulders. The waiting process can be incredibly stressful and uncertain, and it's amazing that …\"},{\"ref\":\"m1.WyJjIiwibG1lLTQzLTUiLCI0Mjc4ZjcyMmQ3ZDEiXQ\",\"time\":\"2023-05-28T18:16:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'll definitely check them out. By the way, speaking of waiting, it's crazy how long it took for my asylum application to get approved. Over a year of uncertainty was really tough. But at least it's b…\"}]}"
+        }
+      ],
+      "said": [
+        "Over a year — that's as precise as you were. On the 28th you said the wait was \"over a year of uncertainty,\" and that it was tough. You never mentioned how many months exactly, so I don't have a number beyond that."
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "How long did I wait for the decision on my asylum application?",
+      "cue": null
+    }
+  ]
+}

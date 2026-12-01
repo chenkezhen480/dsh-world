@@ -16,7 +16,7 @@ import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
 import * as worldPlugin from '../src/index.ts';
 import { moduleLimits } from '../src/ecosystem/computer/index.ts';
-import { DEFAULT_INBOX_IGNORE } from '../src/worldSwitch.ts';
+import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { record } from './fixtures.ts';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
@@ -423,7 +423,7 @@ test('overflow remains eligible for host recovery and reports an explicit capaci
   assert.equal(errors.length, 1);
   assert.match(String((errors[0] as { error: Error }).error), /容量不足/);
 });
-test('automatic tool-free compaction is followed by the latest 200 turns before the next conversation request', async t => {
+test('automatic tool-free compaction is followed by the latest turns of the default window before the next conversation request', async t => {
   const requests: GenerateOptions[] = []; const summaries: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     if (isAgentLoopRequest(request)) { requests.push(request); yield* textResponse('conversation response'); }
@@ -445,10 +445,11 @@ test('automatic tool-free compaction is followed by the latest 200 turns before 
   for (const summary of summaries) {
     assert.deepEqual(summary.messages.find(m => m.source?.kind === 'dsh-world-history'), memoryBefore);
     assert.match(textOf({ ...summary, messages: [summary.messages.at(-1)!] }), /记忆资料.*不要写进摘要/s);
+    assert.match(textOf({ ...summary, messages: [summary.messages.at(-1)!] }), /【每轮提示】.*不要写进摘要/s);
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const turns = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line));
-  assert.equal(turns.length, 200);
+  assert.equal(turns.length, DEFAULT_MEMORY_TURNS);
   assert.ok(turns.some(turn => turn.session === 'auto-com' && turn.messages.some((message: { content: string }) => message.content === 'first')));
   assert.ok(!turns.some(turn => turn.messages.some((message: { content: string }) => message.content === 'seed-message-0')));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);
@@ -608,8 +609,12 @@ test('the installed world injects memory prompts and life tools only into its wo
   await until(async () => routes.some(route => route.path === '/dsh-world/worlds/fish'), 'the console route');
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const snapshot = await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot');
+  assert.equal(snapshot.turnPrompt, '');
   const home = ctx.agents.get(SessionId(snapshot.life.homeSessionId))!;
   home.followup(user('WORLD_PRIVATE_HISTORY')); await home.whenIdle();
+  assert.ok(!kinds(requests.at(-1)!).includes('dsh-world-turn-prompt'));
+  await consolePost(routes, '/dsh-world/worlds/fish/console/turn-prompt', { text: 'CONSOLE_TURN_PROMPT' });
+  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).turnPrompt, 'CONSOLE_TURN_PROMPT');
   const room = join(root, 'worlds/fish/room');
   await writeFile(join(room, 'mood.md'), '开心 6\n');
   const inside = (await ctx.agents.create({ sessionId: SessionId('inside-world'), meta: { cwd: room, agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -619,6 +624,7 @@ test('the installed world injects memory prompts and life tools only into its wo
   const insideRequest = requests.at(-1)!;
   assert.match(textOf(insideRequest), /WORLD_PRIVATE_HISTORY/);
   assert.match(textOf(insideRequest), /# 我的世界/);
+  assert.match(textOf(insideRequest), /【每轮提示】\s*CONSOLE_TURN_PROMPT/);
   assert.ok(insideRequest.tools?.some(tool => tool.name === 'plan_next'));
   // A mood.md left from before 0.8.4 is a plain file in her room: nothing reads it to her or gives her a tool for it.
   assert.ok(!insideRequest.tools?.some(tool => tool.name === 'set_mood'));
@@ -627,7 +633,7 @@ test('the installed world injects memory prompts and life tools only into its wo
   outside.followup(user('outside')); await outside.whenIdle();
   const outsideRequest = requests.at(-1)!;
   assert.ok(!kinds(outsideRequest).includes('dsh-world-history'));
-  assert.doesNotMatch(textOf(outsideRequest), /WORLD_PRIVATE_HISTORY|# 我的世界|【我的时间】/);
+  assert.doesNotMatch(textOf(outsideRequest), /WORLD_PRIVATE_HISTORY|# 我的世界|【我的时间】|CONSOLE_TURN_PROMPT/);
   assert.ok(!outsideRequest.tools?.some(tool => ['plan_next', 'check_alarm', 'cancel_alarm', 'reach_out'].includes(tool.name)));
 });
 
@@ -1082,6 +1088,45 @@ test('stop requested during archive startup leaves the world stopped', { timeout
   assert.doesNotMatch(textOf(requests.at(-1)!), /我的世界/);
 });
 
+test('the first console start archives eligible host history, while resuming skips conversations from the pause', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const worldDir = join(root, 'worlds/fish'), room = join(worldDir, 'room');
+  await mkdir(room, { recursive: true });
+  await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 60 }));
+  const createSession = async (id: string, cwd: string) => (await ctx.agents.create({
+    sessionId: SessionId(id), meta: { agentPreset: config.agentPreset, cwd }, agentOptions: { provider: 'test', model: 'test' },
+  })).agent;
+  const inside = await createSession('host-only-history', room), outside = await createSession('outside-history', root);
+  const say = async (agent: typeof inside, text: string) => { agent.followup(user(text)); await agent.whenIdle(); await ctx.sessions.flush(agent.session); };
+  await say(inside, 'history before installing');
+  await say(outside, 'history from another workspace');
+  ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: [inside.id] }, { path: root, sessionIds: [outside.id] }] });
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: false, updateCheck: false }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  const control = '/dsh-world/worlds/fish/console/';
+  await consolePost(routes, `${control}start`);
+  await consolePost(routes, `${control}stop`);
+  await say(inside, 'history during a deliberate pause');
+  const entered = deferred<void>(), release = deferred<void>();
+  const list = ctx.sessionPersistence.list.bind(ctx.sessionPersistence);
+  t.mock.method(ctx.sessionPersistence, 'list', async (options?: Parameters<typeof list>[0]) => {
+    entered.resolve(); await release.promise; return list(options);
+  });
+  const resume = consolePost(routes, `${control}start`);
+  await entered.promise;
+  try { await say(inside, 'history while session inventory is pending'); }
+  finally { release.resolve(); await resume; }
+  await say(inside, 'history after resuming');
+  await plugin.dispose();
+
+  const archive = createArchiveStore({ ...config, root });
+  const records = await archive.readPage({ limit: 20 }).then(page => page.records).finally(() => archive.close());
+  assert.deepEqual(records.filter(record => record.role === 'user').map(record => record.content).sort(), [
+    'history after resuming', 'history before installing', 'history while session inventory is pending',
+  ]);
+});
+
 test('her world waits for start in the console; start builds the home and greets her, stop takes everything down and outlasts a reload', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
@@ -1372,6 +1417,9 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const off = { available: true, enabled: false, running: false };
   assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules.qq, off);
+  // Starting again greets her; a reload in the middle of that turn would block its request, which is not what this test is about.
+  await until(async () => (await readFile(join(root, 'worlds/fish/life/wakes.jsonl'), 'utf8')).includes('"source":"return"'), 'the return greeting');
+  for (const agent of ctx.agents.list()) await agent.whenIdle();
   await plugin.dispose();
   plugin = ctx.plugin(worldPlugin, options); await plugin.await();
   await until(async () => routes.length === 4, 'reloaded console');

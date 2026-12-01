@@ -1,0 +1,133 @@
+{
+  "arm": "B1",
+  "case": "lme-ccb36322",
+  "type": "single-session-user",
+  "question": "What is the name of the music streaming service have I been using lately?",
+  "offsetMs": -110335252870,
+  "steps": [
+    "seeded:471",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 471,
+    "sessions": 46,
+    "asked": "2023-05-30T15:26:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T15:21:03.421Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.002026,
+      "hit": 60800,
+      "miss": 154,
+      "out": 164,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T15:21:16.317Z",
+      "trigger": "dsh-world-recall-cue",
+      "steps": 3,
+      "yuan": 0.00806884,
+      "hit": 184192,
+      "miss": 2073,
+      "out": 578,
+      "tools": {
+        "memory_find": 4
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-e2188df9-5c58-49b7-ade5-d05a17138013",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T15:21:03.418Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 11:47 到 2023-05-30 21:16，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 11:47 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 21:15\",\"content\":\"Wow, those are some really interesting treatments in Eastern medicine. I wonder if there are any similarly unique treatments in Western medicine? Can you give me some examples?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 21:16\",\"content\":\"Yes, there are some unique and interesting treatments in Western medicine as well. Here are some examples:\\n\\n1. Immunotherapy: This type of treatment uses the body's immune system to fight cancer by boosting its ability to recognize and destroy cancer cells.\\n\\n2. Gene therapy: This therapy involves altering the genes in a patient's cells to treat or prevent genetic diseases like cystic fibrosis or sickle cell anemia.\\n\\n3. Deep brain stimulation: This treatment uses surgically implanted electrodes to control the electrical signals in specific areas of the brain to treat conditions like Parkinson's disease or essential tremor.\\n\\n4. Transcranial magnetic stimulation: In this treatment, a non-invasive device is used to stimulate specific areas of the brain to treat depression, anxiety, or other mental health conditions.\\n\\n5. Virtual reality therapy: This treatment uses virtual reality technology to create a simulated environment for patients to manage chronic pain or relieve anxiety and stress.\\n\\nIt's important to note that these treatments can be very expensive, and not all of them are readily available or have scientific evidence to support their effectiveness in treating various conditions. It's always crucial to consult with qualified healthcare professionals before trying out any treatment or therapy.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 21:13\",\"content\":\"It's amazing how many different treatments there are in Eastern medicine - I've heard of some really interesting ones like cupping and moxibustion. Have you heard of any particularly unusual ones?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 21:14\",\"content\":\"Yes, there are many unique and interesting treatments in Eastern medicine. Here are a few examples:\\n\\n1. Bee venom therapy: This involves getting stung by bees intentionally to relieve conditions such as arthritis, multiple sclerosis, and chronic pain.\\n\\n2. Gua sha: In this treatment, a practitioner uses a smooth-edged tool to scrape the skin of the patient, creating light bruising. It's used to promote circulation, relieve pain, and reduce inflammation.\\n\\n3. Fire cupping: This involves placing glass, bamboo, or silicone cups on the skin and creating suction with fire to promote circulation and relieve pain.\\n\\n4. Ear acupuncture: This involves placing needles or applying pressure to specific points on the ear to stimulate various organs and relieve pain.\\n\\n5. Auricular seed therapy: In this treatment, tiny seeds or magnets are placed on specific points on the ear to relieve various conditions such as anxiety, insomnia, or addiction.\\n\\nIt's important to note that these treatments and their efficacy vary widely, and not all of them have scientific evidence to support their effectiveness. It's always essential to consult with qualified healthcare professionals who are knowledgeable about these treatments before trying them.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 21:11\",\"content\":\"It's fascinating to see how different cultures have unique approaches to medicine. Do you think there could be any potential benefits to combining Eastern and Western medicine practices?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 21:12\",\"content\":\"Yes, there are potential benefits to combining Eastern and Western medicine practices. By blending these two approaches, it can create a more holistic an"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T15:21:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "我在家呢，等你来。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T15:21:16.315Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "dsh-world-recall-cue",
+          "text": "他这句里提到的，长期记忆里有：「streaming」1 处（聊天 05-25），「lately」7 处（聊天 05-24、05-25、05-26 等 4 天）。要不要翻，我自己定。"
+        },
+        {
+          "kind": "user",
+          "text": "What is the name of the music streaming service have I been using lately?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_Ft7ZuAl1qOTogsI1rZYd7327",
+          "name": "memory_find",
+          "args": "{\"query\": \"streaming\", \"kinds\": [\"conversation\"]}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYmJhYzJiMzA2Mjg5YzFhZmQwOGQ2M2I1MmYyZDNjZmRmZGEzZTBkNzEwMjk1YTc3MGI1YTdlOTljZGFhODQ5OCIsImYzOTRlMTJlYmExOCJd\",\"time\":\"2023-05-30T23:21:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the name of the music streaming service have I been using lately?\"},{\"ref\":\"m1.WyJjIiwibG1lLTIyLTIiLCJjNTk0YWQ5ZGY4ZTQiXQ\",\"time\":\"2023-05-25T16:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"penses\\n* Home goods or furniture\\n* Beauty or personal care products\\n* Pet supplies\\n* Subscriptions (streaming services, software, etc.)\\n\\nPick a category that comes to mind, and we can start from there…\"}]}"
+        },
+        {
+          "id": "call_00_ysVc8nezleddVFu5zDkq9617",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"query\": \"Spotify\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTQiLCI0ZjI4MTliMmFjZjIiXQ\",\"time\":\"2023-05-27T12:47:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" Free-form shape, Abstract iconography, Textured textures, Intricate detail, Vibrant color palette, Spotify brand, Empty Space negative, Balanced proportion, Serif typography, Expressive creative —ar …\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTIiLCJmYjU4NGE1MzQ1Y2MiXQ\",\"time\":\"2023-05-27T12:45:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" | Innovative |\\n| Brand | High | Artistic | Free-form | Abstract | Textured | Intricate | Vibrant | Spotify | Empty Space | Balanced | Serif | Expressive |\\n| Brand | Low | Playful | Irregular | Litera…\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtNCIsImJiMTZiNDdiNzZlZiJd\",\"time\":\"2023-05-20T10:23:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"d their music is perfect for fans of indie and alternative rock.\\n\\nIf you're enjoying their music on Spotify, you'll love them even more live. Here are a few more recommendations that might fit your ta…\"},{\"ref\":\"m1.WyJjIiwibG1lLTUtMyIsImQ1NzBlNDAwZmY0MCJd\",\"time\":\"2023-05-20T10:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"w, so Arctic Monkeys and The Neighbourhood sound great. I"
+        },
+        {
+          "id": "call_01_ipu6VtEjsiyyhXO66lFP5835",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"query\": \"Apple Music\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_02_gzjzLu125M47lLNPOf744667",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"query\": \"music\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYmJhYzJiMzA2Mjg5YzFhZmQwOGQ2M2I1MmYyZDNjZmRmZGEzZTBkNzEwMjk1YTc3MGI1YTdlOTljZGFhODQ5OCIsImYzOTRlMTJlYmExOCJd\",\"time\":\"2023-05-30T23:21:16+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What is the name of the music streaming service have I been using lately?\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTgiLCJhYTg5MzgyZTBjODkiXQ\",\"time\":\"2023-05-29T23:33:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"g history.\\n\\n5. Musée de la Chanson: A museum dedicated to the history and culture of French chanson music, where one can learn about the history of Piaf, Brel, Gainsbourg and many other famous French …\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTYiLCI5MWNiZWMwYTMwYzQiXQ\",\"time\":\"2023-05-29T23:31:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"t place to explore for those who love to shop.\\n\\n3. Café de la Danse: A trendy venue that hosts live music and performance events, including indie rock, jazz, world music and contemporary dance.\\n\\n4. Le…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTQiLCI3Mzk0Zjk2MTFlYTYiXQ\",\"time\":\"2023-05-29T23:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ty of nature and learn about plants and animals.\\n\\n8. philharmonie de paris: a modern and futuristic mus"
+        }
+      ],
+      "said": [
+        "Spotify。5 月 20 号你跟我说，最近老在 Spotify 上听 Arctic Monkeys 和 The Neighbourhood 的歌——那次我还顺着聊了他们现场的事。\n\n除这以外，记忆里没别的音乐流媒体服务了。"
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "What is the name of the music streaming service have I been using lately?",
+      "cue": "他这句里提到的，长期记忆里有：「streaming」1 处（聊天 05-25），「lately」7 处（聊天 05-24、05-25、05-26 等 4 天）。要不要翻，我自己定。"
+    }
+  ]
+}

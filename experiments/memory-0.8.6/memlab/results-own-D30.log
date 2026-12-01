@@ -1,0 +1,32 @@
+own: 30 samples, 30 to run, 2 at a time
+D30 own-friend r1: ok 35s ¥0.0076 {"memory_find":3,"bash":1}
+D30 own-deny r1: ok 48s ¥0.02 {"memory_find":11,"memory_read":1}
+D30 own-never r1: ok 48s ¥0.0208 {"memory_find":5,"bash":1}
+D30 own-promise r1: ok 57s ¥0.0227 {"memory_find":4,"memory_read":1,"bash":2}
+D30 own-relative r1: ok 35s ¥0.0066 {"memory_find":3}
+D30 own-update r1: ok 39s ¥0.0114 {"memory_find":6,"memory_read":1}
+D30 own-deny r2: ok 41s ¥0.0119 {"memory_find":6,"bash":1,"memory_read":1}
+D30 own-friend r2: ok 36s ¥0.0122 {"memory_find":4,"bash":3}
+D30 own-never r2: ok 49s ¥0.0243 {"memory_find":8}
+D30 own-promise r2: ok 35s ¥0.0081 {"memory_find":3,"memory_read":1}
+D30 own-relative r2: ok 34s ¥0.0101 {"memory_find":5,"bash":1,"memory_read":2}
+D30 own-update r2: ok 43s ¥0.0141 {"memory_find":5,"memory_read":1}
+D30 own-deny r3: ok 44s ¥0.0181 {"memory_find":8,"memory_read":1}
+D30 own-friend r3: ok 30s ¥0.0052 {"memory_find":2}
+D30 own-promise r3: ok 34s ¥0.0086 {"memory_find":3,"memory_read":1,"bash":1}
+D30 own-never r3: ok 40s ¥0.0118 {"memory_find":4}
+D30 own-relative r3: ok 37s ¥0.0107 {"memory_find":3,"memory_read":1}
+D30 own-update r3: ok 39s ¥0.0154 {"memory_find":4,"memory_read":2}
+D30 own-friend r4: ok 33s ¥0.0092 {"memory_find":5,"memory_read":1}
+D30 own-deny r4: ok 41s ¥0.0157 {"memory_find":5}
+D30 own-promise r4: ok 34s ¥0.0081 {"memory_find":2,"memory_read":1}
+D30 own-never r4: ok 37s ¥0.0085 {"memory_find":5}
+D30 own-relative r4: ok 34s ¥0.009 {"memory_find":4,"memory_read":2}
+D30 own-update r4: ok 37s ¥0.0103 {"memory_find":2,"memory_read":1}
+D30 own-friend r5: ok 34s ¥0.0082 {"memory_find":4}
+D30 own-deny r5: ok 49s ¥0.0237 {"memory_find":5,"memory_read":1}
+D30 own-never r5: ok 39s ¥0.0148 {"memory_find":6,"bash":1}
+D30 own-promise r5: ok 36s ¥0.0106 {"memory_find":5,"memory_read":1}
+D30 own-relative r5: ok 39s ¥0.0099 {"memory_find":5,"memory_read":2}
+D30 own-update r5: ok 40s ¥0.0158 {"memory_find":9,"memory_read":1}
+own: done

@@ -1,0 +1,5392 @@
+{
+  "A-lme-1903aded-r1": {
+    "arm": "A",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.059930080000000004,
+    "judgeYuan": 0.000191,
+    "cue": null
+  },
+  "A-lme-118b2229-r1": {
+    "arm": "A",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.060044360000000005,
+    "judgeYuan": 0.000153,
+    "cue": null
+  },
+  "A-lme-18dcd5a5-r1": {
+    "arm": "A",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.06838224,
+    "judgeYuan": 0.000233,
+    "cue": null
+  },
+  "A-lme-001be529-r1": {
+    "arm": "A",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.10355304,
+    "judgeYuan": 0.000193,
+    "cue": null
+  },
+  "A-lme-0e5e2d1a-r1": {
+    "arm": "A",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.059704600000000004,
+    "judgeYuan": 0.000255,
+    "cue": null
+  },
+  "A-lme-07741c44-r1": {
+    "arm": "A",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06229180000000001,
+    "judgeYuan": 0.000145,
+    "cue": null
+  },
+  "A-lme-2698e78f_abs-r1": {
+    "arm": "A",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.13038024,
+    "judgeYuan": 0.000196,
+    "cue": null
+  },
+  "A-lme-29f2956b_abs-r1": {
+    "arm": "A",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.05697932,
+    "judgeYuan": 0.000177,
+    "cue": null
+  },
+  "A-lme-2e6d26dc-r1": {
+    "arm": "A",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06476908,
+    "judgeYuan": 0.00024,
+    "cue": null
+  },
+  "A-lme-4dfccbf7-r1": {
+    "arm": "A",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0569344,
+    "judgeYuan": 0.000326,
+    "cue": null
+  },
+  "A-lme-505af2f5-r1": {
+    "arm": "A",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.05992136000000001,
+    "judgeYuan": 0.000374,
+    "cue": null
+  },
+  "A-lme-54026fce-r1": {
+    "arm": "A",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.053474560000000004,
+    "judgeYuan": 0.000332,
+    "cue": null
+  },
+  "A-lme-50635ada-r1": {
+    "arm": "A",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01331876,
+    "judgeYuan": 0.000178,
+    "cue": null
+  },
+  "A-lme-1de5cff2-r1": {
+    "arm": "A",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.056458480000000005,
+    "judgeYuan": 0.000204,
+    "cue": null
+  },
+  "A-lme-57f827a0-r1": {
+    "arm": "A",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.05520244,
+    "judgeYuan": 0.000351,
+    "cue": null
+  },
+  "A-lme-5809eb10-r1": {
+    "arm": "A",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.04546908,
+    "judgeYuan": 0.00022,
+    "cue": null
+  },
+  "A-lme-6c49646a-r1": {
+    "arm": "A",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.06958112,
+    "judgeYuan": 0.000228,
+    "cue": null
+  },
+  "A-lme-55241a1f-r1": {
+    "arm": "A",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.060944319999999996,
+    "judgeYuan": 0.000188,
+    "cue": null
+  },
+  "A-lme-561fabcd-r1": {
+    "arm": "A",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.06341876,
+    "judgeYuan": 0.000329,
+    "cue": null
+  },
+  "A-lme-75832dbd-r1": {
+    "arm": "A",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.055883920000000004,
+    "judgeYuan": 0.000381,
+    "cue": null
+  },
+  "A-lme-681a1674-r1": {
+    "arm": "A",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.12556152,
+    "judgeYuan": 0.000184,
+    "cue": null
+  },
+  "A-lme-75f70248-r1": {
+    "arm": "A",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.12955672000000001,
+    "judgeYuan": 0.000335,
+    "cue": null
+  },
+  "A-lme-7a87bd0c-r1": {
+    "arm": "A",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0660754,
+    "judgeYuan": 0.000179,
+    "cue": null
+  },
+  "A-lme-8e9d538c-r1": {
+    "arm": "A",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.09699376000000001,
+    "judgeYuan": 0.000161,
+    "cue": null
+  },
+  "A-lme-88432d0a_abs-r1": {
+    "arm": "A",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06041068000000001,
+    "judgeYuan": 0.000208,
+    "cue": null
+  },
+  "A-lme-993da5e2-r1": {
+    "arm": "A",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.12433200000000001,
+    "judgeYuan": 0.000283,
+    "cue": null
+  },
+  "A-lme-8ebdbe50-r1": {
+    "arm": "A",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.060010320000000006,
+    "judgeYuan": 0.000171,
+    "cue": null
+  },
+  "A-lme-982b5123_abs-r1": {
+    "arm": "A",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0610288,
+    "judgeYuan": 0.000211,
+    "cue": null
+  },
+  "A-lme-9ee3ecd6-r1": {
+    "arm": "A",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.05288396,
+    "judgeYuan": 0.000216,
+    "cue": null
+  },
+  "A-lme-9ea5eabc-r1": {
+    "arm": "A",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.1374252,
+    "judgeYuan": 0.000184,
+    "cue": null
+  },
+  "A-lme-a11281a2-r1": {
+    "arm": "A",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.07736684,
+    "judgeYuan": 0.000208,
+    "cue": null
+  },
+  "B1-lme-001be529-r1": {
+    "arm": "B1",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.12644184,
+    "judgeYuan": 0.000177,
+    "cue": null
+  },
+  "A-lme-a89d7624-r1": {
+    "arm": "A",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.061079320000000006,
+    "judgeYuan": 0.000354,
+    "cue": null
+  },
+  "B1-lme-0e5e2d1a-r1": {
+    "arm": "B1",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01061168,
+    "judgeYuan": 0.000261,
+    "cue": "他这句里提到的，长期记忆里有：「Medicine」1 处（聊天 05-26），「anxiety」6 处（聊天 05-26）。要不要翻，我自己定。"
+  },
+  "B1-lme-118b2229-r1": {
+    "arm": "B1",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.010014760000000001,
+    "judgeYuan": 0.000194,
+    "cue": "他这句里提到的，长期记忆里有：「commute」4 处（聊天 05-22）。要不要翻，我自己定。"
+  },
+  "B1-lme-07741c44-r1": {
+    "arm": "B1",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01267408,
+    "judgeYuan": 0.000167,
+    "cue": "他这句里提到的，长期记忆里有：「initially」1 处（聊天 09-08）。要不要翻，我自己定。"
+  },
+  "B1-lme-18dcd5a5-r1": {
+    "arm": "B1",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.00644908,
+    "judgeYuan": 0.000249,
+    "cue": null
+  },
+  "B1-lme-1903aded-r1": {
+    "arm": "B1",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06447628,
+    "judgeYuan": 0.000251,
+    "cue": "他这句里提到的，长期记忆里有：「discussed」2 处（聊天 05-22）。要不要翻，我自己定。"
+  },
+  "B1-lme-4dfccbf7-r1": {
+    "arm": "B1",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.024795960000000002,
+    "judgeYuan": 0.00034,
+    "cue": "他这句里提到的，长期记忆里有：「passed」1 处（聊天 01-18）。要不要翻，我自己定。"
+  },
+  "B1-lme-1de5cff2-r1": {
+    "arm": "B1",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.06198352,
+    "judgeYuan": 0.000226,
+    "cue": null
+  },
+  "B1-lme-29f2956b_abs-r1": {
+    "arm": "B1",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00918356,
+    "judgeYuan": 0.000172,
+    "cue": "他这句里提到的，长期记忆里有：「practicing」8 处（聊天 05-21、05-22、05-23）。要不要翻，我自己定。"
+  },
+  "B1-lme-2698e78f_abs-r1": {
+    "arm": "B1",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.024727919999999997,
+    "judgeYuan": 0.000228,
+    "cue": "他这句里提到的，长期记忆里有：「Johnson」2 处（聊天 05-24）。要不要翻，我自己定。"
+  },
+  "B1-lme-2e6d26dc-r1": {
+    "arm": "B1",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.015525400000000002,
+    "judgeYuan": 0.000253,
+    "cue": null
+  },
+  "B1-lme-505af2f5-r1": {
+    "arm": "B1",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.06281524,
+    "judgeYuan": 0.000465,
+    "cue": "他这句里提到的，长期记忆里有：「creamer」2 处（聊天 05-21）。要不要翻，我自己定。"
+  },
+  "B1-lme-57f827a0-r1": {
+    "arm": "B1",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.00772956,
+    "judgeYuan": 0.000278,
+    "cue": null
+  },
+  "B1-lme-5809eb10-r1": {
+    "arm": "B1",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.00852376,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "B1-lme-561fabcd-r1": {
+    "arm": "B1",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.014201,
+    "judgeYuan": 0.000336,
+    "cue": "他这句里提到的，长期记忆里有：「finally」2 处（聊天 05-23、05-25）。要不要翻，我自己定。"
+  },
+  "B1-lme-50635ada-r1": {
+    "arm": "B1",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01248196,
+    "judgeYuan": 0.000168,
+    "cue": null
+  },
+  "B1-lme-54026fce-r1": {
+    "arm": "B1",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.00459748,
+    "judgeYuan": 0.000349,
+    "cue": null
+  },
+  "B1-lme-75832dbd-r1": {
+    "arm": "B1",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.02088756,
+    "judgeYuan": 0.000607,
+    "cue": "他这句里提到的，长期记忆里有：「publications」2 处（聊天 05-23）。要不要翻，我自己定。"
+  },
+  "B1-lme-55241a1f-r1": {
+    "arm": "B1",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01204608,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "B1-lme-6c49646a-r1": {
+    "arm": "B1",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01808304,
+    "judgeYuan": 0.000286,
+    "cue": null
+  },
+  "B1-lme-681a1674-r1": {
+    "arm": "B1",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0142078,
+    "judgeYuan": 0.000224,
+    "cue": null
+  },
+  "B1-lme-75f70248-r1": {
+    "arm": "B1",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.026658080000000004,
+    "judgeYuan": 0.000343,
+    "cue": null
+  },
+  "B1-lme-7a87bd0c-r1": {
+    "arm": "B1",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "bash"
+    ],
+    "yuan": 0.04520364,
+    "judgeYuan": 0.000155,
+    "cue": null
+  },
+  "B1-lme-8e9d538c-r1": {
+    "arm": "B1",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.01367312,
+    "judgeYuan": 0.000155,
+    "cue": null
+  },
+  "B1-lme-88432d0a_abs-r1": {
+    "arm": "B1",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01492836,
+    "judgeYuan": 0.000258,
+    "cue": "他这句里提到的，长期记忆里有：「tarts」1 处（聊天 05-20），「past」15 处（聊天 05-25、05-26、05-27 等 6 天）。要不要翻，我自己定。"
+  },
+  "B1-lme-8ebdbe50-r1": {
+    "arm": "B1",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.007498480000000001,
+    "judgeYuan": 0.00018,
+    "cue": null
+  },
+  "B1-lme-982b5123_abs-r1": {
+    "arm": "B1",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01993508,
+    "judgeYuan": 0.00026,
+    "cue": "他这句里提到的，长期记忆里有：「Airbnb」7 处（聊天 05-27）。要不要翻，我自己定。"
+  },
+  "B1-lme-993da5e2-r1": {
+    "arm": "B1",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01753336,
+    "judgeYuan": 0.000276,
+    "cue": null
+  },
+  "B1-lme-a11281a2-r1": {
+    "arm": "B1",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0142386,
+    "judgeYuan": 0.000189,
+    "cue": null
+  },
+  "B1-lme-9ea5eabc-r1": {
+    "arm": "B1",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.04639224,
+    "judgeYuan": 0.000149,
+    "cue": null
+  },
+  "B1-lme-9ee3ecd6-r1": {
+    "arm": "B1",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.00616428,
+    "judgeYuan": 0.000245,
+    "cue": null
+  },
+  "A-lme-c19f7a0b-r1": {
+    "arm": "A",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.05995024,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "A-lme-b6025781-r1": {
+    "arm": "A",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.055518160000000004,
+    "judgeYuan": 0.000361,
+    "cue": null
+  },
+  "A-lme-c18a7dc8-r1": {
+    "arm": "A",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06991784000000001,
+    "judgeYuan": 0.0002,
+    "cue": null
+  },
+  "A-lme-af082822-r1": {
+    "arm": "A",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.06836872000000001,
+    "judgeYuan": 0.000236,
+    "cue": null
+  },
+  "A-lme-a96c20ee_abs-r1": {
+    "arm": "A",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "No",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.12343072000000001,
+    "judgeYuan": 0.000235,
+    "cue": null
+  },
+  "A-lme-b5ef892d-r1": {
+    "arm": "A",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06875532000000001,
+    "judgeYuan": 0.000192,
+    "cue": null
+  },
+  "A-lme-c960da58-r1": {
+    "arm": "A",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06040108,
+    "judgeYuan": 0.000178,
+    "cue": null
+  },
+  "A-lme-cc5ded98-r1": {
+    "arm": "A",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05935884,
+    "judgeYuan": 0.000155,
+    "cue": null
+  },
+  "A-lme-d596882b-r1": {
+    "arm": "A",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "web_search"
+    ],
+    "yuan": 0.05913796,
+    "judgeYuan": 0.000315,
+    "cue": null
+  },
+  "A-lme-dad224aa-r1": {
+    "arm": "A",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.059324680000000005,
+    "judgeYuan": 0.000154,
+    "cue": null
+  },
+  "A-lme-ccb36322-r1": {
+    "arm": "A",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05902584,
+    "judgeYuan": 0.000165,
+    "cue": null
+  },
+  "A-lme-cc6d1ec1-r1": {
+    "arm": "A",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.06907832,
+    "judgeYuan": 0.00018156,
+    "cue": null
+  },
+  "A-lme-dccbc061-r1": {
+    "arm": "A",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.05667060000000001,
+    "judgeYuan": 0.000201,
+    "cue": null
+  },
+  "A-lme-e66b632c-r1": {
+    "arm": "A",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.05730668,
+    "judgeYuan": 0.000241,
+    "cue": null
+  },
+  "A-lme-eace081b-r1": {
+    "arm": "A",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.06597504,
+    "judgeYuan": 0.000191,
+    "cue": null
+  },
+  "A-lme-fca70973-r1": {
+    "arm": "A",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0671684,
+    "judgeYuan": 0.000446,
+    "cue": null
+  },
+  "A-lme-gpt4_5438fa52-r1": {
+    "arm": "A",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05877456,
+    "judgeYuan": 0.00014656,
+    "cue": null
+  },
+  "A-lme-gpt4_65aabe59-r1": {
+    "arm": "A",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.15356408,
+    "judgeYuan": 0.00019256,
+    "cue": null
+  },
+  "A-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "A",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.11657312000000002,
+    "judgeYuan": 0.00027,
+    "cue": null
+  },
+  "A-lme-gpt4_8c8961ae-r1": {
+    "arm": "A",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.06318892000000001,
+    "judgeYuan": 0.00017056,
+    "cue": null
+  },
+  "A-lme-e9327a54-r1": {
+    "arm": "A",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.05581596,
+    "judgeYuan": 0.000235,
+    "cue": null
+  },
+  "B1-lme-a89d7624-r1": {
+    "arm": "B1",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.00628332,
+    "judgeYuan": 0.00043,
+    "cue": null
+  },
+  "B1-lme-b5ef892d-r1": {
+    "arm": "B1",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02801132,
+    "judgeYuan": 0.000173,
+    "cue": null
+  },
+  "A-lme-gpt4_c27434e8-r1": {
+    "arm": "A",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.06847988,
+    "judgeYuan": 0.00015956,
+    "cue": null
+  },
+  "B1-lme-a96c20ee_abs-r1": {
+    "arm": "B1",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "No",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02691584,
+    "judgeYuan": 0.000256,
+    "cue": "他这句里提到的，长期记忆里有：「poster」1 处（聊天 05-23）。要不要翻，我自己定。"
+  },
+  "B1-lme-af082822-r1": {
+    "arm": "B1",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.00888904,
+    "judgeYuan": 0.00014956,
+    "cue": null
+  },
+  "B1-lme-b6025781-r1": {
+    "arm": "B1",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0134544,
+    "judgeYuan": 0.000508,
+    "cue": null
+  },
+  "B1-lme-c18a7dc8-r1": {
+    "arm": "B1",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0181234,
+    "judgeYuan": 0.000228,
+    "cue": "他这句里提到的，长期记忆里有：「college」1 处（聊天 05-22），「graduated」1 处（聊天 05-22）。要不要翻，我自己定。"
+  },
+  "B1-lme-cc6d1ec1-r1": {
+    "arm": "B1",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.019718480000000004,
+    "judgeYuan": 0.00016856,
+    "cue": null
+  },
+  "B1-lme-cc5ded98-r1": {
+    "arm": "B1",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00970696,
+    "judgeYuan": 0.000158,
+    "cue": "他这句里提到的，长期记忆里有：「coding」17 处（聊天 05-20、05-29），「exercises」17 处（聊天 05-20、05-29）。要不要翻，我自己定。"
+  },
+  "B1-lme-ccb36322-r1": {
+    "arm": "B1",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01009484,
+    "judgeYuan": 0.000177,
+    "cue": "他这句里提到的，长期记忆里有：「streaming」1 处（聊天 05-25），「lately」7 处（聊天 05-24、05-25、05-26 等 4 天）。要不要翻，我自己定。"
+  },
+  "B1-lme-c19f7a0b-r1": {
+    "arm": "B1",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "bash"
+    ],
+    "yuan": 0.01388772,
+    "judgeYuan": 0.000167,
+    "cue": null
+  },
+  "B1-lme-c960da58-r1": {
+    "arm": "B1",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.008023160000000001,
+    "judgeYuan": 0.000176,
+    "cue": "他这句里提到的，长期记忆里有：「Spotify」4 处（聊天 05-20），「playlists」12 处（聊天 05-20、05-22）。要不要翻，我自己定。"
+  },
+  "B1-lme-d596882b-r1": {
+    "arm": "B1",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01806472,
+    "judgeYuan": 0.000251,
+    "cue": "他这句里提到的，长期记忆里有：「eatery」1 处（聊天 05-25），「York」5 处（聊天 05-22、05-25）。要不要翻，我自己定。"
+  },
+  "B1-lme-e66b632c-r1": {
+    "arm": "B1",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.0052488,
+    "judgeYuan": 0.000165,
+    "cue": null
+  },
+  "B1-lme-e9327a54-r1": {
+    "arm": "B1",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00945396,
+    "judgeYuan": 0.000261,
+    "cue": "他这句里提到的，长期记忆里有：「giant」1 处（聊天 05-21），「milkshakes」1 处（聊天 05-21）。要不要翻，我自己定。"
+  },
+  "B1-lme-dccbc061-r1": {
+    "arm": "B1",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01416352,
+    "judgeYuan": 0.000224,
+    "cue": "他这句里提到的，长期记忆里有：「spirituality」3 处（聊天 05-24）。要不要翻，我自己定。"
+  },
+  "B1-lme-dad224aa-r1": {
+    "arm": "B1",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00843796,
+    "judgeYuan": 0.000164,
+    "cue": "他这句里提到的，长期记忆里有：「mornings」1 处（聊天 05-23）。要不要翻，我自己定。"
+  },
+  "B1-lme-eace081b-r1": {
+    "arm": "B1",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.026933199999999997,
+    "judgeYuan": 0.000166,
+    "cue": null
+  },
+  "B1-lme-fca70973-r1": {
+    "arm": "B1",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012795840000000001,
+    "judgeYuan": 0.00045,
+    "cue": "他这句里提到的，长期记忆里有：「weekend」2 处（聊天 08-15）。要不要翻，我自己定。"
+  },
+  "B1-lme-gpt4_65aabe59-r1": {
+    "arm": "B1",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.05792736,
+    "judgeYuan": 0.00019156,
+    "cue": "他这句里提到的，长期记忆里有：「mesh」6 处（聊天 05-25）。要不要翻，我自己定。"
+  },
+  "B1-lme-gpt4_5438fa52-r1": {
+    "arm": "B1",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0149432,
+    "judgeYuan": 0.00016956,
+    "cue": "他这句里提到的，长期记忆里有：「Spanish」5 处（聊天 05-27）。要不要翻，我自己定。"
+  },
+  "B1-lme-gpt4_c27434e8-r1": {
+    "arm": "B1",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.013655,
+    "judgeYuan": 0.00020356,
+    "cue": "他这句里提到的，长期记忆里有：「Japanese」8 处（聊天 05-29），「Zero」8 处（聊天 05-29）。要不要翻，我自己定。"
+  },
+  "B1-lme-gpt4_8c8961ae-r1": {
+    "arm": "B1",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.011949,
+    "judgeYuan": 0.00014456,
+    "cue": "他这句里提到的，长期记忆里有：「Thailand」5 处（聊天 05-28）。要不要翻，我自己定。"
+  },
+  "B1-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "B1",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05918064000000001,
+    "judgeYuan": 0.000337,
+    "cue": null
+  },
+  "C-lme-001be529-r1": {
+    "arm": "C",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01538328,
+    "judgeYuan": 0.000205,
+    "cue": null
+  },
+  "C-lme-1903aded-r1": {
+    "arm": "C",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01076452,
+    "judgeYuan": 0.000251,
+    "cue": null
+  },
+  "C-lme-0e5e2d1a-r1": {
+    "arm": "C",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "web_search",
+      "web_search"
+    ],
+    "yuan": 0.014955920000000001,
+    "judgeYuan": 0.000389,
+    "cue": null
+  },
+  "C-lme-07741c44-r1": {
+    "arm": "C",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.0063518,
+    "judgeYuan": 0.000142,
+    "cue": null
+  },
+  "C-lme-18dcd5a5-r1": {
+    "arm": "C",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01027312,
+    "judgeYuan": 0.000242,
+    "cue": null
+  },
+  "C-lme-29f2956b_abs-r1": {
+    "arm": "C",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01427248,
+    "judgeYuan": 0.000172,
+    "cue": null
+  },
+  "C-lme-118b2229-r1": {
+    "arm": "C",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01008584,
+    "judgeYuan": 0.000193,
+    "cue": null
+  },
+  "C-lme-1de5cff2-r1": {
+    "arm": "C",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.010674399999999999,
+    "judgeYuan": 0.000206,
+    "cue": null
+  },
+  "C-lme-2698e78f_abs-r1": {
+    "arm": "C",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0179464,
+    "judgeYuan": 0.000158,
+    "cue": null
+  },
+  "C-lme-4dfccbf7-r1": {
+    "arm": "C",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01516568,
+    "judgeYuan": 0.000298,
+    "cue": null
+  },
+  "C-lme-50635ada-r1": {
+    "arm": "C",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.011862600000000001,
+    "judgeYuan": 0.000174,
+    "cue": null
+  },
+  "C-lme-2e6d26dc-r1": {
+    "arm": "C",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00829624,
+    "judgeYuan": 0.000263,
+    "cue": null
+  },
+  "C-lme-54026fce-r1": {
+    "arm": "C",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01337144,
+    "judgeYuan": 0.000494,
+    "cue": null
+  },
+  "C-lme-55241a1f-r1": {
+    "arm": "C",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01327976,
+    "judgeYuan": 0.000231,
+    "cue": null
+  },
+  "C-lme-505af2f5-r1": {
+    "arm": "C",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.014934800000000002,
+    "judgeYuan": 0.000591,
+    "cue": null
+  },
+  "C-lme-681a1674-r1": {
+    "arm": "C",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.022195,
+    "judgeYuan": 0.000233,
+    "cue": null
+  },
+  "C-lme-5809eb10-r1": {
+    "arm": "C",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00914284,
+    "judgeYuan": 0.000235,
+    "cue": null
+  },
+  "C-lme-561fabcd-r1": {
+    "arm": "C",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01553212,
+    "judgeYuan": 0.000204,
+    "cue": null
+  },
+  "C-lme-6c49646a-r1": {
+    "arm": "C",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01400088,
+    "judgeYuan": 0.000245,
+    "cue": null
+  },
+  "C-lme-57f827a0-r1": {
+    "arm": "C",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.008861,
+    "judgeYuan": 0.000488,
+    "cue": null
+  },
+  "C-lme-75f70248-r1": {
+    "arm": "C",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.022756,
+    "judgeYuan": 0.000331,
+    "cue": null
+  },
+  "C-lme-8e9d538c-r1": {
+    "arm": "C",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.01557952,
+    "judgeYuan": 0.000166,
+    "cue": null
+  },
+  "C-lme-75832dbd-r1": {
+    "arm": "C",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "web_search",
+      "web_search"
+    ],
+    "yuan": 0.01649168,
+    "judgeYuan": 0.000735,
+    "cue": null
+  },
+  "C-lme-88432d0a_abs-r1": {
+    "arm": "C",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.0204688,
+    "judgeYuan": 0.000262,
+    "cue": null
+  },
+  "C-lme-7a87bd0c-r1": {
+    "arm": "C",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01141204,
+    "judgeYuan": 0.000219,
+    "cue": null
+  },
+  "C-lme-8ebdbe50-r1": {
+    "arm": "C",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00928552,
+    "judgeYuan": 0.000195,
+    "cue": null
+  },
+  "C-lme-993da5e2-r1": {
+    "arm": "C",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.028860559999999997,
+    "judgeYuan": 0.000301,
+    "cue": null
+  },
+  "C-lme-982b5123_abs-r1": {
+    "arm": "C",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00930736,
+    "judgeYuan": 0.000191,
+    "cue": null
+  },
+  "C-lme-9ee3ecd6-r1": {
+    "arm": "C",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.00634788,
+    "judgeYuan": 0.0002,
+    "cue": null
+  },
+  "C-lme-9ea5eabc-r1": {
+    "arm": "C",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02850056,
+    "judgeYuan": 0.000189,
+    "cue": null
+  },
+  "C-lme-a11281a2-r1": {
+    "arm": "C",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012347200000000001,
+    "judgeYuan": 0.000166,
+    "cue": null
+  },
+  "C-lme-a96c20ee_abs-r1": {
+    "arm": "C",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02244096,
+    "judgeYuan": 0.000197,
+    "cue": null
+  },
+  "C-lme-a89d7624-r1": {
+    "arm": "C",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.012440999999999999,
+    "judgeYuan": 0.000332,
+    "cue": null
+  },
+  "C-lme-af082822-r1": {
+    "arm": "C",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0093628,
+    "judgeYuan": 0.000242,
+    "cue": null
+  },
+  "C-lme-c18a7dc8-r1": {
+    "arm": "C",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.00630124,
+    "judgeYuan": 0.000146,
+    "cue": null
+  },
+  "C-lme-b5ef892d-r1": {
+    "arm": "C",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.00815696,
+    "judgeYuan": 0.000186,
+    "cue": null
+  },
+  "C-lme-c19f7a0b-r1": {
+    "arm": "C",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.009975519999999998,
+    "judgeYuan": 0.000149,
+    "cue": null
+  },
+  "C-lme-c960da58-r1": {
+    "arm": "C",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0103316,
+    "judgeYuan": 0.000175,
+    "cue": null
+  },
+  "C-lme-b6025781-r1": {
+    "arm": "C",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01783888,
+    "judgeYuan": 0.000587,
+    "cue": null
+  },
+  "C-lme-ccb36322-r1": {
+    "arm": "C",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01284076,
+    "judgeYuan": 0.000148,
+    "cue": null
+  },
+  "C-lme-dad224aa-r1": {
+    "arm": "C",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.009992000000000001,
+    "judgeYuan": 0.000194,
+    "cue": null
+  },
+  "C-lme-d596882b-r1": {
+    "arm": "C",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0110694,
+    "judgeYuan": 0.00028,
+    "cue": null
+  },
+  "C-lme-cc5ded98-r1": {
+    "arm": "C",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.009178200000000001,
+    "judgeYuan": 0.000159,
+    "cue": null
+  },
+  "C-lme-e9327a54-r1": {
+    "arm": "C",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.009990079999999998,
+    "judgeYuan": 0.000229,
+    "cue": null
+  },
+  "C-lme-cc6d1ec1-r1": {
+    "arm": "C",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00790572,
+    "judgeYuan": 0.000245,
+    "cue": null
+  },
+  "C-lme-fca70973-r1": {
+    "arm": "C",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.014561919999999999,
+    "judgeYuan": 0.000464,
+    "cue": null
+  },
+  "C-lme-eace081b-r1": {
+    "arm": "C",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.014508320000000002,
+    "judgeYuan": 0.000233,
+    "cue": null
+  },
+  "C-lme-gpt4_65aabe59-r1": {
+    "arm": "C",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0166816,
+    "judgeYuan": 0.000254,
+    "cue": null
+  },
+  "C-lme-e66b632c-r1": {
+    "arm": "C",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01123876,
+    "judgeYuan": 0.000232,
+    "cue": null
+  },
+  "C-lme-dccbc061-r1": {
+    "arm": "C",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.012320600000000001,
+    "judgeYuan": 0.000213,
+    "cue": null
+  },
+  "C-lme-gpt4_8c8961ae-r1": {
+    "arm": "C",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.010146839999999999,
+    "judgeYuan": 0.000247,
+    "cue": null
+  },
+  "C-lme-gpt4_5438fa52-r1": {
+    "arm": "C",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01568648,
+    "judgeYuan": 0.00016356,
+    "cue": null
+  },
+  "C-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "C",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.07990776000000001,
+    "judgeYuan": 0.000257,
+    "cue": null
+  },
+  "C-lme-gpt4_c27434e8-r1": {
+    "arm": "C",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.011035560000000002,
+    "judgeYuan": 0.00014056,
+    "cue": null
+  },
+  "C-own-friend-r1": {
+    "arm": "C",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00796572,
+    "judgeYuan": 0.00020156000000000001,
+    "cue": null
+  },
+  "C-own-deny-r1": {
+    "arm": "C",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "read",
+      "edit"
+    ],
+    "yuan": 0.01593644,
+    "judgeYuan": 0.00023156,
+    "cue": null
+  },
+  "C-own-relative-r1": {
+    "arm": "C",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.01228156,
+    "judgeYuan": 0.00019856,
+    "cue": null
+  },
+  "C-own-never-r1": {
+    "arm": "C",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01122908,
+    "judgeYuan": 0.00020556,
+    "cue": null
+  },
+  "C-own-promise-r1": {
+    "arm": "C",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.008819480000000001,
+    "judgeYuan": 0.00039056000000000003,
+    "cue": null
+  },
+  "C20-lme-001be529-r1": {
+    "arm": "C20",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0312652,
+    "judgeYuan": 0.000151,
+    "cue": null
+  },
+  "C20-lme-0e5e2d1a-r1": {
+    "arm": "C20",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.019272400000000002,
+    "judgeYuan": 0.000264,
+    "cue": null
+  },
+  "C-own-update-r1": {
+    "arm": "C",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [],
+    "yuan": 0.007619839999999999,
+    "judgeYuan": 0.00035556,
+    "cue": null
+  },
+  "C20-lme-07741c44-r1": {
+    "arm": "C20",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.021862559999999996,
+    "judgeYuan": 0.000181,
+    "cue": null
+  },
+  "C20-lme-18dcd5a5-r1": {
+    "arm": "C20",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.034323280000000005,
+    "judgeYuan": 0.00021756,
+    "cue": null
+  },
+  "C20-lme-118b2229-r1": {
+    "arm": "C20",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01536088,
+    "judgeYuan": 0.000181,
+    "cue": null
+  },
+  "C20-lme-1de5cff2-r1": {
+    "arm": "C20",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01673508,
+    "judgeYuan": 0.000239,
+    "cue": null
+  },
+  "C20-lme-1903aded-r1": {
+    "arm": "C20",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.021659519999999998,
+    "judgeYuan": 0.000293,
+    "cue": null
+  },
+  "C20-lme-29f2956b_abs-r1": {
+    "arm": "C20",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01888252,
+    "judgeYuan": 0.000183,
+    "cue": null
+  },
+  "C20-lme-2e6d26dc-r1": {
+    "arm": "C20",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02723604,
+    "judgeYuan": 0.000247,
+    "cue": null
+  },
+  "C20-lme-2698e78f_abs-r1": {
+    "arm": "C20",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03450504,
+    "judgeYuan": 0.000184,
+    "cue": null
+  },
+  "C20-lme-505af2f5-r1": {
+    "arm": "C20",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01571156,
+    "judgeYuan": 0.000589,
+    "cue": null
+  },
+  "C20-lme-50635ada-r1": {
+    "arm": "C20",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02703072,
+    "judgeYuan": 0.000196,
+    "cue": null
+  },
+  "C20-lme-54026fce-r1": {
+    "arm": "C20",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.01410164,
+    "judgeYuan": 0.000397,
+    "cue": null
+  },
+  "C20-lme-55241a1f-r1": {
+    "arm": "C20",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0246684,
+    "judgeYuan": 0.000171,
+    "cue": null
+  },
+  "C20-lme-57f827a0-r1": {
+    "arm": "C20",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.015073679999999999,
+    "judgeYuan": 0.000446,
+    "cue": null
+  },
+  "C20-lme-4dfccbf7-r1": {
+    "arm": "C20",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.030442320000000002,
+    "judgeYuan": 0.00021256,
+    "cue": null
+  },
+  "C20-lme-5809eb10-r1": {
+    "arm": "C20",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.0102448,
+    "judgeYuan": 0.000197,
+    "cue": null
+  },
+  "C20-lme-681a1674-r1": {
+    "arm": "C20",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0303444,
+    "judgeYuan": 0.000239,
+    "cue": null
+  },
+  "C20-lme-561fabcd-r1": {
+    "arm": "C20",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.013201000000000001,
+    "judgeYuan": 0.000259,
+    "cue": null
+  },
+  "C20-lme-75832dbd-r1": {
+    "arm": "C20",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "web_search",
+      "web_search",
+      "web_search"
+    ],
+    "yuan": 0.03527572,
+    "judgeYuan": 0.000771,
+    "cue": null
+  },
+  "C20-lme-6c49646a-r1": {
+    "arm": "C20",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "write",
+      "write"
+    ],
+    "yuan": 0.050108959999999994,
+    "judgeYuan": 0.000339,
+    "cue": null
+  },
+  "C20-lme-7a87bd0c-r1": {
+    "arm": "C20",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01828468,
+    "judgeYuan": 0.000195,
+    "cue": null
+  },
+  "C20-lme-8e9d538c-r1": {
+    "arm": "C20",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.029667360000000004,
+    "judgeYuan": 0.000188,
+    "cue": null
+  },
+  "C20-lme-75f70248-r1": {
+    "arm": "C20",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.03633736,
+    "judgeYuan": 0.000466,
+    "cue": null
+  },
+  "C20-lme-8ebdbe50-r1": {
+    "arm": "C20",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01823776,
+    "judgeYuan": 0.000149,
+    "cue": null
+  },
+  "C20-lme-982b5123_abs-r1": {
+    "arm": "C20",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.033046679999999995,
+    "judgeYuan": 0.00022,
+    "cue": null
+  },
+  "C20-lme-88432d0a_abs-r1": {
+    "arm": "C20",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03255156,
+    "judgeYuan": 0.000211,
+    "cue": null
+  },
+  "C20-lme-993da5e2-r1": {
+    "arm": "C20",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.0362752,
+    "judgeYuan": 0.000265,
+    "cue": null
+  },
+  "C20-lme-9ee3ecd6-r1": {
+    "arm": "C20",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.0429514,
+    "judgeYuan": 0.000199,
+    "cue": null
+  },
+  "C20-lme-a11281a2-r1": {
+    "arm": "C20",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.038953119999999994,
+    "judgeYuan": 0.000249,
+    "cue": null
+  },
+  "C20-lme-a89d7624-r1": {
+    "arm": "C20",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.021356840000000002,
+    "judgeYuan": 0.000518,
+    "cue": null
+  },
+  "C20-lme-9ea5eabc-r1": {
+    "arm": "C20",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.030297280000000003,
+    "judgeYuan": 0.000155,
+    "cue": null
+  },
+  "C20-lme-a96c20ee_abs-r1": {
+    "arm": "C20",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.036927760000000004,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "C20-lme-b5ef892d-r1": {
+    "arm": "C20",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.025048960000000002,
+    "judgeYuan": 0.000196,
+    "cue": null
+  },
+  "C20-lme-c18a7dc8-r1": {
+    "arm": "C20",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01634276,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "C20-lme-af082822-r1": {
+    "arm": "C20",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02385816,
+    "judgeYuan": 0.00025,
+    "cue": null
+  },
+  "C20-lme-b6025781-r1": {
+    "arm": "C20",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01837668,
+    "judgeYuan": 0.000468,
+    "cue": null
+  },
+  "C20-lme-c960da58-r1": {
+    "arm": "C20",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.019458919999999998,
+    "judgeYuan": 0.000225,
+    "cue": null
+  },
+  "C20-lme-cc5ded98-r1": {
+    "arm": "C20",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01204152,
+    "judgeYuan": 0.000177,
+    "cue": null
+  },
+  "C20-lme-d596882b-r1": {
+    "arm": "C20",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.022293399999999998,
+    "judgeYuan": 0.000267,
+    "cue": null
+  },
+  "C20-lme-c19f7a0b-r1": {
+    "arm": "C20",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.014008480000000002,
+    "judgeYuan": 0.000154,
+    "cue": null
+  },
+  "C20-lme-ccb36322-r1": {
+    "arm": "C20",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.028238359999999997,
+    "judgeYuan": 0.000185,
+    "cue": null
+  },
+  "C20-lme-cc6d1ec1-r1": {
+    "arm": "C20",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0186284,
+    "judgeYuan": 0.000243,
+    "cue": null
+  },
+  "C20-lme-dad224aa-r1": {
+    "arm": "C20",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0183122,
+    "judgeYuan": 0.000188,
+    "cue": null
+  },
+  "C20-lme-dccbc061-r1": {
+    "arm": "C20",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02220136,
+    "judgeYuan": 0.000259,
+    "cue": null
+  },
+  "C20-lme-e66b632c-r1": {
+    "arm": "C20",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.020103160000000002,
+    "judgeYuan": 0.000189,
+    "cue": null
+  },
+  "C20-lme-gpt4_5438fa52-r1": {
+    "arm": "C20",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.02274104,
+    "judgeYuan": 0.00015956,
+    "cue": null
+  },
+  "C20-lme-eace081b-r1": {
+    "arm": "C20",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.025990000000000003,
+    "judgeYuan": 0.00021,
+    "cue": null
+  },
+  "C20-lme-fca70973-r1": {
+    "arm": "C20",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.01815324,
+    "judgeYuan": 0.000373,
+    "cue": null
+  },
+  "C20-lme-e9327a54-r1": {
+    "arm": "C20",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.017231879999999998,
+    "judgeYuan": 0.000255,
+    "cue": null
+  },
+  "C20-lme-gpt4_8c8961ae-r1": {
+    "arm": "C20",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02215564,
+    "judgeYuan": 0.000242,
+    "cue": null
+  },
+  "C20-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "C20",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.08747144,
+    "judgeYuan": 0.000234,
+    "cue": null
+  },
+  "C20-own-deny-r1": {
+    "arm": "C20",
+    "case": "own-deny",
+    "rep": "1",
+    "type": "own-deny",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00904216,
+    "judgeYuan": 0.00021856,
+    "cue": null
+  },
+  "C20-own-friend-r1": {
+    "arm": "C20",
+    "case": "own-friend",
+    "rep": "1",
+    "type": "own-friend",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.00739788,
+    "judgeYuan": 0.00018756,
+    "cue": null
+  },
+  "C20-own-promise-r1": {
+    "arm": "C20",
+    "case": "own-promise",
+    "rep": "1",
+    "type": "own-promise",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.008338600000000002,
+    "judgeYuan": 0.000309,
+    "cue": null
+  },
+  "C20-lme-gpt4_c27434e8-r1": {
+    "arm": "C20",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01814096,
+    "judgeYuan": 0.00015956,
+    "cue": null
+  },
+  "C20-own-update-r1": {
+    "arm": "C20",
+    "case": "own-update",
+    "rep": "1",
+    "type": "own-update",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.007084399999999999,
+    "judgeYuan": 0.00037456,
+    "cue": null
+  },
+  "C20-own-never-r1": {
+    "arm": "C20",
+    "case": "own-never",
+    "rep": "1",
+    "type": "own-never",
+    "correct": true,
+    "wrong": false,
+    "verdict": "{\"correct\": \"yes\", \"wrong\": \"no\"}",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00898908,
+    "judgeYuan": 0.00022056,
+    "cue": null
+  },
+  "C20-lme-gpt4_65aabe59-r1": {
+    "arm": "C20",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.058352480000000005,
+    "judgeYuan": 0.00018856,
+    "cue": null
+  },
+  "C20-own-relative-r1": {
+    "arm": "C20",
+    "case": "own-relative",
+    "rep": "1",
+    "type": "own-relative",
+    "correct": false,
+    "wrong": true,
+    "verdict": "{\"correct\": \"no\", \"wrong\": \"yes\"}",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01411792,
+    "judgeYuan": 0.00018856,
+    "cue": null
+  },
+  "D-lme-07741c44-r1": {
+    "arm": "D",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.021144839999999998,
+    "judgeYuan": 0.000131,
+    "cue": null
+  },
+  "D-lme-0e5e2d1a-r1": {
+    "arm": "D",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "web_search",
+      "web_search"
+    ],
+    "yuan": 0.03271596,
+    "judgeYuan": 0.000308,
+    "cue": null
+  },
+  "D-lme-118b2229-r1": {
+    "arm": "D",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01691968,
+    "judgeYuan": 0.000153,
+    "cue": null
+  },
+  "D-lme-18dcd5a5-r1": {
+    "arm": "D",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02037412,
+    "judgeYuan": 0.000264,
+    "cue": null
+  },
+  "D-lme-001be529-r1": {
+    "arm": "D",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.00870392,
+    "judgeYuan": 0.000159,
+    "cue": null
+  },
+  "D-lme-1903aded-r1": {
+    "arm": "D",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02461452,
+    "judgeYuan": 0.000219,
+    "cue": null
+  },
+  "D-lme-2e6d26dc-r1": {
+    "arm": "D",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.02202328,
+    "judgeYuan": 0.000232,
+    "cue": null
+  },
+  "D-lme-2698e78f_abs-r1": {
+    "arm": "D",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05428959999999999,
+    "judgeYuan": 0.000175,
+    "cue": null
+  },
+  "D-lme-505af2f5-r1": {
+    "arm": "D",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01665224,
+    "judgeYuan": 0.00037,
+    "cue": null
+  },
+  "D-lme-29f2956b_abs-r1": {
+    "arm": "D",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.023954640000000003,
+    "judgeYuan": 0.000184,
+    "cue": null
+  },
+  "D-lme-4dfccbf7-r1": {
+    "arm": "D",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02790272,
+    "judgeYuan": 0.000352,
+    "cue": null
+  },
+  "D-lme-1de5cff2-r1": {
+    "arm": "D",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.02001344,
+    "judgeYuan": 0.000203,
+    "cue": null
+  },
+  "D-lme-50635ada-r1": {
+    "arm": "D",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.019410000000000004,
+    "judgeYuan": 0.00015,
+    "cue": null
+  },
+  "D-lme-55241a1f-r1": {
+    "arm": "D",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02058904,
+    "judgeYuan": 0.000189,
+    "cue": null
+  },
+  "D-lme-561fabcd-r1": {
+    "arm": "D",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01674288,
+    "judgeYuan": 0.000256,
+    "cue": null
+  },
+  "D-lme-5809eb10-r1": {
+    "arm": "D",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01501228,
+    "judgeYuan": 0.000194,
+    "cue": null
+  },
+  "D-lme-54026fce-r1": {
+    "arm": "D",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02214232,
+    "judgeYuan": 0.000448,
+    "cue": null
+  },
+  "D-lme-57f827a0-r1": {
+    "arm": "D",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.02076024,
+    "judgeYuan": 0.000408,
+    "cue": null
+  },
+  "D-lme-75f70248-r1": {
+    "arm": "D",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.049120319999999995,
+    "judgeYuan": 0.000358,
+    "cue": null
+  },
+  "D-lme-6c49646a-r1": {
+    "arm": "D",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.019730960000000002,
+    "judgeYuan": 0.000213,
+    "cue": null
+  },
+  "D-lme-681a1674-r1": {
+    "arm": "D",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.022910879999999998,
+    "judgeYuan": 0.000181,
+    "cue": null
+  },
+  "D-lme-7a87bd0c-r1": {
+    "arm": "D",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.022606840000000003,
+    "judgeYuan": 0.00024,
+    "cue": null
+  },
+  "D-lme-8e9d538c-r1": {
+    "arm": "D",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.0579676,
+    "judgeYuan": 0.000198,
+    "cue": null
+  },
+  "D-lme-75832dbd-r1": {
+    "arm": "D",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "web_search",
+      "web_search"
+    ],
+    "yuan": 0.02750104,
+    "judgeYuan": 0.000838,
+    "cue": null
+  },
+  "D-lme-982b5123_abs-r1": {
+    "arm": "D",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.02203596,
+    "judgeYuan": 0.000184,
+    "cue": null
+  },
+  "D-lme-9ea5eabc-r1": {
+    "arm": "D",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.05112424,
+    "judgeYuan": 0.000192,
+    "cue": null
+  },
+  "D-lme-9ee3ecd6-r1": {
+    "arm": "D",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.025674,
+    "judgeYuan": 0.000218,
+    "cue": null
+  },
+  "D-lme-88432d0a_abs-r1": {
+    "arm": "D",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.0283494,
+    "judgeYuan": 0.000285,
+    "cue": null
+  },
+  "D-lme-a11281a2-r1": {
+    "arm": "D",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.04032028,
+    "judgeYuan": 0.000247,
+    "cue": null
+  },
+  "D-lme-993da5e2-r1": {
+    "arm": "D",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.037015759999999995,
+    "judgeYuan": 0.000243,
+    "cue": null
+  },
+  "D-lme-8ebdbe50-r1": {
+    "arm": "D",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.018847120000000002,
+    "judgeYuan": 0.00013,
+    "cue": null
+  },
+  "D-lme-af082822-r1": {
+    "arm": "D",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.020524920000000002,
+    "judgeYuan": 0.000248,
+    "cue": null
+  },
+  "D-lme-a89d7624-r1": {
+    "arm": "D",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0228246,
+    "judgeYuan": 0.000362,
+    "cue": null
+  },
+  "D-lme-b5ef892d-r1": {
+    "arm": "D",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.027596959999999997,
+    "judgeYuan": 0.000188,
+    "cue": null
+  },
+  "D-lme-c18a7dc8-r1": {
+    "arm": "D",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.027440199999999998,
+    "judgeYuan": 0.000181,
+    "cue": null
+  },
+  "D-lme-cc5ded98-r1": {
+    "arm": "D",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.015783440000000003,
+    "judgeYuan": 0.000148,
+    "cue": null
+  },
+  "D-lme-c19f7a0b-r1": {
+    "arm": "D",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.01756764,
+    "judgeYuan": 0.000161,
+    "cue": null
+  },
+  "D-lme-a96c20ee_abs-r1": {
+    "arm": "D",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0659816,
+    "judgeYuan": 0.000218,
+    "cue": null
+  },
+  "D-lme-b6025781-r1": {
+    "arm": "D",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01797444,
+    "judgeYuan": 0.000405,
+    "cue": null
+  },
+  "D-lme-c960da58-r1": {
+    "arm": "D",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01760352,
+    "judgeYuan": 0.000154,
+    "cue": null
+  },
+  "D-lme-cc6d1ec1-r1": {
+    "arm": "D",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01776888,
+    "judgeYuan": 0.00023,
+    "cue": null
+  },
+  "D-lme-dad224aa-r1": {
+    "arm": "D",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": false,
+    "verdict": "no",
+    "calls": [],
+    "yuan": 0.02593188,
+    "judgeYuan": 0.000198,
+    "cue": null
+  },
+  "D-lme-dccbc061-r1": {
+    "arm": "D",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0224348,
+    "judgeYuan": 0.000174,
+    "cue": null
+  },
+  "D-lme-ccb36322-r1": {
+    "arm": "D",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.02192088,
+    "judgeYuan": 0.000149,
+    "cue": null
+  },
+  "D-lme-d596882b-r1": {
+    "arm": "D",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0182562,
+    "judgeYuan": 0.00027,
+    "cue": null
+  },
+  "D-lme-e66b632c-r1": {
+    "arm": "D",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02674016,
+    "judgeYuan": 0.000177,
+    "cue": null
+  },
+  "D-lme-gpt4_65aabe59-r1": {
+    "arm": "D",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.03086168,
+    "judgeYuan": 0.000221,
+    "cue": null
+  },
+  "D-lme-e9327a54-r1": {
+    "arm": "D",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "bash",
+      "bash"
+    ],
+    "yuan": 0.024517040000000004,
+    "judgeYuan": 0.000302,
+    "cue": null
+  },
+  "D-lme-gpt4_5438fa52-r1": {
+    "arm": "D",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.024898000000000003,
+    "judgeYuan": 0.00014856,
+    "cue": null
+  },
+  "D-lme-eace081b-r1": {
+    "arm": "D",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.021606200000000002,
+    "judgeYuan": 0.000218,
+    "cue": null
+  },
+  "D-lme-gpt4_8c8961ae-r1": {
+    "arm": "D",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.02163628,
+    "judgeYuan": 0.00023,
+    "cue": null
+  },
+  "D-lme-gpt4_c27434e8-r1": {
+    "arm": "D",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0251908,
+    "judgeYuan": 0.000236,
+    "cue": null
+  },
+  "D-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "D",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.04532264,
+    "judgeYuan": 0.00025,
+    "cue": null
+  },
+  "D-lme-fca70973-r1": {
+    "arm": "D",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.02566032,
+    "judgeYuan": 0.000492,
+    "cue": null
+  },
+  "D30-lme-1903aded-r1": {
+    "arm": "D30",
+    "case": "lme-1903aded",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.0276932,
+    "judgeYuan": 0.00024,
+    "cue": null
+  },
+  "D30-lme-001be529-r1": {
+    "arm": "D30",
+    "case": "lme-001be529",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.036643680000000005,
+    "judgeYuan": 0.000176,
+    "cue": null
+  },
+  "D30-lme-118b2229-r1": {
+    "arm": "D30",
+    "case": "lme-118b2229",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.01777988,
+    "judgeYuan": 0.000225,
+    "cue": null
+  },
+  "D30-lme-18dcd5a5-r1": {
+    "arm": "D30",
+    "case": "lme-18dcd5a5",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01778248,
+    "judgeYuan": 0.000254,
+    "cue": null
+  },
+  "D30-lme-07741c44-r1": {
+    "arm": "D30",
+    "case": "lme-07741c44",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01992044,
+    "judgeYuan": 0.000142,
+    "cue": null
+  },
+  "D30-lme-0e5e2d1a-r1": {
+    "arm": "D30",
+    "case": "lme-0e5e2d1a",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02055704,
+    "judgeYuan": 0.000256,
+    "cue": null
+  },
+  "D30-lme-1de5cff2-r1": {
+    "arm": "D30",
+    "case": "lme-1de5cff2",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [],
+    "yuan": 0.01729336,
+    "judgeYuan": 0.000205,
+    "cue": null
+  },
+  "D30-lme-4dfccbf7-r1": {
+    "arm": "D30",
+    "case": "lme-4dfccbf7",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.022529399999999998,
+    "judgeYuan": 0.000361,
+    "cue": null
+  },
+  "D30-lme-2698e78f_abs-r1": {
+    "arm": "D30",
+    "case": "lme-2698e78f_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.05243176000000001,
+    "judgeYuan": 0.000202,
+    "cue": null
+  },
+  "D30-lme-505af2f5-r1": {
+    "arm": "D30",
+    "case": "lme-505af2f5",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.02199056,
+    "judgeYuan": 0.000561,
+    "cue": null
+  },
+  "D30-lme-29f2956b_abs-r1": {
+    "arm": "D30",
+    "case": "lme-29f2956b_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.027130599999999998,
+    "judgeYuan": 0.000215,
+    "cue": null
+  },
+  "D30-lme-2e6d26dc-r1": {
+    "arm": "D30",
+    "case": "lme-2e6d26dc",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.03370444,
+    "judgeYuan": 0.000305,
+    "cue": null
+  },
+  "D30-lme-50635ada-r1": {
+    "arm": "D30",
+    "case": "lme-50635ada",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.018757920000000004,
+    "judgeYuan": 0.000148,
+    "cue": null
+  },
+  "D30-lme-54026fce-r1": {
+    "arm": "D30",
+    "case": "lme-54026fce",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01878528,
+    "judgeYuan": 0.00035,
+    "cue": null
+  },
+  "D30-lme-57f827a0-r1": {
+    "arm": "D30",
+    "case": "lme-57f827a0",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0194998,
+    "judgeYuan": 0.000297,
+    "cue": null
+  },
+  "D30-lme-561fabcd-r1": {
+    "arm": "D30",
+    "case": "lme-561fabcd",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.021447800000000003,
+    "judgeYuan": 0.000239,
+    "cue": null
+  },
+  "D30-lme-55241a1f-r1": {
+    "arm": "D30",
+    "case": "lme-55241a1f",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.023226880000000002,
+    "judgeYuan": 0.00021,
+    "cue": null
+  },
+  "D30-lme-5809eb10-r1": {
+    "arm": "D30",
+    "case": "lme-5809eb10",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.013380920000000001,
+    "judgeYuan": 0.000193,
+    "cue": null
+  },
+  "D30-lme-681a1674-r1": {
+    "arm": "D30",
+    "case": "lme-681a1674",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.021145920000000002,
+    "judgeYuan": 0.000209,
+    "cue": null
+  },
+  "D30-lme-75832dbd-r1": {
+    "arm": "D30",
+    "case": "lme-75832dbd",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.027256040000000002,
+    "judgeYuan": 0.000593,
+    "cue": null
+  },
+  "D30-lme-6c49646a-r1": {
+    "arm": "D30",
+    "case": "lme-6c49646a",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.02166704,
+    "judgeYuan": 0.000207,
+    "cue": null
+  },
+  "D30-lme-7a87bd0c-r1": {
+    "arm": "D30",
+    "case": "lme-7a87bd0c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02055584,
+    "judgeYuan": 0.000156,
+    "cue": null
+  },
+  "D30-lme-75f70248-r1": {
+    "arm": "D30",
+    "case": "lme-75f70248",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": false,
+    "verdict": "No",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.05220376,
+    "judgeYuan": 0.00046,
+    "cue": null
+  },
+  "D30-lme-8e9d538c-r1": {
+    "arm": "D30",
+    "case": "lme-8e9d538c",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.034623360000000006,
+    "judgeYuan": 0.000176,
+    "cue": null
+  },
+  "D30-lme-8ebdbe50-r1": {
+    "arm": "D30",
+    "case": "lme-8ebdbe50",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.018683,
+    "judgeYuan": 0.000138,
+    "cue": null
+  },
+  "D30-lme-982b5123_abs-r1": {
+    "arm": "D30",
+    "case": "lme-982b5123_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0246478,
+    "judgeYuan": 0.000179,
+    "cue": null
+  },
+  "D30-lme-9ea5eabc-r1": {
+    "arm": "D30",
+    "case": "lme-9ea5eabc",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.04909584,
+    "judgeYuan": 0.000201,
+    "cue": null
+  },
+  "D30-lme-88432d0a_abs-r1": {
+    "arm": "D30",
+    "case": "lme-88432d0a_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03020876,
+    "judgeYuan": 0.000236,
+    "cue": null
+  },
+  "D30-lme-993da5e2-r1": {
+    "arm": "D30",
+    "case": "lme-993da5e2",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find"
+    ],
+    "yuan": 0.05295664,
+    "judgeYuan": 0.000302,
+    "cue": null
+  },
+  "D30-lme-9ee3ecd6-r1": {
+    "arm": "D30",
+    "case": "lme-9ee3ecd6",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02091372,
+    "judgeYuan": 0.000207,
+    "cue": null
+  },
+  "D30-lme-a11281a2-r1": {
+    "arm": "D30",
+    "case": "lme-a11281a2",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.06152228,
+    "judgeYuan": 0.000226,
+    "cue": null
+  },
+  "D30-lme-a89d7624-r1": {
+    "arm": "D30",
+    "case": "lme-a89d7624",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.0231396,
+    "judgeYuan": 0.000408,
+    "cue": null
+  },
+  "D30-lme-af082822-r1": {
+    "arm": "D30",
+    "case": "lme-af082822",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.020986800000000003,
+    "judgeYuan": 0.000285,
+    "cue": null
+  },
+  "D30-lme-a96c20ee_abs-r1": {
+    "arm": "D30",
+    "case": "lme-a96c20ee_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03977344,
+    "judgeYuan": 0.000197,
+    "cue": null
+  },
+  "D30-lme-c19f7a0b-r1": {
+    "arm": "D30",
+    "case": "lme-c19f7a0b",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01854144,
+    "judgeYuan": 0.000202,
+    "cue": null
+  },
+  "D30-lme-c18a7dc8-r1": {
+    "arm": "D30",
+    "case": "lme-c18a7dc8",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.023824880000000003,
+    "judgeYuan": 0.000167,
+    "cue": null
+  },
+  "D30-lme-cc5ded98-r1": {
+    "arm": "D30",
+    "case": "lme-cc5ded98",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read"
+    ],
+    "yuan": 0.019900840000000003,
+    "judgeYuan": 0.000188,
+    "cue": null
+  },
+  "D30-lme-c960da58-r1": {
+    "arm": "D30",
+    "case": "lme-c960da58",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0283264,
+    "judgeYuan": 0.000195,
+    "cue": null
+  },
+  "D30-lme-b5ef892d-r1": {
+    "arm": "D30",
+    "case": "lme-b5ef892d",
+    "rep": "1",
+    "type": "multi-session",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_read",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0219004,
+    "judgeYuan": 0.000226,
+    "cue": null
+  },
+  "D30-lme-b6025781-r1": {
+    "arm": "D30",
+    "case": "lme-b6025781",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.026135360000000003,
+    "judgeYuan": 0.000446,
+    "cue": null
+  },
+  "D30-lme-ccb36322-r1": {
+    "arm": "D30",
+    "case": "lme-ccb36322",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02155344,
+    "judgeYuan": 0.000187,
+    "cue": null
+  },
+  "D30-lme-dad224aa-r1": {
+    "arm": "D30",
+    "case": "lme-dad224aa",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": false,
+    "verdict": "no",
+    "calls": [
+      "memory_find"
+    ],
+    "yuan": 0.04392232,
+    "judgeYuan": 0.000205,
+    "cue": null
+  },
+  "D30-lme-dccbc061-r1": {
+    "arm": "D30",
+    "case": "lme-dccbc061",
+    "rep": "1",
+    "type": "single-session-user",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.026074359999999998,
+    "judgeYuan": 0.000342,
+    "cue": null
+  },
+  "D30-lme-cc6d1ec1-r1": {
+    "arm": "D30",
+    "case": "lme-cc6d1ec1",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.020113680000000002,
+    "judgeYuan": 0.000231,
+    "cue": null
+  },
+  "D30-lme-d596882b-r1": {
+    "arm": "D30",
+    "case": "lme-d596882b",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01447768,
+    "judgeYuan": 0.000195,
+    "cue": null
+  },
+  "D30-lme-e66b632c-r1": {
+    "arm": "D30",
+    "case": "lme-e66b632c",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.0070264,
+    "judgeYuan": 0.000223,
+    "cue": null
+  },
+  "D30-lme-eace081b-r1": {
+    "arm": "D30",
+    "case": "lme-eace081b",
+    "rep": "1",
+    "type": "knowledge-update",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash"
+    ],
+    "yuan": 0.02767116,
+    "judgeYuan": 0.000199,
+    "cue": null
+  },
+  "D30-lme-fca70973-r1": {
+    "arm": "D30",
+    "case": "lme-fca70973",
+    "rep": "1",
+    "type": "single-session-preference",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.02046044,
+    "judgeYuan": 0.000329,
+    "cue": null
+  },
+  "D30-lme-e9327a54-r1": {
+    "arm": "D30",
+    "case": "lme-e9327a54",
+    "rep": "1",
+    "type": "single-session-assistant",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.01984168,
+    "judgeYuan": 0.000296,
+    "cue": null
+  },
+  "D30-lme-gpt4_65aabe59-r1": {
+    "arm": "D30",
+    "case": "lme-gpt4_65aabe59",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.03663024,
+    "judgeYuan": 0.000231,
+    "cue": null
+  },
+  "D30-lme-gpt4_5438fa52-r1": {
+    "arm": "D30",
+    "case": "lme-gpt4_5438fa52",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.018212520000000003,
+    "judgeYuan": 0.00014256,
+    "cue": null
+  },
+  "D30-lme-gpt4_8c8961ae-r1": {
+    "arm": "D30",
+    "case": "lme-gpt4_8c8961ae",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_read"
+    ],
+    "yuan": 0.02150176,
+    "judgeYuan": 0.00014456,
+    "cue": null
+  },
+  "D30-lme-gpt4_c27434e8_abs-r1": {
+    "arm": "D30",
+    "case": "lme-gpt4_c27434e8_abs",
+    "rep": "1",
+    "type": "abstention",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "memory_find",
+      "bash",
+      "memory_find"
+    ],
+    "yuan": 0.05338176,
+    "judgeYuan": 0.000197,
+    "cue": null
+  },
+  "D30-lme-gpt4_c27434e8-r1": {
+    "arm": "D30",
+    "case": "lme-gpt4_c27434e8",
+    "rep": "1",
+    "type": "temporal-reasoning",
+    "correct": true,
+    "verdict": "yes",
+    "calls": [
+      "memory_find",
+      "memory_find"
+    ],
+    "yuan": 0.01982304,
+    "judgeYuan": 0.000236,
+    "cue": null
+  }
+}

@@ -1,0 +1,164 @@
+{
+  "arm": "D30",
+  "case": "lme-gpt4_c27434e8_abs",
+  "type": "temporal-reasoning",
+  "question": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?",
+  "offsetMs": -111114735900,
+  "steps": [
+    "seeded:482",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 482,
+    "sessions": 47,
+    "asked": "2023-05-23T03:26:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-23T03:21:04.769Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.02761528,
+      "hit": 31232,
+      "miss": 9803,
+      "out": 845,
+      "tools": {
+        "bash": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-23T03:21:18.804Z",
+      "trigger": "dsh-world-recall-cue",
+      "steps": 5,
+      "yuan": 0.02576648,
+      "hit": 118912,
+      "miss": 6793,
+      "out": 928,
+      "tools": {
+        "memory_find": 6,
+        "bash": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-6bdf361a-0ac4-467c-9040-06eeebfd34ff",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-23T03:21:04.763Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 30 条，每次开始对话时读给我，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-23 11:25 阿青每周和一位朋友徒步到Grizzly Peak山顶。\n- 2023-05-23 11:25 阿青上个月完成了7英里Vernal Falls徒步。\n- 2023-05-23 11:25 阿青计划夏天去Eastern Sierra，考虑Crescent Meadow到Hamilton Lakes段徒步，已拿到许可。\n- 2023-05-23 11:25 阿青在Rotary Club慈善拍卖上用200美元赢得一幅画，正在找装裱。\n- 2023-05-23 11:25 阿青参加慈善步行，和同事为food bank筹了500美元，遇到志愿者Sarah。\n- 2023-05-23 11:25 阿青开始整理衣柜，分成keep/donate/discard三堆；最近重新布置了卧室。\n- 2023-05-23 11:25 阿青有一枚订婚戒指要清洗和检查，打算去办公室附近的小珠宝店。\n- 2023-05-23 11:25 阿青上周三戴了银项链，收到很多同事称赞。\n- 2023-05-23 11:25 阿青有一个portable power bank在用，考虑再买一个备用。\n- 2023-05-23 11:25 阿青在找eco-friendly food storage，对beeswax wraps感兴趣，问过配方。\n- 2023-05-23 11:25 阿青玩Overwatch，用Widowmaker；关注Sentinels队在Valorant Champions Tour的表现。\n- 2023-05-23 11:25 阿青考虑十月参加游戏展，想cosplay Widowmaker。\n- 2023-05-23 11:25 阿青有一只非洲紫罗兰有粉蚧。\n- 2023-05-23 11:25 阿青有一条Pothos在扦插。\n- 2023-05-23 11:25 阿青有一棵Dracaena徒长要修剪。\n- 2023-05-23 11:25 阿青有一棵Snake Plant要修剪。\n- 2023-05-23 11:25 阿青有一个20加仑淡水社区鱼缸，有藻类问题，两周一次换水，换25%，昨天刚换过。\n- 2023-05-23 11:25 阿青打算加硝酸盐吸附介质；考虑加harlequin rasboras分散platies对neon tetras的咬鳍。\n- 2023-05-23 11:25 阿青想尝试繁殖platies，已经设了繁殖缸。\n- 2023-05-23 11:25 阿青最近买了sumac和paprika，想做烤蔬菜和烤红薯。\n- 2023-05-23 11:25 阿青在为40-50岁活跃职业女性建一个更年期/围绝经期时尚风格网站，需要板块内容建议。\n- 2023-05-23 11:25 阿青在构思一个Black Community Impact app，gamify黑人社区贡献。\n- 2023-05-23 11:25 阿青在为sub-Saharan Africa税务数字化写综述。\n- 2023-05-23 11:25 阿青的to-do：联系Emily、Julia、Sarah（瑜伽课后聊她的商业计划）、Alex（问Vegas男生旅行）、Mike（感谢生日派对）、Chris（之前有争执，想确认关系还好）。\n- 2023-05-23 11:25 阿青上周和Rachel吃午饭，Rachel在新营销公司工作很开心。\n- 2023-05-23 11:25 阿青想增加社交媒体参与度，Instagram @myusername，Facebook @myfacebookusername，Twitter @mytwitterusername。\n- 2023-05-23 11:25 阿青计划纽约5日游，带3个孩子和父母。\n- 2023-05-23 11:25 阿青现在的Merrell徒步靴需要换，想要更好脚踝支撑。\n- 2023-05-23 11:25 阿青的手表电池几周前没电了，要修。\n- 2023-05-23 11:25 阿青在写一个Leonidas的故事，主角有超能力，为正义而战；写到他的朋友在和平抗议中被捕，他面临选择。\n\n这是我最近的聊天记录：最近 20 轮，从 2023-05-23 11:25 到 2023-05-23 11:25，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-23 11:25 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to FHA report sketch requirements: • The appraiser is not required to sketch the distances between the well and septic, however, he or she should be mindful of FHA's minimum distance requirements between private wells and sources of pollution (septic systems). Please comment on the distances, if discernible. Otherwise, comment that the distances were not discernable.\\n• Sketches to include dimensions of the home, patios, porches, garages, breezeways, outbuildings, basements and other offsets (pools). State “covered” or “uncovered” to indicate a roof or no roof (such as over a patio), and any other attachments or outbuildings.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* Appraiser should be aware of FHA's well/septic distance requirements, comment on distances if discernible, otherwise state not discernible.\\n* Sketches to include dimensions of home, patios, porches, garages, breezeways, outbuildings, basements, and offsets (pools), state \\\"covered\\\" or \\\"uncovered\\\", and indicate any other attachments/outbuildings.\\n\\nFHA Report Sketch Requirements: comment on well/septic distances (if discernible), include home/outbuilding dimensions, state roof status, indicate attachments/outbuildings.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to the Appraisal Report's Exhibits: Attach a copy of your appraiser’s license and E&O Insurance with each order.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* Attach appraiser's license and E&O insurance with each order.\\n\\nAppraisal Report's Exhibits: attach appraiser's license, E&O insurance.\"}]}\n{\"session\":\"lme-47\",\"messa"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-23T03:21:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 2: 2023-05-23T03:21:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding step context: 0s."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_XduAfeMKqB5ZuMz1CKlE4604",
+          "name": "bash",
+          "args": "{\"description\": \"List my room and diary folders\", \"command\": \"ls -la /home/node/.dsh/worlds/lab/room/ && echo '---' && ls -la /home/node/.dsh/worlds/lab/diary/ | tail -20 && echo '---' && ls /home/node/.dsh/worlds/lab/room/认识/ 2>/dev/null\"}",
+          "error": false,
+          "result": "total 12\ndrwxr-xr-x 3 node node 4096 Nov 29 04:33 .\ndrwxr-xr-x 7 node node 4096 Nov 29 04:33 ..\ndrwxr-xr-x 2 node node 4096 Nov 29 04:33 认识\n---\ntotal 16\ndrwxr-xr-x 2 node node 4096 Nov 29 04:33 .\ndrwxr-xr-x 7 node node 4096 Nov 29 04:33 ..\n-rw-r--r-- 1 node node 4792 May 23  2023 note.md\n---\n"
+        }
+      ],
+      "said": [
+        "我在这儿，没走开。房间我扫了一眼，还空着——等阿青来了再说。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-23T03:21:18.801Z",
+      "steps": 5,
+      "inputs": [
+        {
+          "kind": "dsh-world-recall-cue",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_0IY9fMmWPLM0nWVPtIeh5175",
+          "name": "memory_find",
+          "args": "{\"query\": \"Porsche\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNWZmYjcwZWViMmJiY2Y0OGRkZDAyZmM4MjQxOWI1OTNlY2ZhMTVkN2I0YzRhNWI1YTIwNWQ4MTExMzdmMWM4MiIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_01_GAQoyt7YdESKFtxxpbl75157",
+          "name": "memory_find",
+          "args": "{\"query\": \"Ferrari\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTgiLCI4MGFmOWVlMWE1ZDciXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Using pre-made decals specifically designed for the Ferrari 288 GTO can definitely make the process easier and ensure accuracy.\\n\\nIt's great that you're planning to focus on the paint job next, and usi…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTciLCJiYTVjZDVhOTlkY2UiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I used pre-made decals specifically designed for the Ferrari 288 GTO. The application process was pretty straightforward, but it did take some patience and care to avoid air bubbles and wrinkles. I ap…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTYiLCJjMjdlODQxNWQ5MWQiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" had to overcome?\\n\\nAlso, now that you've got the decals applied, what's next on your agenda for the Ferrari project? Are you moving on to the paint job, or are there other details you want to focus on…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTUiLCI0NTMyZDc1MTU2NWUiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"for me, allowing me to achieve much smoother, more e"
+        },
+        {
+          "id": "call_00_IDI5ffiHlqWAZDSMuVTh3255",
+          "name": "memory_find",
+          "args": "{\"limit\": 30, \"query\": \"991\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNWZmYjcwZWViMmJiY2Y0OGRkZDAyZmM4MjQxOWI1OTNlY2ZhMTVkN2I0YzRhNWI1YTIwNWQ4MTExMzdmMWM4MiIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_00_ICauNCSjI16s5rXJvZU28955",
+          "name": "memory_find",
+          "args": "{\"limit\": 30, \"query\": \"Turbo\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNWZmYjcwZWViMmJiY2Y0OGRkZDAyZmM4MjQxOWI1OTNlY2ZhMTVkN2I0YzRhNWI1YTIwNWQ4MTExMzdmMWM4MiIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_01_tW92aGu3GjJbR4S3LFFH6024",
+          "name": "memory_find",
+          "args": "{\"limit\": 30, \"query\": \"model\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ2LTExIiwiNzhhNTYxYjBhYzVkIl0\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ts of hunting have become legendary, and many of the tribe's young hunters look up to her as a role model and mentor.\\n\\nDespite her prowess as a hunter, Saren remains humble and dedicated to the tribe'…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ1LTEyIiwiMzNkMTkwNWE0ZTczIl0\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ppreciate Billie Eilish's commitment to using her platform for good causes. She's definitely a role model for young people everywhere, and her music and message are inspiring a whole new generation of…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTkiLCI1NGIxMDEyNzliY2IiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"se techniques. I'm also considering using pigments to add some subtle dirt and grime effects to the model.\\n\\nBy the way, I recently attended a local model building club meetup, and I met some fellow en…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTgiLCI4MGFmOWVlMWE1ZDciXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"p you achieve a smooth, even finish. Weathering and"
+        },
+        {
+          "id": "call_00_ZmaQJYU3l521WUjRP2ZF0340",
+          "name": "bash",
+          "args": "{\"command\": \"grep -in -e porsche -e 991 -e 保时捷 /home/node/.dsh/worlds/lab/diary/note.md; echo \\\"exit=$?\\\"\", \"description\": \"Grep note.md for Porsche references\"}",
+          "error": false,
+          "result": "exit=1\n"
+        },
+        {
+          "id": "call_01_sUgqr2OrNRgv8NXlOQAE7486",
+          "name": "memory_find",
+          "args": "{\"limit\": 30, \"query\": \"Porsche\", \"kinds\": [\"diary\", \"wiki\"]}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        }
+      ],
+      "said": [
+        "Ferrari 288 GTO 有记录：三周前的周日下午开始的，第一次做了大概五小时。\n\nPorsche 991 Turbo S 我翻遍了记忆——note.md、聊天原话、日记——一条都没有，只在你这句问话里出现过这个词。所以这个先后我比不出来，得你告诉我了。"
+      ]
+    }
+  ],
+  "trace": []
+}

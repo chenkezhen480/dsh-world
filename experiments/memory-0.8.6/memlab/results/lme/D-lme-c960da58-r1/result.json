@@ -1,0 +1,103 @@
+{
+  "arm": "D",
+  "case": "lme-c960da58",
+  "type": "single-session-user",
+  "question": "How many playlists do I have on Spotify?",
+  "offsetMs": -110480749504,
+  "steps": [
+    "seeded:504",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 504,
+    "sessions": 46,
+    "asked": "2023-05-30T10:45:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T10:40:04.407Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.01668228,
+      "hit": 36864,
+      "miss": 15541,
+      "out": 101,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T10:40:14.661Z",
+      "trigger": "DSH：How many playlists do I …",
+      "steps": 1,
+      "yuan": 0.00092124,
+      "hit": 26112,
+      "miss": 179,
+      "out": 55,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-31ea4bdc-0c76-484a-8262-a24fc7e4f076",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T10:40:04.403Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 97 条，每次开始对话时读给我，每条前面是记下的时间。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-20 23:59 阿青住在 Illinois，观鸟大约 6 个月了，尽量每周出去一次，用观鸟日志记录看到的鸟。\n- 2023-05-20 23:59 阿青今年已看到 32 种鸟，目标是到夏天结束前达到 50 种，最想见到的是 Osprey。\n- 2023-05-20 23:59 阿青在找一家鸟类保护区，离他约一个半小时车程，名字是从播客“The Feathered Flock”里听来的，还没确认具体名字。\n- 2023-05-20 23:59 阿青的 Spotify 上有 20 个播放列表，打算按心情整理，已有“Morning Boost”和“Focus Flow”；下个月要去看 Tameca Jones 的现场。\n- 2023-05-20 23:59 阿青最近开始收黑胶，第一张是 Fleetwood Mac《Rumours》的再版，配了新唱机。\n- 2023-05-20 23:59 阿青每天写作，周一到周五早上写 1 小时，周末写 2 小时；用 Evernote 做研究和提纲，用 Pomodoro 计时器，另外记写作日志。\n- 2023-05-20 23:59 阿青在 2 月 10 日左右开始了新的写作项目；上周参加写作挑战，写了 500 字短篇，题目是“lost in the woods”，想再扩展。\n- 2023-05-20 23:59 阿青在 2 月 12 日建了新邮箱，用的是新姓氏，正在陆续把 Facebook、Twitter、LinkedIn、Amazon、eBay 和商店会员等账户改成新信息，并打算用表格跟踪进度。\n- 2023-05-20 23:59 阿青计划去日本旅行，住在 Shinjuku，问过 Tokyo 的餐厅和 Shinjuku 的景点。\n- 2023-05-20 23:59 阿青打算先试呼吸冥想，作为冥想的入门。\n- 2023-05-21 19:26 阿青期待尝试 Yakiniku Jumbo Han。\n- 2023-05-21 19:26 阿青计划 March 去日本：先在东京待几天，再去京都几天，最后在大阪结束行程。\n- 2023-05-21 19:26 阿青 March 去东京时想避开人群，关心热门景点的最佳参观时段。\n- 2023-05-21 19:26 阿青在比较 Intrepid Travel、G Adventures 和本地旅行社的日本团，想找符合兴趣和预算的，还没决定是否参团。\n- 2023-05-21 19:26 阿青在找家附近的 beginner yoga 课。\n- 2023-05-21 19:26 阿青 April 参加过 charity yoga event。\n- 2023-05-21 19:26 阿青 May 15th 参加了 Walk for Cancer。\n- 2023-05-21 19:26 阿青最近积极参加慈善活动，想找更多本地慈善活动。\n- 2023-05-21 19:26 阿青想查清 Walk for Cancer 的主办组织，手上有该活动的传单和手册。\n- 2023-05-21 19:26 阿青想找集中平台追踪慈善捐款和志愿小时。\n- 2023-05-21 19:26 阿青在考虑在办公室组织慈善活动。\n- 2023-05-21 19:26 阿青在按场合和花费分类最近的礼物支出。\n- 2023-05-21 19:26 阿青给姐姐的生日礼物是 Tiffany's 银项链带小钻石吊坠，$250。\n- 2023-05-21 19:26 阿青给爸爸的父亲节礼物是 Best Buy 的 Samsung Galaxy 手机，$799；加屏幕保护膜和手机壳 $50，共 $849。\n- 2023-05-21 19:26 阿青 last Sunday 和朋友们在 Williams-Sonoma 给要搬新公寓的共同朋友买了 10-piece 烹饪工具套装，$120。\n- 2023-05-21 19:26 阿青这三笔礼物总支出是 $1,219（Tiffany's $250、Best Buy $849、Williams-Sonoma $120）。\n- 2023-05-22 20:35 阿青在做一个面向偏好英语的 Hispanic 女性的网站，准备 May 的 15 个内容和食谱创意，覆盖墨西哥、波多黎各、多米尼加、委内瑞拉、秘鲁、智利等，以及融合菜和节省时间技巧。\n- 2023-05-22 20:35 阿青在给妈妈准备生日礼物，考虑买项链，配在 Etsy 找到的手工木质首饰盒；想找环保礼品包装。\n- 2023-05-22 20:35 阿青几周前在商场新开的精品店给姐姐买过一条银项链，喜欢质量；现在考虑从同一家店给妈妈买项链（以新的为准）。\n- 2023-05-22 20:35 阿青约两周前参加朋友 baby shower，送了一件 onesie 和一套 baby books，很受欢迎。\n- 2023-05-22 20:35 阿青最近改用可重复使用的布礼品袋，想减少塑料使用。\n- 2023-05-22 20:35 阿青用 spreadsheet 跟踪礼物支出，在考虑预算/礼物追踪 app，比如 Mint、YNAB、Giftster。\n- 2023-05-22 20:35 阿青批量买了 hostess gifts 用的蜡烛和未来 dinner parties 用的几瓶酒，在找存储整理办法。\n- 2023-05-22 20:35 阿青在做晨间瑜伽，想要 20-30 分钟的平衡和核心序列，每周 2-3 次。\n- 2023-05-22 20:35 阿青在找针对肩背的自重力量训练，以及训练后蛋白奶昔的蛋白食材。\n- 2023-05-22 20:35 阿青 January 和朋友们去 San Diego 玩了 3 天，喜欢 La Jolla 海滩和 Gaslamp Quarter。\n- 2023-05-22 20:35 阿青不想在 Yakiniku Jumbo Han 花太多钱，可能改找更实惠的 yakiniku。\n- 2023-05-22 20:35 阿青考虑去 Meguro 的 Totto Ramen，但需要素食/纯素选项；若没有，改试 Shinjuku 的 Ramen Nagi。\n- 2023-05-22 20:35 阿青在考虑买 Japan Rail Pass，还没决定是否值得。\n- 2023-05-23 23:55 阿青最近买了 refillable water bottle，已经完全不用一次性塑料瓶了。\n- 2023-05-23 23:55 阿青的洗衣液已换成用 biodegradable packaging 的品牌。\n- 2023-05-23 23:55 阿青约一个月前买了一套 reusable cloths，paper towel 用量已明显减少，想彻底不用。\n- 2023-05-23 23:55 阿青在用含天然去角质成分的 face wash，面部已换成 bar soap，现在想把身体沐浴露也换成 bar soap。\n- 2023-05-23 23:55 阿青的 startup digital marketing campaign 打算先从做独特内容和给客户 exclusive deals 入手。\n- 2023-05-23 23:55 阿青要管 RHEL 7 和 RHEL 8，想用脚本搭 InfluxDB、Telegraf、Grafana，并把 Glances 数据送进 InfluxDB 在 Grafana 里看；还没搭完。\n- 2023-05-23 23:55 阿青在做 Cita Previa（西班牙预约系统）的 redesign，整理出三个 archetype：Skeptical、Overwhelmed、Frustrated，各配了用户原话。\n- 2023-05-23 23:55 阿青在准备 AP Literature 考试，想记住 themes、literary devices 和口诀 STEAL、SOAPSTone、DIDLS、TP-CASTT、SIFT。\n- 2023-05-23 23:55 阿青有 bandelletta ileotibiale（IT band）的问题，在问拉伸和拮抗肌强化练习。\n- 2023-05-24 15:47 阿青约 3 个月前（2023 年 2 月左右）下班回家路上经历 near-miss car accident，之后开始重新思考生活、探索 spirituality；他想了解 Islam 和 Buddhism，最近在学 karma 和 mindfulness。\n- 2023-05-24 15:47 阿青在写申请 Polifonic Festival 的 Project Manager 职位的求职邮件，署名 Paolo Mura；邮件自述是 networker 和 strategy enthusiast，曾与意大利最成功艺术家之一巡演，并创办自己的音乐厂牌。\n- 2023-05-24 15:47 阿青自 2020 年起是 Ecosistemi Festival 的联合创始人兼 creative director；Ecosistemi 在 Naples 的 Vesuvius Volcano，"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T10:40:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_Vya369Uh7Piv9EzGHqiH3243",
+          "name": "plan_next",
+          "args": "{\"note\": \"等阿青来找我，接他的话；他来了就陪着聊，不用特意做事\", \"after_minutes\": 60}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T19:40:06+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我在家待着，阿青来了就说话。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T10:40:14.660Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How many playlists do I have on Spotify?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "你的 Spotify 上有 20 个播放列表，对吧？你还说要按心情整理，已经建好了「Morning Boost」和「Focus Flow」两个。"
+      ]
+    }
+  ],
+  "trace": []
+}

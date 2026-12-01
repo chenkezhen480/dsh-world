@@ -47,12 +47,12 @@ test('the line brings the picture back from the local store, verified; a missing
 test('memory tools show her the short line, and memory_image hands the picture over in the next message', async () => {
   const archived = visibleText([{ type: 'image', attachment: REF }] as never);
   const service = {
-    find: async () => ({ items: [{ ref: 'c:1', time: '2026-11-17T00:00:00Z', kind: 'conversation', current: true, excerpt: `看 ${archived}` }], coverage: { state: 'ready' } }),
+    findText: async () => ({ items: [{ ref: 'c:1', time: '2026-11-17T00:00:00Z', kind: 'conversation', current: true, content: `看 ${archived}` }], remaining: 0, coverage: { state: 'ready' } }),
     read: async () => ({ ref: 'c:1', kind: 'conversation', title: '', time: '2026-11-17T00:00:00Z', content: archived, offset: 0, totalChars: archived.length }),
     wiki: { catalog: async () => ({}), gaps: async () => undefined },
   } as unknown as MemoryService;
   let inside = true;
-  const tools = memoryTools(service, () => inside, undefined, () => fakeStore(() => true));
+  const tools = memoryTools(service, () => inside, { images: () => fakeStore(() => true) });
   const run = (name: string, input: object, context: object = {}) => tools.find(tool => tool.name === name)!.execute(input as never, context as never) as Promise<string>;
   assert.equal(JSON.parse(await run('memory_find', {})).items[0].text, `看 ${LINE}`);
   assert.equal(JSON.parse(await run('memory_read', { ref: 'c:1' })).content, LINE);

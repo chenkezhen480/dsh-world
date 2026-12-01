@@ -50,6 +50,7 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
   const failures = new Map<string, unknown>();
   const faults = new Faults();
   let tail = Promise.resolve();
+  let resume: { at: number; live: ReadonlyMap<SessionId, number> } | undefined;
   /**
    * What her live sessions published past the archive's position, so a replay need not reopen the stored log: the
    * host decodes and freezes the whole log on every open, and on every read after it changed, which for a home that
@@ -71,10 +72,12 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
   }
 
   /** Her conversation records in one page of a session's log, and the turn its last turn start leaves. */
-  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number, skip: boolean) {
+  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number) {
+    const firstLiveEvent = resume?.live.get(source.header.id);
     const records = events.flatMap(event => {
       if (event.type === 'turn/start') turn = event.data.turn;
-      return skip ? [] : extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn }).map(record => {
+      if (resume && (firstLiveEvent === undefined ? event.time < resume.at : event.seq < firstLiveEvent)) return [];
+      return extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn }).map(record => {
         const delivery = record.wechatDelivery ? store.delivery(record.recordId) : undefined;
         return delivery ? { ...record, ...wechatDeliveryPatch(record, delivery) } : record;
       });
@@ -88,7 +91,7 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     if ((events[0]?.seq ?? live.seq) !== nextSeq || (events.at(-1)?.seq ?? nextSeq - 1) + 1 !== live.seq) return false;
     for (let from = 0; from < events.length && archived(live.id); from += pageSize) {
       const page = events.slice(from, from + pageSize);
-      const copied = pageRecords(page, live, turn, false);
+      const copied = pageRecords(page, live, turn);
       turn = copied.turn; nextSeq = page.at(-1)!.seq + 1;
       await store.commitRecords(copied.records, { sessionId: live.id, nextSeq, turn });
     }
@@ -100,12 +103,12 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     const rest = observed.get(sessionId)?.filter(event => event.seq >= nextSeq);
     if (rest?.length) observed.set(sessionId, rest); else observed.delete(sessionId);
   }
-  /** Copies what the archive has not seen yet; `skip` moves past it without keeping it. */
-  async function copySource(sessionId: string, skip: boolean): Promise<void> {
+  /** Copies what the archive has not seen yet. */
+  async function copySource(sessionId: string): Promise<void> {
     const id = SessionId(sessionId);
     const live = ctx.sessions.get(id);
     try {
-      if (live && !skip && await copyObserved(live)) return;
+      if (live && await copyObserved(live)) return;
       if (live) await ctx.sessions.flush(live);
       // A deleted session keeps what it already archived; there is nothing left to replay.
       const handle = await ctx.sessionPersistence.open(id, 'read').catch(error => {
@@ -117,17 +120,17 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
         let { nextSeq, turn } = store.progress(id);
         while (true) {
           const { events } = await handle.read(nextSeq, pageSize);
-          if (!events.length || (!skip && !archived(sessionId))) break;
-          const copied = pageRecords(events, handle, turn, skip);
+          if (!events.length || !archived(sessionId)) break;
+          const copied = pageRecords(events, handle, turn);
           turn = copied.turn; nextSeq = events.at(-1)!.seq + 1;
           await store.commitRecords(copied.records, { sessionId: id, nextSeq, turn });
         }
       } finally { await handle.close(); }
     } finally { settleObserved(sessionId); }
   }
-  async function replay(sessionId: string, skip = false): Promise<void> {
+  async function replay(sessionId: string): Promise<void> {
     try {
-      await copySource(sessionId, skip);
+      await copySource(sessionId);
       failures.delete(sessionId); faults.clear(sessionId);
     } catch (error) {
       dirty.delete(sessionId);
@@ -139,12 +142,6 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
       failures.set(sessionId, error);
       throw error;
     }
-  }
-  /** Runs after every queued replay. */
-  function enqueue(work: () => Promise<void>): Promise<void> {
-    const job = tail.then(work);
-    tail = job.catch(error => { ctx.logger.error(error); });
-    return job;
   }
   function schedule(sessionId: string): Promise<void> {
     // Not archived itself, it still waits for the replays already queued, so its memory block is current.
@@ -160,11 +157,11 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     tail = job.catch(error => { ctx.logger.error(error); });
     return job;
   }
-  /** Replays what was missed, or passes over messages written while the world was stopped when `skip` is set. */
-  async function catchUp(skip = false, signal?: AbortSignal): Promise<void> {
+  /** Replays the eligible sessions that the host knows about. */
+  async function catchUp(signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return;
     // Keep the current replay in the queue so its transaction and file close finish before shutdown.
-    const replayOne = (id: string) => (skip ? enqueue(() => replay(id, true)) : schedule(id)).catch(() => {});
+    const replayOne = (id: string) => schedule(id).catch(() => {});
     try {
       // The host exposes a metadata inventory; every selected message log is still read in pages.
       const snapshots = await abortable(ctx.sessionPersistence.list({ signal }), signal);
@@ -201,8 +198,10 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     observe,
     catchUp,
     faults: () => faults.list(),
-    /** Moves past everything a session holds now without keeping it (said while her world was stopped). */
-    skip: (sessionId: string) => enqueue(() => replay(sessionId, true)),
+    /** Capture live offsets before a resume can admit new turns. Stored logs and process restarts use the saved time. */
+    resumeAt(at: number, captureLive: boolean): void {
+      resume = { at, live: new Map(captureLive ? ctx.sessions.list().map(session => [session.id, session.seq]) : []) };
+    },
     /** Waits for every queued replay; rejects while any session still has an unresolved failure. */
     async flush(): Promise<void> {
       let current: Promise<void>;

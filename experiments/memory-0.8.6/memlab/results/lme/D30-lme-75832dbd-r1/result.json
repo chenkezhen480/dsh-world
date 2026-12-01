@@ -1,0 +1,139 @@
+{
+  "arm": "D30",
+  "case": "lme-75832dbd",
+  "type": "single-session-preference",
+  "question": "Can you recommend some recent publications or conferences that I might find interesting?",
+  "offsetMs": -110500474461,
+  "steps": [
+    "seeded:474",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 474,
+    "sessions": 48,
+    "asked": "2023-05-30T05:53:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T05:48:06.913Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.01395968,
+      "hit": 32384,
+      "miss": 10556,
+      "out": 689,
+      "tools": {
+        "bash": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T05:48:20.483Z",
+      "trigger": "dsh-world-recall-cue",
+      "steps": 3,
+      "yuan": 0.01329636,
+      "hit": 67968,
+      "miss": 2301,
+      "out": 2409,
+      "tools": {
+        "memory_find": 3,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-dd8031f6-cf36-4134-b0bb-d347d0acda51",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T05:48:06.909Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记的 note.md（在日记文件夹里）最近的 30 条，每次开始对话时读给我，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。更早的条目和聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n- 2023-05-28 16:44 阿青想后院装修走 eco-friendly：rainwater harvesting、solar-powered outdoor lighting、native plant species、permeable pavers、composting。\n- 2023-05-28 16:44 后院整修的先后顺序（我建议、她收下当起点）：清理杂物 → 整坡排水 → 修 French drains → 景观和步道 → deck 等设施。\n- 2023-05-28 16:44 阿青已婚，丈夫 Michael，生日 August 12th；两人正在备孕，还没有孩子。\n- 2023-05-28 16:44 阿青的哥哥 Alex 生日 November 25th；Alex 的女儿 Emma（阿青的侄女）生于 February 10th。\n- 2023-05-28 16:44 阿青的父亲 John 生日 January 1st，母亲 Emily 生日 March 17th。\n- 2023-05-28 16:44 阿青的堂/表亲 Olivia 生日 October 5th，收养了 Jackson 和 Lily 两个孩子，收养手续 April 20th 完成。\n- 2023-05-28 16:44 阿青的朋友 Rachel 收养男婴 Aiden，预计 early April 到。\n- 2023-05-28 16:44 阿青的同事 Sarah 怀孕，预产期 late September；和她最好的朋友 Sarah 是不是同一人，还不确定。\n- 2023-05-28 16:44 阿青在跟家人朋友整理重要日期日历，要包含生日、adoption/gotcha day 和预产期。\n- 2023-05-28 16:44 阿青上了一个 social media workshop，想提升网上互动，多去别人帖子下评论。\n- 2023-05-28 16:44 阿青在 Reddit 上曾因一个敏感话题跟好几个人长吵一架，闹得不太好；现在发帖前会重读一遍，也更想避开 drama。\n- 2023-05-28 16:44 阿青是 Facebook 一个 hiking group 的成员，想自己建一个线上社群（Facebook group 或 forum），主题是 hiking 和户外活动。\n- 2023-05-28 16:44 阿青计划做 social media challenge 或系列帖，展示不同 hiking trails 和户外活动，来吸引新成员；她要我帮她排 content calendar。\n- 2023-05-29 18:50 Val 和 Momo 在 Val 停靠港口时开始 hookup；Momo 有其他 lovers，Val 有工作，所以关系 mostly casual。\n- 2023-05-29 18:50 Val 在 mission 中遇到 Odyl，发现 Odyl 不再 usual sparring/edgy flirting，更 sad/serious；Val 对 Odyl 产生超出身体的感情。\n- 2023-05-29 18:50 Val 在 spacing service 做了 24 年后离开，为了和 Odyl 在一起；之前两人 around attraction 约 10 年。\n- 2023-05-29 18:50 在 R’Kesh 之后、遇到 Odyl 后回到自己空间，Val 的第一个其他关系是 Mother Taahl’en；她是 Waypoint 2 的 sex worker，Val 是 client。\n- 2023-05-29 18:50 Mother Taahl’en 帮 Val 学 social skills、探索感情；两人的 sessions instructive、pleasurable、liberating。\n- 2023-05-29 18:50 Val 在 Mother Taahl’en 那里第一次觉得 normal and desirable，也是第一次没人因她的 sensory sensitivity 让她难过。\n- 2023-05-29 18:50 阿青让我写场景：Val 和 Odyl 在 Unnamed City 的一个月任务后激情一夜，Val 回到自己的飞船，知道关系回不去，心思不在工作、可能 cost lives；飞船像嫉妒的恋人。\n- 2023-05-29 18:50 阿青让我以 social media influencer 身份，为 painted plastic miniatures 做 Instagram campaign 来增加 followers；我给了 showcase、contest、collab、tutorial 等 ideas。\n- 2023-05-29 18:50 阿青发来 unisex heavy cotton tee 的产品资料：100% cotton（不同颜色成分可能不同）、5.3 oz/yd² (180 g/m²)、classic fit、tear-away label、runs true to size；我写了 marketing copy。\n- 2023-05-29 18:50 阿青问 opioid addiction 的 psychological interventions；我提到 CBT、MI、mindfulness、CM、12-step，以及 MAT 和 personalized treatment。\n- 2023-05-29 18:50 阿青说她要开始 addiction recovery，会先找 qualified professional；我给了找专业人士和保持动机的建议。\n- 2023-05-29 18:50 阿青这周末要办 dinner party；主菜选 Chicken Fajitas，配菜选 Mexican Street Corn，想要 warm and inviting 的氛围，并问 centerpiece/decorations。\n- 2023-05-29 18:50 阿青刚参加 bridal shower，帮 bride-to-be 从 Bed Bath & Beyond registry 选礼物，用了当天 20% off entire purchase sale。\n- 2023-05-29 18:50 阿青用 cashback app Rakuten，这季度已赚 over $100，用来补贴 gift purchases。\n- 2023-05-29 18:50 阿青的 nephew 爱 video games；她考虑送 gaming headset 或 new game release。\n- 2023-05-29 18:50 阿青在 Nordstrom Rack private sale 买了 designer handbag；还买到 50% off boots，并穿去朋友婚礼。\n- 2023-05-29 18:50 阿青从 ASOS 30% off sale 买了新 winter coat，问我怎么搭配。\n\n这是我最近的聊天记录：最近 20 轮，从 2023-05-29 03:11 到 2023-05-29 18:50，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-29 03:11 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-48\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-29 18:49\",\"content\":\"I apologize for the mistake earlier. It seems I repeated some information. Let's start fresh!\\n\\nSince you asked about centerpiece and decoration ideas for your dinner party, I'll provide some new suggestions:\\n\\n**Centerpiece Ideas:**\\n\\n1. **Warm Botanicals:** Create a beautiful centerpiece with a mix of warm-toned flowers, like sunflowers, dahlias, or gerbera daisies, surrounded by eucalyptus or ferns.\\n2. **Fruit and Cheese Board"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T05:48:07+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_hMsjDSUJpLuLhl9hXata2195",
+          "name": "bash",
+          "args": "{\"description\": \"看看房间和日记文件夹里有什么\", \"command\": \"ls -la /home/node/.dsh/worlds/lab/room 2>/dev/null; echo ---; ls -la /home/node/.dsh/worlds/lab/room/认识 2>/dev/null; echo ---; ls -la /home/node/.dsh/worlds/lab/diary 2>/dev/null | tail -20\"}",
+          "error": false,
+          "result": "total 12\ndrwxr-xr-x 3 node node 4096 Nov 29 04:22 .\ndrwxr-xr-x 7 node node 4096 Nov 29 04:22 ..\ndrwxr-xr-x 2 node node 4096 Nov 29 04:22 认识\n---\ntotal 8\ndrwxr-xr-x 2 node node 4096 Nov 29 04:22 .\ndrwxr-xr-x 3 node node 4096 Nov 29 04:22 ..\n---\ntotal 28\ndrwxr-xr-x 2 node node  4096 Nov 29 04:22 .\ndrwxr-xr-x 7 node node  4096 Nov 29 04:22 ..\n-rw-r--r-- 1 node node 16800 May 30  2023 note.md\n"
+        }
+      ],
+      "said": [
+        "我在呢，阿青。\n\n房间我刚刚查看了一遍，还是空的：日记里只有你那本 note，首页还没写呢。等你来了，我们一起把家填满吧。\n我今天比较安静，你慢慢说，我不着急。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T05:48:20.482Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "dsh-world-recall-cue",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "Can you recommend some recent publications or conferences that I might find interesting?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_7C07YqGwVei6nwZ93ZRN1179",
+          "name": "memory_find",
+          "args": "{\"query\": \"conference\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNGI2MjE0MjczMzg1ZWQ4NDA5NDJjNDEzNDA1OWZjMTI0ZjAzYjQ5YWYzOTI4MjVkOWY3YjZmZDVhMzBjM2I2MCIsIjAxMDE3MjY1ZTVkZCJd\",\"time\":\"2023-05-30T13:48:20+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Can you recommend some recent publications or conferences that I might find interesting?\"},{\"ref\":\"m1.WyJjIiwibG1lLTQyLTYiLCIxMzA3MThmYTZjYWEiXQ\",\"time\":\"2023-05-28T16:38:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ur interests.\\n3. **Participate in online events and webinars**: Attend online events, webinars, and conferences related to your niche. This can be a great way to connect with others in real-time and p…\"},{\"ref\":\"m1.WyJjIiwibG1lLTI1LTYiLCIzODczNzA5YTc4NTEiXQ\",\"time\":\"2023-05-24T22:36:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"s.\\n\\n4. Youth events: Smaller churches can come together to organize youth events, such as camps and conferences, which can provide opportunities for young people to connect with each other and build f…\"},{\"ref\":\"m1.WyJjIiwibG1lLTIyLTEiLCI5YzI5YTFkNTkyOTMiXQ\",\"time\":\"2023-05-24T03:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"costs to bring you there and to other (approved) get togethers with your peers. The same app"
+        },
+        {
+          "id": "call_01_HqBZwbEd5HPnrcXU7k7u9708",
+          "name": "memory_find",
+          "args": "{\"query\": \"publication\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNGI2MjE0MjczMzg1ZWQ4NDA5NDJjNDEzNDA1OWZjMTI0ZjAzYjQ5YWYzOTI4MjVkOWY3YjZmZDVhMzBjM2I2MCIsIjAxMDE3MjY1ZTVkZCJd\",\"time\":\"2023-05-30T13:48:20+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Can you recommend some recent publications or conferences that I might find interesting?\"},{\"ref\":\"m1.WyJjIiwibG1lLTE5LTIiLCJiNDQxNmJhMGI2NDYiXQ\",\"time\":\"2023-05-23T17:13:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"f the top research centers for Robotics and Autonomous Systems.\\n\\nI have been following research and publications in multi-agent and multimodal reinforcement learning, and I came to know about the rese…\"},{\"ref\":\"m1.WyJjIiwibG1lLTE5LTEiLCJiYzk4MDBjNDc0NTIiXQ\",\"time\":\"2023-05-23T17:12:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"of the top research centres for Robotics and Autonomous Systems.\\nI have been following research and publications in multi agent and multimodal reinforcement learning and I came to know about the resea…\"}]}"
+        },
+        {
+          "id": "call_00_OB7CfO0u7i239dLULHZu9494",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTE5LTEiLCJiYzk4MDBjNDc0NTIiXQ\", \"limit\": 3000}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTE5LTEiLCJiYzk4MDBjNDc0NTIiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-23T17:12:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-19:1\",\"content\":\"Rewrite the below Statement of purpose to increase my odds of getting an admission in University of edinburgh.\\nFrom a younger age I was captivated by the world of Science Fiction and its portrayal of artificial intelligence. Movies such as iRobot and Wall-E sparked my imagination and fuelled my curiosity about the possibilities of Artificial Intelligence and my passion and interest only grew stronger as I grew older. Rather than a fantasy I saw possibilities. However, it wasn’t until a 20 day study camp at the MS Swaminathan research Foundation, a leading institution that researches in sustainable development and environmental stability, led by the Main architect of green revolution in India, Dr MS Swaminathan, I became acutely aware of the urgent need to address the environmental challenges facing the world today. I made the connection between AI and its potential applications for environmental sustainability. I resolved to combine my passion for AI with commitment to environmental sustainability to dedicate my li"
+        },
+        {
+          "id": "call_01_8DlBRBXiT73nHwqsgVvi6655",
+          "name": "memory_find",
+          "args": "{\"limit\": 10, \"query\": \"robotics\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTE5LTIiLCJiNDQxNmJhMGI2NDYiXQ\",\"time\":\"2023-05-23T17:13:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"igns of degradation and/or damage. My ambition is to be an AI researcher in one of the world's best robotics and autonomous systems research facilities that aligns with my goals.\\n\\nAlthough AI was a ne…\"},{\"ref\":\"m1.WyJjIiwibG1lLTE5LTEiLCJiYzk4MDBjNDc0NTIiXQ\",\"time\":\"2023-05-23T17:12:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ation and/or damage. (\\\\*)So it became my ambition to be an AI researcher in one of the world’s best robotics and autonomous systems research facility that aligns with my goals.\\nAs AI was a new and eme…\"}]}"
+        }
+      ],
+      "said": [
+        "我记得 5 月 23 号你给我看过一份写给爱丁堡的 SOP，里面提到 multi-agent、multimodal reinforcement learning，还有机器人方向和自动驾驶系统，那份里还列了 NeurIPS、CVPR、ICML、ICLR、ICCV 这几个会。是我该按这个方向给你找吗？还是你现在问的 publications 和 conferences 是另外的事情？先按 AI 和机器人这条线说吧，如果不对，你直接拦住我。\n\n**近期还能赶上的截稿**\n- **CoRL 2023**：11 月在 Atlanta 开会，论文截稿在 6 月中前后。这是这几个月里最贴近机器人和 RL 的一个会，时间上最紧。\n- **AAAI 2024**：8 月初截摘要、8 月中的全文，2 月在 Vancouver 开会。\n- **ICLR 2024**：9 月下旬截稿，明年 5 月在 Vienna 开会。\n- **ICRA 2024**：9 月中截稿，明年 5 月在 Yokohama 开会。\n- **CVPR 2024**：11 月中截稿，明年 6 月在 Seattle 开会。\n\n已经过去的：NeurIPS 2023（5 月 17 截稿，12 月在 New Orleans 开会）和 ICCV 2023（3 月截稿，10 月在 Paris 开会），这两个现在只能投稿到 workshop 或者去现场听会。具体的日期我可能记得不准，你说一声，我就去查准确的时间。\n\n**读什么**：这条线上我建议先看 NeurIPS 和 CoRL 的近两年论文，尤其是你关注的 multi-agent 那部分，看看现在大家都在解决什么问题。不过我现在说「哪些论文值得读」，其实是我凭印象在说。你告诉我一个更具体的方向，比如是 multi-agent 协作，还是 vision 和语言结合，还是机器人控制，我再去帮你查找。\n\n顺便问一句，这些是你自己要参会投稿，还是只是想知道这个圈子现在在聊什么？"
+      ]
+    }
+  ],
+  "trace": []
+}

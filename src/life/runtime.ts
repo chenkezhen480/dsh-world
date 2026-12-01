@@ -16,7 +16,7 @@ import { inWorld } from '../sourceArchive.ts';
 import type { WorldConfig } from '../types.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
-import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, unplannedText, wakeText } from './alarm.ts';
+import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, unplannedText, wakeText } from './alarm.ts';
 import { summarizeSince } from './activity.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
@@ -52,6 +52,8 @@ export interface LifeDeps {
   alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>;
   /** Read-only facts appended after the evening review is rendered: what her wiki is missing. */
   reviewContext?: () => string | undefined | Promise<string | undefined>;
+  /** Whether the archive has readable chat in this half-open range. */
+  reviewHasConversations(from: number, to: number): boolean;
   /** More tools for her home whose set changes at run time; registered again when the revision moves. */
   homeTools?: { tools(agent: Agent): readonly ToolDefinition[]; revision(): string };
   photos?: () => PhotoStore;
@@ -303,9 +305,11 @@ export function createLifeRuntime(deps: LifeDeps) {
     };
     const existing = (dir: string) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
     return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, now => {
+      const range = reviewWindow(review.day, timeZone);
       const text = reviewText(review, now, {
+        ...range, hasConversations: deps.reviewHasConversations(range.from, range.to),
         ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
-        diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir),
+        diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir), ...withValue('noteFile', options.noteFile),
       }, timeZone, wake(), alarmMessages(), templateValues());
       return wiki ? `${text}\n\n${wiki}` : text;
     }, () => deps.afterReview?.());
@@ -440,7 +444,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     ...(deps.homeTools ? { extras: deps.homeTools } : {}),
     inWorld: agent => !stopped && includes(agent.session),
     isHome: agent => agent.id === state.homeSessionId,
-    // The rules for her own files, in one place: closed diary days, and her wiki written only at home.
+    // Closed diary days stay as written, and her wiki has a single writer at home.
     guard: ({ name, arguments: args, agent }) => {
       const today = formatLocalTime(clock(), timeZone).slice(0, 10), cwd = agent?.session.header.cwd ?? options.roomDir;
       return closedDiaryRefusal(name, args, options.diaryDir, cwd, openDiaryDays(today), today)

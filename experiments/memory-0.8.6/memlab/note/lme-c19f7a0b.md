@@ -1,0 +1,85 @@
+- 2023-05-20 17:30 阿青出生在 Manila, Philippines，想把自己的一些文化介绍给妻子家人。
+- 2023-05-20 17:30 阿青计划去 New York City 看望妻子的家人。
+- 2023-05-20 17:30 阿青打算在 NYC 给妻子家人做 adobo 和 sinigang，问过 patis、suka 怎么用，也要过菲律宾甜点推荐。
+- 2023-05-20 17:30 阿青在考虑为孩子将来的教育费用设一个 trust fund，打算先一次性投入一笔钱，再咨询 estate planning attorney，可能投一部分股票。
+- 2023-05-20 17:30 阿青发来一段 Brisbane 建筑律师 Becker Watt 的介绍（电话 07 3269 4888），问什么处境的房主会觉得这些内容有用。
+- 2023-05-20 17:30 阿青在练阅读理解，做的是 Stone Age 寿命那篇的题 25–30；之后说换新文章，让我忘掉前一篇。
+- 2023-05-21 12:00 阿青在 April 20th 拍了 blooming flowers and trees，第一次尝试 macro photography，想提高 close-up 拍花技巧。
+- 2023-05-21 12:00 阿青用 Lightroom 和 Photoshop 修图/整理照片，开始把照片发到 social media，反馈很鼓励；也在试不同 presets 和 editing techniques。
+- 2023-05-21 12:00 阿青想做一个 cohesive 的 photo series/photo essay，并考虑从系列照片做 photo book/album；问过设计和印刷服务。
+- 2023-05-21 12:00 阿青对 Udemy 的 Photography Masterclass（Evan Sharboneau 教，92% off）感兴趣，问过额外费用和要求，还没说已购买。
+- 2023-05-21 12:00 阿青计划 next weekend 去露营，正在找 eco-friendly 装备：biodegradable soap/shampoo/dish soap、reusable utensils/plates、biofuel/低排放炉、reusable coffee filter。
+- 2023-05-21 12:00 阿青过去三个月在减少碳足迹、改用 eco-friendly 产品，已看到 waste output 明显减少；最近买了 refillable glass bottle 的 all-purpose cleaner，用 natural essential oils。
+- 2023-05-21 12:00 阿青在为 sister 的生日做 crochet blanket；生日在 two weeks 后（按 2023-05-21 算约 2023-06-04），每 weekend 做 5-6 hours，目前约 halfway，计划 this weekend 开始 single crochet border。
+- 2023-05-21 12:00 阿青 this weekend 要整理 craft room；最近从 IKEA 买了新 shelving unit，准备按类型和颜色收纳 craft supplies。
+- 2023-05-21 12:00 阿青在找 kitchen appliances 的 deals（BestBuy/HomeDepot），用 RetailMeNot；想买 Breville BDC600 Precision Coffee Maker，并想用价格追踪服务盯这款。
+- 2023-05-21 12:00 阿青的 puppy Rocky 周六上午上 puppy training classes，正在学 sit 和 stay。
+- 2023-05-21 12:00 阿青需要每天帮 Luna 刷牙；Luna 的 litter box 每天 scoop solid waste，7-10 天彻底换一次，并打算用 Habitica 设提醒。
+- 2023-05-21 12:00 阿青用 habit-tracking app 追踪社交媒体使用，目标每天不超过 1 hour；打算试 Habitica。
+- 2023-05-21 12:00 阿青周日留给 relaxation 和 errands；其他时间 schedule 比较 flexible。
+- 2023-05-21 12:00 阿青想给 Rocky 和朋友的狗 Bella 安排更多 playdates；上周它们一起玩得很开心。
+- 2023-05-22 23:13 阿青说自己 limited mobility（行动不便），在找 Taipei 对轮椅友好的观景地点、景点、餐厅和夜市。
+- 2023-05-22 23:13 阿青从 January 2nd 起重新开始去健身房；现在一周排 gym 和 yoga，中间留休息日，接受了周一 gym、周二 yoga、周三休息、周四 gym、周五 yoga、周六休息、周日 gym 的安排。
+- 2023-05-22 23:13 阿青练上半身多（push-ups、bicep curls、tricep dips），肩和胸最近有点紧，问过针对肩、胸、triceps 的拉伸动作。
+- 2023-05-22 23:13 阿青的 recorder 有裂痕，决定不自己修、送专业维修；问过保养方法、清洁液和油，以及保养套件品牌（Yamaha、Aulos、Hohner、Woodi USA、Recorder Workshop）。
+- 2023-05-22 23:13 阿青想开始记录 progress photos 和 measurements，问过 habit-tracking app（Habitica、Strides、HabitBull、MyFitnessPal、Progress）。
+- 2023-05-22 23:13 阿青想练 active listening，打算和人说话时先把手机收起来，还问过保持专注的其他办法。
+- 2023-05-23 20:39 阿青的 Sweet Baby Ray's BBQ sauce 用完了，要补货；他说是 6 月 17 日周六在朋友家吃完的，这个日期和现在对不上，需要确认。
+- 2023-05-23 20:39 阿青最近照网上的食谱做了 Korean-style BBQ beef short ribs，觉得好吃；正在试不同的 marinade 和调味组合。
+- 2023-05-23 20:39 阿青第一次用 apple wood chips，烤鸡有果香；在试各种 wood chips 配 Korean-style BBQ。
+- 2023-05-23 20:39 阿青打算近期办自己的 BBQ party，想买能坐下很多人的新 patio set；菜单里有 bulgogi 和 galbi，还要给不吃肉的朋友准备素食选项。
+- 2023-05-23 20:39 阿青工作日大约 6:30 pm 到家，然后做晚饭、做瑜伽；周二和周四各留一小时学语言，时间固定，进展慢但稳。
+- 2023-05-23 20:39 阿青在找新的 language learning podcast，还没挑定。
+- 2023-05-23 20:39 阿青想按 must-do、should-do、nice-to-do 分类安排一周的任务，也准备提前备菜省时间；他喜欢 one-pot pasta 和 chicken fajitas，下班到开饭之间大约有一小时。
+- 2023-05-24 02:10 阿青在 February 10th 参加当地书店的 Jennifer Weiner 新书 "Who Did It" 读书活动，和她当面讨论并拿到签名书；阿青是 Jennifer Weiner 前作的粉丝。
+- 2023-05-24 02:10 阿青上周参加 Facebook Live 的线上读书会，讨论 Celeste Ng 的 "Little Fires Everywhere"。
+- 2023-05-24 02:10 阿青想加入 Goodreads 的 Fantasy Book Club，问过怎么加入和参与讨论。
+- 2023-05-24 02:10 阿青决定从纸质笔记本开始做 reading journal，自己设计 template，想记录阅读习惯、反思读过的书。
+- 2023-05-24 02:10 阿青最近参加本地一位 debut author 的 book launch party，那本小说叫 "The Last Letter"；她想多读 debut authors 的书。
+- 2023-05-24 02:10 阿青已读过 "The Seven Husbands of Evelyn Hugo" 并很喜欢，正在和 friend Emily buddy-reading 这本书。
+- 2023-05-25 23:27 2023-05-25 阿青最近离婚，正在把名字改成 Emily Rose Thompson，前夫是 John Wilson；正在把各处的账号和证件记录改成新名字。
+- 2023-05-25 23:27 2023-05-25 阿青还没更新 alma mater 的名字记录，需要寄 certified copy of divorce decree/name change decree 和带新名字的政府 ID 给 registrar 或 alumni relations。
+- 2023-05-25 23:27 2023-05-25 阿青在挑记账工具，倾向用 Mint，也问过 farmers market、garage sale 这类现金消费怎么记进去。
+- 2023-05-25 23:27 2023-05-25 阿青把牙膏从 $10 的 name-brand 换成 Target 的便宜款，在继续削减 luxury spending。
+- 2023-05-25 23:27 2023-05-25 阿青买衣服从 designer boutiques 转到 H&M、Zara 这类 fast fashion，同时关注可持续品牌，对 Everlane 和 Patagonia 特别感兴趣。
+- 2023-05-25 23:27 2023-05-25 阿青第一次去欧洲旅行，在排 itinerary：London、Paris、Rome、Barcelona、Amsterdam、Berlin、Vienna、Athens；问过便宜住宿和本地餐厅。
+- 2023-05-25 23:27 2023-05-25 阿青在写 Python 的 Tournament 类做 NCAA 比赛预测，新增 select_winner_simple，重构出 is_upset、Team.is_better_than、get_midpoint_win_rate。
+- 2023-05-25 23:27 2023-05-25 阿青在做加密货币行情预测系统，数据源是 Coinbase、Reddit、Twitter，用 Postgres 存数据；组件定为 data ingest、data processing、statistical analysis、ML、prediction、result scaling、web front end、monitoring and log aggregation，现在
+- 2023-05-25 23:27 2023-05-25 阿青想养成早起习惯，总是按 snooze 按钮，问过怎么改；我建议把闹钟放远离床、用渐强音量、每天提前 15-30 分钟。
+- 2023-05-26 17:28 阿青上周用 hickory wood chips 熏了 beef brisket 4 小时，很嫩很入味；干 rub 是 salt、pepper、garlic powder、paprika，smoker 225–250°F 熏 4–5 小时到内部 160°F，还用水盘保湿。
+- 2023-05-26 17:28 阿青那次 brisket 配的是 coleslaw 和 baked beans，家人很喜欢；他现在正计划再办一次 backyard barbecue，想试 grilled corn on the cob 和 collard greens。
+- 2023-05-26 17:28 阿青计划去 Washington state 的 North Cascades National Park 自驾，4–5 天，中途在 Bavarian 风格的 Leavenworth 停一下。
+- 2023-05-26 17:28 阿青打算住 Leavenworth 的 downtown，方便逛商店和餐厅，想吃德国菜 schnitzel、sauerkraut 和德国啤酒，说不太在意吵。
+- 2023-05-26 17:28 阿青 early April 一个人开车去了 San Francisco，从 Portland 出发约 10 小时，中途在 Ashland 吃午饭。
+- 2023-05-26 17:28 阿青的相机是 Sony Alpha a6400，最近在练 continuous autofocus 拍小孩；上个月家庭聚会拍了 niece 和 nephew 在后院玩的照片。
+- 2023-05-26 17:28 阿青上个月一个人去 Red Rock Canyon 徒步，用 Lightroom 花了约 2 小时修那批照片，很满意，还试了 manual focus。
+- 2023-05-26 17:28 阿青参加了本地社区中心的 photography workshop，学 composition 和 lighting，具体是 rule of thirds 和 leading lines。
+- 2023-05-26 17:28 阿青打算做一个为期一个月的每日摄影项目，每天拍一张代表日常生活的照片，想借这个练出自己的风格。
+- 2023-05-26 17:28 阿青早上 routine 想找 educational content，选定了 Ali Abdaal 的 “How to Prioritize Tasks Effectively” 和 “How to Set Goals That You'll Actually Achieve”，还想看 Crash Course、Vsauce、Kurzgesagt。
+- 2023-05-26 17:28 阿青问某位「this famous dancer」的编舞风格却没说是谁，我追问名字后他不太高兴，觉得我该自己从上下文推断出来。
+- 2023-05-27 20:23 阿青上个月升级了 desktop computer 的 RAM，效果明显；现在能同时跑 Adobe Premiere Pro 剪 4K 素材和玩 Overwatch、League of Legends 不卡。
+- 2023-05-27 20:23 阿青的 laptop 现在 8GB RAM，考虑升到 16GB；也在删旧文件、卸载不用的 app 清理存储。
+- 2023-05-27 20:23 阿青已开始用 cloud-based backup service 存重要文件。
+- 2023-05-27 20:23 阿青在商场 outlet store 花 $80 买了新 backpack，准备下个月去 New York City 短途旅行轻装用；上次去 Boston 只带 carry-on、没带备用衣服，这次会带备用袜子、内衣、轻便上衣，不带 hair dryer 和 straightening iron，零食带 energy bars、nuts、dried fruits、instant oatmeal。
+- 2023-05-27 20:23 阿青在周六早上的 farmers' market 卖 granola，生意很好；现在想扩展产品线，加 savory 的 flavored nuts。
+- 2023-05-27 20:23 阿青在考虑 flavored nuts 的定价，问该不该和 granola 同价。
+- 2023-05-27 20:23 阿青考虑给 flavored nuts 做 3-batch bundle 打 10% 折扣，也在考虑 15% off 的 "Saturday Morning Farmers' Market Bundle"（best-selling flavors + 新鲜水果和坚果）。
+- 2023-05-27 20:23 阿青想更新 social media，多发照片和 behind-the-scenes 内容，问过 Instagram 技巧。
+- 2023-05-27 20:23 阿青想给 farmers' market 摊位买新 tent 和装饰，让陈列更好看。
+- 2023-05-27 20:23 阿青在卧室加植物：Snake Plant 放 nightstand，Peace Lily 放窗边架子；问过浇水、土壤和换盆，打算给 Snake Plant 换口径和现在差不多的盆。
+- 2023-05-27 20:23 2023-05-27 阿青问我他三周末前在 town square 的 farmers' market 是周几，我答 Saturday，但笔记里没有这条依据，待确认。
+- 2023-05-28 00:14 阿青最近常听 indie rock，尤其 Arctic Monkeys 和 Foo Fighters；通勤开车时听音乐，用 Spotify 的 Discover Weekly 发现新艺人。
+- 2023-05-28 00:14 阿青想重新弹吉他，自称 beginner，问过 tips 和资源；还没说已经怎么开始练。
+- 2023-05-28 00:14 阿青说最近音乐在激励他重新开始写自己的音乐，问过 songwriting 和 lyric writing 的 tips/resources。
+- 2023-05-28 00:14 阿青想找音乐博客和播客来跟进最新音乐新闻和 releases，问过推荐；还没说选定了哪些。
+- 2023-05-29 23:07 阿青在城里吃过 three different Korean BBQ restaurants，最喜欢 Hwang's bulgogi。
+- 2023-05-29 23:07 阿青计划中的 Korean-themed dinner party 菜单具体为 bulgogi，配 gochujang ssamjang 和 banchan，考虑用 short-grain rice（Korean japonica/Calrose/Mochigome）。
+- 2023-05-29 23:07 阿青 last Sunday 参加 Baptist Church 的 evening service，guest pastor 的 forgiveness 讲道让他有共鸣，他考虑参加 weekly prayer meetings。
+- 2023-05-29 23:07 阿青想 regularly volunteer at food bank near his place；该 food bank 靠近 St. Mary's Church，他 three Sundays ago 在那里参加 special mass；他在了解 sorting/packing/distribution 任务和 training，尚未开始。
+- 2023-05-29 23:07 阿青 last week 和一位 graphic designer 朋友在 social media 互相推广各自服务，合作成功；他想继续找 collaborator/partner。
+- 2023-05-29 23:07 阿青计划做 social media campaign 推广 freelance writing services，倾向 "Before and After" post，准备用 Canva 做对比图并写 caption。
+- 2023-05-29 23:07 阿青打算找 guest blogging opportunities，先搜索并联系他 niche 的 industry leaders。
+- 2023-05-29 23:07 阿青在考虑做 lead magnet 吸引 freelance writing clients，尚未定类型。
+- 2023-05-29 23:07 阿青喜欢 The Last of Us，特别欣赏 Troy Baker 演的 Joel；他在找 storytelling 和 voice acting 好的游戏。
+- 2023-05-30 16:53 2023-05-30 阿青决定从今天起改成饭前冥想，问过初学者用 guided meditation 有没有帮助。
+- 2023-05-30 16:53 2023-05-30 阿青关注新西兰毛利文化被殖民冲击后的恢复与和解，觉得其他国家也能借鉴新西兰的做法。

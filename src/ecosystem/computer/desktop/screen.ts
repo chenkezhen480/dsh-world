@@ -32,15 +32,27 @@ export function createScreen(deps: {
   const hands = wrap(deps.hands), eyes = wrap(deps.eyes);
   const recording = createRecording({ call: hands, ...(deps.secondMs === undefined ? {} : { secondMs: deps.secondMs }) });
   const windows = async () => ((await eyes('windows')).windows as Listed[] | undefined) ?? [];
+  async function sendInput(op: string, args: Record<string, unknown>, foreground: number | undefined) {
+    try { return await hands(op, { ...args, foreground }); }
+    catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('foreground window changed')) throw error;
+      actions.forget();
+      throw new Error('最前面的窗口在发送输入时换了，先 desktop shot 看看现在的样子', { cause: error });
+    }
+  }
   const actions = createActions({
     kind: 'screen', settleMs: deps.settleMs ?? SETTLE_MS, unseen: '还没看过屏幕：先 desktop shot', subject: () => '整个屏幕',
     picture: async framing => ({ shot: await hands('screen', { ...framing }) }),
+    front: async () => {
+      const listed = await eyes('windows'), hwnd = Number(listed.foreground);
+      return { hwnd, title: (listed.windows as Listed[] | undefined)?.find(window => window.hwnd === hwnd)?.title };
+    },
     input: {
-      click: (at, how) => hands('rclick', { ...at, ...how }),
-      drag: (from, to, how) => hands('rdrag', { x: from.x, y: from.y, x2: to.x, y2: to.y, ...how }),
-      type: text => hands('rtype', { text }),
-      key: (key, hold) => hands('rkey', { ...key, ...(hold === undefined ? {} : { hold }) }),
-      scroll: (at, up, right) => hands('rscroll', { ...at, up, right }),
+      click: (at, how, foreground) => sendInput('rclick', { ...at, ...how }, foreground),
+      stroke: (points, how, foreground) => sendInput('rstroke', { xs: points.map(point => point.x), ys: points.map(point => point.y), ...how }, foreground),
+      type: (text, { at, submit, foreground }) => sendInput('rtype', { text, ...at, submit }, foreground),
+      key: (key, hold, foreground) => sendInput('rkey', { ...key, ...(hold === undefined ? {} : { hold }) }, foreground),
+      scroll: (at, up, right, foreground) => sendInput('rscroll', { ...at, up, right }, foreground),
     },
   });
 
@@ -64,21 +76,28 @@ export function createScreen(deps: {
 
   const watch = watching({
     recording, what: () => '整个屏幕', keep: '',
-    target: async () => ({
-      key: 'screen', app: '屏幕',
-      capture: async (file, edge) => String((await hands('screen', { file, edge, grow: 1, x: 0, y: 0, w: 0, h: 0, markX: -1, markY: -1 })).print ?? ''),
-      space: () => hands('rkey', { vk: VK.space, modifiers: [] }),
-    }),
+    target: async () => {
+      const foreground = Number((await eyes('windows')).foreground);
+      return {
+        key: `screen:${foreground}`, app: '屏幕',
+        capture: async (file, edge) => String((await hands('screen', { file, edge, grow: 1, x: 0, y: 0, w: 0, h: 0, marks: [] })).print ?? ''),
+        space: () => sendInput('rkey', { vk: VK.space, modifiers: [] }, foreground),
+      };
+    },
   });
-  const run: Record<string, (input: DesktopInput) => Promise<DesktopResult>> = {
-    record: input => watch.record(input), stop: () => watch.stop(), review: input => watch.review(input),
-    open: input => open(input.app), ...actions.run,
+  const run = {
+    record: (input: DesktopInput) => watch.record(input), stop: () => watch.stop(), review: (input: DesktopInput) => watch.review(input),
+    open: (input: DesktopInput) => open(input.app), ...actions.run,
   };
   // The sign covers the whole screen here, and lives in the administrator helper so its stop key is heard over any window.
   const sign = createSign({ call: (op, args) => deps.hands.call(op, args), target: () => 0, ...(deps.companion ? { companion: deps.companion } : {}), ...(deps.signFault ? { signFault: deps.signFault } : {}) });
   const turns = createTurns<DesktopInput>({ run, sign, recording, app: () => front, lingerMs: deps.lingerMs ?? SCREEN_LINGER_MS });
   return {
-    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, release: turns.release, halted: turns.halted,
+    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, halted: turns.halted,
+    release(): void {
+      if (turns.halted()) void hands('resumeInput').catch((error: Error) => deps.signFault?.(error.message));
+      turns.release();
+    },
     /** When foreground mode is turned off: what she saw and recorded goes with it. */
     reset(): void { actions.forget(); front = undefined; recording.clear(); turns.reset(); },
   };

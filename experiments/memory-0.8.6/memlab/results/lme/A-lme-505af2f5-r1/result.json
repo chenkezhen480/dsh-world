@@ -1,0 +1,103 @@
+{
+  "arm": "A",
+  "case": "lme-505af2f5",
+  "type": "single-session-preference",
+  "question": "I was thinking of trying a new coffee creamer recipe. Any recommendations?",
+  "offsetMs": -110345453289,
+  "steps": [
+    "seeded:501",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 501,
+    "sessions": 53,
+    "asked": "2023-05-30T12:16:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T12:11:03.718Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.053108480000000007,
+      "hit": 10624,
+      "miss": 51200,
+      "out": 424,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T12:11:18.323Z",
+      "trigger": "DSH：I was thinking of trying…",
+      "steps": 2,
+      "yuan": 0.00681288,
+      "hit": 124544,
+      "miss": 1598,
+      "out": 681,
+      "tools": {
+        "memory_find": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-485c2ac5-1329-4902-88f7-7f4c24dda9e2",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T12:11:03.714Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 03:27 到 2023-05-30 19:31，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 03:27 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-53\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 19:30\",\"content\":\"I'm thinking of adding some hemp seeds to my guava oatmeal for an extra boost of protein and omega-3s. How much hemp seeds would you recommend adding to my oatmeal, and do you have any tips on how to incorporate them?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 19:31\",\"content\":\"Hemp seeds are an excellent addition to your guava oatmeal, providing a nutty flavor, extra protein, and a boost of omega-3s. Here's a recommended amount and some tips on how to incorporate them:\\n\\n**Recommended Amount:**\\n\\n* Start with 1-2 tablespoons of hemp seeds per serving. This will provide about 5-10 grams of protein and 1-2 grams of omega-3s.\\n\\n**Tips for Incorporating Hemp Seeds:**\\n\\n1. **Grind them up**: Hemp seeds can be a bit dense and crunchy, so grinding them in a coffee grinder or food processor can help them mix better with your oatmeal.\\n2. **Mix with liquid first**: Mix the ground hemp seeds with a small amount of liquid, such as almond milk or water, to create a paste. This will help them distribute evenly throughout your oatmeal.\\n3. **Add to oatmeal**: Mix the hemp seed paste with your cooked oatmeal, guava, and any other desired toppings.\\n4. **Start small**: If you're new to hemp seeds, start with a small amount (1 tablespoon) and adjust to taste. Some people may find the nutty flavor overpowering, so it's better to start slow.\\n5. **Store them properly**: Hemp seeds can go rancid quickly, so store them in an airtight container in the fridge or freezer to preserve their nutritional value.\\n\\n**Benefits of Hemp Seeds:**\\n\\n* High-quality protein source (about 20% protein by weight)\\n* Rich in omega-3 fatty acids (alpha-linolenic acid, or ALA)\\n* Good source of fiber, vitamins, and minerals (like magnesium, potassium, and iron)\\n* May help with heart health, inflammation, and digestion\\n\\nBy incorporating hemp seeds into your guava oatmeal, you'll not only add protein and omega-3s but also a nutty flavor and a satisfying crunch. Enjoy!\"}]}\n{\"session\":\"lme-53\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 19:28\",\"content\":\"I'm thinking of taking my guava oatmeal to the next level by adding some nuts or seeds for extra crunch and nutrition. What are some good options that would pair well with the guava and oatmeal?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 19:29\",\"content\":\"Adding nuts or seeds can elevate your guava oatmeal to a whole new level of deliciousness and nutrition. Here are some excellent options that pair well with guava and oatmeal:\\n\\n**Nuts:**\\n\\n1. **Walnuts**: Walnuts and guava are a match made in heaven! The rich, nutty flavor of walnuts complements the sweet, tropical taste of guava.\\n2. **Almonds**: Sliced or slivered almonds add a nice crunch and a touch of sweetness to your oatmeal. They're also a good source of protein and healthy fats.\\n3. **Pecans**: Pecans bring a rich, buttery flavor and a satisfying crunch to your oatmeal. They're also high in antioxidants and contain a variety of minerals.\\n\\n**Seeds:**\\n\\n1. **Chia Seeds**: You're already using chia seeds in your oatmeal, but adding more won't hurt! Chia seeds provide an extra boost of omega-3s, protein, and fiber.\\n2. **Flaxseeds**: Ground flaxseeds add a nutty flavor and a delicate crunch to your oatmeal. They're also high in omega-3s and fiber.\\n3. **Hemp Seeds**: Hemp seeds are a complete protein source, meaning they contain all nine essential amino acids. They also add a nutty flavor and a satisfying crunch.\\n\\n**Other Options:**\\n\\n1. **Coconut flakes**: Add a sprinkle of toasted coconut flakes to give your oatmeal a tropical flavor and a satisfying crunch.\\n2. **Cinnamon**: Add a pinch of"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T12:11:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "好，那我就等着。今天这一天说了好多话——番石榴燕麦、旧明信片、巴黎的博物馆——等他来了再接着聊。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T12:11:18.322Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "I was thinking of trying a new coffee creamer recipe. Any recommendations?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_pIuJlCajycudpITSdvLM1236",
+          "name": "memory_find",
+          "args": "{\"query\": \"coffee\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiM2RjZDFhNGVlODc3NmJhNzYxMjdjMmNlMTMzNThlYmJiYjVkNzJiZjhmMGFhNzk0Njc4MWU0OGMwM2I1YjIyMyIsImI5NDZjNGM3N2MxZSJd\",\"time\":\"2023-05-30T20:11:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I was thinking of trying a new coffee creamer recipe. Any recommendations?\"},{\"ref\":\"m1.WyJjIiwibG1lLTUzLTEyIiwiNmI2YTBiNWEzZGM1Il0\",\"time\":\"2023-05-30T19:31:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"mp Seeds:**\\n\\n1. **Grind them up**: Hemp seeds can be a bit dense and crunchy, so grinding them in a coffee grinder or food processor can help them mix better with your oatmeal.\\n2. **Mix with liquid fi…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM0LTQiLCJmMGU1YjQ1NDIzYzkiXQ\",\"time\":\"2023-05-26T10:23:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ols or props. Some writers may also follow a specific routine, such as listening to music, drinking coffee, or exercising, to help get their creative juices flowing. However, as I do not have any reco…\"},{\"ref\":\"m1.WyJjIiwibG1lLTMyLTIiLCJhNzZlNDBhZDQ5NWIiXQ\",\"time\":\"2023-05-26T00:31:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"* Instructional Designer\\n\\nIf this helped, please consider buying me a drink here <https://www.buymeacoff"
+        }
+      ],
+      "said": [
+        "你今天早上喝的还是 The Daily Grind 那套吗？那家你集了十张章。\n\n奶精我想到几个方向，看你想要哪种：\n\n**顺滑型**：燕麦奶小火加热，扔两颗泡软的椰枣进去一起打匀，再滴一点香草。甜味来自椰枣，不会腻，比买来的植脂球干净多了。\n\n**浓郁型**：牛奶慢煮到剩一半，加一小撮盐，味道很接近淡奶，但配料干净。配深烘特别合适。\n\n**清爽型**：椰浆加蜂蜜调稀一点，适合冷萃或冰咖啡。\n\n如果你想接上春天的味道：燕麦奶里放一片姜、擦一点柠檬皮屑，静置半小时再滤掉，配浅烘豆子很好——跟你五月试的柠檬姜味是一个思路。\n\n你平时喝深烘还是浅烘？喜欢甜的，还是只要顺滑感？跟我说说，我再调得更适合你。"
+      ]
+    }
+  ],
+  "trace": []
+}

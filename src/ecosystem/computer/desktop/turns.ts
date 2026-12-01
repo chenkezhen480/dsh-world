@@ -12,7 +12,7 @@ export const STOPPED = '伙伴按了停下。在伙伴再跟你说话之前，�
 const SIGN_LINGER_MS = 5000;
 const KEPT_ACTIONS = 20;
 /** The actions that send input, named as she is told about them. */
-export const INPUTS: Record<string, string> = { click: '点击', drag: '拖动', type: '输入', press: '按键', scroll: '滚动' };
+export const INPUTS: Record<string, string> = { click: '点击', drag: '拖动', swipe: '滑动', type: '输入', press: '按键', scroll: '滚动' };
 
 /**
  * Her turns on the partner's computer, in either mode: one action at a time, in order; the sign up while she acts and
@@ -20,7 +20,7 @@ export const INPUTS: Record<string, string> = { click: '点击', drag: '拖动',
  * speak to her. Looking at what was recorded (`review`) touches nothing, so it is neither stopped nor signed.
  */
 export function createTurns<I extends { action: string }>(deps: {
-  run: Record<string, (input: I) => Promise<DesktopResult>>;
+  run: Record<string, (input: I, check: () => void) => Promise<DesktopResult>>;
   /** Shows the sign over what she is on (nothing when she is on nothing yet), or takes it away. */
   sign(show: boolean): Promise<void>;
   recording: Pick<Recording, 'running' | 'stop' | 'touched'>;
@@ -48,18 +48,20 @@ export function createTurns<I extends { action: string }>(deps: {
       const work = deps.run[input.action];
       if (!work) return Promise.reject(new Error(`不认识的 action：${input.action}，可用：${Object.keys(deps.run).join('、')}`));
       const touches = input.action !== 'review';
+      const before = stops;
+      const check = () => { if (touches && (halted || stops !== before)) throw new Error(STOPPED); };
       const done = queue.then(async () => {
-        if (touches && halted) throw new Error(STOPPED);
+        check();
         const what = INPUTS[input.action];
         // Her own input may have paused or started it, so a pause made for her is no longer taken for granted.
         if (what) { deps.acted?.(what); deps.recording.touched(); }
-        if (!touches) return work(input);
-        const before = stops;
+        if (!touches) return work(input, check);
         busy++;
         try {
           await deps.sign(true);
-          const result = await work(input);
-          if (stops !== before) throw new Error(STOPPED);
+          check();
+          const result = await work(input, check);
+          check();
           await deps.sign(true);
           return result;
         } catch (error) {

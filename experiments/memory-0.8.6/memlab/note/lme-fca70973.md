@@ -1,0 +1,39 @@
+- 2023-08-15 23:58 阿青在分析新冠呼叫中心数据：Data Set 1 为含 "Error" 关键词的通话（疫苗错误），Data Set 2 为 Covid Communications（webinars/newsletter），Data Set 3 为 Weekly Covid Vaccinations；要求分析三者趋势关系。
+- 2023-08-15 23:58 阿青计划本周末清理衣柜，把旧衣捐给 Goodwill；上个月从 Amazon 买的毛衣不合身，考虑退换或捐出。
+- 2023-08-15 23:58 阿青上周末和姐姐在 Macy's 看到一件约 30% off 的冬季外套，想确认促销是否还在；他现在的冬季外套已磨损。
+- 2023-08-15 23:58 阿青三周前从 outlet mall 买了新 Levi's 牛仔裤，已穿至少五次，觉得版型合身、材质舒适。
+- 2023-08-15 23:58 阿青准备搬去 Vancouver 读 UBC 的 Master's program，2023-04-01 已提交学生签证申请。
+- 2023-08-15 23:58 阿青在了解 UBC 国际学生健康保险：iMED 自动注册，BC MSP 需到达后 30 天内申请；还在找接受 iMED/MSP 的医生/诊所。
+- 2023-08-15 23:58 阿青在了解到 Vancouver 后的安顿事项：开加拿大银行账户、办手机号、装网络，以及生活成本（租金约 1,500-2,500 CAD 合租）。
+- 2023-08-15 23:58 阿青的父亲生日快到了，父亲喜欢科技产品；阿青考虑送平板或智能手表，计划 Cyber Monday 网购电子产品和玩具。
+- 2023-08-15 23:58 阿青上个月在网上订购了 acrylic paints and brushes；受现代艺术博物馆当代雕塑展启发，想做抽象表现主义绘画，尚未开始 warm-up exercise。
+- 2023-08-15 23:58 阿青上个月从 Amazon 买了意大利菜谱，想做 homemade ravioli；已选 ricotta and parmesan filling 和 brown butter and sage sauce。
+- 2023-08-15 23:58 阿青最近发现住处附近一家意大利杂货店，上周四用买来的新鲜 fettuccine 和 arrabbiata sauce 做了晚餐，想再去探索。
+- 2023-08-15 23:58 阿青收藏 Funko POP!，目前约 20-30 个，正在找能容纳这些数量的展示架/展示盒。
+- 2023-08-15 23:58 阿青收藏 Pokémon 物品，包括一套 exclusive Japanese Pokémon figures，想找防尘、UV 过滤、可锁、多层的 display case。
+- 2023-08-15 23:58 阿青在找 rare Marvel Legends figures，特别是 Avengers 系列。
+- 2023-08-15 23:58 阿青在找 rare/hard-to-find vinyl records，特别是 Tame Impala 的专辑。
+- 2023-08-15 23:58 阿青对 vintage electronics 感兴趣，想买旧电脑/小工具来修复，可能再出售。
+- 2023-08-15 23:58 阿青在设计系统中处理 $gds-color-purple 色阶：要求重新生成 purple-50/75/100 的 tints，发现 purple-600 与 500 同 hex 后重新生成 600-900。
+- 2023-08-15 23:58 阿青参加了 design thinking workshop，学习 empathy mapping、ideation、prototyping，想把设计思维应用到工作项目和项目管理。
+- 2023-08-15 23:58 阿青最近参加了 PMI 的项目管理工作坊，获得 21 professional development units (PDUs)。
+- 2023-08-15 23:58 阿青与队 "The Spikers" 有 recreational volleyball league；赛后计划和队友去附近酒吧聚会。
+- 2023-08-15 23:58 阿青几周前参加 charity 5K run，个人最好成绩 27 minutes 15 seconds。
+- 2023-08-15 23:58 阿青周六早上与教练 Mark 有网球课，正在练 forehand 和 backhand，想开始参加 local tournaments。
+- 2023-08-15 23:58 阿青计划与 Rachel 去 Red Rock State Park 徒步 2-3 小时，想看 scenic views。
+- 2023-08-15 23:58 阿青计划出国旅行；妈妈通常约 7:15 am 发 good morning message，他会立即回复；他每天 7:30 am 起床。
+- 2023-08-15 23:58 阿青约三周前在 Spotify 发现 Arctic Monkeys playlist 后迷上 indie rock；喜欢 The Black Keys、The Strokes、The 1975，最近看了 The 1975 现场。
+- 2023-08-15 23:58 阿青最近去过 Disneyland、Knott's Berry Farm、Six Flags Magic Mountain、Universal Studios Hollywood；对 Halloween 活动和 Universal VIP Gourmet Buffet + Behind-the-Scenes Tour 感兴趣。
+- 2023-08-15 23:58 阿青计划去 Chicago，住 Hyatt Regency O'Hare 参加 business conference；2023-01-28 曾从 Boston 飞 O'Hare，乘 United Airlines，因 frequent flyer status 升级 first class。
+- 2023-08-15 23:58 阿青计划 April 去 Miami 参加朋友婚礼，已决定现在用信用卡积分订国内往返机票，确保有 confirmed seat。
+- 2023-08-15 23:58 阿青计划十月生日庆祝，考虑买 luxury watch，尤其 Rolex；最近买了 Coach handbag，价格 $800。
+- 2023-08-15 23:58 阿青提供 DaySculpting 文案 part 1，并要求之后问 part 2；这是 90 天成功习惯项目。
+- 2023-08-15 23:58 阿青有一个博客文章管理项目 "gestion d’articles de blog"，要求生成完整代码，包含 REST API、RBAC（moderator/publisher）、JWT、投票和错误处理；他已确认我读过项目描述。
+- 2023-08-15 23:58 阿青每天做至少 20 分钟瑜伽，想要新 routine，尤其改善 hamstrings 和 hip flexors 柔韧性；也想加入无器械力量训练。
+- 2023-08-15 23:58 阿青本周想做 vegan quinoa bowl，已把 turmeric 和 cumin 加到 grocery list，但还没去 store；他喜欢 Indian-Style Quinoa Bowl，不要 cilantro。
+- 2023-08-15 23:58 阿青在城市 convention center 参加 literary festival 的 "The Future of Publishing" panel，问 audiobooks 对 publishing industry 的影响；对 publishing industry 感兴趣。
+- 2023-08-15 23:58 阿青的新姓是 Walker，正在把 professional certifications 更新为 Walker；已更新 social security card 和 driver's license，蜜月期间填了改名文件，还需要 certified marriage certificate。
+- 2023-08-15 23:58 阿青去年十月在市中心 art fair 从 local artist 那里买了 abstract oil painting；还有 art prints、sculpture、和姐姐在 pottery class 做的 ceramic vases，以及继承自祖母的 antique vase。
+- 2023-08-15 23:58 阿青家的网络是 Comcast cable，标称 150 Mbps；多设备在晚间慢和掉线，墙和家具多；考虑 mesh network/Google Wifi。
+- 2023-08-15 23:58 阿青在准备 Fashionoscope 和 Stiloni 的价值主张（土耳其语），涉及 AI 服装/相似产品推荐、电商平台集成、个性化搭配；回答曾中断。
+- 2023-08-15 23:58 阿青计划 road trip：从 Portland 出发，先游 Yosemite，露营、日 hike、Mariposa Grove、Glacier Point；可能停 San Francisco 或 Monterey，想看 Pier 39 海狮、Fisherman's Wharf、Cannery Row；上次 road trip 在 6 周前，并跟踪 fuel efficiency。

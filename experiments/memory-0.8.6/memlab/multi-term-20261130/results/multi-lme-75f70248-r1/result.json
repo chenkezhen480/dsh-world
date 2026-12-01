@@ -1,0 +1,123 @@
+{
+  "arm": "multi",
+  "case": "lme-75f70248",
+  "type": "single-session-preference",
+  "question": "I've been sneezing quite a bit lately. Do you think it might be my living room?",
+  "offsetMs": -110574078729,
+  "steps": [
+    "bridge",
+    "greeted",
+    "said",
+    "answered"
+  ],
+  "notes": 80,
+  "seeded": {
+    "records": 466,
+    "sessions": 42,
+    "asked": "2023-05-30T09:51:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T09:46:04.125Z",
+      "trigger": "她的时间：这是我到家时的招呼。用一句简短的话打个招呼，直接…",
+      "steps": 2,
+      "yuan": 0.033152079999999993,
+      "hit": 36352,
+      "miss": 13949,
+      "out": 475,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T09:46:20.337Z",
+      "trigger": "DSH：I've been sneezing quite…",
+      "steps": 2,
+      "yuan": 0.01573376,
+      "hit": 50944,
+      "miss": 3144,
+      "out": 926,
+      "tools": {
+        "memory_find": 2
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-af185fea-f61f-4540-9b28-5d4202469dfa",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T09:46:04.120Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己用 note_add 记下的笔记（/home/node/.dsh/worlds/lab/room/note.md）最近的 80 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2023-05-21 19:14 阿青在 Facebook 群组 Book Lovers Unite 很活跃，常从那里拿书推荐。\n- 2023-05-21 19:14 阿青决定先试用 Goodreads 管理想读的书。\n- 2023-05-21 19:14 阿青计划在 Goodreads 建虚拟书架，并把书加到 Currently Reading。\n- 2023-05-21 19:14 阿青计划在 Goodreads 从 Facebook 导入朋友，并加入 Book Lovers Unite 等群组。\n- 2023-05-22 11:31 阿青在 Chicago，正在找本地 indie folk 演出/festival、open mic、singer-songwriter 活动、吉他课和卖 vinyl 的唱片店。\n- 2023-05-22 11:31 阿青喜欢 Bon Iver 和 Fleet Foxes，想找类似的 indie folk 音乐人。\n- 2023-05-22 11:31 阿青在改写 #Endgame 的项目文案，涉及 Treasury Management、Referral System、Airdrop Raffles、Tax System Breakdown、Dynamic Whale Tax、Approaching Zero。\n- 2023-05-22 11:31 #Endgame 的 referral system 为期 7 年：朋友买卖会给奖励，朋友也享 7 年折扣；不用 referral 的人付全价和税；dapp 在 dapp.endgame.black。\n- 2023-05-22 11:31 #Endgame 卖出税 20%，用 referral 减 10%；3% 到 Reward token reflection（referred 减 1%），14% 到 Liquidity、RFV、Treasury、#Endgame Champion、Algorithmic Chart Management System、Burning System（referred 减 8%），2% 到 Batt\n- 2023-05-22 11:31 #Endgame 的 Dynamic Whale Tax 为 1% 到 10%，用于购买 reward tokens。\n- 2023-05-22 11:31 #Endgame 的长期目标是接近零税；初期需要资金建基础设施，税改会与社区一起决定。\n- 2023-05-22 11:31 #Endgame 的 Treasury Management 会让 treasury 和 stated wallets 做有计算的买卖，重新平衡 validator investments 以产生持续回购，回购用于升值或 burning。\n- 2023-05-23 20:07 阿青计划明年夏天办家庭聚会，时间会和侄子的高中毕业典礼撞上，想把他的毕业庆祝也放进聚会安排里。\n- 2023-05-23 20:07 阿青为侄子毕业庆祝选的形式是后院 BBQ 加成长幻灯片；幻灯片控制在 5-10 分钟，照片视频混着放，按时间顺序，配乐用 instrumental 加对侄子有意义的流行歌，整体 mellow、简短。\n- 2023-05-23 20:07 阿青今年夏天要去欧洲，在 Lufthansa 和 Norwegian Air 之间比过价，倾向订 Lufthansa 从 NY 到 Frankfurt 的往返，约 $850。\n- 2023-05-23 20:07 阿青收到 American Airlines 关于 loyalty program 潜在 class-action 诉讼的邮件。\n- 2023-05-23 20:07 阿青的车综合油耗 28 mpg，计划一次 240-mile 的周末 road trip；2023-05-23 做了换机油、轮胎换位和新空气滤芯。\n- 2023-05-23 20:07 Luna 的 grain-free 湿粮（蓝色包装）只剩约一周的量，下单后 2-3 天到货，要及时补货。\n- 2023-05-23 20:07 Max 每月用一次 flea and tick prevention，上次约一个月前（和打疫苗、体检同一次）；具体日期阿青记不清。\n- 2023-05-23 20:07 Max 每天早上吃 joint supplement，是粉末，拌在 kibble 里。\n- 2023-05-23 20:07 阿青常去 The Daily Grind（市中心、办公室附近那家）买咖啡，约三个月前加入它的 loyalty program，大概每两天买一次。\n- 2023-05-23 20:07 阿青新买了 Canon EOS R6 和 50mm f/1.8 定焦镜头；上周末在附近公园拍了 200 多张盛开的花和树。\n- 2023-05-23 20:07 阿青用 Adobe Lightroom 整理照片，决定在现有 catalog 里建旅行照片的文件夹结构，用 collection / smart collection（按镜头 + 关键词）分类，不另开 catalog。\n- 2023-05-23 20:07 阿青最近参加了一个文化节，有表演、food vendors 和 info booths，代表 20 多个族裔和文化团体；他对本地的 African diaspora 社区特别感兴趣，想多了解。\n- 2023-05-24 20:22 阿青刚读完 The Nightingale，很喜欢；过去三个月读完了六本书。\n- 2023-05-24 20:22 阿青决定接下来先读 All the Light We Cannot See。\n- 2023-05-24 20:22 阿青上周末在二手书店买了 The Song of Achilles 的实体书，打算先放着，不听有声版。\n- 2023-05-24 20:22 阿青打算先听 The Historian 的有声书，在每天通勤时听。\n- 2023-05-24 20:22 阿青最近参加了一个文学节，见到了喜欢的作者 Celeste Ng。\n- 2023-05-24 20:22 阿青计划下个月（2023-06）办生日 board game party。\n- 2023-05-24 20:22 阿青最近喜欢上 word-based games；Scattergories 是新年夜和家人一起玩的，很喜欢；上周末和朋友玩 Codenames 也很尽兴。生日派对打算加 Scattergories、Taboo、Codenames。\n- 2023-05-24 20:22 生日派对上，阿青想弄一个 Game History corner：展示喜欢的桌游，放几盒还没拆封的新游戏，每款配一张趣闻/小卡片。\n- 2023-05-24 20:22 阿青想和朋友组一个 book club。\n- 2023-05-24 20:22 阿青想学不用面包机做面包，问过初学者适合的白面包做法，以及加料、调味的方法。\n- 2023-05-24 20:22 阿青上周的晚餐派对上，第三道菜做了韩式甜点，很成功。\n- 2023-05-24 20:22 阿青想试做 Tteokbokki-inspired Rice Cakes with Sweet Red Bean Filling 和 Sesame Honey Cake。\n- 2023-05-24 20:22 阿青计划再办一次晚餐派对，做韩式菜单，考虑配 Soju spritzers 和 Makgeolli。\n- 2023-05-24 20:22 阿青问过 Heer 在产品开发和营销中怎么用 AI，特别关心结账流程能更快更顺。\n- 2023-05-26 23:47 阿青的电视画面最近一直闪烁；他已按常见原因排查，可能要找本地 TV repair service。\n- 2023-05-26 23:47 阿青有一只掉毛多的猫，客厅容易积灰，正在找适合清理猫毛的 vacuum cleaner。\n- 2023-05-26 23:47 阿青打算买 spider plant 或 snake plant，配排水好的 planter 和 potting mix；还在考虑是否定期施肥。\n- 2023-05-26 23:47 阿青计划今年夏天参加几场 AI 和 machine learning 会议，正在收集推荐。\n- 2023-05-26 23:47 阿青在考虑去 Dr. Smith 的 lab 做 research position；Dr. Smith 是他的 thesis advisor。\n- 2023-05-26 23:47 阿青想探索 multimodal language understanding 方向。\n- 2023-05-26 23:47 阿青在 master's 期间做过 sentiment analysis 的 deep learning 项目；现在想研究 tech industry 的 online reviews 的 sentiment analysis，并考虑用 transformers。\n- 2023-05-26 23:"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我到家时的招呼。用一句简短的话打个招呼，直接结束这一轮。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T09:46:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_DFbxZt5gU9fSAHrr0fD85820",
+          "name": "plan_next",
+          "args": "{\"note\": \"写一页「阿青搬去 LA、读 UCLA」的认识：把笔记和最近聊天里的细节（逛城、买笔电、开银行账户、给家人买礼品卡）理清楚，写完对照笔记看有没有缺的或和旧记录打架的地方。\", \"after_minutes\": 45}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T18:31:08+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我到家了，先喝口水的功夫，把阿青要去 LA 的事理一理。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T09:46:20.336Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-look-back",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "I've been sneezing quite a bit lately. Do you think it might be my living room?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_gkGRS9ihTrbYPK4bl28i6304",
+          "name": "memory_find",
+          "args": "{\"query\": \"sneezing allergy cat hair vacuum\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTI2LTQiLCI3MDczZjVmZjc1MTgiXQ\",\"time\":\"2023-05-26T01:18:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" help you maintain a cleaner and healthier living space:\\n\\n1. **Vacuum regularly**: Invest in a good vacuum cleaner with a HEPA filter, which can trap 99.97% of dust, dander, and other allergens. Vacuu…\",\"missing\":[\"sneezing\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI2LTUiLCIzNTE4NWIzYjg2Y2IiXQ\",\"time\":\"2023-05-26T01:19:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Can you recommend some good vacuum cleaners for pet owners, especially ones that can handle a lot of cat hair?\",\"missing\":[\"sneezing\",\"allergy\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTYiLCI4ZDMwODg3YWJiNTAiXQ\",\"time\":\"2023-05-28T14:32:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Identifying the type of wood used in your armchair's carvings can be a challenge, but it's definitely possible with a closer inspection. While examining the carvings alone can provide some clues, it's…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTUiLCJjODg4ZDdlMGM1YTMiXQ\",\"time\":\"2023-05-28T14:31:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"the Victorian era was so influenced by different styles and materials. I've been noticing some intricate carvings on my armchair, and I'm wondering if you could help me identify the type of wood used.…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTQiLCIyZDcxMmNiNmY2Y2IiXQ\",\"time\":\"2023-05-28T14:30:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Velvet, silk, and leather were favored for their opulence and comfort. Patterns often featured intricate designs, florals, and geometric motifs.\\n3. **Metalwork:** Brass, bronze, and iron were used for…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTMiLCJhMDhkNzgyMjE0Y2EiXQ\",\"time\":\"2023-05-28T14:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ra in terms of furniture design and construction. I've been noticing some unique features on my armchair, like the intricate carvings and upholstery pattern. Could you tell me more about the popular s…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTIiLCJmYzUwMmUyY2I3YmMiXQ\",\"time\":\"2023-05-28T14:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"tive aroma. Cedar, for instance, has a distinctive, pungent scent.\\n5. **Tools:** Use a wood identification kit or consult with an expert if you're still unsure.\\n\\n**Removing Old Finishes:**\\n\\n1. **Asses…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTEyIiwiMTk2YmIyOGQzZGYyIl0\",\"time\":\"2023-05-27T03:49:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ecide how the funds will be used to support the children's hospital.\\n\\n**Step 2: Choose a Date and Location**\\n\\n* Select a date that works well for your target audience and avoids conflicts with other l…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI5LTEwIiwiZDA4MjVkZGE3YTFiIl0\",\"time\":\"2023-05-27T03:47:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"omedy night\\n\\t+ Charity golf tournament\\n\\t+ Bake sale or food festival\\n* Consider the time of year, location, and target audience when selecting an event concept.\\n\\n**Step 3: Form an Organizing Committee…\",\"missing\":[\"sneezing\",\"allergy\",\"vacuum\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI2LTYiLCI3ZDgwNDYzZjUwNWEiXQ\",\"time\":\"2023-05-26T01:20:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"As a pet owner, you know how crucial it is to have a reliable vacuum cleaner that can tackle pet hair, dander, and other messes. Here are some top-notch vacuum cleaners that are perfect for pet owners…\",\"missing\":[\"sneezing\",\"allergy\",\"cat\"]}],\"nextCursor\":\"eyJoYXNoIjoiNmJkOWJkNWYwNjdhNWJhMDdmNjU5NThkMDA0ZDc2OWFiZDAxMjQ5Y2U2YzIwZjkyZjJkNTJjOGFjZjg4OTI5MiIsInVwVG8iOjQ2OCwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjEwfQ\"}"
+        },
+        {
+          "id": "call_01_SFqjNmIdIUTDFuFc7NYk2447",
+          "name": "memory_find",
+          "args": "{\"query\": \"allergies dust living room\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTI2LTQiLCI3MDczZjVmZjc1MTgiXQ\",\"time\":\"2023-05-26T01:18:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"The eternal struggle of keeping a living room dust-free, especially with a furry friend that sheds a lot! Here are some simple ways to help you maintain a cleaner and healthier living space:\\n\\n1. **Vac…\"},{\"ref\":\"m1.WyJjIiwibG1lLTI2LTMiLCIxZTFmZjYyNTM2ZjAiXQ\",\"time\":\"2023-05-26T01:17:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What are some simple ways to keep my living room dust-free, especially with a cat that sheds a lot?\",\"missing\":[\"allergies\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQyLTIiLCJiMzM5ODIxNTg5NzAiXQ\",\"time\":\"2023-05-30T17:23:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" since ancient times. The region's forests, rivers, and mineral deposits have also provided local industries with raw materials for centuries.\\n\\n2. Transportation routes: The Carpathian Mountains that …\",\"missing\":[\"allergies\",\"living\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQxLTEwIiwiNjU0NzNmM2M3NjAzIl0\",\"time\":\"2023-05-30T15:26:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"xplores sugar cane production in Suriname during the 18th century and the role of slavery in this industry.\\n\\n3. Wan Pipel (1976) - This film is considered a classic of Surinamese cinema and explores t…\",\"missing\":[\"allergies\",\"living\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEwIiwiZGQ3MjM0ZThkY2RlIl0\",\"time\":\"2023-05-28T14:36:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" hidden areas:** Sometimes, the best pieces are tucked away in corners, on high shelves, or in storerooms. Ask the dealer if they have any \\\"hidden gems\\\" they'd be willing to show you.\\n4. **Inspect ite…\",\"missing\":[\"allergies\",\"dust\",\"living\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTgiLCI4YTc4MTE0YmNhM2IiXQ\",\"time\":\"2023-05-28T14:34:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ith local antique dealers, collectors, and enthusiasts can be a great way to learn more about the industry, find rare pieces, and build relationships that can benefit your collecting journey. Here are…\",\"missing\":[\"allergies\",\"living\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTQiLCIyZDcxMmNiNmY2Y2IiXQ\",\"time\":\"2023-05-28T14:30:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"o the growing demand for luxurious and ornate pieces that reflected the era's values of grandeur, industrial innovation, and social status.\\n\\n**Popular Styles:**\\n\\n1. **Gothic Revival:** Characterized b…\",\"missing\":[\"allergies\",\"living\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTEwIiwiMjE1ZTMyY2E5ZGMyIl0\",\"time\":\"2023-05-28T11:14:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"field.\\n3. Share your own research or projects and receive feedback from peers.\\n4. Stay updated on industry trends and potential job opportunities.\\n\\nProfessional organizations, such as the Association …\",\"missing\":[\"allergies\",\"living\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTgiLCIzNWExMDgyMTQyNGYiXQ\",\"time\":\"2023-05-28T11:12:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"It's wonderful that you're revisiting those emails and reliving the positive experiences you had with Dr. Smith. His guidance and support must have meant a lot to you, and it's great that you're ackno…\",\"missing\":[\"allergies\",\"dust\",\"room\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTIiLCIyODdlYmU4YWM5ZDciXQ\",\"time\":\"2023-05-28T11:06:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Clubs/Organizations\\n* **Professional Network**\\n\\t+ Colleagues (if you had a job during college)\\n\\t+ Industry Connections\\n\\t+ Professional Associations\\n* **Social Media**\\n\\t+ Facebook Messages\\n\\t+ Twitter R…\",\"missing\":[\"allergies\",\"living\",\"room\"]}],\"nextCursor\":\"eyJoYXNoIjoiYzI5ODNmZGY2NWVkMDBiNjZkMzBhZTRlNTNlOTQ2MjgzMGI2MmI1ZjkwN2FlYTlkM2M4ZDI4OWJkZjhjYTg1MCIsInVwVG8iOjQ2OCwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjEwfQ\"}"
+        }
+      ],
+      "said": [
+        "可能是。你那客厅本来就爱积灰，猫又掉毛掉得厉害，咳、这两点凑一起就够人打喷嚏了。不过先别急着怪客厅，有两件事得先分清楚：\n\n打喷嚏是在家才厉害，还是出门也一样？早上刚醒就狂打，多半是床上的尘螨；白天在家越待越严重、靠近猫常待的那几个角落更明显，那才更像是皮屑和猫毛。\n\n还有，五月这会儿外面花粉也很猛，如果出门也打，那就别只盯着屋里了。\n\n对了，上次说的那个吸尘器你后来买了没？HEPA 滤芯的那种，如果没有，先从床上、沙发和猫窝下手，效果比扫地板快。"
+      ]
+    }
+  ]
+}

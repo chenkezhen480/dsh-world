@@ -11,6 +11,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createLifeRuntime } from '../src/life/runtime.ts';
 import { createLifeStore, type LifeStore } from '../src/life/lifeStore.ts';
+import * as alarm from '../src/life/alarm.ts';
 import { hostLife, type LifeHost } from '../src/life/host.ts';
 import type { Notifier } from '../src/life/notify.ts';
 import ToolFreeCompaction from '../src/compaction.ts';
@@ -45,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { afterReview?: () => void; partnerSpoke?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; schedule?: { review: string; wake: string } }
+interface SetupOptions { afterReview?: () => void; partnerSpoke?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -71,8 +72,8 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const host = setupOptions.host?.(baseHost) ?? baseHost;
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
-  const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
+  const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -396,12 +397,13 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
-  assert.match(text, /\n3\. 认识：用 memory_find 翻一下今天的聊天和日记[^\n]*在 [^ ]*room[\\/]认识[^\n]*最后改 目录\.md/);
+  assert.match(text, /\n3\. 认识：用 memory_find 翻一下这一天的聊天和日记[^\n]*在 [^ ]*room[\\/]认识[^\n]*最后改 目录\.md/);
+  assert.match(text, /\n4\. 笔记：这一天聊到的事里，下次开口前想先知道、还没记下的，用 note_add 补记几条[^\n]*事情变了就记一条新的，写明以新的为准。笔记在 [^ ]*room[\\/]note\.md/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
   shipped.timers.advance(24 * 3_600_000); await shipped.idle();
   const latest = shipped.requests.at(-1)!.messages.filter(message => message.source?.kind === 'dsh-world-life').at(-1)!;
-  assert.match(JSON.stringify(latest), /回头看看今天吧/, 'the next evening brings its own review');
+  assert.match(JSON.stringify(latest), /回头看看 2026-10-24 这一天吧/, 'the next evening brings its own review');
   assert.doesNotMatch(JSON.stringify(latest), /认识页的情况/, 'a whole wiki adds nothing');
   gaps = '认识页的情况：有 2 页，还没有目录.md。整理认识时顺手处理。';
   const own = await setup(t, () => textResponse('想想今天'), { before: async worldDir => { await pending(worldDir); await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n我自己的回顾措辞。\n'); }, reviewContext: () => gaps });
@@ -498,10 +500,13 @@ test('the world is told when the evening look back has been handed to her, and f
   assert.deepEqual(told, ['review'], 'her own alarm ringing afterwards is not a look back either');
 });
 test('every evening at 23:00 she looks back on the day: its records, her diary, and a kept copy of her 「我」', async t => {
-  const s = await setup(t, () => textResponse('想想今天'), { before: async worldDir => {
+  const s = await setup(t, () => textResponse('想想今天'), { reviewHasConversations: (from, to) => {
+    assert.equal(new Date(from).toISOString(), '2026-10-22T15:00:00.000Z');
+    assert.equal(new Date(to).toISOString(), '2026-10-23T15:00:00.000Z');
+    return true;
+  }, before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-24T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
     await mkdir(join(worldDir, 'room'), { recursive: true }); await writeFile(join(worldDir, 'room', 'self.md'), '我是早上的我');
-    await mkdir(join(worldDir, 'conversations'), { recursive: true }); await writeFile(join(worldDir, 'conversations', '2026-10-23.jsonl'), '{}\n');
   } });
   await createAgent(s.ctx, 'home-0');
   await s.start();
@@ -509,15 +514,22 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   s.timers.advance(11 * 3_600_000); await s.idle();
   assert.equal(s.requests.length, 1, 'the look back, and nothing after it although her alarm is hours away');
   const text = textOf(s.requests[0]!);
-  assert.match(text, /【我的时间】2026-10-23 快过完了，回头看看今天吧。今天的聊天记录在 [^ ]*conversations[\\/]2026-10-23\.jsonl/);
-  assert.ok(!text.includes('今天做过的事在'), 'no activity file today, so it is not mentioned');
+  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*聊天用 memory_find[^\n]*from 写 2026-10-23T00:00:00\+09:00，to 写 2026-10-24T00:00:00\+09:00/);
+  assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
+  assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
-  assert.match(text, /先写日记，再看自己：\n1\. 日记：[\s\S]*写进今天的日记[\s\S]*\n2\. 我：[^\n]*今天发生的事留在日记里[^\n]*重写整篇/);
+  assert.match(text, /先写日记，再看自己：\n1\. 日记：[\s\S]*写进 2026-10-23 的日记[\s\S]*\n2\. 我：[^\n]*这一天发生的事留在日记里[^\n]*重写整篇/);
   assert.match(text, /改之前的那份已经留在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');
   assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
   assert.deepEqual(s.store.wakes().map(wake => wake.source), ['review']);
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:30:00.000Z', source: 'plan' }, 'her alarm is untouched');
+});
+
+test('the reviewed day uses local midnight at both ends across a daylight saving change', () => {
+  const { from, to } = alarm.reviewWindow('2026-11-01', 'America/New_York');
+  assert.equal(new Date(from).toISOString(), '2026-11-01T04:00:00.000Z');
+  assert.equal(new Date(to).toISOString(), '2026-11-02T05:00:00.000Z');
 });
 test('new review and morning times from the console move what is pending at once; an alarm of her own stays', async t => {
   const schedule = { review: '23:00', wake: '09:00' };
@@ -530,7 +542,7 @@ test('new review and morning times from the console move what is pending at once
   assert.deepEqual(s.alarm(), { at: '2026-10-23T22:30:00.000Z', source: 'fallback' });
   assert.equal(s.store.read().alarm?.at, '2026-10-23T22:30:00.000Z', 'saved, so a restart keeps it');
   s.timers.advance(10 * 3_600_000); await s.idle();
-  assert.match(textOf(s.requests.at(-1)!), /2026-10-23 快过完了[\s\S]*休息到明早 07:30/);
+  assert.match(textOf(s.requests.at(-1)!), /回头看看 2026-10-23 这一天吧[\s\S]*休息到明早 07:30/);
   s.life.planNext({ after_minutes: 60 }, '看书');
   const own = s.alarm();
   schedule.wake = '06:00'; s.life.reschedule();
@@ -547,7 +559,8 @@ test('a look back missed while the app was closed comes late, for the day it bel
   await createAgent(s.ctx, 'home-0');
   await s.start();
   const text = textOf(s.requests[0]!);
-  assert.match(text, /2026-10-22 快过完了[\s\S]*今天家里没有聊天记录[\s\S]*（晚了 13 小时/);
+  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有可翻的聊天记录[\s\S]*（晚了 13 小时/);
+  assert.match(text, /from 写 2026-10-22T00:00:00\+09:00，to 写 2026-10-23T00:00:00\+09:00/);
   assert.ok(!text.includes('改之前的那份'), 'no 「我」 yet, nothing kept');
   assert.deepEqual(s.store.read().review, { at: '2026-10-23T14:00:00.000Z', day: '2026-10-23' }, 'the next one is tonight');
 });
@@ -556,7 +569,7 @@ test('a late look back keeps its day\'s diary open until that turn ends', async 
   const s = await setup(t, request => {
     // Write yesterday's diary in answer to the look back and to the partner's later ask; anything else is a plain reply.
     const last = request.messages.at(-1)!, asked = last.role === 'user' ? JSON.stringify(last.content) : '';
-    const call = asked.includes('快过完了') ? 'during' : asked.includes('再改一下昨天的') ? 'after' : undefined;
+    const call = asked.includes('回头看看 2026-10-22') ? 'during' : asked.includes('再改一下昨天的') ? 'after' : undefined;
     return call ? toolCall('write', { file_path: join(s.worldDir, 'diary', '2026-10-22.md') }, call) : textResponse('好');
   }, { before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', review: { at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' } }));

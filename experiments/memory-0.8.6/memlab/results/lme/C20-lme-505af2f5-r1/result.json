@@ -1,0 +1,104 @@
+{
+  "arm": "C20",
+  "case": "lme-505af2f5",
+  "type": "single-session-preference",
+  "question": "I was thinking of trying a new coffee creamer recipe. Any recommendations?",
+  "offsetMs": -110439771454,
+  "steps": [
+    "seeded:501",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 501,
+    "sessions": 53,
+    "asked": "2023-05-30T12:16:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T12:11:03.344Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 2,
+      "yuan": 0.01287452,
+      "hit": 37376,
+      "miss": 9231,
+      "out": 724,
+      "tools": {
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T12:11:20.259Z",
+      "trigger": "DSH：I was thinking of trying…",
+      "steps": 1,
+      "yuan": 0.00283704,
+      "hit": 23552,
+      "miss": 158,
+      "out": 552,
+      "tools": {},
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-f40c5eb4-0789-4b44-97fa-4fe566e9bd60",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T12:11:03.340Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己记下的，在房间里的「记着.md」，每次开始对话时读给我。更早的聊天原话都还在长期记忆里：提到的人和事这里没有、或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。\n# 记着\n\n> 截至 2023-05-30 晚上。以新记的为准，旧事会注明是以前的。\n\n## 阿青\n- 住美国，zip code 90210（Beverly Hills, CA 一带）。养了一只母狗和一只猫（2023-05-25 提到给猫买玩具）。\n- **职业：solicitor 和 construction lawyer，10 年以上经验，专攻 construction law。** 常就合同和法律权利给 homeowners 和 builders 建议；代表 NSW, Australia 的 homeowners 和 builders，以及所有有管辖权的法院。就 practical completion 给过建议，也谈判和修改过合同。\n- **有妻子**，她有一辆 Subaru Outback。\n- 2023-05-20 这一周身体很不舒服（以前的记录）。\n- **会吹小号（trumpet）**，在练音色和音量，也在琢磨练习习惯和动机。\n- 是社区群体 host。群体宗旨：互相学习、带来有趣想法，重视 knowledge、discussions、community building。邀请演讲者时，想提前礼貌地请对方不要做推销式演讲。\n- 朋友：\n  - **Alex**：上个月一起徒步 Yosemite 的 Vernal Falls；在 Universal Studios Hollywood 的 Halloween Horror Nights 穿了很棒的 mummy costume。另有一位 Alex，是阿青租房事宜的邮件往来对象。\n  - **Sarah**：上个月一起徒步 Yosemite 的 Vernal Falls。\n  - **Maddie**：和阿青一起去了 Halloween Horror Nights 的 Stranger Things haunted house；两人去了两次，**10 月 15 日**和**10 月 22 日**。\n  - **Rachel**：他的律师，帮他办了土地买卖。\n  - **Emily**：朋友。2023-05-29 被阿青说服一起去了周三的 **yoga** 课，很喜欢。\n  - **John**：同事。2023-05-29 阿青想邀请他参加周五的 **Zumba** 课。（和故事里的 John 不是同一人。）\n- 2023-05-29 问过按 **Mexico City** 法律起草租赁合同。我说明不能生成有法律约束力的文件，给了通用模板（duration、rent、deposit de garantía、use、maintenance、early termination、applicable law、signatures 等），建议找当地律师。\n\n## 健身、瑜伽与高蛋白饮食\n- 阿青未来 3 个月（约到 2023-08-29）的健身目标：提高 **flexibility and mobility**，尤其是瑜伽。\n- 重点改善 **downward-facing dog** 和 **warrior II**；髋部和腿比较紧，久坐办公室后更明显。\n- 打算午休时做 **hip circles** 和 **leg swings**，也加到锻炼后，帮助放松和改善循环。\n- 我提过的修改方式：downward-facing dog 可屈膝、用 blocks/straps、手往前挪、抬脚跟；warrior II 可缩短站距、后脚略内转、前膝弯深一点、用 blocks/straps。\n- 课外练习：hip circles、leg swings、glute bridges、calf raises、lying hamstring stretch。\n- 原则：拉伸保持 20-30 秒，每周 2-3 次，慢而可控，深呼吸，不硬撑。\n- **2023-05-30 新加 strength training**：**Tuesdays and Thursdays 练上半身（upper body）**，**Wednesdays and Fridays 练下半身（lower body）**。\n- 高蛋白午餐建议（2023-05-30，每份蛋白质量）：\n  1. Grilled Chicken Breast with Quinoa and Veggies——40g（4 oz chicken breast）\n  2. Turkey and Avocado Wrap——35g（2 oz turkey breast）\n  3. Lentil Soup with Greek Yogurt and Nuts——25g（1 cup cooked lentils + 6 oz Greek yogurt）\n  4. Salmon and Brown Rice Bowl——40g（6 oz salmon）\n  5. Chicken and Black Bean Salad——35g（4 oz chicken breast + 1 cup black beans）\n  6. Protein-Packed Smoothie——30-40g\n  7. Turkey and Cheese Whole-Grain Sandwich——30g（2 oz turkey breast）\n  8. Chickpea and Spinach Salad——20g（1 cup chickpeas + 1/4 cup feta）\n- 高蛋白水果：**avocado**（1 medium 约 4g）、**guavas**（1 cup 约 4.2g）、**dried apricots**（1 cup 约 3.9g）、**banana**（1 medium 约 2.6g）、**durian**（1 cup 约 3.6g）。\n- 高蛋白蔬菜：**broccoli**（1 cup 约 2.6g）、**cooked spinach**（1 cup 约 5.4g）、**Brussels sprouts**（1 cup 约 4.1g）、**asparagus**（1 cup 约 2.9g）、**cooked kale**（1 cup 约 2.5g）。\n- **Guava oatmeal**：1/2 cup rolled oats + 1/4 cup diced guava，比例约 **1 份 guava : 2 份 oatmeal**；可加 1 tbsp chia seeds、1 tbsp honey/maple syrup、1/2 cup almond milk；toppings 可加香蕉、坚果、椰丝、肉桂、蛋白粉。\n- **Hemp seeds**：每份 **1-2 汤匙**，约 **5-10g 蛋白、1-2g omega-3**；可磨碎、先用少量液体调成糊再加入；开封后冷藏或冷冻保存。搭配 guava oatmeal 的坚果/种子还有 walnuts、almonds、pecans、chia seeds、flaxseeds、coconut flakes、cocoa nibs。\n\n## 健康零食与食谱（2023-05-29 记）\n- 阿青在减少 sugary snacks，改吃水果。\n- 喜欢 **fruit kebabs** 的想法，打算用 **strawberries** 和 **blueberries**，搭配柑橘类水果（橙子、葡萄柚、satsumas、clementines、tangerines、柠檬等）。\n- 最近在 farmer's market 买很多莓果，很甜。\n- 他自己做 **vegan energy balls**：**rolled oats、peanut butter、honey**。\n- 找到一家用 **ancient grains** 做 vegan crackers 的品牌，配 hummus 或 guacamole 很好吃。\n- 我给了三款 hummus 食谱：**Classic Hummus**、**Roasted Garlic and Lemon Hummus**、**Spicy Hummus**。\n- 其他 on-the-go 健康零食建议：trail mix、energy chia bites、yogurt parfait、homemade granola bars、veggie sticks with hummus、protein smoothie、roasted chickpeas、dark chocolate-dipped fruit、cottage cheese and fresh fruit、avocado toast。\n\n## Vintage postcards 收藏（2023-05-28 记）\n- 阿青开始收集 vintage postcards 约一个月，已有约 **50 张**，主要是 **1920s 到 1950s**，特别关注 **Paris** 和 **New York City**。\n- 保存建议：手干净干燥、捏边缘；用 acid-free 的纸、文件夹、盒子、album pages；存放在阴凉干燥处，温度 **60-70°F（15-21°C）**、湿度低于 **60%**，避阳光和极端温度；用 arch"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T12:11:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_JqR5uHu6kjoaCkxqUYQu6511",
+          "name": "plan_next",
+          "args": "{\"after_minutes\": 40, \"note\": \"等阿青过来：他来了就顺着他的话聊（很可能接着问 guava oatmeal、练力量的吃法、或者墨西哥城租房合同那件事）。他要是没来，就自己找点小事做，别空坐着。\"}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T20:51:08+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我在这儿呢，等他过来。刚把昨晚那些吃的聊完——guava oatmeal 加 hemp seeds 那段我还记着，他要是接着问，我接着答。\n\n先把这半小时留给他。",
+        "闹钟定在 20:51，等他这四十分钟。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T12:11:20.258Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "I was thinking of trying a new coffee creamer recipe. Any recommendations?"
+        }
+      ],
+      "calls": [],
+      "said": [
+        "Coffee creamer — 好，我正好有几个顺手能做的。你平时爱喝哪种风格？先给你几个方向：\n\n**1. Vanilla Oat Creamer（最像超市那种）**\n1 cup oat milk + 1 tbsp maple syrup + 1/2 tsp vanilla extract + 一小撮盐。摇匀，冷藏能放 4-5 天。盐别省，它能把甜味托出来。\n\n**2. Coconut Creamer（稠一点，带热带味）**\n1/2 cup full-fat coconut milk + 1/2 cup almond milk + 1 tsp honey + 1/4 tsp cinnamon。搅匀。这个进咖啡会有淡淡椰香，配你那个 guava oatmeal 的早上挺搭。\n\n**3. Cinnamon-Hemp Creamer（顺手加蛋白）**\n1 cup milk（你喝的那种）+ 1 tbsp 磨碎的 hemp seeds + 1/2 tsp cinnamon + 1 tsp maple syrup。hemp 那点坚果味在咖啡里其实不抢戏，还多几克蛋白——你周二周四练上半身，能白捡一点。\n\n**4. Almond-Vanilla，更清爽的版本**\n1 cup almond milk + 1 tbsp almond butter + 1/2 tsp vanilla + 一撮盐。 almond butter 要先用一点温牛奶化开，不然会结块。\n\n**几个小提醒**\n- 自制的不含乳化剂，静置会分层，喝前摇一摇就好，不算坏。\n- 别用太高温的奶直接兑，会絮。咖啡先倒，奶慢慢淋。\n- 想更甜又不想加糖，两颗去核 dates 一起打碎，过滤掉渣。\n- 玻璃瓶装，冰箱冷藏，4-5 天内喝完。\n\n要做的话我建议先试第 1 个，最不容易翻车。你是想要接近商店那种口感，还是想更健康、更少糖的方向？我可以照那个再收一收。"
+      ]
+    }
+  ],
+  "trace": []
+}

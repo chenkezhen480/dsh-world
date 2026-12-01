@@ -1,0 +1,233 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2026-11-01",
+      "chats": 16,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.002162
+    },
+    {
+      "day": "2026-11-02",
+      "chats": 20,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.002571
+    },
+    {
+      "day": "2026-11-03",
+      "chats": 19,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.00381
+    },
+    {
+      "day": "2026-11-04",
+      "chats": 19,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005874
+    },
+    {
+      "day": "2026-11-05",
+      "chats": 18,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.003355
+    },
+    {
+      "day": "2026-11-06",
+      "chats": 18,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005696
+    },
+    {
+      "day": "2026-11-07",
+      "chats": 8,
+      "added": 6,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.012143
+    },
+    {
+      "day": "2026-11-08",
+      "chats": 16,
+      "added": 2,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.003441
+    },
+    {
+      "day": "2026-11-09",
+      "chats": 19,
+      "added": 7,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006712
+    },
+    {
+      "day": "2026-11-10",
+      "chats": 16,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.004256
+    },
+    {
+      "day": "2026-11-11",
+      "chats": 16,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.004233
+    },
+    {
+      "day": "2026-11-12",
+      "chats": 16,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005797
+    },
+    {
+      "day": "2026-11-13",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.004883
+    },
+    {
+      "day": "2026-11-14",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006059
+    },
+    {
+      "day": "2026-11-15",
+      "chats": 16,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005268
+    },
+    {
+      "day": "2026-11-16",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.004402
+    },
+    {
+      "day": "2026-11-17",
+      "chats": 8,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.00548
+    },
+    {
+      "day": "2026-11-18",
+      "chats": 16,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006721
+    },
+    {
+      "day": "2026-11-19",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006414
+    },
+    {
+      "day": "2026-11-20",
+      "chats": 8,
+      "added": 2,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.005969
+    },
+    {
+      "day": "2026-11-21",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006435
+    },
+    {
+      "day": "2026-11-22",
+      "chats": 16,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.007406
+    },
+    {
+      "day": "2026-11-23",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.010505
+    },
+    {
+      "day": "2026-11-24",
+      "chats": 16,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.007739
+    },
+    {
+      "day": "2026-11-25",
+      "chats": 16,
+      "added": 4,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.006939
+    }
+  ],
+  "yuan": 0.14426999999999998,
+  "lines": 106,
+  "outsideBlock": 6
+}

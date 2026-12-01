@@ -1,0 +1,89 @@
+- 2023-05-20 23:21 阿青在音乐剧 "Chicago" 里演 Mary Sunshine，是个乐观开朗的电台明星角色；2023-05-20 参加了全组剧本朗读会。
+- 2023-05-20 23:21 阿青跟 Michael 上爵士舞课，还想自己额外多练，让我推荐在线爵士舞教程。
+- 2023-05-20 23:21 阿青上周末参加 cousin's wedding，穿新买的白色 dress shirt 配 tuxedo，衬衫 $40，觉得有点贵但值。
+- 2023-05-20 23:21 阿青的 Levi's 牛仔裤几乎每天穿，已经穿了一个月，想好好保养让它耐穿。
+- 2023-05-20 23:21 阿青想换掉旧的 Adidas leggings，在挑运动服品牌。
+- 2023-05-20 23:21 阿青的旧 Converse 穿坏了，想买新的日常休闲鞋。
+- 2023-05-20 23:21 阿青的手表几个月前就不走了，想修或买新的；还没定品牌，只要求可靠、准确、能每天戴。
+- 2023-05-20 23:21 阿青打算给客厅买沙发，倾向 sectional sofa，面料考虑 microfiber 或 Crypton；想先用在线 room planner 看摆进客厅的效果。
+- 2023-05-20 23:21 阿青每天花 10 分钟整理客厅，每天也铺床，很在意客厅整洁不杂乱。
+- 2023-05-20 23:21 阿青考虑去 1920s 主题派对，为角色找感觉。
+- 2023-05-21 18:35 阿青在听播客 "How I Built This"，已听至少 10 集，喜欢创业者和创新者的故事；想找同类的商业／创业播客，对 "Masters of Scale"（主持 Reid Hoffman）特别感兴趣。
+- 2023-05-21 18:35 阿青在筹备奶奶 75 岁生日的家庭聚餐，大约 30 人，地点定在姑姑乡下的房子，那里够大装得下所有人。
+- 2023-05-21 18:35 聚餐菜单阿青说 Option 1 不错（烤鸡／火鸡配肉汁、mashed potatoes），但想混搭 Option 2 的 garlic bread、green salad、roasted broccoli 和 Option 4 的水果沙拉；还没最终定。
+- 2023-05-21 18:35 阿青打算在奶奶生日聚餐上摆 photo booth，问过道具点子（搞笑帽子眼镜、signs、inflatable props 之类）。
+- 2023-05-21 18:35 聚餐 playlist 阿青打算用经典派对金曲加现代流行，再加奶奶喜欢的歌；还想给奶奶挑一首专属歌曲。
+- 2023-05-21 18:35 阿青在学吉他，目标是弹 Megadeth "Tornado of Souls" 的 solo；他要了一份 lead solo 的顺序清单，从 "Sunshine of Your Love" 一路排到 "Tornado of Souls"。
+- 2023-05-21 18:35 阿青想要每天 1 小时的吉他练习 routine，重点练 soloing 和 shredding。
+- 2023-05-21 18:35 阿青想练出像 TheDooo 那样的 relative pitch。
+- 2023-05-21 18:35 阿青想学唱歌，风格想靠近 John Mayer。
+- 2023-05-21 18:35 阿青在为 Binance 这类加密货币交易所搭分析用数据库（用 Faker 造数据），要出 market share、user growth、liquidity、order fill rate 等 KPI；涉及 Customers、Orders、Currencies、Exchanges、Regulatory_Data 等表。
+- 2023-05-22 22:48 2023-05-22 阿青问了好几个关于 facial 的问题：正在吃 thin blood 药或有 rosacea/eczema/psoriasis 时能不能做、严重 sunburn 时能不能做、cold sore 发作时能不能做、脸上贴 band-aid 能不能做、能不能用 makeup 盖住 cold sore 再去做；我没确认这些情况是不是她自己正在经历。
+- 2023-05-22 22:48 2023-05-22 阿青在问怎么在家里和学校培养孩子的诚实，孩子说谎被抓到该怎么处理，反复追问要不要用惩罚、要不要用吓唬；听起来像是有孩子，但没明说。
+- 2023-05-23 16:17 2023-05-23 阿青有自己的 business，刚开始经营 Instagram 账号，想提升 engagement rate、规划 content calendar；以前用过 Hootsuite，也在了解 Later、Buffer、Sprout Social、Agorapulse 等排程工具。
+- 2023-05-23 16:17 2023-05-23 阿青在问 San Antonio 最好的 BBQ 餐厅、配菜和甜点，可能要去吃；我推荐了 Two Bros BBQ Market、The Granary 'Cue & Brew、Rudy's、Augie's Barbed Wire Smokehouse、4-T's 等。
+- 2023-05-23 16:17 2023-05-23 阿青在了解 Nine Inch Nails 专辑 The Fragile 的声音和主题影响，包括 Trent Reznor 的 addiction/recovery、90 年代末政治气候，以及对 Radiohead、Kanye West 等音乐人的影响。
+- 2023-05-24 14:18 2023-05-24 阿青问 Edmund Husserl 的现象学对存在主义有什么影响，聊到对 Martin Heidegger 和 Jean-Paul Sartre 的影响。
+- 2023-05-25 21:32 阿青的新 pots and pans 是 March 20th 在网上买的，最近一直在用，很喜欢。
+- 2023-05-25 21:32 阿青想试 Chicken Fajitas 和 Veggie Stir-Fry，不喜欢 sweet potatoes。
+- 2023-05-25 21:32 阿青计划这个周末整理厨房的 utensils 和 spices。
+- 2023-05-25 21:32 阿青约一个月前摔坏了旧 mug，准备买新的；倾向 ceramic、medium size，打算在 Amazon 和 Zazzle 看，可能定制。
+- 2023-05-25 21:32 阿青几周后要去 NYC，住 Midtown；base 在 San Francisco，以前去过 NYC。
+- 2023-05-25 21:32 阿青计划在 NYC 开完会后沿 High Line 散步，之后在附近喝咖啡、吃 pastry 和午餐。
+- 2023-05-25 21:32 阿青想吃 Chelsea Market 的 Los Tacos No. 1，打算早点去避开人群。
+- 2023-05-25 21:32 阿青想探索 NYC 的 Chinatown 和 Koreatown。
+- 2023-05-25 21:32 阿青做 eco-friendly candles 生意，做得不错，想推 summer seasonal line，考虑 limited editions 和夏季 essential oils。
+- 2023-05-25 21:32 阿青参加了 April 17th 的 Community Yard Sale，清掉旧物并赚了点钱。
+- 2023-05-25 21:32 阿青打算把 limited edition summer candles 定价约 $30-$35，并考虑做 gift set：candle、matching diffuser、sea glass vase 或 shell-shaped coaster。
+- 2023-05-25 21:32 阿青考虑给 pre-order gift set 折扣，并做社媒分享 summer-themed decor 照片的促销；也想找本地商家或 influencer 合作。
+- 2023-05-25 21:32 阿青已完成三门 Coursera 课程，在提升 data science skills。
+- 2023-05-25 21:32 阿青对 NLP/deep learning 里的 transformers 和 attention mechanisms 感兴趣，想实践，考虑用 Hugging Face Transformers 和 PyTorch。
+- 2023-05-25 21:32 阿青对 RNN 在 language modeling 和 machine translation 的应用感兴趣。
+- 2023-05-25 21:32 February 阿青有 persistent cough 约三周，February 22nd 由 Dr. Smith 诊断 acute bronchitis，吃 antibiotics 10 天恢复。
+- 2023-05-25 21:32 early March 阿青发生 pulmonary embolism，经 anticoagulation therapy 和 further testing 后解决。
+- 2023-05-25 21:32 April 1st 阿青跟 Dr. Johnson 复诊，被嘱咐穿 compression stockings 防血栓；阿青已在穿，并已停 blood thinners。
+- 2023-05-25 21:32 April 20th Dr. Thompson 给阿青做了 gallbladder removal surgery。
+- 2023-05-26 17:33 阿青今天去 audition 了 Agatha Christie 的 The Mousetrap，正在准备 callback audition，希望入选。
+- 2023-05-26 17:33 阿青在上 acting classes，想提升演技。
+- 2023-05-26 17:33 阿青想找 vocal coach 练唱歌，最近常听 musical theater soundtracks，希望 coach 有 musical theater 经验。
+- 2023-05-26 17:33 阿青在听一个 theater history podcast，想找书和纪录片补充学习。
+- 2023-05-26 17:33 阿青对 Agatha Christie 和 The Mousetrap 的起源、演变和反响感兴趣。
+- 2023-05-26 17:33 阿青的社媒目标是每天使用 under 30 minutes，用 habit tracker app 记录；以前用同款 app 记录 exercise 和 sleep，觉得有用。
+- 2023-05-26 17:33 阿青打算用 website blockers、固定社媒时段、把社媒 app 从 home screen 移走来减少使用；以前试过 website blockers，觉得有帮助。
+- 2023-05-26 17:33 阿青 early February 从 Instagram 断 10 天，刚结束 family vacation；断网期间多了时间读书和运动。
+- 2023-05-26 17:33 阿青用书或手机上的 puzzle 替代想刷社媒的时刻，出门会带书。
+- 2023-05-26 17:33 阿青在读 self-help/personal development；刚读完 "The 7 Habits of Highly Effective People" by Stephen Covey，正在读 "Daring Greatly" by Brené Brown。
+- 2023-05-27 22:27 2023-05-27 阿青用 Jo Peninsulas 的身份在 LinkedIn 上推 Earth Day 2023 合作：给 Matthew Coorsh（Samsung）、Ralf Bockstedte（CDU Essen）发了邀约并已回复跟进，James Cook（Rezilion VP Sales）明确拒绝、已礼貌收尾。
+- 2023-05-27 22:27 2023-05-27 阿青有背痛和姿势问题，觉得那套改善练习太多、没时间全做，想找省时又有效的办法。
+- 2023-05-27 22:27 2023-05-27 阿青停了六个月后重新打网球，换了新球拍感觉有进步，但发球一致性还不行；打算加练腿臀力量和 plyometrics。
+- 2023-05-27 22:27 2023-05-27 阿青每周三晚上 7 点上瑜伽课，觉得对柔韧性和平衡有帮助。
+- 2023-05-27 22:27 2023-05-27 阿青一直想学吉他但觉得难，打算在本地找吉他老师，问我怎么挑好的老师。
+- 2023-05-27 22:27 2023-05-27 阿青三周前从日本旅行回来，迷上便利店里的 rice crackers，最近特别想吃咸味零食。
+- 2023-05-27 22:27 2023-05-27 阿青最近常吃 wasabi peas 和 spicy roasted chickpeas，想换非坚果的咸味零食，办公室附近有 health food store 可以买。
+- 2023-05-27 22:27 2023-05-27 阿青上周末自制 granola bars 失败，太碎容易散，原因是 honey/nut butter 这类 binding agents 放少了，下次准备多加。
+- 2023-05-28 20:19 阿青 next weekend 要在家办 dinner party，最近很迷烘焙；甜点已定 matcha tiramisu 和 salted caramel chocolate tart，还打算做 lemon bars、从零做 croissant（上次做失败过）、加核桃的 banana bread，以及用 sourdough 做三明治。
+- 2023-05-28 20:19 2023-05-28 阿青给朋友的生日派对烤了 chocolate cake，用网上找的新配方加了 espresso powder 提巧克力味，很成功；几周前做的 strawberry rhubarb crisp 也做得很好。
+- 2023-05-28 20:19 阿青要开一门课，课名定为 "Language, Form, and Everything in Between"，我给了一份 8 周 syllabus 样例；他还想要能给学生用的工作坊／讲座教案，主题是 language、shape 和 art。
+- 2023-05-28 20:19 阿青在 "The Sound of Music" 里演 Sister Sophia，需要练 German／Austrian accent，在找德语学习 app。
+- 2023-05-28 20:19 阿青周四在 downtown 的 community theater 有 rehearsal，具体时间他自己也还没确认；排练前想去 The Daily Grind 买 iced latte，那家店离剧场约 5 blocks，走路 10-15 分钟。
+- 2023-05-28 20:19 阿青提到有个 workshop 是跟 Sarah Johnson 的，时间他不确定，想提前清出日程。
+- 2023-05-28 20:19 阿青画完一幅 watercolor，要送给下个月过生日的妹妹；装裱方案定了：白色或奶油色、带细微纹理的 mat，配简单木质 soft finish 画框。
+- 2023-05-28 20:19 阿青的父母都来自印度，二十岁出头移居美国；他从小家里过 Diwali、吃印度菜，但不知道父母具体来自哪个邦，最近想多了解印度文化、节日和习俗背后的故事。
+- 2023-05-29 22:12 阿青想调整日常作息、尤其是吃饭时间，想多在家做饭少点外卖，但下班晚时很难做到。
+- 2023-05-29 22:12 阿青周日会睡到早上 9 点，再吃大份早餐像 pancakes 和 bacon；工作日早餐是 scrambled eggs、whole wheat toast 加一杯 orange juice。
+- 2023-05-29 22:12 阿青平时零食常吃 baby carrots 配 hummus；周五会议多，经常忘了喝水，打算设手机提醒。
+- 2023-05-29 22:12 阿青最近特别馋甜食，在公司附近的 bakery 买了一袋 cookies，想找更健康的选择。
+- 2023-05-29 22:12 阿青在读一本讲脊柱解剖（bones、discs、ligaments、肌肉）和 Jeremy 的 technique 的书，重点是核心肌肉和姿势；练习动作要做对，做错比不做更糟。
+- 2023-05-29 22:12 阿青想开 food truck，菜色是 elevated Greek 加 Mexican 影响；已有一份 10 道菜的菜单（含价格、成本、catchy 名字）。
+- 2023-05-29 22:12 阿青打算卖掉 Pearl Export series 鼓组，会再收集年份、配置、鼓尺寸、成色、hardware 等信息来找我估价。
+- 2023-05-29 22:12 阿青有 Fender Stratocaster，想买一条质量好又不贵的吉他线，还考虑买 guitar humidifier（他住的地方气候干燥）。
+- 2023-05-29 22:12 阿青在考虑学 ukulele，想找入门品牌和型号；我推荐了 Kala KA-15S、Fender Seaside、Lanikai LU-21T、Cordoba 20TM。
+- 2023-05-29 22:12 阿青决定把旧 harmonica 送去 Joe Filisko 的维修服务，还考虑顺便买个 hardcase。
+- 2023-05-29 22:12 阿青新入手 Tamron 24-70mm f/2.8 镜头，最近主要拍 street 和 portrait photography，室内常用 Neewer LED panel light，还在问搭配的配件。
+- 2023-05-29 22:12 阿青打算卖掉旧的 Canon EF-S 18-55mm f/3.5-5.6 kit lens，用这笔钱买 Joby GorillaPod 便携三脚架；lens hood 也定了要买。
+- 2023-05-29 22:12 阿青对可持续的高端时尚品牌感兴趣，喜欢 Stella McCartney、Eileen Fisher、Patagonia、Reformation、Veja，打算等打折或去 The RealReal、Vestiaire Collective 买二手。
+- 2023-05-30 15:25 阿青 planned a road trip to Maryland，会开车经过 Landover 的 FedExField，想找附近好吃的餐厅，特别想吃 fresh seafood；我推荐了 The Fish Market、McCormick & Schmick's、Red Lobster、Bonefish Grill、Phillips Seafood 等。
+- 2023-05-30 15:25 阿青是 Billie Eilish 的大粉丝，约 3 个月前在 FedExField 看了她的演唱会，拿到 floor seats，和最好的朋友 Rachel 一起去，还在演出前 meet-and-greet 见到了 Billie 本人。
+- 2023-05-30 15:25 阿青最喜欢 indie-rock 和 alternative 音乐；最近去了 Columbia, Maryland 的 Merriweather Post Pavilion 音乐节，主要为看 The 1975，演出很震撼，预报有雨但雨到音乐节最后才下。
+- 2023-05-30 15:25 阿青想探索 Maryland／D.C. 的音乐现场，对 9:30 Club、The Fillmore Silver Spring、Rams Head Live!、The Anthem、Merriweather Post Pavilion、The Birchmere、Union Stage 这些 iconic venues 感兴趣。
+- 2023-05-30 15:25 阿青想用已知的 training data table 建一个 ML.NET 模型，输出 probability distribution 而不是单一预测，最终结果是 price point 或 price range。

@@ -34,20 +34,47 @@ async function copyDirectory(from, to) {
     filter: process.platform === 'win32' ? async (source, dest) => {
       if (!(await lstat(source)).isSymbolicLink()) return true;
       const target = await readlink(source);
-      if (!isAbsolute(target)) return true;
-      const info = await stat(source).catch(error => {
+      const absolute = isAbsolute(target) ? target : resolve(dirname(source), target);
+      const info = await stat(absolute).catch(error => {
         if (error.code !== 'ENOENT') throw error;
       });
-      if (!info?.isDirectory()) return true;
-      // Junctions can be recreated without Windows symlink privileges.
-      await symlink(target, dest, 'junction');
+      if (info && !info.isDirectory()) return true;
+      // Junctions need no symlink privilege. Internal links must read the copy, while external plugins stay in place.
+      await symlink(copiedTarget(absolute, from, to), dest, 'junction');
       return false;
     } : undefined,
   });
 }
+/** Readable package links in node_modules and one level into @scopes, as resolved by DSH at startup. */
+async function packageLinks(modules) {
+  const links = new Map();
+  const check = async name => {
+    const path = join(modules, name);
+    if (!(await lstat(path)).isSymbolicLink()) return;
+    try { links.set(name, await realpath(path)); } catch { /* A link that was already broken cannot be verified. */ }
+  };
+  if (!await exists(modules)) return links;
+  for (const entry of await readdir(modules, { withFileTypes: true })) {
+    if (entry.name.startsWith('@') && entry.isDirectory()) for (const inner of await readdir(join(modules, entry.name))) await check(join(entry.name, inner));
+    else await check(entry.name);
+  }
+  return links;
+}
 function within(parent, file) {
   const below = relative(parent, file);
   return below !== '..' && !below.startsWith('..' + sep) && !isAbsolute(below);
+}
+function copiedTarget(target, from, to) {
+  return within(from, target) ? resolve(to, relative(from, target)) : target;
+}
+async function verifyPackageLinks(before, from, to) {
+  const after = await packageLinks(join(to, 'node_modules'));
+  const changed = [];
+  for (const [name, target] of before) {
+    const actual = after.get(name);
+    if (!actual || relative(copiedTarget(target, from, to), actual)) changed.push(name);
+  }
+  if (changed.length) throw new Error(`These package links do not open at their expected locations in ${to}: ${changed.join(', ')}`);
 }
 async function fingerprint(root, excluded = []) {
   const files = Object.create(null);
@@ -102,7 +129,10 @@ export async function runningProcesses(home, run = command) {
   return stdout.split('\n').filter(line => Number(line.trim().split(/\s+/)[0]) !== process.pid && (/dsh-desktop-host[/\\]|deepseek[- ]harness|(?:[/\s])(?:dsh-desktop-next|DSH NEXT)(?=\s|$)|dsh-world[/\\].*adapter\.py/i.test(line) || herBrowser(line)));
 }
 
-export async function updateWorld({ profile: profilePath, archive: archivePath, pnpm: pnpmPath }, { run = command, processes = runningProcesses, log = console.log } = {}) {
+export async function updateWorld({ profile: profilePath, archive: archivePath, pnpm: pnpmPath }, { run = command, processes = runningProcesses, log: print = console.log } = {}) {
+  // Kept for update.log in the backup: what the updater said is evidence a closed window loses.
+  const said = [];
+  const log = message => { said.push(`${new Date().toISOString()} ${message}`); print(message); };
   const profile = await realpath(resolve(profilePath));
   if (basename(dirname(profile)) !== 'profiles') throw new Error('Profile must be under <DSH_HOME>/profiles/');
   const home = dirname(dirname(profile));
@@ -144,19 +174,23 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
   try { lock = await open(lockPath, 'wx', 0o600); }
   catch (error) { if (error.code === 'EEXIST') throw new Error(`Another updater owns the lock: ${lockPath}`); throw error; }
   let backup, installing = false;
+  let linksBefore;
   try {
     await lock.writeFile(String(process.pid));
     const backupParent = join(home, 'backups');
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
-    log(`Backing up profile and world data to ${backup}`);
+    linksBefore = await packageLinks(modules);
+    log(`Backing up profile and world data to ${backup}; every file is copied, which can take a few minutes`);
     await copyDirectory(profile, join(backup, 'profile'));
+    if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
+    log('Backed up the profile');
     const protectedFiles = new Map();
     protectedFiles.set(profile, await fingerprint(profile, ['node_modules', 'package.json', 'pnpm-lock.yaml']));
     for (const name of ['worlds', 'sessions']) {
       const root = join(home, name);
       protectedFiles.set(root, await fingerprint(root));
-      if (await exists(root)) await copyDirectory(root, join(backup, name));
+      if (await exists(root)) { await copyDirectory(root, join(backup, name)); log(`Backed up ${name}`); }
     }
     for (const name of Object.keys(original.dependencies ?? {}).filter(name => name !== 'dsh-world')) {
       if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`Invalid dependency name: ${name}`);
@@ -221,16 +255,23 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     log(`Updated dsh-world to ${installed.version}. Restart DSH when ready. Backup: ${backup}`);
     return result;
   } catch (error) {
-    if (!installing) throw new Error(`Update was not installed: ${error.message}. Backup: ${backup ?? 'not created'}`, { cause: error });
-    try {
-      await stopped();
-      await rename(profile, join(backup, 'failed-profile'));
-      await copyDirectory(join(backup, 'profile'), profile);
-    } catch (restoreError) {
-      throw new Error(`Update failed: ${error.message}. Profile restore failed: ${restoreError.message}. Keep DSH closed and restore from backup: ${backup}`, { cause: error });
+    let failure;
+    if (!installing) failure = new Error(`Update was not installed: ${error.message}. Backup: ${backup ?? 'not created'}`, { cause: error });
+    else {
+      try {
+        await stopped();
+        await rename(profile, join(backup, 'failed-profile'));
+        await copyDirectory(join(backup, 'profile'), profile);
+        await verifyPackageLinks(linksBefore, profile, profile);
+        failure = new Error(`Update failed: ${error.message}. Old profile restored. Backup: ${backup}`, { cause: error });
+      } catch (restoreError) {
+        failure = new Error(`Update failed: ${error.message}. Profile restore failed: ${restoreError.message}. Keep DSH closed and restore from backup: ${backup}`, { cause: error });
+      }
     }
-    throw new Error(`Update failed: ${error.message}. Old profile restored. Backup: ${backup}`, { cause: error });
+    said.push(`${new Date().toISOString()} ${failure.message}`);
+    throw failure;
   } finally {
+    if (backup) await writeFile(join(backup, 'update.log'), said.join('\n') + '\n').catch(() => {});
     await lock.close();
     await unlink(lockPath);
   }

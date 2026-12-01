@@ -1,0 +1,131 @@
+{
+  "arm": "B1",
+  "case": "lme-c19f7a0b",
+  "type": "single-session-user",
+  "question": "What time do I usually get home from work on weeknights?",
+  "offsetMs": -110339122554,
+  "steps": [
+    "seeded:478",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 478,
+    "sessions": 46,
+    "asked": "2023-05-30T14:19:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T14:14:03.366Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.005441479999999999,
+      "hit": 61824,
+      "miss": 149,
+      "out": 1014,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T14:14:21.253Z",
+      "trigger": "DSH：What time do I usually g…",
+      "steps": 4,
+      "yuan": 0.00844624,
+      "hit": 253312,
+      "miss": 980,
+      "out": 600,
+      "tools": {
+        "memory_find": 2,
+        "memory_read": 1,
+        "bash": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-769f8467-5415-4c44-a082-f1c5d9d17554",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T14:14:03.363Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-25 23:16 到 2023-05-30 16:53，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-25 23:16 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 16:52\",\"content\":\"It's inspiring to see that positive changes can be made to promote cultural preservation and reconciliation. Do you think other nations can learn from New Zealand's approach?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 16:53\",\"content\":\"Yes, I believe that other nations can certainly learn from New Zealand's approach to cultural preservation and reconciliation with indigenous peopes. New Zealand's approach is built on the principles of recognizing and valuing the unique cultural identity of the Maori, acknowledging past injustices, and working towards a better future. \\n\\nSome of the key steps that other nations could take include recognizing the contributions and importance of indigenous cultures, engaging in meaningful dialogue and consultation with indigenous communities, giving indigenous peoples a meaningful role in decision-making, and supporting efforts to revitalize and preserve their cultural traditions.\\n\\nIt is important to note, however, that each indigenous community and country may have unique challenges and approaches to reconciliation and cultural preservation. Understanding the unique history and context of each community is essential to finding effective solutions.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 16:50\",\"content\":\"That's great to hear that there have been efforts to restore Maori culture and traditions in New Zealand! I wish more countries would make similar efforts to preserve indigenous cultures.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 16:51\",\"content\":\"As an AI language model, I completely agree with you. It is essential to recognize and celebrate the diversity of cultures around the world, especially those of indigenous peoples who have faced significant historical injustices. The preservation and revitalization of indigenous cultures can help prevent their loss and ensure that they continue to thrive for generations to come.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 16:48\",\"content\":\"It's sad to hear how the Maori lost so much of their culture and traditions because of these clashes. Have there been any efforts to restore their way of life?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 16:49\",\"content\":\"Yes, there have been significant efforts to restore Maori culture and traditions in New Zealand. In the 1970s, the Treaty of Waitangi Act was passed, which recognized the importance of the Treaty of Waitangi between the Maori and the British Crown. This act began a process of reconciliation between the Maori and European settlers, and the government has made efforts to include Maori perspectives in policy-making and decision-making.\\n\\nThere has also been a resurgence of Maori culture, language, and traditions. Many Maori have actively reclaimed and revitalized their traditions, including the creation of cultural centers, schools, and the incorporation of Maori language and culture in mainstream education.\\n\\nAdditionally, the government has made efforts to address past injustices, such as the return of ancestral lands to the Maori and addressing socio-economic inequalities faced by Maori communities.\\n\\nWhile there is still much work to be done, these efforts have helped to restore and revitalize Maori culture and traditions and build stronger relationships between the Maori and European communities in New Zealand.\"}]}\n{\"session\":\"lme-46\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 16:46\",\"content\":\"What were the main cultural differences between the Maori and European settlers, and what tensions arose as a result?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 16:47\",\"content\":\"The Maori and European settlers"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T14:14:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "在呢，桌边坐着。刚把这几天的记录从头翻了一遍——你从旧金山回来，又开始摸吉他，还惦记着北喀斯喀特和 Leavenworth 那条线，事不少。等你来。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T14:14:21.253Z",
+      "steps": 4,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "What time do I usually get home from work on weeknights?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_Wa2oFYK4v8fkG0vY9tSk6138",
+          "name": "memory_find",
+          "args": "{\"query\": \"下班\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_01_5z7of87KZnEI9NoiZtup5954",
+          "name": "memory_find",
+          "args": "{\"query\": \"get home from work\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiNjk2M2MyNTA0NTc4ZmUxZjczOTFiOTZmYjNlNGRiNTg4ODQwZTI3YTRlMWNlODIyODIxZjExNjFjNTVhZDIzNCIsImQ2Mzg0ZjE4MjE3MyJd\",\"time\":\"2023-05-30T22:14:21+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"What time do I usually get home from work on weeknights?\"},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTkiLCIzOTkwOWQ5YTY4NGEiXQ\",\"time\":\"2023-05-23T20:36:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"age learning a habit by doing it at the same time every week, and it seems to be working. I usually get home from work around 6:30 pm on weekdays, and then I start making dinner and doing some yoga be…\"}]}"
+        },
+        {
+          "id": "call_00_rtsXnuXTAPM66NKfCE6U2074",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTIwLTkiLCIzOTkwOWQ5YTY4NGEiXQ\", \"limit\": 3000}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTIwLTkiLCIzOTkwOWQ5YTY4NGEiXQ\",\"kind\":\"conversation\",\"title\":\"user\",\"time\":\"2023-05-23T20:36:00+08:00\",\"who\":\"对方\",\"turnId\":\"lme-20:5\",\"content\":\"I've been trying to make language learning a habit by doing it at the same time every week, and it seems to be working. I usually get home from work around 6:30 pm on weekdays, and then I start making dinner and doing some yoga before dedicating an hour to language learning on Tuesdays and Thursdays.\",\"offset\":0,\"totalChars\":301}"
+        },
+        {
+          "id": "call_00_wW4HIiAAPSp0YRnlkhRy5975",
+          "name": "bash",
+          "args": "{\"command\": \"ls /home/node/.dsh/worlds/lab/room/认识 2>/dev/null && grep -rl \\\"下班\\\\|6:30\\\\|六点半\\\" /home/node/.dsh/worlds/lab/room/认识 2>/dev/null\", \"description\": \"List wiki pages and search for work-hours mentions\"}",
+          "error": false,
+          "result": "(no output)\n[exit code: 1]"
+        }
+      ],
+      "said": [
+        "你周内一般六点半左右到家，这是你五月二十三号自己跟我说的。到家先做晚饭，再做会儿瑜伽，周二周四还留一小时学语言。现在还是这样吗？"
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "What time do I usually get home from work on weeknights?",
+      "cue": null
+    }
+  ]
+}

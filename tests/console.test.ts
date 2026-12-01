@@ -26,6 +26,7 @@ function fakeActions() {
     prompts: () => ({ persona, worldPrompt: { text: 'T', custom: false } }),
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
     saveWorldPrompt: text => { calls.push(`world:${text}`); },
+    setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
     setDailyBudget: yuan => { calls.push(`budget:${yuan}`); },
     setMemoryTurns: turns => { calls.push(`memory:${turns}`); },
     setColdHours: hours => { calls.push(`cold:${hours}`); },
@@ -44,6 +45,41 @@ function fakeActions() {
   return { actions, calls };
 }
 const get = (url: string, actions = fakeActions().actions) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'GET', url, write: false });
+
+test('the turn prompt saves and clears through the console without changing another setting', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-world-turn-prompt-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const power = createWorldSwitch(root);
+  const actions = { ...fakeActions().actions, setTurnPrompt: power.setTurnPrompt };
+  const post = (text: unknown) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/turn-prompt', write: true, body: { text } });
+  assert.equal(power.turnPrompt(), '');
+  power.setMemoryTurns(60);
+  assert.equal((await post(42)).status, 400);
+  const turnPrompt = '就事论事。\n用短句。';
+  assert.deepEqual(await post(` ${turnPrompt}\n`), { status: 200, body: { ok: true, turnPrompt } });
+  assert.equal(createWorldSwitch(root).turnPrompt(), turnPrompt);
+  assert.deepEqual(await post(' \n '), { status: 200, body: { ok: true, turnPrompt: '' } });
+  const reopened = createWorldSwitch(root);
+  assert.equal(reopened.turnPrompt(), '');
+  assert.equal(reopened.memoryTurns(), 60);
+});
+
+test('world settings distinguish the first activation from a pause across restarts, even without an archive', t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-world-activation-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  createWorldSwitch(root).setMemoryTurns(60);
+  const world = createWorldSwitch(root);
+  assert.equal(world.start(() => false), 'first');
+  assert.equal(world.resumeAt(), undefined);
+  world.stop();
+
+  const reopened = createWorldSwitch(root);
+  assert.equal(reopened.running(), false);
+  assert.equal(reopened.start(() => false), 'resume');
+  assert.equal(reopened.memoryTurns(), 60);
+  assert.ok(Number.isSafeInteger(reopened.resumeAt()));
+  assert.equal(createWorldSwitch(root).resumeAt(), reopened.resumeAt());
+});
 
 test('album metadata is paginated and image bytes stay in a same-origin no-store endpoint', async () => {
   const image = { ref: { mediaType: 'image/png' }, data: new Uint8Array([1, 2, 3, 4]) };
@@ -243,8 +279,10 @@ test('wechat settings validate their range and keep omitted fields', async () =>
   const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/wechat', write: true, body });
   assert.equal((await post({ contextMessages: 12, bufferSeconds: 1.5 })).status, 200);
   assert.equal((await post({ contextMessages: null })).status, 200);
-  for (const body of [{}, { contextMessages: 0 }, { contextMessages: 21 }, { contextMessages: 2.5 }, { bufferSeconds: -1 }, { bufferSeconds: 31 }, { bufferSeconds: '3' }]) assert.equal((await post(body)).status, 400, JSON.stringify(body));
-  assert.deepEqual(calls, ['wechat:{"context":12,"bufferSeconds":1.5}', 'wechat:{"context":null}']);
+  assert.equal((await post({ partner: 'wxid_partner' })).status, 200);
+  assert.equal((await post({ partner: null })).status, 200);
+  for (const body of [{}, { contextMessages: 0 }, { contextMessages: 21 }, { contextMessages: 2.5 }, { bufferSeconds: -1 }, { bufferSeconds: 31 }, { bufferSeconds: '3' }, { partner: 'family@chatroom' }, { partner: '' }, { partner: 42 }]) assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  assert.deepEqual(calls, ['wechat:{"context":12,"bufferSeconds":1.5}', 'wechat:{"context":null}', 'wechat:{"partner":"wxid_partner"}', 'wechat:{"partner":null}']);
 });
 test('WeChat and QQ both start off in a new world; a world that already ran WeChat keeps it on; an explicit choice is written and survives a restart', t => {
   const fresh = mkdtempSync(join(tmpdir(), 'dsh-world-modules-')); t.after(() => rmSync(fresh, { recursive: true, force: true }));
@@ -275,6 +313,13 @@ test('wechat settings default to 8 and 3, persist, and return to default', t => 
   assert.deepEqual([createWorldSwitch(dir).wechatContext(), createWorldSwitch(dir).wechatBufferSeconds()], [5, 0]);
   again.setWechat({ bufferSeconds: 3 });
   assert.equal('wechatBufferSeconds' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false);
+  assert.equal(again.wechatPartner(), undefined, 'nobody on WeChat is the partner until it is chosen');
+  again.setWechat({ partner: 'wxid_partner' });
+  assert.equal(createWorldSwitch(dir).wechatPartner(), 'wxid_partner');
+  createWorldSwitch(dir).setWechat({ context: 7 });
+  assert.equal(createWorldSwitch(dir).wechatPartner(), 'wxid_partner', 'changing another WeChat setting keeps it');
+  createWorldSwitch(dir).setWechat({ partner: null });
+  assert.equal('wechatPartner' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false);
 });
 test('console writes need the write mark, and change only what they name', async () => {
   const { actions, calls } = fakeActions();
@@ -369,6 +414,22 @@ test('the snapshot is cached and shared between concurrent polls until invalidat
   assert.equal((stopped as unknown as { workspace: unknown }).workspace, null);
 });
 
+test('the memory card shows what her next block holds: her notes in the places her last 20 turns leave, and a note file that cannot be read', async () => {
+  let lines: () => Promise<string[]> = async () => Array.from({ length: 50 }, (_, i) => `- 2026-11-29 21:00 第 ${i + 1} 条`);
+  const archive = { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0, retiredNotes: 7 }) };
+  const src = consoleSources({
+    ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryTurns: () => 60, faults: () => [],
+    notes: { file: 'C:/w/room/note.md', lines: () => lines(), add: async () => ({ count: 0, time: '' }) },
+  });
+  const memory = (await src.snapshot() as { memory: { notes: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  assert.deepEqual(memory.notes, { file: 'C:/w/room/note.md', inBlock: 40 }, '60 places keep 20 turns, so 40 of her 50 notes');
+  assert.equal(memory.retiredNotes, 7);
+  lines = async () => { throw new Error('C:/w/room/note.md：不是有效的 UTF-8 文本'); };
+  src.invalidate();
+  assert.deepEqual((await src.snapshot() as { memory: { notes: unknown } }).memory.notes, { file: 'C:/w/room/note.md', inBlock: 0, failure: 'C:/w/room/note.md：不是有效的 UTF-8 文本' });
+});
+
 test('snapshot workspace permissions follow the host catalog and refresh after invalidation', async () => {
   let defaultPermission = 'custom-read-only';
   const src = consoleSources({
@@ -390,8 +451,11 @@ test('the memory window is kept in world.json, defaults to 200 and survives a re
   power.setMemoryTurns(60);
   assert.equal(createWorldSwitch(dir).memoryTurns(), 60);
   power.setMemoryTurns(undefined);
-  assert.equal(createWorldSwitch(dir).memoryTurns(), 200);
+  assert.equal(createWorldSwitch(dir).memoryTurns(), 100);
   assert.equal('memoryTurns' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false, 'the default is not written out');
+  // A count someone chose stays theirs when the default moves (it was 200 before 0.8.6).
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 200 }));
+  assert.equal(createWorldSwitch(dir).memoryTurns(), 200);
 });
 
 test('the cold-session hours are kept in world.json, default to 24 and survive a restart (#36)', t => {
@@ -433,6 +497,8 @@ test('memory lookups reach the console through the same service as the tools: pa
   assert.deepEqual((await find('limit=0')).status, 400); assert.equal((await find('limit=abc')).status, 400); assert.equal((await find('from=2026-10-23')).status, 400);
   assert.equal(((await find('limit=0')).body as { code: string }).code, 'invalidQuery');
   assert.equal((await find('turnId=home:1&order=oldest')).status, 200);
+  const words = (await find('query=' + encodeURIComponent('第2句 潮汐') + '&kinds=conversation')).body as { items: { excerpt: string; missing?: string[] }[] };
+  assert.deepEqual(words.items.map(item => [item.excerpt, item.missing]), [['第2句 潮汐', undefined], ['第3句 潮汐', ['第2句']], ['第1句 潮汐', ['第2句']]], 'the console lists words the way her tool does');
   const read = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: `/dsh-world/worlds/fish/console/memory/read?ref=${encodeURIComponent(page.items[0]!.ref)}&limit=3`, write: false });
   assert.equal(read.status, 200); assert.equal((read.body as { content: string }).content.length > 0, true);
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/read?ref=junk', write: false })).status, 400);

@@ -1,0 +1,167 @@
+{
+  "arm": "A",
+  "case": "lme-c18a7dc8",
+  "type": "multi-session",
+  "question": "How many years older am I than when I graduated from college?",
+  "offsetMs": -110334377125,
+  "steps": [
+    "seeded:509",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 509,
+    "sessions": 49,
+    "asked": "2023-05-30T15:37:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T15:32:03.552Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.05375648,
+      "hit": 10624,
+      "miss": 52348,
+      "out": 299,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T15:32:17.250Z",
+      "trigger": "DSH：How many years older am …",
+      "steps": 6,
+      "yuan": 0.01616136,
+      "hit": 387968,
+      "miss": 2698,
+      "out": 1426,
+      "tools": {
+        "memory_find": 9,
+        "bash": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-dc810585-fab7-4b82-a84b-09f3bd057986",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T15:32:03.547Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-26 01:23 到 2023-05-30 17:18，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-26 01:23 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 17:17\",\"content\":\"It's great to see that there are efforts being made towards sustainable mining practices. I'm curious, are there any specific organizations or initiatives leading the charge for sustainability in mining in Minas Gerais?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 17:18\",\"content\":\"Yes, there are several organizations and initiatives leading the charge for sustainability in mining in Minas Gerais. Here are some examples:\\n\\n1. Instituto Brasileiro de Mineração (IBRAM): IBRAM is a Brazilian mining industry association that promotes responsible mining practices, including environmental protection, community engagement, and safety.\\n\\n2. Minas Gerais Mining and Metallurgy Association (AMIG): AMIG is a private organization that represents mining and metallurgy companies in Minas Gerais. It works to promote sustainable mining practices and support local communities.\\n\\n3. Mina de Ideias: Mina de Ideias is an initiative that brings together industry leaders, academics, and NGOs to foster innovation and sustainability in the mining sector. It provides a platform for collaboration and knowledge sharing.\\n\\n4. Minas Verde: Minas Verde is a program that promotes reforestation and habitat restoration in areas affected by mining activities. It is a joint initiative between mining companies, NGOs, and government agencies.\\n\\n5. Pacto Global da ONU: The UN Global Compact is a voluntary initiative that encourages companies to adopt sustainable and socially responsible policies and practices. Many mining companies operating in Brazil, including those in Minas Gerais, have signed onto the pact and committed to its goals.\\n\\nThese organizations and initiatives, among others, are working towards promoting sustainable mining practices and creating a more responsible and equitable mining industry in Minas Gerais.\"}]}\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 17:15\",\"content\":\"It's definitely encouraging to see that there are steps being taken towards sustainable mining practices. I hope more countries and industries follow suit and prioritize environmental protection.\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 17:16\",\"content\":\"Yes, it is encouraging to see that there is a growing awareness and commitment to sustainable mining practices. As governments, businesses, and communities continue to prioritize the protection of the environment and natural resources, sustainable mining practices will continue to evolve and improve. This will ultimately result in a more equitable and sustainable approach to natural resource development, that will benefit both the environment and the communities that rely on these resources.\"}]}\n{\"session\":\"lme-49\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-30 17:13\",\"content\":\"It's definitely a balancing act between economic development and environmental protection, but it's good to see that there are efforts being made to find a middle ground. Do you think other countries could learn from Brazil's approach to sustainable mining?\"},{\"role\":\"小雨\",\"time\":\"2023-05-30 17:14\",\"content\":\"Yes, Brazil's approach to sustainable mining can serve as a model for other countries. Brazil's efforts to promote sustainable mining practices, including regulations to minimize environmental impacts, investment in technologies to reduce greenhouse gas emissions, and the establishment of protected areas, demonstrate a commitment to responsible natural resource development.\\n\\nOther countries can adopt similar measures to promote sustainable mining practices, such as requiring environmental impact assessments before mining operations and investing in new technologies to re"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T15:32:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "我在这儿等着，阿青来了就接他的话。\n\n现在不另做安排，就待到明早 09:00 吧。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T15:32:17.249Z",
+      "steps": 6,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "How many years older am I than when I graduated from college?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_81cJDEortAehpQNyrr689019",
+          "name": "memory_find",
+          "args": "{\"query\": \"Berkeley\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTIiLCI1MDFlMzg3MmU1MTIiXQ\",\"time\":\"2023-05-26T19:09:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"A Berkeley grad! That's impressive! With your background and experience, you're wise to stay updated on the latest marketing trends. I'd be happy to recommend some online courses that can help you enh…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEiLCIyZjdjZWU4YjQ2NWYiXQ\",\"time\":\"2023-05-26T19:08:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"ree in Business Administration with a concentration in Marketing from the University of California, Berkeley, which I completed at the age of 25. Do you have any course recommendations that would be s…\"}]}"
+        },
+        {
+          "id": "call_01_oj65piANXm5vGbFJuItr3056",
+          "name": "memory_find",
+          "args": "{\"query\": \"graduated\", \"limit\": 20}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiOThkZDdiNzJhN2I2NWIyZTY4NzA5ZjlmODdmYjE2MjhhMzEyYzU4MzY3ZDVkNTE4NWVkNTdiMzFiNDQ4Zjk5ZCIsImQ0MTU1ZDZhNWM1NiJd\",\"time\":\"2023-05-30T23:32:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many years older am I than when I graduated from college?\"},{\"ref\":\"m1.WyJjIiwibG1lLTEyLTMiLCJkNDUwNmIwMGNmYzQiXQ\",\"time\":\"2023-05-22T11:40:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm also planning a family gathering for my niece who just graduated from high school. We're thinking of having it at a local restaurant. Do you have any recommendations for good family-friendly resta…\"}]}"
+        },
+        {
+          "id": "call_00_xOL9qqP4U9QlHahdXJBp0722",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"birthday\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_01_HHTkbQSokg7hj1roaE9z7492",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"years old\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiOThkZDdiNzJhN2I2NWIyZTY4NzA5ZjlmODdmYjE2MjhhMzEyYzU4MzY3ZDVkNTE4NWVkNTdiMzFiNDQ4Zjk5ZCIsImQ0MTU1ZDZhNWM1NiJd\",\"time\":\"2023-05-30T23:32:17+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"How many years older am I than when I graduated from college?\"}]}"
+        },
+        {
+          "id": "call_00_652SHOrj4vgkX1PhI4LT4151",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"age of\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEyIiwiN2Y0MDFlMmE0NDY4Il0\",\"time\":\"2023-05-26T19:19:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"te a study plan**: Set a study schedule and stick to it.\\n2. **Use the study materials**: Take advantage of the study guides, online platforms, and practice exams provided by the certification bodies.\\n…\"},{\"ref\":\"m1.WyJjIiwibG1lLTM1LTEiLCIyZjdjZWU4YjQ2NWYiXQ\",\"time\":\"2023-05-26T19:08:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\" a concentration in Marketing from the University of California, Berkeley, which I completed at the age of 25. Do you have any course recommendations that would be suitable for someone with my backgro…\"},{\"ref\":\"m1.WyJjIiwibG1lLTMyLTEwIiwiNTAzNTFmYzhmOTIwIl0\",\"time\":\"2023-05-26T03:59:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"advantage.\\n4. **Try before you buy:** Both Logic Pro and Ableton Live offer free trials. Take advantage of these to get a feel for each DAW and see which one resonates with you.\\n5. **Community and res…\"},{\"ref\":\"m1.WyJjIiwibG1lLTMyLTgiLCI2ZmU2MTJjZGQ0OTEiXQ\",\"time\":\"2023-05-26T03:57:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" will improve your sound quality and make recording"
+        },
+        {
+          "id": "call_01_CEBOSb8rceea4SQxbOC80480",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"my age\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_00_siOYGwlm4YDutZjwRauB8513",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"wiki\"], \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[]}"
+        },
+        {
+          "id": "call_01_NtfdVRSgcA418iwYQ1jK5226",
+          "name": "bash",
+          "args": "{\"command\": \"ls -la /home/node/.dsh/worlds/lab/room /home/node/.dsh/worlds/lab/room/认识 2>/dev/null\", \"description\": \"List my room and 认识 folder\"}",
+          "error": false,
+          "result": "/home/node/.dsh/worlds/lab/room:\ntotal 12\ndrwxr-xr-x 3 node node 4096 Nov 27 15:58 .\ndrwxr-xr-x 6 node node 4096 Nov 27 15:58 ..\ndrwxr-xr-x 2 node node 4096 Nov 27 15:58 认识\n\n/home/node/.dsh/worlds/lab/room/认识:\ntotal 8\ndrwxr-xr-x 2 node node 4096 Nov 27 15:58 .\ndrwxr-xr-x 3 node node 4096 Nov 27 15:58 ..\n"
+        },
+        {
+          "id": "call_00_eDDMECUTNpiR1wWHs6ij3147",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"I just turned\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_01_LGMgTSoLb6HFwLIuDi819269",
+          "name": "memory_find",
+          "args": "{\"limit\": 20, \"query\": \"when I was\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        }
+      ],
+      "said": [
+        "我翻了一下记忆，能查到的只有一处日期：你在加州大学伯克利分校读的商业管理、市场营销方向，25 岁毕业。\n\n可你现在的年龄，我这儿没记录。没有这个数，我算不出过了多少年，硬给你一个数也只能是猜的。\n\n你现在多大？或者直接告诉我你是哪年毕业的，我算给你。"
+      ]
+    }
+  ],
+  "trace": []
+}

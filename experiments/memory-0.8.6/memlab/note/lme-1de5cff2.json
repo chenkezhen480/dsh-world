@@ -1,0 +1,107 @@
+{
+  "model": "deepseek-flash",
+  "days": [
+    {
+      "day": "2023-05-20",
+      "chats": 36,
+      "added": 10,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.015582559999999999
+    },
+    {
+      "day": "2023-05-21",
+      "chats": 49,
+      "added": 10,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.018682559999999997
+    },
+    {
+      "day": "2023-05-22",
+      "chats": 20,
+      "added": 2,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.0060015599999999995
+    },
+    {
+      "day": "2023-05-23",
+      "chats": 34,
+      "added": 3,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.009243560000000001
+    },
+    {
+      "day": "2023-05-24",
+      "chats": 2,
+      "added": 1,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.00249356
+    },
+    {
+      "day": "2023-05-25",
+      "chats": 92,
+      "added": 19,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.04128656
+    },
+    {
+      "day": "2023-05-26",
+      "chats": 24,
+      "added": 10,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.020208559999999997
+    },
+    {
+      "day": "2023-05-27",
+      "chats": 68,
+      "added": 8,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.02005056
+    },
+    {
+      "day": "2023-05-28",
+      "chats": 68,
+      "added": 8,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.022621560000000002
+    },
+    {
+      "day": "2023-05-29",
+      "chats": 58,
+      "added": 13,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.02579656
+    },
+    {
+      "day": "2023-05-30",
+      "chats": 22,
+      "added": 5,
+      "clipped": 0,
+      "finish": "stop",
+      "attempts": 1,
+      "yuan": 0.01590556
+    }
+  ],
+  "yuan": 0.19787316,
+  "lines": 89,
+  "outsideBlock": 0
+}

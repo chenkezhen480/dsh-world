@@ -1,0 +1,139 @@
+{
+  "arm": "multi",
+  "case": "lme-d596882b",
+  "type": "single-session-assistant",
+  "question": "I'm planning another trip to New York City and I was wondering if you could remind me of that vegan eatery you recommended last time, the one with multiple locations throughout the city?",
+  "offsetMs": -110554398059,
+  "steps": [
+    "bridge",
+    "greeted",
+    "said",
+    "answered"
+  ],
+  "notes": 80,
+  "seeded": {
+    "records": 474,
+    "sessions": 44,
+    "asked": "2023-05-30T11:29:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-30T11:24:04.650Z",
+      "trigger": "她的时间：这是我到家时的招呼。用一句简短的话打个招呼，直接…",
+      "steps": 2,
+      "yuan": 0.01359624,
+      "hit": 32512,
+      "miss": 9838,
+      "out": 777,
+      "tools": {
+        "bash": 1,
+        "plan_next": 1
+      },
+      "ended": true
+    },
+    {
+      "at": "2023-05-30T11:24:21.316Z",
+      "trigger": "DSH：I'm planning another tri…",
+      "steps": 3,
+      "yuan": 0.006631799999999999,
+      "hit": 67840,
+      "miss": 3391,
+      "out": 471,
+      "tools": {
+        "memory_find": 2,
+        "memory_read": 1
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-184a317d-f3c8-472c-a9ca-a1e61ac86bc8",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-30T11:24:04.646Z",
+      "steps": 2,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "【我记着的事】这是我自己用 note_add 记下的笔记（/home/node/.dsh/worlds/lab/room/note.md）最近的 80 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2023-05-21 20:50 阿青的短篇构思包括：小镇非二元角色；有色人种非二元角色。\n- 2023-05-21 20:50 阿青在做 F-15E 模型，用 Vallejo 丙烯手涂，嫌颜色覆盖和不透明度不均；上周末周六、周日各花了约 5 小时涂装。\n- 2023-05-21 20:50 阿青还有 USS Nimitz 航母模型，决定做一个 diorama display case 同时展示 F-15E 和 USS Nimitz，还在计划中。\n- 2023-05-21 20:50 阿青考虑以后买 airbrush 来改善模型涂装。\n- 2023-05-21 20:50 阿青下周要办 6 人 dinner party，其中 1 位 vegetarian；他选了 Moroccan-Inspired Feast，主菜 Grilled Lemon Herb Chicken Tagine，配 Moroccan-Style Salad，准备时间控制在 2 小时内，愿意在食材上多花点钱。\n- 2023-05-21 20:50 阿青最近把 chicken fajitas 做成家常菜，还试了 roasted jalapeno poppers，觉得成功，正在试不同种类的辣椒。\n- 2023-05-22 17:55 阿青约2个月前加入和工作朋友一起的休闲排球队，每周四晚在当地社区中心打球；最近几场发球拿到几个 ace，想继续提升发球。\n- 2023-05-22 17:55 阿青最近更常去健身房，重点做 cardio 和 strength training；他说耐力明显提高，在排球场更有信心。\n- 2023-05-22 17:55 阿青考虑春天加入网球联赛；高中时常打网球，最近想念，正在找本地选项和球伴，打算把旧球拍拿出来练。\n- 2023-05-22 17:55 阿青今天在机场报刊亭读了 Time Magazine 的 AI 封面故事，对 AI 产生兴趣，重点问医疗诊断、个性化医疗、政策监管、伦理和健康差距。\n- 2023-05-22 17:55 阿青今天开始收藏 vinyl records；他也收藏 antique coins 和 vintage cameras。\n- 2023-05-22 17:55 阿青在本地唱片店找到 1967 年专辑 \"Midnight Groove\"，saxophonist Teddy Wilson，厂牌 Jazzcraft Records；风格 soul-jazz/hard bop，封面是黑白城市夜景。\n- 2023-05-23 21:17 阿青在计划扩展自己的生意，还没决定优先用哪种 scaling strategy。\n- 2023-05-23 21:17 阿青想让 AI 帮他总结自己会议的 transcripts；今天先用 sample transcript 试了 meeting summary、next actions、conclusion。\n- 2023-05-23 21:17 阿青约三周前一个周六上午买了新背包，背包很 compact，侧袋还没量。\n- 2023-05-23 21:17 阿青最近用新背包去附近公园 day trip，带了 laptop、water bottle、lunch，途中丢了最喜欢的 sunglasses case；还没买 replacement，考虑 Amazon 或 REI。\n- 2023-05-23 21:17 阿青有个旧 messenger bag 在 closet 放了几个月，打算先清空并清理内部。\n- 2023-05-23 21:17 阿青在 thrift store 买了一个新 vintage purse，最近常背、收到很多称赞；这个周末要带去 dinner party。\n- 2023-05-23 21:17 阿青为这个周末的 dinner party 选好 outfit：黑色 subtle floral patterns dress + simple silver necklace + stud earrings，jewelry 从简因为 purse 小。\n- 2023-05-23 21:17 阿青从 2023年5月初开始每天早上做 10 分钟 mindfulness meditation，焦虑下降；他发现自己 conflict 时容易 defensive、impulsive，想用 mindfulness 保持冷静、回应更有思考。\n- 2023-05-23 21:17 阿青想找把 mindfulness 用到日常活动、关系和沟通的书，尤其关注 conversations/conflicts。\n- 2023-05-23 21:17 阿青是 normal hair，想要 moisturizing 但不压头发、对 scalp 温和的洗发护发；对 Pantene Pro-V Daily Moisture Renewal 感兴趣，打算先找 travel size，可能在 Walgreens 买。\n- 2023-05-23 21:17 阿青最近在 Walgreens 买了洗发护发套装，原价 $15，折后 $10；不是 Pantene，只是 side note。\n- 2023-05-23 21:17 阿青最近在 downtown co-working space 参加 digital marketing workshop，学了 social media advertising 和 SEO；准备在 Facebook/Instagram 投广告推广网站，想用 Google Analytics 追踪。\n- 2023-05-24 23:59 阿青参加了本地一位 debut author 的新书发布派对，那本小说叫 \"The Last Letter\"，2 月 22 日刚出；他因此对 epistolary novels 起了兴趣。\n- 2023-05-24 23:59 阿青打算读 \"The Guernsey Literary and Potato Peel Pie Society\"（Mary Ann Shaffer 著）。\n- 2023-05-24 23:59 阿青正和一个朋友一起读 \"The Seven Husbands of Evelyn Hugo\"（Taylor Jenkins Reid），两人都很喜欢。\n- 2023-05-24 23:59 阿青想和几个朋友一起办 book club，还没开始；打算先凑一小群爱读书的朋友，再一起定形式和范围。\n- 2023-05-24 23:59 阿青最近开始写 book journal，想用来回顾读过的书、找出自己阅读口味的变化。\n- 2023-05-24 23:59 阿青在 meal prep：煮了一大锅 lentil soup，可以热着当午饭或晚饭；周一、周二的午饭吃的是前一晚剩的 pasta with marinara sauce and vegetables。\n- 2023-05-24 23:59 阿青的早餐习惯一直挺固定，只有上周三睡过头，抓了个 granola bar 出门。\n- 2023-05-24 23:59 阿青想减少在办公室吃零食，尤其周五 team meeting 时会忍不住从 vending machine 拿 chips 或 candy bar。\n- 2023-05-24 23:59 阿青刚看完 Stranger Things 最新一季，之前还一口气把 Marvel 电影全看完了。\n- 2023-05-24 23:59 阿青开始看 The Witcher，看到第 5 集；觉得 world-building、monsters、magic system 有意思，喜欢 Henry Cavill 演的 Geralt，对 non-linear 叙事还有点不习惯。\n- 2023-05-24 23:59 阿青重看了 The Shawshank Redemption，仍是他最喜欢的电影之一；最有共鸣的是希望与韧性，还有那句 \"Get busy living or get busy dying\"。\n- 2023-05-24 23:59 阿青中午和朋友们在 downtown 的 Hwang's Kitchen 吃饭，吃了 bulgogi 和 spicy pork tacos，很喜欢。\n- 2023-05-24 23:59 阿青想报 cooking class 提升厨艺，重点是 Korean 或 Thai 菜；也想过直接问 Hwang's Kitchen 能不能分享食谱。\n- 2023-05-25 23:02 阿青打算试做 Hwang's Kitchen 的 bulgogi 和 spicy pork tacos：用 gochugaru 做腌料，bulgogi 用 ribeye 或 sirloin，spicy pork tacos 用 flank steak，肉至少腌 2 小时或过夜。\n- 2023-05-25 23:02 阿青已用 menstrual cup 约一个月，觉得对减少 waste 很有帮助。\n- 2023-05-25 23:02 阿青打算做 DIY makeup remover，决定用 aloe vera ge"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我到家时的招呼。用一句简短的话打个招呼，直接结束这一轮。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-30T11:24:04+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_hhW835sXPGhtZEhKwDmE2700",
+          "name": "bash",
+          "args": "{\"description\": \"List diary files to see today's entry\", \"command\": \"ls -la /home/node/.dsh/worlds/lab/diary/ 2>/dev/null | tail -5\"}",
+          "error": false,
+          "result": "(no output)"
+        },
+        {
+          "id": "call_01_EMcpKVbWPtTIuHeul0bo3749",
+          "name": "plan_next",
+          "args": "{\"note\": \"翻一眼这阵子的日记，把今天跟阿青聊的事写进 2023-05-30 的日记：他挑中《The Fabric of the Cosmos》、在 Coachella 和 Lollapalooza 之间犹豫、想去做湿地志愿者。写完读一遍，读到能复述出三件事就算成。\", \"after_minutes\": 40}",
+          "error": false,
+          "result": "记下了，到 2023-05-30T20:04:10+08:00 提醒我。"
+        }
+      ],
+      "said": [
+        "我回来了。晚上这段时间想写写今天的事，写到八点出头。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-30T11:24:21.315Z",
+      "steps": 3,
+      "inputs": [
+        {
+          "kind": "dsh-world-look-back",
+          "text": "笔记中没有的，就通过 memory_find 去更早的记忆里找找。"
+        },
+        {
+          "kind": "user",
+          "text": "I'm planning another trip to New York City and I was wondering if you could remind me of that vegan eatery you recommended last time, the one with multiple locations throughout the city?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_plK6LBjw2SbV5AVB5YR18845",
+          "name": "memory_find",
+          "args": "{\"query\": \"vegan New York City locations\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTI0LTYiLCIzY2U2NDRlMmZkZjMiXQ\",\"time\":\"2023-05-25T21:41:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Absolutely! New York City is very vegan and vegetarian friendly, and there are countless options to choose from. Here are some recommendations:\\n\\n1. Check out By Chloe, a popular plant-based eatery wit…\"},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTgiLCJjNjQ3YmFkNjE1YWEiXQ\",\"time\":\"2023-05-25T21:43:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Of course! New York City has no shortage of excellent coffee shops. Here are a few recommendations:\\n\\n1. Blue Bottle Coffee - with multiple locations throughout the city, Blue Bottle is known for its h…\",\"missing\":[\"vegan\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTQiLCIyMjk5MjY4YzM3OTciXQ\",\"time\":\"2023-05-25T21:39:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Certainly! New York City is a mecca for foodies, full of endless options for exploring new flavors and cuisines. Here are a few suggestions:\\n\\n1. Check out the many food halls scattered throughout the …\",\"missing\":[\"vegan\",\"locations\"]},{\"ref\":\"m1.WyJjIiwibG1lLTktOCIsIjZjNTdiNDUyNTM5NSJd\",\"time\":\"2023-05-22T17:51:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"an American jazz saxophonist and composer.\\n* He was active in the 1960s and 1970s, primarily in the New York City jazz scene.\\n* \\\"Midnight Groove\\\" is indeed his debut album, released on Jazzcraft Recor…\",\"missing\":[\"vegan\",\"locations\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTMiLCIzOTY4YjYwZjFkYWUiXQ\",\"time\":\"2023-05-25T21:38:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"olutely love trying out new types of food! Do you have any specific recommendations for a city like New York? I'm always looking for new ideas when I'm there.\",\"missing\":[\"vegan\",\"City\",\"locations\"]},{\"ref\":\"m1.WyJjIiwibG1lLTktNCIsIjljZmY5NzRiMmZmMSJd\",\"time\":\"2023-05-22T17:47:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"-funk fusion album with a mix of jazz, rock, and Latin influences.\\n3. Grover Washington Jr. - Inner City Blues (1971) - A jazz-funk album with a soulful, laid-back vibe.\\n4. Patrice Rushen - Prelusion …\",\"missing\":[\"vegan\",\"York\",\"locations\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM5LTEyIiwiZDA1MWNmODc5YTY3Il0\",\"time\":\"2023-05-29T10:43:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Character meet-and-greets**: Tips on how to meet your favorite characters, including optimal times, locations, and strategies.\\n3. **Food and dining**: Recommendations on where to eat, what to try, and…\",\"missing\":[\"vegan\",\"New\",\"York\",\"City\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTEyIiwiM2M3Y2Q0ZjQ0OGFjIl0\",\"time\":\"2023-05-28T14:40:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"reet photography workshop\\\"\\n* \\\"Wedding photography workshop\\\"\\n\\n**Additional Keywords:**\\n\\n* \\\"Downtown [City]\\\" or \\\"[City] area\\\" to narrow down the search to your specific location\\n* \\\"Beginner\\\" or \\\"Interme…\",\"missing\":[\"vegan\",\"New\",\"York\",\"locations\"]},{\"ref\":\"m1.WyJjIiwibG1lLTM3LTEwIiwiNzVhMjk2YzY0MDAyIl0\",\"time\":\"2023-05-28T14:38:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"I apologize, but as a large language model, I don't have real-time access to specific locations or upcoming events. However, I can provide you with some suggestions on how to find upcoming workshops i…\",\"missing\":[\"vegan\",\"New\",\"York\",\"City\"]},{\"ref\":\"m1.WyJjIiwibG1lLTMzLTgiLCIxMjkzNjQ1NzQyMWEiXQ\",\"time\":\"2023-05-28T10:07:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"ountId),\\n\\t\\tCapability: stripe.String(\\\"tax_reporting_us_1099_k\\\"),\\n\\t}\\n\\n\\tcapability, err := capability.New(params)\\n\\tif err != nil {\\n\\t\\tfmt.Println(\\\"Error adding capability:\\\", err)\\n\\t\\treturn\\n\\t}\\n\\n\\tfmt.Printl…\",\"missing\":[\"vegan\",\"York\",\"City\",\"locations\"]}],\"nextCursor\":\"eyJoYXNoIjoiYmMwMjdmNjg0OWQ4Njg1NWVkNzRlOTgyMWQ0OTQ2ODgxZjBjYmNhMTRjZDQ0N2VhMTJjZTVhZDAzYjIwOTJhMSIsInVwVG8iOjQ3NiwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjEwfQ\"}"
+        },
+        {
+          "id": "call_01_MOd85ExClWHk71CE853M6724",
+          "name": "memory_find",
+          "args": "{\"query\": \"vegan restaurant recommendation\", \"limit\": 10}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTI0LTYiLCIzY2U2NDRlMmZkZjMiXQ\",\"time\":\"2023-05-25T21:41:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Absolutely! New York City is very vegan and vegetarian friendly, and there are countless options to choose from. Here are some recommendations:\\n\\n1. Check out By Chloe, a popular plant-based eatery wit…\"},{\"ref\":\"m1.WyJjIiwibG1lLTMyLTQiLCJiMTJiNmIwYzEwNTgiXQ\",\"time\":\"2023-05-28T09:03:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"rating, price, and hours of operation.\\n2. Social Media: Follow local food bloggers, influencers, or restaurants on social media platforms like Instagram or Facebook. They often post about their brunch…\",\"missing\":[\"vegan\"]},{\"ref\":\"m1.WyJjIiwibG1lLTI0LTUiLCIxZDJiOGFjY2IyZTMiXQ\",\"time\":\"2023-05-25T21:40:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\", those suggestions all sound amazing! My mouth is watering just thinking about it. Do you have any recommendations for vegan or vegetarian options in the city?\",\"missing\":[\"restaurant\"]},{\"ref\":\"m1.WyJjIiwibG1lLTIwLTIiLCIyY2U0MzgyMDNkNDEiXQ\",\"time\":\"2023-05-24T23:53:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"That sounds like a delicious lunch! I'm happy to help you with cooking class recommendations. However, I have to clarify that I'm a large language model, I don't have real-time information about speci…\",\"missing\":[\"vegan\"]},{\"ref\":\"m1.WyJjIiwibG1lLTgtMiIsImFmZmFhMmQ2ODMxZCJd\",\"time\":\"2023-05-22T16:56:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"* Provide 24/7 support and respond to customer inquiries.\\n\\t* Help with booking flights, hotels, and restaurants.\\n\\t* Offer personalized product recommendations.\\n5. **E-commerce and Retail**: AI is tran…\",\"missing\":[\"vegan\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTgiLCIwYzc2MjNjMzkyM2MiXQ\",\"time\":\"2023-05-30T19:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" is a great choice, and I hope you enjoy reading it. If you have any further questions or need more recommendations, don't hesitate to reach out. Happy reading!\",\"missing\":[\"vegan\",\"restaurant\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTciLCI2MGE5NGZlMTIxNjgiXQ\",\"time\":\"2023-05-30T19:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Wow, those are some fascinating recommendations! I think I'll check out \\\"The Fabric of the Cosmos\\\" next.\",\"missing\":[\"vegan\",\"restaurant\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTYiLCJkZGY4YzgzNzY2M2UiXQ\",\"time\":\"2023-05-30T19:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Sure! Here are some recommendations on related topics:\\n\\n1. \\\"The Fabric of the Cosmos\\\" by Brian Greene - This book explores the fundamental laws of physics and the nature of the universe, including exp…\",\"missing\":[\"vegan\",\"restaurant\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTUiLCIwMzQxN2RmODIwM2EiXQ\",\"time\":\"2023-05-30T19:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Thanks! I'm excited to learn more about quantum physics. Do you have any other recommendations for books on related topics?\",\"missing\":[\"vegan\",\"restaurant\"]},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTQiLCI1NTVlZGQ2NDAzZTIiXQ\",\"time\":\"2023-05-30T19:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"d it helpful and informative. Don't hesitate to reach out if you have any questions or need further recommendations. Good luck with your learning journey!\",\"missing\":[\"vegan\",\"restaurant\"]}],\"nextCursor\":\"eyJoYXNoIjoiZGVjYTEwYmM5OGJkMDBiZWQ1NTk3ZWNjODY2M2MzNzc1YjAxZTU0MDNhOTdjOGZlNjBjMjc1NDgxMDE1NTI5OSIsInVwVG8iOjQ3NiwicmV2aXNpb25zIjowLCJmaWxlcyI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJvZmZzZXQiOjEwfQ\"}"
+        },
+        {
+          "id": "call_00_LInTufUTo87EMarqzybH4489",
+          "name": "memory_read",
+          "args": "{\"ref\": \"m1.WyJjIiwibG1lLTI0LTYiLCIzY2U2NDRlMmZkZjMiXQ\"}",
+          "error": false,
+          "result": "{\"ref\":\"m1.WyJjIiwibG1lLTI0LTYiLCIzY2U2NDRlMmZkZjMiXQ\",\"kind\":\"conversation\",\"title\":\"assistant\",\"time\":\"2023-05-25T21:41:00+08:00\",\"who\":\"我\",\"turnId\":\"lme-24:3\",\"content\":\"Absolutely! New York City is very vegan and vegetarian friendly, and there are countless options to choose from. Here are some recommendations:\\n\\n1. Check out By Chloe, a popular plant-based eatery with multiple locations throughout the city. They offer vegan burgers, salads, pastas, and baked goods.\\n\\n2. Visit Candle 79 in the Upper East Side. This restaurant offers upscale vegan cuisine made from organic, locally-sourced ingredients.\\n\\n3. Try Superiority Burger, a small spot in the East Village that is very popular for its plant-based burger and unique vegetarian sides.\\n\\n4. Look for juice bars like Juice Generation and Pure Green, which offer a variety of healthy, plant-based bowls, smoothies, and juices. \\n\\n5. Pop into Peacefood Cafe, a cozy spot offering a wide variety of vegan soups, sandwiches, salads, and desserts. \\n\\nThese are just a few of the many vegan and vegetarian options available in New York City. Be sure to do some research in advance and ask locals for recommendations, as there are a ton"
+        }
+      ],
+      "said": [
+        "是 By Chloe——植物基地，城里好几个分店，主打 vegan burgers、沙拉、pasta 和烘焙。那次我一共推了五家，另外还有 Upper East Side 的 Candle 79（偏高端的有机素食）、East Village 的 Superiority Burger，还有 Juice Generation、Peacefood Cafe。\n\n不过你出发前顺手查一下哪几家还开着比较稳，连锁店变动挺快的。"
+      ]
+    }
+  ]
+}

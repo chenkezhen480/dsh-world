@@ -1,0 +1,30 @@
+- 2023-05-21 19:30 阿青的姓名变更申请已批准，正在更新所有身份文件；上周末在家庭聚会上告诉父母和兄弟姐妹，谈话有趣。
+- 2023-05-21 19:30 阿青刚过30岁生日，朋友和家人在当地餐厅办了惊喜派对，收到很多礼物。
+- 2023-05-21 19:30 阿青的妹妹生日在几周后；阿青正在为妹妹做 custom quilt，预算约$50，妹妹喜欢 handmade and unique things。
+- 2023-05-21 19:30 阿青计划今年 late summer（August or September）去 Miami，想用 Delta SkyMiles 兑换 non-stop 航班；当前余额 20,000 miles（January 15th 从 Boston 到 Atlanta 往返后获得 10,000 miles）。
+- 2023-05-21 19:30 阿青看中 Miami Beach 的 Hyatt Centric South Beach Miami，想要中档、有泳池和海滩、步行到餐厅商店。
+- 2023-05-21 19:30 阿青计划下个月去 Bangkok，想试 street food，尤其 vegetarian 的 Pad Thai Jay 和 Khanom Buang Jay。
+- 2023-05-21 19:30 阿青在 April 20th 到 27th 和家人去 Hawaii 度假，从 hometown 飞 Honolulu 再转机到 Maui；期间至少坐了10次 Uber。
+- 2023-05-21 19:30 阿青在 local recreation center 上 fitness classes 已3个月，感觉 energy levels 和 overall fitness 改善；在找 kickboxing class 的运动服。
+- 2023-05-21 19:30 阿青的猫叫 Luna，喜欢激光笔和猫薄荷老鼠玩具；阿青想用纸箱和纸袋给 Luna 做 agility course，并考虑加 scratching post、Kong toy 和 Tricky Treat Ball。
+- 2023-05-21 19:30 阿青开始观鸟约3个月，life list 已有35 species；一个月前参加 local Audubon society 的 bird watching workshop；下周末计划参加 birder's meetup 去 local nature preserve guided walk。
+- 2023-05-21 19:30 阿青在后院设 bird feeder，想吸引 Downy Woodpeckers 和还没找到的 Red-headed Woodpecker；在学鸟叫，重点听 Downy Woodpecker 的 "pik" 声。
+- 2023-05-21 19:30 阿青重新开始读 graphic novels，喜欢 Saga by Brian K. Vaughan and Fiona Staples；January 29th 开始读 "The Seven Husbands of Evelyn Hugo"，很喜欢。
+- 2023-05-21 19:30 阿青最近三个月看了25部电影；用 MUBI 免费试用看了 "Parasite", "The Lighthouse", "Joker"；买了 Sonos Beam soundbar；想用 Letterboxd 和 IMDb 记录观影。
+- 2023-05-21 19:30 阿青在玩 Rocket League，过去2个月几乎每个周末和朋友玩，想升到 platinum；最近在试 Hoops 模式。
+- 2023-05-21 19:30 阿青玩 Overwatch，最近练新英雄 Baptiste 的治疗能力。
+- 2023-05-21 19:30 阿青的 PC 配置：Intel Core i7-9700K, NVIDIA GeForce RTX 3080, 16 GB DDR4 3200 MHz, Windows 10；已预购 Cyberpunk 2077。
+- 2023-05-21 19:30 阿青昨天重新整理 art supplies 和 studio space，感觉更专注；想在网上卖 artwork，考虑开 Etsy 店。
+- 2023-05-21 19:30 阿青喜欢 Joan Mitchell 和 female abstract expressionists；三周前参观市中心现代艺术博物馆；买了 print 要拿到 Main St 新开的 framing shop 装框；还想把 pottery workshop 的作品做成 wall art。
+- 2023-05-21 19:30 阿青上个月 mental health campaign 收到超过50条 direct messages，人们分享故事并感谢她；她在社交媒体上聚焦 mental health awareness 和 sustainable living。
+- 2023-05-21 19:30 阿青计划做 Instagram stories/Facebook posts 关于 sustainable fashion，想用 "Sustainable or Not?" poll，分享二手牛仔夹克照片并鼓励讨论。
+- 2023-05-21 19:30 阿青的朋友在 Costa Rica Monteverde 经营社区艺术中心，面临 Banco Nacional 驱逐；银行在 viral social media campaign 后要求会面，阿青帮朋友准备提案。
+- 2023-05-21 19:30 阿青在 Springfield 找 jewelry repair shop 修祖母的旧 locket 的 clasp；还有 pearl necklace 需要专用清洁布。
+- 2023-05-21 19:30 阿青想学做 Indian cuisine/desserts，考虑 hands-on cooking class，特别想学 Gulab Jamun 和 Jalebi；上个月用 GrubHub 从 Tandoori Nights 点了 chicken tikka masala 和 naan bread，觉得很好吃。
+- 2023-05-21 19:30 阿青计划周日开始 meal prep，准备健康午餐和零食；打算标签日期、设手机提醒，可能用 meal prep app。
+- 2023-05-21 19:30 阿青对 plumbing apprenticeship 感兴趣，也问 renewable energy/sustainable technologies apprenticeships。
+- 2023-05-21 19:30 阿青通常每天晚饭后约7:30 pm看电视，吃爆米花；打算从第一季开始看 The Crown。
+- 2023-05-21 19:30 阿青计划5-day trip 并 pack light；上次旅行带很多鞋只穿 sneakers 和 sandals，这次不 extra shoes；打算带 black pants、comfortable shorts、white t-shirt、gray sweater、bold-patterned blouse 等。
+- 2023-05-21 19:30 阿青已通过 carbon offset calculator 和 reforestation project 抵消约5,000 kg CO2 emissions from flights；在累积 airline miles。
+- 2023-05-21 19:30 阿青最近乘 American Airlines 从 New York 到 Los Angeles，机上娱乐系统全程坏了；上个月乘 United Airlines 从 Boston 到 Chicago 因 air traffic control 延误1小时，飞行员通报良好。
+- 2023-05-21 19:30 阿青对 calming teas 和 adaptogenic herbs 感兴趣，尤其 Ashwagandha Tea；想开始 gardening。

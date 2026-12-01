@@ -222,5 +222,33 @@
       "contextVtable": 152602456,
       "emoticonVtable": null
     }
+  },
+  {
+    "version": "4.2.1.11",
+    "size": 205896232,
+    "sha256": "e1d01a986b4f23288847b684e9fceb3e1bda873231ae856bb365db5d0bd02bd5",
+    "timestamp": 1795594935,
+    "imageSize": 206385152,
+    "addresses": {
+      "application": 121488,
+      "scheduler": 127360,
+      "schedule": 2887904,
+      "context": 127120,
+      "provider": 3373552,
+      "manager": 7137424,
+      "text": 90408752,
+      "image": 64380096,
+      "emoticon": null,
+      "copyWide": 596032,
+      "validateGif": null,
+      "probeGif": null,
+      "releaseProbe": null,
+      "send": 24150688,
+      "allocate": 124915832,
+      "free": 124915900,
+      "accountRoot": 198163688,
+      "contextVtable": 152614872,
+      "emoticonVtable": null
+    }
   }
 ]

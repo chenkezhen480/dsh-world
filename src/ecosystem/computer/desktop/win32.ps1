@@ -20,7 +20,7 @@ using System.Threading;
 using System.Windows.Automation;
 
 public class DeskWindow { public long hwnd { get; set; } public long owner { get; set; } public uint pid { get; set; } public string exe { get; set; } public string title { get; set; } public bool minimized { get; set; } public int width { get; set; } public int height { get; set; } public string appId { get; set; } }
-public class DeskShot { public int width { get; set; } public int height { get; set; } public int clientWidth { get; set; } public int clientHeight { get; set; } public string print { get; set; } public int left { get; set; } public int top { get; set; } }
+public class DeskShot { public int width { get; set; } public int height { get; set; } public int clientWidth { get; set; } public int clientHeight { get; set; } public string print { get; set; } public int left { get; set; } public int top { get; set; } public long foreground { get; set; } }
 
 public static class Desk {
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
@@ -47,6 +47,8 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
@@ -124,7 +126,7 @@ public static class Desk {
    * The client area as the window itself draws it, covered or not; a part of it when w > 0. The picture is shrunk to
    * fit `edge` and enlarged at most `grow` times, so a small part can be looked at closely.
    */
-  public static DeskShot Shot(long hwnd, string file, int edge, double grow, int x, int y, int w, int h, int markX, int markY) {
+  public static DeskShot Shot(long hwnd, string file, int edge, double grow, int x, int y, int w, int h, int[] marks) {
     Aware();
     var window = Live(hwnd);
     RECT c;
@@ -141,16 +143,20 @@ public static class Desk {
           throw new Exception(Elevated(pid) ? "ELEVATED: the window belongs to a program running as administrator" : "PrintWindow failed");
         }
       }
-      return Render(full, file, edge, grow, x, y, w, h, markX, markY, 0, 0);
+      return Render(full, file, edge, grow, x, y, w, h, marks, 0, 0);
     }
   }
   /** The whole screen (every monitor), as foreground mode sees it; positions on it are screen positions from left, top. */
-  public static DeskShot Screen(string file, int edge, double grow, int x, int y, int w, int h, int markX, int markY) {
+  public static DeskShot Screen(string file, int edge, double grow, int x, int y, int w, int h, int[] marks) {
     Aware();
     int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
     using (var full = new Bitmap(width, height, PixelFormat.Format32bppArgb)) {
+      long front = Foreground();
       using (var g = Graphics.FromImage(full)) g.CopyFromScreen(left, top, 0, 0, full.Size);
-      return Render(full, file, edge, grow, x, y, w, h, markX, markY, left, top);
+      bool stable = Foreground() == front;
+      var shot = Render(full, file, edge, grow, x, y, w, h, marks, left, top);
+      shot.foreground = stable ? front : 0;
+      return shot;
     }
   }
   /** A process the helper cannot read the token of runs above it: as administrator, or protected. */
@@ -160,8 +166,11 @@ public static class Desk {
     try { IntPtr token; if (!OpenProcessToken(process, 0x8, out token)) return true; CloseHandle(token); return false; }
     finally { CloseHandle(process); }
   }
-  /** A part of `full` (all of it when w is 0), fitted to `edge` and enlarged at most `grow` times, with the last click marked. */
-  static DeskShot Render(Bitmap full, string file, int edge, double grow, int x, int y, int w, int h, int markX, int markY, int left, int top) {
+  /**
+   * A part of `full` (all of it when w is 0), fitted to `edge` and enlarged at most `grow` times, with her last input
+   * marked: `marks` is x, y pairs, one for a click, the whole path for a drag or a swipe.
+   */
+  static DeskShot Render(Bitmap full, string file, int edge, double grow, int x, int y, int w, int h, int[] marks, int left, int top) {
     var whole = new Rectangle(0, 0, full.Width, full.Height);
     var part = w > 0 ? Rectangle.Intersect(new Rectangle(x, y, w, h), whole) : whole;
     if (part.Width <= 0 || part.Height <= 0) throw new Exception("the region is outside the picture");
@@ -174,15 +183,20 @@ public static class Desk {
       }
       // Printed before the mark: a picture taken after a click always carries one, and "nothing moved" is about the window.
       var print = Print(picture);
-      // Where the last click landed, so a miss of a few pixels is seen and corrected rather than repeated.
-      if (markX >= 0 && markY >= 0) {
-        float cx = (float)((markX - part.X) * k), cy = (float)((markY - part.Y) * k);
+      // Where the last input landed, so a miss of a few pixels is seen and corrected rather than repeated. A click is a
+      // circle with a cross; a path is a line from a circle where it was pressed to a cross where it was let go, since a
+      // drag that starts beside what it should carry fails the same as one that ends in the wrong place.
+      if (marks != null && marks.Length >= 2) {
+        var points = new PointF[marks.Length / 2];
+        for (int i = 0; i < points.Length; i++) points[i] = new PointF((float)((marks[2 * i] - part.X) * k), (float)((marks[2 * i + 1] - part.Y) * k));
         using (var g = Graphics.FromImage(picture))
         using (var pen = new Pen(Color.Red, 3)) {
           g.SmoothingMode = SmoothingMode.AntiAlias;
-          g.DrawEllipse(pen, cx - 14, cy - 14, 28, 28);
-          g.DrawLine(pen, cx - 22, cy, cx - 6, cy); g.DrawLine(pen, cx + 6, cy, cx + 22, cy);
-          g.DrawLine(pen, cx, cy - 22, cx, cy - 6); g.DrawLine(pen, cx, cy + 6, cx, cy + 22);
+          if (points.Length > 1) g.DrawLines(pen, points);
+          float sx = points[0].X, sy = points[0].Y, ex = points[points.Length - 1].X, ey = points[points.Length - 1].Y;
+          g.DrawEllipse(pen, sx - 14, sy - 14, 28, 28);
+          g.DrawLine(pen, ex - 22, ey, ex - 6, ey); g.DrawLine(pen, ex + 6, ey, ex + 22, ey);
+          g.DrawLine(pen, ex, ey - 22, ex, ey - 6); g.DrawLine(pen, ex, ey + 6, ex, ey + 22);
         }
       }
       // A recording keeps hundreds of frames, which as PNG would run to hundreds of megabytes.
@@ -287,25 +301,51 @@ public static class Desk {
     for (int i = 0; i < count; i++) { PostMessage(target, i == 1 ? twice : down, button, at); PostMessage(target, up, IntPtr.Zero, at); }
   }
 
-  /** Steps a drag takes between its two ends: enough that programs see the pointer travel, not jump. */
-  const int DragSteps = 20;
+  /** How far apart in time the moves of a stroke are: often enough that programs see the pointer travel, not jump. */
+  const int StrokeStepMs = 20;
+  /** Each segment gets time in proportion to its length and always sends its endpoint. */
+  static void TravelStroke(int[] xs, int[] ys, int ms, Action<int, int> move, Action<int> wait) {
+    var lengths = new double[xs.Length];
+    double total = 0;
+    for (int i = 1; i < xs.Length; i++) {
+      lengths[i] = Math.Sqrt(Math.Pow(xs[i] - xs[i - 1], 2) + Math.Pow(ys[i] - ys[i - 1], 2));
+      total += lengths[i];
+    }
+    double distance = 0;
+    int elapsed = 0;
+    for (int i = 1; i < xs.Length; i++) {
+      distance += lengths[i];
+      int end = total > 0 ? (int)Math.Round(ms * distance / total) : ms;
+      int duration = end - elapsed;
+      int steps = Math.Max(1, (duration + StrokeStepMs - 1) / StrokeStepMs);
+      for (int step = 1; step <= steps; step++) {
+        double share = (double)step / steps;
+        move((int)Math.Round(xs[i - 1] + (xs[i] - xs[i - 1]) * share), (int)Math.Round(ys[i - 1] + (ys[i] - ys[i - 1]) * share));
+        int delay = duration * step / steps - duration * (step - 1) / steps;
+        if (delay > 0) wait(delay);
+      }
+      elapsed = end;
+    }
+  }
   /**
-   * Presses at one point, holds there as long as asked (a long press that starts the drag), moves to the other and lets
-   * go; the button stays down throughout, as each move says. Both ends are in the window's own pixels.
+   * Presses at the first point, waits `pause` there (a long press, for a drag that needs one), travels the path in
+   * `ms` and lets go at the last point; the button stays down throughout, as each move says. A drag is the path of its
+   * two ends. Points are in the window's own pixels.
    */
-  public static void Drag(long hwnd, int x, int y, int x2, int y2, bool right, int hold) {
+  public static void Stroke(long hwnd, int[] xs, int[] ys, bool right, int pause, int ms) {
     Aware();
-    var point = new POINT { X = x, Y = y };
-    var target = Under(Live(hwnd), ref point);
-    int dx = x2 - x, dy = y2 - y;
+    var start = new POINT { X = xs[0], Y = ys[0] };
+    var target = Under(Live(hwnd), ref start);
+    // The window under the first point takes the whole stroke, in its own pixels.
+    int ox = start.X - xs[0], oy = start.Y - ys[0];
     uint down = right ? 0x204u : 0x201u, up = right ? 0x205u : 0x202u;
     var button = new IntPtr(right ? 2 : 1);
-    PostMessage(target, 0x200, IntPtr.Zero, Pack(point.X, point.Y));
+    PostMessage(target, 0x200, IntPtr.Zero, Pack(start.X, start.Y));
     HoldingDown(ThreadOf(target), new[] { ButtonKey(right) }, delegate {
-      PostMessage(target, down, button, Pack(point.X, point.Y));
-      Thread.Sleep(hold > 0 ? hold : 80);
-      for (int i = 1; i <= DragSteps; i++) { PostMessage(target, 0x200, button, Pack(point.X + dx * i / DragSteps, point.Y + dy * i / DragSteps)); Thread.Sleep(20); }
-      PostMessage(target, up, IntPtr.Zero, Pack(point.X + dx, point.Y + dy));
+      PostMessage(target, down, button, Pack(start.X, start.Y));
+      Thread.Sleep(pause);
+      TravelStroke(xs, ys, ms, (x, y) => PostMessage(target, 0x200, button, Pack(x + ox, y + oy)), Thread.Sleep);
+      PostMessage(target, up, IntPtr.Zero, Pack(xs[xs.Length - 1] + ox, ys[ys.Length - 1] + oy));
     });
   }
 
@@ -398,41 +438,88 @@ public static class Desk {
   }
   static void MouseButton(uint flags) { var input = new INPUT { type = 0 }; input.u.mouse = new MOUSEINPUT { flags = flags }; Send(input); }
   static void KeyEvent(ushort vk, ushort scan, uint flags) { var input = new INPUT { type = 1 }; input.u.key = new KEYBDINPUT { vk = vk, scan = scan, flags = flags }; Send(input); }
+  static long WindowAt(int x, int y) {
+    return GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2).ToInt64(); // GA_ROOT: compare the top-level window to the foreground.
+  }
+  static readonly ManualResetEventSlim inputStopped = new ManualResetEventSlim();
+  public static readonly Action StopInput = () => inputStopped.Set();
+  public static void ResumeInput() { inputStopped.Reset(); }
+  static void WaitInput(int ms) {
+    if (inputStopped.Wait(ms)) throw new OperationCanceledException("input stopped by the partner");
+  }
+  static void ExpectForeground(long foreground) {
+    WaitInput(0);
+    if (foreground == 0 || Foreground() != foreground) throw new Exception("foreground window changed");
+  }
   /** Moves the partner's pointer there and clicks: x, y are screen pixels. */
-  public static void RealClick(int x, int y, bool right, int count, int hold) {
+  public static void RealClick(long foreground, int x, int y, bool right, int count, int hold, long target) {
     Aware();
-    MouseAt(x, y); Thread.Sleep(60);
-    if (hold > 0) { MouseButton(right ? 0x0008u : 0x0002u); Thread.Sleep(hold); MouseButton(right ? 0x0010u : 0x0004u); return; }
-    for (int i = 0; i < Math.Max(1, count); i++) { MouseButton(right ? 0x0008u : 0x0002u); Thread.Sleep(40); MouseButton(right ? 0x0010u : 0x0004u); Thread.Sleep(60); }
-  }
-  /** The same drag with the partner's real pointer; both ends are screen pixels. */
-  public static void RealDrag(int x, int y, int x2, int y2, bool right, int hold) {
-    Aware();
-    MouseAt(x, y); Thread.Sleep(60);
-    MouseButton(right ? 0x0008u : 0x0002u);
-    Thread.Sleep(hold > 0 ? hold : 80);
-    for (int i = 1; i <= DragSteps; i++) { MouseAt(x + (x2 - x) * i / DragSteps, y + (y2 - y) * i / DragSteps); Thread.Sleep(20); }
-    Thread.Sleep(40);
-    MouseButton(right ? 0x0010u : 0x0004u);
-  }
-  /** Types as characters, not keys, so any language goes in as written; a line break is the Enter key. */
-  public static void RealType(string text) {
-    foreach (var ch in text) {
-      if (ch == '\r') continue;
-      if (ch == '\n') { RealKey(0x0D, new int[0], 0); continue; }
-      KeyEvent(0, ch, 0x0004); KeyEvent(0, ch, 0x0004 | 0x0002); Thread.Sleep(8);
+    ExpectForeground(foreground);
+    MouseAt(x, y); WaitInput(60);
+    for (int i = 0; i < (hold > 0 ? 1 : Math.Max(1, count)); i++) {
+      ExpectForeground(foreground);
+      if (target != 0) {
+        var cursor = Cursor();
+        if (WindowAt((int)cursor[0], (int)cursor[1]) != target) throw new Exception("foreground window changed");
+      }
+      MouseButton(right ? 0x0008u : 0x0002u);
+      try { WaitInput(hold > 0 ? hold : 40); }
+      finally { MouseButton(right ? 0x0010u : 0x0004u); }
+      if (hold <= 0) WaitInput(60);
     }
   }
-  /** A key with its scan code too: games read the keyboard by scan code. */
-  public static void RealKey(int vk, int[] modifiers, int hold) {
-    foreach (var m in modifiers) KeyEvent((ushort)m, (ushort)MapVirtualKey((uint)m, 0), 0);
-    KeyEvent((ushort)vk, (ushort)MapVirtualKey((uint)vk, 0), 0); Thread.Sleep(hold > 0 ? hold : 60);
-    KeyEvent((ushort)vk, (ushort)MapVirtualKey((uint)vk, 0), 0x0002);
-    for (int i = modifiers.Length - 1; i >= 0; i--) KeyEvent((ushort)modifiers[i], (ushort)MapVirtualKey((uint)modifiers[i], 0), 0x0002);
-  }
-  public static void RealScroll(int x, int y, int up, int right) {
+  /** The same stroke with the partner's real pointer; points are screen pixels. */
+  public static void RealStroke(long foreground, int[] xs, int[] ys, bool right, int pause, int ms) {
     Aware();
-    MouseAt(x, y); Thread.Sleep(60);
+    ExpectForeground(foreground);
+    MouseAt(xs[0], ys[0]); WaitInput(60);
+    ExpectForeground(foreground);
+    MouseButton(right ? 0x0008u : 0x0002u);
+    try {
+      WaitInput(pause);
+      TravelStroke(xs, ys, ms, (x, y) => {
+        ExpectForeground(foreground);
+        MouseAt(x, y);
+      }, WaitInput);
+      WaitInput(40);
+    } finally { MouseButton(right ? 0x0010u : 0x0004u); }
+  }
+  /** Types as characters, not keys, so any language goes in as written; a line break is the Enter key. */
+  public static void RealType(long foreground, int? x, int? y, string text, bool submit) {
+    if (x.HasValue && y.HasValue) {
+      Aware();
+      ExpectForeground(foreground);
+      long target = WindowAt(x.Value, y.Value);
+      if (target == 0) throw new Exception("foreground window changed");
+      // Clicking a visible window can activate it. Only type if the window under that click actually took focus.
+      RealClick(foreground, x.Value, y.Value, false, 1, 0, target);
+      ExpectForeground(target);
+      foreground = target;
+    }
+    foreach (var ch in text) {
+      if (ch == '\r') continue;
+      if (ch == '\n') { RealKey(foreground, 0x0D, new int[0], 0); continue; }
+      ExpectForeground(foreground);
+      KeyEvent(0, ch, 0x0004); KeyEvent(0, ch, 0x0004 | 0x0002); WaitInput(8);
+    }
+    if (submit) RealKey(foreground, 0x0D, new int[0], 0);
+  }
+  /** A key with its scan code too: games read the keyboard by scan code. */
+  public static void RealKey(long foreground, int vk, int[] modifiers, int hold) {
+    ExpectForeground(foreground);
+    foreach (var m in modifiers) KeyEvent((ushort)m, (ushort)MapVirtualKey((uint)m, 0), 0);
+    KeyEvent((ushort)vk, (ushort)MapVirtualKey((uint)vk, 0), 0);
+    try { WaitInput(hold > 0 ? hold : 60); }
+    finally {
+      KeyEvent((ushort)vk, (ushort)MapVirtualKey((uint)vk, 0), 0x0002);
+      for (int i = modifiers.Length - 1; i >= 0; i--) KeyEvent((ushort)modifiers[i], (ushort)MapVirtualKey((uint)modifiers[i], 0), 0x0002);
+    }
+  }
+  public static void RealScroll(long foreground, int x, int y, int up, int right) {
+    Aware();
+    ExpectForeground(foreground);
+    MouseAt(x, y); WaitInput(60);
+    ExpectForeground(foreground);
     if (up != 0) { var input = new INPUT { type = 0 }; input.u.mouse = new MOUSEINPUT { data = (uint)(up * 120), flags = 0x0800 }; Send(input); }
     if (right != 0) { var input = new INPUT { type = 0 }; input.u.mouse = new MOUSEINPUT { data = (uint)(right * 120), flags = 0x1000 }; Send(input); }
   }
@@ -598,6 +685,7 @@ public static class Sign {
 
   /** The helper's stdout, shared with the request loop: a line is written whole, under this object's lock. */
   public static StreamWriter Out;
+  public static Action StopInput;
   static readonly Color Blue = Color.FromArgb(64, 140, 255);
   static readonly ManualResetEvent ready = new ManualResetEvent(false);
   static Layer capsule, glow;
@@ -701,10 +789,11 @@ public static class Sign {
   }
   static void Halt() {
     if (!active) return;
+    StopInput();
     active = false;
+    Emit("{\"event\":\"stop\"}");
     Follow(); DrawCapsule();
     fade.Stop(); fade.Start();
-    Emit("{\"event\":\"stop\"}");
   }
   /** Looks at every key press and passes it on untouched: the partner's own Esc is theirs; only two in half a second stop her. */
   static IntPtr Keys(int code, IntPtr w, IntPtr l) {
@@ -774,6 +863,7 @@ public static class Sign {
 }
 '@
     [Sign]::Out = $writer
+    [Sign]::StopInput = [Desk]::StopInput
     $script:signLoaded = $true
   }
   if ($a.show) { [Sign]::Show([long]$a.hwnd, [string]$a.text, [string]$a.hint, [string]$a.stop, [string]$a.stopped) } else { [Sign]::Hide() }
@@ -857,7 +947,7 @@ function Run($op, $a) {
     'windows' { return @{ windows = @([Desk]::Windows()); foreground = [Desk]::Foreground() } }
     'apps' { return @{ apps = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; appId = $_.AppID } }) } }
     'launch' { Start-Process "shell:AppsFolder\$($a.appId)"; return @{} }
-    'shot' { return [Desk]::Shot([long]$a.hwnd, [string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int]$a.markX, [int]$a.markY) }
+    'shot' { return [Desk]::Shot([long]$a.hwnd, [string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int[]]@($a.marks | Where-Object { $null -ne $_ })) }
     'click' { [Desk]::Click([long]$a.hwnd, [int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold); return @{} }
     'scroll' { [Desk]::Scroll([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.up, [int]$a.right); return @{} }
     'type' { [Desk]::Type([long]$a.hwnd, [string]$a.text); return @{} }
@@ -866,13 +956,14 @@ function Run($op, $a) {
     'refocus' { return @{ refocused = [Desk]::Refocus([long]$a.hwnd) } }
     'tray' { return @{ result = [Desk]::Tray([string]$a.name); cursor = [Desk]::Cursor() } }
     'cursor' { return @{ cursor = [Desk]::Cursor() } }
-    'screen' { return [Desk]::Screen([string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int]$a.markX, [int]$a.markY) }
-    'drag' { [Desk]::Drag([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.x2, [int]$a.y2, [bool]$a.right, [int]$a.hold); return @{} }
-    'rdrag' { [Desk]::RealDrag([int]$a.x, [int]$a.y, [int]$a.x2, [int]$a.y2, [bool]$a.right, [int]$a.hold); return @{} }
-    'rclick' { [Desk]::RealClick([int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold); return @{} }
-    'rtype' { [Desk]::RealType([string]$a.text); return @{} }
-    'rkey' { [Desk]::RealKey([int]$a.vk, [int[]]@($a.modifiers | Where-Object { $null -ne $_ }), [int]$a.hold); return @{} }
-    'rscroll' { [Desk]::RealScroll([int]$a.x, [int]$a.y, [int]$a.up, [int]$a.right); return @{} }
+    'screen' { return [Desk]::Screen([string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int[]]@($a.marks | Where-Object { $null -ne $_ })) }
+    'stroke' { [Desk]::Stroke([long]$a.hwnd, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
+    'rstroke' { [Desk]::RealStroke([long]$a.foreground, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
+    'resumeInput' { [Desk]::ResumeInput(); return @{} }
+    'rclick' { [Desk]::RealClick([long]$a.foreground, [int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold, 0); return @{} }
+    'rtype' { [Desk]::RealType([long]$a.foreground, $a.x, $a.y, [string]$a.text, [bool]$a.submit); return @{} }
+    'rkey' { [Desk]::RealKey([long]$a.foreground, [int]$a.vk, [int[]]@($a.modifiers | Where-Object { $null -ne $_ }), [int]$a.hold); return @{} }
+    'rscroll' { [Desk]::RealScroll([long]$a.foreground, [int]$a.x, [int]$a.y, [int]$a.up, [int]$a.right); return @{} }
     'sign' { return Sign $a }
     'sheet' { return [Desk]::Sheet([string[]]@($a.files), [string[]]@($a.labels), [string]$a.file, [int]$a.columns, [int]$a.tile) }
     'notifications' { return Notifications }

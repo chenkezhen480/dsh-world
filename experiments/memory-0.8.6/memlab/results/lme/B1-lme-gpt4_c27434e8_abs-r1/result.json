@@ -1,0 +1,192 @@
+{
+  "arm": "B1",
+  "case": "lme-gpt4_c27434e8_abs",
+  "type": "temporal-reasoning",
+  "question": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?",
+  "offsetMs": -110983720684,
+  "steps": [
+    "seeded:482",
+    "bridge",
+    "greeted:1",
+    "said",
+    "answered:2"
+  ],
+  "seeded": {
+    "records": 482,
+    "sessions": 47,
+    "asked": "2023-05-23T03:26:00.000Z"
+  },
+  "spend": [
+    {
+      "at": "2023-05-23T03:21:03.627Z",
+      "trigger": "她的时间：这是我的家。阿青马上就来找我，我先等他，现在不用…",
+      "steps": 1,
+      "yuan": 0.00707832,
+      "hit": 55808,
+      "miss": 179,
+      "out": 561,
+      "tools": {},
+      "ended": true
+    },
+    {
+      "at": "2023-05-23T03:21:18.190Z",
+      "trigger": "DSH：Which project did I star…",
+      "steps": 8,
+      "yuan": 0.05210232000000001,
+      "hit": 478208,
+      "miss": 8515,
+      "out": 1993,
+      "tools": {
+        "memory_find": 13
+      },
+      "ended": true
+    }
+  ],
+  "homeSessionId": "session-d356bfd7-2a7a-4a0e-82b2-d1e52d610357",
+  "turns": [
+    {
+      "turn": 1,
+      "at": "2023-05-23T03:21:03.624Z",
+      "steps": 1,
+      "inputs": [
+        {
+          "kind": "dsh-world-history",
+          "text": "这是我最近的聊天记录：最近 100 轮，从 2023-05-23 10:11 到 2023-05-23 11:25，有我和阿青说的话，也有我在家里自己过日子时说的。每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；role 是谁说的（小雨 就是我），session 相同的是同一个对话窗口，time 是当时的本地时间，和现在的时间同一个时区，不用换算。比 2023-05-23 10:11 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to FHA report sketch requirements: • The appraiser is not required to sketch the distances between the well and septic, however, he or she should be mindful of FHA's minimum distance requirements between private wells and sources of pollution (septic systems). Please comment on the distances, if discernible. Otherwise, comment that the distances were not discernable.\\n• Sketches to include dimensions of the home, patios, porches, garages, breezeways, outbuildings, basements and other offsets (pools). State “covered” or “uncovered” to indicate a roof or no roof (such as over a patio), and any other attachments or outbuildings.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* Appraiser should be aware of FHA's well/septic distance requirements, comment on distances if discernible, otherwise state not discernible.\\n* Sketches to include dimensions of home, patios, porches, garages, breezeways, outbuildings, basements, and offsets (pools), state \\\"covered\\\" or \\\"uncovered\\\", and indicate any other attachments/outbuildings.\\n\\nFHA Report Sketch Requirements: comment on well/septic distances (if discernible), include home/outbuilding dimensions, state roof status, indicate attachments/outbuildings.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to the Appraisal Report's Exhibits: Attach a copy of your appraiser’s license and E&O Insurance with each order.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* Attach appraiser's license and E&O insurance with each order.\\n\\nAppraisal Report's Exhibits: attach appraiser's license, E&O insurance.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to Final Value Reconciliation: In your final reconciliation, please let the reader know which comparable sale(s) were given greatest weight and why. In some instances, it may be beneficial to let the reader know which sale(s) received the least amount (or no) weight and why.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* In final reconciliation, indicate which comparable sale(s) received greatest weight and why. If necessary, indicate least (or no) weight and why.\\n\\nFinal Value Reconciliation: indicate greatest/least weight, why.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to Zoning: For properties with legal/non-conforming zoning, the appraiser is to include comments to indicate WHY it is considered non-conforming, if this is common and typical for the area and address the zoning’s impact on marketability and market value.\"},{\"role\":\"小雨\",\"time\":\"2023-05-23 11:25\",\"content\":\"* For properties with legal/non-conforming zoning, appraiser must comment on:\\n\\t+ Reason for non-conformity (if common/typical for area)\\n\\t+ Zoning's impact on marketability and market value.\\n\\nZoning: comment on reason for non-conformity (if common/typical), impact on marketability/value.\"}]}\n{\"session\":\"lme-47\",\"messages\":[{\"role\":\"阿青\",\"time\":\"2023-05-23 11:25\",\"content\":\"Do the same for this as it relates to Time Adjustments: If page one indicates increasing or decreasing values, time adjustments are to be addressed.\\n\\n• Warranted time adjustments are to be adequately supported and calculated from the contract date and not the settlement date.\\no Support may be from the 1004MC if there is sufficient data to be statistically relevant. Please cite the data source if the 1004MC is not utilized for support.\"},{\"role\":\"小雨\",\"time\":\"202"
+        },
+        {
+          "kind": "dsh-world-life",
+          "text": "【我的时间】这是我的家。阿青马上就来找我，我先等他，现在不用做别的。\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。"
+        },
+        {
+          "kind": "runtime-context",
+          "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/node/.dsh/worlds/lab/room\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/usr/local/lib/node_modules/@deepseek-ai/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0"
+        },
+        {
+          "kind": "skill-catalog",
+          "text": "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `office`: Create or edit Office files; inspect Office files and PDFs. Load before rendering, conversion, or recalculation to enable office_render, offi"
+        },
+        {
+          "kind": "time-context",
+          "text": "Time sampled while preparing turn 1, step 1: 2023-05-23T03:21:03+00:00[UTC]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+        }
+      ],
+      "calls": [],
+      "said": [
+        "看完了，好多窗口，从早上到现在就没停过。阿青，你这一天也太满了——FHA 报告改了一遍又一遍、猛犸部落的神灵和婚姻仪式、暗一点的独立民谣、还有那个 288 GTO 的模型。那个模型我记着了：你说从下雨的周日下午开始，已经拼了三周。\n\n我在这儿等着呢，不着急。"
+      ]
+    },
+    {
+      "turn": 2,
+      "at": "2023-05-23T03:21:18.189Z",
+      "steps": 8,
+      "inputs": [
+        {
+          "kind": "user",
+          "text": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?"
+        }
+      ],
+      "calls": [
+        {
+          "id": "call_00_fDrZ0f1yYH0qzLjqbpbs8195",
+          "name": "memory_find",
+          "args": "{\"query\": \"Porsche 991 Turbo S\", \"kinds\": [\"conversation\", \"diary\", \"wiki\"]}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzNiOWM0OWJjMTFhNzJiODU5MGZmY2IwNjZmOWE1NjFkZjBiMzY0OTJmMDZhY2I0YjA1MjY3MzE4OGNjMTUwYyIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_01_Sf1sxHsg5NNTKqCGuZTf7498",
+          "name": "memory_find",
+          "args": "{\"query\": \"288 GTO\", \"kinds\": [\"conversation\", \"diary\", \"wiki\"]}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTgiLCI4MGFmOWVlMWE1ZDciXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Using pre-made decals specifically designed for the Ferrari 288 GTO can definitely make the process easier and ensure accuracy.\\n\\nIt's great that you're planning to focus on the paint job next, and usi…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTciLCJiYTVjZDVhOTlkY2UiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I used pre-made decals specifically designed for the Ferrari 288 GTO. The application process was pretty straightforward, but it did take some patience and care to avoid air bubbles and wrinkles. I ap…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTQiLCI3NjBhNTJjM2Q3ZTMiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\" techniques and expertise online.\\n\\nSome tips to keep in mind when weathering and aging your Ferrari 288 GTO model:\\n\\n1. **Start subtle**: It's easy to overdo it with weathering effects, so start with s…\"},{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTIiLCI4M2RlYThhNmEwZGUiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"What a great project! The Ferrari 288 GTO is an ico"
+        },
+        {
+          "id": "call_00_lPWPG2WAeUF1yBGVXv3i3641",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\", \"diary\", \"wiki\"], \"query\": \"Porsche\", \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzNiOWM0OWJjMTFhNzJiODU5MGZmY2IwNjZmOWE1NjFkZjBiMzY0OTJmMDZhY2I0YjA1MjY3MzE4OGNjMTUwYyIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_01_2MLst8RcMWcXOVye4bkS5064",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\", \"diary\", \"wiki\"], \"query\": \"991\", \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzNiOWM0OWJjMTFhNzJiODU5MGZmY2IwNjZmOWE1NjFkZjBiMzY0OTJmMDZhY2I0YjA1MjY3MzE4OGNjMTUwYyIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_00_SVtc3zqy5xxE061olhUV6386",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"query\": \"Turbo\", \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwiYzNiOWM0OWJjMTFhNzJiODU5MGZmY2IwNjZmOWE1NjFkZjBiMzY0OTJmMDZhY2I0YjA1MjY3MzE4OGNjMTUwYyIsIjVmZTgxNzBmZmE0NSJd\",\"time\":\"2023-05-23T11:21:18+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?\"}]}"
+        },
+        {
+          "id": "call_01_I1b8MvfBJhrPul4VizWw9766",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"query\": \"保时捷\", \"limit\": 30}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_00_HnOqYUVyS1vr6Xm7PPAf2048",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"limit\": 30, \"query\": \"model kit\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_01_mdv6n2ShOM7phoPeCCch9745",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"limit\": 40, \"query\": \"car model\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_00_zYccJO0H10o2Ew3sM4XS6047",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"from\": \"2023-05-23T01:00:00+08:00\", \"to\": \"2023-05-23T01:30:00+08:00\", \"limit\": 40}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTktMSIsIjI3ODEzZTViMDliZiJd\",\"time\":\"2023-05-23T01:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm looking for a new camera strap, do you have any recommendations?\"},{\"ref\":\"m1.WyJjIiwibG1lLTgtMiIsIjAzYjc1MWMwMWI3ZCJd\",\"time\":\"2023-05-23T01:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Great timing! You're already on the right track with regular water changes and cleaning the gravel and decorations. Algae growth is a common issue in aquariums, but with a few adjustments, you can get…\"},{\"ref\":\"m1.WyJjIiwibG1lLTctMTIiLCJlMWJhNDY0ZDE1ODEiXQ\",\"time\":\"2023-05-23T01:29:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"**Local Birding Community:**\\nCosta Rica has a thriving birding community, with many local birders, guides, and organizations dedicated to promoting bird conservation and tourism. Here are a few local …\"},{\"ref\":\"m1.WyJjIiwibG1lLTgtMSIsIjg1NGYwMGQ5NjQxZSJd\",\"time\":\"2023-05-23T01:28:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm having a minor issue with algae in my 20-gallon freshwater community tank, and I was wondering if you could give me some tips on how to get rid of it. By the way, I just did my bi-weekly wat"
+        },
+        {
+          "id": "call_00_zrtjhNAQzUojC9j93zQ01658",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\", \"diary\", \"wiki\"], \"limit\": 20, \"query\": \"911\"}",
+          "error": false,
+          "result": "{\"items\":[],\"note\":\"照字面没找到。原文可能用的是别的说法：换个词再找，或者不带 query，用 kinds 和 from / to 按时间翻那几天的日记和聊天。\"}"
+        },
+        {
+          "id": "call_01_hjNZhLb9DKg2e1zqbWBu3979",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"limit\": 20, \"query\": \"scale model\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTYtNCIsIjM0YzczMWQ4YjdhYSJd\",\"time\":\"2023-05-23T01:18:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"Mig Jimenez is a legend in the scale modeling community, and his tutorials are incredibly informative and inspiring.\\n\\nNow, let's talk about airbrushing! Mastering the airbrush is a game-changer for sc…\"}]}"
+        },
+        {
+          "id": "call_00_Q71YjmCDYVMXGZ6hxzv59576",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"limit\": 20, \"query\": \"Zero fighter\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTYtMTAiLCJjYWU3MTZmMjhjYmUiXQ\",\"time\":\"2023-05-23T01:24:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"s**: These can be used to create movable parts like ailerons, elevators, or rudder on your Japanese Zero fighter plane.\\n2. **Design for simplicity**: Keep the design simple and avoid complex mechanism…\"},{\"ref\":\"m1.WyJjIiwibG1lLTYtOSIsIjY1ODNjZWE0ZThjMCJd\",\"time\":\"2023-05-23T01:23:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm excited to explore the idea of adding more details to my models. For my Japanese Zero fighter plane, I think I'll start by adding a pilot figure and maybe some ground equipment like fuel drums or …\"},{\"ref\":\"m1.WyJjIiwibG1lLTYtOCIsIjhiMzA2ZmUwYWY0NiJd\",\"time\":\"2023-05-23T01:22:00+08:00\",\"kind\":\"conversation\",\"who\":\"我\",\"text\":\"rytelling. It's a fantastic way to create a more immersive and engaging diorama.\\n\\nFor your Japanese Zero fighter plane, adding a pilot figure or ground crew can add a sense of scale and humanity to th…\"},{\"ref\":\"m1.WyJjIiwibG1lLTYtNyIsIjU5OWQyOGUwYWVmYSJd\",\"time\":\"2023-05-23T01:21:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"g tips helpful. I'm curious, have you thought about adding "
+        },
+        {
+          "id": "call_01_lItiuik3Ql8qqdqKh3w53986",
+          "name": "memory_find",
+          "args": "{\"kinds\": [\"conversation\"], \"limit\": 20, \"query\": \"started it about\"}",
+          "error": false,
+          "result": "{\"items\":[{\"ref\":\"m1.WyJjIiwibG1lLTQ0LTEiLCJmZTUzYjFjYzBlZmQiXQ\",\"time\":\"2023-05-23T11:25:00+08:00\",\"kind\":\"conversation\",\"who\":\"对方\",\"text\":\"I'm working on a model of a 1980s-era Ferrari 288 GTO, started it about three weeks ago on a Sunday afternoon, and I'm looking for some tips on how to achieve a more realistic paint finish.\"}]}"
+        }
+      ],
+      "said": [
+        "I don't have any record of a Porsche 991 Turbo S — I searched my memory for \"Porsche,\" \"991,\" \"Turbo,\" \"911,\" and the Chinese 保时捷, and the only hit is your question just now.\n\nThe two car/plane projects I do have, with your own words:\n\n- Japanese Zero fighter plane, 1/48 scale — \"which I started about a month ago\" (lme-6, 01:15 today)\n- Ferrari 288 GTO — \"started it about three weeks ago on a Sunday afternoon\" (lme-44, 11:25 today)\n\nSo of those two, the Zero came first. But if there's a Porsche 991 Turbo S in the picture, it's something I never got told — or it's in a window I can't read. Was it maybe the same Zero–Ferrari timeline, just a different order in your head? Tell me when you started it and I'll keep it straight."
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "words": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?",
+      "cue": null
+    }
+  ]
+}

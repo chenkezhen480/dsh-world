@@ -1,0 +1,122 @@
+- 2023-06-11 22:35 阿青这个周末要整理车库，打算先清理工具和运动器材，再处理旧家具。
+- 2023-06-11 22:35 阿青的每日整理习惯已坚持 3 周，之前一直在厨房台面上做。
+- 2023-06-11 22:35 阿青打算处理掉一张多年没用的旧书桌，把腾出的地方改成专门的整理工作台，集中放清洁用品。
+- 2023-06-11 22:35 阿青的清洁用品有 all-purpose cleaners、disinfectants、dusters、paper towels、cordless vacuum、microfiber mop；上周起用一个 all-natural brand 清洁浴室，去皂垢和霉斑效果好。
+- 2023-06-11 22:35 车库整理阿青打算用 stackable bins 和 labels 收纳。
+- 2023-06-12 01:56 阿青的表亲 Michael 和妻子 Sophia 新收养了中国女婴 Ava，阿青正在为 Ava 办 baby shower。
+- 2023-06-12 01:56 阿青为 Ava 的 baby shower 选定主题「Journey to Ava」。
+- 2023-06-12 01:56 阿青为 baby shower 选定的游戏是「Passport to Ava」，客人收集 stamps；已定 stamps 有「Journey Begins」（飞机图案）和「Forever Family」（拼图图案）。
+- 2023-06-12 01:56 阿青给 Ava 的礼物已定：silk or brocade outfit 和 Chinese coins tied with red string。
+- 2023-06-12 01:56 阿青的 baby shower 邀请函方案已定：传统中国风、red and gold 配色、中文汉字，放 Ava 的照片（sonogram 或 recent photo）；文案用 "Join us as we celebrate the arrival of Ava, our little bundle of joy from China!"，并加 adoption journey 的特别信息。
+- 2023-06-12 01:56 阿青还在选 baby shower 当天的 games/activities，尚未定；我给了 Baby Bingo、Guess the Baby Food、Onesie Decorating、Wishing Tree、Love Letter to Ava 等建议。
+- 2023-06-27 11:35 阿青在整理旅行照片，想按地点分类；照片来自 Napa Valley、Hawaii、Yosemite、San Francisco、Disney World。
+- 2023-06-27 11:35 阿青约 5 周前刚从 Napa Valley 周末短假回来，还在想那次 wine tastings。
+- 2023-06-27 11:35 阿青计划为 San Francisco 的 solo trip 和 Disney World 的 family trip 分别建单独的文件夹。
+- 2023-06-27 11:35 阿青的旅行照片命名格式定为 YYYYMMDD_Location_TripName_Description.jpg，例如 20220215_Napa Valley_Getaway_Wine Tasting at Castello di Amorosa.jpg。
+- 2023-06-27 11:35 阿青整理旅行照片的下一步还没定：先按每趟旅行建 albums/folders，还是用其他方式分类。
+- 2023-06-29 07:31 阿青在清理公寓，准备卖掉一些收藏品。
+- 2023-06-29 07:31 阿青有一盒 1990s 稀有 Spiderman action figure，original packaging 是带 Spiderman logo 的 window box，包装略磨损；是某部电影宣传的 limited release，无 COA，他相信是真的；我估计值 $50–$200。
+- 2023-06-29 07:31 阿青的 Limited Edition Disney Princess doll set 是 February 在 Amazon 预购、今天寄到的；一套五只不同公主，原包装、perfect condition；我估计值 $100–$300。
+- 2023-06-29 07:31 阿青在考虑把 Limited Edition Disney Princess doll set 也卖掉。
+- 2023-06-29 07:31 阿青有一台 1950s Rolleiflex Twin Lens Reflex，thrift store 买的，状况好、无配件，还在学怎么用；我估计值 $200–$1,000。
+- 2023-06-29 07:31 阿青有一台 1960s Canon rangefinder，是祖父留下的，mint condition、拍照很好，是他的 favorite；我估计值 $200–$1,500 或更多。
+- 2023-06-29 07:31 阿青除 Rolleiflex 和 Canon 外，还有几台多年收藏的 vintage cameras，也打算卖掉。
+- 2023-06-29 07:31 阿青决定 vintage cameras 单独卖、不打包，先研究市场价再给每台定价，并考虑找专业 appraisal。
+- 2023-07-05 23:30 阿青计划 March 去日本旅行，行程是 Tokyo 之后去 Kyoto 待几天、再去 Osaka 待几天；正在安排景点、美食、guided tour 和 onsen。
+- 2023-07-05 23:30 阿青下周要接种 Japanese Encephalitis vaccine，为 March 的日本旅行做准备。
+- 2023-07-06 14:44 阿青的同事要办 baby shower，阿青在准备给新生儿的礼物。
+- 2023-07-06 14:44 阿青的朋友 Emily 和她的妻子 Sarah 从中国收养了女婴 Lily，2023-07-06 办了 welcome home party，阿青去了，说看到她们终于见到女儿很感动。
+- 2023-07-06 14:44 阿青给同事的礼物定下 personalized blanket，设计用 Lily 的名字配一个小爱心；衣服品牌里她在考虑 Carter's 或 Hanna Andersson。
+- 2023-07-06 14:44 阿青还要给毯子配一张卡片或礼签，写给 Emily 和 Sarah 的话还没定。
+- 2023-07-14 06:27 阿青在 Moreland 找海鲜餐厅，尤其喜欢生蚝；我推荐 M Seafood Restaurant、Catch 22、The Atlantic、Trawlers Catch、The Fish Market Seafood Restaurant，并说 The Atlantic 的生蚝最好。
+- 2023-07-14 06:27 阿青决定去 The Atlantic 吃生蚝。
+- 2023-07-14 06:27 阿青在尝试多吃 plant-based，关注 The Atlantic 的 vegan 选项，想试 grilled cauliflower steak。
+- 2023-07-20 16:33 阿青书桌上挂着一袋石头（bag of rocks），桌子被轻碰时会微微晃动、石头轻响，他觉得这动静很舒服；我说可以再添点风铃这类感官小物。
+- 2023-07-20 16:33 2023-07-20 阿青把一种格式定名为「Musical Stepladder」：从被问的乐队 < 具体影响 < 影响的影响，用「<」连成一行，只给这一行、不写解释。
+- 2023-07-20 16:33 Musical Stepladder 里阿青要求写具体乐队，不要用「post-punk」「dream pop」这类流派名代替。
+- 2023-07-30 23:59 2023-07-30 阿青刚从 Yosemite National Park 的 solo camping trip 回来。
+- 2023-07-30 23:59 阿青在计划 Eastern Sierra 露营旅行，想找 secluded 但还能开车到达的营地；打算探索 John Muir Wilderness、走一段 John Muir Trail，并打算带上 bear canister。
+- 2023-07-30 23:59 阿青在做 incident response runbook，2023-07-30 深夜把它改成了表格版，并问了 debrief 怎么开、团队需要哪些工具和资源。
+- 2023-07-31 00:11 阿青继续做 incident response 准备，问除 regular vulnerability assessments 和 pentests 外，IT security analysts 还要做哪些准备活动。
+- 2023-07-31 00:11 阿青问 authentication attempt 要从哪些来源收集信息；我列了 authentication logs、VPN logs、network logs、firewall logs、endpoint logs 和其他 security logs。
+- 2023-07-31 00:11 阿青问怎么判断 authentication attempt 关联的 user account 是否有 elevated privileges 或 sensitive data access，并要求 concise、pointwise、带 action-by 的版本。
+- 2023-07-31 00:11 阿青问用 VPN monitoring tool 判断 VPN 服务是否有恶意活动历史，要简单说明并列 2-3 个工具；我给了 NordVPN Teams、Wireshark、OpenVPN Access Server。
+- 2023-08-05 12:01 2023-08-05 阿青上个月刚成为美国归化公民（naturalized US citizen），想借此多探索自己的文化 heritage。
+- 2023-08-05 12:01 2023-08-05 阿青在计划不久后去 Italy 和 Poland 寻根旅行，想学一些 Polish 和 Italian 的常用语。
+- 2023-08-05 12:01 2023-08-05 阿青对 20 世纪初波兰人移民巴西的浪潮感兴趣，想找相关的书和纪录片。
+- 2023-08-05 12:01 2023-08-05 阿青最近参加过一个庆祝社区多元文化的文化节，还想找附近庆祝意大利和波兰 heritage 的文化活动或节日。
+- 2023-08-05 12:01 2023-08-05 阿青在考虑凭祖先血统申请意大利护照，需要曾祖父的出生证明和父母的结婚证等材料。
+- 2023-08-05 12:01 2023-08-05 阿青在考虑聘请一位专攻意大利移民法的律师帮忙办意大利公民身份申请，是同样在申请意大利公民身份的朋友推荐的。
+- 2023-08-09 05:13 阿青在计划一个 sports-themed party 给朋友们，喜欢我给的装饰点子，食物打算用 BBQ。
+- 2023-08-09 05:13 阿青是 Manchester City 球迷，打算邀请朋友在家看下一场 Manchester City 比赛，不去 sports bar。
+- 2023-08-09 05:13 阿青在找 Manchester City 主题的 snacks 和 cocktails/beers，为在家看球聚会准备。
+- 2023-08-09 05:13 阿青说自己在看 NBA playoffs，提到喜欢 Lakers vs Clippers 系列；但他把 LeBron 在 April 15 加时绝杀的事记错了，已承认日期搞混。
+- 2023-08-09 05:13 阿青想知道下一场 Bruins 比赛和下一场 Premier League（Manchester City）比赛的时间；我没有实时赛程，建议他查官网或 ESPN。
+- 2023-08-12 22:21 2023-08-12 阿青想参加 Marquette University 的 research projects 或 community outreach programs，但不想走常规申请流程，反复问最省事的办法，还想让我直接帮他联系教授或替他申请；我说过我做不到这些。
+- 2023-08-13 22:24 2023-08-13 阿青是 graphic design 学生，正处在项目期；和团队一起做了讲解癌症的动画，目标观众是医生，用来向人解释癌症是怎么回事；英语课上又做了个假的 Kickstarter 项目给动画筹钱（器材、工资等）。
+- 2023-08-13 22:24 2023-08-13 阿青要复刻「Jimmy Kimmel Live」节目：一人演 Jimmy Kimmel，Benjamin 演 Creation lead - Animator lead，Celestin 演 Communication Head of the group - animator，Julie 演 Creation lead artist - character designer 
+- 2023-08-13 22:24 2023-08-13 阿青要的是 14 分钟英文脚本，分两次给，每次 2 分钟；他说「Suite」就继续写下一段；当晚已经给了前 2 分钟（开场白加前几个问答）。
+- 2023-08-13 22:24 2023-08-13 脚本里的动画主角是女孩 Lily，奶奶确诊癌症后她想弄懂癌症；团队在节目里说咨询过医疗专业人士，保证内容准确。
+- 2023-08-14 16:41 阿青在问基督教三位一体教义，涉及 filioque（圣灵从 Father 和 Son 发出）、John 4:24「God is spirit」、1 是否等于 3、Father/Son/Holy Spirit 是否是角色显现，以及 Western Church 与 Eastern Orthodox 的分歧。
+- 2023-08-23 01:29 阿青说自己是 Australian sports 的粉丝，计划不久后去 Australia 旅行，想现场看 Australian Open、AFL Grand Final、State of Origin、Melbourne Cup 和 AFL 常规赛。
+- 2023-08-23 01:29 阿青在了解 Australia 体育赛事的门票和优惠，我建议查官网、fan clubs/newsletters、StubHub/Viagogo、travel packages 和社交媒体。
+- 2023-08-26 05:26 阿青上周末整理厨房用具抽屉，发现不少重复品，正想用掉一些旧食材。
+- 2023-08-26 05:26 阿青上周试做 Thai green curry 没成功，今天要了一份 Thai green curry 食谱。
+- 2023-08-26 05:26 阿青上次烤蛋糕有点过火，想调整烤箱温度、改善蛋糕口感。
+- 2023-08-26 05:26 阿青最近换了厨房岛台上方的灯具，觉得空间观感好很多。
+- 2023-08-26 05:26 阿青在考虑重做 kitchen island countertops，正在找厨房设计灵感。
+- 2023-08-29 22:59 阿青准备和雇主谈 salary 以外的 benefits/perks，打算一次先聚焦 one or two 个最重要的。
+- 2023-08-29 22:59 阿青要参考我给的 request 模板起草自己的福利申请，措辞不想显得 too demanding or entitled。
+- 2023-08-30 09:12 2023-08-30 阿青问起 Dublin Castle 的历史与意义、参观时该看的重点（State Apartments、Norman Tower、Chester Beatty Library、Chapel Royal、Dubh Linn Gardens、Undercroft），还问了 1916 Easter Rising 和城堡的关系。
+- 2023-09-01 10:07 阿青在听 art history podcasts，一边做雕塑一边听；我推荐了 The Artist's Life、ArtCurious、The Lonely Palette、Art History Babes 等 10 个。
+- 2023-09-01 10:07 阿青最近专注 clay sculpture，用 earthenware；上周末完成一只猫的 miniature figurine，说毛的质感和脸上的表情做得很好，很自豪。
+- 2023-09-01 10:07 阿青要为 upcoming craft fair 的雕塑定价；我建议算材料加时间成本、参考市场价，小型精细 earthenware 猫约 $20–$50。
+- 2023-09-01 10:07 阿青决定 craft fair 系列用 animal 主题，但在统一风格里试不同技法，每个作品保持独特。
+- 2023-09-01 10:07 阿青正在 brainstorm 小雕塑的动物，提了 mouse、rabbit、bird；我另给了 hedgehog、squirrel、frog、butterfly 等点子。
+- 2023-09-12 12:30 阿青在按意大利 Lake Como 计划下一次旅行，做 multi-generational family trip，同时想保留 solo time；他认同在 family trip 中安排 breaks 和独处。
+- 2023-09-12 12:30 阿青在找 Lake Como 能容纳全家的住宿，要求有 separate room 或 private balcony with a nice view，也方便 solo activities；具体住处还没定。
+- 2023-09-12 12:30 阿青打算在 Lake Como 给家人安排 boat tour，之后自己 solo 去逛 local markets 和 villages。
+- 2023-09-12 12:30 阿青打算从 Lake Como Kayak 租 kayak 并参加 guided tour，之后再安排 solo kayaking；他也想玩 paddleboarding 等水上运动。
+- 2023-09-12 12:30 阿青在了解 Lake Como 的 kayaking scenic routes 和 hidden coves，重点问了 Bellagio 到 Varenna、Menaggio 到 Rezzonico、Cala di Dia、Spiaggia di Careno。
+- 2023-09-15 00:59 阿青在找 rare vinyl records 的鉴定师，想估他 1960s Beatles vinyl 的价值。
+- 2023-09-15 00:59 阿青在找 horology 专家，想估他 early 1900s Elgin National Watch Company pocket watch 的价值。
+- 2023-09-15 00:59 阿青祖母有一只 ornate music box，他想找人鉴定价值，并了解修复选项。
+- 2023-09-15 00:59 阿青有一只 1980s limited edition Hermès silk scarf，想找专门装裱和保存纺织品的店来展示它。
+- 2023-09-15 00:59 阿青想鉴定他的 vintage NES console 和 games，并可能出售，正在找复古游戏专家或交易平台。
+- 2023-09-15 00:59 阿青有一本 1963 年的 rare first edition《The Avengers》#1，想鉴定价值，并可能卖给收藏家。
+- 2023-09-16 14:33 2023-09-16 阿青在担心长期吃抗生素，说他吃了会 diarrhea、nauseous，不想老依赖抗生素，想找更自然的方式对抗细菌感染。
+- 2023-09-16 14:33 2023-09-16 我提醒阿青：natural remedies 和 essential oils 不能替代抗生素治严重感染，只能作辅助；提到的有 probiotics、garlic、Manuka honey（UMF 10+）、oil of oregano、tea tree oil。
+- 2023-09-19 13:09 2023-09-19 阿青在准备 citizenship/naturalization application，已向母国提交索取出生证明（birth certificate）副本的请求，正在等它寄到。
+- 2023-09-19 13:09 2023-09-19 阿青已 living in limbo over a year，不确定能不能留在美国，很焦虑，想尽快推进入籍申请；这与他 2023-08-05「已归化公民」那条记录不符，以今天这条为准。
+- 2023-09-19 13:09 2023-09-19 阿青在准备 civics test 和 English language test，也在了解 naturalization interview 的流程和要带的文件。
+- 2023-09-25 10:46 阿青最近重新开始画画，目前用 acrylics，画布通常是 small to medium-sized canvas；笔触 mixed bold and delicate，预算愿买 good-quality supplies 但不想 break the bank，过去用过几个品牌、愿试新的。
+- 2023-09-25 10:46 阿青有朋友来一起 painting session，画了 niece 的 portrait，对效果很满意，说 portrait 进展很好。
+- 2023-09-25 10:46 阿青的 niece 肤色是 porcelain-like，他在画她的 skin tones 时遇到困难，想找更准确的办法。
+- 2023-09-25 10:46 阿青在考虑参加 local art competition，打算用 niece 的 portrait 参赛，觉得它符合 competition theme，也为它自豪。
+- 2023-09-25 10:46 阿青在了解 local art competition 的 artist statement 怎么写，打算用于 niece 的 portrait；我给了 1-2 段结构和示例，示例中侄女名字留空为 [Niece's Name]。
+- 2023-09-25 10:46 我给阿青的 acrylic 推荐包括 Golden High Flow Acrylics、Liquitex Soft Body Acrylics、Winsor & Newton Galeria Acrylics；画笔推荐 Winsor & Newton Cotman、Daler-Rowney System 3、Royal & Langnickel Soft Brush。
+- 2023-09-30 23:14 阿青在 2023 年 February 15th 到 25th 做了 10 天 social media break，觉得很有启发；打算安装 RescueTime 追踪手机和电脑上的社交媒体使用，并设目标把 Instagram 用量每天减少 30 分钟。
+- 2023-09-30 23:14 阿青说每日整理习惯已坚持 4 周（以这条为准），本周末要清理车库，打算用 Brother P-Touch 标签机给 storage bins 和 shelves 贴标签。
+- 2023-09-30 23:14 阿青在整理 bookshelf，想按类别分组；也在考虑 cleaning supplies 按 room 还是按 product type 分类。
+- 2023-09-30 23:14 阿青在做 Cafe24 E-Commerce AI Solution（Edibot Series）的 proposal PPT，要求沿用 Cafe24 YouTube Shopping 的 6-slide 格式；已按此格式给出 Slide 1–6。
+- 2023-09-30 23:14 阿青在配置 Terraform Cloud 与 GitHub、Azure 的集成，问在 Terraform Cloud workspace 里设置 Azure 凭据的 environment variables：ARM_SUBSCRIPTION_ID、ARM_TENANT_ID、ARM_CLIENT_ID、ARM_CLIENT_SECRET。
+- 2023-09-30 23:14 阿青想买一只尽可能精准的 gaming mouse，了解 laser sensor 比 optical sensor 更精准、更贵，但还没决定买哪款。
+- 2023-09-30 23:14 阿青以 $200 在 Art Walk 卖掉了 "Sunset over the Ocean"，那是两周前的事；他计划做一系列以 local events and markets 为灵感的作品。
+- 2023-09-30 23:14 阿青想用 Evernote 组织 local events/markets 系列 art pieces 的 notes、color palettes 和 composition，并为每件作品做 digital mood board（Pinterest 或 Canva）。
+- 2023-09-30 23:14 阿青找到附近一家 Belgian restaurant 供应 Flemish stew，打算这周末去试，也想配 Trappist beer。
+- 2023-09-30 23:14 阿青今天开始在 local community college 上 philosophy course，正在探索 existentialism、Stoicism、free will vs determinism、mindfulness、personal agency、moral responsibility 和 moral luck。
+- 2023-09-30 23:14 阿青的 therapist 最近向他介绍 mindfulness；他正把 mindfulness 和 free will、personal agency 联系起来想。
+- 2023-09-30 23:14 阿青最近经历过 car accident，因此更强烈地感到生命脆弱，想更专注当下、掌控自己的生活。
+- 2023-09-30 23:14 阿青计划 early November 去 Sierra National Forest 打 deer hunting，并已向 local outfitter 预订 mid-January duck season 开始的 guided hunting trip。
+- 2023-09-30 23:14 阿青在 San Joaquin River 附近 scout deer hunting 地形，关注 river corridors、benchlands、oak woodlands、grasslands 和 water sources。
+- 2023-09-30 23:14 阿青的儿子叫 Jack；上个月阿青带 Jack 去 local park 的 fishing derby，两人都钓到几条 catfish。
+- 2023-09-30 23:14 阿青的女儿叫 Emily；他计划每周日带 Emily 去附近 pond 练习 casting、认识不同 fish species 和 habitats，并想买一本适合孩子的 field guide。
+- 2023-09-30 23:14 阿青的 road bike 变速需要调整，他在找教程并确认 Allen wrench 尺寸；本周末计划参加 Valley Cyclists 的 group ride。
+- 2023-09-30 23:14 阿青的 mountain bike rear shock 还在修，他暂时借朋友的 hardtail。
+- 2023-09-30 23:14 阿青的新 bike lock 是 Abus Bordo Granit X Plus 6500；旧的 Kryptonite U-Lock 在 coffee shop 外忘锁后丢了。
+- 2023-09-30 23:14 阿青的新 bike helmet 是 Specialized Vice，matte black；他正在适应并调整佩戴。
+- 2023-09-30 23:14 阿青打算用 spreadsheet 记录 bike maintenance schedule，追踪零件更换和保养任务。
+- 2023-09-30 23:14 阿青买过 Brooklyn Circus x Gap 联名 hoodie，价格 under $100，很满意；他会逛 Pentagon City 的 sneaker resale shops，也关注 black-owned streetwear。
+- 2023-09-30 23:14 阿青有一个约 10 人的 group chat 专门聊 clothing/apparel，常讨论 black-owned brands；他也写文章、做 podcast 放大这些品牌，如 Stupid Stank 的 owner Brianna 和 Joe Fresh Goods 的 New Balance 联名。
+- 2023-09-30 23:14 阿青搜索品牌约 90% 用 phone、10% 用 computer；做 playlist 时喜欢 discovery 和排到 perfect sequence，正在做 "PJ's keep up" 给侄辈推荐的新歌。
+- 2023-09-30 23:14 阿青刚看完纪录片 "Chasing Coral" 和 "Before the Flood"，对 environmental issues 有兴趣，想找 grassroots organizations。

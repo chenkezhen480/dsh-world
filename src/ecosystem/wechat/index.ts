@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
 import { speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
 import { durableWrite } from '../../life/lifeStore.ts';
+import { errorText } from '../../faults.ts';
 import { createWechatHome, WechatHomeBusy } from './home.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
 import { channelContext, channelMedia, channelReference, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
@@ -20,6 +21,37 @@ import type { ElsewhereSource } from '../../elsewhere.ts';
 import { reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
 
 import { worldPath } from '../../worldRoutes.ts';
+
+interface PendingInbound { chatId: string; messageId: string; error?: string }
+interface PendingInboundReport { items: PendingInbound[]; total: number }
+const PENDING_INBOUND_LIMIT = 8;
+const REQUEST_BODY_BYTES = 64 * 1024;
+// Each report row can carry two IDs and an error with JSON-escaped characters.
+const INBOUND_REPORT_BYTES = PENDING_INBOUND_LIMIT * 5 * 1024;
+
+function fitsOutboxWithReport(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { pendingInbound, ...binding } = value as Record<string, unknown>;
+  return pendingInbound !== undefined && Buffer.byteLength(JSON.stringify(pendingInbound)) <= INBOUND_REPORT_BYTES
+    && Buffer.byteLength(JSON.stringify({ outbox: binding })) <= REQUEST_BODY_BYTES;
+}
+
+function readPendingInbound(value: unknown): PendingInboundReport {
+  const binding = value as { chats?: unknown; pendingInbound?: { items?: unknown; total?: unknown } | null } | null;
+  if (binding?.pendingInbound === undefined) return { items: [], total: 0 };
+  const report = binding.pendingInbound;
+  if (!Array.isArray(binding.chats) || !Array.isArray(report?.items) || typeof report.total !== 'number' || !Number.isSafeInteger(report.total)
+    || report.total < 0 || report.total > binding.chats.length || report.items.length !== Math.min(report.total, PENDING_INBOUND_LIMIT)) throw new Error('微信入站待核对列表无效');
+  const chats = new Set(binding.chats.map(chat => chat?.id));
+  const items = report.items.map((row: Partial<PendingInbound> | null): PendingInbound => {
+    if (!row || typeof row.chatId !== 'string' || !chats.has(row.chatId)
+      || typeof row.messageId !== 'string' || !row.messageId || row.messageId.length > 256 || /[\u0000-\u001f\u007f]/.test(row.messageId)
+      || (row.error !== undefined && (typeof row.error !== 'string' || !row.error.trim() || [...row.error].length > 300))) throw new Error('微信入站待核对项无效');
+    return { chatId: row.chatId, messageId: row.messageId, ...(row.error === undefined ? {} : { error: row.error }) };
+  });
+  if (new Set(items.map(row => row.chatId)).size !== items.length) throw new Error('微信入站待核对聊天重复');
+  return { items, total: report.total };
+}
 
 export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const path = worldPath(deps.worldId ?? 'default') + '/wechat/ask';
@@ -42,6 +74,8 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   let closing: Promise<void> | undefined;
   let stopped = false;
   let lastContactAt: string | undefined;
+  /** View of the adapter's durable holds, replaced only by a successful poll. */
+  let pendingInbound: PendingInboundReport = { items: [], total: 0 };
   const settings = () => deps.settings?.() ?? { contextMessages: 5, bufferSeconds: 3 };
   const { inWorld } = deps;
   const inside = (agent: Agent) => !inWorld || inWorld(agent.session);
@@ -84,14 +118,25 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
     if (stopped) return { status: 503, body: { error: 'wechat unavailable' } };
     lastContactAt = new Date().toISOString();
     if (req.method !== 'POST') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'POST' } };
-    const body = jsonObject(await readBody(req, 64 * 1024));
+    const raw = await readBody(req, REQUEST_BODY_BYTES + INBOUND_REPORT_BYTES);
+    const tooLarge = { status: 400, body: { error: 'request body too large' } };
+    if (raw === undefined) return tooLarge;
+    const body = jsonObject(raw);
+    const extended = Buffer.byteLength(raw) > REQUEST_BODY_BYTES;
+    if (extended && (!body || !('outbox' in body) || Object.keys(body).length !== 1)) return tooLarge;
     if (body && 'status' in body) {
       const reported = (body.status as { wechat?: unknown } | null)?.wechat;
       if (reported !== 'online' && reported !== 'offline') return { status: 400, body: { error: 'bad status' } };
       accountState = reported; if (reported === 'offline') presence.clear(); return { status: 200, body: { accepted: true } };
     }
     if (body && 'outbox' in body) {
-      try { const job = await sending.poll(body.outbox); presence.accept(body.outbox); const read = reading.poll(); accountState = 'online'; return { status: 200, body: { accepted: true, settings: settings(), ...(job ? { job } : {}), ...(read ? { read } : {}) } }; }
+      try {
+        if (extended && !fitsOutboxWithReport(body.outbox)) return tooLarge;
+        const pending = readPendingInbound(body.outbox);
+        const job = await sending.poll(body.outbox); presence.accept(body.outbox); const read = reading.poll();
+        pendingInbound = pending; accountState = 'online';
+        return { status: 200, body: { accepted: true, settings: settings(), ...(job ? { job } : {}), ...(read ? { read } : {}) } };
+      }
       catch (error) { presence.clear(); deps.ctx.logger.warn('dsh-world WeChat outbox failed:', error); return { status: 400, body: { error: 'invalid WeChat outbox binding or pending job; check adapter configuration' } }; }
     }
     if (body && 'readResult' in body) {
@@ -112,17 +157,23 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
     if ((!text && !media.length && !reference) || [...text].length > 2000) return { status: 400, body: { error: 'bad request' } };
     if (identity.channel !== 'wechat') return { status: 400, body: { error: 'bad channel' } };
     if ((identity.conversationType === 'group') !== identity.conversationId.endsWith('@chatroom')) return { status: 400, body: { error: 'bad conversation type' } };
-    try { return { status: 200, body: { accepted: true, ...(await home.ask(text, identity, context, media, reference)) } }; }
-    catch (error) {
+    try {
+      // When the adapter says when it was sent: an older one leaves it out, and the message is then taken as just sent.
+      const sentAt = typeof body?.sentAt === 'string' && Number.isFinite(Date.parse(body.sentAt)) ? body.sentAt : undefined;
+      const answer = await home.ask(text, identity, context, media, reference, sentAt);
+      return { status: 200, body: { accepted: true, ...answer } };
+    } catch (error) {
       if (error instanceof WechatHomeBusy) return { status: 409, body: { error: 'home busy; message not taken in, ask again later' } };
-      deps.ctx.logger.warn('dsh-world WeChat request failed:', error); return { status: 503, body: { error: 'home request failed; delivery must be checked before retrying' } };
+      const reason = [...errorText(error).replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, 160).join('');
+      deps.ctx.logger.warn('dsh-world WeChat request failed:', error);
+      return { status: 503, body: { error: 'home request failed; delivery must be checked before retrying', ...(reason ? { reason } : {}) } };
     }
   }
   return {
     /** The quiet groups, for her alarm; groups with unread messages are news from elsewhere instead. */
     presence: (now: Date) => !stopped && accountState === 'online' ? presence.quiet(now) : undefined,
     elsewhere: { look: '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
-    status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, ...settings() }; },
+    status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {
       durableWrite(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true }, null, 2));
       if (inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);

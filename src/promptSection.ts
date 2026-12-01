@@ -20,8 +20,14 @@ export interface WorldPromptSource {
   inWorkspace?(sessionId: string): boolean;
   /** Long-term memory; its two tools are registered on world sessions. */
   memory?: import('./memory.ts').MemoryService;
+  /** Her notes (`note.md`): the newest lead her memory block, and note_add is registered beside the memory tools. */
+  notes?: import('./notes.ts').Notes;
   /** News from where she is not, told to her world sessions. */
   elsewhere?: import('./elsewhere.ts').Elsewhere;
+  /** Optional console text, read at the first step of a conversation turn. */
+  turnPrompt?(): string;
+  /** Her partner's own accounts on other apps (`channel:id`), so her memory says it was them. */
+  partnerAccounts?(): ReadonlySet<string>;
 }
 /** Her persona, template and 「我」 as last read for one session. */
 interface Sources { persona: string; names: WorldNames; template: string; self?: { file: string; text: string } }

@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 from http.client import IncompleteRead
+from math import ceil
 import json
 import re
 import sqlite3
@@ -19,7 +20,7 @@ from groups import DEFAULT_CONTEXT_MESSAGES, mentionedIds, recentContext
 from incoming import ImageUnavailable, admitReference
 from binding import WechatOffline
 from sender import BuildStale, UnsupportedWechatBuild
-from messages import messageKey, messageOrder, normalizeMessage, messageNormalizer, messageEntry, displayMessage
+from messages import hasSender, messageKey, messageOrder, normalizeMessage, messageNormalizer, messageEntry, displayMessage
 from quotes import MessageContentError, isAppMessage
 from reading import readHistory
 from presence import GroupPresence, seedPresence, speakerName, unreadAfter
@@ -30,6 +31,9 @@ BUFFER_POLL_SECONDS = 0.1
 MAX_BUFFER_SECONDS = 30
 MAX_BATCH_ROWS = 16
 MAX_PRIVATE_IMAGES = 2
+PENDING_INBOUND_LIMIT = 8
+# What a private chat hands her as a picture: a sticker comes the same way, so it joins its sender's batch too.
+PRIVATE_MEDIA = ('图片', '动画表情')
 CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
 RECONNECT_LOG_INTERVAL_SECONDS = 30
@@ -126,17 +130,28 @@ def newMessages(database, chatId, sinceSeq, pageSize):
     return sorted(found.values(), key=messageOrder)
 
 
-def followingRows(chat, first, candidates, store):
+def followingRows(chat, first, candidates, store, quiet):
     """What the sender of `first` added after it that can join its request, and whether nothing more can (someone else
     spoke, a message that goes on its own, or a limit was reached)."""
     group = chat['id'].endswith('@chatroom')
-    rows, images, length = [], int(first['type'] == '图片'), len(str(first['content'])) if first['type'] == '文本' else 0
+    rows, images, length = [], int(first['type'] in PRIVATE_MEDIA), len(str(first['content'])) if first['type'] == '文本' else 0
+    firstTime = previousTime = first.get('create_time')
     for row in candidates:
         if messageOrder(row) <= messageOrder(first) or store.seen(chat['id'], messageKey(row)):
             continue
-        if row.get('sender_username') != first.get('sender_username') or row['type'] not in (('文本',) if group else ('文本', '图片')) or len(rows) + 1 == MAX_BATCH_ROWS:
+        if row.get('sender_username') != first.get('sender_username') or row['type'] not in (('文本',) if group else ('文本', *PRIVATE_MEDIA)) or len(rows) + 1 == MAX_BATCH_ROWS:
             return rows, True
-        if row['type'] == '图片':
+        # A snapshot can contain a backlog. Don't put together independent messages that arrived at once.
+        sentAt = row.get('create_time')
+        if sentAt is not None:
+            # The message database timestamps have one-second resolution.
+            if previousTime is not None and abs(int(sentAt) - int(previousTime)) > ceil(quiet):
+                return rows, True
+            if firstTime is not None and abs(int(sentAt) - int(firstTime)) > MAX_BUFFER_SECONDS:
+                return rows, True
+            if firstTime is None: firstTime = sentAt
+            previousTime = sentAt
+        if row['type'] in PRIVATE_MEDIA:
             if images == MAX_PRIVATE_IMAGES: return rows, True
             images += 1
         else:
@@ -175,7 +190,7 @@ def bufferMessages(config, database, store, chat, first, *, clock=None, sleep=No
         candidates = newMessages(database, chat['id'], int(first['sort_seq']), config.get('pageSize', 50))
         # A slow read must not take in a message that arrived after the window closed; it starts the next request.
         if clock() > deadline: return batch
-        following, closed = followingRows(chat, first, candidates, store)
+        following, closed = followingRows(chat, first, candidates, store, quiet)
         if len(following) >= len(batch):
             batch = [first, *following]
             deadline = min(clock() + quiet, latest)
@@ -199,7 +214,7 @@ def incomingMessage(database, chat, row, config):
                 entry['text'] = f'【{unread}：{error}】'
             return dict(text='', identity=message['identity'], media=[entry])
         return admitReference(database, chat['id'], normalizeMessage(row, chat['id'], config['selfId'], config.get('people'), conversationName=chat.get('name')))
-    if (row['type'] != '文本' and not isAppMessage(row)) or row.get('sender_username') == config['selfId']:
+    if (row['type'] != '文本' and not isAppMessage(row)) or row.get('sender_username') == config['selfId'] or not hasSender(row):
         return None
     raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
     if raw is None:
@@ -213,7 +228,7 @@ def incomingMessage(database, chat, row, config):
         return None
     message['identity']['mentionIds'] = ['wechat:' + wxid for wxid in mentions]
     def contextMessage(previous):
-        if (previous['type'] not in ('文本', '图片') and not isAppMessage(previous)) or (previous['type'] == '文本' and len(str(previous['content'])) > 2000):
+        if not hasSender(previous) or (previous['type'] not in ('文本', '图片') and not isAppMessage(previous)) or (previous['type'] == '文本' and len(str(previous['content'])) > 2000):
             return None
         normalized = displayMessage({**previous, 'type': '文本', 'content': '【群图片】'} if previous['type'] == '图片' else previous, normalize)
         if not normalized: return None
@@ -248,6 +263,8 @@ class MessageStore:
             confirmed INTEGER NOT NULL, status TEXT NOT NULL, posted INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messageFaults(chatId TEXT, messageId TEXT, error TEXT NOT NULL,
             PRIMARY KEY(chatId,messageId));
+          CREATE TABLE IF NOT EXISTS inboundFailures(chatId TEXT NOT NULL, messageId TEXT NOT NULL, error TEXT NOT NULL,
+            PRIMARY KEY(chatId,messageId));
         ''')
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
@@ -272,6 +289,7 @@ class MessageStore:
     def finish(self, chatId, key, seq):
         with self.db:
             self.db.execute('UPDATE messages SET status=? WHERE chatId=? AND messageId=?', ('done', chatId, key))
+            self.db.execute('DELETE FROM inboundFailures WHERE chatId=? AND messageId=?', (chatId, key))
             self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (seq, chatId))
 
     def beginBatch(self, chatId, rows):
@@ -292,6 +310,12 @@ class MessageStore:
         with self.db:
             self.db.executemany("DELETE FROM messages WHERE chatId=? AND messageId=? AND status='pending'", [(chatId, messageKey(row)) for row in rows])
 
+    def failBatch(self, chatId, rows, error):
+        failure = ' '.join(str(error).split())[:300]
+        with self.db:
+            self.db.executemany('INSERT OR REPLACE INTO inboundFailures VALUES (?,?,?)',
+                                [(chatId, messageKey(row), failure) for row in rows])
+
     def finishBatch(self, chatId, rows):
         with self.db:
             result = self.db.executemany("UPDATE messages SET status='done' WHERE chatId=? AND messageId=? AND status='pending'", [(chatId, messageKey(row)) for row in rows])
@@ -309,6 +333,18 @@ class MessageStore:
         for chatId, key in self.db.execute("SELECT chatId,messageId FROM messages WHERE status='pending' ORDER BY rowid"):
             pending.setdefault(chatId, key)
         return pending
+
+    def pendingInbound(self, pending, chats):
+        """A bounded snapshot from the same rows that hold back delivery, excluding sends and removed chats."""
+        configured = {chat['id'] for chat in chats}
+        rows = [(chatId, key) for chatId, key in pending.items() if chatId in configured and not key.startswith('outgoing:')]
+        result = []
+        for chatId, key in rows[:PENDING_INBOUND_LIMIT]:
+            entry = dict(chatId=chatId, messageId=key)
+            cause = self.db.execute('SELECT error FROM inboundFailures WHERE chatId=? AND messageId=? LIMIT 1', (chatId, key)).fetchone()
+            if cause and cause[0]: entry['error'] = cause[0]
+            result.append(entry)
+        return dict(items=result, total=len(rows))
 
     def acknowledge(self, chatId, key):
         row = self.db.execute("SELECT seq FROM messages WHERE chatId=? AND messageId=? AND status='pending' LIMIT 1", (chatId, key)).fetchone()
@@ -372,6 +408,11 @@ def postHome(moduleFile, message):
                 try: detail = error.read(1024).decode('utf-8', errors='replace')
                 except (IncompleteRead, URLError, TimeoutError, ConnectionError) as readError:
                     detail = f'响应正文未读完：{readError}'
+            try: payload = json.loads(detail)
+            except ValueError: payload = None
+            if isinstance(payload, dict):
+                reason = payload.get('reason') or payload.get('error')
+                if isinstance(reason, str): detail = reason
             if error.code == 409 and not control:
                 raise HomeBusy(f'DSH HTTP 409: {detail or error.reason}') from error
             transient = error.code in (502, 503, 504)
@@ -430,6 +471,7 @@ def flushReceipts(moduleFile, store, report=reportReceipt):
 def pollOutgoing(config):
     binding = dict(accountId=config['selfId'], chats=[dict(id=chat['id'], name=chat['name']) for chat in config['chats']])
     if config.get('_presence') is not None: binding['presence'] = config['_presence']
+    if '_pendingInbound' in config: binding['pendingInbound'] = config['_pendingInbound']
     result = postHome(config['moduleFile'], dict(outbox=binding))
     syncSettings(config, result.get('settings'))
     return result
@@ -532,7 +574,7 @@ def baselineChat(database, store, chatId, pageSize):
     store.baseline(chatId, seq, rows)
 
 
-def askWhileSending(config, message, database, store, send, ask, report, poll):
+def askWhileSending(config, message, database, store, send, ask, report, poll, fail):
     result = Future()
     def request():
         try: result.set_result(ask(config['moduleFile'], message))
@@ -547,7 +589,11 @@ def askWhileSending(config, message, database, store, send, ask, report, poll):
         except SnapshotBusy:
             pass
         if result.done():
-            return result.result()
+            try: return result.result()
+            except HomeBusy: raise
+            except Exception as error:
+                fail(error)
+                raise
         time.sleep(config.get('pollSeconds', 2))
 
 
@@ -557,9 +603,10 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
     while True:
         try:
             flushReceipts(config['moduleFile'], store, report)
-            flushOutgoing(config, database, store, send, poll=poll, report=report)
             # An unconfirmed message holds back only its own chat: a failed group request used to stop private chats too.
             pending = store.pendingChats()
+            config['_pendingInbound'] = store.pendingInbound(pending, config['chats'])
+            flushOutgoing(config, database, store, send, poll=poll, report=report)
             for chatId, key in pending.items():
                 if held.get(chatId) != key:
                     logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{pendingText(chatId, key)}', file=sys.stderr)
@@ -588,11 +635,17 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if message and message.get('reference', {}).get('error'):
                         store.fault(chat['id'], row, message['reference']['error'])
                     # Only a message she is asked about waits for what its sender adds; in a group, that is one that calls her.
-                    rows = bufferMessages(config, database, store, chat, row) if message and row['type'] in ('文本', '图片') else [row]
+                    rows = bufferMessages(config, database, store, chat, row) if message and row['type'] in ('文本', *PRIVATE_MEDIA) else [row]
                     mergeFollowing(database, chat, config, message, rows[1:])
+                    if message:
+                        # When its last line was sent: a batch held up (queued, or the adapter was down) reaches her late, and the
+                        # home tells her so instead of her taking an hours-old 「在吗」 as just said.
+                        sentAt = next((item['create_time'] for item in reversed(rows) if item.get('create_time') is not None), None)
+                        if sentAt is not None:
+                            message['sentAt'] = datetime.fromtimestamp(int(sentAt), timezone.utc).isoformat()
                     store.beginBatch(chat['id'], rows)
                     if message:
-                        try: askWhileSending(config, message, database, store, send, ask, report, poll)
+                        try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
                         except HomeBusy as error:
                             # She is still busy and has not seen it: hand the same messages over on a later poll.
                             store.abandonBatch(chat['id'], rows)

@@ -1,4 +1,5 @@
 import { IDENTITY_HEADER_LINE } from '../shared/identity.ts';
+import { isTimeNotice } from '../../timeContext.ts';
 
 /** One piece of a QQ message: text, @, an image, a QQ face, a voice clip or a video (the segments `snowluma.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
 export type QqPart = { type: 'text'; text: string } | { type: 'at'; qq: string } | { type: 'image'; file: string } | { type: 'face'; id: string } | { type: 'record'; file: string } | { type: 'video'; file: string } | { type: 'file'; path: string };
@@ -65,7 +66,7 @@ export function stripHostNoise(text: string): string {
     return false;
   };
   const kept = lines.filter((line, index) => {
-    if (HOST_LINE.test(line) || IDENTITY_HEADER_LINE.test(line.trim()) || recall[index]) return false;
+    if (HOST_LINE.test(line) || isTimeNotice(line) || IDENTITY_HEADER_LINE.test(line.trim()) || recall[index]) return false;
     // 孤零零一行 user / assistant 可能是她自己写的，只有紧挨着复述记录时才当成记录里的角色标签。
     return !ROLE_LABEL.test(line) || !nearRecall(index);
   });
