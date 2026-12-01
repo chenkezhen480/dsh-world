@@ -460,7 +460,7 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
     const memory = order.indexOf('dsh-world-history');
     const input = request.messages.findIndex(m => m.source?.kind === 'user' && textOf({ ...request, messages: [m] }) === text);
     assert.ok(memory > 0 && memory < input, `memory before new input: ${order.join(',')}`);
-    assert.ok(order.slice(memory + 1).every(kind => kind === 'user' || kind === 'runtime-context'));
+    assert.ok(order.slice(memory + 1).every(kind => kind === 'user' || kind === 'runtime-context' || kind === 'time-context'));
     assert.ok(input < order.indexOf('runtime-context'), `host admission order is unchanged: ${order.join(',')}`);
   }
   assert.equal(requests[1].messages[0].role, 'system');
