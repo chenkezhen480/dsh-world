@@ -9,7 +9,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
+import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
 import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
@@ -362,4 +362,44 @@ test('a voice clip reaches her as what QQ heard, or as not understood; never as 
   qq.transport.private(incoming({ messageId: 'v2', text: '[语音 file=def.silk]' }));
   await until(() => qq.asked.length === 2, 'the clip QQ could not read');
   assert.match(qq.asked[1]!, /\[语音（未识别）\]$/);
+});
+
+test('zero-width characters are treated as empty while [[silent]] marks explicit quiet completion', () => {
+  assert.equal(stripHostNoise('\u200B'), '');
+  assert.equal(stripHostNoise(' \u200B\uFEFF '), '');
+  assert.equal(stripHostNoise('👨‍👩‍👧‍👦'), '👨‍👩‍👧‍👦');
+  assert.equal(isSilentReply('[[silent]]'), true);
+  assert.equal(isSilentReply('[[不回]]'), true);
+  assert.equal(isSilentReply('[[留空]]'), true);
+  assert.equal(isSilentReply('[[noreply]]'), true);
+  assert.equal(isSilentReply('[[img:C:/a.png]]'), false);
+  assert.deepEqual(planReply('[[silent]]'), { messages: [], stickers: [], qzone: [] });
+  assert.deepEqual(planReply('好的[[silent]]'), { messages: ['好的'], stickers: [], qzone: [] });
+  assert.deepEqual(planReply('[[img:C:/a.png]]'), { messages: [[{ type: 'image', file: 'C:/a.png' }]], stickers: [], qzone: [] });
+});
+
+test('[[silent]] ends the QQ turn cleanly without nudge or failure, and zero-width triggers nudge instead of blank bubble', async t => {
+  const qq = await channel(t, '[[silent]]');
+  qq.transport.private(incoming());
+  await settle(600);
+  assert.equal(qq.asked.length, 1);
+  assert.equal(qq.transport.sent.length, 0);
+  assert.equal(qq.module.status().failed, 0);
+  assert.equal(qq.module.status().lastError, null);
+
+  let turns = 0;
+  const { ctx, cleanup } = await hostFixture(t, () => {
+    turns += 1;
+    return textResponse(turns === 1 ? '\u200B' : '[[silent]]');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('qq-zw-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const transport = wire();
+  const mod = createQqNativeModule({ ctx, home: async () => agent, config: () => configOf(), logger: quiet, transport: transport.factory });
+  mod.start(); cleanup.push(mod.stop);
+  transport.private(incoming({ messageId: 'zw-1' }));
+  await until(() => turns === 2, 'nudge after zero-width reply');
+  await settle(200);
+  assert.equal(transport.sent.length, 0);
+  assert.equal(mod.status().failed, 0);
+  assert.equal(mod.status().lastError, null);
 });

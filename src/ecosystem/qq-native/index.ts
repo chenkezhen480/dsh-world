@@ -10,7 +10,7 @@ import { createQqHome } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
 import { createOutbox } from './outbox.ts';
-import { planReply, stripHostNoise, type QqPart } from './replies.ts';
+import { isSilentReply, planReply, stripHostNoise, type QqPart } from './replies.ts';
 import { createSnowlumaSupervisor, type SnowlumaStatus } from '../qq/supervisor.ts';
 import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
 import type { NativePatch } from '../qq/route.ts';
@@ -501,6 +501,10 @@ export function createQqNativeModule(deps: {
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
         : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
       const words = stripHostNoise(reply.text);
+      if (isSilentReply(words)) {
+        deps.logger.info(`QQ 回复 ${key} 主动静默收尾（[[silent]]），不投递文字消息`);
+        return;
+      }
       // 提醒过一次还是没有能发的话：不发，但要留下痕迹，分得清「她没说出话」和「路丢了」（#34）；
       // 只剩复述的聊天记录、工具标签这些（#35）也一样。
       if (!words) {
@@ -561,7 +565,7 @@ export function createQqNativeModule(deps: {
       const config = settings();
       const owner = config.ownerQQ || config.allowPrivate[0];
       // 「歇着」「收工」这种也是话：面板上有开关，她歇着的时候可以不吵人。
-      if (!turn.own || !turn.said || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
+      if (!turn.own || !turn.said || isSilentReply(turn.said) || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
       void say('private', owner, turn.said).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
     });
   }
