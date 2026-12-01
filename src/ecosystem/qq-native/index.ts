@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -18,6 +18,7 @@ import type { NativePatch } from '../qq/route.ts';
 import { insideDir, type InWorld } from '../../worldScope.ts';
 import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
 import { readJsonState, writeJsonState } from './jsonFile.ts';
+import { createQqDirectory } from './directory.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -259,6 +260,10 @@ export interface QqTransport {
   getGroupFileUrl?(groupId: string, fileId: string): Promise<string>;
   getPrivateFileUrl?(userId: string, fileId: string): Promise<string>;
   getLoginInfo?(): Promise<{ userId: string; nickname: string }>;
+  /** 获取群资料（群名）；测试替身可以不实现。 */
+  getGroupInfo?(groupId: string): Promise<{ name: string }>;
+  /** 获取群成员资料（群名片/昵称）；测试替身可以不实现。 */
+  getGroupMemberInfo?(groupId: string, userId: string): Promise<{ card: string; nickname: string }>;
 }
 
 /** createBridge 认的那几个选项，通道只用到这几个。 */
@@ -284,6 +289,7 @@ interface Gathered {
   quoted?: true;
   sentAt?: number;
   files?: Array<{ name: string; fileId: string; data?: Record<string, unknown> }>;
+  segments?: Array<{ type?: string; data?: Record<string, unknown> }>;
 }
 
 /**
@@ -312,11 +318,39 @@ export function createQqNativeModule(deps: {
   /** 入站附件下载上限与超时；默认 25MB / 30 秒，测试可覆写。 */
   inboundFileLimits?: { maxBytes?: number; timeoutMs?: number };
 }) {
+  const directory = createQqDirectory({
+    getGroupInfo: id => client?.getGroupInfo ? client.getGroupInfo(id) : Promise.reject(new Error('unsupported')),
+    getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
+  });
   const home = createQqHome({ ctx: deps.ctx, home: deps.home, inWorld: deps.inWorld, timeZone: deps.timeZone });
   const seen = recentIds(SEEN_LIMIT);
   // 她说出去的消息 id。有人引用她的话，引用的就是这个 id。
   const sentIds = recentIds(SEEN_LIMIT);
+  const contextsFile = deps.stateFile ? join(dirname(deps.stateFile), 'qq-native-contexts.json') : undefined;
   const contexts = new Map<string, ChannelContextMessage[]>();
+  if (contextsFile && existsSync(contextsFile)) {
+    try {
+      const saved = JSON.parse(readFileSync(contextsFile, 'utf8'));
+      if (Array.isArray(saved)) {
+        for (const row of saved) {
+          if (Array.isArray(row) && typeof row[0] === 'string' && Array.isArray(row[1])) {
+            contexts.set(row[0], row[1] as ChannelContextMessage[]);
+          }
+        }
+      }
+    } catch { /* ignore corrupt contexts cache */ }
+  }
+  let contextsSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  function writeContextsNow(): void {
+    if (contextsSaveTimer) { clearTimeout(contextsSaveTimer); contextsSaveTimer = undefined; }
+    if (!contextsFile) return;
+    try { writeJsonState(contextsFile, [...contexts.entries()]); } catch { /* best-effort */ }
+  }
+  function scheduleContextsSave(): void {
+    if (!contextsFile || contextsSaveTimer) return;
+    contextsSaveTimer = setTimeout(() => { contextsSaveTimer = undefined; writeContextsNow(); }, 500);
+    contextsSaveTimer.unref?.();
+  }
   const answering = new Set<string>();
   /** 上一个会话正在回话时又到的几句，等那一轮结束再排（不能并进正在跑的那轮，也不能丢）。 */
   const deferred = new Map<string, Gathered[]>();
@@ -556,6 +590,7 @@ export function createQqNativeModule(deps: {
     list.push(message);
     while (list.length > Math.max(1, Math.min(limit, 20))) list.shift();
     contexts.set(key, list);
+    scheduleContextsSave();
   }
 
   // Close messages of one conversation are asked together; each keeps who said it (a group has several voices).
@@ -580,6 +615,14 @@ export function createQqNativeModule(deps: {
     if (!conversationId) return;
     stats.lastEventAt = new Date().toISOString();
     const speakerName = message.sender?.card || message.sender?.nickname || '';
+    if (isGroup && speakerName) directory.rememberMember(conversationId, userId, speakerName);
+    const mentionIds: string[] = [];
+    for (const seg of message.segments ?? []) {
+      if (seg?.type !== 'at') continue;
+      const qq = String(seg.data?.qq ?? '');
+      if (qq && qq !== 'all' && !mentionIds.includes(`qq:${qq}`) && mentionIds.length < 64) mentionIds.push(`qq:${qq}`);
+    }
+    const groupTitle = isGroup ? (config.aliases?.[conversationId] || directory.cachedGroupName(conversationId) || `群 ${conversationId}`) : '';
     let identity: SpeakerIdentity;
     try {
       identity = speakerIdentity({
@@ -589,8 +632,9 @@ export function createQqNativeModule(deps: {
         ...(speakerName ? { speakerName } : {}),
         conversationId,
         conversationType: isGroup ? 'group' : 'private',
-        ...(isGroup ? { conversationName: `群 ${conversationId}` } : {}),
+        ...(isGroup ? { conversationName: groupTitle } : {}),
         ...(messageId ? { platformMessageId: messageId } : {}),
+        ...(mentionIds.length ? { mentionIds } : {}),
       });
     } catch (error) { deps.logger.warn('QQ 消息身份不合法:', error); return; }
     // 不在白名单也算「到过」：不然分不清「消息根本没送到」和「送到了但被白名单挡下」。
@@ -602,6 +646,9 @@ export function createQqNativeModule(deps: {
       recentBlocked.unshift({ kind: isGroup ? 'group' : 'private', id: conversationId, name: isGroup ? `群 ${conversationId}` : (speakerName || conversationId), at: stats.lastBlockedAt });
       if (recentBlocked.length > 15) recentBlocked.length = 15;
       return;
+    }
+    if (isGroup && !config.aliases?.[conversationId] && !directory.cachedGroupName(conversationId) && client?.getState() === 'online') {
+      void directory.groupName(conversationId);
     }
     const key = conversationKey(identity);
     const sentAt = new Date((message.time ?? 0) * 1000).getTime();
@@ -623,6 +670,7 @@ export function createQqNativeModule(deps: {
       text, identity, who: speakerName, images, messageId,
       ...(files.length ? { files } : {}),
       ...(sentAt > 0 ? { sentAt } : {}),
+      ...(message.segments ? { segments: message.segments } : {}),
     });
   }
 
@@ -840,11 +888,17 @@ export function createQqNativeModule(deps: {
         await resolveQuote(item);
         await resolveForward(item);
         await admitIncomingFiles(item);
+        if (isGroup) item.text = await directory.resolveAtText(identity.conversationId, item.text, item.segments);
+      }
+      let askIdentity = identity;
+      if (isGroup && !config.aliases?.[identity.conversationId] && identity.conversationName === `群 ${identity.conversationId}`) {
+        const realGroupName = await directory.groupName(identity.conversationId);
+        if (realGroupName) askIdentity = { ...identity, conversationName: realGroupName };
       }
       const text = gathered.length === 1 ? gathered[0]!.text : gathered.map(item => isGroup && item.who ? `${item.who}: ${item.text}` : item.text).join('\n');
       const images = gathered.flatMap(item => item.images.map(image => ({ ...image, identity: item.identity })));
       const sentAt = gathered.findLast(item => item.sentAt !== undefined)?.sentAt;
-      const reply = await home.ask(text, identity, contexts.get(key) ?? [], images.length
+      const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
         : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
       asked = true;
@@ -1178,6 +1232,7 @@ export function createQqNativeModule(deps: {
       stopped = true;
       started = false;
       for (const dispose of disposers.splice(0)) dispose();
+      directory.clear();
       supervisor.stop();
       batches.clear();
       outbox.stop();
@@ -1185,6 +1240,7 @@ export function createQqNativeModule(deps: {
       nativeBridge?.stop(); nativeBridge = undefined;
       void client?.stop();
       client = undefined;
+      writeContextsNow();
       contexts.clear();
       seen.clear(); sentIds.clear();
       deferred.clear();
