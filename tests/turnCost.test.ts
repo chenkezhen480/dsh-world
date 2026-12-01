@@ -15,6 +15,7 @@ test('a turn is named by what started it, never by what travels with it', () => 
   assert.equal(turnTrigger(message({ kind: 'compact-checkpoint' }, '以下是此前交流的摘要')), '压缩后接着做');
   for (const kind of ['dsh-world-history', 'dsh-world-elsewhere', 'dsh-world-turn-prompt', 'dsh-world-mood', 'time-context', 'runtime-context', 'skill-catalog', 'dsh-world-channel-context'])
     assert.equal(turnTrigger(message({ kind }, '注入的上下文')), undefined, kind);
+  assert.equal(turnTrigger(message({ kind: 'plugin', plugin: 'time-context' }, '注入的时间上下文')), undefined, 'plugin:time-context');
 });
 
 test('a turn adds up its steps and tools, and only the latest ones are kept', () => {

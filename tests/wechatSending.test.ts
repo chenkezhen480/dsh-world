@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
@@ -111,13 +112,24 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.equal((await post({ status: { wechat: 'offline' } })).status, 200);
   assert.equal(module.status().account, 'offline');
   assert.equal((await post({ status: { wechat: 'maybe' } })).status, 400);
-  await post({ outbox: registration });
-  assert.equal(module.status().account, 'online');
   assert.equal(module.status().pending, 0);
   assert.ok(module.status().lastContactAt);
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '去跟家人打招呼' }] }));
   await agent.whenIdle(); await ctx.sessions.flush(agent.session); await world.flush();
+  const sent = agent.session.snapshotEvents().find(event => event.type === 'tool/result');
+  assert.ok(sent?.type === 'tool/result');
+  const response = JSON.parse(sent.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
+  assert.equal(response.status, 'queued');
+  assert.equal(module.status().account, 'offline');
+  const outbox = new DatabaseSync(join(root, 'wechat-outbox.sqlite'), { readOnly: true });
+  try {
+    const row = outbox.prepare('SELECT status FROM jobs WHERE id=? LIMIT 1').get(response.id);
+    assert.ok(row?.status === 'staged' || row?.status === 'queued');
+  } finally { outbox.close(); }
+  assert.match(response.note, /微信离线.*重连/);
   const result = await (await post({ outbox: registration })).json();
+  assert.equal(module.status().account, 'online');
+  assert.equal(result.job.id, response.id);
   assert.equal(module.status().pending, 1, 'a claimed job still counts as waiting');
   assert.equal(result.job.chatId, 'family@chatroom');
   assert.equal(result.job.accountId, 'wxid_bot');

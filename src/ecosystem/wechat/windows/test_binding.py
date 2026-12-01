@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,29 @@ from binding import findAccountProcess, checkAccountProcess, WechatOffline
 
 
 class BindingTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows file ownership API')
+    def test_lost_process_file_listing_does_not_disconnect_the_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / 'bot/db_storage/message/message_0.db'
+            database.parent.mkdir(parents=True)
+            database.touch()
+            config = dict(dbDir=directory, account='bot')
+            current = psutil.Process()
+            started = current.create_time()
+            process = SimpleNamespace(pid=current.pid, name=lambda: 'Weixin.exe', create_time=current.create_time, open_files=lambda: [])
+            other = Path(directory) / 'other/db_storage/contact/contact.db'
+            other.parent.mkdir(parents=True)
+            other.touch()
+            with database.open('rb'):
+                self.assertIs(findAccountProcess(config, [process]), process)
+                checkAccountProcess(process, config, started)
+                with other.open('rb'):
+                    with self.assertRaisesRegex(RuntimeError, '多个'): findAccountProcess(config, [process])
+                    with self.assertRaises(WechatOffline): checkAccountProcess(process, config, started)
+            # The PID is still alive, but it no longer owns the configured database.
+            with self.assertRaises(WechatOffline): checkAccountProcess(process, config, started)
+            with self.assertRaises(WechatOffline): findAccountProcess(config, [process])
+
     def test_only_the_unique_configured_account_can_be_selected(self):
         with tempfile.TemporaryDirectory() as directory:
             config = dict(dbDir=directory, account='bot', selfId='wxid_bot', processId=1)

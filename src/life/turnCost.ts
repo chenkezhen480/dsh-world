@@ -1,6 +1,7 @@
 // src/life/turnCost.ts
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import { injectedSources } from '../compaction.ts';
+import { isTimeContextSource } from '../timeContext.ts';
 import type { Spend, SpendTurn } from './types.ts';
 
 /** The latest turns the console lists under today's spend. */
@@ -20,7 +21,7 @@ const snippet = (message: UserMessage) => {
 /** What a message says started the turn it opens, or undefined when it only travels with the words that did. */
 export function turnTrigger(message: UserMessage): string | undefined {
   const { source } = message;
-  if (AROUND.has(source.kind)) return undefined;
+  if (AROUND.has(source.kind) || isTimeContextSource(source)) return undefined;
   if (source.kind === 'user') {
     const channel = (source as { identity?: { channel?: string } }).identity?.channel;
     return `${channel ? CHANNELS[channel] ?? channel : 'DSH'}：${snippet(message)}`;

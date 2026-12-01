@@ -13,7 +13,7 @@ interface Job { id: string; accountId: string; chatId: string; messages: ReturnT
 interface Row { id: string; sessionId: string; messageId: string; status: string; body: string; confirmed: number; error: string | null }
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
-export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; hasSticker?(id: string): Promise<boolean>; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const db = new DatabaseSync(deps.file);
   db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS binding (accountId TEXT PRIMARY KEY);
@@ -134,7 +134,8 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     const id = conversationRecordId(deps.worldId, agent.id, message.id);
     transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: boundAccount, chatId, messages } satisfies Job)));
     context.deferContext(message);
-    return JSON.stringify({ id, status: 'queued', total: messages.length, note: '已排队，由适配器发送；没发出或结果不明会另有消息告诉我，不用查回执，也不要重复调用。' });
+    const note = deps.isOffline?.() ? '微信离线，已保存到发送队列，等待重连后发送' : '已排队，由适配器发送';
+    return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '；没发出或结果不明会另有消息告诉我，不用查回执，也不要重复调用。' });
   }), defineTool({
     name: 'wechat_delivery', description: '按 wechat_send 返回的 ID 查询排队或发送结果，平时不用查：没发出或结果不明会另有消息告诉我。sent 只代表微信服务器已确认发送，不代表对方已读；uncertain 不得自动重发。',
     parameters: { id: { type: 'string', required: true } }, output: wechatTextOutput,

@@ -58,7 +58,9 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   const token = randomBytes(32).toString('hex');
   const stickerDir = join(dirname(deps.file), 'stickers');
   const stickers = createStickerLibrary(stickerDir);
-  const sending = createWechatSending({ ...deps, file: join(dirname(deps.file), 'wechat-outbox.sqlite'), worldId: deps.worldId ?? 'default', hasSticker: id => stickers.has(id) });
+  /** Only the adapter knows whether the WeChat account is logged in. */
+  let accountState: 'online' | 'offline' | undefined;
+  const sending = createWechatSending({ ...deps, file: join(dirname(deps.file), 'wechat-outbox.sqlite'), worldId: deps.worldId ?? 'default', hasSticker: id => stickers.has(id), isOffline: () => accountState === 'offline' });
   async function images(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference) {
     if (!reference?.image && !context.some(message => message.image || message.reference?.image)) return [];
     if (!deps.incomingDir) throw new Error('Group image directory is unavailable');
@@ -72,8 +74,6 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   let closing: Promise<void> | undefined;
   let stopped = false;
   let lastContactAt: string | undefined;
-  /** What the adapter last said about the WeChat account itself; only the adapter knows whether it is logged in. */
-  let accountState: 'online' | 'offline' | undefined;
   /** View of the adapter's durable holds, replaced only by a successful poll. */
   let pendingInbound: PendingInboundReport = { items: [], total: 0 };
   const settings = () => deps.settings?.() ?? { contextMessages: 5, bufferSeconds: 3 };

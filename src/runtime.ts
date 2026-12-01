@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createSystemMessage, createUserMessage, isAgentLoopRequest, type MessageId, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { appendPluginRecord, pluginRecordOf, SessionLogOffset, SessionSeq, type Session } from '@deepseek-ai/dsh-session';
-import type {} from '@deepseek-ai/dsh-compaction';
+import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction';
 import './hostContract.ts';
 import { isOrdinarySession } from './archive.ts';
 import { compactsWhole, llmError } from './compaction.ts';
@@ -14,7 +14,7 @@ import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
 import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
-import { createTimeNotice } from './timeContext.ts';
+import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource, needsTimeRefresh, parseHostTimeSample } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
 import { createPromptSections, type WorldPromptAssemblies, type WorldPromptSource } from './promptSection.ts';
@@ -180,7 +180,7 @@ export function guardWorldContext(
  * Per session: whether the memory block must be (re)built at the next step, whether this turn opened cold, and the
  * position and time of the latest request.
  */
-interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingId?: string; retiring: SessionSeq[] }
+interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; lastTimeAt?: number; inScope: boolean; restart: boolean; pendingId?: string; retiring: SessionSeq[] }
 
 /**
  * The memory line: her conversations are archived as they happen, and every world session gets a memory
@@ -212,7 +212,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const history = createHistory(store);
   const names = () => world?.names?.() ?? world?.prompt.names ?? worldNames(config);
   const included = (session: Session) => inWorld(session, config, world?.inWorkspace);
-  const timeNotice = createTimeNotice();
+  const timeNotice = createTimeNotice(config.timeZone);
   const ownMemory = (source: UserMessage['source'] | undefined) => isRecall(source, config.worldId);
   const faults = new Faults();
   const scopeToken = Symbol();
@@ -268,11 +268,32 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     }
     return undefined;
   }
+  /** Epoch time of the latest time-context notice still on the surface after the latest checkpoint. */
+  function lastVisibleTimeAt(session: Session): number | undefined {
+    for (let i = session.surface.nodes.length - 1; i >= 0; i--) {
+      const event = session.eventAt(session.surface.nodes[i]!);
+      if (event?.type !== 'user/message') continue;
+      if (isCompactCheckpointSource(event.data.source)) break;
+      if (isTimeContextSource(event.data.source)) return event.time;
+    }
+    return undefined;
+  }
+  /** True when the immediately preceding step recorded a tool result, so an empty continuation pre-step runs the model again. */
+  function prevStepHadToolResult(session: Session): boolean {
+    for (let seq = session.seq - 1; seq >= session.inheritedEventCount; seq--) {
+      const event = session.eventAt(SessionSeq(seq));
+      if (!event) continue;
+      if (event.type === 'tool/result') return true;
+      if (event.type === 'step/start') return false;
+    }
+    return false;
+  }
   function newMemoryState(session: Session): MemoryState {
-    const inScope = included(session), lastRequestAt = lastStepAt(session);
+    const inScope = included(session), lastRequestAt = lastStepAt(session), lastTimeAt = lastVisibleTimeAt(session);
     return {
       reload: !keepsBlock(session), cold: false, position: { turn: 1, step: 1 }, retiring: [], inScope, restart: !inScope && belongsToWorld(session, config),
       ...(lastRequestAt === undefined ? {} : { lastRequestAt }),
+      ...(lastTimeAt === undefined ? {} : { lastTimeAt }),
     };
   }
   /**
@@ -395,10 +416,28 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   /** The clock prepends its pre-step listener. Install ours after prompt assembly, just before pre-step. */
   function prependTimeNotice(): void {
     disposeTimeNotice?.();
-    disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+    disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
       const decision = await next();
-      if (stopped || decision.kind === 'reject' || signal.aborted || !included(agent.session)) return decision;
-      return { ...decision, messages: decision.messages.map(timeNotice) };
+      if (stopped || decision.kind !== 'enter' || signal.aborted || !included(agent.session)) return decision;
+      if (step === 1 && !decision.messages.length) return decision;
+      const state = memory.get(agent.session);
+      if (decision.messages.some(message => isTimeContextSource(message.source))) {
+        const messages = decision.messages.map(timeNotice);
+        if (state) {
+          const sample = decision.messages
+            .filter(message => isTimeContextSource(message.source))
+            .map(message => message.content.length === 1 && message.content[0]?.type === 'text' ? parseHostTimeSample(message.content[0].text) : undefined)
+            .find(Boolean);
+          state.lastTimeAt = sample?.now.getTime() ?? now();
+        }
+        return { ...decision, messages };
+      }
+      if (!decision.messages.length && !(step > 1 && prevStepHadToolResult(agent.session))) return decision;
+      const lastAt = state?.lastTimeAt ?? lastVisibleTimeAt(agent.session);
+      const currentMs = now();
+      if (step !== 1 && lastAt !== undefined && !needsTimeRefresh(lastAt, currentMs, config.timeZone)) return decision;
+      if (state) state.lastTimeAt = currentMs;
+      return { ...decision, messages: [...decision.messages, createTimeNoticeMessage(new Date(currentMs), config.timeZone)] };
     }, { prepend: true });
   }
 
@@ -407,6 +446,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     try {
       if (fresh || resumeAt !== undefined) archive.resumeAt(resumeAt ?? Date.now(), fresh);
       if (sessionNews && world?.elsewhere) disposers.push(world.elsewhere.register(sessionNews.source));
+      prependTimeNotice();
       disposers.push(() => disposeTimeNotice?.());
       disposers.push(ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
         const result = await next();
@@ -421,7 +461,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const state = memory.get(session);
         const compacted = event.type === 'compaction/end' && event.data.error === undefined;
         if (state && event.type === 'user/message' && event.data.id === state.pendingId) { state.reload = false; state.pendingId = undefined; }
-        if (state && compacted) { state.reload = true; world?.elsewhere?.retell(session); }
+        if (state && compacted) { state.reload = true; state.lastTimeAt = undefined; world?.elsewhere?.retell(session); }
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
         if (cold) { state.reload = true; state.cold = true; }

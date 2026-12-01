@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { compactionThreshold, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -189,4 +189,10 @@ test('her own alarm messages stay in the summarized input and the instruction sa
   assert.ok(instruction.includes('以【我的时间】（较早的是【你的时间】）开头的消息是你自己定的闹钟和留给自己的话，不是用户说的话；把它们当作你自己的安排来记，不要算作用户发言。'));
   assert.ok(instruction.includes('以【我的心情值】开头的是已经不用的旧心情快照'), 'mood snapshots left in an older session are not summarized');
   assert.ok(instruction.includes('以【别处的动静】开头的未读计数'), 'news from elsewhere is told again after compaction, so it is not summarized');
+});
+
+test('plugin-sourced time-context blocks are excluded from visible conversation during compaction', () => {
+  const timeMsg = (source: Record<string, unknown>) => createUserMessage({ source: source as never, content: [{ type: 'text', text: '现在是 2026-11-30T15:11:51+00:00（UTC）。' }] });
+  assert.equal(hasConversation([timeMsg({ kind: 'time-context' }), timeMsg({ kind: 'plugin', plugin: 'time-context' })]), false);
+  assert.equal(hasConversation([timeMsg({ kind: 'plugin', plugin: 'time-context' }), createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })]), true);
 });

@@ -8,7 +8,7 @@ import { appendPluginRecord, type Session, type SessionSeq } from '@deepseek-ai/
 import type {} from '@deepseek-ai/dsh-token-meter';
 import { visibleText } from './archive.ts';
 import { assertNoActiveCompaction, compactSurfaceRegion, selectWholeRange, type RegionAgent, type RegionDependencies, type SummaryResult } from './compactionRegion.ts';
-import { formatTimeContext } from './timeContext.ts';
+import { formatTimeContext, isTimeContextSource } from './timeContext.ts';
 import './hostContract.ts';
 
 const summaryInstruction = [
@@ -76,8 +76,8 @@ export function toolsUsed(messages: readonly Message[]): string | undefined {
   return names.size ? `${TOOLS_LEAD}${[...names].sort().join('、')}` : undefined;
 }
 
-function hasConversation(messages: readonly Message[]): boolean {
-  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
+export function hasConversation(messages: readonly Message[]): boolean {
+  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !isTimeContextSource(message.source) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
 }
 
 function routedTarget(session: Session): Target | undefined {

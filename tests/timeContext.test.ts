@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
+import { defineTool } from '@deepseek-ai/dsh-tools';
+import TokenMeter from '@deepseek-ai/dsh-token-meter';
+import ToolFreeCompaction from '../src/compaction.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
-import { formatTimeContext } from '../src/timeContext.ts';
+import { formatTimeContext, isTimeContextSource, isTimeNotice, needsTimeRefresh, parseHostTimeSample } from '../src/timeContext.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 test('request time is exactly two lines in the configured zone', () => {
@@ -19,49 +22,199 @@ test('UTC, fractional offsets and daylight saving follow the named zone', () => 
   ]) assert.equal(formatTimeContext(new Date(input), zone), `当前时间：${expected}\n时区：${zone}`);
 });
 
-test('the sampled time is rewritten in place for world requests, with the local weekday and holidays', async t => {
+test('the sampled time is converted to config.timeZone and rewritten in place with weekday, holidays, and notice disclaimer', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('好'); });
-  const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'America/Los_Angeles' };
-  const sample = (stamp: string, zone = 'Asia/Taipei') => `Time sampled while preparing turn 1, step 1: ${stamp}[${zone}]\nBrowser time zone for this request: ${zone}. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: 42s.`;
-  let text = sample('2026-11-30T23:11:51+08:00');
+  const sample = (stamp: string, zone?: string) => `Time sampled while preparing turn 1, step 1: ${stamp}${zone ? `[${zone}]` : ''}\nBrowser time zone: ${zone ?? 'unknown'}.`;
+  let text = sample('2026-11-30T07:11:51+08:00', 'Asia/Taipei');
+  let sourceKind: 'time-context' | 'plugin' = 'time-context';
   const hostTime = () => ctx.on('agent/pre-step', async (_payload, next) => {
     const decision = await next();
     if (decision.kind === 'reject') return decision;
-    const source = { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text }] } as const;
+    const source = sourceKind === 'plugin'
+      ? { kind: 'plugin', plugin: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text }] }
+      : { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text }] };
     return { ...decision, messages: [...decision.messages, createUserMessage({ source: source as never, content: [{ type: 'text', text }] })] };
   }, { prepend: true });
   const removeHostTime = hostTime();
-  const store = createArchiveStore({ ...config, root });
+
+  const laConfig = { worldId: 'fish', agentPreset: 'companion', timeZone: 'America/Los_Angeles' };
+  const laStore = createArchiveStore({ ...laConfig, root });
   const workspace = new Set<string>();
-  const world = createWorldRuntime(ctx, config, store, {
+  const laWorld = createWorldRuntime(ctx, laConfig, laStore, {
     prompt: { names: { companion: '她', partner: '伙伴' } }, isHome: () => false, inWorkspace: id => workspace.has(id),
   });
-  await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
+  await laWorld.start();
 
   async function ask(id: string, inside = true) {
     const sessionId = SessionId(id);
-    const agent = ctx.agents.get(sessionId) ?? (await ctx.agents.create({ sessionId, meta: { agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
+    const agent = ctx.agents.get(sessionId) ?? (await ctx.agents.create({ sessionId, meta: { agentPreset: laConfig.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
     if (inside) workspace.add(agent.id);
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] }));
     await agent.whenIdle();
     return requests.at(-1)!.messages.at(-1)!;
   }
-  const ordinary = await ask('ordinary');
-  const expected = '现在是 2026-11-30 23:11:51。我的时间没有限制，不用着急做什么。今天是星期一。';
-  assert.deepEqual(ordinary.content, [{ type: 'text', text: expected }]);
-  assert.deepEqual(ordinary.source, { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: expected }] });
+
+  // +08:00 Monday 07:11 converts across date line to Sunday 15:11 in America/Los_Angeles.
+  const converted = await ask('ordinary');
+  const expectedLa = '现在是 2026-11-29T15:11:51-08:00（America/Los_Angeles）。今天是星期日。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。';
+  assert.deepEqual(converted.content, [{ type: 'text', text: expectedLa }]);
+  assert.deepEqual(converted.source, { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: expectedLa }] });
 
   removeHostTime();
   hostTime(); // A later preset can load the host clock after the world runtime.
-  text = sample('2027-01-01T00:03:05+08:00');
-  const holiday = await ask('ordinary');
-  assert.match(JSON.stringify(holiday.content), /现在是 2027-01-01 00:03:05。我的时间没有限制，不用着急做什么。今天是星期五。今天还是个特殊的日子，是.*。/);
-  text = sample('2026-01-05T12:00:00+08:00', 'Asia/Shanghai');
-  assert.deepEqual((await ask('ordinary')).content, [{ type: 'text', text: '现在是 2026-01-05 12:00:00。我的时间没有限制，不用着急做什么。今天是星期一。' }]);
-  text = sample('2026-03-03T12:00:00+08:00', 'Asia/Shanghai');
-  assert.match(JSON.stringify((await ask('ordinary')).content), /今天还是个特殊的日子，是元宵节。/);
+  sourceKind = 'plugin';
+  text = 'Time sampled: 2026-11-30T15:11:51.456Z'; // Short form without [zone] and with fractional seconds.
+  const pluginMsg = await ask('ordinary');
+  assert.deepEqual(pluginMsg.content, [{ type: 'text', text: '现在是 2026-11-30T07:11:51-08:00（America/Los_Angeles）。今天是星期一。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。' }]);
   assert.deepEqual((await ask('outside', false)).content, [{ type: 'text', text }]);
-  await world.stop();
+  await laWorld.stop();
+  await laStore.close();
   assert.deepEqual((await ask('ordinary')).content, [{ type: 'text', text }]);
+
+  // Holidays follow the configured world zone even when the host sample arrives in UTC or another zone.
+  const shConfig = { worldId: 'sh', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
+  const shStore = createArchiveStore({ ...shConfig, root });
+  const shWorkspace = new Set<string>();
+  const shWorld = createWorldRuntime(ctx, shConfig, shStore, {
+    prompt: { names: { companion: '她', partner: '伙伴' } }, isHome: () => false, inWorkspace: id => shWorkspace.has(id),
+  });
+  await shWorld.start(); cleanup.push(() => shWorld.stop().finally(() => shStore.close()));
+  async function askSh(id: string) {
+    const sessionId = SessionId(id);
+    const agent = ctx.agents.get(sessionId) ?? (await ctx.agents.create({ sessionId, meta: { agentPreset: shConfig.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
+    shWorkspace.add(agent.id);
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] }));
+    await agent.whenIdle();
+    return requests.at(-1)!.messages.at(-1)!;
+  }
+
+  sourceKind = 'time-context';
+  text = sample('2026-12-31T20:00:00-08:00', 'America/Los_Angeles');
+  assert.match(JSON.stringify((await askSh('sh-session')).content), /现在是 2027-01-01T12:00:00\+08:00（Asia\/Shanghai）。今天是星期五。今天还是个特殊的日子，是.*。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。/);
+  text = sample('2026-01-05T12:00:00+08:00', 'Asia/Shanghai');
+  assert.deepEqual((await askSh('sh-session')).content, [{ type: 'text', text: '现在是 2026-01-05T12:00:00+08:00（Asia/Shanghai）。今天是星期一。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。' }]);
+  text = sample('2026-03-03T12:00:00+08:00', 'Asia/Shanghai');
+  assert.match(JSON.stringify((await askSh('sh-session')).content), /今天还是个特殊的日子，是元宵节。/);
+});
+
+test('time helpers detect sources, parse host samples, match legacy and new notices, and detect refresh boundaries', () => {
+  assert.equal(isTimeContextSource({ kind: 'time-context' }), true);
+  assert.equal(isTimeContextSource({ kind: 'plugin', plugin: 'time-context' }), true);
+  assert.equal(isTimeContextSource({ kind: 'plugin', plugin: 'other' }), false);
+  assert.equal(isTimeContextSource({ kind: 'user' }), false);
+
+  assert.equal(isTimeNotice('现在是 2026-11-30 23:11:51。我的时间没有限制，不用着急做什么。今天是星期一。'), true);
+  assert.equal(isTimeNotice('现在是 2026-11-30T23:11:51+08:00（Asia/Shanghai）。今天是星期一。今天还是个特殊的日子，是元宵节。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。'), true);
+  assert.equal(isTimeNotice('现在是 2026-11-30 23:11:51。该睡了。'), false);
+
+  const parsedFull = parseHostTimeSample('Time sampled while preparing turn 2, step 3: 2026-11-30T23:11:51.789+08:00[Asia/Taipei]\nMore');
+  assert.ok(parsedFull);
+  assert.equal(parsedFull.zone, 'Asia/Taipei');
+  assert.equal(parsedFull.now.toISOString(), '2026-11-30T15:11:51.789Z');
+  const parsedShort = parseHostTimeSample('Time sampled: 2026-11-30T15:11:51Z');
+  assert.ok(parsedShort);
+  assert.equal(parsedShort.zone, undefined);
+  assert.equal(parseHostTimeSample('hello world'), undefined);
+
+  const t = (iso: string) => Date.parse(iso);
+  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:19:59+08:00'), 'Asia/Shanghai'), false);
+  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:20:00+08:00'), 'Asia/Shanghai'), true, '>= 10 min');
+  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:09:59+08:00'), 'Asia/Shanghai'), true, 'clock backwards');
+  assert.equal(needsTimeRefresh(t('2026-11-30T10:58:00+08:00'), t('2026-11-30T11:02:00+08:00'), 'Asia/Shanghai'), true, 'hour boundary');
+  assert.equal(needsTimeRefresh(t('2026-11-30T23:58:00+08:00'), t('2026-12-01T00:02:00+08:00'), 'Asia/Shanghai'), true, 'midnight boundary');
+  assert.equal(needsTimeRefresh(t('2026-11-01T01:55:00-04:00'), t('2026-11-01T01:02:00-05:00'), 'America/New_York'), true, 'DST fall-back offset change');
+});
+
+test('runtime injects fallback time on new turns, skips fast steps, refreshes on boundaries/10m, and refreshes after compaction', async t => {
+  const requests: GenerateOptions[] = [];
+  let clockMs = Date.parse('2026-11-30T10:10:00+08:00');
+  let emitTool = false;
+  let toolAdvanceMs = 0;
+  let triggerCompaction = false;
+  let callSeq = 0;
+
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { yield* textResponse('已记录。'); return; }
+    requests.push(request);
+    if (emitTool) {
+      emitTool = false;
+      const block = { type: 'tool-call' as const, id: ToolCallId(`call-${++callSeq}`), name: 'wait_work', arguments: '{}' };
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: '{}' };
+      yield { type: 'block-end', index: 0, block };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse('好');
+  });
+
+  ctx.tools.register(defineTool({
+    name: 'wait_work', description: 'test tool', parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: v }] },
+    execute: async () => {
+      clockMs += toolAdvanceMs;
+      return triggerCompaction ? 'done ' + 'context '.repeat(350) : 'ok';
+    },
+  }));
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'Asia/Shanghai', headroomTokens: 0, thresholdRatio: 0.0002, maxTokens: 128 }).await();
+
+  const config = { worldId: 'fallback', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
+  const store = createArchiveStore({ ...config, root });
+  const workspace = new Set<string>();
+  const world = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '她', partner: '伙伴' } }, isHome: () => false, inWorkspace: id => workspace.has(id),
+  }, undefined, undefined, () => clockMs);
+  await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
+
+  const agent = (await ctx.agents.create({ sessionId: SessionId('inside'), meta: { agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } })).agent;
+  workspace.add(agent.id);
+
+  // Empty first step must not inject time-context or issue a request.
+  const emptyDecision = await ctx.waterfall('agent/pre-step', { agent, turn: 1, step: 1, messages: [], signal: new AbortController().signal }, async () => ({ kind: 'enter' as const, messages: [] }));
+  assert.equal(emptyDecision.kind, 'enter');
+  assert.equal(emptyDecision.messages.length, 0);
+
+  // Turn 1: step 1 gets fallback time; fast step 2 (+5s, same hour) does not duplicate it.
+  emitTool = true;
+  toolAdvanceMs = 5_000;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '开始干活' }] }));
+  await agent.whenIdle();
+  assert.equal(requests.length, 2);
+  const tail1 = requests[0].messages.at(-1)!;
+  assert.equal(tail1.source?.kind, 'time-context');
+  assert.match(JSON.stringify(tail1.content), /2026-11-30T10:10:00\+08:00（Asia\/Shanghai）/);
+  assert.equal(requests[1].messages.at(-1)!.role, 'tool', 'step 2 (+5s) skips redundant time injection');
+
+  // Turn 2: +10 min inside tool execution triggers fresh time on step 2.
+  clockMs = Date.parse('2026-11-30T10:30:00+08:00');
+  emitTool = true;
+  toolAdvanceMs = 10 * 60_000;
+  requests.length = 0;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '再等十分钟' }] }));
+  await agent.whenIdle();
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T10:40:00\+08:00（Asia\/Shanghai）/);
+
+  // Turn 3: crossing hour boundary (10:58 -> 11:02, only 4 min) refreshes time on step 2.
+  clockMs = Date.parse('2026-11-30T10:58:00+08:00');
+  emitTool = true;
+  toolAdvanceMs = 4 * 60_000;
+  requests.length = 0;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '跨整点了' }] }));
+  await agent.whenIdle();
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T11:02:00\+08:00（Asia\/Shanghai）/);
+
+  // Turn 4: compaction mid-turn (+1s, same hour) clears prior time-context so step 2 injects it again.
+  clockMs = Date.parse('2026-11-30T11:15:00+08:00');
+  emitTool = true;
+  toolAdvanceMs = 1_000;
+  triggerCompaction = true;
+  requests.length = 0;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '压缩测试 ' + 'detail '.repeat(350) }] }));
+  await agent.whenIdle();
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T11:15:01\+08:00（Asia\/Shanghai）/);
 });
