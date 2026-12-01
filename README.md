@@ -135,6 +135,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 
 - **微信**：自带 Windows 适配器和原生发送，不依赖其他微信插件。她用 `wechat_history` 主动翻群消息，用 `wechat_send` 发文字、图片和表情；普通回答不会自动转发到微信。只适配指定的微信版本，需要按适配器说明准备 Python 环境，有账号风险。见 [微信模块](src/ecosystem/wechat/windows/README.md) 和 [注意事项 · 微信](NOTES.md#微信)。
 - **QQ**：插件内置原生 OneBot v11 WebSocket 客户端，可直连 NapCat、Lagrange、LLOneBot 或 SnowLuma 等任意兼容实现，不再依赖外部私有 SDK。见 [INSTALL.md](INSTALL.md) 和 [注意事项 · QQ](NOTES.md#qq)。
+- **岸（手机端）**：独立安装，可用手机浏览器与家会话聊天、看小屋。见 [手机模块](src/ecosystem/an/README.md)。
 - **她的浏览器和她用电脑**：见上面的 [0.8 新功能](#08-新功能)，详细说明、文件格式和风险见 [她的浏览器](src/ecosystem/computer/README.md) 和 [注意事项 · 她用电脑](NOTES.md#她用电脑)。
 - **桌宠和其他本地程序**：一个本地的「桥」，可以把你说的话送进她的家，也可以接收她的回复和主动找你的话。协议见 [桥与推送协议](#桥与推送协议)。
 
