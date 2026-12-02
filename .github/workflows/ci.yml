@@ -125,9 +125,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # 先把基础镜像单独拉一次，并打印实际用的版本。
+      # 分开这一步是为了让失败一眼可读：如果这里挂，是拉镜像的问题；
+      # 如果这里过了而下面挂，是 Dockerfile 或容器里检查的问题。
+      - name: Pull base image
+        run: |
+          docker pull node:24.22.1-bookworm-slim
+          docker image inspect node:24.22.1-bookworm-slim --format '基础镜像 OK: {{.Id}}'
+          docker run --rm node:24.22.1-bookworm-slim node --version
       # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
+      # --progress=plain 让日志是纯文本，失败时能看出卡在哪一层（默认的折叠输出看不清）。
       - name: Build image (runs typecheck, tests, build, pack inside)
-        run: docker build -t dsh-world:ci .
+        run: docker build --progress=plain -t dsh-world:ci .
       # 确认产物真的从镜像里出来了，不是打在一个没人能取到的地方。
       - name: Pull the packed plugin out of the image
         run: |

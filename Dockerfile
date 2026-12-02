@@ -9,9 +9,6 @@
 #   docker run --rm dsh-world:dev                      # 全套检查（默认就是 npm test）
 #   docker run --rm dsh-world:dev npm run typecheck    # 只跑一项
 #   docker run --rm -v "$PWD/artifacts:/out" dsh-world:dev   # 取出 .tgz
-#
-# 想对着更新的 DSH 宿主验证（CI 的 dsh 矩阵就是干这个的）：
-#   docker build --build-arg DSH_TEST_VERSION=0.2.2-rc.1 -t dsh-world:next .
 
 # 与 CI 保持同一个 Node：CI 用 24.22.1，这里跟着走，免得镜像过了 CI 挂。
 ARG NODE_IMAGE=node:24.22.1-bookworm-slim
@@ -27,12 +24,6 @@ ENV NPM_CONFIG_IGNORE_SCRIPTS=true \
 # package-lock.json 一起拷：用 ci 才能装出和 CI 完全相同的那棵依赖树。
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
-# 可选：换成更新的 DSH 宿主组合。默认空 = 用 lockfile 里锁定的版本（CI 的 'locked' 那一路）。
-ARG DSH_TEST_VERSION=
-RUN if [ -n "$DSH_TEST_VERSION" ]; then \
-      node -e "const fs=require('node:fs');const f='package.json';const m=JSON.parse(fs.readFileSync(f,'utf8'));for(const n of Object.keys(m.devDependencies)){if(n.startsWith('@deepseek-ai/dsh-'))m.devDependencies[n]=process.env.DSH_TEST_VERSION;}m.devDependencies['@deepseek-ai/dsh-tool-executor-native']=process.env.DSH_TEST_VERSION;fs.writeFileSync(f,JSON.stringify(m,null,2)+'\n');" \
-      && npm install --ignore-scripts --no-audit --no-fund; \
-    fi
 
 # ---- 验证与打包 ----
 FROM ${NODE_IMAGE} AS build

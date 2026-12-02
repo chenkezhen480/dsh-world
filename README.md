@@ -341,11 +341,7 @@ docker run --rm dsh-world:dev npm run typecheck                     # 只跑一�
 
 镜像用和 CI 同一个 Node（24.22.1），`npm ci --ignore-scripts` 装依赖，`npm test -- --test-concurrency=2` 跑测试——并发压到 2 是因为容器 CPU 配额小，默认并发会把慢用例挤成超时。任何一步失败，镜像就构建失败，所以「构建通过」等于「检查通过」。
 
-想对着更新的 DSH 宿主验证（对应 CI 的 `dsh` 矩阵）：
-
-```powershell
-docker build --build-arg DSH_TEST_VERSION=0.2.2-rc.1 -t dsh-world:next .
-```
+要对着更新的 DSH 宿主验证，用 CI 的 `dsh` 矩阵那一路，别在镜像里绕。
 
 Windows 专属的用例（微信适配器、她的浏览器）在 Linux 镜像里会自动跳过，和 CI 在 `ubuntu-latest` 上的行为一致。
 
