@@ -183,8 +183,23 @@ jobs:
 
       # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
       # --progress=plain 让日志是纯文本，失败时能看出卡在哪一层（默认的折叠输出看不清）。
+      # 失败时用 ::error:: 把关键行打出来：注解会出现在 run 页面的 Annotations 里，
+      # 公开可读，不用 token 也能看到（job 日志本身要登录才能下载）。
       - name: Build image (runs typecheck, tests, build, pack inside)
-        run: docker build --progress=plain -t dsh-world:ci .
+        run: |
+          set -o pipefail
+          docker build --progress=plain -t dsh-world:ci . 2>&1 | tee /tmp/build.log
+      - name: Surface the build error as an annotation
+        if: failure()
+        run: |
+          echo "::error::docker build 失败，最后的错误行："
+          grep -iE '(error|failed|ERROR:)' /tmp/build.log | tail -n 12 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "=== 日志最后 30 行 ==="
+          tail -n 30 /tmp/build.log | while IFS= read -r line; do
+            echo "::error::$line"
+          done
       # 确认产物真的从镜像里出来了，不是打在一个没人能取到的地方。
       - name: Pull the packed plugin out of the image
         run: |
