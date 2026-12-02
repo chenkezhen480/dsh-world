@@ -56,8 +56,12 @@ COPY --from=build /app/src ./src
 COPY --from=build /app/tests ./tests
 COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/packages ./packages
-COPY --from=build /app/package.json /app/package-lock.json ./
-COPY --from=build /app/tsconfig.json /app/tsconfig.build.json ./
+# 一个一个拷，不写多源多目标：那种写法要求目标以 / 结尾，写错就是构建期的错，
+# 而且报错只说 COPY 失败，看不出是哪一项。
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/package-lock.json ./package-lock.json
+COPY --from=build /app/tsconfig.json ./tsconfig.json
+COPY --from=build /app/tsconfig.build.json ./tsconfig.build.json
 COPY --from=build /out /out
 # 不以 root 跑：容器里默认就是普通用户。
 # /out 是挂载点，构建产物已经在那儿，普通用户能读；要覆盖它会由 -v 挂载决定权限。
