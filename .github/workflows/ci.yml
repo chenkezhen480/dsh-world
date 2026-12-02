@@ -133,8 +133,8 @@ jobs:
       # 先把基础镜像单独拉一次并打印版本：失败时能区分「拉镜像」和「装依赖」两类问题。
       - name: Pull base image
         run: |
-          docker pull node:24.22.1-bookworm-slim
-          docker run --rm node:24.22.1-bookworm-slim node --version
+          docker pull node:24.22.1-bookworm
+          docker run --rm node:24.22.1-bookworm node --version
 
       # 用 docker run 完整跑一遍 Dockerfile 里那几条命令，然后把产物留在 ./docker-out。
       #
@@ -149,7 +149,7 @@ jobs:
         run: |
           mkdir -p .ci-work
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/.ci-work:/work" \
-            node:24.22.1-bookworm-slim sh -c '
+            node:24.22.1-bookworm sh -c '
               cd /work && cp /src/package.json /src/package-lock.json ./
               npm ci --ignore-scripts --no-audit --no-fund
             '
@@ -157,7 +157,7 @@ jobs:
       - name: Copy sources in container
         run: |
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/.ci-work:/work" \
-            node:24.22.1-bookworm-slim sh -c '
+            node:24.22.1-bookworm sh -c '
               set -e
               tar -C /src -cf /tmp/src.tar \
                   --exclude=node_modules --exclude=lib --exclude=.git \
@@ -168,7 +168,7 @@ jobs:
       - name: Typecheck in container
         run: |
           docker run --rm -v "$PWD/.ci-work:/work" -w /work \
-            node:24.22.1-bookworm-slim npm run typecheck
+            node:24.22.1-bookworm npm run typecheck
 
       - name: Tests in container
         run: |
@@ -177,7 +177,7 @@ jobs:
           # 不加 | tail：管道会掩盖退出码，失败原因也就跟着没了。
           docker run --rm --shm-size=1g --init \
             -v "$PWD/.ci-work:/work" -w /work \
-            node:24.22.1-bookworm-slim npm test -- --test-concurrency=2
+            node:24.22.1-bookworm npm test -- --test-concurrency=2
       # 测试失败时把失败用例的名字和错误行捞出来打到注解里，
       # 这样不用下载 job 日志也能知道是哪条测试挂的。
       - name: Show failing tests
@@ -185,20 +185,20 @@ jobs:
         run: |
           docker run --rm --shm-size=1g --init \
             -v "$PWD/.ci-work:/work" -w /work \
-            node:24.22.1-bookworm-slim \
+            node:24.22.1-bookworm \
             sh -c 'node --experimental-strip-types --disable-warning=ExperimentalWarning --test --test-concurrency=2 --test-reporter=tap 2>&1 | grep -E "^not ok|error:|code:" | head -n 30' \
             2>&1 | while IFS= read -r line; do echo "::error::$line"; done || true
 
       - name: Build in container
         run: |
           docker run --rm -v "$PWD/.ci-work:/work" -w /work \
-            node:24.22.1-bookworm-slim npm run build
+            node:24.22.1-bookworm npm run build
 
       - name: Pack in container
         run: |
           mkdir -p docker-out
           docker run --rm -v "$PWD/.ci-work:/work" -v "$PWD/docker-out:/out" -w /work \
-            node:24.22.1-bookworm-slim npm pack --ignore-scripts --pack-destination /out
+            node:24.22.1-bookworm npm pack --ignore-scripts --pack-destination /out
           ls -l docker-out
           test -n "$(find docker-out -name '*.tgz' -print -quit)" || { echo '没有打出 .tgz'; exit 1; }
           ls -l docker-out
@@ -208,7 +208,7 @@ jobs:
         run: |
           docker run --rm --user root \
             -v "$PWD/.ci-work:/work" -v "$PWD/docker-out:/pkg:ro" -w /work \
-            node:24.22.1-bookworm-slim sh -c '
+            node:24.22.1-bookworm sh -c '
               set -e
               mkdir -p node_modules/dsh-world
               tar -xzf "$(ls /pkg/*.tgz | head -1)" -C node_modules/dsh-world --strip-components=1

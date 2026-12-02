@@ -12,7 +12,7 @@
 
 # 与 CI 保持同一个 Node：CI 用 24.22.1，这里跟着走，免得镜像过了 CI 挂。
 # 不用 ARG 参数化基础镜像：多一个变量就多一处可能写错的地方，而换版本时改这一行即可。
-FROM node:24.22.1-bookworm-slim
+FROM node:24.22.1-bookworm
 
 WORKDIR /app
 

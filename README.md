@@ -345,7 +345,7 @@ docker run --rm dsh-world:dev npm run typecheck                     # 只跑一�
 
 Windows 专属的用例（微信适配器、她的浏览器）在 Linux 镜像里会自动跳过，和 CI 在 `ubuntu-latest` 上的行为一致。
 
-CI 里有一条 `Container check` 任务，每次推送到 `dev` 或 `main` 都会在真正的 `node:24.22.1-bookworm-slim` 容器里跑一遍：装依赖、类型检查、全部测试、编译、打包，再把打出来的 `.tgz` 解进 `node_modules` 试加载一次，确认 `apply`、`inject`、`name`、`Config` 四个导出都在。
+CI 里有一条 `Container check` 任务，每次推送到 `dev` 或 `main` 都会在真正的 `node:24.22.1-bookworm` 容器里跑一遍：装依赖、类型检查、全部测试、编译、打包，再把打出来的 `.tgz` 解进 `node_modules` 试加载一次，确认 `apply`、`inject`、`name`、`Config` 四个导出都在。
 
 **这条任务不验证 Dockerfile。** 这份 Dockerfile 在 CI 上稳定失败在 `docker build` 内部（50 秒左右、跑不到测试），而同样的命令在同一个基础镜像里分开执行全都能过。job 日志要 token 才能下载，注解也读不到，所以暂时没能定位。在修好之前，容器检查保证的是「容器里能装能测能打」，不是「镜像能构建」——别把这个当成 Dockerfile 已验证。有 Docker 环境时可以自己跑一次 `docker build -t dsh-world:dev .`。
 
