@@ -172,8 +172,22 @@ jobs:
 
       - name: Tests in container
         run: |
-          docker run --rm -v "$PWD/.ci-work:/work" -w /work \
+          # --shm-size=1g：Docker 默认只给容器 64MB 的 /dev/shm，
+          # 测试里 node:sqlite 和并发跑会占共享内存，太小会直接失败。
+          # 不加 | tail：管道会掩盖退出码，失败原因也就跟着没了。
+          docker run --rm --shm-size=1g --init \
+            -v "$PWD/.ci-work:/work" -w /work \
             node:24.22.1-bookworm-slim npm test -- --test-concurrency=2
+      # 测试失败时把失败用例的名字和错误行捞出来打到注解里，
+      # 这样不用下载 job 日志也能知道是哪条测试挂的。
+      - name: Show failing tests
+        if: failure()
+        run: |
+          docker run --rm --shm-size=1g --init \
+            -v "$PWD/.ci-work:/work" -w /work \
+            node:24.22.1-bookworm-slim \
+            sh -c 'node --experimental-strip-types --disable-warning=ExperimentalWarning --test --test-concurrency=2 --test-reporter=tap 2>&1 | grep -E "^not ok|error:|code:" | head -n 30' \
+            2>&1 | while IFS= read -r line; do echo "::error::$line"; done || true
 
       - name: Build in container
         run: |
