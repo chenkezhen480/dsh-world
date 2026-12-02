@@ -135,8 +135,21 @@ jobs:
           docker run --rm node:24.22.1-bookworm-slim node --version
       # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
       # --progress=plain 让日志是纯文本，失败时能看出卡在哪一层（默认的折叠输出看不清）。
+      # 失败时把日志尾巴写进 job summary：job 日志要 token 才能下载，summary 是公开可读的，
+      # 这样维护者（和帮忙看的人）不用登进 Actions 页面也能知道到底哪一步挂的。
       - name: Build image (runs typecheck, tests, build, pack inside)
-        run: docker build --progress=plain -t dsh-world:ci .
+        run: |
+          set -o pipefail
+          docker build --progress=plain -t dsh-world:ci . 2>&1 | tee /tmp/build.log
+      - name: Show build log if it failed
+        if: failure()
+        run: |
+          {
+            echo '## docker build 失败，日志最后 80 行'
+            echo '```'
+            tail -n 80 /tmp/build.log || echo '(没有日志)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       # 确认产物真的从镜像里出来了，不是打在一个没人能取到的地方。
       - name: Pull the packed plugin out of the image
         run: |
