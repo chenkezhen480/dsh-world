@@ -156,9 +156,14 @@ jobs:
               echo "=== npm ci ==="
               npm ci --ignore-scripts --no-audit --no-fund
               echo "=== npm ci ok, packages: $(ls node_modules | wc -l) ==="
-              tar -C /src -cf - --exclude=node_modules --exclude=lib --exclude=.git \
-                  --exclude=artifacts --exclude=docker-out --exclude="*.tgz" . \
-                | tar -C /work -xf -
+              # 不用 tar | tar 管道：同样的道理，管道会掩盖前半段的失败。
+              # 先打到文件再解开，哪一步挂了都看得见。
+              tar -C /src -cf /tmp/src.tar \
+                  --exclude=node_modules --exclude=lib --exclude=.git \
+                  --exclude=artifacts --exclude=docker-out --exclude="*.tgz" .
+              echo "=== tar ok: $(du -h /tmp/src.tar | cut -f1) ==="
+              tar -C /work -xf /tmp/src.tar
+              echo "=== untar ok, files: $(find /work -type f | wc -l) ==="
               echo "=== typecheck ==="
               npm run typecheck
               echo "=== test ==="
@@ -168,6 +173,15 @@ jobs:
               echo "=== pack ==="
               npm pack --ignore-scripts --pack-destination /out
             '
+      # 失败时在日志里留下尽可能多的线索。这里读不到 job 日志（要 token），
+      # 所以也用 ::error:: 打一份：注解至少能在 Actions 页面上直接看到。
+      - name: Surface the error on failure
+        if: failure()
+        run: |
+          docker run --rm -v "$PWD:/src:ro" node:24.22.1-bookworm-slim sh -c '
+            cd /tmp && cp /src/package.json /src/package-lock.json ./
+            npm ci --ignore-scripts --no-audit --no-fund 2>&1 | tail -n 40
+          ' 2>&1 | while IFS= read -r line; do echo "::error::$line"; done || true
           ls -l docker-out
           test -n "$(find docker-out -name '*.tgz' -print -quit)" || { echo '没有打出 .tgz'; exit 1; }
       # 确认容器里打出来的包真能用：解进 node_modules 试加载，四个导出都在。
