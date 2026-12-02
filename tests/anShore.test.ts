@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import http from 'node:http';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,6 +95,38 @@ test('没有口令就进不来', async () => {
     assert.equal(await ask(base, '/an/wrongsecret/w/console/snapshot'), 404);
     // 壳的连接测试要能过（只回名字和端口）
     assert.equal(await ask(base, '/an/testsecret/health'), 200);
+  } finally { shore.stop(); }
+});
+
+test('中文跨 TCP 分片也不会被切成乱码', async () => {
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    const said = '（自检）一个汉字的三个字节被切开';
+    const body = Buffer.from(JSON.stringify({ text: said }), 'utf8');
+    // 故意在每个汉字中间断开：以前 readBody 里 raw += chunk 会把半个字变成替换字符。
+    const cut = body.indexOf(Buffer.from('汉', 'utf8')) + 1;
+    const port = Number(new URL(base).port);
+    const reply = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1', port, path: '/an/testsecret/preview', method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+      }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (one) => chunks.push(one));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('error', reject);
+      req.write(body.subarray(0, cut));
+      // 分两次写，中间让事件循环跑一下，确保是两个独立的 chunk
+      setTimeout(() => { req.write(body.subarray(cut)); req.end(); }, 20);
+    });
+    assert.equal(reply.status, 200, '分片的中文请求应该被正常处理');
+    // 光看 200 不够：被切成乱码也照样 200。要比内容——字数和回显都得对得上。
+    const parsed = JSON.parse(reply.text) as { plain: string; chars: number };
+    assert.equal(parsed.chars, said.length, '收到的字数应该和发出去的一致');
+    assert.ok(parsed.plain.includes(said), `回显里应该原样包含这句话，实际：${parsed.plain}`);
+    assert.ok(!parsed.plain.includes('\uFFFD'), '不该出现替换字符（那是被切断的半个汉字）');
   } finally { shore.stop(); }
 });
 
