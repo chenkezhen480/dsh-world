@@ -112,3 +112,47 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/entry.test.ts
+
+  # Dockerfile 自己也要有人验证，否则它坏了没人知道——本机没装 Docker，
+  # 这条是唯一会真正执行 docker build 的地方。
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
+      - name: Build image (runs typecheck, tests, build, pack inside)
+        run: docker build -t dsh-world:ci .
+      # 确认产物真的从镜像里出来了，不是打在一个没人能取到的地方。
+      - name: Pull the packed plugin out of the image
+        run: |
+          docker create --name artifact dsh-world:ci
+          docker cp artifact:/out ./docker-out
+          docker rm artifact
+          ls -l docker-out
+          test -n "$(find docker-out -name '*.tgz' -print -quit)" || { echo '镜像里没有 .tgz 产物'; exit 1; }
+      # 确认容器里打出来的包真能用。做法：把 .tgz 挂进容器、解到 /app/node_modules 下，
+      # 让它就近找到镜像里那份依赖（dsh-world 有 15 个 peer 依赖由 DSH 宿主提供，
+      # 空目录里装不上）。不启动容器再 exec：那会重跑 CMD，白等一轮测试。
+      # --user root 只用于这个验证步骤：镜像默认以 node 运行，/app 属 root 写不进去。
+      - name: Load the packed plugin inside the image
+        run: |
+          docker run --rm --user root \
+            -v "$PWD/docker-out:/pkg:ro" \
+            dsh-world:ci \
+            sh -c '
+              set -e
+              mkdir -p /app/node_modules/dsh-world
+              tar -xzf "$(ls /pkg/*.tgz | head -1)" -C /app/node_modules/dsh-world --strip-components=1
+              cd /app
+              node --input-type=module -e "
+                const m = await import(\"dsh-world\");
+                const need = [\"apply\", \"inject\", \"name\", \"Config\"];
+                const missing = need.filter(k => !(k in m));
+                if (missing.length) { console.error(\"缺少导出: \" + missing.join(\", \")); process.exit(1); }
+                console.log(\"包可加载，导出齐全: \" + need.join(\", \"));
+              "
+            '

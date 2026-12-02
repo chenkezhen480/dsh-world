@@ -349,6 +349,8 @@ docker build --build-arg DSH_TEST_VERSION=0.2.2-rc.1 -t dsh-world:next .
 
 Windows 专属的用例（微信适配器、她的浏览器）在 Linux 镜像里会自动跳过，和 CI 在 `ubuntu-latest` 上的行为一致。
 
+CI 里有一条 `Docker build` 任务，每次推送都会真的执行 `docker build`——镜像里跑的就是类型检查、全部测试、编译和打包，所以它能替本机没有 Docker 的人验证这份 Dockerfile。它还会把 `.tgz` 从镜像里取出来、装进 `node_modules` 试加载一次，确认容器里打出来的包能装上、四个导出（`apply`、`inject`、`name`、`Config`）都在。
+
 ## 参与贡献
 
 **PR 统一提到 `dev` 分支**，`main` 由维护者从 `dev` 并入后发布，详见 [贡献协议](CONTRIBUTING.md#分支与-pr)。
