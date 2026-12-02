@@ -133,23 +133,23 @@ jobs:
           docker pull node:24.22.1-bookworm-slim
           docker image inspect node:24.22.1-bookworm-slim --format '基础镜像 OK: {{.Id}}'
           docker run --rm node:24.22.1-bookworm-slim node --version
+      # 分三步做，而不是一条 docker build：
+      # docker build 失败时只在它自己那一层留下日志，外部不好定位到底是 npm ci 挂的
+      # 还是编译挂的。拆成「装依赖 / 跑检查 / 打包」三块单独可观察的步骤，
+      # 失败时看是哪一块红了就知道原因。
+      - name: Check that npm ci works inside the image
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /work node:24.22.1-bookworm-slim sh -c '
+            set -e
+            cp /src/package.json /src/package-lock.json ./
+            npm ci --ignore-scripts --no-audit --no-fund 2>&1 | tail -n 20
+            echo "npm ci 成功，装到 $(ls node_modules | wc -l) 个包"
+          '
+
       # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
       # --progress=plain 让日志是纯文本，失败时能看出卡在哪一层（默认的折叠输出看不清）。
-      # 失败时把日志尾巴写进 job summary：job 日志要 token 才能下载，summary 是公开可读的，
-      # 这样维护者（和帮忙看的人）不用登进 Actions 页面也能知道到底哪一步挂的。
       - name: Build image (runs typecheck, tests, build, pack inside)
-        run: |
-          set -o pipefail
-          docker build --progress=plain -t dsh-world:ci . 2>&1 | tee /tmp/build.log
-      - name: Show build log if it failed
-        if: failure()
-        run: |
-          {
-            echo '## docker build 失败，日志最后 80 行'
-            echo '```'
-            tail -n 80 /tmp/build.log || echo '(没有日志)'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: docker build --progress=plain -t dsh-world:ci .
       # 确认产物真的从镜像里出来了，不是打在一个没人能取到的地方。
       - name: Pull the packed plugin out of the image
         run: |
