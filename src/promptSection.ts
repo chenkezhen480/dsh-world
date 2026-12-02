@@ -23,6 +23,7 @@ export interface WorldPromptSource {
   memory?: import('./memory.ts').MemoryService;
   /** Her notes (`note.md`): the newest lead her memory block, and note_add is registered beside the memory tools. */
   notes?: import('./notes.ts').Notes;
+  toolAdaptations?: Pick<import('./rsi.ts').ToolAdaptations, 'apply' | 'revision'>;
   /** News from where she is not, told to her world sessions. */
   elsewhere?: import('./elsewhere.ts').Elsewhere;
   /** Optional console text, read at the first step of a conversation turn. */

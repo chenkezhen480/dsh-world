@@ -13,7 +13,7 @@ import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
-import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
+import { blockShares, blockTurnLimit, LOOK_BACK, notesSection, type MemoryBlockSetting } from './notes.ts';
 import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource, needsTimeRefresh, parseHostTimeSample } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
@@ -34,6 +34,8 @@ const elsewhereSource = 'dsh-world-elsewhere';
 const turnPromptSource = 'dsh-world-turn-prompt';
 /** Before the partner's words each turn: what her notes lack is still in long-term memory. */
 const lookBackSource = 'dsh-world-look-back';
+/** Notices emitted by the first local dev1 build are retired from the model's view. */
+const retiredRsiSource = 'dsh-world-rsi';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
@@ -86,7 +88,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || kind === 'dsh-world-channel-context';
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || kind === retiredRsiSource || kind === 'dsh-world-channel-context';
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -117,6 +119,7 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
+    if (source?.kind === retiredRsiSource) return true;
     if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
     return source?.kind === 'dsh-world-channel-context' && (!session || !authorize(session));
   };
@@ -187,8 +190,7 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * block of the newest turns at its start, after each successful compaction and when it speaks again after being cold,
  * never in between, so it stays inside the provider-cached prefix. `home` archives the current home; `workspace` uses host membership. The memory block still
  * goes to every world session in her workspace (`inWorkspace`), independently of the archive scope.
- * `memoryTurns` is read each time a block is built (default 100): it is the block's places, her newest notes taking
- * all but the last 20 turns and older turns filling what her notes do not (`blockShares`).
+ * Memory limits are read each time a block is built. A world without separate limits uses its original shared capacity.
  *
  * A session silent for `coldHours` (read at each turn start, default 24) is cold (#36): its provider cache has most
  * likely expired (DeepSeek clears an unused one "usually within a few hours to a few days", best effort), so its next
@@ -201,7 +203,7 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * so a block read again on every restart was a copy of the newest turns added to that memory each time, and it made
  * the provider bill the conversation after the old block again.
  */
-export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryTurns: () => number = () => DEFAULT_MEMORY_TURNS, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
+export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryBlock: () => MemoryBlockSetting = () => DEFAULT_MEMORY_TURNS, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
   if (config.archiveScope === 'workspace' && !world?.archiveSession) throw new Error('Workspace archive requires the host workspace selection');
   const archivedByScope = world?.archiveSession ?? ((sessionId: string) => config.archiveScope !== 'home' || !!world?.isHome(sessionId));
   /** False while some session's workspace was unknown (the host's workspace service was not up yet); `retryCatchUp` reads those later. */
@@ -230,6 +232,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       // A tool runs inside the request that called it, so the latest request's turn is the one under way.
       turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
     }), ...(notes ? noteTools(notes, inside) : [])],
+    adaptations: world?.toolAdaptations,
     ...(notes ? { guard: ({ name, arguments: args, agent }) => noteRefusal(name, args, notes.file, agent?.session.header.cwd ?? dirname(notes.file)) } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
@@ -393,9 +396,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   /** The recall a session starts with: her wiki's catalog first (a map, looked over first), then her notes, then the recent chat. */
   async function freshBlock(session: Session, state: MemoryState): Promise<UserMessage | undefined> {
     // The reads are independent, and the first step waits for all of them.
-    const places = memoryTurns();
-    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(places, archivedByScope), wikiCatalog(), noteLines()]);
-    const shares = blockShares(places, notes.length);
+    const setting = memoryBlock();
+    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), wikiCatalog(), noteLines()]);
+    const shares = blockShares(setting, notes.length);
     const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });

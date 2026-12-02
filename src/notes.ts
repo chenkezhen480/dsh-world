@@ -9,18 +9,31 @@ import { formatLocalTime } from './timeContext.ts';
  * notes her memory block can show; an older line moves to the archive's notes table, which nothing reads yet.
  */
 export const NOTE_FILE = 'note.md', NOTE_LINES = 80, NOTE_CHARS = 200, MAX_NOTES_AT_ONCE = 20;
-/** Her block keeps at least this many turns of what was said; its other places go to her notes. */
+/** Reserved turns when the block uses a shared capacity. */
 export const MIN_BLOCK_TURNS = 20;
 /** Said with her notes and before the partner's words each turn: with it she looked things up on 53 of 54 questions (2026-11-29 memory lab). */
 export const LOOK_BACK = '笔记中没有的，就通过 memory_find 去更早的记忆里找找。';
 
-/**
- * How a block of `places` splits: notes take what is left after the turns it keeps, and places her notes do not fill go
- * to older turns, so a world without notes reads as before and each note she adds pushes out the oldest turn.
- */
-export function blockShares(places: number, notes: number): { notes: number; turns: number } {
-  const shown = Math.min(notes, Math.max(0, places - MIN_BLOCK_TURNS));
-  return { notes: shown, turns: places - shown };
+export interface MemoryBlockLimits { notes: number; turns: number }
+export type MemoryBlockSetting = number | MemoryBlockLimits;
+
+export function validMemoryBlockLimits(value: unknown): value is MemoryBlockLimits {
+  if (!value || typeof value !== 'object') return false;
+  const { notes, turns } = value as Record<string, unknown>;
+  return typeof notes === 'number' && Number.isInteger(notes) && notes >= 0 && notes <= NOTE_LINES
+    && typeof turns === 'number' && Number.isSafeInteger(turns) && turns >= 0;
+}
+
+/** The largest number of original turns the archive needs to supply. */
+export function blockTurnLimit(setting: MemoryBlockSetting): number {
+  return typeof setting === 'number' ? setting : setting.turns;
+}
+
+/** A saved pair gives each kind its own limit. A single number is the original shared capacity. */
+export function blockShares(setting: MemoryBlockSetting, notes: number): MemoryBlockLimits {
+  if (typeof setting !== 'number') return { notes: Math.min(notes, setting.notes), turns: setting.turns };
+  const shown = Math.min(notes, Math.max(0, setting - MIN_BLOCK_TURNS));
+  return { notes: shown, turns: setting - shown };
 }
 /** Her notes as her block shows them, ahead of the recent turns. */
 export function notesSection(lines: readonly string[], file: string): string {

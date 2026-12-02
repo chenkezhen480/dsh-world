@@ -13,7 +13,7 @@ declare module '@deepseek-ai/dsh-llm' {
     /** `scope`: the archive scope the block was read under; a block without it predates 0.8.1 and is read again. */
     'dsh-world-history': { kind: 'dsh-world-history'; form: 'recall'; worldId?: string; scope?: string };
     'dsh-world-summary-input': { kind: 'dsh-world-summary-input' };
-    'dsh-world-life': { kind: 'dsh-world-life' };
+    'dsh-world-life': { kind: 'dsh-world-life'; review?: true };
     /** 她在 mood.md 里写的心情值（0.8.4 起不再有）：快照，不是谁说的话，不进归档；旧会话里留着的压缩时清掉。 */
     'dsh-world-mood': { kind: 'dsh-world-mood'; form: 'snapshot'; worldId: string };
     /** 别处的动静：她不在场的地方攒下多少条、最后是谁，只是事实，不是谁说的话，不进归档。 */
@@ -22,6 +22,7 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-turn-prompt': { kind: 'dsh-world-turn-prompt'; form: 'notice'; worldId: string };
     /** 他每次说话前的一句提醒：笔记里没有的去长期记忆里找。插件说的，不是谁说的话，不进归档，压缩时清掉。 */
     'dsh-world-look-back': { kind: 'dsh-world-look-back'; form: 'notice'; worldId: string };
+    'dsh-world-rsi': { kind: 'dsh-world-rsi'; form: 'notice'; worldId: string };
     'dsh-world-channel-context': { kind: 'dsh-world-channel-context'; form: 'recall'; forMessageId?: import('@deepseek-ai/dsh-llm').MessageId };
     /** 门外有程序敲了一下门（阳台那条线）：「外面有人等着」，不是谁发来的话。 */
     'dsh-world-outside': { kind: 'dsh-world-outside'; form: 'ring' };

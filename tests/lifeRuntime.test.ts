@@ -17,6 +17,10 @@ import type { Notifier } from '../src/life/notify.ts';
 import ToolFreeCompaction from '../src/compaction.ts';
 import { stepCost } from '../src/life/pricing.ts';
 import { askTurn } from '../src/ecosystem/shared/turn.ts';
+import { createToolAdaptations } from '../src/rsi.ts';
+import { createMemory } from '../src/memory.ts';
+import { createWorldRuntime } from '../src/runtime.ts';
+import { createArchiveStore } from '../src/store.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul', companionName: '鲸鲸' };
 const textOf = (request: GenerateOptions) => request.messages.map(m => m.content.filter(b => b.type === 'text').map(b => b.text).join('\n')).join('\n');
@@ -46,7 +50,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { afterReview?: () => void; partnerSpoke?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
+interface SetupOptions { afterReview?: () => void; partnerSpoke?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string }; rsi?: boolean }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -73,7 +77,15 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
+  const toolAdaptations = setupOptions.rsi ? createToolAdaptations(join(worldDir, 'tool-adaptations.json')) : undefined;
+  if (toolAdaptations) {
+    const archive = createArchiveStore({ ...config, root: worldDir });
+    const memory = createMemory({ store: archive.memory, timeZone: config.timeZone, sources: {}, visible: () => true });
+    const runtime = createWorldRuntime(ctx, config, archive, { prompt: { names: { companion: config.companionName, partner: '我' } }, isHome: id => id === store.read().homeSessionId, memory, toolAdaptations });
+    await runtime.start();
+    cleanup.push(() => runtime.stop().finally(() => archive.close()));
+  }
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, toolAdaptations, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -581,6 +593,37 @@ test('a late look back keeps its day\'s diary open until that turn ends', async 
   home.followup(userMessage('再改一下昨天的')); await s.idle();
   assert.equal(written.length, 1, 'closed once that turn ended');
   assert.match(JSON.stringify(s.requests.at(-1)!.messages), /2026-10-22 的日记已经合上了/);
+});
+
+test('her actual evening review can rewrite a tool description, and the following chat cannot rewrite it', async t => {
+  const args = { tool: 'memory_find', description: '查前几天提过的人，先找名字。', reason: '按时间翻漏掉了跨天的聊天。' };
+  let triedReview = false, triedChat = false;
+  const s = await setup(t, request => {
+    const text = textOf(request);
+    if (!triedReview && text.includes('回头看看 2026-10-23')) {
+      triedReview = true;
+      return toolCall('rsi_adapt_tool', args, 'during-rsi');
+    }
+    if (!triedChat && text.includes('再改工具说明')) {
+      triedChat = true;
+      return toolCall('rsi_adapt_tool', { ...args, description: '改成另一条' }, 'after-rsi');
+    }
+    return textResponse('好');
+  }, { rsi: true, before: existingHome() });
+  const home = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  s.timers.advance(11 * 3_600_000); await s.idle();
+  const file = join(s.worldDir, 'tool-adaptations.json');
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ ...args, day: '2026-10-23' }]);
+  const reviewRequest = s.requests.findIndex(request => textOf(request).includes('有具体调用作依据时'));
+  assert.notEqual(reviewRequest, -1);
+  const toolAt = (index: number) => s.requests[index]?.tools?.find(tool => tool.name === args.tool);
+  assert.notEqual(toolAt(reviewRequest)?.description, args.description);
+  assert.equal(toolAt(reviewRequest + 1)?.description, args.description, 'the next model request in that same review sees the new description');
+  assert.deepEqual(toolAt(reviewRequest + 1)?.parameters, toolAt(reviewRequest)?.parameters);
+  home.followup(userMessage('再改工具说明')); await s.idle();
+  assert.match(JSON.stringify(s.requests.at(-1)!.messages), /等下一次每日回顾/);
+  assert.doesNotMatch(await readFile(file, 'utf8'), /改成另一条/);
 });
 test('started again from the console, a home without an alarm of her own is told she is back; one with her alarm waits for it', async t => {
   const back = await setup(t, () => textResponse('回来了'), { before: existingHome() });

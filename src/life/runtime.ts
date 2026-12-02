@@ -14,6 +14,7 @@ import { keepSelfCopy } from '../self.ts';
 import { formatLocalTime } from '../timeContext.ts';
 import { inWorld } from '../sourceArchive.ts';
 import type { WorldConfig } from '../types.ts';
+import { RSI_REVIEW_PROMPT, rsiTool, type ToolAdaptations } from '../rsi.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
 import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, unplannedText, wakeText } from './alarm.ts';
@@ -52,6 +53,7 @@ export interface LifeDeps {
   alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>;
   /** Read-only facts appended after the evening review is rendered: what her wiki is missing. */
   reviewContext?: () => string | undefined | Promise<string | undefined>;
+  toolAdaptations?: ToolAdaptations;
   /** Whether the archive has readable chat in this half-open range. */
   reviewHasConversations(from: number, to: number): boolean;
   /** More tools for her home whose set changes at run time; registered again when the revision moves. */
@@ -105,7 +107,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     const records = days.flatMap(each => store.activity(each)).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
     return summarizeSince(records, alarm.setAt, now);
   };
-  const lifeMessage = (text: string) => createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text }] });
+  const lifeMessage = (text: string, review = false) => createUserMessage({ source: { kind: 'dsh-world-life', ...(review ? { review: true } : {}) }, content: [{ type: 'text', text }] });
   /** Into her home at its next step; the host's checkpoint before that step's request makes it durable. */
   const steerIn = (agent: Agent, message: string | UserMessage) => admit(includes, agent).steer(typeof message === 'string' ? lifeMessage(message) : message);
   /** Steered in and flushed at once, for a word the plugin then watches through to its step. */
@@ -257,7 +259,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       if (stopped) return;
       take();
       const now = clock();
-      const message = lifeMessage(text(now));
+      const message = lifeMessage(text(now), source === 'review');
       expect(agent, message, what, scheduledAt, source, job, now);
       await say(agent, message);
       if (!stopped) delivered?.();
@@ -311,7 +313,7 @@ export function createLifeRuntime(deps: LifeDeps) {
         ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
         diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir), ...withValue('noteFile', options.noteFile),
       }, timeZone, wake(), alarmMessages(), templateValues());
-      return wiki ? `${text}\n\n${wiki}` : text;
+      return [text, wiki, deps.toolAdaptations && RSI_REVIEW_PROMPT].filter(Boolean).join('\n\n');
     }, () => deps.afterReview?.());
   }
   /** An optional facts line never holds up what it follows: a failure or a wait past the limit is a fault and the message goes without it. */
@@ -371,10 +373,15 @@ export function createLifeRuntime(deps: LifeDeps) {
   };
   /** The turn under way, as the console lists it; opened by turn/start, closed by turn/end. */
   let turn: SpendTurn | undefined;
+  let reviewInTurn = false;
   function turnEvent(event: SessionEvent): void {
-    if (event.type === 'turn/start') { turn = openTurn(today(), clock()); return; }
-    if (event.type === 'user/message' && turn && !turn.trigger) { const trigger = turnTrigger(event.data); if (trigger) turn.trigger = trigger; return; }
-    if (event.type === 'turn/end' && turn) { turn.ended = true; turn = undefined; record(() => store.write(state)); }
+    if (event.type === 'turn/start') { reviewInTurn = false; turn = openTurn(today(), clock()); return; }
+    if (event.type === 'user/message' && turn) {
+      if (event.data.source.kind === 'dsh-world-life' && event.data.source.review) reviewInTurn = true;
+      if (!turn.trigger) { const trigger = turnTrigger(event.data); if (trigger) turn.trigger = trigger; }
+      return;
+    }
+    if (event.type === 'turn/end' && turn) { reviewInTurn = false; turn.ended = true; turn = undefined; record(() => store.write(state)); }
   }
   function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[]): void {
     const spend = today();
@@ -452,6 +459,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     },
     tools: agent => [
       ...lifeTools({ planNext, checkAlarm, cancelAlarm, notifier, names, origin: () => { try { return host.origin(); } catch { return undefined; } }, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),
+      ...deps.toolAdaptations ? [rsiTool(deps.toolAdaptations, () => reviewInTurn && agent.id === state.homeSessionId ? reviewing : undefined)] : [],
       ...deps.photos ? photoTools({ agent, store: deps.photos, attachments: () => ctx.get('attachments') as AttachmentStore | undefined, inside: () => !stopped && agent.id === state.homeSessionId && includes(agent.session) }) : [],
     ],
   });

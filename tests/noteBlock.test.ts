@@ -10,6 +10,7 @@ import { hostFixture, textResponse } from './hostFixture.ts';
 import { createMemory } from '../src/memory.ts';
 import { createNotes, LOOK_BACK } from '../src/notes.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
+import { createToolAdaptations } from '../src/rsi.ts';
 import { createArchiveStore } from '../src/store.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
@@ -31,7 +32,7 @@ async function* toolCall(name: string, args: unknown, id: string): AsyncIterable
   yield { type: 'finish', reason: { kind: 'tool-calls' } };
 }
 
-async function world(t: test.TestContext, places: number, calls: { name: string; args: unknown }[] = []) {
+async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = [], enableAdaptations = false) {
   const requests: { session: string; request: GenerateOptions }[] = [];
   const fixture = await hostFixture(t, async function* (request) {
     const session = String((request as { sessionId?: string }).sessionId ?? '');
@@ -45,14 +46,15 @@ async function world(t: test.TestContext, places: number, calls: { name: string;
   const file = join(fixture.root, 'note.md');
   const notes = createNotes({ file, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
   const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: {}, visible: () => true });
-  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes }, () => places);
+  const toolAdaptations = enableAdaptations ? createToolAdaptations(join(fixture.root, 'tool-adaptations.json')) : undefined;
+  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes, toolAdaptations }, () => places);
   await runtime.start(); fixture.cleanup.push(() => runtime.stop().finally(() => store.close()));
   const open = async (id: string) => (await fixture.ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
   const say = async (agent: Awaited<ReturnType<typeof open>>, message: UserMessage) => {
     agent.followup(message); await agent.whenIdle(); await fixture.ctx.sessions.flush(agent.session); await runtime.flush();
     return requests.filter(entry => entry.session === agent.session.id).at(-1)!.request;
   };
-  return { ...fixture, store, file, open, say, requests };
+  return { ...fixture, store, file, open, say, requests, toolAdaptations };
 }
 
 test('her newest notes lead her block in the places its last 20 turns leave; with none, the block is the turns alone', async t => {
@@ -67,6 +69,41 @@ test('her newest notes lead her block in the places its last 20 turns leave; wit
   assert.doesNotMatch(text, /第 3 条/, '22 places keep 20 turns, so two notes');
   assert.ok(text.indexOf('【我记着的事】') < text.indexOf('这是我最近的聊天记录'), 'notes come before the turns');
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
+});
+
+test('a saved adaptation replaces the actual tool description in the next request of an open session', async t => {
+  const { open, say, toolAdaptations } = await world(t, 100, [], true);
+  const home = await open('home');
+  const findTool = (request: GenerateOptions) => request.tools?.find(tool => tool.name === 'memory_find');
+  const initial = findTool(await say(home, user('早上好')));
+  assert.ok(initial);
+  const adaptation = { tool: 'memory_find', description: '回忆事情时先按专名查，查询不到再按时间翻。', reason: '按时间找漏掉了跨天的聊天' } as const;
+  toolAdaptations!.save(adaptation, '2026-12-02');
+  const updated = await say(home, user('继续'));
+  assert.equal(findTool(updated)?.description, adaptation.description);
+  assert.deepEqual(findTool(updated)?.parameters, initial.parameters);
+  assert.ok(!updated.messages.some(message => textOf(message).includes(adaptation.description)));
+  assert.ok(!kinds(updated).includes('dsh-world-rsi'));
+  toolAdaptations!.save({ ...adaptation, description: '' }, '2026-12-02');
+  assert.equal(findTool(await say(home, user('再问')))!.description, initial.description);
+});
+
+test('a rebuilt memory block uses the two limits independently, including zero', async t => {
+  const limits = { notes: 1, turns: 1 };
+  const { file, open, say } = await world(t, limits);
+  await writeFile(file, '- 2026-11-04 旧笔记\n- 2026-11-05 新笔记\n');
+  const home = await open('home');
+  await say(home, user('归档旧原话'));
+  await say(home, user('归档新原话'));
+  const rendered = block(await say(await open('other'), user('新会话')));
+  assert.match(rendered, /新笔记/);
+  assert.match(rendered, /归档新原话/);
+  assert.doesNotMatch(rendered, /旧笔记|归档旧原话/);
+
+  limits.turns = 0;
+  const notesOnly = block(await say(await open('notes-only'), user('只读笔记')));
+  assert.match(notesOnly, /新笔记/);
+  assert.doesNotMatch(notesOnly, /这是我最近的聊天记录/);
 });
 
 test('the reminder comes before his words on every turn, not on her own turns, and is never archived', async t => {

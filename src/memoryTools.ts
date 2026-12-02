@@ -5,7 +5,7 @@ import { errorText, type Faults } from './faults.ts';
 import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from './images.ts';
 import { findOrder, TOOL_FIND_LIMIT, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
 import type { MemoryOrigin } from './memoryStore.ts';
-import { MAX_NOTES_AT_ONCE, NOTE_CHARS, NOTE_LINES, type Notes } from './notes.ts';
+import { MAX_NOTES_AT_ONCE, NOTE_CHARS, type Notes } from './notes.ts';
 import { GROUP_PRIVACY } from './history.ts';
 import type { PageRelations } from './wiki.ts';
 import { OutsideWorldError, registerScopedTool } from './worldScope.ts';
@@ -129,7 +129,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。最近的 ${NOTE_LINES} 条在每次开始对话、压缩之后读给我；记下的这几条，下次读给我时才在里面。`,
+    description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。记忆块下次重读时，会按当前设置选取最新的笔记。`,
     parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {
@@ -144,30 +144,32 @@ export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[]
  * Gives world sessions their long-term memory tools, whatever the life line does: a session has them
  * while it is in her world, and loses them when it leaves. A registration that fails is a fault, never a broken agent.
  */
-export function createWorldToolRegistry(deps: { tools(inside: () => boolean, agent: Agent): ToolDefinition[]; inWorld(agent: Agent): boolean; guard?: ToolGuard; faults: Faults; logger: { error(...args: unknown[]): void } }) {
-  const registered = new Map<Agent, (() => void)[]>();
+export function createWorldToolRegistry(deps: { tools(inside: () => boolean, agent: Agent): ToolDefinition[]; adaptations?: Pick<import('./rsi.ts').ToolAdaptations, 'apply' | 'revision'>; inWorld(agent: Agent): boolean; guard?: ToolGuard; faults: Faults; logger: { error(...args: unknown[]): void } }) {
+  const registered = new Map<Agent, { revision: number; done: (() => void)[] }>();
   const key = (agent: Agent) => `world-tools:${agent.id}`;
   function undo(agent: Agent): boolean {
-    const list = registered.get(agent);
+    const list = registered.get(agent)?.done;
     registered.delete(agent); deps.faults.clear(key(agent));
     for (const dispose of (list ?? []).splice(0).reverse()) { try { dispose(); } catch { /* the agent scope is already gone */ } }
     return !!list?.length;
   }
   return {
-    /** Registers the tools once; true when the agent's tool list changed. */
+    /** Refreshes the model-facing descriptions when a review changes them. */
     attach(agent: Agent): boolean {
-      if (registered.get(agent)?.length) return false;
+      const revision = deps.adaptations?.revision() ?? 0;
+      if (registered.get(agent)?.revision === revision) return false;
+      const removed = undo(agent);
       const done: (() => void)[] = [];
       try {
         const inside = () => deps.inWorld(agent);
-        for (const tool of deps.tools(inside, agent)) done.push(registerScopedTool(agent, tool, inside));
+        for (const tool of deps.tools(inside, agent)) done.push(registerScopedTool(agent, deps.adaptations?.apply(tool) ?? tool, inside));
         if (deps.guard) done.push(agent.ctx.tools.guard(execution => inside() ? deps.guard!(execution) : undefined));
-        registered.set(agent, done); deps.faults.clear(key(agent));
+        registered.set(agent, { revision, done }); deps.faults.clear(key(agent));
         return true;
       } catch (error) {
         for (const dispose of done.reverse()) { try { dispose(); } catch { /* ignore */ } }
         deps.faults.set(key(agent), `世界工具挂载失败：${errorText(error)}`); deps.logger.error(error);
-        return false;
+        return removed;
       }
     },
     detach: undo,

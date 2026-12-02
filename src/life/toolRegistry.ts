@@ -6,7 +6,7 @@ import type { ToolDefinition, ToolGuard } from '@deepseek-ai/dsh-tools';
 
 type Registration = (() => void)[];
 const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
-const HOME_TOOLS = ['reach_out', 'keep_photo', 'list_photos', 'forget_photo'];
+const HOME_TOOLS = ['reach_out', 'keep_photo', 'list_photos', 'forget_photo', 'rsi_adapt_tool'];
 
 /** Disposes in reverse; a disposer whose agent scope is already gone may throw and is skipped. */
 function undo(list: Registration): void {

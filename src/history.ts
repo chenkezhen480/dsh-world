@@ -11,6 +11,7 @@ function newestFirst(a: ConversationTurn, b: ConversationTurn): number {
 }
 export function createHistory(store: ArchiveReader) {
   async function loadRecentTurns(count: number, includes: (sessionId: string) => boolean = () => true): Promise<ConversationTurn[]> {
+    if (count === 0) return [];
     const candidates = new Map<string, ConversationTurn>();
     const visited = new Set<string>();
     let before: ArchiveCursor | undefined;

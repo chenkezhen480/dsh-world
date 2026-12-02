@@ -140,7 +140,7 @@ test('corrupt-source gaps reach world and console health without QQ while health
   assert.equal(world.faults().length, 1, 'a skipped source must remain visible as an archive gap');
   assert.match(world.faults()[0]!, /a.*归档.*system\/message/);
   const sources = consoleSources({ ctx, config, archive: store, names: () => ({ companion: '小鱼', partner: '伙伴' }),
-    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryTurns: () => 200, faults: world.faults });
+    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryBlock: () => 200, faults: world.faults });
   assert.deepEqual((await sources.snapshot() as { health: string[] }).health, world.faults());
 });
 
