@@ -58,7 +58,7 @@ export interface ConsoleActions {
    */
   setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean; an?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** 手机端：改端口/口令/多世界；返回错误文案或 undefined。 */
-  setAn?(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null }): string | undefined;
+  setAn?(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null; host?: string | null }): string | undefined;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -152,11 +152,12 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/an': {
       if (!actions.setAn) return bad('这个版本不支持手机端设置');
-      const port = body?.port, secret = body?.secret, worldIds = body?.worldIds;
+      const port = body?.port, secret = body?.secret, worldIds = body?.worldIds, host = body?.host;
       if (port !== undefined && port !== null && (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535)) return bad('端口要 1024 到 65535 之间的整数');
       if (secret !== undefined && secret !== null && typeof secret !== 'string') return bad('口令要字符串');
       if (worldIds !== undefined && worldIds !== null && (!Array.isArray(worldIds) || !worldIds.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)))) return bad('世界 id 只能字母数字和 - _');
-      const refused = actions.setAn({ ...(port === undefined ? {} : { port }), ...(secret === undefined ? {} : { secret }), ...(worldIds === undefined ? {} : { worldIds }) });
+      if (host !== undefined && host !== null && (typeof host !== 'string' || !host.trim() || host.trim().length > 64)) return bad('监听地址要 1 到 64 个字符');
+      const refused = actions.setAn({ ...(port === undefined ? {} : { port }), ...(secret === undefined ? {} : { secret }), ...(worldIds === undefined ? {} : { worldIds }), ...(host === undefined ? {} : { host }) });
       return refused ? bad(refused) : ok();
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }

@@ -2252,12 +2252,16 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var older = (j && j.items) || [];
-        historyState.items = older.concat(historyState.items);
+        // 服务端游标是 <=，边界那条会重复回来一次；按 时间+说话人+内容 去掉重复的
+        var seen = {};
+        historyState.items.forEach(function (one) { seen[one.at + '|' + one.who + '|' + one.text] = true; });
+        var fresh = older.filter(function (one) { return !seen[one.at + '|' + one.who + '|' + one.text]; });
+        historyState.items = fresh.concat(historyState.items);
         historyState.hasMore = Boolean(j && j.hasMore);
         historyState.loading = false;
-        if (older.length) {
+        if (fresh.length) {
           var stage = document.createElement('div');
-          older.forEach(function (one) {
+          fresh.forEach(function (one) {
             paint(String(one.text || ''), one.who === 'me', null, one.at, stage);
           });
           var frag = document.createDocumentFragment();

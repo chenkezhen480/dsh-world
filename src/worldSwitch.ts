@@ -133,14 +133,15 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     anEnabled: () => settings.anEnabled === true,
     /** 控制台改过端口/口令/多世界，覆盖 config 里的默认值。 */
     anSettings: () => settings.anSettings,
-    setAn(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null }): string | undefined {
+    setAn(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null; host?: string | null }): string | undefined {
       if (next.port !== undefined && next.port !== null && !validAnPort(next.port)) return '端口要 1024 到 65535 之间的整数';
       if (next.worldIds !== undefined && next.worldIds !== null && !next.worldIds.every(validWorldId)) return '世界 id 只能字母数字和 - _';
       const anCurrent = anSettingsOf(settings.anSettings) ?? {};
       const port = next.port === undefined ? anCurrent.port : next.port ?? undefined;
       const secret = next.secret === undefined ? anCurrent.secret : next.secret ?? undefined;
       const worldIds = next.worldIds === undefined ? anCurrent.worldIds : next.worldIds ?? undefined;
-      const anNext = anSettingsOf({ port, secret, worldIds });
+      const host = next.host === undefined ? anCurrent.host : next.host ?? undefined;
+      const anNext = anSettingsOf({ port, secret, worldIds, host });
       const { anEnabled: _a, anSettings: _b, ...rest } = settings;
       save({
         ...rest,
@@ -202,13 +203,15 @@ export const validAnPort = (value: unknown): value is number => typeof value ===
 /** 世界 id 与 an 模块的校验一致（字母数字和 - _）。 */
 export const validWorldId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 /** 只留下真正设过的字段；全空就当没设置过，回落到 config 的默认值。 */
-export function anSettingsOf(raw: unknown): { port?: number; secret?: string; worldIds?: string[] } | undefined {
+export function anSettingsOf(raw: unknown): { port?: number; secret?: string; worldIds?: string[]; host?: string } | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const one = raw as { port?: unknown; secret?: unknown; worldIds?: unknown };
-  const out: { port?: number; secret?: string; worldIds?: string[] } = {};
+  const one = raw as { port?: unknown; secret?: unknown; worldIds?: unknown; host?: unknown };
+  const out: { port?: number; secret?: string; worldIds?: string[]; host?: string } = {};
   if (validAnPort(one.port)) out.port = one.port;
   if (typeof one.secret === 'string') out.secret = one.secret;
   if (Array.isArray(one.worldIds) && one.worldIds.every(validWorldId)) out.worldIds = one.worldIds as string[];
+  // 监听地址：默认 127.0.0.1（只本机）；手机要连局域网就显式改成 0.0.0.0。
+  if (typeof one.host === 'string' && one.host.trim()) out.host = one.host.trim().slice(0, 64);
   return Object.keys(out).length ? out : undefined;
 }
 /** Trimmed, blanks dropped, and each name once: the inbox matches without regard to case. */

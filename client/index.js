@@ -1063,6 +1063,7 @@
         var secretState = useState(st.secret || ''), secret = secretState[0], setSecret = secretState[1]
         var openState = useState(false), open = openState[0], setOpen = openState[1]
         var addrState = useState(''), addrMsg = addrState[0], setAddrMsg = addrState[1]
+        var hostState = useState(st.host || '127.0.0.1'), host = hostState[0], setHost = hostState[1]
         /** 手机要填的那条地址：局域网里第一个 http 地址 + 口令。 */
         function phoneAddress() {
           var urls = list(st.urls), base = st.base || '/an'
@@ -1073,6 +1074,7 @@
           setAddrMsg('')
           var body = { port: Number(port) }
           body.secret = secret
+          body.host = host
           post('an', body).then(function (result) {
             setAddrMsg('已保存，通道按新设置重启' + (result && result.message ? '：' + result.message : ''))
             if (props.onSaved) props.onSaved()
@@ -1095,7 +1097,10 @@
             h('input', { className: 'dw-input', style: { width: 90 }, value: port, inputMode: 'numeric', onChange: function (e) { setPort(e.target.value) } }),
             h('label', { className: 'dw-muted' }, '口令'),
             h('input', { className: 'dw-input', style: { width: 160 }, value: secret, onChange: function (e) { setSecret(e.target.value) } }),
-            h('button', { className: 'dw-btn', onClick: save }, '保存并重启通道')) : null,
+            h('label', { className: 'dw-muted' }, '监听地址'),
+            h('input', { className: 'dw-input', style: { width: 130 }, value: host, onChange: function (e) { setHost(e.target.value) } }),
+            h('button', { className: 'dw-btn', onClick: save }, '保存并重启通道'),
+            h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, '监听地址默认 127.0.0.1（只有本机能连）。手机在同一个局域网里要连，改成 0.0.0.0；要跨网用隧道，先设口令。')) : null,
           addrMsg ? h('div', { className: addrMsg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', style: { flexBasis: '100%' }, role: 'status' }, addrMsg) : null)
       }
       return h(Card, { title: '接入', delay: 270 },

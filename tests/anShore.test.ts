@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAnShore, type AnShore } from '../src/ecosystem/an/index.js';
+
+/**
+ * 岸的 http 面。这里只测「谁能进、进哪个口」，不测聊天本身：
+ * 手机拿到口令就等于能聊天，但绝不能等于能改世界的人设、开 QQ、跑任意脚本。
+ */
+
+const SECRET = 'testsecret';
+const quiet = { info() { }, warn() { }, error() { } };
+/** 每个用例一个端口：同一个端口反复 start/stop 会撞上 TIME_WAIT，测起来像代码坏了。 */
+let nextPort = 18890;
+
+/** 一个空的世界目录：没有 bridge.json，所以转发生效的请求会停在 503 而非 403。 */
+function emptyHome(): string {
+  const home = mkdtempSync(join(tmpdir(), 'an-shore-'));
+  mkdirSync(join(home, 'worlds', 'default', 'room'), { recursive: true });
+  return home;
+}
+
+function boot(home: string, config: Record<string, unknown> = {}): { shore: AnShore; base: string } {
+  const port = nextPort++;
+  const shore = createAnShore({
+    ctx: { on: () => () => { } },
+    dshHome: home,
+    log: quiet,
+    config: { port, secret: SECRET, host: '127.0.0.1', worldId: 'default', ...config },
+  });
+  return { shore, base: `http://127.0.0.1:${port}` };
+}
+
+/** 走真实监听发一个请求，只要状态码。 */
+async function ask(base: string, path: string, method = 'GET'): Promise<number> {
+  const response = await fetch(`${base}${path}`, { method });
+  await response.text();
+  return response.status;
+}
+
+test('手机的口令只给聊天用：控制台的写接口一律挡在 /w 之外', async () => {
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    // 这些是「拿到口令的人最想要」的：改人设、开 QQ 原生（能起任意脚本）、改世界提示词、给权限。
+    const blocked: [string, string][] = [
+      ['/an/testsecret/w/console/world-prompt', 'POST'],
+      ['/an/testsecret/w/console/qq/native', 'POST'],
+      ['/an/testsecret/w/console/qq/console', 'POST'],
+      ['/an/testsecret/w/console/workspace-permission', 'POST'],
+      ['/an/testsecret/w/console/prompt-merge', 'POST'],
+      ['/an/testsecret/w/console/restore-compaction-preset', 'POST'],
+      // 白名单看「方法 + 路径」，换个方法混不进来
+      ['/an/testsecret/w/console/world-prompt', 'GET'],
+      ['/an/testsecret/w/console/snapshot', 'POST'],
+    ];
+    for (const [path, method] of blocked) {
+      assert.equal(await ask(base, path, method), 403, `${method} ${path} 应该被拒绝`);
+    }
+  } finally { shore.stop(); }
+});
+
+test('手机页面真正要用的那几个接口仍然放行', async () => {
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    // 放行的证据：请求到了转发器（没有 bridge.json → 503），而不是被白名单挡掉（403）。
+    const allowed: [string, string][] = [
+      ['/an/testsecret/w/console/snapshot', 'GET'],
+      ['/an/testsecret/w/console/activity?day=2026-12-02', 'GET'],
+      ['/an/testsecret/w/console/prompts', 'GET'],
+      ['/an/testsecret/w/console/photos?limit=48', 'GET'],
+      ['/an/testsecret/w/room-lite/', 'GET'],
+      ['/an/testsecret/w/room/js/main.js', 'GET'],
+      ['/an/testsecret/w/console/modules', 'POST'],
+      ['/an/testsecret/w/console/cottage/weather', 'POST'],
+    ];
+    for (const [path, method] of allowed) {
+      assert.equal(await ask(base, path, method), 503, `${method} ${path} 应该被放行到转发器`);
+    }
+  } finally { shore.stop(); }
+});
+
+test('没有口令就进不来', async () => {
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    // 口令不对、或者干脆不带口令段：都当「这个路径不存在」（404），
+    // 不用 403 —— 403 等于告诉扫端口的人「这里有个门，只是口令错了」。
+    assert.equal(await ask(base, '/an/wrongsecret/chat'), 404);
+    assert.equal(await ask(base, '/an/chat'), 404);
+    assert.equal(await ask(base, '/an/wrongsecret/w/console/snapshot'), 404);
+    // 壳的连接测试要能过（只回名字和端口）
+    assert.equal(await ask(base, '/an/testsecret/health'), 200);
+  } finally { shore.stop(); }
+});
+
+test('路径穿越进不来，小屋的多级资源进得来', async () => {
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    // URL 规范化会把 ../ 和 %2e%2e 收成 /console/world-prompt，再进白名单判定。
+    // 这几条钉住「做不到绕过去」：换写法也回到同一个被拒的路径。
+    const sneaky = [
+      '/an/testsecret/w/room/../console/world-prompt',
+      '/an/testsecret/w/room/%2e%2e/console/world-prompt',
+      '/an/testsecret/w/room/%2e%2e%2fconsole%2fworld-prompt',
+      '/an/testsecret/w/room/./../console/world-prompt',
+      '/an/testsecret/w//console/world-prompt',
+    ];
+    for (const path of sneaky) {
+      assert.equal(await ask(base, path), 403, `${path} 不该绕到控制台`);
+    }
+    // 小屋靠 importmap 取 three.js，路径是多级的；漏了它就白屏。
+    const assets = [
+      '/an/testsecret/w/room/vendor/three/build/three.module.js',
+      '/an/testsecret/w/room/vendor/three/examples/jsm/controls/OrbitControls.js',
+      '/an/testsecret/w/room/js/main.js',
+    ];
+    for (const path of assets) {
+      assert.equal(await ask(base, path), 503, `${path} 应该被放行到转发器`);
+    }
+  } finally { shore.stop(); }
+});
+
+test('没设口令时不开公网隧道', () => {
+  const home = emptyHome();
+  // 隧道真要起得有 cloudflared；这里验证的是「没口令直接拒绝」这条判断，
+  // 拒绝发生在找 exe 之前，所以给一个不存在的路径就够。
+  const shore = createAnShore({
+    ctx: { on: () => () => { } },
+    dshHome: home,
+    log: quiet,
+    config: { port: nextPort++, secret: '', host: '127.0.0.1', tunnel: 'cloudflare', cloudflaredPath: join(home, 'missing') },
+  });
+  const status = shore.status();
+  assert.equal(status.tunnel.on, false);
+  assert.equal(status.host, '127.0.0.1');
+});
+
+test('默认只绑本机，不默认开到整个网络', () => {
+  const shore = createAnShore({ ctx: { on: () => () => { } }, dshHome: emptyHome(), log: quiet });
+  assert.equal(shore.status().host, '127.0.0.1');
+});
+
+test('口令不进日志：打印手机地址时把口令段遮掉', async () => {
+  const spoken: string[] = [];
+  const port = nextPort++;
+  const shore = createAnShore({
+    ctx: { on: () => () => { } },
+    dshHome: emptyHome(),
+    log: { info: (m: string) => spoken.push(m), warn: (m: string) => spoken.push(m), error: (m: string) => spoken.push(m) },
+    config: { port, secret: 'verysecret', host: '127.0.0.1' },
+  });
+  await shore.start();
+  try {
+    assert.ok(spoken.length > 0, '打开时至少该有一行日志');
+    const leaked = spoken.filter(line => line.includes('verysecret'));
+    assert.deepEqual(leaked, [], `日志里不该出现口令明文：${leaked.join(' / ')}`);
+  } finally { shore.stop(); }
+});

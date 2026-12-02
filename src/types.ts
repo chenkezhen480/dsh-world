@@ -37,6 +37,7 @@ export interface WorldConfig {
   wechat?: boolean;
   /** 手机端（岸）：起一个带口令的 http 口给手机壳连；默认关，控制台「接入」里打开。 */
   an?: { port?: number; secret?: string; worldIds?: string[]; host?: string; busyAfterSec?: number; replyTimeoutSec?: number; pageTitle?: string; tunnel?: string };
+  // host 默认 127.0.0.1（只本机）；手机要连局域网，控制台里显式改成 0.0.0.0。
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */

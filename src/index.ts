@@ -123,12 +123,13 @@ export const Config = z.object({
     port: z.number().default(8899),
     secret: z.string().default(''),
     worldIds: z.array(z.string()).default([]),
-    host: z.string().default('0.0.0.0'),
+    // 默认只绑本机：手机要连局域网，在控制台里显式改成 0.0.0.0，别让没设口令的门默认开到整个网络。
+    host: z.string().default('127.0.0.1'),
     busyAfterSec: z.number().default(180),
     replyTimeoutSec: z.number().default(600),
     pageTitle: z.string().default('岸'),
     tunnel: z.string().default(''),
-  }).default({ port: 8899, secret: '', worldIds: [], host: '0.0.0.0', busyAfterSec: 180, replyTimeoutSec: 600, pageTitle: '岸', tunnel: '' })
+  }).default({ port: 8899, secret: '', worldIds: [], host: '127.0.0.1', busyAfterSec: 180, replyTimeoutSec: 600, pageTitle: '岸', tunnel: '' })
     .description('手机端通道：控制台「接入」里打开后起一个带口令的 http 口，手机壳连它'),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
@@ -644,7 +645,7 @@ export function apply(ctx: Context, config: Config): void {
       setAn(next) {
         const refused = power.setAn(next)
         if (refused) return refused
-        const restart = next.port !== undefined || next.secret !== undefined || next.worldIds !== undefined
+        const restart = next.port !== undefined || next.secret !== undefined || next.worldIds !== undefined || next.host !== undefined
         if (restart && anMod) { stopAn(); if (life) void startAn(life) }
         sources.invalidate()
         return undefined
