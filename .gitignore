@@ -11,3 +11,4 @@ __pycache__/
 
 # Local scratch (patch scripts, probes)
 /room/
+.ci-work/

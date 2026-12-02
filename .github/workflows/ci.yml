@@ -143,58 +143,59 @@ jobs:
       # 日志要 token 才能下载，Annotations 也读不到，所以没法继续定位。
       # 在那之前，这一步至少真实保证了「容器里能装依赖、能过检查、能打包」，
       # 不会假装 Dockerfile 已经验证过——它没有。
-      - name: Run the same steps inside the image
+      # 把容器里的准备工作和检查拆成独立步骤：job 日志读不到（要 token），
+      # 但每一步的 success/failure 在 API 里看得到，这样至少能定位到是哪一步挂的。
+      - name: Install dependencies in container
         run: |
-          mkdir -p docker-out
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/docker-out:/out" \
+          mkdir -p .ci-work
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/.ci-work:/work" \
+            node:24.22.1-bookworm-slim sh -c '
+              cd /work && cp /src/package.json /src/package-lock.json ./
+              npm ci --ignore-scripts --no-audit --no-fund
+            '
+
+      - name: Copy sources in container
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/.ci-work:/work" \
             node:24.22.1-bookworm-slim sh -c '
               set -e
-              mkdir -p /work && cd /work
-              cp /src/package.json /src/package-lock.json ./
-              # 不带管道：管道会让 set -e 只看最后一个命令的退出码，
-              # 之前这里挂着 | tail，npm ci 失败了也显示成功。
-              echo "=== npm ci ==="
-              npm ci --ignore-scripts --no-audit --no-fund
-              echo "=== npm ci ok, packages: $(ls node_modules | wc -l) ==="
-              # 不用 tar | tar 管道：同样的道理，管道会掩盖前半段的失败。
-              # 先打到文件再解开，哪一步挂了都看得见。
               tar -C /src -cf /tmp/src.tar \
                   --exclude=node_modules --exclude=lib --exclude=.git \
-                  --exclude=artifacts --exclude=docker-out --exclude="*.tgz" .
-              echo "=== tar ok: $(du -h /tmp/src.tar | cut -f1) ==="
-              tar -C /work -xf /tmp/src.tar
-              echo "=== untar ok, files: $(find /work -type f | wc -l) ==="
-              echo "=== typecheck ==="
-              npm run typecheck
-              echo "=== test ==="
-              npm test -- --test-concurrency=2
-              echo "=== build ==="
-              npm run build
-              echo "=== pack ==="
-              npm pack --ignore-scripts --pack-destination /out
+                  --exclude=artifacts --exclude=.ci-work --exclude=docker-out --exclude="*.tgz" .
+              cd /work && tar -xf /tmp/src.tar
             '
-      # 失败时在日志里留下尽可能多的线索。这里读不到 job 日志（要 token），
-      # 所以也用 ::error:: 打一份：注解至少能在 Actions 页面上直接看到。
-      - name: Surface the error on failure
-        if: failure()
+
+      - name: Typecheck in container
         run: |
-          docker run --rm -v "$PWD:/src:ro" node:24.22.1-bookworm-slim sh -c '
-            cd /tmp && cp /src/package.json /src/package-lock.json ./
-            npm ci --ignore-scripts --no-audit --no-fund 2>&1 | tail -n 40
-          ' 2>&1 | while IFS= read -r line; do echo "::error::$line"; done || true
+          docker run --rm -v "$PWD/.ci-work:/work" -w /work \
+            node:24.22.1-bookworm-slim npm run typecheck
+
+      - name: Tests in container
+        run: |
+          docker run --rm -v "$PWD/.ci-work:/work" -w /work \
+            node:24.22.1-bookworm-slim npm test -- --test-concurrency=2
+
+      - name: Build in container
+        run: |
+          docker run --rm -v "$PWD/.ci-work:/work" -w /work \
+            node:24.22.1-bookworm-slim npm run build
+
+      - name: Pack in container
+        run: |
+          mkdir -p docker-out
+          docker run --rm -v "$PWD/.ci-work:/work" -v "$PWD/docker-out:/out" -w /work \
+            node:24.22.1-bookworm-slim npm pack --ignore-scripts --pack-destination /out
+          ls -l docker-out
+          test -n "$(find docker-out -name '*.tgz' -print -quit)" || { echo '没有打出 .tgz'; exit 1; }
           ls -l docker-out
           test -n "$(find docker-out -name '*.tgz' -print -quit)" || { echo '没有打出 .tgz'; exit 1; }
       # 确认容器里打出来的包真能用：解进 node_modules 试加载，四个导出都在。
-      - name: Load the packed plugin inside the image
+      - name: Load the packed plugin in container
         run: |
           docker run --rm --user root \
-            -v "$PWD:/src:ro" -v "$PWD/docker-out:/pkg:ro" \
-            node:24.22.1-bookworm-slim \
-            sh -c '
+            -v "$PWD/.ci-work:/work" -v "$PWD/docker-out:/pkg:ro" -w /work \
+            node:24.22.1-bookworm-slim sh -c '
               set -e
-              mkdir -p /work && cd /work
-              cp /src/package.json /src/package-lock.json ./
-              npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
               mkdir -p node_modules/dsh-world
               tar -xzf "$(ls /pkg/*.tgz | head -1)" -C node_modules/dsh-world --strip-components=1
               node --input-type=module -e "
