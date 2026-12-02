@@ -56,7 +56,7 @@ export const Config = Schema
       worldIds: Schema.array(Schema.string())
         .default([])
         .description('还可以切到哪些世界（多世界）。留空就只连 worldId 一个。'),
-      host: Schema.string().default('0.0.0.0').description('监听地址。默认 0.0.0.0 手机才连得到；只给本机用就填 127.0.0.1。'),
+      host: Schema.string().default('127.0.0.1').description('监听地址。默认 127.0.0.1 只有本机能连；要在手机上用就填 0.0.0.0。'),
       port: Schema.number().default(0).description('监听端口。0 表示关闭。'),
       secret: Schema.string().default('').description('启动监听必须设置口令，可用字母、数字、下划线、连字符。'),
       busyAfterSec: Schema.number().default(180).description('多少秒还没回话就告诉她「她在忙」（不发话，只改页面上的提示）。'),
@@ -71,7 +71,7 @@ export const Config = Schema
 const DEFAULTS = {
   worldId: 'default',
   worldIds: [],
-  host: '0.0.0.0',
+  host: '127.0.0.1',
   port: 0,
   secret: '',
   busyAfterSec: 180,
@@ -81,6 +81,8 @@ const DEFAULTS = {
 }
 
 const RESULT_KEEP_MS = 30 * 60_000
+/** 每个世界的排队上限：出故障时不能让队列无限长下去。 */
+const MAX_QUEUE_PER_WORLD = 20
 
 export function apply(ctx, config = {}) {
   const opts = { ...DEFAULTS, ...(config ?? {}) }
@@ -94,11 +96,20 @@ export function apply(ctx, config = {}) {
     ctx.logger?.error?.(`[dsh-an-shore] worldId 非法：${JSON.stringify(opts.worldId)}，插件不启动`)
     return
   }
-  const log = {
+  const rawLog = {
     info: (message) => (ctx.logger?.info ? ctx.logger.info(message) : console.info(message)),
     warn: (message) => (ctx.logger?.warn ? ctx.logger.warn(message) : console.warn(message)),
     error: (message) => (ctx.logger?.error ? ctx.logger.error(message) : console.error(message)),
   }
+  /**
+   * 口令不进日志。手机地址是给人看的，但日志会被翻、被截图、被收集；
+   * 把路径里的口令段换成 ***，群里的完整地址照常显示。
+   */
+  const log = (() => {
+    const mask = (message) => (opts.secret ? String(message).split('/an/' + opts.secret).join('/an/***') : String(message))
+    const wrap = (fn) => (message) => fn(mask(message))
+    return { info: wrap(rawLog.info), warn: wrap(rawLog.warn), error: wrap(rawLog.error) }
+  })()
 
   const world = createWorldProbe()
   /**
@@ -242,14 +253,29 @@ export function apply(ctx, config = {}) {
     if (notifyQueue.length > 50) notifyQueue.splice(0, notifyQueue.length - 50)
   }
 
+  /**
+   * 结算：这个 job 不再等回话了，终态只有 done / error 两种。
+   * 除了清计时器、放开车道，还要把它从队列里摘掉——还没被取走的排队项也得摘，
+   * 否则它既不在 inflight、也不会再被 pump 取，成了谁也不管的孤儿：
+   * 用户在手机上看到「找不到」重发一次，旧的那条却还会照样送达。
+   */
   function settle(job, patch) {
     Object.assign(job, patch, { at: Date.now() })
     if (job.timer) clearTimeout(job.timer)
     if (job.busyTimer) clearTimeout(job.busyTimer)
+    job.timer = undefined
+    job.busyTimer = undefined
     const lane = laneOf(job.world)
     if (lane.inflight === job) lane.inflight = undefined
+    dropFromQueue(lane, job)
     if (patch?.status === 'done' && patch.reply) pushNotify(job.world ?? worldId(), patch.reply)
     pump(job.world)
+  }
+
+  /** 把某个 job 从车道队列里删掉（还在排队就被放弃时用）。 */
+  function dropFromQueue(lane, job) {
+    const at = lane.queue.indexOf(job)
+    if (at >= 0) lane.queue.splice(at, 1)
   }
 
   /** 递一句进她的家。返回 dsh-world 给的 words.id。 */
@@ -270,15 +296,54 @@ export function apply(ctx, config = {}) {
     return String(body.id)
   }
 
+  /**
+   * 递话进去之后、words.id 还没回来之前，她那边可能已经把 user/message 发过来了：
+   * bridge 收到就立刻播事件，而 hand() 要等 HTTP 202 才拿到 id。
+   * 这时 job.wordsId 还是空的，认领比对必然落空，这条消息就再也没人认领、
+   * 这一问永远等不到回答（表现成假超时）。先按世界记一笔，id 到了补认。
+   */
+  const unclaimed = new Map()
+  const UNCLAIMED_KEEP_MS = 60_000
+  const UNCLAIMED_MAX = 20
+
+  function rememberUnclaimed(sid, messageId, wid) {
+    if (!sid || !messageId) return
+    unclaimed.set(wid + ':' + messageId, { sid, wid, at: Date.now() })
+    while (unclaimed.size > UNCLAIMED_MAX) {
+      const oldest = unclaimed.keys().next()
+      if (oldest.done) break
+      unclaimed.delete(oldest.value)
+    }
+  }
+
+  /** wordsId 拿到后补认：这条消息如果是刚才那条无主的，就认到 job 上。 */
+  function claimLate(job, wid) {
+    if (!job.wordsId) return
+    for (const [key, one] of unclaimed) {
+      if (one.wid !== wid) continue
+      if (key.slice(wid.length + 1) !== job.wordsId) continue
+      unclaimed.delete(key)
+      job.admitted = true
+      job.sessionId = one.sid
+      return
+    }
+  }
+
   async function pump(wid = worldId()) {
     const lane = laneOf(wid)
     if (lane.inflight || !lane.queue.length) return
+    if (disposed) return
     const job = lane.queue.shift()
     lane.inflight = job
     job.status = 'sent'
     job.sentAt = Date.now()
     try {
       job.wordsId = await hand(job.text, wid)
+      if (disposed) {
+        settle(job, { status: 'error', error: '手机端已关闭，这一句没有送到' })
+        return
+      }
+      claimLate(job, wid)
       job.timer = setTimeout(() => {
         if (lane.inflight === job && job.status === 'sent') {
           settle(job, { status: 'error', error: `等了 ${Math.round(replyTimeoutMs / 60000)} 分钟没等到回话` })
@@ -295,6 +360,11 @@ export function apply(ctx, config = {}) {
   function enqueue(text) {
     const wid = worldId()
     const lane = laneOf(wid)
+    if (lane.queue.length >= MAX_QUEUE_PER_WORLD) {
+      const error = new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发')
+      error.tooMany = true
+      throw error
+    }
     // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
     const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
     const job = { id, text, status: 'queued', at: Date.now(), busy: false, world: wid }
@@ -343,13 +413,18 @@ export function apply(ctx, config = {}) {
     // 1) 认出「这条是我递进去的」：任何世界的 user/message 都试着认领。
     //    必须放在最前——认领之后 jobOfSession 才认得这个会话。
     if (event.type === 'user/message') {
+      const messageId = event.data?.id ? String(event.data.id) : undefined
+      let claimed = false
       for (const lane of lanes.values()) {
-        const job = lane.inflight
-        if (job && job.wordsId && job.wordsId === event.data?.id) {
-          job.admitted = true
-          job.sessionId = sid
+        const inflight = lane.inflight
+        if (inflight && inflight.wordsId && messageId && inflight.wordsId === messageId) {
+          inflight.admitted = true
+          inflight.sessionId = sid
+          claimed = true
         }
       }
+      // 没认到：可能 wordsId 还没回来（见 claimLate）。先记一笔，等 id 到了补认。
+      if (!claimed && messageId) rememberUnclaimed(sid, messageId, wid)
       return
     }
 
@@ -366,9 +441,13 @@ export function apply(ctx, config = {}) {
       if (event.type === 'turn/end') {
         const text = job.finalText
         job.finalText = undefined
-        if (event.data?.reason?.kind !== 'completed') return
-        if (!text) return
-        settle(job, { status: 'done', reply: text })
+        // 不管这轮怎么结束都要结算：被中断、出错、空回复也结算。
+        // 不结算的话这一问永远停在「在想」，后面排队的话全堵死。
+        if (event.data?.reason?.kind === 'completed' && text) {
+          settle(job, { status: 'done', reply: text })
+          return
+        }
+        settle(job, { status: 'error', error: text ? '这一轮被中断了，没说完' : '这一轮没有回话' })
       }
       return
     }
@@ -396,18 +475,30 @@ export function apply(ctx, config = {}) {
     res.end(typeof body === 'string' ? body : JSON.stringify(body))
   }
 
+  /**
+   * 收请求体。必须按 Buffer 收、最后一次性解码：
+   * raw += chunk 会把 chunk 隐式转成字符串，一个汉字的三个字节正好跨在两个 chunk
+   * 之间时就被切成两个乱码（她发的每个中文字都可能中招）。
+   * 上限按字节算，超了标记 tooBig 让调用方回 413。
+   */
   function readBody(req, limit = 64 * 1024) {
     return new Promise((resolve, reject) => {
-      let raw = ''
+      const chunks = []
+      let size = 0
       let tooBig = false
       req.on('data', (chunk) => {
         if (tooBig) return
-        raw += chunk
-        if (raw.length > limit) tooBig = true
+        size += chunk.length
+        if (size > limit) {
+          tooBig = true
+          chunks.length = 0
+          return
+        }
+        chunks.push(chunk)
       })
       req.on('end', () => {
         if (tooBig) reject(Object.assign(new Error('太大了'), { tooBig: true }))
-        else resolve(raw)
+        else resolve(Buffer.concat(chunks).toString('utf8'))
       })
       req.on('error', reject)
     })
@@ -544,7 +635,36 @@ export function apply(ctx, config = {}) {
    * 她的 web 服务只绑 127.0.0.1，手机够不着；插件在同一个进程里，所以由它转一手。
    * 顺带把 CSP 头摘掉，小屋页面才能被手机页面用 iframe 框住。
    */
+  /**
+   * 手机能经 /w/* 碰到的 dsh-world 接口，按「方法 + 路径」精确放行。
+   * 口令是聊天用的钥匙，不该等于控制台管理权：以前这里无条件转发任意方法、任意路径，
+   * 拿到口令的人就能改她的人设提示词、开 qq/native（能起任意脚本）、改权限预设。
+   * qq/native 和 qq/console 永远不进这张表。
+   */
+  const WORLD_READ = new Set([
+    '/console/snapshot', '/console/activity', '/console/diary',
+    '/console/prompts', '/console/photos', '/console/photo',
+  ])
+  const WORLD_WRITE = new Set([
+    '/console/start', '/console/stop', '/console/apply-home', '/console/persona',
+    '/console/budget', '/console/memory', '/console/modules', '/console/schedule',
+    '/console/cottage/weather', '/console/room/install',
+  ])
+  function worldAllowed(method, rest) {
+    if (method === 'GET' || method === 'HEAD') {
+      if (WORLD_READ.has(rest)) return true
+      // 小屋页面和静态资源。要允许多级子路径：importmap 会取
+      // ./vendor/three/build/three.module.js 和 ./vendor/three/examples/jsm/controls/…，
+      // 只放一层文件名会把 three.js 挡掉，小屋整个白屏。
+      const seg = '[A-Za-z0-9._-]+'
+      if (new RegExp('^/(room|room-lite)/?' + '$').test(rest)) return true
+      return new RegExp('^/(room|room-lite)/(?:' + seg + '/)*' + seg + '$').test(rest)
+    }
+    return method === 'POST' && WORLD_WRITE.has(rest)
+  }
+
   async function proxyWorld(req, res, rest, search = '') {
+    if (!worldAllowed(req.method, rest)) return send(res, 403, { error: '这个接口不对手机开放' })
     const door = world.bridge(worldId())
     if (!door) return send(res, 503, { error: '找不到 bridge.json：她的世界生活线没开' })
     const worldPrefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
@@ -597,7 +717,8 @@ export function apply(ctx, config = {}) {
       if (type.includes('text/html')) {
         // 补丁脚本放 web/room-lite.js，按 mtime 热读：改它不用重启 DSH。
         const cap = `<script>\n${liteScript()}\n</script>`
-        buf = Buffer.from(buf.toString('utf8').replace('</head>', cap + '</head>'), 'utf8')
+        // 用回调替换：脚本内容里出现 $& 这类序列时，字符串形式会被当替换模式展开。
+        buf = Buffer.from(buf.toString('utf8').replace('</head>', () => cap + '</head>'), 'utf8')
         delete out['content-length']
       } else if (upstreamRest.endsWith('/js/stage.js')) {
         // 手机上最贵的三样：4096² 的阴影贴图、两盏投影灯、MSAA 4x 的离屏缓冲。
@@ -799,7 +920,8 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       try { return readFileSync(join(room, name), 'utf8') } catch { return '' }
     }
     const scheduleText = read('作息.md')
-    const selfText = read('我是谁.md')
+    // 0.8 起叫「我.md」，更早叫「我是谁.md」；两个都找，先找到的非空那个算。
+    const selfText = read('我.md').trim() ? read('我.md') : read('我是谁.md')
 
     const day = []
     const rules = []
@@ -862,7 +984,15 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     if (width > 0 && sharp) {
       const w = Math.min(960, Math.max(80, Math.round(width)))
       // 用路径本身当缓存 key（去掉分隔符），避免同名文件撞车
-      const stamp = createHash('sha1').update(abs).digest('hex').slice(0, 16)
+      // 缓存键带上原图的 mtime+大小：原图改了或删了，旧缩略图自然不再命中，
+      // 不会再出现「照片删掉了、手机上还能看到缩略图」。
+      let stamp
+      try {
+        const info = statSync(abs)
+        stamp = createHash('sha1').update(abs + '|' + info.mtimeMs + '|' + info.size).digest('hex').slice(0, 16)
+      } catch {
+        return send(res, 404, { error: '文件不在了' })
+      }
       const dir = join(world.dshHome, 'an-shore-thumbs')
       const file = join(dir, `${stamp}-${w}.jpg`)
       try {
@@ -1045,7 +1175,17 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     // 把 dsh-world 自己的页面和接口原样转给手机：/an/<secret>/w/<rest> → {她的 origin}{世界前缀}/<rest>
     // 小屋（room）、快照、相册、日记都靠这一条，不用改 dsh-world 一行代码。
     if (path === `${base}/w` || path.startsWith(`${base}/w/`)) {
-      void proxyWorld(req, res, path.slice(base.length + 2) || '/', url.search)
+      // 必须自己收住：proxyWorld 是 async，外层 try/catch 接不住里面的 promise，
+      // 上游中途断流就是没人接的 rejection，会把进程带走。
+      proxyWorld(req, res, path.slice(base.length + 2) || '/', url.search).catch((error) => {
+        log.warn('[dsh-an-shore] 转发失败 ' + req.method + ' ' + path + '：' + (error?.message ?? error))
+        try {
+          if (!res.headersSent) send(res, 502, { error: '转发失败' })
+          else res.end()
+        } catch {
+          /* 已经断了 */
+        }
+      })
       return
     }
 
@@ -1495,9 +1635,18 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         items = []
       }
       // before 是「比这个时间更早」的游标，用来往上翻
-      const older = before ? items.filter((one) => one.at < before) : items
-      const slice = older.slice(-limit)
-      return send(res, 200, { day, scope, total: items.length, items: slice, hasMore: older.length > slice.length })
+      // 用 <= 而不是 <：同一毫秒可能落好几条，用 < 会把这一毫秒剩下的全漏掉，
+      // 往上翻时表现成「有几条永远看不到」。代价是边界那条会重复取一次，所以去重。
+      const older = before ? items.filter((one) => one.at <= before) : items
+      const seen = new Set()
+      const unique = older.filter((one) => {
+        const key = one.at + '|' + one.who + '|' + one.text
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      const slice = unique.slice(-limit)
+      return send(res, 200, { day, scope, total: items.length, items: slice, hasMore: unique.length > slice.length })
     }
     /**
      * 给手机的常驻服务用：纯文本，第一行是当前序号，后面每行「序号|她说的话」。
@@ -1578,6 +1727,13 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
 
   function startTunnel() {
     if (disposed || settings.tunnel !== 'cloudflare') return
+    // 没设口令就不开公网隧道：quick tunnel 的地址谁扫到谁进，等于把门开到整个互联网。
+    if (!opts.secret) {
+      tunnel.on = false
+      tunnel.lastError = '没设口令，不开公网隧道；先给手机端填一段口令'
+      log.warn('[dsh-an-shore] ' + tunnel.lastError)
+      return
+    }
     if (tunnelChild) return
     const exe = resolveCloudflared()
     tunnel.exe = exe
@@ -1614,11 +1770,16 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     child.stdout?.on('data', scan)
     child.stderr?.on('data', scan)
+    // 回调先确认「我还是现在那个子进程」：stopTunnel 会立刻清空 tunnelChild，
+    // 旧进程的 exit 是异步晚到的，不比对会清掉新隧道的状态、还多排一次重连。
     child.on('error', (error) => {
+      if (child !== tunnelChild) return
+      tunnel.on = false
       tunnel.lastError = error?.message ?? String(error)
       log.warn(`[dsh-an-shore] cloudflared 起不来：${tunnel.lastError}`)
     })
     child.on('exit', (code) => {
+      if (child !== tunnelChild) return
       tunnel.on = false
       tunnelChild = undefined
       if (disposed) return
