@@ -43,6 +43,14 @@ test('history rejects invalid pagination, private chats, another account and cro
   await assert.rejects(result, /数据库快照不可读取/);
 });
 
+test('group reading tools direct callers who pass a group name to get the chatId from wechat_chats', async t => {
+  const { reading, run, look } = fixture(async () => []); t.after(reading.stop);
+  const args = { chatId: identity.conversationName };
+  await assert.rejects(run(args), /chatId.*@chatroom.*wechat_chats/);
+  await assert.rejects(look(args), /chatId.*@chatroom.*wechat_chats/);
+  assert.equal(reading.poll(), undefined);
+});
+
 test('cancellation, stopping and a removed target release waiting reads; late results are harmless', async () => {
   const f = fixture();
   const pending = f.run(); const job = f.reading.poll()!;
