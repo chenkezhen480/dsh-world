@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
+import net from 'node:net';
 import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,8 +14,6 @@ import { createAnShore, type AnShore } from '../src/ecosystem/an/index.js';
 
 const SECRET = 'testsecret';
 const quiet = { info() { }, warn() { }, error() { } };
-/** 每个用例一个端口：同一个端口反复 start/stop 会撞上 TIME_WAIT，测起来像代码坏了。 */
-let nextPort = 18890;
 
 /** 一个空的世界目录：没有 bridge.json，所以转发生效的请求会停在 503 而非 403。 */
 function emptyHome(): string {
@@ -23,8 +22,26 @@ function emptyHome(): string {
   return home;
 }
 
-function boot(home: string, config: Record<string, unknown> = {}): { shore: AnShore; base: string } {
-  const port = nextPort++;
+/** 向系统要一个现在空闲的端口，用完就还回去。 */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.on('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const port = (probe.address() as { port: number }).port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * 起一个岸的实例。端口向系统要：写死端口的话，CI 里 --test-concurrency=2
+ * 同时跑两个测试文件时会撞，表现成「本机过、CI 挂」。
+ * 不用 listen(0) 直接跑：插件自己要 listen，端口得先确定才能在 base 里拼出来。
+ */
+async function boot(home: string, config: Record<string, unknown> = {}): Promise<{ shore: AnShore; base: string }> {
+  const port = await freePort();
   const shore = createAnShore({
     ctx: { on: () => () => { } },
     dshHome: home,
@@ -42,7 +59,7 @@ async function ask(base: string, path: string, method = 'GET'): Promise<number> 
 }
 
 test('手机的口令只给聊天用：控制台的写接口一律挡在 /w 之外', async () => {
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     // 这些是「拿到口令的人最想要」的：改人设、开 QQ 原生（能起任意脚本）、改世界提示词、给权限。
@@ -64,7 +81,7 @@ test('手机的口令只给聊天用：控制台的写接口一律挡在 /w 之�
 });
 
 test('手机页面真正要用的那几个接口仍然放行', async () => {
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     // 放行的证据：请求到了转发器（没有 bridge.json → 503），而不是被白名单挡掉（403）。
@@ -85,7 +102,7 @@ test('手机页面真正要用的那几个接口仍然放行', async () => {
 });
 
 test('没有口令就进不来', async () => {
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     // 口令不对、或者干脆不带口令段：都当「这个路径不存在」（404），
@@ -101,7 +118,7 @@ test('没有口令就进不来', async () => {
 test('缩略图核对原图用 GET，不能用 HEAD', async () => {
   // 上游 console 路由只认 GET，HEAD 回 405。用 HEAD 去核对就会把每张还在的照片
   // 判成「删了」，第二次请求开始 404 —— 这个坑真踩过。
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     // 这里没有 bridge.json，所以 /thumb 会 503，不会走到缓存分支；
@@ -117,7 +134,7 @@ test('缩略图核对原图用 GET，不能用 HEAD', async () => {
 });
 
 test('中文跨 TCP 分片也不会被切成乱码', async () => {
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     const said = '（自检）一个汉字的三个字节被切开';
@@ -149,7 +166,7 @@ test('中文跨 TCP 分片也不会被切成乱码', async () => {
 });
 
 test('路径穿越进不来，小屋的多级资源进得来', async () => {
-  const { shore, base } = boot(emptyHome());
+  const { shore, base } = await boot(emptyHome());
   await shore.start();
   try {
     // URL 规范化会把 ../ 和 %2e%2e 收成 /console/world-prompt，再进白名单判定。
@@ -180,11 +197,12 @@ test('没设口令时不开公网隧道', () => {
   const home = emptyHome();
   // 隧道真要起得有 cloudflared；这里验证的是「没口令直接拒绝」这条判断，
   // 拒绝发生在找 exe 之前，所以给一个不存在的路径就够。
+  // 这条不 start、只读 status，所以不用真端口。
   const shore = createAnShore({
     ctx: { on: () => () => { } },
     dshHome: home,
     log: quiet,
-    config: { port: nextPort++, secret: '', host: '127.0.0.1', tunnel: 'cloudflare', cloudflaredPath: join(home, 'missing') },
+    config: { port: 18990, secret: '', host: '127.0.0.1', tunnel: 'cloudflare', cloudflaredPath: join(home, 'missing') },
   });
   const status = shore.status();
   assert.equal(status.tunnel.on, false);
@@ -198,7 +216,7 @@ test('默认只绑本机，不默认开到整个网络', () => {
 
 test('口令不进日志：打印手机地址时把口令段遮掉', async () => {
   const spoken: string[] = [];
-  const port = nextPort++;
+  const port = await freePort();
   const shore = createAnShore({
     ctx: { on: () => () => { } },
     dshHome: emptyHome(),
