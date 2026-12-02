@@ -4,3 +4,18 @@ lib
 .git
 .gitignore
 *.tgz
+artifacts
+
+# 本机凭据、运行状态和第三方程序：CONTRIBUTING 明确这些不进发布包，也不该进镜像。
+# .host 里是微信适配器的依赖环境和凭据，.dsh 是 profile，worlds 是她的世界（含日记和聊天）。
+.host
+.dsh
+worlds
+*.log
+
+# 编辑器与系统残留
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+*.swp

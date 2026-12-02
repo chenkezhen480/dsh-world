@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnShore, type AnShore } from '../src/ecosystem/an/index.js';
@@ -95,6 +95,24 @@ test('没有口令就进不来', async () => {
     assert.equal(await ask(base, '/an/wrongsecret/w/console/snapshot'), 404);
     // 壳的连接测试要能过（只回名字和端口）
     assert.equal(await ask(base, '/an/testsecret/health'), 200);
+  } finally { shore.stop(); }
+});
+
+test('缩略图核对原图用 GET，不能用 HEAD', async () => {
+  // 上游 console 路由只认 GET，HEAD 回 405。用 HEAD 去核对就会把每张还在的照片
+  // 判成「删了」，第二次请求开始 404 —— 这个坑真踩过。
+  const { shore, base } = boot(emptyHome());
+  await shore.start();
+  try {
+    // 这里没有 bridge.json，所以 /thumb 会 503，不会走到缓存分支；
+    // 那条分支的行为由一个只读源码的断言挡住：核对必须是 GET。
+    const source = readFileSync(new URL('../src/ecosystem/an/index.js', import.meta.url), 'utf8');
+    const probe = /const probe = await fetch\([\s\S]{0,400}?\)/.exec(source);
+    assert.ok(probe, '应该找得到核对原图的那段代码');
+    assert.ok(!/method:\s*'HEAD'/.test(probe[0]), '核对原图不能用 HEAD（上游回 405）');
+    // 没装 sharp 时是 501、有 sharp 但没 bridge 时是 503；两种都不是 403（白名单挡掉）
+    const thumb = await ask(base, '/an/testsecret/thumb?w=320&id=photo-123');
+    assert.ok(thumb === 501 || thumb === 503, `/thumb 应该走到自己的逻辑，实际 ${thumb}`);
   } finally { shore.stop(); }
 });
 

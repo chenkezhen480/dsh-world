@@ -285,24 +285,26 @@ export function createAnShore(deps) {
    */
   const unclaimed = new Map()
   const UNCLAIMED_KEEP_MS = 60_000
+  const UNCLAIMED_MAX = 20
 
   function rememberUnclaimed(sid, messageId, wid) {
     if (!sid || !messageId) return
     unclaimed.set(`${wid}:${messageId}`, { sid, wid, at: Date.now() })
-    // 只留最近一批，别让异常情况攒下去
-    if (unclaimed.size > 20) {
-      const oldest = [...unclaimed.entries()].sort((a, b) => a[1].at - b[1].at)[0]
-      if (oldest) unclaimed.delete(oldest[0])
+    // 只留最近一批：Map 按插入顺序迭代，第一个就是最老的，不用排序。
+    while (unclaimed.size > UNCLAIMED_MAX) {
+      const oldest = unclaimed.keys().next()
+      if (oldest.done) break
+      unclaimed.delete(oldest.value)
     }
   }
 
   /** wordsId 拿到后补认：这条消息如果是刚才那条无主的，就认到 job 上。 */
   function claimLate(job, wid) {
-    job.wordsId = job.wordsId ?? job.preId
     if (!job.wordsId) return
     for (const [key, one] of unclaimed) {
       if (one.wid !== wid) continue
-      if (key.split(':')[1] !== job.wordsId) continue
+      // 用 slice 而不是 split(':')[1]：消息 id 本身可能含冒号，split 会截断。
+      if (key.slice(wid.length + 1) !== job.wordsId) continue
       unclaimed.delete(key)
       job.admitted = true
       job.sessionId = one.sid
@@ -320,13 +322,12 @@ export function createAnShore(deps) {
     job.status = 'sent'
     job.sentAt = Date.now()
     try {
-      job.preId = await hand(job.text, wid)
+      job.wordsId = await hand(job.text, wid)
       // 递进去了才发现插件已经被关掉：这一问不该再挂着
       if (disposed) {
         settle(job, { status: 'error', error: '手机端已关闭，这一句没有送到' })
         return
       }
-      job.wordsId = job.preId
       claimLate(job, wid)
       job.timer = setTimeout(() => {
         if (lane.inflight === job && job.status === 'sent') {
@@ -1606,22 +1607,29 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         const prefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
         // 缓存不能只认自己：照片删掉之后缩略图还躺在磁盘上，谁拿旧 id 来要都会拿到一张
         // 已经不存在的照片。所以先问上游「这张还在吗」，在才用缓存。
+        // 用 GET 而不是 HEAD：上游的 console 路由只认 GET，HEAD 会回 405，
+        // 那样每张缩略图都会被判成「不在了」，第二次请求就开始 404。
+        // 只要状态码，所以拿到响应就把 body 丢掉，不把整张原图读进内存。
         if (existsSync(file)) {
-          try {
-            const head = await fetch(`${door.origin}${prefix}/console/photo?id=${encodeURIComponent(id)}`, {
-              method: 'HEAD', signal: AbortSignal.timeout(5_000),
-            })
-            if (head.ok) {
-              const data = readFileSync(file)
-              res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': data.byteLength, 'cache-control': 'public, max-age=86400' })
-              return res.end(data)
+          const alive = await (async () => {
+            try {
+              const probe = await fetch(`${door.origin}${prefix}/console/photo?id=${encodeURIComponent(id)}`, {
+                signal: AbortSignal.timeout(5_000),
+              })
+              probe.body?.cancel().catch(() => { })
+              return probe.ok
+            } catch {
+              return undefined   // 上游没答上来：不当作「删了」，退回缓存，别把能看的图弄丢
             }
-          } catch {
-            /* 上游这次没答上来：按没有缓存处理，下面重取一遍 */
+          })()
+          if (alive === false) {
+            // 原图确实不在了，顺手把过期缩略图删掉
+            try { unlinkSync(file) } catch { /* 删不掉就算了 */ }
+            return send(res, 404, { error: '这张照片不在了' })
           }
-          // 原图不在了，顺手把过期缩略图删掉
-          try { unlinkSync(file) } catch { /* 删不掉就算了 */ }
-          return send(res, 404, { error: '这张照片不在了' })
+          const data = readFileSync(file)
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': data.byteLength, 'cache-control': 'public, max-age=86400' })
+          return res.end(data)
         }
         try {
           const upstream = await fetch(`${door.origin}${prefix}/console/photo?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20_000) })

@@ -328,6 +328,27 @@ DSH 设置里的「世界控制台」：
 - [安装与升级](NOTES.md#安装与升级) · [人设与提示词](NOTES.md#人设与提示词) · [压缩与记忆](NOTES.md#压缩与记忆) · [她每一步看到的上下文](NOTES.md#她每一步看到的上下文)
 - [世界范围与会话](NOTES.md#世界范围与会话) · [她用电脑](NOTES.md#她用电脑) · [图片](NOTES.md#图片) · [微信](NOTES.md#微信) · [QQ](NOTES.md#qq)
 
+## 用 Docker 跑检查
+
+仓库带了 [Dockerfile](Dockerfile)，用来在不碰本机环境的前提下跑完整检查、打出安装包。**它不是运行环境**：dsh-world 是 DSH 的插件而不是独立服务，跑起来需要宿主的 profile、模型凭据和界面，容器里塞不进去。要装进自己的 DSH，用这里的镜像产出的 `.tgz`。
+
+```powershell
+docker build -t dsh-world:dev .
+docker run --rm dsh-world:dev                                       # 类型检查 + 全部测试 + 编译 + 打包
+docker run --rm -v "${PWD}/artifacts:/out" dsh-world:dev            # 把 .tgz 取到本地 artifacts/
+docker run --rm dsh-world:dev npm run typecheck                     # 只跑一项
+```
+
+镜像用和 CI 同一个 Node（24.22.1），`npm ci --ignore-scripts` 装依赖，`npm test -- --test-concurrency=2` 跑测试——并发压到 2 是因为容器 CPU 配额小，默认并发会把慢用例挤成超时。任何一步失败，镜像就构建失败，所以「构建通过」等于「检查通过」。
+
+想对着更新的 DSH 宿主验证（对应 CI 的 `dsh` 矩阵）：
+
+```powershell
+docker build --build-arg DSH_TEST_VERSION=0.2.2-rc.1 -t dsh-world:next .
+```
+
+Windows 专属的用例（微信适配器、她的浏览器）在 Linux 镜像里会自动跳过，和 CI 在 `ubuntu-latest` 上的行为一致。
+
 ## 参与贡献
 
 **PR 统一提到 `dev` 分支**，`main` 由维护者从 `dev` 并入后发布，详见 [贡献协议](CONTRIBUTING.md#分支与-pr)。
