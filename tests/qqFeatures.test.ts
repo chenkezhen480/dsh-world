@@ -113,6 +113,18 @@ test('a recalled chat read back aloud and leaked tool markup never reach QQ; her
   assert.equal(stripHostNoise(hers), hers, 'words that merely mention user, braces or brackets are hers');
 });
 
+test('closed DSML markup, self-closing tags, or stray closing tags before prose do not erase the reply', () => {
+  assert.equal(
+    stripHostNoise('<｜DSML｜function_calls><｜DSML｜invoke name="pwsh"><｜DSML｜parameter name="cmd">ls</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>\n查好了，文件已经写进去了'),
+    '查好了，文件已经写进去了',
+  );
+  assert.equal(stripHostNoise('</｜DSML｜function_calls>\n好的收到'), '好的收到');
+  assert.equal(stripHostNoise('前面一句\n<｜DSML｜invoke name="read"></｜DSML｜invoke>\n后面一句'), '前面一句\n\n后面一句');
+  assert.equal(stripHostNoise('<｜DSML｜ping />\n正常话'), '正常话');
+  assert.equal(stripHostNoise('<｜DSML｜function_calls><｜DSML｜invoke name="read"></｜DSML｜invoke></｜DSML｜function_calls>'), '');
+  assert.equal(stripHostNoise('我们在聊 DSML 格式'), '我们在聊 DSML 格式');
+});
+
 test('close messages are gathered until a quiet moment, but never past the longest wait', async () => {
   const flushed: string[][] = [];
   const batches = createBatcher<string>({ quietMs: () => 40, maxMs: 100, flush: (_key, items) => flushed.push(items) });

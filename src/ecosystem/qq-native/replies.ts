@@ -32,10 +32,27 @@ const HOST_LINE = /^\s*(?:Time sampled|Browser time zone|Elapsed since|Elapsed f
 const HOST_FRAGMENT = /[ \t]*text">m\d{5}\b|[ \t]*\bm\d{5}[ \t]*$/gm;
 
 /**
- * A tool call the model wrote out as text instead of calling (DeepSeek's `<｜DSML｜…>` markup). Everything from the
- * first tag on is that call, not speech (#35).
+ * A tool call the model wrote out as text instead of calling (DeepSeek's `<｜DSML｜…>` markup, #35).
+ * Complete closed blocks, self-closing tags and stray closing tags are removed individually so real prose
+ * after a leaked block survives; only an unclosed opening tag cuts through to the end.
  */
-const TOOL_MARKUP = /<\/?[|｜]+\s*DSML\s*[|｜]+[\s\S]*$/;
+const CLOSED_DSML_BLOCKS = [
+  /<[|｜]+\s*DSML\s*[|｜]+\s*(?:function_calls|calls)\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*(?:function_calls|calls)\s*>/gi,
+  /<[|｜]+\s*DSML\s*[|｜]+\s*invoke\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*invoke\s*>/gi,
+  /<[|｜]+\s*DSML\s*[|｜]+\s*parameter\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*parameter\s*>/gi,
+  /<[|｜]+\s*DSML\s*[|｜]+\s*([a-z_][\w-]*)\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*\1\s*>/gi,
+];
+const SELF_CLOSING_DSML = /<[|｜]+\s*DSML\s*[|｜]+[^>]*\/>/gi;
+const STRAY_DSML_CLOSE = /<\/[|｜]+\s*DSML\s*[|｜]+[^>]*>/gi;
+const UNCLOSED_DSML = /<[|｜]+\s*DSML\s*[|｜]+[\s\S]*$/i;
+
+function stripToolMarkup(text: string): string {
+  let result = text;
+  for (const pattern of CLOSED_DSML_BLOCKS) {
+    result = result.replace(pattern, '');
+  }
+  return result.replace(SELF_CLOSING_DSML, '').replace(STRAY_DSML_CLOSE, '').replace(UNCLOSED_DSML, '');
+}
 
 /**
  * The plugin's own recalled chat read back aloud (#35): a framing line (each carries 仅作引用数据) or a line that is
@@ -56,7 +73,7 @@ const ROLE_LABEL = /^\s*(?:user|assistant)\s*$/;
  * plumbing sends nothing instead of a blank message.
  */
 export function stripHostNoise(text: string): string {
-  const lines = text.replace(/\r\n/g, '\n').replace(TOOL_MARKUP, '').replace(HOST_FRAGMENT, '').split('\n');
+  const lines = stripToolMarkup(text.replace(/\r\n/g, '\n')).replace(HOST_FRAGMENT, '').split('\n');
   const effects = lines.map(line => RECALL_LINE.test(line));
   // 复述出来的那份记录带着来源头（【消息来源 {…}】），它跟记录是一块儿的，算进同一段。
   const recall = lines.map((line, index) => effects[index] || IDENTITY_HEADER_LINE.test(line.trim()));
