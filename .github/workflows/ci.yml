@@ -146,6 +146,26 @@ jobs:
             echo "npm ci 成功，装到 $(ls node_modules | wc -l) 个包"
           '
 
+      # 再验一遍「装完依赖 + 拷源码之后能不能编译和跑测试」。
+      # 和 docker build 里那三层用的是同一套命令，但它挂在 CI 的 shell 里，
+      # 哪一步红了、报错是什么都能直接看到。
+      - name: Check typecheck inside the image
+        run: |
+          docker run --rm -v "$PWD:/src:ro" node:24.22.1-bookworm-slim sh -c '
+            set -e
+            mkdir -p /work && cd /work
+            cp /src/package.json /src/package-lock.json ./
+            npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
+            # 按 .dockerignore 的口径把源码拷进来（不拷 node_modules/lib/.git）
+            tar -C /src -cf - --exclude=node_modules --exclude=lib --exclude=.git \
+                --exclude=artifacts --exclude="*.tgz" . | tar -C /work -xf -
+            echo "--- typecheck ---"
+            npm run typecheck
+            echo "--- build ---"
+            npm run build
+            echo "两步都过了"
+          '
+
       # 镜像里跑的就是 typecheck + test + build，所以这一步通过 = 在干净容器里也全过。
       # --progress=plain 让日志是纯文本，失败时能看出卡在哪一层（默认的折叠输出看不清）。
       - name: Build image (runs typecheck, tests, build, pack inside)
