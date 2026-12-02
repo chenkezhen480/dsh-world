@@ -3,7 +3,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # dev 也跑：这个 fork 的改动都落在 dev 上，只写 main 的话每次推送都不会触发，
+    # 加了 docker 任务也等于没加——它从来没被执行过就没人知道 Dockerfile 坏没坏。
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
