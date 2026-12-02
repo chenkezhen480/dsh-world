@@ -151,14 +151,21 @@ jobs:
               set -e
               mkdir -p /work && cd /work
               cp /src/package.json /src/package-lock.json ./
+              # 不带管道：管道会让 set -e 只看最后一个命令的退出码，
+              # 之前这里挂着 | tail，npm ci 失败了也显示成功。
+              echo "=== npm ci ==="
               npm ci --ignore-scripts --no-audit --no-fund
-              # 按 .dockerignore 的口径拷源码
+              echo "=== npm ci ok, packages: $(ls node_modules | wc -l) ==="
               tar -C /src -cf - --exclude=node_modules --exclude=lib --exclude=.git \
                   --exclude=artifacts --exclude=docker-out --exclude="*.tgz" . \
                 | tar -C /work -xf -
+              echo "=== typecheck ==="
               npm run typecheck
+              echo "=== test ==="
               npm test -- --test-concurrency=2
+              echo "=== build ==="
               npm run build
+              echo "=== pack ==="
               npm pack --ignore-scripts --pack-destination /out
             '
           ls -l docker-out
