@@ -56,7 +56,9 @@ export interface ConsoleActions {
    * Turns the WeChat, QQ, computer, desktop and cottage modules on or off now (their tools and routes come and go with the switch),
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean; an?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  /** 手机端：改端口/口令/多世界；返回错误文案或 undefined。 */
+  setAn?(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null }): string | undefined;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -142,11 +144,20 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       actions.setInboxIgnore(names); return ok();
     }
     case '/console/modules': {
-      const wechat = body?.wechat, qq = body?.qq, computer = body?.computer, desktop = body?.desktop, foreground = body?.foreground, cottage = body?.cottage;
-      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(cottage)) return bad('wechat、qq、computer、desktop、foreground 和 cottage 必须是 true 或 false');
-      if ([wechat, qq, computer, desktop, foreground, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }) });
+      const wechat = body?.wechat, qq = body?.qq, computer = body?.computer, desktop = body?.desktop, foreground = body?.foreground, cottage = body?.cottage, an = body?.an;
+      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(cottage) || !optionalFlag(an)) return bad('wechat、qq、computer、desktop、foreground、cottage 和 an 必须是 true 或 false');
+      if ([wechat, qq, computer, desktop, foreground, cottage, an].every(flag => flag === undefined)) return bad('nothing to change');
+      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }), ...(an === undefined ? {} : { an }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
+    }
+    case '/console/an': {
+      if (!actions.setAn) return bad('这个版本不支持手机端设置');
+      const port = body?.port, secret = body?.secret, worldIds = body?.worldIds;
+      if (port !== undefined && port !== null && (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535)) return bad('端口要 1024 到 65535 之间的整数');
+      if (secret !== undefined && secret !== null && typeof secret !== 'string') return bad('口令要字符串');
+      if (worldIds !== undefined && worldIds !== null && (!Array.isArray(worldIds) || !worldIds.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)))) return bad('世界 id 只能字母数字和 - _');
+      const refused = actions.setAn({ ...(port === undefined ? {} : { port }), ...(secret === undefined ? {} : { secret }), ...(worldIds === undefined ? {} : { worldIds }) });
+      return refused ? bad(refused) : ok();
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
     case '/console/room/install': { const refused = await actions.installRoom(); return refused ? bad(refused) : ok(); }

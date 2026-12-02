@@ -115,6 +115,21 @@ export const Config = z.object({
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
   wechat: z.boolean().default(false),
+  /**
+   * 岸：手机端。默认关，在控制台「接入」里打开才起服务。
+   * port 是对外监听端口，secret 是手机地址里的口令；worldIds 是多世界可切换的那些。
+   */
+  an: z.object({
+    port: z.number().default(8899),
+    secret: z.string().default(''),
+    worldIds: z.array(z.string()).default([]),
+    host: z.string().default('0.0.0.0'),
+    busyAfterSec: z.number().default(180),
+    replyTimeoutSec: z.number().default(600),
+    pageTitle: z.string().default('岸'),
+    tunnel: z.string().default(''),
+  }).default({ port: 8899, secret: '', worldIds: [], host: '0.0.0.0', busyAfterSec: 180, replyTimeoutSec: 600, pageTitle: '岸', tunnel: '' })
+    .description('手机端通道：控制台「接入」里打开后起一个带口令的 http 口，手机壳连它'),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
   toast: z.boolean().default(true),
@@ -318,6 +333,8 @@ export function apply(ctx: Context, config: Config): void {
     };
     let qqNative: QqNativeModule | undefined;
     let computer: ComputerModule | undefined;
+    /** 岸：手机端。它自己起 http 服务，控制台开关控制启停。 */
+    let anMod: import('./ecosystem/an/index.js').AnShore | undefined;
     /** Her own browser follows the life line and its console switch; a failure to start is a fault, never a broken plugin. */
     function startComputer(): void {
       if (computer || !power.computerEnabled()) return;
@@ -401,6 +418,36 @@ export function apply(ctx: Context, config: Config): void {
       channels?.stop(); channels = undefined;
       return wechatClosing = closing;
     }
+    /**
+     * 岸：手机端通道。它自己起一个 http 服务（不挂 webServer），
+     * 播客端用 bridge.json 跟她的家说话。开关和端口/口令从 config.an 与控制台覆盖里取。
+     */
+    async function startAn(_current?: LifeRuntime): Promise<void> {
+      if (anMod || !power.anEnabled() || disposed || hostAbort.signal.aborted) return;
+      try {
+        const { createAnShore } = await import('./ecosystem/an/index.js');
+        const created = createAnShore({
+          ctx: lifeCtx,
+          config: { ...config.an, worldId: config.worldId, ...power.anSettings() },
+          dshHome,
+          log: { info: (m: string) => lifeCtx.logger.info(m), warn: (m: string) => lifeCtx.logger.warn(m), error: (m: string) => lifeCtx.logger.error(m) },
+        });
+        created.start();
+        anMod = created;
+        faults.clear('an');
+      } catch (error) {
+        const message = `岸手机端没能启动：${errorText(error)}`;
+        faults.set('an', message);
+        lifeCtx.logger.error(error);
+        anMod = undefined;
+      }
+    }
+    function stopAn(): void {
+      anMod?.stop();
+      anMod = undefined;
+      faults.clear('an');
+    }
+
     /** QQ talks to her through the same home the WeChat channel uses; only the transport differs. */
     async function startQqNative(current: LifeRuntime): Promise<void> {
       const q = config.qqNative;
@@ -480,6 +527,7 @@ export function apply(ctx: Context, config: Config): void {
         if (config.bridge) { bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion }); bridge.start(); }
         if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
         if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
+        if (power.anEnabled()) await startAn(runtime);
         if (disposed || hostAbort.signal.aborted) return;
         startComputer();
         await startCottage();
@@ -512,7 +560,7 @@ export function apply(ctx: Context, config: Config): void {
     const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryTurns: power.memoryTurns, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined, ...(qqSdk.needsRestart() ? { restartRequired: true } : {}) }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined, ...(qqSdk.needsRestart() ? { restartRequired: true } : {}) }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, an: { available: true, enabled: power.anEnabled(), running: anMod !== undefined, ...(anMod ? { status: anMod.status() } : {}) }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -582,11 +630,24 @@ export function apply(ctx: Context, config: Config): void {
           if (patch.qq === false) stopQqNative();
           if (patch.qq === true && life && !restartRequired) await startQqNative(life);
           if (patch.qq === true && life && !restartRequired && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
+          // 岸：手机端。它不依赖生活线，开着就起 http 服务。
+          if (patch.an === false) stopAn();
+          if (patch.an === true) await startAn(life);
+          if (patch.an === true && !anMod) return '手机端模块没能启动，请查看健康状态';
         } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
         finally { sources.invalidate(); }
         faults.clear('wechat');
         if (restartRequired) return { restartRequired: true, message: 'SnowLuma SDK 已安装。请重启 DSH，QQ 会按已保存的开关启用。' };
         return undefined;
+      },
+      /** 手机端设置：改端口/口令/多世界。改了口令或端口要重启服务才生效，直接重启。 */
+      setAn(next) {
+        const refused = power.setAn(next)
+        if (refused) return refused
+        const restart = next.port !== undefined || next.secret !== undefined || next.worldIds !== undefined
+        if (restart && anMod) { stopAn(); if (life) void startAn(life) }
+        sources.invalidate()
+        return undefined
       },
       installRoom: async () => {
         try { await roomPackage.ensure(); faults.clear('room-install'); if (life) await startCottage(); return undefined; }

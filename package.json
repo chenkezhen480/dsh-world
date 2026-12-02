@@ -28,6 +28,11 @@
   },
   "files": [
     "lib",
+    "src/ecosystem/an/index.js",
+    "src/ecosystem/an/index.d.ts",
+    "src/ecosystem/an/web",
+    "src/ecosystem/an/README.md",
+    "src/ecosystem/an/使用说明.md",
     "client",
     "src/ecosystem/wechat/windows",
     "src/ecosystem/README.md",
@@ -52,7 +57,7 @@
     "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0"
   },
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "build": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node scripts/copy-an.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test",
     "test:package": "node scripts/check-package.mjs",

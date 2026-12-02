@@ -1051,6 +1051,53 @@
           h('button', { className: 'dw-btn', disabled: !info.available || busy === name, onClick: function () { flip(name, !info.enabled) } }, info.enabled ? '关闭' : '开启'),
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, !info.available ? info.reason || setup : info.enabled ? onText : offText))
       }
+      /** 手机壳 APK 的下载地址：Release 里的固定链接，点一下就能存。 */
+      var AN_APK = 'https://github.com/lin12318nnn/dsh-world/releases/download/an-shell-v1/an-shore-v1.0.apk'
+      /**
+       * 岸：手机端。开关和微信它们一样；下面是端口/口令的填写，改完重启这条通道。
+       * 开着时给出手机该填的地址（从快照里的局域网地址里挑）。
+       */
+      function anRow() {
+        var a = m.an || {}, st = a.status || {}
+        var portState = useState(String(st.port || 8899)), port = portState[0], setPort = portState[1]
+        var secretState = useState(st.secret || ''), secret = secretState[0], setSecret = secretState[1]
+        var openState = useState(false), open = openState[0], setOpen = openState[1]
+        var addrState = useState(''), addrMsg = addrState[0], setAddrMsg = addrState[1]
+        /** 手机要填的那条地址：局域网里第一个 http 地址 + 口令。 */
+        function phoneAddress() {
+          var urls = list(st.urls), base = st.base || '/an'
+          if (urls.length) return urls[0] + base
+          return 'http://<这台电脑的局域网 IP>:' + (st.port || 8899) + base
+        }
+        function save() {
+          setAddrMsg('')
+          var body = { port: Number(port) }
+          body.secret = secret
+          post('an', body).then(function (result) {
+            setAddrMsg('已保存，通道按新设置重启' + (result && result.message ? '：' + result.message : ''))
+            if (props.onSaved) props.onSaved()
+          }, function (e) { setAddrMsg('保存失败：' + (e.message || e)) })
+        }
+        var state = busy === 'an' ? '切换中…' : !a.enabled ? '已关闭' : a.running ? '运行中' : props.running ? '启动中' : '已开启，世界启动后生效'
+        return h('div', { key: 'an', className: 'dw-setting' },
+          h('span', null, h('b', null, '手机端（岸）'), h('span', { className: 'dw-muted' }, ' · ' + state)),
+          h('button', { className: 'dw-btn', disabled: busy === 'an', onClick: function () { flip('an', !a.enabled) } }, a.enabled ? '关闭' : '开启'),
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } },
+            a.enabled
+              ? '手机装下面的壳，打开填这条地址就能跟她说话：'
+              : '让她住进手机：开启后起一个带口令的地址，手机浏览或装壳连上就能聊、看小屋、翻记录。手机上需要口令才能进，建议设一个。'),
+          a.enabled ? h('div', { className: 'dw-muted', style: { flexBasis: '100%', wordBreak: 'break-all', fontFamily: 'monospace' } }, phoneAddress()) : null,
+          h('div', { style: { flexBasis: '100%', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 } },
+            h('a', { className: 'dw-btn', href: AN_APK, target: '_blank', rel: 'noreferrer', style: { textDecoration: 'none' } }, '下载手机壳 APK'),
+            h('button', { className: 'dw-btn', onClick: function () { setOpen(!open) } }, open ? '收起设置' : '端口 / 口令')),
+          open ? h('div', { style: { flexBasis: '100%', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 } },
+            h('label', { className: 'dw-muted' }, '端口'),
+            h('input', { className: 'dw-input', style: { width: 90 }, value: port, inputMode: 'numeric', onChange: function (e) { setPort(e.target.value) } }),
+            h('label', { className: 'dw-muted' }, '口令'),
+            h('input', { className: 'dw-input', style: { width: 160 }, value: secret, onChange: function (e) { setSecret(e.target.value) } }),
+            h('button', { className: 'dw-btn', onClick: save }, '保存并重启通道')) : null,
+          addrMsg ? h('div', { className: addrMsg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', style: { flexBasis: '100%' }, role: 'status' }, addrMsg) : null)
+      }
       return h(Card, { title: '接入', delay: 270 },
         row('wechat', '微信', m.wechat, '已注册 wechat_chats、wechat_history、wechat_send、wechat_delivery，可先看群聊再发言，并随之启动适配器。关闭会撤掉它们并停掉适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
           '配置里还没允许微信：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 wechat: true，重启 DSH 后这里就能开。微信还要另外准备 Windows 适配器，见 README 的微信一节。'),
@@ -1059,6 +1106,7 @@
         m.computer ? row('computer', '她的浏览器', m.computer, '她有一个自己的 Edge 浏览器，是单独的窗口，登录的是她自己的账号，不用你的鼠标键盘；她学会的操作也存在这里，可以直接再跑。只在她的家里能用。', '她没有自己的浏览器。开启后她下一步就能用；她用电脑也要先开这一项。') : null,
         m.desktop ? desktopRow() : null,
         m.cottage ? row('cottage', '她住进小屋', m.cottage, '她有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，她下一次醒着时会在「别处的动静」里看到（不会叫醒她）。她在哪、在忙什么，小屋里看得到。只在她的家里能用。', '小屋只是画面，她自己看不到也用不了。开启后她才住进去，她的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
+        m.an ? anRow() : null,
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
     /** 她的浏览器：Edge 在不在、她按分类学会了哪些操作、各自最近一次结果；按钮把窗口拿到前面来扫码。 */

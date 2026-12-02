@@ -26,12 +26,10 @@ import { createRequire } from 'node:module'
 
 import { createWorldProbe, validWorldId } from './web/world.js'
 
-export const name = 'dsh-an-shore'
-export const inject = ['agents', 'sessions']
-
 /**
- * 配置 schema 只给设置页用。宿主没解析到 schemastery 时不该连插件都起不来，
- * 所以用 require + try 兜住（profile 里是 hoisted 平铺，正常都能 require 到）。
+ * 岸现在由 dsh-world 的 createAnModule 按控制台开关拉起，不再是一个独立 Cordis 插件：
+ * 配置 schema 挪进了 dsh-world 的 Config，这里只留核心逻辑和一个显式 start/stop 的工厂。
+ * 聊天、多世界隔离、表情/照片、pet、小屋代理这些原样保留，改的只是生命周期那几处。
  */
 const pluginRequire = createRequire(import.meta.url)
 
@@ -42,32 +40,6 @@ try {
 } catch {
   sharp = undefined
 }
-let Schema
-try {
-  const loaded = pluginRequire('schemastery')
-  Schema = loaded?.default ?? loaded
-} catch {
-  Schema = undefined
-}
-
-export const Config = Schema
-  ? Schema.object({
-      worldId: Schema.string().default('default').description('接哪个 dsh-world 世界（默认 default）。多个世界时这是默认打开的那个。'),
-      worldIds: Schema.array(Schema.string())
-        .default([])
-        .description('还可以切到哪些世界（多世界）。留空就只连 worldId 一个。'),
-      host: Schema.string().default('0.0.0.0').description('监听地址。默认 0.0.0.0 手机才连得到；只给本机用就填 127.0.0.1。'),
-      port: Schema.number().default(8899).description('监听端口。手机地址里的端口就是它。'),
-      secret: Schema.string().default('').description('手机地址里那段口令；留空等于不设防。'),
-      busyAfterSec: Schema.number().default(180).description('多少秒还没回话就告诉她「她在忙」（不发话，只改页面上的提示）。'),
-      replyTimeoutSec: Schema.number().default(600).description('最多等多少秒，超过就报「等了太久」。'),
-      pageTitle: Schema.string().default('岸').description('页头那个名字。'),
-      tunnel: Schema.string()
-        .default('cloudflare')
-        .description("跨网用的隧道：'cloudflare' = 启动时自动拉 cloudflared 开一条 quick tunnel（地址每次变）；'' = 只留局域网。"),
-      cloudflaredPath: Schema.string().default('').description('cloudflared.exe 的路径；留空就找 <插件目录>/bin 和本机已知位置。'),
-    })
-  : undefined
 
 const DEFAULTS = {
   worldId: 'default',
@@ -84,19 +56,21 @@ const DEFAULTS = {
 
 const RESULT_KEEP_MS = 30 * 60_000
 
-export function apply(ctx, config = {}) {
+/**
+ * 岸的核心工厂。deps：
+ *   ctx      —— 只用来 ctx.on('session/event')，start 时挂、stop 时撤；
+ *   config   —— 端口/口令/世界等，由 createAnModule 把配置默认值和控制台改过的合并后给出；
+ *   log      —— 宿主日志；不给就退回 console；
+ *   dshHome  —— 数据根，跟宿主用同一个，免得手机读到的世界和插件写的不是同一处。
+ * 返回 { start, stop, status }：start 起 http 服务并挂事件监听，stop 关服务、撤监听、停隧道。
+ */
+export function createAnShore(deps) {
+  const { ctx, config = {}, dshHome } = deps
   const opts = { ...DEFAULTS, ...(config ?? {}) }
-  if (!validWorldId(opts.worldId)) {
-    ctx.logger?.error?.(`[dsh-an-shore] worldId 非法：${JSON.stringify(opts.worldId)}，插件不启动`)
-    return
-  }
-  const log = {
-    info: (message) => (ctx.logger?.info ? ctx.logger.info(message) : console.info(message)),
-    warn: (message) => (ctx.logger?.warn ? ctx.logger.warn(message) : console.warn(message)),
-    error: (message) => (ctx.logger?.error ? ctx.logger.error(message) : console.error(message)),
-  }
+  if (!validWorldId(opts.worldId)) throw new Error(`worldId 非法：${JSON.stringify(opts.worldId)}`)
+  const log = deps.log ?? { info: console.info, warn: console.warn, error: console.error }
 
-  const world = createWorldProbe()
+  const world = createWorldProbe(dshHome)
   /**
    * 多世界：请求里用 ?w=<worldId> 指定，没给就用配置里的默认那个。
    * 用 AsyncLocalStorage 存，省得把 worldId 顺着二十来个函数签名一路传下去。
@@ -1571,28 +1545,21 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       }
     }
   })
+  // 生命周期不再挂在 ctx.effect 上：控制台开关决定 start/stop，关掉开关不必卸载整个插件。
+  let lastError = null
+  let listening = false
+  let disposed = false
+  let disposeEvent
+  let gcTimer
   server.on('error', (error) => {
-    log.error(`[dsh-an-shore] 端口 ${opts.host}:${opts.port} 起不来：${error?.message ?? error}`)
+    lastError = error?.message ?? String(error)
+    log.error(`[dsh-an-shore] 端口 ${opts.host}:${opts.port} 起不来：${lastError}`)
   })
-
-  ctx.effect(() => {
-    server.listen(opts.port, opts.host, () => {
-      const urls = lanUrls()
-      log.info(`[dsh-an-shore] ${opts.pageTitle} 的门开了：${opts.host}:${opts.port}${base}`)
-      for (const url of urls) log.info(`[dsh-an-shore] 手机地址：${url}`)
-      if (!opts.secret) log.warn('[dsh-an-shore] 没设 secret，同一个网络里谁都能连进来；建议在配置里填一段口令')
-    })
-    return () => {
-      for (const job of jobs.values()) if (job.timer) clearTimeout(job.timer)
-      server.close()
-    }
-  }, 'dsh-an-shore 手机口')
 
   // ---- 跨网：启动时顺手拉一条 cloudflared quick tunnel（不用手动起任何东西） ----
   const tunnel = { on: false, url: undefined, since: undefined, restarts: 0, lastError: undefined, exe: undefined }
   let tunnelChild
   let tunnelTimer
-  let disposed = false
 
   function resolveCloudflared() {
     const candidates = [
@@ -1689,27 +1656,76 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     tunnel.restarts = 0
   }
 
-  ctx.effect(() => {
-    startTunnel()
-    return () => {
-      disposed = true
-      if (tunnelTimer) clearTimeout(tunnelTimer)
-      stopTunnel()
+  /** 起服务、挂事件监听、开隧道。端口被占用等启动失败会 reject，由上层登记成故障。 */
+  function start() {
+    if (listening || disposed) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const fail = (error) => {
+        server.removeListener('error', fail)
+        reject(error)
+      }
+      server.once('error', fail)
+      server.listen(opts.port, opts.host, () => {
+        server.removeListener('error', fail)
+        listening = true
+        lastError = null
+        const urls = lanUrls()
+        log.info(`[dsh-an-shore] ${opts.pageTitle} 的门开了：${opts.host}:${opts.port}${base}`)
+        for (const url of urls) log.info(`[dsh-an-shore] 手机地址：${url}`)
+        if (!opts.secret) log.warn('[dsh-an-shore] 没设 secret，同一个网络里谁都能连进来；建议在控制台填一段口令')
+        // 她的回话靠这条事件流认领；stop 时撤掉，关掉开关就不再听。
+        disposeEvent = ctx.on('session/event', onSessionEvent)
+        gcTimer = setInterval(() => {
+          const now = Date.now()
+          for (const [id, job] of jobs) if (now - job.at > RESULT_KEEP_MS) jobs.delete(id)
+          for (const box of inboxes.values()) {
+            while (box.items.length && now - box.items[0].at > RESULT_KEEP_MS) box.items.shift()
+          }
+        }, 5 * 60_000)
+        gcTimer.unref?.()
+        startTunnel()
+        resolve()
+      })
+    })
+  }
+
+  /** 关服务、撤监听、停隧道、清掉还在等的计时器；幂等。 */
+  function stop() {
+    if (disposed) return
+    disposed = true
+    listening = false
+    if (disposeEvent) { disposeEvent(); disposeEvent = undefined }
+    if (gcTimer) { clearInterval(gcTimer); gcTimer = undefined }
+    for (const job of jobs.values()) {
+      if (job.timer) clearTimeout(job.timer)
+      if (job.busyTimer) clearTimeout(job.busyTimer)
     }
-  }, 'dsh-an-shore 跨网隧道')
+    if (tunnelTimer) clearTimeout(tunnelTimer)
+    stopTunnel()
+    server.close()
+  }
 
-  // 她的回话靠这条事件流认领
-  ctx.on('session/event', onSessionEvent)
-
-  setInterval(() => {
-    const now = Date.now()
-    for (const [id, job] of jobs) if (now - job.at > RESULT_KEEP_MS) jobs.delete(id)
-    for (const box of inboxes.values()) {
-      while (box.items.length && now - box.items[0].at > RESULT_KEEP_MS) box.items.shift()
+  /** 控制台快照要的那几样：开没开、端口口令、手机地址、隧道和最近一次错。 */
+  function status() {
+    return {
+      running: listening,
+      port: opts.port,
+      host: opts.host,
+      secret: opts.secret,
+      worldId: opts.worldId,
+      worldIds: configuredWorlds(),
+      base,
+      urls: lanUrls(),
+      publicUrl: tunnel.url ? `${tunnel.url}${base}` : null,
+      tunnel: { mode: settings.tunnel || 'off', on: tunnel.on, lastError: tunnel.lastError ?? null },
+      pageTitle: settings.pageTitle,
+      listen: settings.listen,
+      lastError,
+      queued: laneOf().queue.length,
     }
-  }, 5 * 60_000).unref?.()
+  }
 
-  log.info('[dsh-an-shore] 已装好；手机地址见 /diag 或启动日志')
+  return { start, stop, status }
 }
 
 function escapeHtml(text) {

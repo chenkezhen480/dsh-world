@@ -4,7 +4,7 @@ import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 
-interface WorldSettings { running: boolean; dailyBudget?: number; memoryTurns?: number; coldHours?: number; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+interface WorldSettings { running: boolean; dailyBudget?: number; memoryTurns?: number; coldHours?: number; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; anEnabled?: boolean; anSettings?: { port?: number; secret?: string; worldIds?: string[] }; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
 /** How many of the newest turns the memory block carries when nothing else is set. */
 export const DEFAULT_MEMORY_TURNS = 100;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
@@ -47,6 +47,8 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(typeof stored?.computerEnabled === 'boolean' ? { computerEnabled: stored.computerEnabled } : {}),
     ...(typeof stored?.desktopEnabled === 'boolean' ? { desktopEnabled: stored.desktopEnabled } : {}),
     ...(typeof stored?.cottageEnabled === 'boolean' ? { cottageEnabled: stored.cottageEnabled } : {}),
+    ...(typeof stored?.anEnabled === 'boolean' ? { anEnabled: stored.anEnabled } : {}),
+    ...(anSettingsOf(stored?.anSettings) ? { anSettings: anSettingsOf(stored?.anSettings) } : {}),
     ...(stored?.compactAfterReview === false ? { compactAfterReview: false } : {}),
     ...(stored?.compactionSwapped === true ? { compactionSwapped: true } : {}),
     ...(stored?.consoleSwitchesOnly === true ? { consoleSwitchesOnly: true } : {}),
@@ -127,10 +129,30 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     desktopEnabled: () => settings.desktopEnabled === true,
     /** Her life in the cottage (the cottage tool and its news): off until someone turns it on. */
     cottageEnabled: () => settings.cottageEnabled === true,
-    setModules(next: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; cottage?: boolean }): void {
-      const { wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
-      const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true;
-      save({ ...rest, wechatEnabled: wechat, ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
+    /** 手机端：默认关，控制台打开才起服务。 */
+    anEnabled: () => settings.anEnabled === true,
+    /** 控制台改过端口/口令/多世界，覆盖 config 里的默认值。 */
+    anSettings: () => settings.anSettings,
+    setAn(next: { enabled?: boolean; port?: number | null; secret?: string | null; worldIds?: string[] | null }): string | undefined {
+      if (next.port !== undefined && next.port !== null && !validAnPort(next.port)) return '端口要 1024 到 65535 之间的整数';
+      if (next.worldIds !== undefined && next.worldIds !== null && !next.worldIds.every(validWorldId)) return '世界 id 只能字母数字和 - _';
+      const anCurrent = anSettingsOf(settings.anSettings) ?? {};
+      const port = next.port === undefined ? anCurrent.port : next.port ?? undefined;
+      const secret = next.secret === undefined ? anCurrent.secret : next.secret ?? undefined;
+      const worldIds = next.worldIds === undefined ? anCurrent.worldIds : next.worldIds ?? undefined;
+      const anNext = anSettingsOf({ port, secret, worldIds });
+      const { anEnabled: _a, anSettings: _b, ...rest } = settings;
+      save({
+        ...rest,
+        ...(next.enabled === undefined ? (settings.anEnabled === true ? { anEnabled: true } : {}) : next.enabled ? { anEnabled: true } : {}),
+        ...(anNext ? { anSettings: anNext } : {}),
+      });
+      return undefined;
+    },
+    setModules(next: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; cottage?: boolean; an?: boolean }): void {
+      const { wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, anEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
+      const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true, an = next.an ?? anEnabled === true;
+      save({ ...rest, wechatEnabled: wechat, ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(an ? { anEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
     },
     /** Her evening look back and her morning wake when nothing is pending; the configured `fallbackWakeTime` is the morning's default. */
     reviewTime: () => settings.reviewTime ?? DEFAULT_REVIEW_TIME,
@@ -175,6 +197,20 @@ export const validWechatBuffer = (value: unknown): value is number => typeof val
 export const validWechatPartner = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 export const validInboxIgnore = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= MAX_INBOX_IGNORE && value.every(name => typeof name === 'string' && name.trim().length <= MAX_INBOX_NAME);
+/** 手机端监听端口：1024 以下要管理员权限，65535 以上不存在。 */
+export const validAnPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65535;
+/** 世界 id 与 an 模块的校验一致（字母数字和 - _）。 */
+export const validWorldId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+/** 只留下真正设过的字段；全空就当没设置过，回落到 config 的默认值。 */
+export function anSettingsOf(raw: unknown): { port?: number; secret?: string; worldIds?: string[] } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const one = raw as { port?: unknown; secret?: unknown; worldIds?: unknown };
+  const out: { port?: number; secret?: string; worldIds?: string[] } = {};
+  if (validAnPort(one.port)) out.port = one.port;
+  if (typeof one.secret === 'string') out.secret = one.secret;
+  if (Array.isArray(one.worldIds) && one.worldIds.every(validWorldId)) out.worldIds = one.worldIds as string[];
+  return Object.keys(out).length ? out : undefined;
+}
 /** Trimmed, blanks dropped, and each name once: the inbox matches without regard to case. */
 function inboxNames(names: readonly string[]): string[] {
   const kept = new Map<string, string>();
