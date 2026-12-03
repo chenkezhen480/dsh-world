@@ -228,14 +228,14 @@ export function createNativeBridge(deps: {
     // 她说过 [安静] 的线，这段时间里敲门只回一句「记下了」，不去打扰她。
     const quiet = quietUntil.get(threadId) ?? 0;
     if (quiet > Date.now()) { send(ws, { kind: 'reply', threadId, text: '', hold: true }); return; }
-    // kind 缺省也算「一句话」：对面很可能只会写 {"text":"…"}，不该因为少一个字段就把它当空气。
-    if (kind === '' || kind === 'message') remember(threadId, from, text);
     relayed += 1;
     // 一条新线第一次说话，那间屋子要从零搭上下文（快照、人设、回忆），实测比 200 秒长。
     // 先给对面一个「收下了、她在想」，否则门外分不出「她在想」和「她根本没收到」。
     send(ws, { kind: 'reply', threadId, text: '', hold: true });
     enqueue(threadId, async () => {
       const said = await oneTrip(threadId, text || '（门外没写什么）', from, kind === 'ring');
+      // 入站话术在发给本轮后再记进上下文，避免当轮 recall 重复出现当前句或并发句抢跑串轮（L-01）。
+      if (kind === '' || kind === 'message') remember(threadId, from, text);
       if (said.quiet) quietUntil.set(threadId, Date.now() + QUIET_AFTER_SILENCE_MS);
       if (said.words) {
         remember(threadId, '她', said.words);
@@ -274,7 +274,15 @@ export function createNativeBridge(deps: {
         deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
         ws.on('message', data => {
           let frame: Frame;
-          try { frame = JSON.parse(String(data)) as Frame; }
+          try {
+            const parsed: unknown = JSON.parse(String(data));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              refused += 1;
+              send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
+              return;
+            }
+            frame = parsed as Frame;
+          }
           catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
           // 口令写在 URL 里时 greeted 一上来就是 true，对面（qq-line.js 就是）还会再发一条 hello ——
           // 那条不该落进 handle() 被当成空句子，而该照握手回一句 ready。

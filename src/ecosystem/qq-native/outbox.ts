@@ -6,7 +6,7 @@ interface Pending<T> { item: T; tries: number; since: number }
 export function createOutbox<T>(options: {
   send(item: T): Promise<void>;
   retryable?(error: unknown): boolean;
-  /** Recheck policy before a queued item is sent. */
+  /** Check current policy before both initial sends and retries. */
   stillAllowed?(item: T): boolean;
   dropped(item: T, reason?: 'ttl' | 'stop' | 'cancelled' | 'error', error?: unknown): void;
   intervalMs?: number; ttlMs?: number; restoreTtlMs?: number; maxTries?: number;
@@ -66,6 +66,10 @@ export function createOutbox<T>(options: {
     /** Sends immediately. When the transport has not sent it and can retry, queues it. */
     async send(item: T): Promise<boolean> {
       if (stopped) return false;
+      if (options.stillAllowed && !options.stillAllowed(item)) {
+        options.dropped(item, 'cancelled');
+        return false;
+      }
       const current = epoch;
       try { await options.send(item); return true; }
       catch (error) {

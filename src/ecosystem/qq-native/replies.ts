@@ -88,15 +88,48 @@ export function isSilentReply(raw: string): boolean {
   return stripped !== text && INVISIBLE_ONLY.test(stripped);
 }
 
+function shieldFencedCode(input: string) {
+  const text = input.replace(/\r\n/g, '\n');
+  const blocks: string[] = [];
+  let prefix = '\uE000';
+  while (text.includes(prefix)) prefix += '\uE000';
+  let masked = '';
+  let cursor = 0;
+  let fence: { marker: string; start: number } | undefined;
+  const save = (start: number, end: number) => {
+    masked += text.slice(cursor, start) + `${prefix}${blocks.length}\uE001`;
+    blocks.push(text.slice(start, end));
+    cursor = end;
+  };
+  for (const match of text.matchAll(/^ {0,3}(\x60{3,}|~{3,})([^\n]*)/gm)) {
+    const marker = match[1]!;
+    const rest = match[2]!;
+    if (!fence) {
+      if (marker[0] === '\x60' && rest.includes('\x60')) continue;
+      fence = { marker, start: match.index };
+    } else if (marker[0] === fence.marker[0] && marker.length >= fence.marker.length && !rest.trim()) {
+      save(fence.start, match.index + match[0].length);
+      fence = undefined;
+    }
+  }
+  if (fence) save(fence.start, text.length);
+  const token = new RegExp(`${prefix}(\\d+)\uE001`, 'g');
+  return {
+    text: masked + text.slice(cursor),
+    restore: (value: string) => value.replace(token, (_token, index: string) => blocks[Number(index)]!),
+  };
+}
+
 /**
  * 读她的回答。先摘出单独发送的 `[[sticker:…]]` 与 `[[qzone:…]]`，再按空行拆段；
  * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
 export function planReply(raw: string): ReplyPlan {
-  const cleaned = stripHostNoise(raw).replace(SILENT_MARK, '').trim();
+  const code = shieldFencedCode(raw);
+  const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
   const stickers: string[] = [], qzone: string[] = [];
-  const body = cleaned.replace(ACTION_MARK, (_full, kind: string, value: string) => {
+  const body = masked.replace(ACTION_MARK, (_full, kind: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed) {
       if (kind === 'sticker') stickers.push(trimmed);
@@ -166,5 +199,10 @@ export function planReply(raw: string): ReplyPlan {
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
   }
-  return { messages, stickers, qzone, forwards };
+  return {
+    messages: messages.map(message => typeof message === 'string' ? code.restore(message)
+      : message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part)),
+    stickers, qzone,
+    forwards: forwards.map(forward => ({ ...forward, content: code.restore(forward.content) })),
+  };
 }

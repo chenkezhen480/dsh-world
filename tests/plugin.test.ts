@@ -23,7 +23,7 @@ import { extractConversationRecords } from '../src/archive.ts';
 import { record } from './fixtures.ts';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap { 'test-schedule': { kind: 'test-schedule' } } }
 
 // The plugin asks npm for a newer release when it starts; these tests never leave the machine, so npm is not there.
@@ -1521,6 +1521,58 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   await until(async () => connections === 2, 'QQ re-enabled');
   assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules.qq, { available: true, enabled: true, running: true });
   assert.equal(errors.length, 0);
+});
+
+test('QQ owner mode uses the current explicit owner and never promotes the first allowed private chat', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('reply'); });
+  isolateHome(t, root);
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  cleanup.push(() => new Promise<void>(resolve => server.close(resolve)));
+  let wire: WebSocket | undefined;
+  server.on('connection', socket => {
+    wire = socket;
+    socket.on('message', raw => {
+      const { echo } = JSON.parse(String(raw));
+      socket.send(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 99 }, echo }));
+    });
+  });
+  const { routes } = provideLifeHost(ctx);
+  const world = '/dsh-world/worlds/fish';
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: {
+    enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    supervise: false, allowPrivate: ['100', '200'], batchQuietMs: 0, forwardOwn: false, bindHomeSession: 'owner',
+  } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  await consolePost(routes, world + '/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  assert.ok(homeSessionId);
+  await consolePost(routes, world + '/console/modules', { qq: true });
+  await until(async () => wire !== undefined, 'QQ connected');
+  let id = 1000;
+  async function sessionFor(sender: number, message: string) {
+    const start = requests.length;
+    wire!.send(JSON.stringify({ time: Math.floor(Date.now() / 1000), self_id: 9, post_type: 'message',
+      message_type: 'private', sub_type: 'friend', message_id: id++, user_id: sender, message,
+      sender: { user_id: sender, nickname: String(sender) } }));
+    const matching = () => requests.slice(start).find(request => textOf(request).includes(message));
+    await until(async () => matching() !== undefined, message);
+    return matching()!.sessionId;
+  }
+  assert.notEqual(await sessionFor(100, '没有设置主人的私聊'), homeSessionId);
+  const setOwner = async (ownerQQ: string) => {
+    const result = await routeCall(routes, world + '/qq', world + '/qq/native',
+      { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ ownerQQ }));
+    assert.equal(result.status, 200);
+  };
+  await setOwner('100');
+  assert.equal(await sessionFor(100, '最初的主人私聊'), homeSessionId);
+  await setOwner('200');
+  assert.notEqual(await sessionFor(100, '原主人已更换'), homeSessionId);
+  assert.equal(await sessionFor(200, '新的主人私聊'), homeSessionId);
 });
 
 test('the config takes outlets by name with the kinds they want; the bridge is off and the toast on unless set', () => {

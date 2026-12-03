@@ -32,6 +32,7 @@ import { WIKI_FOLDER } from './wiki.ts';
 import { createNotes, NOTE_FILE } from './notes.ts';
 import { createElsewhere } from './elsewhere.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
+import { usesQqHome } from './ecosystem/qq-native/routing.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
 import { createConsoleDoors, discoverSnowlumaHome } from './ecosystem/qq/panel.ts';
 import { createMemory } from './memory.ts';
@@ -175,11 +176,16 @@ export function apply(ctx: Context, config: Config): void {
   const store = createArchiveStore({ ...config, root: dshHome }, faults);
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config as LegacyModuleConfig);
   const memoryConfig = { ...config, archiveScope: power.archiveScope() };
+  let qqNative: QqNativeModule | undefined;
+  const qqOwner = () => qqNative?.currentOwner() ?? config.qqNative?.ownerQQ ?? '';
   /** Her partner's own accounts elsewhere: the QQ owner from the config, and the WeChat chat chosen in the console. */
-  const partnerAccounts = (): ReadonlySet<string> => new Set([
-    ...config.qqNative?.ownerQQ ? [`qq:${config.qqNative.ownerQQ}`] : [],
-    ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
-  ]);
+  const partnerAccounts = (): ReadonlySet<string> => {
+    const owner = qqOwner();
+    return new Set([
+      ...owner ? [`qq:${owner}`] : [],
+      ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
+    ]);
+  };
   let photoStore: PhotoStore | undefined;
   const photos = () => {
     try { photoStore ??= createPhotoStore(worldDir); faults.clear('photos'); return photoStore; }
@@ -325,7 +331,6 @@ export function apply(ctx: Context, config: Config): void {
       if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天待核对`);
       return messages;
     };
-    let qqNative: QqNativeModule | undefined;
     let computer: ComputerModule | undefined;
     /** Her own browser follows the life line and its console switch; a failure to start is a fault, never a broken plugin. */
     function startComputer(): void {
@@ -428,12 +433,9 @@ export function apply(ctx: Context, config: Config): void {
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
           sessionKey: id => store.channelKey(id),
-          // `none` keeps private test traffic out of her real home, as groups are by default.
-          home: identity => {
-            const bind = q.bindHomeSession ?? 'owner';
-            if (identity.conversationType === 'group') return bind === 'all' ? current.home() : groupSessions.open(identity);
-            return bind === 'none' ? groupSessions.open(identity) : current.home();
-          },
+          // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.
+          home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner())
+            ? current.home() : groupSessions.open(identity),
           logger: lifeCtx.logger,
           stateFile: join(options.roomDir, '..', 'qq-native.json'),
           config: () => ({
