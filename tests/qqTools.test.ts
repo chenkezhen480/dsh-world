@@ -205,3 +205,73 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
     assert.equal(homeAgent.ctx.tools.get(name, homeAgent), undefined);
   }
 });
+
+test('被某个 QQ 会话叫醒的这一轮，qq_send 发往当前会话会被拦截避免重复发两条，但戳一戳与发往别的会话照常放行（#93）', async t => {
+  const sent: Array<{ kind: string; to: string; parts: unknown }> = [];
+  const pokes: Array<{ groupId?: string; userId: string }> = [];
+  let onGroupMessage: ((msg: unknown) => void) | undefined;
+  let toolSendResult = '';
+  let otherChatResult = '';
+  let pokeResult = '';
+
+  const { ctx, cleanup } = await hostFixture(t, async function* () {
+    const tool = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
+    const tctx = { agent: homeAgent } as unknown as Parameters<typeof tool.execute>[1];
+    toolSendResult = await tool.execute({ action: 'message', kind: 'group', targetId: '200', text: '工具里想再发一遍' }, tctx) as string;
+    otherChatResult = await tool.execute({ action: 'message', kind: 'private', targetId: '100', text: '去私聊通知一下' }, tctx) as string;
+    pokeResult = await tool.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, tctx) as string;
+    yield* textResponse('这是最终回复');
+  });
+
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('home-93'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const qq = createQqNativeModule({
+    ctx,
+    home: async () => homeAgent,
+    inWorld: s => s.id === homeAgent.id,
+    logger: quiet,
+    config: () => ({
+      enabled: true, wsUrl: 'ws://127.0.0.1:1', accessToken: '',
+      allowPrivate: ['100'], ownerQQ: '100', allowGroups: ['200'],
+      autoReply: true, contextMessages: 6, batchQuietMs: 0,
+      groupTrigger: 'all', groupTriggers: {}, groupKeywords: [],
+      mutedUntil: '', forwardOwn: false, aliases: {},
+      snowlumaHome: '', supervise: false,
+      bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
+      bindHomeSession: 'owner',
+    }),
+    transport: opts => {
+      onGroupMessage = opts.onGroupMessage;
+      return {
+        start: async () => {},
+        stop: async () => {},
+        getState: () => 'online',
+        sendGroup: async (to, parts) => { sent.push({ kind: 'group', to, parts }); return { messageId: 'g1' }; },
+        sendPrivate: async (to, parts) => { sent.push({ kind: 'private', to, parts }); return { messageId: 'p1' }; },
+        sendPoke: async target => { pokes.push(target); },
+      };
+    },
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  onGroupMessage?.({
+    kind: 'group', messageId: 'm-93', groupId: '200', userId: '101', selfId: '999',
+    text: '在吗', time: Math.floor(Date.now() / 1000),
+    sender: { nickname: '群友' }, segments: [{ type: 'text', data: { text: '在吗' } }],
+  });
+  for (let i = 0; i < 60 && !sent.some(s => s.kind === 'group'); i++) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+
+  assert.match(toolSendResult, /直接把要说的话写在最终回复里/);
+  assert.match(otherChatResult, /已发送 QQ 私聊消息到 100/);
+  assert.match(pokeResult, /发送戳一戳/);
+  assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
+  assert.deepEqual(sent.filter(s => s.kind === 'group'), [{ kind: 'group', to: '200', parts: '这是最终回复' }]);
+  assert.deepEqual(sent.filter(s => s.kind === 'private'), [{ kind: 'private', to: '100', parts: '去私聊通知一下' }]);
+
+  // Turn ended: idle qq_send to group 200 works again
+  const tool = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
+  const idleRes = await tool.execute({ action: 'message', kind: 'group', targetId: '200', text: '回合外主动发一句' }, { agent: homeAgent } as unknown as Parameters<typeof tool.execute>[1]) as string;
+  assert.match(idleRes, /已发送 QQ 群消息到 200/);
+});

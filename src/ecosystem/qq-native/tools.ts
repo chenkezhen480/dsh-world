@@ -41,6 +41,7 @@ export interface QqToolsDeps {
   setMsgEmojiLike?(messageId: string, emojiId: string): Promise<void>;
   getGroupMemberList?(groupId: string): Promise<Array<{ userId: string; nickname: string; card: string; role: string }>>;
   resolveIncomingFile?(given: string): string;
+  activeReplyTarget?(): string | undefined;
 }
 
 /** Builds scoped Agent tools (`qq_chats`, `qq_history`, `qq_send`) for proactive QQ reading and messaging. */
@@ -175,7 +176,7 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_send',
-      description: '主动向 qq_chats 列出的白名单 QQ 群或私聊发消息、戳一戳，或发 QQ 空间说说。发消息支持文本空行分段以及 [[img:路径]]、[[at:qq]]、[[reply:id]]、[[face:id]]、[[voice:路径]]、[[video:路径]]、[[file:路径]]、[[sticker:...]] 标记。',
+      description: '主动向 qq_chats 列出的白名单 QQ 群或私聊发消息、戳一戳，或发 QQ 空间说说（支持 [[img:路径]]、[[at:qq]]、[[reply:id]]、[[face:id]]、[[voice:路径]]、[[video:路径]]、[[file:路径]]、[[sticker:...]] 标记）。被某个 QQ 会话叫醒的这一轮，直接把话写在最终回复里就会自动发过去，不要再用 qq_send 发往当前会话，以免重复发两条；qq_send 只用于发往别的会话或非 QQ 触发时主动找人。',
       parameters: {
         action: { type: 'string', description: "动作类型：'message'（默认）、'poke' 或 'qzone'" },
         kind: { type: 'string', description: "目标类型（message/poke 必填）：'group' 或 'private'" },
@@ -209,6 +210,9 @@ export function createQqTools(deps: QqToolsDeps) {
         }
 
         if (!text || !text.trim()) throw new Error('发消息必须提供非空 text');
+        if (deps.activeReplyTarget?.() === `${kind}:${targetId}`) {
+          return '这一轮就是由当前 QQ 会话叫醒的：请直接把要说的话写在最终回复里，系统会自动投递，不要再用 qq_send 发往当前会话，以免重复发送两条。';
+        }
         if (!await deps.sendMessage(kind, targetId, text)) return '部分或全部内容尚未确认送达，请查看 QQ 通道状态。';
         deps.markRead(kind, targetId);
         return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。`;
