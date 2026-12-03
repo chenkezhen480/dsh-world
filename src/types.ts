@@ -51,10 +51,6 @@ export interface WorldConfig {
     forwardOwn?: boolean;
     /** 白名单号码的备注（比如 { "100100100": "小林" }），只影响面板显示，不参与任何判定。 */
     aliases?: Record<string, string>;
-    /** SnowLuma 装在哪；空着就靠猜（D:\SnowLuma、C:\SnowLuma、~/SnowLuma）。 */
-    snowlumaHome?: string;
-    /** 看门狗：通道开着时盯住 wsUrl 的端口，不通且没有实例时按 snowlumaHome 拉起。默认开。 */
-    supervise?: boolean;
     /** 阳台：让这台机器上别的程序能跟家里说话（一行一条 JSON 的 WebSocket）。port 为 0 就不开。 */
     bridge?: { port?: number; token?: string; title?: string; contextMessages?: number };
   };

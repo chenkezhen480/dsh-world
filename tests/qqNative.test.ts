@@ -66,8 +66,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   mutedUntil: '',
   forwardOwn: true,
   aliases: {},
-  snowlumaHome: '',
-  supervise: false,
   bindHomeSession: 'none',
   groupTrigger: 'mention',
   groupTriggers: {},

@@ -78,7 +78,7 @@ test('the client registers the world console settings section under the bundle i
   const card = text(react.createElement(tested.Qq, { native }));
   assert.match(card, /我连着 ws:\/\/127\.0\.0\.1:3003/);
   assert.match(card, /收 2 个会话 · 发 3 条 · 挡下 2 · 会自己回/);
-  assert.match(card, /打开 SnowLuma 控制台/);
+  assert.doesNotMatch(card, /SnowLuma/, 'SnowLuma 专用面板与拉起按钮已移除');
   assert.doesNotMatch(card, /QQ Bridge/, '那扇门跟着桥一起没了，界面上别再留一个点了就出错的按钮');
   assert.doesNotMatch(card, /巡检|桥在跑|拉起桥|停桥/, '桥的那几行不该再出现');
   const muted = text(react.createElement(tested.Qq, { native: { ...native, autoReply: false, blocked: 0 } }));
@@ -138,8 +138,7 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   const qq = open('QQ').find(node => node.type === ui.Qq);
   assert.ok(qq);
   assert.equal(qq.props!.native, snap.native);
-  qq.props!.onNeedPassword('snowluma');
-  assert.ok(render().some(node => node.type === ui.Panel && node.props!.kind === 'snowluma'));
+  assert.equal('Panel' in ui, false);
   const stopped = { ...snap, running: false, wechat: null, native: null };
   at = 0;
   states[0] = 'wechat';

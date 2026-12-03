@@ -33,7 +33,6 @@ import { createNotes, NOTE_FILE } from './notes.ts';
 import { createElsewhere } from './elsewhere.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
-import { createConsoleDoors, discoverSnowlumaHome } from './ecosystem/qq/panel.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
@@ -99,11 +98,6 @@ export const Config = z.object({
     groupKeywords: z.array(z.string()).default([]),
     // 只停嘴不停耳：这个时间之前照收、照记，但不回，到点自己醒。ISO 时间，如 2026-10-28T08:00:00+08:00。
     mutedUntil: z.string().default(''),
-    // SnowLuma 装在哪：控制台那扇门要去它的 config/runtime.json 拿地址与端口。空着就按 D:\SnowLuma、
-    // C:\SnowLuma、~/SnowLuma 挨个认（认「里面有 config/runtime.json」这一条）。
-    snowlumaHome: z.string().default(''),
-    // 看门狗：每 30 秒探一次 wsUrl 的端口，不通且没有实例时才拉起。关掉后面板上的按钮照旧能用。
-    supervise: z.boolean().default(true),
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
     bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用我的家会话'), z.const('all').description('都用我的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
@@ -281,10 +275,8 @@ export function apply(ctx: Context, config: Config): void {
     // Different worlds may edit the same profile or preset on startup.
     const editProfile = (edit: () => Promise<void>) => worlds.profileEdits = worlds.profileEdits.then(edit, edit);
     const permissions = createWorkspacePermissions(lifeCtx, options.roomDir, power);
-    // SnowLuma 的控制台在 OneBot 通道关闭时仍可用。
-    const doors = createConsoleDoors({ worldDir, snowlumaHome: config.qqNative?.snowlumaHome ?? '' });
     const unregisterQq = webServer.register(
-      qqRoute(prefix, config.allowedHosts, doors, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null),
+      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, () => qqNative?.bridgeLine() ?? ''),
     );
     lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
     let life: LifeRuntime | undefined;
@@ -449,8 +441,6 @@ export function apply(ctx: Context, config: Config): void {
             mutedUntil: q.mutedUntil ?? '',
             forwardOwn: q.forwardOwn ?? true,
             aliases: q.aliases ?? {},
-            snowlumaHome: discoverSnowlumaHome(q.snowlumaHome ?? ''),
-            supervise: q.supervise ?? true,
             bridge: {
               port: q.bridge?.port ?? 0,
               token: q.bridge?.token ?? '',

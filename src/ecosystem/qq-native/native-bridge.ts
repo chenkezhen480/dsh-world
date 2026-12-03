@@ -53,8 +53,8 @@ export interface BridgeStatus {
   serving: boolean;
   port: number;
   url: string;
-  token: string;
-  /** 一行现成的启动命令，粘到对面就能接上。 */
+  hasToken: boolean;
+  /** 脱敏后的启动命令模板；完整口令通过写入接口单独复制或看本机文件。 */
   line: string;
   /** 现在连着几条线。 */
   lines: number;
@@ -316,14 +316,19 @@ export function createNativeBridge(deps: {
         serving: server !== undefined,
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
-        token,
-        line: port ? bridgeLine(port, token, deps.script) : '',
+        hasToken: Boolean(token),
+        line: port ? bridgeLine(port, '<口令见本机或点下方复制>', deps.script) : '',
         lines: lines.size,
         threads: [...contexts.keys()],
         received, relayed, spoken, dropped, lastAt, lastError,
         refused, maxLines: MAX_LINES,
         quiet: [...quietUntil].map(([threadId, until]) => ({ threadId, until: new Date(until).toISOString() })),
       };
+    },
+    commandLine(): string {
+      const port = deps.config().port;
+      const secret = token || deps.config().token || readToken();
+      return port ? bridgeLine(port, secret, deps.script) : '';
     },
   };
 }
