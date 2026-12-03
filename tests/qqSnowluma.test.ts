@@ -399,3 +399,31 @@ test('文件发送：主路径与流式兜底都失败时保留主路径报错�
     (err: unknown) => err instanceof OneBotApiError && err.message.includes('file not accessible') && err.message.includes('action not found'),
   );
 });
+
+test('停止后的 OneBot 队列不再重连发送，图文混合消息在文件不存在时不提前发出文字（M-16）', async t => {
+  const actions: string[] = [];
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', raw => {
+    const { action, echo } = JSON.parse(String(raw));
+    actions.push(action);
+    socket.send(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 99 }, echo }));
+  }));
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/`, sendDelayMs: 0 });
+  t.after(async () => {
+    await bridge.stop();
+    server.close();
+  });
+  await bridge.start();
+
+  // Missing file in mixed message must fail pre-stat BEFORE sending text
+  await assert.rejects(
+    () => bridge.sendGroup('7001', [{ type: 'text', text: '不该发出的文字' }, { type: 'file', path: path.join(tmpdir(), 'missing-file-xyz-999.txt') }]),
+  );
+  assert.deepEqual(actions, []);
+
+  // After stop(), queued/new send must reject without reconnecting
+  await bridge.stop();
+  await assert.rejects(() => bridge.sendPrivate('1001', '停后不该发出'), /已停止/);
+  assert.deepEqual(actions, []);
+});

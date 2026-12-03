@@ -890,3 +890,78 @@ test('a QQ message that reached her late says how long ago it was sent (#72)', a
   for (let tries = 0; tries < 50 && !requests.length; tries++) await settle(100);
   assert.match(JSON.stringify(requests[0]!.messages), /这条是 30 分钟前发的，不是刚刚说的。/);
 });
+
+test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进入当轮 recall（M-07 / L-01 / H-09）', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('收到啦'); });
+  const bridgeAgent = (await ctx.agents.create({ sessionId: SessionId('bridge-thread'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const channel = createQqNativeModule({
+    ctx,
+    worldId: 'world-a',
+    home: async () => bridgeAgent,
+    config: () => configOf({ bridge: { port: 0, token: 'sec', title: '阳台', contextMessages: 6 } }),
+    logger: quiet,
+    transport: fakeTransport().factory,
+  });
+  // Test createNativeBridge directly for M-07 + L-01 + H-09
+  const dir = mkdtempSync(join(tmpdir(), 'dw-bridge-sec-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bridge = createNativeBridge({
+    ctx,
+    worldId: 'world-a',
+    session: async () => bridgeAgent,
+    config: () => ({ port: 0, token: 'sec', title: '阳台', contextMessages: 6 }),
+    worldDir: dir,
+    script: 'qq-line.js',
+    log: () => {},
+  });
+  // Inject a live port by probing or testing via WebSocket on an ephemeral port
+  const srvPort = await (async () => {
+    const netMod = await import('node:net');
+    const s = netMod.createServer();
+    await once(s.listen(0, '127.0.0.1'), 'listening');
+    const p = (s.address() as { port: number }).port;
+    s.close();
+    return p;
+  })();
+  const liveBridge = createNativeBridge({
+    ctx,
+    worldId: 'world-a',
+    session: async () => bridgeAgent,
+    config: () => ({ port: srvPort, token: 'sec', title: '阳台', contextMessages: 6 }),
+    worldDir: dir,
+    script: 'qq-line.js',
+    log: () => {},
+  });
+  await liveBridge.start();
+  cleanup.push(() => liveBridge.stop());
+  void channel;
+
+  const ws = new WebSocket(`ws://127.0.0.1:${srvPort}/?token=sec`);
+  await once(ws, 'open');
+  const frames: Array<Record<string, unknown>> = [];
+  ws.on('message', raw => { frames.push(JSON.parse(String(raw)) as Record<string, unknown>); });
+
+  // M-07: sending JSON "null" must return error frame without crashing process
+  ws.send('null');
+  for (let i = 0; i < 40 && frames.length === 0; i++) await settle(25);
+  assert.equal(frames[0]?.kind, 'error');
+
+  // L-01: first message must NOT have recall; second message recall has only first turn (not second)
+  ws.send(JSON.stringify({ kind: 'message', threadId: 't1', from: '测试', text: '第一句独立话' }));
+  for (let i = 0; i < 80 && requests.length < 1; i++) await settle(25);
+  const req1Json = JSON.stringify(requests[0]!.messages);
+  assert.doesNotMatch(req1Json, /dsh-world-channel-context/);
+
+  ws.send(JSON.stringify({ kind: 'message', threadId: 't1', from: '测试', text: '第二句独立话' }));
+  for (let i = 0; i < 80 && requests.length < 2; i++) await settle(25);
+  const req2 = requests[1]!.messages;
+  const recallMsg = req2.find(m => m.role === 'user' && (m as { source?: { kind?: string } }).source?.kind === 'dsh-world-channel-context') as { source?: { worldId?: string }; content?: Array<{ text?: string }> } | undefined;
+  assert.ok(recallMsg, 'second turn has recall');
+  assert.equal(recallMsg!.source?.worldId, 'world-a');
+  const recallText = recallMsg!.content?.map(c => c.text ?? '').join('') ?? '';
+  assert.match(recallText, /第一句独立话/);
+  assert.doesNotMatch(recallText, /第二句独立话/);
+
+  ws.close();
+});

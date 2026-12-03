@@ -232,9 +232,12 @@ export function createBridge(options: Loose) {
   let sendChain: Promise<unknown> = Promise.resolve();
 
   function serial<T>(label: string, work: (bot: OneBotWsClient) => Promise<T>): Promise<T> {
-    if (!client) return Promise.reject(new Error(`QQ 桥未启动或已停止，无法${label}`));
+    if (stopped || !client) return Promise.reject(new Error(`QQ 桥未启动或已停止，无法${label}`));
     const bot = client;
-    const task = sendChain.then(() => withTimeout(work(bot), SEND_TIMEOUT_MS, label));
+    const task = sendChain.then(() => {
+      if (stopped || client !== bot) throw new Error(`QQ 桥未启动或已停止，无法${label}`);
+      return withTimeout(work(bot), SEND_TIMEOUT_MS, label);
+    });
     sendChain = task.then(
       () => sleep(sendDelayMs),
       error => {
@@ -248,6 +251,13 @@ export function createBridge(options: Loose) {
   function enqueueSend(kind: 'group' | 'private', targetId: number, parts: Loose) {
     return serial(`发送（${kind}:${targetId}）`, async bot => {
       const { rest, files } = splitFiles(parts);
+      const resolvedFiles: string[] = [];
+      for (const file of files) {
+        const filePath = resolve(String(requirePartField(file, 'path', 'file')));
+        const info = await stat(filePath);
+        if (!info.isFile()) throw new TypeError(`文件不存在或不是普通文件: ${filePath}`);
+        resolvedFiles.push(filePath);
+      }
       let messageId = '';
       const hasText = Array.isArray(rest) ? rest.length > 0 : Boolean(rest);
       if (hasText) {
@@ -257,8 +267,8 @@ export function createBridge(options: Loose) {
           : await bot.call('send_private_msg', { user_id: targetId, message: segments }, SEND_TIMEOUT_MS);
         messageId = String(result?.message_id ?? '');
       }
-      for (const file of files) {
-        await sendLocalFile(bot, kind, targetId, String(requirePartField(file, 'path', 'file')));
+      for (const filePath of resolvedFiles) {
+        await sendLocalFile(bot, kind, targetId, filePath);
       }
       return { messageId };
     });
@@ -356,7 +366,7 @@ export function createBridge(options: Loose) {
       const bot = client;
       client = null;
       if (bot) {
-        try { bot.close(); } catch (error) { log('warn', `关闭 WS 时出错: ${(error as Loose)?.message ?? error}`); }
+        try { bot.dispose(); } catch (error) { log('warn', `关闭 WS 时出错: ${(error as Loose)?.message ?? error}`); }
       }
       setState('closed');
     },
@@ -373,11 +383,22 @@ export function createBridge(options: Loose) {
       return enqueueSend('private', id, parts);
     },
 
-    async getMessage(messageId: string): Promise<{ text: string; userId: string; name: string }> {
+    async getMessage(messageId: string): Promise<{ text: string; userId: string; name: string; messageType?: 'group' | 'private'; groupId?: string; targetId?: string }> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取被引用的消息');
       const data = await withTimeout(client.call('get_msg', { message_id: Number(messageId) }), SEND_TIMEOUT_MS, '取被引用的消息');
       const message = data?.message ?? data?.raw_message ?? '';
-      return { text: segmentsToText(message).replace(/\s+/g, ' ').trim(), userId: String(data?.user_id ?? ''), name: String(data?.sender?.card || data?.sender?.nickname || '') };
+      const rawType = data?.message_type;
+      const messageType = rawType === 'group' || rawType === 'private' ? rawType : undefined;
+      const groupId = data?.group_id != null && String(data.group_id) ? String(data.group_id) : undefined;
+      const targetId = data?.target_id != null && String(data.target_id) ? String(data.target_id) : undefined;
+      return {
+        text: segmentsToText(message).replace(/\s+/g, ' ').trim(),
+        userId: String(data?.user_id ?? ''),
+        name: String(data?.sender?.card || data?.sender?.nickname || ''),
+        ...(messageType ? { messageType } : {}),
+        ...(groupId ? { groupId } : {}),
+        ...(targetId ? { targetId } : {}),
+      };
     },
 
     async getRecordText(messageId: string): Promise<string> {

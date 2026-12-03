@@ -49,10 +49,10 @@ const MAX_INBOUND_FILE_BYTES = 25 * 1024 * 1024;
 const INBOUND_FILE_TIMEOUT_MS = 30_000;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
-/** The file a voice, video or file part carries out of this computer; web addresses leave nothing behind. */
+/** The file an image, voice, video or file part carries out of this computer; web/base64 addresses leave nothing behind. */
 function carriedFile(part: QqPart): string | undefined {
-  const path = part.type === 'file' ? part.path : part.type === 'record' || part.type === 'video' ? part.file : undefined;
-  return path === undefined || /^https?:\/\//i.test(path) ? undefined : path;
+  const path = part.type === 'file' ? part.path : (part.type === 'record' || part.type === 'video' || part.type === 'image') ? part.file : undefined;
+  return path === undefined || /^(?:https?|base64):/i.test(path) ? undefined : path;
 }
 
 /**
@@ -249,7 +249,7 @@ export interface QqTransport {
   sendPrivate(userId: string, parts: string | QqPart[]): Promise<{ messageId: string }>;
   getImage?(file: string): Promise<string>;
   /** 取一条消息的原文和是谁发的（引用用）；测试替身可以不实现，取不到就写明取不到。 */
-  getMessage?(messageId: string): Promise<{ text: string; userId: string; name: string }>;
+  getMessage?(messageId: string): Promise<{ text: string; userId: string; name: string; messageType?: 'group' | 'private'; groupId?: string; targetId?: string }>;
   /** 语音转写（QQ 侧识别）；测试替身可以不实现，转不出就标「未识别」。 */
   getRecordText?(messageId: string): Promise<string>;
   /** 发账号收藏表情（不是消息段，单发一条）；测试替身可以不实现。 */
@@ -293,7 +293,7 @@ export interface QqTransportOptions {
 }
 
 /** One message to send, kept as it was so a retry sends exactly the same. */
-interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' }
+interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' | 'tool' }
 /** What one conversation said while its words were gathering. */
 interface Gathered {
   text: string;
@@ -316,6 +316,7 @@ interface Gathered {
  */
 export function createQqNativeModule(deps: {
   ctx: Context;
+  worldId?: string;
   /** Her world's zone, for the times she reads in a group's earlier messages. */
   timeZone?: string;
   home(identity: SpeakerIdentity): Promise<Agent>;
@@ -344,6 +345,7 @@ export function createQqNativeModule(deps: {
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
     ctx: deps.ctx,
+    ...(deps.worldId ? { worldId: deps.worldId } : {}),
     home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
     inWorld: deps.inWorld,
     timeZone: deps.timeZone,
@@ -440,7 +442,7 @@ export function createQqNativeModule(deps: {
         },
         getContext: contextFor,
         sendMessage: async (kind, targetId, text) => {
-          if (!await say(kind, targetId, text)) return false;
+          if (!await say(kind, targetId, text, { source: 'tool' })) return false;
           const c = settings();
           const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
           presence.markRead(kind, targetId, { name, speaker: '我自己', at: Date.now(), self: true });
@@ -602,6 +604,7 @@ export function createQqNativeModule(deps: {
         : (config.allowPrivate.includes(item.target) || (item.source === 'own' && config.ownerQQ === item.target));
       if (!targetOk) return false;
       if (item.source === 'own') return config.forwardOwn;
+      if (item.source === 'tool') return true;
       return config.autoReply;
     },
     dropped: (_item, reason, error) => {
@@ -622,7 +625,7 @@ export function createQqNativeModule(deps: {
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
-  async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' }): Promise<boolean> {
+  async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' | 'tool' }): Promise<boolean> {
     const plan = planReply(text);
     let confirmed = true;
     let attempted = false;
@@ -632,13 +635,13 @@ export function createQqNativeModule(deps: {
         const m = messages[i]!;
         if (typeof m === 'string') {
           if (m.includes(needle)) {
-            messages[i] = m.replace(needle, replacement);
+            messages[i] = m.replace(needle, () => replacement);
             return true;
           }
         } else {
           for (const part of m) {
             if (part.type === 'text' && part.text.includes(needle)) {
-              part.text = part.text.replace(needle, replacement);
+              part.text = part.text.replace(needle, () => replacement);
               return true;
             }
           }
@@ -849,33 +852,55 @@ export function createQqNativeModule(deps: {
     item.text = item.text.replace(new RegExp(VOICE_MARK.source, 'g'), said ? `[语音：${said}]` : '[语音（未识别）]');
   }
 
+  function quoteBelongsToConversation(
+    quoted: { userId: string; messageType?: 'group' | 'private'; groupId?: string; targetId?: string },
+    identity: SpeakerIdentity,
+  ): boolean {
+    if (identity.conversationType === 'group') {
+      if (quoted.messageType && quoted.messageType !== 'group') return false;
+      if (quoted.groupId && quoted.groupId !== identity.conversationId) return false;
+      if (quoted.messageType === 'group' && !quoted.groupId) return false;
+      return true;
+    }
+    if (quoted.messageType && quoted.messageType !== 'private') return false;
+    if (quoted.groupId) return false;
+    if (quoted.userId && quoted.userId !== identity.conversationId && quoted.userId !== identity.accountId) return false;
+    if (quoted.userId === identity.accountId && quoted.targetId && quoted.targetId !== identity.conversationId) return false;
+    return true;
+  }
+
   /**
    * 引用换成被引用那条的原文，按微信的写法写成【引用】块：谁说的、说了什么，标明是引用（QUOTED_NOTE 跟着这一轮
-   * 的上下文去）。只取这一层，不顺着引用链往回翻；取不到就写明取不到，让她知道这里少了一块。
+   * 的上下文去）。只从原始结构化 segments 解析 reply id 并校验归属当前会话，绝不从纯文本正则提取，防止跨会话套取（H-08）。
    */
   async function resolveQuote(item: Gathered): Promise<void> {
+    const seg = item.segments?.find(s => s?.type === 'reply' && s.data?.id != null && String(s.data.id).trim() !== '');
+    if (!seg) return;
+    const id = String(seg.data!.id).trim();
     const mark = QUOTE_MARK.exec(item.text);
-    if (!mark) return;
-    const id = mark[1]!;
     let reference: ChannelReference;
     try {
       const quoted = await client?.getMessage?.(id);
       if (!quoted) throw new Error('这条通道取不了被引用的消息');
+      if (!quoteBelongsToConversation(quoted, item.identity)) throw new Error('被引用的消息不属于当前会话');
       const text = Array.from(quoted.text.replace(QUOTE_ANY, '[引用消息]')).slice(0, MAX_QUOTED).join('');
       reference = { id, type: 'text', text: text || '（没有文字）', ...(quoted.userId ? { speakerId: `qq:${quoted.userId}` } : {}), ...(quoted.name ? { speakerName: quoted.name } : {}) };
     } catch (error) {
       deps.logger.warn(`QQ 取被引用消息失败: ${errorText(error)}`);
       reference = { id, type: 'other', text: '（取不到原文）', error: errorText(error) };
     }
-    item.text = quotedText(item.text.replace(mark[0], '').trim(), reference);
+    const baseText = mark ? item.text.replace(mark[0], '').trim() : item.text;
+    item.text = quotedText(baseText, reference);
     item.quoted = true;
   }
 
-  /** 将 [转发消息 id=...] 展开为可读的多人聊天摘要，总长受 MAX_FORWARD_CHARS 限制。 */
+  /** 仅从原始结构化 segments 提取转发 id 并展开，绝不从用户纯文本正则匹配（H-08）。 */
   async function resolveForward(item: Gathered): Promise<void> {
+    const seg = item.segments?.find(s => s?.type === 'forward' && (s.data?.id != null || s.data?.resid != null));
+    if (!seg || !client?.getForwardMsg) return;
+    const id = String(seg.data!.id ?? seg.data!.resid ?? '').trim();
+    if (!id) return;
     const mark = FORWARD_MARK.exec(item.text);
-    if (!mark || !client?.getForwardMsg) return;
-    const id = mark[1]!.trim();
     let expansion: string;
     try {
       const nodes = await client.getForwardMsg(id);
@@ -894,7 +919,7 @@ export function createQqNativeModule(deps: {
       deps.logger.warn(`QQ 展开合并转发失败: ${errorText(error)}`);
       expansion = `[转发消息（展开失败：${errorText(error)}）]`;
     }
-    item.text = item.text.replace(mark[0], expansion).trim();
+    item.text = mark ? item.text.replace(mark[0], () => expansion).trim() : `${expansion}\n${item.text}`.trim();
   }
 
   async function downloadInboundFile(url: string, rawName: string, messageId: string): Promise<string> {
@@ -1040,6 +1065,8 @@ export function createQqNativeModule(deps: {
 
   function holdBatch(key: string, gathered: Gathered[], config: QqNativeConfig): boolean {
     if (stopped) return true;
+    const anyAllowed = gathered.some(item => allowed(item.identity, config));
+    if (!anyAllowed) return true;
     if (config.autoReply && !mutedUntil(config)) return false;
     for (const item of gathered) {
       if (allowed(item.identity, config)) rememberWithoutTurn(key, item, config, true);
@@ -1188,6 +1215,7 @@ export function createQqNativeModule(deps: {
     if (nativeBridge || !config.bridge.port) return;
     nativeBridge = createNativeBridge({
       ctx: deps.ctx,
+      ...(deps.worldId ? { worldId: deps.worldId } : {}),
       session: identity => deps.home(identity),
       inWorld: deps.inWorld,
       config: () => {

@@ -94,9 +94,15 @@ export function isSilentReply(raw: string): boolean {
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
 export function planReply(raw: string): ReplyPlan {
-  const cleaned = stripHostNoise(raw).replace(SILENT_MARK, '').trim();
+  const codeBlocks: string[] = [];
+  const masked = stripHostNoise(raw).replace(SILENT_MARK, '').trim().replace(/```[\s\S]*?```/g, match => {
+    const token = `\uE000CODE${codeBlocks.length}\uE001`;
+    codeBlocks.push(match);
+    return token;
+  });
+  const unmask = (value: string) => codeBlocks.length ? value.replace(/\uE000CODE(\d+)\uE001/g, (_m, idx: string) => codeBlocks[Number(idx)] ?? '') : value;
   const stickers: string[] = [], qzone: string[] = [];
-  const body = cleaned.replace(ACTION_MARK, (_full, kind: string, value: string) => {
+  const body = masked.replace(ACTION_MARK, (_full, kind: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed) {
       if (kind === 'sticker') stickers.push(trimmed);
@@ -129,7 +135,7 @@ export function planReply(raw: string): ReplyPlan {
           if (!forwardBody) messages.push(prev);
         }
         if (forwardBody) {
-          forwards.push({ groupId: gid, content: forwardBody });
+          forwards.push({ groupId: gid, content: unmask(forwardBody) });
           rebuilt += gid ? `（以下内容已合并转发到群 ${gid}）` : '（以下内容已合并转发）';
         }
       }
@@ -140,7 +146,7 @@ export function planReply(raw: string): ReplyPlan {
     const parts: QqPart[] = [];
     let last = 0, marked = false, hasReply = false;
     for (const match of chunk.matchAll(MARK)) {
-      if (match.index > last) parts.push({ type: 'text', text: chunk.slice(last, match.index) });
+      if (match.index > last) parts.push({ type: 'text', text: unmask(chunk.slice(last, match.index)) });
       last = match.index + match[0].length;
       const [, kind, rawVal = ''] = match, value = rawVal.trim();
       marked = true;
@@ -159,10 +165,10 @@ export function planReply(raw: string): ReplyPlan {
                 : { type: 'at', qq: value });
     }
     if (!marked) {
-      messages.push(chunk);
+      messages.push(unmask(chunk));
       continue;
     }
-    if (last < chunk.length) parts.push({ type: 'text', text: chunk.slice(last) });
+    if (last < chunk.length) parts.push({ type: 'text', text: unmask(chunk.slice(last)) });
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
   }

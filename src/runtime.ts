@@ -117,8 +117,8 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
-    return source?.kind === 'dsh-world-channel-context' && (!session || !authorize(session));
+    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource || source?.kind === 'dsh-world-channel-context') return !session || !authorize(session, source.worldId);
+    return false;
   };
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const result = await next();

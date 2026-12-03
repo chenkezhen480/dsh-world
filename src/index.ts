@@ -174,11 +174,21 @@ export function apply(ctx: Context, config: Config): void {
   const store = createArchiveStore({ ...config, root: dshHome });
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config as LegacyModuleConfig);
   const memoryConfig = { ...config, archiveScope: power.archiveScope() };
+  let qqNative: QqNativeModule | undefined;
+  /** Live QQ owner QQ (hot-updated via panel, falling back to allowPrivate[0] or static config). */
+  const qqOwner = (): string => {
+    const live = qqNative?.status();
+    if (live) return live.ownerQQ || live.allowPrivateIds[0] || '';
+    return config.qqNative?.ownerQQ || config.qqNative?.allowPrivate?.[0] || '';
+  };
   /** Her partner's own accounts elsewhere: the QQ owner from the config, and the WeChat chat chosen in the console. */
-  const partnerAccounts = (): ReadonlySet<string> => new Set([
-    ...config.qqNative?.ownerQQ ? [`qq:${config.qqNative.ownerQQ}`] : [],
-    ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
-  ]);
+  const partnerAccounts = (): ReadonlySet<string> => {
+    const owner = qqOwner();
+    return new Set([
+      ...owner ? [`qq:${owner}`] : [],
+      ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
+    ]);
+  };
   const faults = new Faults();
   let photoStore: PhotoStore | undefined;
   const photos = () => {
@@ -420,16 +430,21 @@ export function apply(ctx: Context, config: Config): void {
         qqChannels = groupSessions;
         qqNative = createQqNativeModule({
           ctx: lifeCtx,
+          worldId,
           timeZone: config.timeZone,
           inWorld: inWorldSession,
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
           sessionKey: id => store.channelKey(id),
-          // `none` keeps private test traffic out of her real home, as groups are by default.
+          // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.
           home: identity => {
+            if (identity.channel === 'qq-bridge') return groupSessions.open(identity);
             const bind = q.bindHomeSession ?? 'owner';
             if (identity.conversationType === 'group') return bind === 'all' ? current.home() : groupSessions.open(identity);
-            return bind === 'none' ? groupSessions.open(identity) : current.home();
+            if (bind === 'none') return groupSessions.open(identity);
+            if (bind === 'all') return current.home();
+            const owner = qqOwner();
+            return owner && identity.speakerId === `qq:${owner}` ? current.home() : groupSessions.open(identity);
           },
           logger: lifeCtx.logger,
           stateFile: join(options.roomDir, '..', 'qq-native.json'),

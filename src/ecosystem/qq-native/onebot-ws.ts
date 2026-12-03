@@ -107,6 +107,7 @@ export class OneBotWsClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private closedByUser = false;
+  private disposed = false;
   private seq = 0;
   private readonly pending = new Map<string, PendingRequest>();
 
@@ -122,6 +123,7 @@ export class OneBotWsClient {
   }
 
   connect(): Promise<void> {
+    if (this.disposed) return Promise.reject(new OneBotConnectionError('OneBot WebSocket client disposed'));
     if (this.opening) return this.opening;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) return Promise.resolve();
     this.closedByUser = false;
@@ -176,6 +178,11 @@ export class OneBotWsClient {
 
     this.opening = opened;
     return opened;
+  }
+
+  dispose(code = 1000, reason = 'normal'): void {
+    this.disposed = true;
+    this.close(code, reason);
   }
 
   close(code = 1000, reason = 'normal'): void {

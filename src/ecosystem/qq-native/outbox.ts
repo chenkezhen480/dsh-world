@@ -66,6 +66,10 @@ export function createOutbox<T>(options: {
     /** Sends immediately. When the transport has not sent it and can retry, queues it. */
     async send(item: T): Promise<boolean> {
       if (stopped) return false;
+      if (options.stillAllowed && !options.stillAllowed(item)) {
+        options.dropped(item, 'cancelled');
+        return false;
+      }
       const current = epoch;
       try { await options.send(item); return true; }
       catch (error) {
