@@ -1,5 +1,5 @@
 // What PR #11 added to the QQ channel: reply marks, gathering close messages, the retry queue, quiet hours,
-// the panel's whitelist, @全体, her own words reaching the owner, and the SnowLuma watchdog.
+// the panel's whitelist, @全体, and her own words reaching the owner.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -120,6 +120,10 @@ test('closed DSML markup, self-closing tags, or stray closing tags before prose 
   assert.equal(stripHostNoise('</｜DSML｜function_calls>\n好的收到'), '好的收到');
   assert.equal(stripHostNoise('前面一句\n<｜DSML｜invoke name="read"></｜DSML｜invoke>\n后面一句'), '前面一句\n\n后面一句');
   assert.equal(stripHostNoise('<｜DSML｜ping />\n正常话'), '正常话');
+  assert.equal(
+    stripHostNoise('<｜DSML｜invoke />\n先说这一句\n<｜DSML｜invoke><｜DSML｜invoke>工具内容</｜DSML｜invoke></｜DSML｜invoke>\n后说这一句'),
+    '先说这一句\n\n后说这一句',
+  );
   assert.equal(stripHostNoise('<｜DSML｜function_calls><｜DSML｜invoke name="read"></｜DSML｜invoke></｜DSML｜function_calls>'), '');
   assert.equal(stripHostNoise('我们在聊 DSML 格式'), '我们在聊 DSML 格式');
 });

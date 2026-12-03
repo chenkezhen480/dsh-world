@@ -73,7 +73,7 @@ test('the client registers the world console settings section under the bundle i
   assert.match(personaPanel, /我是谁/);
   assert.match(personaPanel, /一条鱼。/);
   assert.doesNotMatch(personaPanel, /她是谁/);
-  // QQ 卡：外面那个 qq-bridge 拆掉以后，这张卡只剩她自己那条原生通道 —— 状态、两个勾、SnowLuma 的门。
+  // QQ 卡展示原生通道状态及控制项。
   const native = { connected: true, url: 'ws://127.0.0.1:3003', conversations: 2, sent: 3, failed: 0, blocked: 2, autoReply: true, lastError: null };
   const card = text(react.createElement(tested.Qq, { native }));
   assert.match(card, /我连着 ws:\/\/127\.0\.0\.1:3003/);

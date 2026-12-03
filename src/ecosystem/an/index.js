@@ -59,6 +59,7 @@ export const Config = Schema
       host: Schema.string().default('127.0.0.1').description('监听地址。默认 127.0.0.1 只有本机能连；要在手机上用就填 0.0.0.0。'),
       port: Schema.number().default(0).description('监听端口。0 表示关闭。'),
       secret: Schema.string().default('').description('启动监听必须设置口令，可用字母、数字、下划线、连字符。'),
+      allowRemoteManagement: Schema.boolean().default(false).description('允许持有手机口令的人修改世界设置和隧道。'),
       busyAfterSec: Schema.number().default(180).description('多少秒还没回话就告诉她「她在忙」（不发话，只改页面上的提示）。'),
       replyTimeoutSec: Schema.number().default(600).description('最多等多少秒，超过就报「等了太久」。'),
       tunnel: Schema.string()
@@ -74,6 +75,7 @@ const DEFAULTS = {
   host: '127.0.0.1',
   port: 0,
   secret: '',
+  allowRemoteManagement: false,
   busyAfterSec: 180,
   replyTimeoutSec: 600,
   tunnel: '',
@@ -83,6 +85,7 @@ const DEFAULTS = {
 const RESULT_KEEP_MS = 30 * 60_000
 /** 每个世界的排队上限：出故障时不能让队列无限长下去。 */
 const MAX_QUEUE_PER_WORLD = 20
+const MAX_EARLY_TURNS = 20
 
 export function apply(ctx, config = {}) {
   const opts = { ...DEFAULTS, ...(config ?? {}) }
@@ -152,6 +155,7 @@ export function apply(ctx, config = {}) {
     }
   }
   const base = `/an/${opts.secret}`
+  const storageScope = createHash('sha256').update(base).digest('hex').slice(0, 24)
   const busyAfterMs = Math.max(1, opts.busyAfterSec) * 1000
   const replyTimeoutMs = Math.max(5, opts.replyTimeoutSec) * 1000
 
@@ -165,7 +169,7 @@ export function apply(ctx, config = {}) {
   function laneOf(wid = worldId()) {
     let lane = lanes.get(wid)
     if (!lane) {
-      lane = { queue: [], inflight: undefined, seq: 0 }
+      lane = { queue: [], inflight: undefined, seq: 0, receipts: new Map() }
       lanes.set(wid, lane)
     }
     return lane
@@ -260,11 +264,13 @@ export function apply(ctx, config = {}) {
    * 用户在手机上看到「找不到」重发一次，旧的那条却还会照样送达。
    */
   function settle(job, patch) {
+    if (job.status !== 'sent' && job.status !== 'queued') return
     Object.assign(job, patch, { at: Date.now() })
     if (job.timer) clearTimeout(job.timer)
     if (job.busyTimer) clearTimeout(job.busyTimer)
     job.timer = undefined
     job.busyTimer = undefined
+    job.early = undefined
     const lane = laneOf(job.world)
     if (lane.inflight === job) lane.inflight = undefined
     dropFromQueue(lane, job)
@@ -296,37 +302,9 @@ export function apply(ctx, config = {}) {
     return String(body.id)
   }
 
-  /**
-   * 递话进去之后、words.id 还没回来之前，她那边可能已经把 user/message 发过来了：
-   * bridge 收到就立刻播事件，而 hand() 要等 HTTP 202 才拿到 id。
-   * 这时 job.wordsId 还是空的，认领比对必然落空，这条消息就再也没人认领、
-   * 这一问永远等不到回答（表现成假超时）。先按世界记一笔，id 到了补认。
-   */
-  const unclaimed = new Map()
-  const UNCLAIMED_KEEP_MS = 60_000
-  const UNCLAIMED_MAX = 20
-
-  function rememberUnclaimed(sid, messageId, wid) {
-    if (!sid || !messageId) return
-    unclaimed.set(wid + ':' + messageId, { sid, wid, at: Date.now() })
-    while (unclaimed.size > UNCLAIMED_MAX) {
-      const oldest = unclaimed.keys().next()
-      if (oldest.done) break
-      unclaimed.delete(oldest.value)
-    }
-  }
-
-  /** wordsId 拿到后补认：这条消息如果是刚才那条无主的，就认到 job 上。 */
-  function claimLate(job, wid) {
-    if (!job.wordsId) return
-    for (const [key, one] of unclaimed) {
-      if (one.wid !== wid) continue
-      if (key.slice(wid.length + 1) !== job.wordsId) continue
-      unclaimed.delete(key)
-      job.admitted = true
-      job.sessionId = one.sid
-      return
-    }
+  function claimReply(job, reply) {
+    job.replyTurn = reply
+    if (reply.result) settle(job, reply.result)
   }
 
   async function pump(wid = worldId()) {
@@ -337,13 +315,18 @@ export function apply(ctx, config = {}) {
     lane.inflight = job
     job.status = 'sent'
     job.sentAt = Date.now()
+    // Bridge delivery can finish before its HTTP acknowledgement supplies the message ID.
+    job.early = { turns: new Map(), current: undefined }
     try {
       job.wordsId = await hand(job.text, wid)
       if (disposed) {
-        settle(job, { status: 'error', error: '手机端已关闭，这一句没有送到' })
+        settle(job, { status: 'error', error: '手机端已关闭，回话结果未确认' })
         return
       }
-      claimLate(job, wid)
+      const early = job.early.turns.get(job.wordsId)
+      job.early = undefined
+      if (early) claimReply(job, early)
+      if (job.status !== 'sent') return
       job.timer = setTimeout(() => {
         if (lane.inflight === job && job.status === 'sent') {
           settle(job, { status: 'error', error: `等了 ${Math.round(replyTimeoutMs / 60000)} 分钟没等到回话` })
@@ -357,18 +340,22 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function enqueue(text) {
+  function enqueue(raw, clientId) {
     const wid = worldId()
     const lane = laneOf(wid)
+    const receipt = clientId && lane.receipts.get(clientId)
+    if (receipt) {
+      if (receipt.raw === raw) return receipt
+      throw Object.assign(new Error('这条发送编号已用于另一条消息'), { status: 409 })
+    }
     if (lane.queue.length >= MAX_QUEUE_PER_WORLD) {
-      const error = new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发')
-      error.tooMany = true
-      throw error
+      throw Object.assign(new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发'), { status: 429 })
     }
     // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
     const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
-    const job = { id, text, status: 'queued', at: Date.now(), busy: false, world: wid }
+    const job = { id, raw, clientId, text: memeToSpeech(raw), status: 'queued', at: Date.now(), busy: false, world: wid }
     jobs.set(id, job)
+    if (clientId) lane.receipts.set(clientId, job)
     lane.queue.push(job)
     void pump(wid)
     return job
@@ -386,12 +373,9 @@ export function apply(ctx, config = {}) {
     return text || undefined
   }
 
-  function jobOfSession(sessionId) {
-    for (const lane of lanes.values()) {
-      const job = lane.inflight
-      if (job && job.status === 'sent' && job.admitted && job.sessionId === sessionId) return job
-    }
-    return undefined
+  function finishReply(job, reply, result) {
+    reply.result = result
+    if (job.replyTurn === reply) settle(job, result)
   }
 
   /** 她主动说的一句，排队等页面来取；只留最近 50 条，免得越攒越多。 */
@@ -410,49 +394,41 @@ export function apply(ctx, config = {}) {
     const wid = worldOfSession(sid)
     if (!wid) return
 
-    // 1) 认出「这条是我递进去的」：任何世界的 user/message 都试着认领。
-    //    必须放在最前——认领之后 jobOfSession 才认得这个会话。
+    const job = lanes.get(wid)?.inflight
+    const reply = job?.replyTurn ?? job?.early?.current
     if (event.type === 'user/message') {
-      const messageId = event.data?.id ? String(event.data.id) : undefined
-      let claimed = false
-      for (const lane of lanes.values()) {
-        const inflight = lane.inflight
-        if (inflight && inflight.wordsId && messageId && inflight.wordsId === messageId) {
-          inflight.admitted = true
-          inflight.sessionId = sid
-          claimed = true
-        }
+      if (!job || event.data?.source?.kind !== 'user' || !event.data.id) return
+      const messageId = String(event.data.id)
+      if (reply && reply.sessionId === sid && !reply.result && reply.messageId !== messageId) {
+        finishReply(job, reply, { status: 'error', error: '有新消息插入，上一条回话已结束' })
       }
-      // 没认到：可能 wordsId 还没回来（见 claimLate）。先记一笔，等 id 到了补认。
-      if (!claimed && messageId) rememberUnclaimed(sid, messageId, wid)
+      if (job.status !== 'sent' || reply?.messageId === messageId) return
+      const admitted = { messageId, sessionId: sid }
+      if (messageId === job.wordsId) claimReply(job, admitted)
+      else if (job.early) {
+        const { turns } = job.early
+        if (turns.size >= MAX_EARLY_TURNS) turns.delete(turns.keys().next().value)
+        turns.set(messageId, admitted)
+        job.early.current = admitted
+      }
       return
     }
 
-    // 2) 这个会话是不是「正在等回复」的那条？是 → 当作回复。
-    //    按会话判断，不能用全局 anyInflight：否则 A 在等回复时，B 主动说的话会被当成
-    //    「不是回复」又找不到 job 而丢掉。
-    const job = jobOfSession(sid)
-    if (job) {
+    if (reply && reply.sessionId === sid && !reply.result) {
       if (event.type === 'assistant/message') {
-        // 同一回合多次 assistant/message：最后一条才是她这一轮的话
-        job.finalText = speechOf(event.data?.message)
+        reply.finalText = event.data?.interrupted ? undefined : speechOf(event.data?.message)
         return
       }
       if (event.type === 'turn/end') {
-        const text = job.finalText
-        job.finalText = undefined
-        // 不管这轮怎么结束都要结算：被中断、出错、空回复也结算。
-        // 不结算的话这一问永远停在「在想」，后面排队的话全堵死。
-        if (event.data?.reason?.kind === 'completed' && text) {
-          settle(job, { status: 'done', reply: text })
-          return
-        }
-        settle(job, { status: 'error', error: text ? '这一轮被中断了，没说完' : '这一轮没有回话' })
+        const text = reply.finalText
+        finishReply(job, reply, event.data?.reason?.kind === 'completed' && text
+          ? { status: 'done', reply: text }
+          : { status: 'error', error: text ? '这一轮被中断了，没说完' : '这一轮没有回话' })
       }
       return
     }
 
-    // 3) 家会话中没有待回复的问题 → 她自己说的话。
+    // 家会话中没有待回复的问题：她自己说的话进各自世界的收件箱。
     //    默认不推，免得她在家自言自语也刷到手机上；要在设置里打开「她主动说的」。
     //    按世界进各自的 inbox，A 的话不会跑到 B 那儿。
     if (!settings.listen) return
@@ -460,6 +436,7 @@ export function apply(ctx, config = {}) {
     if (event.type === 'assistant/message') {
       const said = speechOf(event.data?.message)
       if (said) heardElsewhere.set(key, said)
+      else heardElsewhere.delete(key)
       return
     }
     if (event.type === 'turn/end') {
@@ -610,7 +587,7 @@ export function apply(ctx, config = {}) {
       door: door ? { file: door.file, origin: door.origin, sayPath: door.sayPath, name: door.name, token: `…${door.token.slice(-6)}` } : null,
       inflight: (() => {
         const job = laneOf().inflight
-        return job ? { id: job.id, status: job.status, busy: job.busy, admitted: Boolean(job.admitted), waitedMs: Date.now() - (job.sentAt ?? job.at) } : null
+        return job ? { id: job.id, status: job.status, busy: job.busy, admitted: Boolean(job.replyTurn), waitedMs: Date.now() - (job.sentAt ?? job.at) } : null
       })(),
       queued: laneOf().queue.length,
       lanes: [...lanes.entries()].map(([wid, lane]) => ({ world: wid, queued: lane.queue.length, busy: Boolean(lane.inflight && lane.inflight.status === 'sent') })),
@@ -660,7 +637,7 @@ export function apply(ctx, config = {}) {
       if (new RegExp('^/(room|room-lite)/?' + '$').test(rest)) return true
       return new RegExp('^/(room|room-lite)/(?:' + seg + '/)*' + seg + '$').test(rest)
     }
-    return method === 'POST' && WORLD_WRITE.has(rest)
+    return opts.allowRemoteManagement === true && method === 'POST' && WORLD_WRITE.has(rest)
   }
 
   async function proxyWorld(req, res, rest, search = '') {
@@ -841,7 +818,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   /** 读一天，转成页面要的形状。scope='shore' 时把 QQ 的滤掉。 */
   function readConvDay(text, scope) {
     const out = []
-    for (const line of text.split('\n')) {
+    for (const [index, line] of text.split('\n').entries()) {
       if (!line.trim()) continue
       let one
       try { one = JSON.parse(line) } catch { continue }
@@ -850,6 +827,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       const said = String(one.content ?? '').trim()
       if (!said) continue
       out.push({
+        line: index + 1,
         at: Date.parse(one.occurredAt) || 0,
         who: one.role === 'user' ? 'me' : 'her',
         text: said,
@@ -1122,29 +1100,36 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
    * 同样必须是函数——切世界后要跟着变。
    */
   function knowDir() {
-    return join(world.dshHome, 'worlds', worldId(), 'room', '认识')
+    const room = realpathSync(join(world.dshHome, 'worlds', worldId(), 'room'))
+    const root = realpathSync(join(room, '认识'))
+    if (!root.startsWith(room + sep)) throw new Error('认识目录在房间之外')
+    return root
+  }
+
+  function readKnowFile(root, name) {
+    try {
+      const file = realpathSync(join(root, name))
+      if (!file.startsWith(root + sep)) return
+      const stat = statSync(file)
+      if (stat.isFile()) return { stat, text: readFileSync(file, 'utf8') }
+    } catch {
+      return undefined
+    }
   }
 
   function knowPages() {
-    let names = []
+    let root, names
     try {
-      names = readdirSync(knowDir()).filter((name) => name.endsWith('.md'))
-    } catch {
-      return []
-    }
+      root = knowDir()
+      names = readdirSync(root).filter((name) => name.endsWith('.md'))
+    } catch { return [] }
     return names
-      .map((name) => {
-        const file = join(knowDir(), name)
-        let stat = { size: 0, mtimeMs: 0 }
-        try { stat = statSync(file) } catch { /* 拿不到就算了 */ }
+      .flatMap((name) => {
+        const entry = readKnowFile(root, name)
+        if (!entry) return []
         const page = name.slice(0, -3)
-        // 第一行如果是 # 标题就用它，否则用文件名
-        let title = page
-        try {
-          const head = readFileSync(file, 'utf8').match(/^\s*#\s+(.+)$/m)
-          if (head) title = head[1].trim()
-        } catch { /* 读不动就用文件名 */ }
-        return { page, title, bytes: stat.size, at: stat.mtimeMs }
+        const title = entry.text.match(/^\s*#\s+(.+)$/m)?.[1].trim() || page
+        return [{ page, title, bytes: entry.stat.size, at: entry.stat.mtimeMs }]
       })
       .sort((a, b) => {
         // 目录排最前，其余按改动时间倒序
@@ -1156,10 +1141,10 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
 
   function knowPage(page) {
     if (!/^[^/\\:*?"<>|]{1,80}$/.test(page)) return undefined
-    const file = join(knowDir(), `${page}.md`)
-    if (!existsSync(file)) return undefined
-    const text = readFileSync(file, 'utf8')
-    return { page, text, html: mdToHtml(text) }
+    try {
+      const entry = readKnowFile(knowDir(), `${page}.md`)
+      if (entry) return { page, text: entry.text, html: mdToHtml(entry.text) }
+    } catch { return undefined }
   }
 
   function handle(req, res) {
@@ -1170,7 +1155,12 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     // 兜底必须用 opts.worldId，不能用 worldId()——那会读到上一个请求的世界。
     // 也不认配置里没有的 id：手机上存过一个后来被删掉的世界时，退回默认。
     const wantWorld = url.searchParams.get('world')
-    worldCtx.enterWith(wantWorld && configuredWorlds().includes(wantWorld) ? wantWorld : opts.worldId)
+    const knownWorld = wantWorld !== null && configuredWorlds().includes(wantWorld)
+    if (wantWorld !== null && !knownWorld &&
+        (req.method === 'POST' || path === `${base}/result`)) {
+      return send(res, 404, { error: '这个世界未配置', status: 'unknown' })
+    }
+    worldCtx.enterWith(knownWorld ? wantWorld : opts.worldId)
 
     // 把 dsh-world 自己的页面和接口原样转给手机：/an/<secret>/w/<rest> → {她的 origin}{世界前缀}/<rest>
     // 小屋（room）、快照、相册、日记都靠这一条，不用改 dsh-world 一行代码。
@@ -1196,7 +1186,9 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     if (path === `${base}/chat` && req.method === 'GET') {
       const name = world.bridge(worldId())?.name ?? worldId()
-      const html = pageText().replace('__WORLD__', worldId()).replaceAll('__TITLE__', () => escapeHtml(name))
+      const html = pageText().replace('__WORLD__', worldId()).replace('__AN_SCOPE__', storageScope)
+        .replace('__MANAGE_WORLD__', String(opts.allowRemoteManagement === true))
+        .replaceAll('__TITLE__', () => escapeHtml(name))
       return send(res, 200, html, 'text/html; charset=utf-8')
     }
     if (path === `${base}/health` && req.method === 'GET') {
@@ -1246,6 +1238,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         try {
           const body = JSON.parse((await readBody(req, 8192)) || '{}')
           if (body?.tunnel !== undefined) {
+            if (opts.allowRemoteManagement !== true) return send(res, 403, { error: '手机管理未开启' })
             if (body.tunnel !== '' && body.tunnel !== 'cloudflare') return send(res, 400, { error: "tunnel 只能是 '' 或 'cloudflare'" })
             settings.tunnel = body.tunnel
             settings.tunnel === 'cloudflare' ? startTunnel() : stopTunnel()
@@ -1265,6 +1258,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       return
     }
     if (path === `${base}/tunnel` && req.method === 'POST') {
+      if (opts.allowRemoteManagement !== true) return send(res, 403, { error: '手机管理未开启' })
       void (async () => {
         try {
           stopTunnel()
@@ -1563,13 +1557,16 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       void (async () => {
         try {
           const body = JSON.parse((await readBody(req)) || '{}')
-          const raw = String(body?.text ?? '').trim()
+          const raw = typeof body?.text === 'string' ? body.text.trim() : ''
           if (!raw) return send(res, 400, { error: 'text 不能为空' })
-          // 整条是 [[表情:id]] / [[img:路径]] 的话，换成一句她能看懂的话
-          const job = enqueue(memeToSpeech(raw))
+          const clientId = body.clientId
+          if (clientId !== undefined && (typeof clientId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(clientId))) {
+            return send(res, 400, { error: '发送编号无效' })
+          }
+          const job = enqueue(raw, clientId)
           return send(res, 202, { id: job.id, status: 'pending' })
         } catch (error) {
-          return send(res, error?.tooBig ? 413 : 400, { error: error?.message ?? 'bad request' })
+          return send(res, error?.tooBig ? 413 : error?.status ?? 400, { error: error?.message ?? 'bad request' })
         }
       })()
       return
@@ -1627,26 +1624,18 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(res, 400, { error: 'day 要 YYYY-MM-DD' })
       const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'shore'
       const limit = Math.min(400, Math.max(20, Number(url.searchParams.get('limit') ?? 100) || 100))
-      const before = Number(url.searchParams.get('before') ?? 0) || 0
+      const cursor = url.searchParams.get('cursor')
+      if (cursor !== null && !/^[1-9]\d{0,13}$/.test(cursor)) return send(res, 400, { error: '聊天记录游标无效' })
       let items = []
       try {
         items = readConvDay(readFileSync(join(convDir(), `${day}.jsonl`), 'utf8'), scope)
       } catch {
         items = []
       }
-      // before 是「比这个时间更早」的游标，用来往上翻
-      // 用 <= 而不是 <：同一毫秒可能落好几条，用 < 会把这一毫秒剩下的全漏掉，
-      // 往上翻时表现成「有几条永远看不到」。代价是边界那条会重复取一次，所以去重。
-      const older = before ? items.filter((one) => one.at <= before) : items
-      const seen = new Set()
-      const unique = older.filter((one) => {
-        const key = one.at + '|' + one.who + '|' + one.text
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      const slice = unique.slice(-limit)
-      return send(res, 200, { day, scope, total: items.length, items: slice, hasMore: unique.length > slice.length })
+      const older = cursor === null ? items : items.filter(one => one.line < Number(cursor))
+      const slice = older.slice(-limit)
+      const nextCursor = older.length > slice.length ? String(slice[0].line) : null
+      return send(res, 200, { day, scope, total: items.length, items: slice, nextCursor })
     }
     /**
      * 给手机的常驻服务用：纯文本，第一行是当前序号，后面每行「序号|她说的话」。
@@ -1827,7 +1816,12 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   ctx.effect(() => {
     const timer = setInterval(() => {
       const now = Date.now()
-      for (const [id, job] of jobs) if (now - job.at > RESULT_KEEP_MS) jobs.delete(id)
+      for (const [id, job] of jobs) {
+        if ((job.status === 'done' || job.status === 'error') && now - job.at > RESULT_KEEP_MS) {
+          jobs.delete(id)
+          if (job.clientId) lanes.get(job.world)?.receipts.delete(job.clientId)
+        }
+      }
       for (const box of inboxes.values()) {
         while (box.items.length && now - box.items[0].at > RESULT_KEEP_MS) box.items.shift()
       }

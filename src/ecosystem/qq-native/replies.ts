@@ -36,22 +36,26 @@ const HOST_FRAGMENT = /[ \t]*text">m\d{5}\b|[ \t]*\bm\d{5}[ \t]*$/gm;
  * Complete closed blocks, self-closing tags and stray closing tags are removed individually so real prose
  * after a leaked block survives; only an unclosed opening tag cuts through to the end.
  */
-const CLOSED_DSML_BLOCKS = [
-  /<[|｜]+\s*DSML\s*[|｜]+\s*(?:function_calls|calls)\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*(?:function_calls|calls)\s*>/gi,
-  /<[|｜]+\s*DSML\s*[|｜]+\s*invoke\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*invoke\s*>/gi,
-  /<[|｜]+\s*DSML\s*[|｜]+\s*parameter\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*parameter\s*>/gi,
-  /<[|｜]+\s*DSML\s*[|｜]+\s*([a-z_][\w-]*)\b[^>]*>[\s\S]*?<\/[|｜]+\s*DSML\s*[|｜]+\s*\1\s*>/gi,
-];
-const SELF_CLOSING_DSML = /<[|｜]+\s*DSML\s*[|｜]+[^>]*\/>/gi;
-const STRAY_DSML_CLOSE = /<\/[|｜]+\s*DSML\s*[|｜]+[^>]*>/gi;
-const UNCLOSED_DSML = /<[|｜]+\s*DSML\s*[|｜]+[\s\S]*$/i;
+const DSML_TAG = /<(\/?)[|｜]+\s*DSML\s*[|｜]+(?:\s*([a-z_][\w-]*)([^<>]*)>)?/gi;
 
 function stripToolMarkup(text: string): string {
-  let result = text;
-  for (const pattern of CLOSED_DSML_BLOCKS) {
-    result = result.replace(pattern, '');
+  const open: string[] = [];
+  const prose: string[] = [];
+  let offset = 0;
+  for (const match of text.matchAll(DSML_TAG)) {
+    if (!open.length) prose.push(text.slice(offset, match.index));
+    offset = match.index + match[0].length;
+    const [, closing, tag, attributes] = match;
+    if (!tag) return prose.join('');
+    const name = tag.toLowerCase();
+    if (closing) {
+      if (open.at(-1) === name) open.pop();
+    } else if (!attributes?.trimEnd().endsWith('/')) {
+      open.push(name);
+    }
   }
-  return result.replace(SELF_CLOSING_DSML, '').replace(STRAY_DSML_CLOSE, '').replace(UNCLOSED_DSML, '');
+  if (!open.length) prose.push(text.slice(offset));
+  return prose.join('');
 }
 
 /**

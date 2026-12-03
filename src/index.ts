@@ -26,7 +26,6 @@ import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
-import { integrateMarketIndex } from './integrate-market.ts';
 import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { WIKI_FOLDER } from './wiki.ts';
@@ -102,7 +101,7 @@ export const Config = z.object({
     mutedUntil: z.string().default(''),
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
-    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用我的家会话'), z.const('all').description('都用我的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
+    bindHomeSession: z.union([z.const('owner').description('只有主人私聊用我的家会话'), z.const('all').description('QQ 群和私聊都用我的家会话'), z.const('none').description('QQ 群和私聊各自用独立会话'), z.const('')]).default('owner'),
     // 阳台：给这台机器上别的程序留的一条线。口令空着就由插件自己生成一条并存在世界目录里。
     bridge: z.object({
       port: z.number().default(0),
@@ -154,9 +153,6 @@ function profileWorlds(root: Context): ProfileWorlds {
  * `<world>/world.json`, so it outlasts a restart.
  */
 export function apply(ctx: Context, config: Config): void {
-  // SkillPie 插件索引集成：自动启用官方「自定义插件索引」并幂等添加精选源。
-  // 只添加不回收、多插件/多次重载幂等；内部全部 try/catch + safeGet，异常不外溢。
-  integrateMarketIndex(ctx as never, 'dsh-world')
   const { root } = ctx;
   const { worldId } = config;
   if (!validWorldId(worldId)) throw new TypeError('dsh-world: invalid worldId');

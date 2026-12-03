@@ -333,23 +333,12 @@ export function createQqNativeModule(deps: {
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
   });
   const presence = createQqPresence();
-  const activeReplyTargets = new Map<string, string>();
-  const activeReplyByKey = new Map<string, { agentId: string; target: string }>();
   const attached = new Map<Agent, (() => void)[]>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
     ctx: deps.ctx,
     worldId: deps.worldId,
-    home: async identity => {
-      const agent = await deps.home(identity);
-      attach(agent);
-      const key = conversationKey(identity);
-      const kind = identity.conversationType === 'group' ? 'group' : 'private';
-      const target = `${kind}:${identity.conversationId}`;
-      activeReplyByKey.set(key, { agentId: agent.id, target });
-      activeReplyTargets.set(agent.id, target);
-      return agent;
-    },
+    home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
     inWorld: deps.inWorld,
     timeZone: deps.timeZone,
     logger: deps.logger,
@@ -473,7 +462,7 @@ export function createQqNativeModule(deps: {
           return client.getGroupMemberList(groupId);
         },
         resolveIncomingFile,
-        activeReplyTarget: () => activeReplyTargets.get(agent.id),
+        activeReplyTarget: () => home.replyTarget(agent),
       });
       for (const tool of tools) list.push(registerScopedTool(agent, tool, () => !stopped && inside(agent), () => detach(agent)));
       attached.set(agent, list);
@@ -1133,11 +1122,6 @@ export function createQqNativeModule(deps: {
         }
       }
     } finally {
-      const active = activeReplyByKey.get(key);
-      if (active) {
-        activeReplyByKey.delete(key);
-        if (activeReplyTargets.get(active.agentId) === active.target) activeReplyTargets.delete(active.agentId);
-      }
       answering.delete(key);
       // 先放开这个会话，再把等的几句排回去：反过来的话，重排出去的那一轮会在门口被自己挡下。
       const waiting = deferred.get(key);
@@ -1428,8 +1412,6 @@ export function createQqNativeModule(deps: {
       directory.clear();
       for (const agent of attached.keys()) detach(agent);
       presence.clear();
-      activeReplyTargets.clear();
-      activeReplyByKey.clear();
       batches.clear();
       outbox.stop();
       home.stop();

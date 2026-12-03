@@ -1495,8 +1495,7 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   server.on('connection', () => { connections++; });
   const port = (server.address() as AddressInfo).port;
   const { routes } = provideLifeHost(ctx);
-  // No watchdog here: it would go looking for a real SnowLuma on this machine.
-  const options = { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${port}`, supervise: false } };
+  const options = { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${port}` } };
   let plugin = ctx.plugin(worldPlugin, options); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   await consolePost(routes, '/dsh-world/worlds/fish/console/start'); await firstWakeDone(ctx, root);
@@ -1542,7 +1541,7 @@ test('QQ owner mode uses the current explicit owner and never promotes the first
   const world = '/dsh-world/worlds/fish';
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: {
     enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    supervise: false, allowPrivate: ['100', '200'], batchQuietMs: 0, forwardOwn: false, bindHomeSession: 'owner',
+    allowPrivate: ['100', '200'], batchQuietMs: 0, forwardOwn: false, bindHomeSession: 'owner',
   } });
   cleanup.push(() => plugin.dispose());
   await plugin.await();

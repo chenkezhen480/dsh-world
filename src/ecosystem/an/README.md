@@ -24,12 +24,15 @@
     host: 0.0.0.0           # 监听地址，手机要连就得 0.0.0.0
     port: 8899              # 端口
     secret: ''              # 启用前填随机口令，使用字母、数字、下划线或连字符
+    allowRemoteManagement: false # 允许手机管理世界和重启隧道时显式开启
     busyAfterSec: 180       # 多久没回就当她在忙
     replyTimeoutSec: 600    # 等一次回复的上限
     tunnel: ''              # 可选 Cloudflare Quick Tunnel，填 cloudflare 并配置 cloudflaredPath
 ```
 
 模块默认关闭。配置有效端口和口令后才监听，`port: 0` 可关闭。手机浏览器打开 `http://<电脑局域网地址>:<端口>/an/<口令>/chat`。
+
+手机口令默认只开放聊天、浏览和手机端设置。开启 `allowRemoteManagement` 后，同一口令还可以改人设、模块、预算、作息、小屋及隧道配置。只在需要从手机管理世界时启用。
 
 ### 多世界
 
@@ -38,7 +41,9 @@
 每个世界的聊天记录、她主动说的话、照片/文件、队列都**按 worldId 隔离**，互不串：
 请求带 `?world=<id>`，服务端用 `AsyncLocalStorage` 贯穿；全局 `session/event` 靠
 `worldOfSession(session.id)` 反查各世界 `life.json` 的家会话来认领。只认配置里有的世界，
-非法/越界 id 一律退回默认世界。
+打开页面时，非法或已移除的世界 ID 退回默认世界。发送、写设置、取某条发送结果时，显式指定不存在的世界会收到错误。
+
+发件箱和已确认的任务编号按世界保存在手机浏览器里。手机重开可继续等原任务；确认响应丢失时，岸桥在同一宿主进程的结果保留期内按原发送编号去重。
 
 ## 支持的消息
 

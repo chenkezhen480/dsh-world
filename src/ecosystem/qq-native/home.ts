@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
 import type { LifeTimers } from '../../life/alarmTimer.ts';
 import { channelContext, CONTEXT_END_NOTE, CONTEXT_IDENTITY_NOTE, contextJson, lateNote, QUOTED_NOTE, type ChannelContextMessage } from '../shared/context.ts';
@@ -19,6 +19,37 @@ const NUDGE_TEXT = '【刚才这一轮没有说出要发到 QQ 的话（只有�
  */
 export function createQqHome(deps: { ctx: Context; worldId?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; timeZone?: string | undefined; logger?: { warn(...args: unknown[]): void } }) {
   const queue = createChannelQueue('QQ', { limit: 16, timeoutMs: QQ_REPLY_TIMEOUT_MS, timers: deps.timers });
+  const replyTargets = new WeakMap<Agent, string>();
+
+  async function askReply(agent: Agent, target: string, words: UserMessage, cancelled: Promise<never>, recall?: UserMessage, steps?: string[]) {
+    let phase: 'waiting' | 'replying' | 'finished' = 'waiting';
+    const finish = () => {
+      if (phase === 'replying') replyTargets.delete(agent);
+      phase = 'finished';
+    };
+    const off = deps.ctx.on('session/event', (session, event) => {
+      if (session.id !== agent.id || phase === 'finished') return;
+      if (event.type === 'user/message') {
+        if (event.data.id === words.id) {
+          phase = 'replying';
+          replyTargets.set(agent, target);
+        } else if (phase === 'replying' && event.data.source.kind === 'user') finish();
+      } else if (phase === 'replying') {
+        if (event.type === 'turn/end') finish();
+        else if (steps && event.type === 'assistant/message') {
+          const content = event.data.message.content;
+          const len = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim().length;
+          steps.push(content.some(block => block.type === 'tool-call') ? `${len}t` : String(len));
+        }
+      }
+    });
+    try {
+      return await askTurn(deps.ctx, agent, words, { name: 'QQ', cancelled, context: recall, inWorld: deps.inWorld });
+    } finally {
+      finish();
+      off();
+    }
+  }
   /** `quoted`: the words carry a 【引用】 block (`quotedText`), so the note on how to read it comes along. */
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], loadImages?: () => Promise<ContentBlock[]>, quoted = false, sentAt?: string): Promise<{ id: string; text: string; nudged: boolean }> {
     const identity = speakerIdentity(suppliedIdentity);
@@ -40,35 +71,18 @@ export function createQqHome(deps: { ctx: Context; worldId?: string; home(identi
       const recall = notes.length || images.length
         ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {}, forMessageId: words.id }, content: [...notes, ...images] })
         : undefined;
+      const target = `${identity.conversationType}:${identity.conversationId}`;
       const steps: string[] = [];
-      let admitted = false;
-      let cut = false;
-      const offTrace = deps.ctx.on('session/event', (session, event) => {
-        if (session.id !== agent.id || cut) return;
-        if (event.type === 'user/message') {
-          if (event.data.id === words.id) admitted = true;
-          else if (admitted && event.data.source.kind === 'user') cut = true;
-          return;
-        }
-        if (!admitted || event.type !== 'assistant/message') return;
-        const len = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim().length;
-        const hasTool = event.data.message.content.some(block => block.type === 'tool-call');
-        steps.push(hasTool ? `${len}t` : String(len));
-      });
-      let reply: string;
-      try {
-        reply = await askTurn(deps.ctx, agent, words, { name: 'QQ', cancelled, context: recall, inWorld: deps.inWorld });
-      } finally {
-        offTrace();
-      }
+      const reply = await askReply(agent, target, words, cancelled, recall, steps);
       queue.alive();
       if (stripHostNoise(reply)) return { id: words.id, text: reply, nudged: false };
       deps.logger?.warn(`QQ 回复触发二次提醒：session=${agent.id} steps=[${steps.join(', ')}] rawLen=${reply.length} cleanLen=0`);
       // QQ 没有「不回」这回事（要她闭嘴靠静默），一轮完成却没有能发的话不是她的本意（#34）：提醒一次，还空就算失败。
-      const again = await askTurn(deps.ctx, agent, createUserMessage({ source: { kind: 'dsh-world-reply-nudge' }, content: [{ type: 'text', text: NUDGE_TEXT }] }), { name: 'QQ', cancelled, inWorld: deps.inWorld });
+      const nudge = createUserMessage({ source: { kind: 'dsh-world-reply-nudge' }, content: [{ type: 'text', text: NUDGE_TEXT }] });
+      const again = await askReply(agent, target, nudge, cancelled);
       queue.alive();
       return { id: words.id, text: again, nudged: true };
     });
   }
-  return { ask, stop: queue.stop };
+  return { ask, replyTarget: (agent: Agent) => replyTargets.get(agent), stop: queue.stop };
 }

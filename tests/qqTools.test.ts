@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 
@@ -235,7 +236,6 @@ test('被某个 QQ 会话叫醒的这一轮，qq_send 发往当前会话会被�
       autoReply: true, contextMessages: 6, batchQuietMs: 0,
       groupTrigger: 'all', groupTriggers: {}, groupKeywords: [],
       mutedUntil: '', forwardOwn: false, aliases: {},
-      snowlumaHome: '', supervise: false,
       bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
       bindHomeSession: 'owner',
     }),
@@ -274,4 +274,51 @@ test('被某个 QQ 会话叫醒的这一轮，qq_send 发往当前会话会被�
   const tool = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
   const idleRes = await tool.execute({ action: 'message', kind: 'group', targetId: '200', text: '回合外主动发一句' }, { agent: homeAgent } as unknown as Parameters<typeof tool.execute>[1]) as string;
   assert.match(idleRes, /已发送 QQ 群消息到 200/);
+});
+
+test('a queued QQ reply never blocks an ongoing browser turn from using qq_send', { timeout: 5000 }, async t => {
+  function gate<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(done => { resolve = done; });
+    return { promise, resolve };
+  }
+  const started = gate<void>();
+  const queued = gate<void>();
+  const sent = gate<unknown>();
+  const toolResult = gate<string>();
+  let calls = 0;
+  let onGroupMessage: QqTransportOptions['onGroupMessage'];
+  const { ctx, cleanup } = await hostFixture(t, async function* () {
+    if (++calls === 1) {
+      started.resolve();
+      await queued.promise;
+      const tool = agent.ctx.tools.get('qq_send', agent)!;
+      const result = await tool.execute({ kind: 'group', targetId: '200', text: '由网页回合发出' },
+        { agent } as unknown as Parameters<typeof tool.execute>[1]);
+      toolResult.resolve(String(result));
+    }
+    yield* textResponse('回话');
+  });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('qq-and-browser'), agentOptions: { provider: 'test', model: 'test' } });
+  const qq = createQqNativeModule({
+    ctx,
+    home: async () => { setImmediate(() => queued.resolve()); return agent; },
+    config: () => configOf({ groupTrigger: 'all', batchQuietMs: 0, forwardOwn: false }),
+    logger: quiet,
+    transport: options => {
+      onGroupMessage = options.onGroupMessage;
+      return {
+        start: async () => {}, stop: async () => {}, getState: () => 'online',
+        sendGroup: async (_target, parts) => { sent.resolve(parts); return { messageId: 'reply' }; },
+        sendPrivate: async () => ({ messageId: 'private' }),
+      };
+    },
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '网页请求' }] }));
+  await started.promise;
+  onGroupMessage?.({ kind: 'group', messageId: 'queued', groupId: '200', userId: '101', selfId: '999', text: 'QQ 请求' });
+  assert.match(await toolResult.promise, /已发送 QQ 群消息/);
+  assert.equal(await sent.promise, '由网页回合发出');
 });

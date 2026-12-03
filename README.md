@@ -142,13 +142,12 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 <details>
 <summary><b>QQ 的细节：怎么说话、控制台能改什么、连不上怎么看</b></summary>
 
-在 profile 的 `cordis.patch.yml` 里打开 `qqNative`（`enabled: true` 只是允许它存在）、填上 WS 地址与 token，再到控制台「概览 → 接入」把 QQ 拨开，切到顶部「QQ」页查看：连着哪个地址、收过几个会话、发过几条、挡下几条、排队待发几条、会自己回还是只看不回。页面里能直接开/关自动回复（关之前会问一次：关掉后收到的消息只记上下文、不回也不落会话），选「她自己时间说的话」推不推到你 QQ，设「静默到某个时间点」（只收不回，到点自己醒），用行式名单管私聊和群的白名单（一行一个号，可加备注；全空就是谁都不收，改完不用重启），配唤醒词（加词、删词、一键存；mention 的群里命中词就算在叫她，清空回只认 @ 和引用），也能打开 SnowLuma 控制台、手动拉起 SnowLuma。这些改动记在世界目录的 `qq-native.json`，盖在配置之上。
+在 profile 的 `cordis.patch.yml` 里打开 `qqNative`（`enabled: true` 只是允许它存在）、填上 WS 地址与 token，再到控制台「概览 → 接入」把 QQ 拨开，切到顶部「QQ」页查看：连着哪个地址、收过几个会话、发过几条、挡下几条、排队待发几条、会自己回还是只看不回。页面里能直接开/关自动回复（关之前会问一次：关掉后收到的消息只记上下文、不回也不落会话），选「她自己时间说的话」推不推到你 QQ，设「静默到某个时间点」（只收不回，到点自己醒），用行式名单管私聊和群的白名单（一行一个号，可加备注；全空就是谁都不收，改完不用重启），配唤醒词（加词、删词、一键存；mention 的群里命中词就算在叫她，清空回只认 @ 和引用）。这些改动记在世界目录的 `qq-native.json`，盖在配置之上。
 
 **她怎么说话**：同一会话 `batchQuietMs`（默认 10 秒）内连着来的几句攒成一条再问她（最多等 30 秒），群里每句前面带着是谁说的。收到的语音换成 QQ 自己转写的文字（转不出来写「未识别」）；引用了别的消息，就和微信一样附上被引用那条的原文和是谁说的（取不到写明取不到）。她的回答按空行分成几条发，中间停一下；回话里写 `[[img:路径]]`、`[[face:id]]`、`[[at:QQ号]]` 会变成图片、QQ 表情和 @，`[[voice:路径]]`、`[[video:路径]]` 发语音和视频，`[[file:路径]]` 单独上传成群文件（或私聊文件）；这三种只发她房间里的文件，路径可以写成房间里的相对路径，房间外的不发、卡上会写哪几个没发，`[[sticker:开心]]` 按备注挑一个收藏表情单发，`[[qzone:正文]]` 发一条所有人可见的 QQ 空间说说。发不出去的消息先排队，每 3 秒重试，最多留 5 分钟。她在家里自己开的那一轮说完的话，也会推一份给主人（`ownerQQ`，空着取 `allowPrivate` 的第一个）。
 
 **连不上**：参数不对不会崩，只会连不上，卡上会把原因写在 `lastError` 里（比如 `WS 错误: Unexpected server response: 401`，说明填的是 HTTP 那份 token，该换成 WebSocket 那份）。
 
-「打开 SnowLuma 控制台」读 `snowlumaHome` 下 `config/runtime.json` 里的地址与端口，带着一次性登录票据打开系统浏览器；第一次要填一次 SnowLuma 的面板密码，之后记在世界目录的 `panel.json` 里（权限 600）。
 
 </details>
 
@@ -220,8 +219,6 @@ DSH 设置里的「世界控制台」：
       groupKeywords: []          # groupTrigger: mention 时算「在叫她」的词
       mutedUntil: ''             # 静默到这个时间（ISO）：只收不回，到点自己醒
       bindHomeSession: owner     # owner：主人私聊用家会话、群各自独立；all：都用；none：各建一个
-      snowlumaHome: ''           # 可选（仅 SnowLuma 用）：控制台那扇门、看门狗和「拉起 SnowLuma」靠它；用 NapCat 等留空
-      supervise: true            # 看门狗（仅当填了 snowlumaHome 且指向本机回环地址时启用）
 ```
 
 `wechat`、`computer`、`desktop` 写成 `true` 只是允许，真正打开在控制台「概览 → 接入」里。
@@ -305,7 +302,7 @@ DSH 设置里的「世界控制台」：
 | `browser/` | 她自己的 Edge 的配置和登录态 |
 | `procedures/` | 她学会的操作，按分类放，每类有她写的 `目录.md` |
 | `wechat.json`、`wechat-outbox.sqlite` | 微信模块的地址和令牌（不应公开）、发送队列 |
-| `qq-native.json`、`panel.json` | 控制台上 QQ 卡改过的设置；SnowLuma 控制台的登录票据（权限 600，不应公开） |
+| `qq-native.json` | 控制台上 QQ 卡保存的通道设置 |
 
 备份时整个目录一起备份即可，最好先退出 DSH。她看过的图片在宿主的图片仓库 `<DSH_HOME>/attachments/`，要回看记忆里的图片就一起备份，见 [注意事项 · 图片](NOTES.md#图片)。
 
