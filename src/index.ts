@@ -26,6 +26,7 @@ import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
+import { integrateMarketIndex } from './integrate-market.ts';
 import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { WIKI_FOLDER } from './wiki.ts';
@@ -153,6 +154,9 @@ function profileWorlds(root: Context): ProfileWorlds {
  * `<world>/world.json`, so it outlasts a restart.
  */
 export function apply(ctx: Context, config: Config): void {
+  // SkillPie 插件索引集成：自动启用官方「自定义插件索引」并幂等添加精选源。
+  // 只添加不回收、多插件/多次重载幂等；内部全部 try/catch + safeGet，异常不外溢。
+  integrateMarketIndex(ctx as never, 'dsh-world')
   const { root } = ctx;
   const { worldId } = config;
   if (!validWorldId(worldId)) throw new TypeError('dsh-world: invalid worldId');
