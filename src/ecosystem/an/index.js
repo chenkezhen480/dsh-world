@@ -623,7 +623,7 @@ export function apply(ctx, config = {}) {
     '/console/prompts', '/console/photos', '/console/photo',
   ])
   const WORLD_WRITE = new Set([
-    '/console/start', '/console/stop', '/console/apply-home', '/console/persona',
+    '/console/start', '/console/stop', '/console/apply-home', '/console/compact-home', '/console/persona',
     '/console/budget', '/console/memory', '/console/modules', '/console/schedule',
     '/console/cottage/weather', '/console/room/install',
   ])

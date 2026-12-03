@@ -723,7 +723,7 @@ function provideLifeHost(ctx: Context) {
   });
   return { routes, unregistered, workspaces };
 }
-test('apply saved prompts waits for the home turn, compacts once and refreshes before queued input resumes', async t => {
+test('the console applies saved settings without compacting, and compacts only on a separate request', async t => {
   const requests: GenerateOptions[] = [];
   let summaries = 0, blockTurn = false, releaseTurn!: () => void, releaseSummary!: () => void;
   const turnGate = new Promise<void>(resolve => { releaseTurn = resolve; });
@@ -751,25 +751,34 @@ test('apply saved prompts waits for the home turn, compacts once and refreshes b
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '鲸鲸', 性格: 'NEW_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} {{self}}' });
   await writeFile(join(root, 'worlds/fish/room/我.md'), 'NEW_SELF');
+  await writeFile(join(root, 'worlds/fish/room/note.md'), '- 2026-12-03 12:00 NEW_NOTE\n');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'waiting');
   assert.equal(summaries, 0); assert.match(textOf(requests.at(-1)!), /OLD_PERSONA/);
   releaseTurn();
-  await until(async () => summaries === 1, 'manual compaction');
-  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'compacting');
-  home.followup(user('queued behind compaction'));
-  assert.equal(requests.length, before + 1, 'maintenance holds new input');
-  releaseSummary(); await home.whenIdle();
   await until(async () => (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status === 'done', 'application result');
+  home.followup(user('after applying settings')); await home.whenIdle();
   const after = requests.at(-1)!;
   const system = after.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
   assert.match(system, /NEW_PERSONA/); assert.match(system, /NEW_WORLD 鲸鲸 鲸鲸的家/); assert.match(system, /NEW_SELF/);
   assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD/);
+  assert.match(textOf(after), /busy turn/, 'applying leaves the conversation in place');
+  assert.match(textOf(after), /NEW_NOTE/, 'applying rebuilds the recent memory block');
+  assert.equal(summaries, 0);
+  const beforeCompaction = requests.length;
+  await consolePost(routes, '/dsh-world/worlds/fish/console/compact-home');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/compact-home');
+  await until(async () => summaries === 1, 'manual compaction');
+  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'compacting');
+  home.followup(user('queued behind compaction'));
+  assert.equal(requests.length, beforeCompaction, 'maintenance holds new input');
+  releaseSummary(); await home.whenIdle();
+  await until(async () => (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status === 'done', 'compaction result');
   assert.equal(summaries, 1); assert.equal(errors.length, 0);
   let releaseStop!: () => void;
   const held = home.runMaintenance(() => new Promise<void>(resolve => { releaseStop = resolve; }));
-  await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/compact-home');
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'waiting');
   await consolePost(routes, '/dsh-world/worlds/fish/console/stop');
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'cancelled');

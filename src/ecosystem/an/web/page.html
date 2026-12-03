@@ -850,7 +850,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的人设</h2></div>
       <div class="persona" id="persona-form"></div>
       <div class="rowbtn"><button class="primary" id="b-persona">保存人设</button></div>
-      <div class="tip">保存会直接改写她的 persona.md；改完想让她马上用上，再去设置里点「应用并压缩家会话」。</div>
+      <div class="tip">保存会直接改写她的 persona.md。想让她下轮用上，到设置里点「仅应用已保存设置」。</div>
     </section>
 
     <section class="pane" data-pane="settings" hidden>
@@ -887,7 +887,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         </span></div>
       <div class="kv" data-management><span class="k">模块</span></div>
       <div class="chips" data-management id="s-modules"></div>
-      <div class="rowbtn" data-management><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">应用并压缩家会话</button></div>
+      <div class="rowbtn" data-management><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">仅应用已保存设置</button><button id="b-compact-home">压缩家会话</button></div>
       <div class="rowbtn"><button id="b-teach-meme">教她怎么发表情</button></div>
       <div class="rowbtn"><button id="b-test-notify">测试通知</button></div>
 
@@ -2932,7 +2932,10 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   });
 
   document.getElementById('b-apply-home').addEventListener('click', function (event) {
-    run(event.target, function () { return postWorld('apply-home', {}); }, '已让她把家会话重新应用并压缩');
+    run(event.target, function () { return postWorld('apply-home', {}); }, '应用设置已排队');
+  });
+  document.getElementById('b-compact-home').addEventListener('click', function (event) {
+    run(event.target, function () { return postWorld('compact-home', {}); }, '压缩家会话已排队');
   });
 
   // 把「怎么回我一个表情」这件事直接讲给她听：不改她的世界提示词，用一次对话教会

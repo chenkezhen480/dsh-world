@@ -56,8 +56,8 @@ export function createPromptMerge(deps: {
   inWorld: InWorld;
   /** What she calls the partner, for the request in `templates/prompt-merge.md`. */
   partner(): string;
-  /** Compacts her home once she has changed something, so her next turn reads it. */
-  apply(): void;
+  /** Applies the merged settings, or gives the reason the operation could not be queued. */
+  apply(): string | void;
   changed(): void;
   /** The console health entry for a failed merge; undefined clears it. */
   fault(message: string | undefined): void;
@@ -117,8 +117,8 @@ export function createPromptMerge(deps: {
       return;
     }
     if (!changes.length) { update({ status: 'done', message: '我这一轮什么都没改。', undoable: false }); return; }
-    update({ status: 'done', message: `我改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处，正在压缩家会话，我下一轮就读到。`, changes, undoable: true });
-    deps.apply();
+    const refused = deps.apply();
+    update({ status: 'done', message: `我改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处。${refused ?? '已安排应用保存的内容。'}`, changes, undoable: true });
   }
   return {
     snapshot: () => state,
@@ -164,7 +164,7 @@ export function createPromptMerge(deps: {
       if (!state.undoable || !saved) return '没有可以撤销的融合';
       restore();
       saved = undefined;
-      update({ status: 'idle', message: '已撤销，模板和我的「我」文件已换回融合之前的样子。点「应用并压缩家会话」后我就读到。' });
+      update({ status: 'idle', message: '已撤销，模板和我的「我」文件已换回融合之前的样子。点「仅应用已保存设置」后我就读到。' });
       return undefined;
     },
     async cancel(): Promise<void> { controller?.abort(stopped); await pending; },

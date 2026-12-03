@@ -369,6 +369,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     memory.set(session, newMemoryState(session));
     if (included(session)) await archiveNow(session.id);
   }
+  function refreshContext(session: Session): void {
+    const state = memory.get(session);
+    if (state) state.reload = true;
+    prompts?.refresh(session);
+  }
   /** Retire old blocks, then admit fresh memory through the host's normal append path (#21). The caller checks the scope after the wait. */
   /**
    * A cold turn's first step summarizes the old conversation before anything is admitted, so the host's own context
@@ -470,11 +475,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const state = memory.get(session);
         const compacted = event.type === 'compaction/end' && event.data.error === undefined;
         if (state && event.type === 'user/message' && event.data.id === state.pendingId) { state.reload = false; state.pendingId = undefined; }
-        if (state && compacted) { state.reload = true; state.lastTimeAt = undefined; world?.elsewhere?.retell(session); }
+        if (state && compacted) { state.lastTimeAt = undefined; world?.elsewhere?.retell(session); }
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
-        if (cold) { state.reload = true; state.cold = true; }
-        if (compacted || cold) prompts?.refresh(session);
+        if (cold) state.cold = true;
+        if (compacted || cold) refreshContext(session);
         if (!isOrdinarySession(session.header)) return;
         archive.observe(session.id, event);
         if (event.type === 'assistant/message' || event.type === 'turn/end' || event.type === 'turn/start' || event.type === 'compaction/end' || (event.type === 'user/message' && event.data.source.kind === 'user')) void archive.schedule(session.id).catch(() => {});
@@ -582,5 +587,5 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       await archive.flush();
     })();
   }
-  return { scopeToken, start, retryCatchUp, cancelCatchUp, refreshPrompt: (session: Session) => { prompts?.refresh(session); }, flush: archive.flush, stop, faults: () => [...faults.list(), ...archive.faults()] };
+  return { scopeToken, start, retryCatchUp, cancelCatchUp, refreshContext, flush: archive.flush, stop, faults: () => [...faults.list(), ...archive.faults()] };
 }

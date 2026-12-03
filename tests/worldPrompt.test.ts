@@ -253,9 +253,9 @@ test('after her look back the home can still be compacted with the updated 我�
   agent.followup(user('早上好 ' + 'words '.repeat(100))); await agent.whenIdle();
   assert.match(systemOf(requests[0]!), /早上的我/);
   // The same wiring the world uses after the evening look back.
-  const apply = createHomeApply({ ctx, home: async () => agent, isHome: () => true, compaction: () => ctx.compaction, refresh: session => world.refreshPrompt(session), changed() {}, fault() {} });
+  const apply = createHomeApply({ ctx, home: async () => agent, isHome: () => true, compaction: () => ctx.compaction, refresh: session => world.refreshContext(session), changed() {}, fault() {} });
   const lookBack = async () => {
-    apply.request();
+    apply.request('compact');
     for (let i = 0; i < 300 && ['waiting', 'compacting'].includes(apply.snapshot().status); i++) await new Promise(resolve => setTimeout(resolve, 10));
     return apply.snapshot();
   };
@@ -304,7 +304,13 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   agent.followup(user('after edits')); await agent.whenIdle();
   assert.equal(systemOf(requests[1]!), systemOf(requests[0]!), 'no compaction, no new head');
 
-  world.refreshPrompt(agent.session); // the console's apply
+  const apply = createHomeApply({
+    ctx, home: async () => agent, isHome: () => true, compaction: () => assert.fail('applying still looked up compaction'),
+    refresh: world.refreshContext, changed() {}, fault() {},
+  });
+  apply.request('apply');
+  for (let i = 0; i < 300 && apply.snapshot().status === 'waiting'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(apply.snapshot().status, 'done', apply.snapshot().message);
   agent.followup(user('after apply')); await agent.whenIdle();
   const updated = systemOf(requests[2]!);
   assert.match(updated, /NEW_PERSONA[\s\S]*NEW_TEMPLATE[\s\S]*NEW_SELF/);
@@ -316,7 +322,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
 
   const stopEditing = ctx.on('agent/pre-step', async (_step, next) => {
     await writeFile(selfFile, 'LATE_SELF');
-    world.refreshPrompt(agent.session);
+    world.refreshContext(agent.session);
     return next();
   }, { prepend: true });
   agent.followup(user('edit after assembly')); await agent.whenIdle(); stopEditing();
@@ -325,7 +331,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   assert.doesNotMatch(systemOf(requests.at(-1)!), /NEW_SELF/);
 
   writePersona(persona, {}); await rm(selfFile); await rm(file);
-  world.refreshPrompt(agent.session);
+  world.refreshContext(agent.session);
   agent.followup(user('after deleting the files')); await agent.whenIdle();
   assert.match(systemOf(requests.at(-1)!), /^我不是一个助手[\s\S]*我的世界/);
   assert.doesNotMatch(systemOf(requests.at(-1)!), /NEW_PERSONA|NEW_TEMPLATE|LATE_SELF/);

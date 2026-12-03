@@ -267,19 +267,27 @@ test('home apply submits only the explicit action and shows backend progress and
   let snap = { running: true, life: {}, homeApply: { status: 'idle', message: '' } };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ snap, refresh: () => { refreshed++; } })); };
-  const button = () => tree.find(el => el.type === 'button')!;
+  const button = (label = '仅应用已保存设置') => tree.find(el => el.type === 'button' && text(el) === label)!;
   render(); assert.equal(requests.length, 0); assert.equal(button().props!.disabled, false);
-  assert.match(text(tree), /压缩一次，换上保存的内容/);
+  assert.match(text(tree), /应用设置会在下轮刷新提示词和近期记忆/);
   button().props!.onClick(); render(); assert.equal(button().props!.disabled, true);
   await new Promise(setImmediate); render();
   assert.equal(refreshed, 1); assert.equal(requests.length, 1);
   assert.equal(requests[0].url, '/dsh-world/worlds/fish/console/apply-home'); assert.equal(requests[0].options.headers['x-dsh-world'], '1');
   assert.deepEqual(JSON.parse(requests[0].options.body), {}, 'the action does not save drafts');
-  for (const status of ['waiting', 'compacting']) { snap = { ...snap, homeApply: { status, message: '' } }; render(); assert.equal(button().props!.disabled, true); }
-  snap = { ...snap, homeApply: { status: 'failed', message: '应用并压缩失败：summary unavailable' } }; render();
+  button('压缩家会话').props!.onClick();
+  await new Promise(setImmediate); render();
+  assert.equal(requests[1].url, '/dsh-world/worlds/fish/console/compact-home');
+  assert.equal(refreshed, 2);
+  for (const status of ['waiting', 'compacting']) {
+    snap = { ...snap, homeApply: { status, message: '' } }; render();
+    assert.equal(button().props!.disabled, true);
+    assert.equal(button('压缩家会话').props!.disabled, true);
+  }
+  snap = { ...snap, homeApply: { status: 'failed', message: '压缩家会话失败：summary unavailable' } }; render();
   assert.equal(button().props!.disabled, false); assert.match(text(tree), /summary unavailable/);
-  error = '未加载压缩服务'; button().props!.onClick(); await new Promise(setImmediate); render();
-  assert.match(text(tree), /未加载压缩服务/); assert.equal(refreshed, 1);
+  error = '未加载压缩服务'; button('压缩家会话').props!.onClick(); await new Promise(setImmediate); render();
+  assert.match(text(tree), /未加载压缩服务/); assert.equal(refreshed, 2);
   snap = { ...snap, running: false }; render(); assert.equal(button().props!.disabled, true);
 });
 

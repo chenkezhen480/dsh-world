@@ -189,7 +189,7 @@ export function swapCompactionOnce(deps: { enabled: boolean; profileDir: string 
   let result: CompactionSwap;
   try { result = swapStockCompaction(deps.profileDir); }
   catch (error) { deps.report(`没能把压缩换成 dsh-world 的“只留对话”压缩：${error instanceof Error ? error.message : String(error)}`); return; }
-  if (result.status === 'unchanged') { deps.report(`没有换成 dsh-world 的“只留对话”压缩（${result.reason}）：自动压缩仍由预设自带的压缩负责，dsh-world 的 75% 触发线不生效；控制台的“应用并压缩”和回顾后压缩照常可用。`); return; }
+  if (result.status === 'unchanged') { deps.report(`没有换成 dsh-world 的“只留对话”压缩（${result.reason}）：自动压缩仍由预设自带的压缩负责，dsh-world 的 75% 触发线不生效；控制台的“压缩家会话”和回顾后压缩使用原有引擎。`); return; }
   deps.markDone();
   if (result.status !== 'swapped') return;
   deps.report(`已把 profile 的压缩换成 dsh-world 的“只留对话”压缩，重启 DSH 后生效（原文件备份在 ${result.backup}）。不想换：恢复备份，并在 dsh-world 配置里写 replaceCompaction: false。`);

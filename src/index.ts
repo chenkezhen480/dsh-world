@@ -298,9 +298,12 @@ export function apply(ctx: Context, config: Config): void {
       home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
       isHome: agent => !!life?.isHome(agent.id) && ctx.agents.get(agent.id) === agent && !host.isArchived(agent.id) && inWorldSession(agent.session),
       compaction: agent => compactionFor(lifeCtx, agent),
-      refresh: session => { if (!memory) throw new Error('世界记忆线已停止'); memory.refreshPrompt(session); },
+      refresh: session => { if (!memory) throw new Error('世界记忆线已停止'); memory.refreshContext(session); },
       changed: () => sources.invalidate(),
-      fault: message => { if (message) faults.set('home-apply', message); else faults.clear('home-apply'); },
+      fault: (action, message) => {
+        const key = action === 'apply' ? 'home-apply' : 'home-compact';
+        if (message) faults.set(key, message); else faults.clear(key);
+      },
     });
     // The partner's request to have her merge the shipped prompts into their own templates; applied like the button above.
     const promptMerge = createPromptMerge({
@@ -308,7 +311,7 @@ export function apply(ctx: Context, config: Config): void {
       home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
       inWorld: inWorldSession,
       partner: () => names().partner,
-      apply: () => homeApply.request(),
+      apply: () => homeApply.request('apply'),
       changed: () => sources.invalidate(),
       fault: message => { if (message) faults.set('prompt-merge', message); else faults.clear('prompt-merge'); },
     });
@@ -479,7 +482,7 @@ export function apply(ctx: Context, config: Config): void {
         const notifier: Notifier = { ...(config.toast && toastSupported() ? { toast: windowsToast(config.toastAppId || undefined) } : {}), outlets };
         const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, notifier, dailyBudget: power.dailyBudget, inWorkspace, photos, alarmContext: now => alarmContext(now), reviewContext: () => memoryService.wiki.gaps(),
           reviewHasConversations: memoryService.hasConversations,
-          homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request(); } });
+          homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
         life = current = runtime; isHome = runtime.isHome;
         if (config.bridge) { bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion }); bridge.start(); }
         if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
@@ -510,7 +513,7 @@ export function apply(ctx: Context, config: Config): void {
     }, 'dsh-world life line');
     // The host matches exact routes before the longest prefix, so this path never reaches the console.
     if (config.bridge) lifeCtx.effect(() => webServer.register(bridgeRoute(prefix, () => bridge, config.allowedHosts)), 'dsh-world bridge route');
-    if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(), config.allowedHosts)), 'dsh-world compact route');
+    if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
     const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
@@ -530,7 +533,7 @@ export function apply(ctx: Context, config: Config): void {
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
-      applyHome: () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(),
+      applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
       mergePrompts: items => !power.running() || !life ? '请先启动世界生活线' : promptMerge.request(items),
       undoPromptMerge: () => promptMerge.undo(),
       restoreCompactionPreset: () => editProfile(async () => {

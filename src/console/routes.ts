@@ -12,6 +12,7 @@ import { errorText } from '../faults.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
+import type { HomeAction } from './homeApply.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -29,8 +30,8 @@ export interface ConsoleSources {
 export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
-  /** Enqueue one application of saved prompts and idle-home compaction; returns a refusal, if any. */
-  applyHome(): string | undefined;
+  /** Run one action after the home goes idle, or return a refusal. */
+  applyHome(action: HomeAction): string | undefined;
   /** Asks her to merge the chosen shipped sections (`world:<标题>`, `alarm:<标题>`) into the partner's own templates; returns a refusal, if any. */
   mergePrompts(items: string[]): string | undefined;
   /** Puts the templates back as they were before her last merge; returns a refusal, if any. */
@@ -107,7 +108,11 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
-    case '/console/apply-home': { const refused = actions.applyHome(); return refused ? bad(refused) : ok(); }
+    case '/console/apply-home':
+    case '/console/compact-home': {
+      const refused = actions.applyHome(path === '/console/apply-home' ? 'apply' : 'compact');
+      return refused ? bad(refused) : ok();
+    }
     case '/console/prompt-merge': {
       const items = body?.items;
       if (!Array.isArray(items) || !items.every(item => typeof item === 'string')) return bad('items 必须是要融的段的列表');

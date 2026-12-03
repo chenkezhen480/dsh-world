@@ -19,7 +19,7 @@ function fakeActions() {
   const persona = Object.fromEntries(PERSONA_LAYERS.map(layer => [layer, ''])) as Persona;
   const actions: ConsoleActions = {
     start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
-    applyHome: () => { calls.push('apply-home'); return undefined; },
+    applyHome: action => { calls.push(action); return undefined; },
     mergePrompts: items => { calls.push(`merge:${JSON.stringify(items)}`); return undefined; },
     undoPromptMerge: () => { calls.push('merge-undo'); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
@@ -103,15 +103,17 @@ test('QQ dependency preparation can report a successful installation requiring r
   assert.equal(reply.status, 200); assert.deepEqual(reply.body, { ok: true, restartRequired: true, message: 'SDK 已安装，请重启 DSH' });
 });
 
-test('applying home prompts requires the write header and reports an unavailable home or compaction service', async () => {
+test('applying settings and compacting the home are separate protected console actions', async () => {
   const { actions, calls } = fakeActions();
   const request = { method: 'POST', url: '/dsh-world/worlds/fish/console/apply-home', headers: { 'x-dsh-world': '1', 'content-type': 'application/json' }, body: '{}' };
   for (const headers of [{ 'content-type': 'application/json' }, { ...request.headers, 'sec-fetch-site': 'cross-site' }]) {
     assert.equal((await run(sources, { ...request, headers }, actions)).status, 403);
+    assert.equal((await run(sources, { ...request, url: request.url.replace('apply-home', 'compact-home'), headers }, actions)).status, 403);
   }
   assert.deepEqual(calls, []);
   assert.equal((await run(sources, request, actions)).status, 200);
-  assert.deepEqual(calls, ['apply-home']);
+  assert.equal((await run(sources, { ...request, url: request.url.replace('apply-home', 'compact-home') }, actions)).status, 200);
+  assert.deepEqual(calls, ['apply', 'compact']);
   const refused = await run(sources, request, { ...actions, applyHome: () => '请先启动世界生活线' });
   assert.equal(refused.status, 400); assert.equal(JSON.parse(refused.body!).error, '请先启动世界生活线');
 });
