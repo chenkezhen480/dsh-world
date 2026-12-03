@@ -15,7 +15,6 @@ import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
 import { OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
-import { createSnowlumaSupervisor } from '../src/ecosystem/qq/supervisor.ts';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 const settle = (ms = 300) => new Promise(resolve => setTimeout(resolve, ms));
@@ -28,7 +27,7 @@ async function until(check: () => boolean, what: string, timeoutMs = 10_000) {
 }
 const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   enabled: true, wsUrl: 'ws://127.0.0.1:1', accessToken: '', allowPrivate: ['100'], ownerQQ: '', allowGroups: ['200'], autoReply: true,
-  contextMessages: 3, batchQuietMs: 0, groupTrigger: 'mention', groupTriggers: {}, groupKeywords: [], mutedUntil: '', forwardOwn: true, aliases: {}, snowlumaHome: '', supervise: false,
+  contextMessages: 3, batchQuietMs: 0, groupTrigger: 'mention', groupTriggers: {}, groupKeywords: [], mutedUntil: '', forwardOwn: true, aliases: {},
   bindHomeSession: 'none', bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 }, ...over,
 });
 const incoming = (over: Record<string, unknown> = {}) => ({ kind: 'private', groupId: null, userId: '100', messageId: String(Math.random()), selfId: '9', text: '在吗', ...over });
@@ -224,22 +223,6 @@ test('forwardOwn: false keeps her own home turns from reaching the owner', async
   assert.equal(qq.transport.sent.length, 0, 'config off: nothing forwarded, the answering path is unchanged');
 });
 
-test('the watchdog starts SnowLuma when its port is closed and says why when it cannot', async () => {
-  let alive = false, launches = 0;
-  const watchdog = createSnowlumaSupervisor({ homeDir: 'C:/SnowLuma', host: '127.0.0.1', port: 3003, intervalMs: 20, probe: async () => alive, launch: () => { launches++; return { started: true, how: 'spawn' }; }, log: () => {} });
-  watchdog.start(); await settle(30);
-  assert.ok(launches >= 1);
-  alive = true; await settle(40);
-  const seen = launches;
-  await settle(40);
-  assert.equal(launches, seen, 'alive: left alone');
-  assert.equal(watchdog.status().alive, true);
-  watchdog.stop();
-  const lost = createSnowlumaSupervisor({ homeDir: '', host: '127.0.0.1', port: 3003, probe: async () => false, log: () => {} });
-  lost.start(); await settle(10); lost.stop();
-  assert.match(lost.status().lastError!, /snowlumaHome/);
-});
-
 test('voice, video and file marks become their own parts', () => {
   assert.deepEqual(planReply('[[voice:a.mp3]][[video:b.mp4]][[file:c.txt]]').messages, [[{ type: 'record', file: 'a.mp3' }, { type: 'video', file: 'b.mp4' }, { type: 'file', path: 'c.txt' }]]);
 });
@@ -379,17 +362,6 @@ test('a message without an id is still seen once: who, when and what make its fi
   await until(() => qq.asked.length === 2, 'the same words a minute later');
 });
 
-test('the watchdog probes the port the panel changed to, not the one it started with', async () => {
-  let port = 3003;
-  const probed: number[] = [];
-  const watchdog = createSnowlumaSupervisor({ homeDir: () => 'C:/SnowLuma', host: '127.0.0.1', port: () => port, intervalMs: 20, probe: async (_host, at) => { probed.push(at); return true; }, launch: () => ({ started: true, how: 'spawn' }), log: () => {} });
-  watchdog.start();
-  await until(() => probed.length > 0, 'the first probe');
-  port = 3010;
-  await until(() => probed.includes(3010), 'a probe on the new port');
-  watchdog.stop();
-});
-
 test('a quote reaches her as a 【引用】 block saying who said it, with the note that it is only quoted', async t => {
   const said: Record<string, Awaited<ReturnType<NonNullable<QqTransport['getMessage']>>>> = {
     '501': { text: '我们去看海吧 [引用消息 id=400]', userId: '100', name: '小林', messageType: 'private' },
@@ -455,13 +427,6 @@ test('[[silent]] ends the QQ turn cleanly without nudge or failure, and zero-wid
   assert.equal(mod.status().lastError, null);
 });
 
-test('non-SnowLuma OneBot setups (no snowlumaHome) do not start watchdog or complain about snowlumaHome', async t => {
-  const qq = await channel(t, '嗯', { supervise: true, snowlumaHome: '' });
-  await settle(50);
-  assert.equal(qq.module.status().supervisor.watching, false);
-  assert.equal(qq.module.status().supervisor.lastError, null);
-});
-
 test('outbox persists pending messages on stop() when file is set and resumes after restart', async () => {
   const root = mkdtempSync(join(tmpdir(), 'qq-outbox-persist-'));
   const file = join(root, 'outbox.json');
@@ -496,7 +461,7 @@ test('outbox persists pending messages on stop() when file is set and resumes af
   }
 });
 
-test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQQ/groupTrigger, and guards watchdog to loopback', async t => {
+test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQQ/groupTrigger', async t => {
   const root = mkdtempSync(join(tmpdir(), 'qq-hotconfig-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const stateFile = join(root, 'qq-native.json');
@@ -511,11 +476,10 @@ test('recentBlocked records strangers, prunes on allow, hot-reloads wsUrl/ownerQ
   };
   const mod = createQqNativeModule({
     ctx, stateFile, home: async () => agent, logger: quiet, transport: factory,
-    config: () => configOf({ allowPrivate: [], allowGroups: [], supervise: true, snowlumaHome: root, wsUrl: 'ws://192.168.1.10:3003' }),
+    config: () => configOf({ allowPrivate: [], allowGroups: [], wsUrl: 'ws://192.168.1.10:3003' }),
   });
   mod.start();
   cleanup.push(mod.stop);
-  assert.equal(mod.status().supervisor.watching, false, 'non-loopback wsUrl must not start local watchdog');
 
   opts!.onPrivateMessage?.(incoming({ userId: '888', sender: { nickname: '路人888' } }));
   assert.equal(mod.status().recentBlocked.length, 1);

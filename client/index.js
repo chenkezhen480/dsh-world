@@ -668,28 +668,10 @@
         h('div', { className: 'dw-muted' }, '选你和我的那个私聊，我的记忆里就会把你在微信上说的话记为你说的。留空时用这个私聊里对方的微信昵称。'),
         h(Status, { msg: partnerMsg }))
     }
-    /** QQ：她自己那条 OneBot 通道（原生），以及 SnowLuma 控制台的入口。 */
+    /** QQ：她自己那条 OneBot 通道（原生）。 */
     function Qq(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      // 两个控制台都带 X-Frame-Options: DENY，塞不进 iframe，所以交给系统浏览器开。
-      // 地址和令牌由宿主半侧现给（…/qq/console），所以打开就是登录态。
-      function openDoor(kind) {
-        var label = 'SnowLuma'
-        setBusy(true); setMsg('')
-        qqGet('console').then(function (res) {
-          var door = res && res[kind]
-          // 还差密码的门也带着地址，先认这件事，别把登录页当成品打开。
-          if (door && door.needs === 'password') { if (props.onNeedPassword) props.onNeedPassword(kind); return null }
-          if (door && door.url) {
-            return qqPost('open', { kind: kind }).then(function (r) {
-              setMsg(r && r.opened ? '已在浏览器打开 ' + label + ' 控制台' : '失败：' + ((r && r.error) || '打不开'))
-            })
-          }
-          setMsg('失败：' + ((door && door.error) || '宿主没给地址'))
-          return null
-        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
-      }
       /** 改通道的开关：一次给的几项一起生效；`done` 拿到通道的新状态，说一句结果。 */
       function change(body, done) {
         setBusy(true); setMsg('')
@@ -824,9 +806,9 @@
       function dropKeyword(i) {
         setKw(function (old) { var words = (old.words || []).slice(); words.splice(i, 1); return { from: old.from, words: words, draft: old.draft } })
       }
-      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger / supervise / snowlumaHome
-      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention', props.native.supervise !== false, props.native.snowlumaHome || '']) : ''
-      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention', supervise: true, snowlumaHome: '' })
+      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger
+      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention']) : ''
+      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention' })
       var conn = connState[0], setConn = connState[1]
       useEffect(function () {
         if (!props.native) return
@@ -838,8 +820,6 @@
             accessToken: '',
             ownerQQ: props.native.ownerQQ || '',
             groupTrigger: props.native.groupTrigger || 'mention',
-            supervise: props.native.supervise !== false,
-            snowlumaHome: props.native.snowlumaHome || '',
           }
         })
       }, [connFrom])
@@ -851,8 +831,6 @@
           wsUrl: conn.wsUrl.trim(),
           ownerQQ: conn.ownerQQ.trim(),
           groupTrigger: conn.groupTrigger,
-          supervise: !!conn.supervise,
-          snowlumaHome: conn.snowlumaHome.trim(),
         }
         if (conn.accessToken) patch.accessToken = conn.accessToken
         change(patch, function () {
@@ -877,18 +855,14 @@
           return '已放行 ' + (item.kind === 'group' ? '群 ' : 'QQ ') + item.id
         })
       }
-      function startSnowluma() {
-        change({ startSnowluma: true }, function (state) {
-          var r = state && state.launch
-          if (r && r.alreadyRunning) return 'SnowLuma 已在运行或启动中，无需重复拉起'
-          if (!r || !r.started) return '没起来：' + ((r && r.error) || '原因不明')
-          return '已经让 SnowLuma 起来' + (r.how === 'spawn' ? '（直接起的，这条线只活到 DSH 退出）' : '') + (r.error ? '；' + r.error : '')
-        })
-      }
-      function copyLine(text) {
-        if (!text) { setMsg('这条命令还没生出来'); return }
-        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，自己选上面那行'); return }
-        navigator.clipboard.writeText(text).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，自己选上面那行') })
+      function copyLine() {
+        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，请从本机阳台口令文件查看'); return }
+        setBusy(true); setMsg('')
+        qqPost('bridge-line', {}).then(function (res) {
+          var line = res && res.line
+          if (!line) { setMsg('这条命令还没生出来'); return }
+          return navigator.clipboard.writeText(line).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，请从本机阳台口令文件查看') })
+        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
       }
       return h(Card, { title: 'QQ', delay: 240 }, [
         props.native ? (function (n) {
@@ -1006,17 +980,11 @@
             b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
             h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
             h('div', { key: 'y', className: 'dw-setting' }, [
-              h('button', { key: 'c', className: 'dw-btn', disabled: busy, onClick: function () { copyLine(b.line) } }, '复制这条命令'),
+              h('button', { key: 'c', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令'),
               h('button', { key: 'x', className: 'dw-btn', disabled: busy, onClick: function () { flipBridge(0) } }, '关掉这条线'),
             ]),
           ])
         })(props.native),
-        (function (sv) {
-          if (!sv) return null
-          return h('div', { key: 'sv', className: sv.lastError ? 'dw-bad' : 'dw-muted' },
-            (sv.watching ? '● 看门狗盯着' : '○ 看门狗没开') + (sv.lastCheckAt ? ' · SnowLuma ' + (sv.alive ? '通着' : '不通') : '')
-              + (sv.restarts ? ' · 已拉起 ' + sv.restarts + ' 次' : '') + (sv.lastError ? ' · ' + sv.lastError : ''))
-        })(props.native && props.native.supervisor),
         props.native && props.native.recentBlocked && props.native.recentBlocked.length ? h('div', { key: 'rb', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
           h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '最近拦截的白名单外消息（放行前会弹出确认）：'),
           props.native.recentBlocked.map(function (item) {
@@ -1048,55 +1016,13 @@
                 h('option', { value: 'all' }, '每句都接（all）'),
               ]),
             ]),
-            h('label', { key: 'sup', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
-              h('input', { type: 'checkbox', checked: !!conn.supervise, disabled: busy, onChange: function (e) { patchConn({ supervise: e.target.checked }) } }),
-              h('span', null, '启用 SnowLuma 看门狗（仅填了本机 SnowLuma 目录且连接回环地址时生效）'),
-            ]),
-            h('label', { key: 'slh', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
-              h('span', { style: { minWidth: 110 } }, 'SnowLuma 目录'),
-              h('input', { type: 'text', value: conn.snowlumaHome, placeholder: '用 NapCat / Lagrange 请留空', disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ snowlumaHome: e.target.value }) } }),
-            ]),
             h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveConn }, '保存连接设置'),
           ]),
         ]) : null,
-        h('div', { key: 'k', className: 'dw-setting' },
-          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { openDoor('snowluma') } }, '打开 SnowLuma 控制台'),
-          props.native ? h('button', { className: 'dw-btn', disabled: busy, onClick: startSnowluma }, '拉起 SnowLuma') : null),
         h('div', { key: 'b', className: 'dw-setting' },
           h('button', { className: 'dw-btn', disabled: busy, onClick: function () { if (props.onSaved) props.onSaved() } }, '刷新')),
         h(Status, { key: 'x', msg: msg }),
       ])
-    }
-    /**
-     * 第一次打开 SnowLuma 控制台时，得先用面板密码换一个会话令牌：那令牌只活在那边的进程内存里，重启就没了。
-     * 密码不在浏览器里存着，填完就交给宿主半侧，换到令牌后由宿主把系统浏览器拉起来。
-     * 两个控制台都发 X-Frame-Options: DENY，塞不进 iframe，所以只能这样开。
-     */
-    function Panel(props) {
-      var passState = useState(''), pass = passState[0], setPass = passState[1]
-      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var errState = useState(''), err = errState[0], setErr = errState[1]
-      function signIn() {
-        if (!pass) { setErr('先填密码'); return }
-        setBusy(true); setErr('')
-        qqPost('panel-password', { password: pass }).then(function (body) {
-          var next = body && body.snowluma
-          if (!next || !next.url) { setErr((next && next.error) || '登录失败'); return null }
-          setPass('')
-          return qqPost('open', { kind: 'snowluma' }).then(function (r) {
-            if (r && r.opened) { if (props.onClose) props.onClose() } else setErr((r && r.error) || '打不开浏览器')
-          })
-        }, function (e) { setErr(String((e && e.message) || e)) }).then(function () { setBusy(false) })
-      }
-      return h('div', { style: { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: 60, background: 'rgba(10,14,20,.66)', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-        h('div', { style: { width: 480, maxWidth: '92%', background: '#141b25', border: '1px solid rgba(255,255,255,.1)', borderRadius: 12, padding: 20, boxSizing: 'border-box' } },
-          h('h3', { style: { margin: '0 0 8px', color: '#e8edf4' } }, '第一次打开 SnowLuma 控制台'),
-          h('div', { className: 'dw-muted', style: { marginBottom: 16, lineHeight: 1.6 } }, '它只认密码、没有账号名这回事；会话令牌只存在进程内存里，过期就没了，所以要用面板密码换一次。密码留在你这台机器上，不会回传浏览器。'),
-          h('label', { style: { display: 'block', marginBottom: 16, color: '#c7d2de' } }, '密码 ',
-            h('input', { type: 'password', value: pass, onChange: function (e) { setPass(e.target.value) }, onKeyDown: function (e) { if (e.key === 'Enter') signIn() }, style: { width: 220 } })),
-          err ? h('div', { className: 'dw-bad', style: { marginBottom: 12 } }, '● ' + err) : null,
-          h('button', { className: 'dw-btn', disabled: busy, onClick: signIn }, busy ? '……' : '登录并打开'),
-          h('button', { className: 'dw-btn', style: { marginLeft: 10 }, onClick: function () { if (props.onClose) props.onClose() } }, '取消')))
     }
     /**
      * 信箱不理会的程序：每点一下就存，信箱下一次看任务栏就照新的来，所以不留一份会过期的草稿名单。
@@ -1475,7 +1401,6 @@
     function View(props) {
       var snap = props.snap, error = props.error
       var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
-      var panelState = useState(null), panel = panelState[0], setPanel = panelState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var failState = useState(null), fail = failState[0], setFail = failState[1]
       var running = snap.running === true, desktop = snap.modules && snap.modules.desktop
@@ -1538,7 +1463,7 @@
         tab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
         tab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone }) : null,
         tab === 'qq' ? h('div', { className: 'dw-pane' }, snap.native
-          ? h(Qq, { native: snap.native, onSaved: props.refresh, onNeedPassword: setPanel })
+          ? h(Qq, { native: snap.native, onSaved: props.refresh })
           : h(Card, { title: 'QQ' }, h('div', { className: 'dw-muted' }, 'QQ 通道未开启，请在概览的「接入」中检查配置和开关。'))) : null,
         tab === 'wechat' ? h('div', { className: 'dw-pane' }, snap.wechat
           ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: props.refresh })
@@ -1547,8 +1472,7 @@
           ? h(Computer, { computer: snap.computer, zone: snap.timeZone })
           : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')),
           // The inbox exists only where she can use the computer (Windows); its list can be set before that is on.
-          desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null,
-          panel ? h(Panel, { kind: panel, onClose: function () { setPanel(null) } }) : null)
+          desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null)
     }
 
     function Console(props) {
@@ -1585,7 +1509,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Panel: Panel, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   var SELECTED_WORLD_KEY = 'dsh-world.selected'

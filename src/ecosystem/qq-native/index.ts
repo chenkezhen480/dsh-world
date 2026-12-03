@@ -13,8 +13,6 @@ import { createBatcher } from './batch.ts';
 import { createOutbox } from './outbox.ts';
 import { isSilentReply, planReply, stripHostNoise, type QqPart } from './replies.ts';
 import { quoteBelongsToConversation, type QqQuotedMessage } from './routing.ts';
-import { createSnowlumaSupervisor, type SnowlumaStatus } from '../qq/supervisor.ts';
-import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
 import type { NativePatch } from '../qq/route.ts';
 import { insideDir, reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
 import type { ElsewhereSource } from '../../elsewhere.ts';
@@ -173,10 +171,6 @@ export interface QqNativeConfig {
   forwardOwn: boolean;
   /** 白名单号码的备注，只影响面板显示，不参与任何判定。 */
   aliases: Readonly<Record<string, string>>;
-  /** SnowLuma 的家目录；看门狗和「拉起 SnowLuma」都靠它。 */
-  snowlumaHome: string;
-  /** 看门狗：通道开着时盯住 wsUrl 的端口，不通就拉起 SnowLuma。 */
-  supervise: boolean;
   /** Who shares her home session: `owner` keeps it for the owner's private chat, `none` gives every
    *  conversation its own, empty follows whatever the bridge's own setting says. */
   bindHomeSession: 'owner' | 'all' | 'none' | '';
@@ -223,8 +217,6 @@ export interface QqNativeStatus {
   /** 最近被白名单拦下的账号/群明细（最多 15 条，供面板一键放行）。 */
   recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
   ownerQQ: string;
-  supervise: boolean;
-  snowlumaHome: string;
   hasAccessToken: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
@@ -236,9 +228,6 @@ export interface QqNativeStatus {
   mutedUntil: string | null;
   /** 同一个人连发几句合成一次问的窗口（毫秒）。 */
   batchQuietMs: number;
-  supervisor: SnowlumaStatus;
-  /** 这次请求按下「拉起 SnowLuma」的结果。 */
-  launch?: StartResult;
 }
 
 /** 传输层交给通道的那几件（默认是 onebot.js 的 createBridge，测试可以换掉）。 */
@@ -506,7 +495,7 @@ export function createQqNativeModule(deps: {
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
     groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
-    wsUrl?: string; accessToken?: string; ownerQQ?: string; supervise?: boolean; snowlumaHome?: string;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string;
   };
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
@@ -516,8 +505,8 @@ export function createQqNativeModule(deps: {
       if (!record(value)) return false;
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
-      return ['autoReply', 'forwardOwn', 'supervise'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
-        && ['wsUrl', 'accessToken', 'ownerQQ', 'snowlumaHome'].every(key => value[key] === undefined || typeof value[key] === 'string')
+      return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+        && ['wsUrl', 'accessToken', 'ownerQQ'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
         && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
@@ -556,8 +545,6 @@ export function createQqNativeModule(deps: {
       ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
       ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
-      ...(overrides.supervise === undefined ? {} : { supervise: overrides.supervise }),
-      ...(overrides.snowlumaHome === undefined ? {} : { snowlumaHome: overrides.snowlumaHome }),
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -565,25 +552,6 @@ export function createQqNativeModule(deps: {
     const until = config.mutedUntil.trim();
     return until && Date.now() < Date.parse(until) ? until : null;
   };
-
-  // 端口、主机和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
-  // 写成固定值的话，改完端口看门狗还一直敲旧端口，报「不通」然后一遍遍去拉起一个根本用不上的 SnowLuma。
-  const supervisorEndpoint = (): { host: string; port: number } => {
-    try {
-      const parsed = new URL(settings().wsUrl);
-      return { host: parsed.hostname || '127.0.0.1', port: Number(parsed.port || 3003) };
-    } catch {
-      return { host: '127.0.0.1', port: 3003 };
-    }
-  };
-  const isLoopbackHost = (host: string): boolean => {
-    const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
-    return clean === '127.0.0.1' || clean === 'localhost' || clean === '::1';
-  };
-  const supervisor = createSnowlumaSupervisor({
-    homeDir: () => settings().snowlumaHome, host: () => supervisorEndpoint().host, port: () => supervisorEndpoint().port,
-    log: message => deps.logger.info(message),
-  });
 
   async function sendNow({ kind, target, parts }: Outgoing): Promise<void> {
     if (!client) throw new Error('QQ 通道没连上');
@@ -1245,8 +1213,6 @@ export function createQqNativeModule(deps: {
       unanswered: presence.totalUnread(),
       recentBlocked: recentBlocked.map(item => ({ ...item })),
       ownerQQ: config.ownerQQ,
-      supervise: config.supervise,
-      snowlumaHome: config.snowlumaHome,
       hasAccessToken: Boolean(config.accessToken),
       lastError: stats.lastError,
       sent: stats.sent,
@@ -1257,7 +1223,6 @@ export function createQqNativeModule(deps: {
       outbox: outbox.size,
       mutedUntil: mutedUntil(config),
       batchQuietMs: config.batchQuietMs,
-      supervisor: supervisor.status(),
     };
   }
 
@@ -1289,12 +1254,6 @@ export function createQqNativeModule(deps: {
       stats.lastError = errorText(error);
       deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
     });
-  }
-
-  function reconcileSupervisor(config: QqNativeConfig): void {
-    supervisor.stop();
-    // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
-    if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
   }
 
   function handleNotice(type: string, raw: unknown): void {
@@ -1389,6 +1348,7 @@ export function createQqNativeModule(deps: {
   return {
     status,
     currentOwner: () => settings().ownerQQ,
+    bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
     presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
     elsewhere: {
       look: 'QQ 群或私聊用 qq_history 看，用 qq_send 发言',
@@ -1396,7 +1356,7 @@ export function createQqNativeModule(deps: {
     } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关），连接配置热更新以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
+     * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
@@ -1416,8 +1376,6 @@ export function createQqNativeModule(deps: {
       if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
       if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
-      if (patch.supervise !== undefined) overrides.supervise = patch.supervise;
-      if (patch.snowlumaHome !== undefined) overrides.snowlumaHome = patch.snowlumaHome;
       writeOverrides();
       const next = settings();
       for (let i = recentBlocked.length - 1; i >= 0; i--) {
@@ -1431,10 +1389,7 @@ export function createQqNativeModule(deps: {
         client = undefined;
         startClient(next);
       }
-      if (started && !stopped && (patch.supervise !== undefined || patch.snowlumaHome !== undefined || patch.wsUrl !== undefined)) {
-        reconcileSupervisor(next);
-      }
-      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(next.snowlumaHome) } : {}) };
+      return status();
     },
     start() {
       if (stopped || started) return;
@@ -1443,7 +1398,6 @@ export function createQqNativeModule(deps: {
       started = true;
       startClient(config);
       outbox.start();
-      reconcileSupervisor(config);
       startBridge(config);
       disposers.push(forwardOwnTurns());
       if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
@@ -1456,7 +1410,6 @@ export function createQqNativeModule(deps: {
       directory.clear();
       for (const agent of attached.keys()) detach(agent);
       presence.clear();
-      supervisor.stop();
       batches.clear();
       outbox.stop();
       home.stop();
