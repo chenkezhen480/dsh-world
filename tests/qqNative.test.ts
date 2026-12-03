@@ -10,7 +10,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { defineTool } from '@deepseek-ai/dsh-tools';
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
@@ -283,6 +284,53 @@ test('提醒过一次还是没说出一个字：不再追问，不发，但状�
   assert.equal(channel.status().failed, 1);
   assert.match(channel.status().lastError!, /回复为空：提醒过一次/);
   assert.ok(warnings.some(line => /QQ 回复 .* 为空/.test(line)), warnings.join('\n'));
+});
+
+test('触发二次提醒时在日志里记录 session 与各步长度诊断，不污染提醒正文', async t => {
+  const requests: string[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => {
+    const idx = requests.length;
+    requests.push(JSON.stringify(request.messages));
+    if (idx === 0) {
+      return (async function* (): AsyncIterable<StreamChunk> {
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'text-delta', index: 0, text: '我先查一下' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: '我先查一下' } };
+        const block = { type: 'tool-call' as const, id: ToolCallId('check'), name: 'check', arguments: '{}' };
+        yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+        yield { type: 'tool-call-delta', index: 1, id: block.id, name: block.name, argumentsDelta: block.arguments };
+        yield { type: 'block-end', index: 1, block };
+        yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      })();
+    }
+    if (idx === 1) {
+      return (async function* (): AsyncIterable<StreamChunk> {
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })();
+    }
+    return textResponse('查好了');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  cleanup.push(agent.ctx.tools.register(defineTool({
+    name: 'check',
+    description: 'test',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => 'done',
+  })));
+  const wire = fakeTransport();
+  const warnings: string[] = [];
+  const channel = createQqNativeModule({ ctx, home: async () => agent, config: () => configOf(), logger: { ...quiet, warn: (...args: unknown[]) => { warnings.push(args.join(' ')); } }, transport: wire.factory });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emit(incoming());
+  await settle(800);
+
+  assert.equal(requests.length, 3);
+  assert.match(requests[2]!, /dsh-world-reply-nudge/);
+  assert.doesNotMatch(requests[2]!, /steps=/);
+  assert.deepEqual(wire.sent, [{ kind: 'private', to: '3475994805', text: '查好了' }]);
+  assert.ok(warnings.some(line => line.includes('QQ 回复触发二次提醒：session=home steps=[5t, 0] rawLen=0 cleanLen=0')), warnings.join('\n'));
 });
 
 test('她把聊天记录原样念了一遍、没说别的：不往群里发，状态里写明是过滤后为空，也不记进上下文（#35）', async t => {
