@@ -116,10 +116,10 @@ function prepare(deps: RegionDependencies, session: Session, selection: Selectio
 
 async function summarize(deps: RegionDependencies, prepared: Prepared, agent: RegionAgent, compactionId: CompactionId, sourceCommandId: CommandId | undefined, assertStable: typeof assertWholeSurfaceUnchanged, signal?: AbortSignal): Promise<Summarized> {
   let summary: SummaryResult;
-  for (;;) {
+  for (let retries = 0; ; retries++) {
     signal?.throwIfAborted();
     try { summary = await deps.summarize(prepared.messages, agent, signal); break; } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted || retries >= 2) throw error;
       assertStable(deps, agent.session, prepared);
       if (!deps.recover(error, agent, prepared.shadowedSeqs, signal)) throw error;
       prepared = prepare(deps, agent.session, validateSurfaceRegion(agent.session, prepared.start, prepared.end));

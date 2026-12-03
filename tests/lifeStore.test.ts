@@ -3,11 +3,34 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createLifeStore, durableWrite } from '../src/life/lifeStore.ts';
+import { createLifeStore, durableWrite, writePrivateFile, writeWithFilePermissions } from '../src/life/lifeStore.ts';
 import { createWorldSwitch } from '../src/worldSwitch.ts';
-import { readdirSync, renameSync } from 'node:fs';
+import { chmodSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 async function dir(t: test.TestContext) { const root = await mkdtemp(join(tmpdir(), 'dsh-life-')); t.after(() => rm(root, { recursive: true, force: true })); return root; }
+
+test('private writes and replacements keep the file private', async t => {
+  const file = join(await dir(t), 'credentials.json');
+  writePrivateFile(file, 'original');
+  if (process.platform === 'win32') {
+    const acl = () => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+      '$acl = [IO.File]::GetAccessControl($env:DSH_TEST_ACL_FILE)',
+      '$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User',
+      '$rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])',
+      '$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq $sid',
+    ].join('\n')], { encoding: 'utf8', env: { ...process.env, DSH_TEST_ACL_FILE: file }, windowsHide: true }).trim();
+    assert.equal(acl(), 'True');
+    writeWithFilePermissions(file, 'replaced', file);
+    assert.equal(acl(), 'True');
+  } else {
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    chmodSync(file, 0o640);
+    writeWithFilePermissions(file, 'replaced', file);
+    assert.equal(statSync(file).mode & 0o777, 0o640);
+  }
+  assert.equal(await readFile(file, 'utf8'), 'replaced');
+});
 
 test('life state round-trips atomically and starts empty', async t => {
   const root = await dir(t); const store = createLifeStore(root, 'Asia/Seoul');

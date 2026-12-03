@@ -109,19 +109,20 @@ export function createDesktop(deps: {
   });
 
   /** The partner's window goes back in front; a sentence for her when that did not work. */
-  async function giveBack(foreground: number): Promise<string> {
+  async function giveBack(foreground: number, check: () => void): Promise<string> {
     if (!foreground) return '原来在前面的是桌面，焦点留在新窗口上。';
     // The program pulls itself to the front a moment after its window shows (WeChat from the tray does), which undoes
     // a hand-back made too early; so it is checked after a pause and made again.
     for (let attempt = 0; attempt < GIVE_BACK_TRIES; attempt++) {
       await pause(settleMs);
+      check();
       await call('refocus', { hwnd: foreground });
       await pause(settleMs);
       if ((await list()).foreground === foreground) return '焦点还给了伙伴原来的窗口。';
     }
     return '焦点没能还给伙伴原来的窗口。';
   }
-  async function open(app?: string): Promise<DesktopResult> {
+  async function open(app: string | undefined, check: () => void): Promise<DesktopResult> {
     const { windows, foreground } = await list();
     if (!app?.trim()) return { text: openWindows(windows) };
     const name = app.trim();
@@ -129,9 +130,11 @@ export function createDesktop(deps: {
     let pointer: { before?: unknown; after?: unknown } = {};
     const reached = await reach(name, windows, {
       list: async () => (await list()).windows, apps: async () => ((await call('apps')).apps as StartApp[] | undefined) ?? [],
-      running: deps.running ?? isRunning, appearMs, launch: appId => call('launch', { appId }),
+      running: deps.running ?? isRunning, appearMs, launch: appId => { check(); return call('launch', { appId }); },
       tray: async called => {
-        const before = (await call('cursor')).cursor, tray = await call('tray', { name: called });
+        const before = (await call('cursor')).cursor;
+        check();
+        const tray = await call('tray', { name: called });
         pointer = { before, after: tray.cursor };
         return tray.result === 'opened';
       },
@@ -139,9 +142,10 @@ export function createDesktop(deps: {
     let told = '';
     if (reached.via === 'tray') {
       const moved = JSON.stringify(pointer.after) !== JSON.stringify(pointer.before) ? '（伙伴的鼠标位置变了，可能是伙伴自己在动。）' : '';
-      told = `它收在托盘里，已经从托盘图标点开；${await giveBack(foreground)}${moved}\n`;
+      told = `它收在托盘里，已经从托盘图标点开；${await giveBack(foreground, check)}${moved}\n`;
     }
-    if (reached.via === 'launch') told = `${reached.name} 没开，已经启动；${await giveBack(foreground)}\n`;
+    if (reached.via === 'launch') told = `${reached.name} 没开，已经启动；${await giveBack(foreground, check)}\n`;
+    check();
     const chosen = pick(reached.windows, name);
     if (chosen.minimized) {
       if ((await call('restore', { hwnd: chosen.hwnd })).restored !== true) throw new Error(`${name} 最小化着，还原不出来`);
@@ -151,6 +155,7 @@ export function createDesktop(deps: {
     if (window?.pid !== chosen.pid) known = undefined;
     window = { hwnd: chosen.hwnd, pid: chosen.pid, app: name };
     actions.forget();
+    check();
     return actions.shot(told);
   }
 
@@ -166,8 +171,8 @@ export function createDesktop(deps: {
     },
   });
   const run: Record<string, (input: DesktopInput, check: () => void) => Promise<DesktopResult>> = {
-    record: input => watch.record(input), stop: () => watch.stop(), review: input => watch.review(input),
-    open: input => open(input.app), ...actions.run,
+    record: (input, check) => watch.record(input, check), stop: () => watch.stop(), review: input => watch.review(input),
+    open: (input, check) => open(input.app, check), ...actions.run,
   };
   const turns = createTurns<DesktopInput>({
     run, recording, app: () => window?.app, ...(deps.lingerMs === undefined ? {} : { lingerMs: deps.lingerMs }),
@@ -175,7 +180,7 @@ export function createDesktop(deps: {
     acted: what => { acted = { what, at: Date.now() }; },
   });
   return {
-    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, release: turns.release, halted: turns.halted,
+    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, signal: turns.signal,
     /** When the switch goes off: nothing she opened stays "current" for a later turn, and what she recorded is deleted. */
     reset(): void { window = undefined; actions.forget(); known = undefined; acted = undefined; recording.clear(); turns.reset(); },
   };

@@ -88,4 +88,5 @@ export async function keepImages(store: AttachmentStore | undefined, images: rea
 /** A kept picture put in front of her, with the words that say where it is from. */
 export const shownImage = (caption: string, attachment: ImageAttachmentRef): ContentBlock[] => [{ type: 'text', text: caption }, { type: 'image', attachment }];
 /** Pictures and their words handed to her in the next message, as tool results carry text only. */
-export const imagesMessage = (content: ContentBlock[]): UserMessage => createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall' }, content });
+export const imagesMessage = (content: ContentBlock[], worldId?: string): UserMessage =>
+  createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...worldId ? { worldId } : {} }, content });

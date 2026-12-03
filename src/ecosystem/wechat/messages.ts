@@ -5,8 +5,8 @@ export const wechatTextOutput = { schema: { type: 'string' as const }, render: (
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; identity: SpeakerIdentity; messages: WechatMessage[] };
-    'dsh-world-wechat-delivery': { kind: 'dsh-world-wechat-delivery' };
+    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; worldId?: string; identity: SpeakerIdentity; messages: WechatMessage[] };
+    'dsh-world-wechat-delivery': { kind: 'dsh-world-wechat-delivery'; worldId?: string };
   }
 }
 

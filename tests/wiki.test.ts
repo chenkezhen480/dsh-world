@@ -52,7 +52,7 @@ test('her evening review is told what her wiki is missing, and nothing when it i
   const index = page('目录', '- [[小林]]');
   assert.equal(wikiGaps([page('小林', '[[目录]]'), index]), undefined);
   const gaps = wikiGaps([page('小林', '见 [[小林（大学同学）]]'), page('星铁', ''), index], doc => doc.title === '星铁' ? ['m1.x'] : [])!;
-  assert.equal(gaps, '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 小林（大学同学）（写那一页，或者改成对的名字）；1 页还不在目录.md 里：星铁；1 页里有「引用：」指向的原文已经改过：星铁。整理认识时顺手处理。');
+  assert.equal(gaps, '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 小林（大学同学）（可以改指已有页、去掉无用链接，值得单独记的再建页）；1 页还不在目录.md 里：星铁；1 页里有「引用：」指向的原文已经改过：星铁。整理认识时顺手处理。');
   assert.match(wikiGaps([page('小林', ''), page('星铁', '')])!, /有 2 页，还没有目录\.md/);
   assert.equal(wikiGaps([page('小林', ''), page('星铁', ''), page('目录', '小林：几次相处\n星铁：一起玩过的活动')]), undefined, 'a catalog line without [[ ]] still lists its page');
   const crowd = wikiGaps(Array.from({ length: 8 }, (_unused, index) => page(`页${index}`, '[[没有]]')))!;

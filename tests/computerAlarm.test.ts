@@ -87,3 +87,24 @@ test('an alarm tool whose newest version broke runs a kept one and says so', asy
   assert.equal(await facts(), '未分类/bili_unread：私信 2（最新版没跑通，用的第 1 版）');
   assert.equal(library.lastRun('未分类/bili_unread')?.ok, true);
 });
+
+test('an alarm skips old versions that were saved for manual use', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'computer-alarm-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const library = createProcedureLibrary(dir);
+  library.save(tool('inbox', { steps: [{ open: 'https://example.com/old-read' }] }));
+  library.save(tool('inbox', { steps: [{ open: 'https://example.com/old-form' }, { click: { role: 'button', name: '提交' }, outward: true }] }));
+  library.save(tool('inbox', { onAlarm: true }));
+  const opened: string[] = [];
+  let clicks = 0;
+  const page = {
+    open: async (url: string) => { opened.push(url); if (url.endsWith('/inbox')) throw new Error('打不开'); },
+    click: async () => { clicks++; },
+    brief: async () => '页',
+  } as unknown as Page;
+  const facts = createAlarmFacts({ library, browser: { scratch: async work => work(page, new AbortController().signal) } });
+  const result = await facts();
+  assert.deepEqual(opened, ['https://example.com/inbox']);
+  assert.equal(clicks, 0);
+  assert.match(result ?? '', /^未分类\/inbox 没跑通（第 1 步：打不开）/);
+  assert.equal(library.lastRun('未分类/inbox')?.ok, false);
+});

@@ -45,7 +45,6 @@ export interface LifeDeps {
   /** CNY her home may spend a day; undefined or absent is no limit. */
   dailyBudget?: () => number | undefined;
   /** Called whenever her partner's words reach her home: a stop they pressed on her use of the computer is lifted. */
-  partnerSpoke?: () => void;
   /** Called once each evening look back has been handed to her home (not for alarms or greetings, and not when delivery failed). */
   afterReview?: () => void;
   /** Read-only facts appended after the user's alarm template is rendered; may take a moment (her own tools run first). */
@@ -170,6 +169,17 @@ export function createLifeRuntime(deps: LifeDeps) {
     if (queued(agent, pending.messageId) || agent.status === 'running') return watchStall(pending);
     neverRan('上次那一轮没开始就中断了');
   }
+  async function sendWake(agent: Agent, message: UserMessage): Promise<void> {
+    steerIn(agent, message);
+    try {
+      await ctx.sessions.flush(agent.session);
+      faults.clear('wake-flush');
+    } catch (error) {
+      ctx.logger.error(error);
+      faults.set('wake-flush', `生活消息没能立即保存：${errorText(error)}`);
+      if (state.delivering?.messageId === message.id) reconcile(agent);
+    }
+  }
   /** Written before the steer, so a crash right after it still finds the word; unsaved, it is still sent and watched. */
   function expect(agent: Agent, message: UserMessage, what: string, scheduledAt: string, source: PendingWake['source'], job: PendingWake['job'], now: Date): void {
     const pending: PendingWake = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job };
@@ -259,8 +269,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       const now = clock();
       const message = lifeMessage(text(now));
       expect(agent, message, what, scheduledAt, source, job, now);
-      await say(agent, message);
-      if (!stopped) delivered?.();
+      await sendWake(agent, message);
     } catch (error) {
       ctx.logger.error(error);
       if (stopped) return;
@@ -270,6 +279,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       return;
     }
     if (stopped) return;
+    try { delivered?.(); } catch (error) { ctx.logger.error(error); }
     faults.clear('home');
     timer.arm();
   }
@@ -346,7 +356,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       const text = wakeText(alarm, now, timeZone, wake(), alarmMessages(), { ...templateValues(), did: alarm.source === 'fallback' ? '' : didSince(alarm, now) });
       const message = lifeMessage(context ? `${text}\n\n${context}` : text);
       expect(agent, message, '闹钟', alarm.at, alarm.source, { alarm }, now);
-      await say(agent, message);
+      await sendWake(agent, message);
     } catch (error) {
       ctx.logger.error(error);
       if (stopped) return;
@@ -371,9 +381,18 @@ export function createLifeRuntime(deps: LifeDeps) {
   };
   /** The turn under way, as the console lists it; opened by turn/start, closed by turn/end. */
   let turn: SpendTurn | undefined;
+  let turnDay: string | undefined;
   function turnEvent(event: SessionEvent): void {
-    if (event.type === 'turn/start') { turn = openTurn(today(), clock()); return; }
-    if (event.type === 'user/message' && turn && !turn.trigger) { const trigger = turnTrigger(event.data); if (trigger) turn.trigger = trigger; return; }
+    if (event.type === 'turn/start') {
+      const spend = today();
+      turn = openTurn(spend, clock());
+      turnDay = spend.day;
+      return;
+    }
+    if (event.type === 'user/message' && turn) {
+      if (!turn.trigger) { const trigger = turnTrigger(event.data); if (trigger) turn.trigger = trigger; }
+      return;
+    }
     if (event.type === 'turn/end' && turn) { turn.ended = true; turn = undefined; record(() => store.write(state)); }
   }
   function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[]): void {
@@ -381,7 +400,12 @@ export function createLifeRuntime(deps: LifeDeps) {
     const yuan = stepCost(usage, model, clock());
     spend.yuan += yuan;
     // A step with no turn seen opening (the plugin started mid-turn) still belongs somewhere on the list.
-    turn ??= openTurn(spend, clock());
+    if (!turn || turnDay !== spend.day) {
+      const trigger = turn?.trigger;
+      turn = openTurn(spend, clock());
+      if (trigger) turn.trigger = trigger;
+      turnDay = spend.day;
+    }
     addStep(turn, { yuan, hit: usage.cacheReadTokens ?? 0, miss: usage.inputTokens, out: usage.outputTokens, tools });
     const budget = deps.dailyBudget?.();
     const remind = budget !== undefined && spend.yuan >= budget && !spend.reminded;
@@ -501,7 +525,7 @@ export function createLifeRuntime(deps: LifeDeps) {
         journal.home(session, event);
         turnEvent(event);
         if (event.type === 'assistant/message' && event.data.usage) spent(event.data.usage, event.data.message.source.model, event.data.message.content.flatMap(block => block.type === 'tool-call' ? [block.name] : []));
-        if (event.type === 'user/message' && event.data.source.kind === 'user') { alarmTurn.partnerSpoke(); deps.partnerSpoke?.(); }
+        if (event.type === 'user/message' && event.data.source.kind === 'user') alarmTurn.partnerSpoke();
         // Before the fallback below, so a word whose turn never ran goes back first.
         const pending = state.delivering;
         if (pending?.sessionId === session.id) {

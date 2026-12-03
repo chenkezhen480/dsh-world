@@ -54,20 +54,36 @@ export function connectCdp(url: string, options: { timeoutMs?: number } = {}): P
 
 export interface Target { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string }
 
+/** A debugger URL must point back to the local process and the endpoint we requested. */
+export function validDebuggerUrl(value: unknown, port: number, path: string): value is string {
+  if (typeof value !== 'string') return false;
+  const url = URL.parse(value);
+  return !!url && url.protocol === 'ws:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    && Number(url.port || 80) === port && url.pathname === path && !url.username && !url.password && !url.search && !url.hash;
+}
+
+function verifiedPage(target: Target, port: number): Target {
+  if (target?.type !== 'page' || typeof target.id !== 'string' || !/^[a-z0-9-]+$/i.test(target.id)
+    || !validDebuggerUrl(target.webSocketDebuggerUrl, port, `/devtools/page/${target.id}`)) {
+    throw new Error('标签页调试地址不属于当前浏览器');
+  }
+  return target;
+}
+
 export async function pageTargets(port: number, fetchImpl: typeof fetch = fetch): Promise<Target[]> {
-  const response = await fetchImpl(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
+  const response = await fetchImpl(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000), redirect: 'error' });
   if (!response.ok) throw new Error(`读不到浏览器的标签页（HTTP ${response.status}）`);
-  return (await response.json() as Target[]).filter(target => target.type === 'page' && target.webSocketDebuggerUrl);
+  return (await response.json() as Target[]).filter(target => target?.type === 'page').map(target => verifiedPage(target, port));
 }
 
 /** Chromium 111+ takes only PUT here. */
 export async function newTarget(port: number, url = 'about:blank', fetchImpl: typeof fetch = fetch): Promise<Target> {
-  const response = await fetchImpl(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT', signal: AbortSignal.timeout(3000) });
+  const response = await fetchImpl(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT', signal: AbortSignal.timeout(3000), redirect: 'error' });
   if (!response.ok) throw new Error(`开不了新标签页（HTTP ${response.status}）`);
-  return await response.json() as Target;
+  return verifiedPage(await response.json() as Target, port);
 }
 
 /** Closing a tab is best-effort cleanup, so a failure is deliberately not reported. */
 export async function closeTarget(port: number, id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
-  await fetchImpl(`http://127.0.0.1:${port}/json/close/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(3000) }).catch(() => undefined);
+  await fetchImpl(`http://127.0.0.1:${port}/json/close/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(3000), redirect: 'error' }).catch(() => undefined);
 }

@@ -209,7 +209,6 @@ export default class ToolFreeCompaction extends CompactionEngine {
     if (trigger === 'context-overflow') return this.compactWhole(agent, signal);
     const policy = this.policyFor(target);
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal);
-    assertNoActiveCompaction(agent.session, 'automatic pressure compaction');
     const key = `${target.provider}/${target.model}`;
     let contextWindow = info.context?.contextWindow;
     if (contextWindow === undefined) {
@@ -224,6 +223,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     try { threshold = compactionThreshold({ contextWindow, ratio: policy.thresholdRatio, reserved }); }
     catch (error) { throw new TargetConfigError(key, `dsh-world/compaction: ${key}: ${error instanceof Error ? error.message : String(error)}`); }
     if (meter.measure(agent.session).totalTokens < threshold) return null;
+    assertNoActiveCompaction(agent.session, 'automatic pressure compaction');
     const result = await this.compactWhole(agent, signal);
     if (!result) return null;
     const after = meter.measure(agent.session).totalTokens;

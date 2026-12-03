@@ -57,19 +57,22 @@ export function createScreen(deps: {
   });
 
   /** A program's window in front: found or brought up as in background mode, then restored and put in front. */
-  async function open(app?: string): Promise<DesktopResult> {
+  async function open(app: string | undefined, check: () => void): Promise<DesktopResult> {
     const listed = await windows();
     if (!app?.trim()) return { text: openWindows(listed) };
     const name = app.trim();
     const reached = await reach(name, listed, {
       list: windows, apps: async () => ((await eyes('apps')).apps as StartApp[] | undefined) ?? [],
-      running: deps.running ?? isRunning, appearMs, launch: appId => eyes('launch', { appId }),
-      tray: async called => (await eyes('tray', { name: called })).result === 'opened',
+      running: deps.running ?? isRunning, appearMs, launch: appId => { check(); return eyes('launch', { appId }); },
+      tray: async called => { check(); return (await eyes('tray', { name: called })).result === 'opened'; },
     });
     let told = reached.via === 'tray' ? '它收在托盘里，已经从托盘图标点开。\n' : reached.via === 'launch' ? `${reached.name} 没开，已经启动。\n` : '';
     const chosen = pick(reached.windows, name);
+    check();
     if (chosen.minimized) await hands('restore', { hwnd: chosen.hwnd });
+    check();
     if ((await hands('refocus', { hwnd: chosen.hwnd })).refocused !== true) told += '没能把它放到最前面，看截图确认。\n';
+    check();
     front = name;
     return actions.after(told);
   }
@@ -86,18 +89,14 @@ export function createScreen(deps: {
     },
   });
   const run = {
-    record: (input: DesktopInput) => watch.record(input), stop: () => watch.stop(), review: (input: DesktopInput) => watch.review(input),
-    open: (input: DesktopInput) => open(input.app), ...actions.run,
+    record: (input: DesktopInput, check: () => void) => watch.record(input, check), stop: () => watch.stop(), review: (input: DesktopInput) => watch.review(input),
+    open: (input: DesktopInput, check: () => void) => open(input.app, check), ...actions.run,
   };
   // The sign covers the whole screen here, and lives in the administrator helper so its stop key is heard over any window.
   const sign = createSign({ call: (op, args) => deps.hands.call(op, args), target: () => 0, ...(deps.companion ? { companion: deps.companion } : {}), ...(deps.signFault ? { signFault: deps.signFault } : {}) });
   const turns = createTurns<DesktopInput>({ run, sign, recording, app: () => front, lingerMs: deps.lingerMs ?? SCREEN_LINGER_MS });
   return {
-    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, halted: turns.halted,
-    release(): void {
-      if (turns.halted()) void hands('resumeInput').catch((error: Error) => deps.signFault?.(error.message));
-      turns.release();
-    },
+    actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, signal: turns.signal,
     /** When foreground mode is turned off: what she saw and recorded goes with it. */
     reset(): void { actions.forget(); front = undefined; recording.clear(); turns.reset(); },
   };

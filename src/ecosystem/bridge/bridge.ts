@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
-import { durableWrite } from '../../life/lifeStore.ts';
+import { writePrivateFile } from '../../life/lifeStore.ts';
 import { errorText, Faults } from '../../faults.ts';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
 import { busyText, pushOf, type Outlet, type Push, type PushKind } from '../shared/outlets.ts';
@@ -95,7 +95,7 @@ export function createBridge(deps: BridgeDeps) {
       }
     }));
     try {
-      durableWrite(deps.file, JSON.stringify({ origin: deps.origin(), ...bridgePaths(deps.prefix), token, pid: process.pid, startedAt: clock().toISOString(), name }, null, 2));
+      writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), ...bridgePaths(deps.prefix), token, pid: process.pid, startedAt: clock().toISOString(), name }, null, 2));
       faults.clear('file');
     } catch (error) { faults.set('file', `bridge.json 没能写入，外面的程序找不到家：${errorText(error)}`); ctx.logger.error(error); }
   }

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { validDebuggerUrl } from './cdp.ts';
 
 /**
  * Edge first: every Windows has it, and it speaks the same DevTools protocol as Chrome. Machine-wide installs live
@@ -17,24 +18,17 @@ export function browserCandidates(env: NodeJS.ProcessEnv = process.env): string[
 export const findBrowser = (candidates = browserCandidates(), exists: (path: string) => boolean = existsSync) => candidates.find(path => exists(path));
 
 const portFile = (profileDir: string) => join(profileDir, 'DevToolsActivePort');
-/** The browser writes this file itself, so a read may catch it half-written or locked: that is no port yet. */
-function readPort(profileDir: string): number {
-  try {
-    const port = Number(readFileSync(portFile(profileDir), 'utf8').split('\n')[0]);
-    return Number.isSafeInteger(port) && port > 0 ? port : 0;
-  } catch { return 0; }
-}
-
-/** The port of a browser already running on this profile, or 0; a port file nobody answers on is removed. */
+/** The profile file records both the port and the browser's random debugger endpoint. Match both. */
 export async function runningPort(profileDir: string, fetchImpl: typeof fetch = fetch): Promise<number> {
-  if (!existsSync(portFile(profileDir))) return 0;
-  const port = readPort(profileDir);
-  if (port) {
-    try { if ((await fetchImpl(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })).ok) return port; }
-    catch { /* nobody answers: that browser is gone */ }
-  }
-  rmSync(portFile(profileDir), { force: true });
-  return 0;
+  try {
+    const [portText, path] = readFileSync(portFile(profileDir), 'utf8').split(/\r?\n/);
+    const port = Number(portText);
+    if (!/^\d+$/.test(portText ?? '') || port < 1 || port > 65535 || !path || !/^\/devtools\/browser\/[a-z0-9-]+$/i.test(path)) return 0;
+    const response = await fetchImpl(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500), redirect: 'error' });
+    if (!response.ok) return 0;
+    const version = await response.json() as { webSocketDebuggerUrl?: unknown } | null;
+    return validDebuggerUrl(version?.webSocketDebuggerUrl, port, path) ? port : 0;
+  } catch { return 0; }
 }
 
 /**
@@ -65,7 +59,8 @@ export async function launchBrowser(binary: string, profileDir: string, timeoutM
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (failed) throw new Error(`浏览器没能启动：${failed.message}`);
-    if (existsSync(portFile(profileDir))) { const port = readPort(profileDir); if (port) return port; }
+    const port = await runningPort(profileDir);
+    if (port) return port;
     if (exitedAt && Date.now() - exitedAt > 2000) throw new Error('浏览器进程启动后就退出了（同一个配置目录可能已有窗口在运行，或这个浏览器拒绝了启动参数）');
     await new Promise(resolve => setTimeout(resolve, 100));
   }

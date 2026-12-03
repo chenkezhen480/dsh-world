@@ -10,7 +10,8 @@ import type { PreparedReply, WechatReceipt } from './archive.ts';
 
 interface Target { id: string; name: string }
 interface Job { id: string; accountId: string; chatId: string; messages: ReturnType<typeof replyMessages> }
-interface Row { id: string; sessionId: string; messageId: string; status: string; body: string; confirmed: number; error: string | null }
+interface Row { id: string; sessionId: string; messageId: string; status: string; body: string; confirmed: number; error: string | null; adapterId: string | null }
+const adapterIdentity = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
 export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
@@ -18,7 +19,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
   db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS binding (accountId TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL, messageId TEXT NOT NULL,
-      status TEXT NOT NULL, body TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, error TEXT);
+      status TEXT NOT NULL, body TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, error TEXT, adapterId TEXT);
     CREATE INDEX IF NOT EXISTS queueOrder ON jobs(status);`);
   let accountId: string | undefined;
   let chats: Target[] = [];
@@ -35,7 +36,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     if (!row || !agent) return;
     const job: Job = JSON.parse(row.body);
     const chat = chatLabel('wechat', job.chatId.endsWith('@chatroom') ? 'group' : 'private', chats.find(chat => chat.id === job.chatId)?.name ?? job.chatId);
-    try { agent.inject(createUserMessage({ source: { kind: 'dsh-world-wechat-delivery' }, content: [{ type: 'text', text: deliveryNotice(chat, job.messages, outcome) }] })); }
+    try { agent.inject(createUserMessage({ source: { kind: 'dsh-world-wechat-delivery', worldId: deps.worldId }, content: [{ type: 'text', text: deliveryNotice(chat, job.messages, outcome) }] })); }
     catch (error) { deps.ctx.logger.warn('dsh-world: WeChat delivery notice not delivered:', error); }
   }
   /** Fails a batch that never reached the adapter; only the first failure is told. */
@@ -47,6 +48,57 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     db.exec('BEGIN IMMEDIATE');
     try { const result = run(); db.exec('COMMIT'); return result; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  transaction(() => {
+    if (!db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'adapterId')) db.exec('ALTER TABLE jobs ADD COLUMN adapterId TEXT');
+  });
+  // While another adapter owns a claim, only pick new targets this adapter actually serves.
+  const nextJob = db.prepare(`
+    SELECT * FROM jobs
+    WHERE (status='claimed' AND (adapterId IS NULL OR adapterId=?))
+      OR (status='queued' AND (
+        error IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM jobs WHERE status='claimed' AND adapterId<>?)
+        OR json_extract(body, '$.chatId') IN (SELECT value FROM json_each(?))
+      ))
+    ORDER BY CASE status WHEN 'claimed' THEN 0 ELSE 1 END, rowid LIMIT 1
+  `);
+  /** A removed target no longer blocks the head. Only an unclaimed job is known not to have gone out. */
+  async function claim(adapterId: string, registeredAccount: string, targets: Target[]): Promise<Job | undefined> {
+    const targetIds = targets.map(chat => chat.id);
+    const targetList = JSON.stringify(targetIds);
+    while (!stopped) {
+      const next = transaction(() => {
+        const row = nextJob.get(adapterId, adapterId, targetList) as unknown as Row | undefined;
+        if (!row) return;
+        const job: Job = JSON.parse(row.body);
+        if (row.status === 'queued' && row.error !== null) return { job, removed: row, reason: row.error };
+        const unowned = row.status === 'claimed' && row.adapterId === null;
+        if (unowned || job.accountId !== registeredAccount || !targetIds.includes(job.chatId)) {
+          const reason = unowned ? '旧版适配器已领取，需核对发送结果' : '待发送任务的账号或聊天已不在配置中';
+          // Reserve the cancellation before its asynchronous archive write.
+          if (row.status === 'queued') db.prepare('UPDATE jobs SET error=? WHERE id=?').run(reason, row.id);
+          return { job, removed: row, reason };
+        }
+        db.prepare("UPDATE jobs SET status='claimed', adapterId=? WHERE id=?").run(adapterId, job.id);
+        return { job };
+      });
+      if (!next?.removed) return next?.job;
+      const { id, confirmed, status: previous } = next.removed;
+      const status = previous === 'claimed' ? 'uncertain' : 'failed';
+      const error = next.reason;
+      // Match the receipt path: write the archive first and let the next poll retry if that write fails.
+      try { await deps.receipt?.({ id, status, confirmed }); }
+      catch (error) {
+        if (stopped) return;
+        const current = rowOf(id);
+        if (current && (current.status !== previous || current.confirmed !== confirmed)) continue;
+        throw error;
+      }
+      if (stopped) return;
+      const { changes } = transaction(() => db.prepare('UPDATE jobs SET status=?,error=? WHERE id=? AND status=? AND confirmed=?').run(status, error, id, previous, confirmed));
+      if (changes) tell(id, status === 'failed' ? { status, error } : { status, confirmed });
+    }
   }
   async function release(sessionId: string, event: SessionEvent, turn: number): Promise<void> {
     if (event.type !== 'user/message' || event.data.source.kind !== 'dsh-world-wechat-outgoing') return;
@@ -130,7 +182,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     const agent = context.agent;
     if (!agent) throw new Error('微信发送需要来源会话');
     context.signal.throwIfAborted();
-    const message = createUserMessage({ source: { kind: 'dsh-world-wechat-outgoing', form: 'recall', identity, messages }, content: [{ type: 'text', text: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条，正文就是上面 wechat_send 里的；发送确认前不要重发）` }] });
+    const message = createUserMessage({ source: { kind: 'dsh-world-wechat-outgoing', form: 'recall', worldId: deps.worldId, identity, messages }, content: [{ type: 'text', text: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条，正文就是上面 wechat_send 里的；发送确认前不要重发）` }] });
     const id = conversationRecordId(deps.worldId, agent.id, message.id);
     transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: boundAccount, chatId, messages } satisfies Job)));
     context.deferContext(message);
@@ -158,7 +210,8 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     },
     async poll(value: unknown): Promise<Job | undefined> {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的适配器绑定');
-      const input = value as { accountId?: unknown; chats?: unknown };
+      const input = value as { accountId?: unknown; chats?: unknown; adapterId?: unknown };
+      if (input.adapterId !== undefined && !adapterIdentity(input.adapterId)) throw new Error('无效的适配器实例 ID');
       speakerIdentity({ channel: 'wechat', accountId: input.accountId, speakerId: `wechat:${input.accountId}`, conversationId: 'binding' });
       if (!Array.isArray(input.chats) || !input.chats.length || input.chats.length > 1000) throw new Error('无效的目标列表');
       const targets = input.chats.map((value: unknown) => {
@@ -175,26 +228,23 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
         db.prepare('INSERT OR IGNORE INTO binding VALUES (?)').run(input.accountId as string);
       });
       accountId = input.accountId as string; chats = targets;
+      // Old adapters can still report presence and finish legacy receipts while their executable is being upgraded.
+      if (!adapterIdentity(input.adapterId)) return;
       await recover();
-      return transaction(() => {
-        const row = db.prepare("SELECT * FROM jobs WHERE status IN ('claimed','queued') ORDER BY CASE status WHEN 'claimed' THEN 0 ELSE 1 END,rowid LIMIT 1").get() as unknown as Row | undefined;
-        if (!row) return;
-        const job: Job = JSON.parse(row.body);
-        if (job.accountId !== accountId || !chats.some(chat => chat.id === job.chatId)) throw new Error('待发送任务的账号或聊天已不在配置中，需人工核对');
-        db.prepare("UPDATE jobs SET status='claimed' WHERE id=?").run(job.id);
-        return job;
-      });
+      return claim(input.adapterId, input.accountId as string, targets);
     },
-    async receipt(receipt: WechatReceipt) {
+    async receipt(receipt: WechatReceipt, adapterId?: unknown) {
+      if (adapterId !== undefined && !adapterIdentity(adapterId)) throw new Error('无效的适配器实例 ID');
       const row = rowOf(receipt.id);
       if (!row && !deps.receipt) throw new Error('回执存储不可用');
       if (row) {
+        if (row.adapterId !== null && row.adapterId !== adapterId) throw new Error('微信任务归属其他适配器');
         const job: Job = JSON.parse(row.body);
         if (!['claimed', 'sent', 'uncertain', 'failed'].includes(row.status) || receipt.confirmed < row.confirmed || receipt.confirmed > job.messages.length || (receipt.status === 'sent') !== (receipt.confirmed === job.messages.length) || (receipt.status === 'failed' && receipt.confirmed !== 0) || (row.status === 'sent' && receipt.status !== 'sent')) throw new Error('无效或过时的微信回执');
       }
       await deps.receipt?.(receipt);
       if (!row) return;
-      transaction(() => db.prepare('UPDATE jobs SET status=?,confirmed=? WHERE id=?').run(receipt.status, receipt.confirmed, receipt.id));
+      transaction(() => db.prepare('UPDATE jobs SET status=?,confirmed=?,error=NULL WHERE id=?').run(receipt.status, receipt.confirmed, receipt.id));
       if (row.status !== receipt.status && receipt.status !== 'sent') tell(receipt.id, receipt.status === 'failed' ? { status: 'failed' } : { status: 'uncertain', confirmed: receipt.confirmed });
     },
     async stop() { if (stopped) return; stopped = true; dispose(); await settle(); db.close(); },

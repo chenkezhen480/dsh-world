@@ -13,7 +13,7 @@ import type { HomeApplyState } from './homeApply.ts';
 import type { PhotoStore } from '../life/photos.ts';
 import type { DailySchedule } from '../life/types.ts';
 import type { MemoryService } from '../memory.ts';
-import { blockShares, notesSection, type Notes } from '../notes.ts';
+import { blockShares, NOTE_LINES, notesSection, type MemoryBlockSetting, type Notes } from '../notes.ts';
 import { errorText } from '../faults.ts';
 import type { compactionPresetOverride } from '../compactionSwap.ts';
 
@@ -41,8 +41,8 @@ export interface SnapshotDeps {
   running(): boolean;
   /** CNY a day for her home; undefined is no limit. */
   dailyBudget(): number | undefined;
-  /** Places in her memory block: her notes, and turns for the rest. */
-  memoryTurns(): number;
+  /** Shared capacity or separate limits for the next block. */
+  memoryBlock(): MemoryBlockSetting;
   /** Her notes, the first part of her memory block. */
   notes?: Notes;
   /** Hours of silence after which a session re-reads her memory block and prompt. */
@@ -80,12 +80,15 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
   async function compute(): Promise<unknown> {
     const life = deps.life()?.snapshot();
     const home = life?.homeSessionId ? deps.ctx.agents.get(SessionId(life.homeSessionId)) : undefined;
-    const window = deps.memoryTurns();
+    const setting = deps.memoryBlock();
     // Read the way her block is built, so the console shows what her next block holds.
     let lines: string[] = [], noteFailure: string | undefined;
     if (deps.notes) try { lines = await deps.notes.lines(); } catch (error) { noteFailure = errorText(error); }
-    const shares = blockShares(window, lines.length), shown = shares.notes ? lines.slice(-shares.notes) : [];
-    const turns = (await history.loadRecentTurns(window, deps.archiveSession)).slice(0, shares.turns);
+    const shares = blockShares(setting, lines.length), shown = shares.notes ? lines.slice(-shares.notes) : [];
+    const turns = await history.loadRecentTurns(shares.turns, deps.archiveSession);
+    const custom = typeof setting !== 'number';
+    const limits = custom ? setting : { notes: blockShares(setting, NOTE_LINES).notes, turns: shares.turns };
+    const windowTurns = custom ? setting.notes + setting.turns : setting;
     const archiveScope = config.archiveScope ?? 'workspace';
     const selectedArchiveScope = deps.selectedArchiveScope?.() ?? archiveScope;
     const native = deps.native?.() ?? null;
@@ -101,7 +104,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],
-      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns: window, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
+      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
         approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],

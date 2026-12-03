@@ -63,6 +63,25 @@ test('failed or truncated summaries leave the original model context intact', as
   await assert.rejects(ctx.compaction.compactNow(handle.agent, new AbortController().signal), error => error instanceof Error && String(error.cause).includes('truncated'));
   assert.deepEqual(handle.agent.session.deriveMessages(), before);
 });
+test('summary recovery cannot retry forever when the hook keeps requesting it', { timeout: 3000 }, async t => {
+  let requests = 0, recoveries = 0;
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') {
+      requests++;
+      yield { type: 'finish', reason: { kind: 'max-tokens' } };
+    } else yield* textResponse('done');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128 }).await();
+  ctx.on('compaction/summary-error', () => { recoveries++; return true; });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('summary-retries'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '保存原文 '.repeat(150) }] }));
+  await agent.whenIdle();
+  const before = agent.session.deriveMessages();
+  await assert.rejects(ctx.compaction.compactNow(agent, new AbortController().signal));
+  assert.deepEqual([requests, recoveries], [3, 2]);
+  assert.deepEqual(agent.session.deriveMessages(), before);
+});
 test('automatic compaction immediately after a tool result removes the entire paired tail', async t => {
   let conversationCalls = 0; const resumed: GenerateOptions[] = [];
   const { ctx, errors } = await hostFixture(t, async function* (request) {

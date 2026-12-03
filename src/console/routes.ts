@@ -4,6 +4,7 @@ import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../person
 import type { TemplateGap } from '../templateGaps.ts';
 import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxIgnore, MAX_INBOX_IGNORE, MAX_INBOX_NAME } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
+import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
@@ -44,6 +45,7 @@ export interface ConsoleActions {
   setDailyBudget(yuan: number | undefined): void;
   /** Turns in her memory block; undefined goes back to the default. */
   setMemoryTurns(turns: number | undefined): void;
+  setMemoryBlock(limits: MemoryBlockLimits | undefined): void;
   /** Hours of silence after which a session re-reads her memory and prompt; undefined goes back to the default. */
   setColdHours(hours: number | undefined): void;
   setArchiveScope(scope: MemoryArchiveScope): boolean;
@@ -133,6 +135,12 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (turns === undefined && coldHours === undefined) return bad('nothing to change');
       if (turns !== undefined) actions.setMemoryTurns(turns ?? undefined);
       if (coldHours !== undefined) actions.setColdHours(coldHours ?? undefined);
+      return ok();
+    }
+    case '/console/memory-block': {
+      const limits = body?.limits;
+      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文轮数须为非负整数`);
+      actions.setMemoryBlock(limits ?? undefined);
       return ok();
     }
     case '/console/wechat': {

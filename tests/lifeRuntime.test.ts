@@ -46,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { afterReview?: () => void; partnerSpoke?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
+interface SetupOptions { afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; notifier?: Notifier; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: (now: Date) => string | undefined | Promise<string | undefined>; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -73,7 +73,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.partnerSpoke ? { partnerSpoke: setupOptions.partnerSpoke } : {}) });
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, notifier: setupOptions.notifier ?? { toast: async () => {}, outlets: [] }, clock: () => clock.now, timers, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -392,12 +392,13 @@ test('her wiki is written at home only; another of her sessions is told to note 
 });
 test('her evening review asks her to tidy her wiki, and is followed by what it is missing, under her own wording too', async t => {
   const pending = (worldDir: string) => writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-25T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
-  let gaps: string | undefined = '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 林子（写那一页，或者改成对的名字）。整理认识时顺手处理。';
+  let gaps: string | undefined = '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 林子（可以改指已有页、去掉无用链接，值得单独记的再建页）。整理认识时顺手处理。';
   const shipped = await setup(t, () => textResponse('想想今天'), { before: pending, reviewContext: () => gaps });
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
   assert.match(text, /\n3\. 认识：用 memory_find 翻一下这一天的聊天和日记[^\n]*在 [^ ]*room[\\/]认识[^\n]*最后改 目录\.md/);
+  assert.match(text, /只说了几句话的陌生人[^\n]*觉得这个人不错，而且有具体、值得以后记住的认识时，才单独建页[^\n]*更新指向旧页的 \[\[链接\]\] 后再收掉旧页[^\n]*合并重复条目/);
   assert.match(text, /\n4\. 笔记：这一天聊到的事里，下次开口前想先知道、还没记下的，用 note_add 补记几条[^\n]*事情变了就记一条新的，写明以新的为准。笔记在 [^ ]*room[\\/]note\.md/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
@@ -615,18 +616,6 @@ test('a word of the plugin\'s own reaches a free home as a turn of its own, and 
   s.life.stop();
   assert.equal(await s.life.tell('外面有动静。'), false);
 });
-test('the partner\'s words in her home are reported, and a word of the plugin\'s own is not theirs', async t => {
-  let spoke = 0;
-  const s = await setup(t, () => textResponse('嗯'), { before: existingHome('看书'), partnerSpoke: () => { spoke++; } });
-  await createAgent(s.ctx, 'home-0');
-  await s.start();
-  assert.equal(spoke, 0);
-  s.life.notice('（伙伴刚才按了停下。）'); await s.idle();
-  assert.equal(spoke, 0, 'the plugin speaking is not the partner');
-  assert.match(textOf(s.requests.at(-1)!), /伙伴刚才按了停下/);
-  s.ctx.agents.get(SessionId('home-0'))!.followup(userMessage('好了，继续吧')); await s.idle();
-  assert.equal(spoke, 1);
-});
 test('her home\'s spending is counted per local day, and past the daily budget she is told once', async t => {
   let budget: number | undefined = 0.01;
   const usage = { inputTokens: 4000, outputTokens: 1000 };
@@ -794,6 +783,43 @@ test('an alarm that was steered counts as delivered even when recording it fails
   assert.ok(s.faults().some(fault => fault.startsWith('生活状态没能保存：')));
   s.timers.advance(60_000); await s.idle(); s.timers.advance(5 * 60_000); await s.idle();
   assert.equal(s.requests.length, 4, 'not retried');
+});
+test('a flush failure after steering does not enqueue a second alarm', async t => {
+  const s = await setup(t, () => textResponse('嗯'), { before: existingHome() });
+  const agent = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  s.life.planNext({ after_minutes: 1 }, '只响一次');
+  const flush = s.ctx.sessions.flush.bind(s.ctx.sessions);
+  let failed = false;
+  s.ctx.sessions.flush = async session => {
+    if (!failed && session.id === agent.id) { failed = true; throw new Error('flush failed'); }
+    return flush(session);
+  };
+  s.timers.advance(60_000); await s.idle();
+  s.timers.advance(6 * 60_000); await s.idle();
+  assert.equal(failed, true);
+  const wakes = agent.session.snapshotEvents().filter(event => event.type === 'user/message'
+    && event.data.source.kind === 'dsh-world-life'
+    && event.data.content.some(block => block.type === 'text' && block.text.includes('只响一次')));
+  assert.equal(wakes.length, 1);
+});
+test('the detail of a step that finishes after midnight is listed under the new day', async t => {
+  const usage = { inputTokens: 100, outputTokens: 10 };
+  const s = await setup(t, () => (async function* () {
+    s.timers.jump(1000);
+    yield { type: 'usage', usage } as StreamChunk;
+    yield* textResponse('嗯');
+  })(), { before: existingHome() });
+  const agent = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  s.timers.jump(Date.parse('2026-10-23T14:59:59.500Z') - s.clock.now.getTime());
+  agent.followup(userMessage('跨日')); await s.idle();
+  const spend = s.life.snapshot().spend!;
+  assert.equal(spend.day, '2026-10-24');
+  assert.equal(spend.turns?.[0]?.trigger, 'DSH：跨日');
+  assert.equal(spend.turns?.[0]?.steps, 1);
+  assert.equal(spend.turns?.[0]?.yuan, spend.yuan);
+  assert.equal(spend.turns?.[0]?.ended, true);
 });
 test('a fallback alarm that cannot be saved becomes a fault instead of breaking the turn', async t => {
   let failWrites = false;

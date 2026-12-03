@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '@deepseek-ai/cordis';
@@ -135,13 +135,21 @@ export function createPromptMerge(deps: {
       } catch (error) { return `模板读不了：${errorText(error)}`; }
       if (!chosen.length) return '没有勾选要融的段，或者模板已经和自带的没有差距';
       // The copies first: whatever happens next, the way back is on disk before she is asked.
-      const folder = join(deps.historyDir, clock().toISOString().replace(/[:.]/g, '-'));
-      mkdirSync(folder, { recursive: true });
-      const self = deps.selfFile && existsSync(deps.selfFile) ? [deps.selfFile] : [];
-      saved = new Map([...list.map(template => template.file), ...self].map(file => {
-        copyFileSync(file, join(folder, basename(file)));
-        return [file, readFileSync(file, 'utf8')] as const;
-      }));
+      try {
+        mkdirSync(deps.historyDir, { recursive: true });
+        const folder = mkdtempSync(join(deps.historyDir, clock().toISOString().replace(/[:.]/g, '-') + '-'));
+        const self = deps.selfFile && existsSync(deps.selfFile) ? [{ file: deps.selfFile, kind: 'self' }] : [];
+        const sources = [...list, ...self];
+        saved = new Map(sources.map(({ file, kind }) => {
+          const name = basename(file);
+          const original = readFileSync(file, 'utf8');
+          const sharedName = sources.some(other => other.kind !== kind && basename(other.file).toLowerCase() === name.toLowerCase());
+          const destination = sharedName ? join(folder, kind) : folder;
+          if (sharedName) mkdirSync(destination);
+          writeFileSync(join(destination, name), original);
+          return [file, original] as const;
+        }));
+      } catch (error) { return `模板备份失败：${errorText(error)}`; }
       controller = new AbortController();
       const { signal } = controller;
       update({ status: 'waiting', undoable: true });

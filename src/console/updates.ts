@@ -80,12 +80,17 @@ export function upgradeCommand(tools: UpgradeTools, version: string, tarball: st
     shell: '终端',
     command: [
       '# 先从应用菜单正常退出 DSH，再把下面整段粘贴到终端里运行。',
-      'work="${TMPDIR:-/tmp}/dsh-world-update"',
-      `archive="$work"/${q(archive)}`,
-      'mkdir -p "$work" &&',
-      `curl -fL -o "$archive" ${q(tarball)} &&`,
-      `tar -xzf "$archive" -C "$work" ${UPDATER_ENTRY} &&`,
-      `${tools.electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${q(tools.node)} "$work/${UPDATER_ENTRY}" --profile ${q(tools.profileDir)} --package "$archive" --pnpm ${q(tools.pnpm)}`,
+      '(',
+      '  work=$(mktemp -d -- "${TMPDIR:-/tmp}/dsh-world-update.XXXXXXXXXX") || exit 1',
+      '  trap \'rm -rf -- "$work"\' EXIT',
+      "  trap 'exit 129' HUP",
+      "  trap 'exit 130' INT",
+      "  trap 'exit 143' TERM",
+      `  archive="$work"/${q(archive)}`,
+      `  curl -fL -o "$archive" ${q(tarball)} &&`,
+      `  tar -xzf "$archive" -C "$work" ${UPDATER_ENTRY} &&`,
+      `  ${tools.electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${q(tools.node)} "$work/${UPDATER_ENTRY}" --profile ${q(tools.profileDir)} --package "$archive" --pnpm ${q(tools.pnpm)}`,
+      ')',
     ].join('\n'),
   };
 }

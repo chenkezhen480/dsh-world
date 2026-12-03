@@ -52,13 +52,14 @@ test('memory tools show her the short line, and memory_image hands the picture o
     wiki: { catalog: async () => ({}), gaps: async () => undefined },
   } as unknown as MemoryService;
   let inside = true;
-  const tools = memoryTools(service, () => inside, { images: () => fakeStore(() => true) });
+  const tools = memoryTools(service, () => inside, { worldId: 'fish', images: () => fakeStore(() => true) });
   const run = (name: string, input: object, context: object = {}) => tools.find(tool => tool.name === name)!.execute(input as never, context as never) as Promise<string>;
   assert.equal(JSON.parse(await run('memory_find', {})).items[0].text, `看 ${LINE}`);
   assert.equal(JSON.parse(await run('memory_read', { ref: 'c:1' })).content, LINE);
-  const deferred: { content: { type: string; text?: string; attachment?: unknown }[] }[] = [];
+  const deferred: { source: { kind: string; worldId?: string }; content: { type: string; text?: string; attachment?: unknown }[] }[] = [];
   const context = { signal: new AbortController().signal, deferContext: (message: never) => { deferred.push(message); } };
   assert.equal(await run('memory_image', { image: LINE }, context), '图片已附在下一条消息里。');
+  assert.equal(deferred[0]!.source.worldId, 'fish');
   assert.deepEqual(deferred[0]!.content, [{ type: 'text', text: '这是记忆里的那张图片。' }, { type: 'image', attachment: REF }]);
   inside = false;
   await assert.rejects(run('memory_image', { image: LINE }, context));

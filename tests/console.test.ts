@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { consoleSources, estimateTokens } from '../src/console/snapshot.ts';
 import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from '../src/console/routes.ts';
 import { PERSONA_LAYERS, type Persona } from '../src/persona.ts';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
@@ -29,6 +29,7 @@ function fakeActions() {
     setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
     setDailyBudget: yuan => { calls.push(`budget:${yuan}`); },
     setMemoryTurns: turns => { calls.push(`memory:${turns}`); },
+    setMemoryBlock: limits => { calls.push(`memory-block:${JSON.stringify(limits)}`); },
     setColdHours: hours => { calls.push(`cold:${hours}`); },
     setArchiveScope: scope => { calls.push(`scope:${scope}`); return scope === 'workspace'; },
     setWorkspacePermission: permission => { calls.push(`permission:${permission}`); },
@@ -247,8 +248,11 @@ test('workspace permission defaults to the existing home permission, persists an
     assert.throws(() => power.setWorkspacePermission(permission as never), /非空字符串/);
     assert.equal(readFileSync(file, 'utf8'), before);
   }
-  mkdirSync(`${file}.${process.pid}.tmp`);
-  assert.throws(() => power.setWorkspacePermission('workspace-write'));
+  const original = join(dir, 'original-world.json');
+  renameSync(file, original);
+  mkdirSync(file);
+  try { assert.throws(() => power.setWorkspacePermission('workspace-write')); }
+  finally { rmdirSync(file); renameSync(original, file); }
   assert.equal(power.workspacePermission(), 'custom-read-only');
   assert.equal(readFileSync(file, 'utf8'), before, 'the prior settings survive an unsuccessful replacement');
   for (const permission of [null, 3, '', '  ']) {
@@ -401,7 +405,7 @@ test('the snapshot is cached and shared between concurrent polls until invalidat
   const archive = { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0 }) };
   const src = consoleSources({
     ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
-    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => running ? life as never : undefined, diaryDir: 'Z:/no/such/dir', running: () => running, dailyBudget: () => 3, memoryTurns: () => 50, faults: () => ['桥坏了'],
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => running ? life as never : undefined, diaryDir: 'Z:/no/such/dir', running: () => running, dailyBudget: () => 3, memoryBlock: () => 50, faults: () => ['桥坏了'],
   });
   const [a, b] = await Promise.all([src.snapshot(), src.snapshot()]);
   await src.snapshot();
@@ -414,20 +418,29 @@ test('the snapshot is cached and shared between concurrent polls until invalidat
   assert.equal((stopped as unknown as { workspace: unknown }).workspace, null);
 });
 
-test('the memory card shows what her next block holds: her notes in the places her last 20 turns leave, and a note file that cannot be read', async () => {
+test('the memory card reports what the next block holds with either allocation, even if the note file cannot be read', async () => {
   let lines: () => Promise<string[]> = async () => Array.from({ length: 50 }, (_, i) => `- 2026-11-29 21:00 第 ${i + 1} 条`);
+  let setting: number | { notes: number; turns: number } = 60;
   const archive = { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0, retiredNotes: 7 }) };
   const src = consoleSources({
     ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
-    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryTurns: () => 60, faults: () => [],
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryBlock: () => setting, faults: () => [],
     notes: { file: 'C:/w/room/note.md', lines: () => lines(), add: async () => ({ count: 0, time: '' }) },
   });
-  const memory = (await src.snapshot() as { memory: { notes: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  const readMemory = async () => (await src.snapshot() as { memory: { notes: unknown; block: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  const memory = await readMemory();
   assert.deepEqual(memory.notes, { file: 'C:/w/room/note.md', inBlock: 40 }, '60 places keep 20 turns, so 40 of her 50 notes');
+  assert.deepEqual(memory.block, { limits: { notes: 40, turns: 20 }, maxNotes: 80, custom: false });
   assert.equal(memory.retiredNotes, 7);
+  setting = { notes: 10, turns: 5 };
+  src.invalidate();
+  const custom = await readMemory();
+  assert.deepEqual(custom.block, { limits: { notes: 10, turns: 5 }, maxNotes: 80, custom: true });
+  assert.deepEqual(custom.notes, { file: 'C:/w/room/note.md', inBlock: 10 });
+  assert.equal(custom.windowTurns, 15);
   lines = async () => { throw new Error('C:/w/room/note.md：不是有效的 UTF-8 文本'); };
   src.invalidate();
-  assert.deepEqual((await src.snapshot() as { memory: { notes: unknown } }).memory.notes, { file: 'C:/w/room/note.md', inBlock: 0, failure: 'C:/w/room/note.md：不是有效的 UTF-8 文本' });
+  assert.deepEqual((await readMemory()).notes, { file: 'C:/w/room/note.md', inBlock: 0, failure: 'C:/w/room/note.md：不是有效的 UTF-8 文本' });
 });
 
 test('snapshot workspace permissions follow the host catalog and refresh after invalidation', async () => {
@@ -436,7 +449,7 @@ test('snapshot workspace permissions follow the host catalog and refresh after i
     ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never,
     archive: { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0 }) } as never,
     names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => false,
-    dailyBudget: () => undefined, memoryTurns: () => 200, faults: () => [],
+    dailyBudget: () => undefined, memoryBlock: () => 200, faults: () => [],
     workspacePermissions: () => ({ defaultPermission, options: [{ value: 'custom-read-only', name: '自定义只读', description: '读取项目' }, { value: 'workspace-write', name: '工作区写入' }] }),
   });
   assert.deepEqual((await src.snapshot() as { workspace: unknown }).workspace, { defaultPermission: 'custom-read-only', options: [{ value: 'custom-read-only', name: '自定义只读', description: '读取项目' }, { value: 'workspace-write', name: '工作区写入' }] });
@@ -456,6 +469,24 @@ test('the memory window is kept in world.json, defaults to 200 and survives a re
   // A count someone chose stays theirs when the default moves (it was 200 before 0.8.6).
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 200 }));
   assert.equal(createWorldSwitch(dir).memoryTurns(), 200);
+});
+
+test('saving memory block limits persists the pair and rejects partial or out-of-range updates', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, memoryTurns: 60, coldHours: 12 }));
+  const power = createWorldSwitch(dir);
+  const actions = { ...fakeActions().actions, setMemoryBlock: power.setMemoryBlock };
+  const prefix = '/dsh-world/worlds/fish';
+  const save = (limits: unknown) => handleConsole(prefix, sources, actions, { method: 'POST', url: prefix + '/console/memory-block', body: { limits }, write: true });
+  assert.equal((await save({ notes: 0, turns: 36 })).status, 200);
+  for (const limits of [{ notes: 2 }, { notes: 81, turns: 2 }, { notes: 2, turns: -1 }]) {
+    assert.equal((await save(limits)).status, 400);
+  }
+  const reopened = createWorldSwitch(dir);
+  assert.deepEqual(reopened.memoryBlock(), { notes: 0, turns: 36 });
+  assert.equal(reopened.coldHours(), 12);
+  assert.equal((await save(null)).status, 200);
+  assert.equal(createWorldSwitch(dir).memoryBlock(), 60);
 });
 
 test('the cold-session hours are kept in world.json, default to 24 and survive a restart (#36)', t => {
@@ -484,7 +515,7 @@ test('memory lookups reach the console through the same service as the tools: pa
   await store.commitRecords(['1', '2', '3'].map(n => record(`a${n}`, { sourceSessionId: 'home', turnId: 'home:1', sourceSeq: Number(n), content: `第${n}句 潮汐`, occurredAt: `2026-10-23T12:0${n}:00.000Z` })).concat(record('g1', { sourceSessionId: 'group', content: '群里的潮汐' })));
   const src = consoleSources({
     ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'Asia/Seoul' } as never, archive: store as never, longTerm,
-    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: join(root, 'diary'), running: () => false, dailyBudget: () => undefined, memoryTurns: () => 200, faults: () => [],
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: join(root, 'diary'), running: () => false, dailyBudget: () => undefined, memoryBlock: () => 200, faults: () => [],
   });
   const find = (query: string) => handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: `/dsh-world/worlds/fish/console/memory/find?${query}`, write: false });
   const first = await find('query=' + encodeURIComponent('潮汐') + '&kinds=conversation,diary&limit=2');

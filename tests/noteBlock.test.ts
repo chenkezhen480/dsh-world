@@ -31,7 +31,7 @@ async function* toolCall(name: string, args: unknown, id: string): AsyncIterable
   yield { type: 'finish', reason: { kind: 'tool-calls' } };
 }
 
-async function world(t: test.TestContext, places: number, calls: { name: string; args: unknown }[] = []) {
+async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = []) {
   const requests: { session: string; request: GenerateOptions }[] = [];
   const fixture = await hostFixture(t, async function* (request) {
     const session = String((request as { sessionId?: string }).sessionId ?? '');
@@ -67,6 +67,24 @@ test('her newest notes lead her block in the places its last 20 turns leave; wit
   assert.doesNotMatch(text, /第 3 条/, '22 places keep 20 turns, so two notes');
   assert.ok(text.indexOf('【我记着的事】') < text.indexOf('这是我最近的聊天记录'), 'notes come before the turns');
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
+});
+
+test('a rebuilt memory block uses the two limits independently, including zero', async t => {
+  const limits = { notes: 1, turns: 1 };
+  const { file, open, say } = await world(t, limits);
+  await writeFile(file, '- 2026-11-04 旧笔记\n- 2026-11-05 新笔记\n');
+  const home = await open('home');
+  await say(home, user('归档旧原话'));
+  await say(home, user('归档新原话'));
+  const rendered = block(await say(await open('other'), user('新会话')));
+  assert.match(rendered, /新笔记/);
+  assert.match(rendered, /归档新原话/);
+  assert.doesNotMatch(rendered, /旧笔记|归档旧原话/);
+
+  limits.turns = 0;
+  const notesOnly = block(await say(await open('notes-only'), user('只读笔记')));
+  assert.match(notesOnly, /新笔记/);
+  assert.doesNotMatch(notesOnly, /这是我最近的聊天记录/);
 });
 
 test('the reminder comes before his words on every turn, not on her own turns, and is never archived', async t => {

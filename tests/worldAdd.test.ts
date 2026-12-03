@@ -5,7 +5,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { load } from 'js-yaml';
 import { addWorldEntry } from '../src/worldAdd.ts';
 import { worldListRoute } from '../src/worldRoutes.ts';
 
@@ -47,6 +50,12 @@ test('a profile with no patch yet gets one; one that is not a list of rows is le
   assert.throws(() => addWorldEntry(flow, 'tata', ''), /不是逐条列出的格式，请手动添加/);
   assert.equal(readFileSync(flow, 'utf8'), '[{ id: a, name: b }]\n');
 });
+test('a YAML-looking world ID stays a string', t => {
+  const file = patchFile(t);
+  for (const id of ['123', 'true', 'null', '1e3']) addWorldEntry(file, id, '');
+  const rows = load(readFileSync(file, 'utf8')) as { insert: { config: { worldId: string } }[] }[];
+  assert.deepEqual(rows.map(row => row.insert[0]?.config.worldId), ['123', 'true', 'null', '1e3']);
+});
 
 test('a world that is already there, or a name that could not be a folder, is refused and nothing is written', t => {
   const file = patchFile(t, PATCH);
@@ -67,6 +76,22 @@ async function ask(route: ReturnType<typeof worldListRoute>, method: string, hea
   return { status, body: JSON.parse(text) as Record<string, unknown> };
 }
 const WRITE = { 'x-dsh-world': '1', 'content-type': 'application/json' };
+
+test('the world endpoint rejects and closes an oversized request before its body ends', { timeout: 3000 }, async t => {
+  const route = worldListRoute(new Map([['fish', []]]), async () => assert.fail('oversized request reached the writer'));
+  const server = createServer((req, res) => void route.handler(req, res)).listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const client = request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: '/dsh-world/worlds', method: 'POST', headers: WRITE });
+  t.after(() => client.destroy());
+  const result = once(client, 'response');
+  client.write(Buffer.alloc(8192, 'a'));
+  const [response] = await result as [IncomingMessage];
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.headers.connection, 'close');
+  response.resume();
+  await once(response, 'end');
+});
 
 test('the world list takes a new world only as a write from this machine, and says a restart is needed', async () => {
   const added: [string, string][] = [];

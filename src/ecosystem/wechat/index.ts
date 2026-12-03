@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
 import { speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import { durableWrite } from '../../life/lifeStore.ts';
+import { writePrivateFile } from '../../life/lifeStore.ts';
 import { errorText } from '../../faults.ts';
 import { createWechatHome, WechatHomeBusy } from './home.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
@@ -54,19 +54,20 @@ function readPendingInbound(value: unknown): PendingInboundReport {
 }
 
 export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
-  const path = worldPath(deps.worldId ?? 'default') + '/wechat/ask';
+  const worldId = deps.worldId ?? 'default';
+  const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
   const stickerDir = join(dirname(deps.file), 'stickers');
   const stickers = createStickerLibrary(stickerDir);
   /** Only the adapter knows whether the WeChat account is logged in. */
   let accountState: 'online' | 'offline' | undefined;
-  const sending = createWechatSending({ ...deps, file: join(dirname(deps.file), 'wechat-outbox.sqlite'), worldId: deps.worldId ?? 'default', hasSticker: id => stickers.has(id), isOffline: () => accountState === 'offline' });
+  const sending = createWechatSending({ ...deps, file: join(dirname(deps.file), 'wechat-outbox.sqlite'), worldId, hasSticker: id => stickers.has(id), isOffline: () => accountState === 'offline' });
   async function images(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference) {
     if (!reference?.image && !context.some(message => message.image || message.reference?.image)) return [];
     if (!deps.incomingDir) throw new Error('Group image directory is unavailable');
     return admitContextImages(deps.ctx, deps.incomingDir, identity, context, reference, deps.timeZone);
   }
-  const reading = createWechatReading({ timeZone: deps.timeZone, target: sending.target, images });
+  const reading = createWechatReading({ worldId, timeZone: deps.timeZone, target: sending.target, images });
   const stickerTools = createStickerTools({ library: stickers, stagingDir: join(stickerDir, 'incoming'), target: sending.target, ask: reading.ask });
   const presence = createWechatPresence();
   const attached = new Map<Agent, (() => void)[]>();
@@ -109,7 +110,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
       reassembleOnChange(deps.ctx, attach),
     ] : [],
   ];
-  const home = createWechatHome({ ...deps, home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
+  const home = createWechatHome({ ...deps, worldId, home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
   async function handle(req: IncomingMessage): Promise<JsonResult> {
     const given = req.headers['x-dsh-world-token'];
     if (!knownHost(req.headers.host, deps.allowedHosts) || req.headers['sec-fetch-site'] === 'cross-site' || typeof given !== 'string') return { status: 403, body: { error: 'forbidden' } };
@@ -144,11 +145,15 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
       catch (error) { deps.ctx.logger.warn('dsh-world WeChat read failed:', error); return { status: 400, body: { error: 'invalid WeChat history result' } }; }
     }
     if (body && 'receipt' in body) {
-      const receipt = body.receipt as Partial<WechatReceipt> | null;
+      const receipt = body.receipt as (Partial<WechatReceipt> & { adapterId?: unknown }) | null;
       if (!receipt || typeof receipt !== 'object' || typeof receipt.id !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.id)
         || !Number.isSafeInteger(receipt.confirmed) || receipt.confirmed! < 0 || receipt.confirmed! > 16
         || !['sent', 'uncertain', 'failed'].includes(receipt.status ?? '')) return { status: 400, body: { error: 'bad receipt' } };
-      try { await sending.receipt(receipt as WechatReceipt); return { status: 200, body: { accepted: true } }; }
+      try {
+        const { adapterId, id, confirmed, status } = receipt;
+        await sending.receipt({ id, confirmed, status } as WechatReceipt, adapterId);
+        return { status: 200, body: { accepted: true } };
+      }
       catch (error) { deps.ctx.logger.warn('dsh-world WeChat receipt failed:', error); return { status: 503, body: { error: 'receipt not recorded; retry receipt only' } }; }
     }
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -175,7 +180,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
     elsewhere: { look: '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {
-      durableWrite(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true }, null, 2));
+      writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true, adapterClaims: true }, null, 2));
       if (inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
     },
     stop() {

@@ -12,7 +12,7 @@ interface ReadRequest { id: string; accountId: string; chatId: string; limit: nu
 interface Pending { request: ReadRequest; identity: SpeakerIdentity; resolve(value: string): void; reject(error: unknown): void }
 
 /** Reads use the existing adapter poll; cancellation drops only the request, never a receive cursor. */
-export function createWechatReading(deps: { timeZone?: string; target(chatId: string): SpeakerIdentity; images?(identity: SpeakerIdentity, context: ChannelContextMessage[]): Promise<ContentBlock[]> }) {
+export function createWechatReading(deps: { worldId?: string; timeZone?: string; target(chatId: string): SpeakerIdentity; images?(identity: SpeakerIdentity, context: ChannelContextMessage[]): Promise<ContentBlock[]> }) {
   const pending = new Map<string, Pending>();
   const completed = new Map<string, string>();
   let stopped = false;
@@ -65,7 +65,7 @@ export function createWechatReading(deps: { timeZone?: string; target(chatId: st
         const blocks = await deps.images(identity, [entry]);
         context.signal.throwIfAborted();
         if (!blocks.some(block => block.type === 'image')) throw new Error('图片没能交给模型');
-        context.deferContext(imagesMessage(blocks));
+        context.deferContext(imagesMessage(blocks, deps.worldId));
         return `图片 ${entry.id}（${entry.identity.speakerName ?? entry.identity.speakerId}，${messageTime(entry.occurredAt, deps.timeZone)}）已附在下一条消息里。`;
       },
     }),

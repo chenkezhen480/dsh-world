@@ -5,7 +5,7 @@ import { errorText, type Faults } from './faults.ts';
 import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from './images.ts';
 import { findOrder, TOOL_FIND_LIMIT, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
 import type { MemoryOrigin } from './memoryStore.ts';
-import { MAX_NOTES_AT_ONCE, NOTE_CHARS, NOTE_LINES, type Notes } from './notes.ts';
+import { MAX_NOTES_AT_ONCE, NOTE_CHARS, type Notes } from './notes.ts';
 import { GROUP_PRIVACY } from './history.ts';
 import type { PageRelations } from './wiki.ts';
 import { OutsideWorldError, registerScopedTool } from './worldScope.ts';
@@ -51,6 +51,7 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: 
 }
 /** What the tools know of the session that calls them. */
 export interface MemoryToolSession {
+  worldId?: string;
   /** She paged the newest lines of one chat source (no query, newest first, first page), so it is caught up. */
   looked?(sourceId: string): void;
   images?(): AttachmentStore | undefined;
@@ -118,7 +119,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       output,
       execute: async ({ image }, context) => {
         const ref = await checked(() => storedImage(session.images?.(), image, context.signal));
-        context.deferContext(imagesMessage(shownImage('这是记忆里的那张图片。', ref)));
+        context.deferContext(imagesMessage(shownImage('这是记忆里的那张图片。', ref), session.worldId));
         return '图片已附在下一条消息里。';
       },
     }),
@@ -129,7 +130,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。最近的 ${NOTE_LINES} 条在每次开始对话、压缩之后读给我；记下的这几条，下次读给我时才在里面。`,
+    description: `往我的笔记 ${notes.file} 里记几条。笔记是下次开口前想先知道的事：谁、什么事、什么时候、具体的数字和名字；答应过的事、对方的近况和变化、还没做完的事。notes 是要记的条目，一次 1 到 ${MAX_NOTES_AT_ONCE} 条，一条只写一件事、不超过 ${NOTE_CHARS} 字，前面会自动加上记下的时间。已经记过的不用再记；事情变了就记一条新的，写明以新的为准，旧的不改。感受写进日记，除非会影响下次怎么说话。记忆块下次重读时，会按当前设置选取最新的笔记。`,
     parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {

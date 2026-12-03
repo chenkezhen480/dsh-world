@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
+import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
 
-interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_TURNS = 100;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
@@ -41,6 +42,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(typeof stored?.resumeAt === 'number' && Number.isSafeInteger(stored.resumeAt) && stored.resumeAt > 0 ? { resumeAt: stored.resumeAt } : {}),
     ...(typeof stored?.dailyBudget === 'number' ? { dailyBudget: stored.dailyBudget } : {}),
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
+    ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
     ...(validArchiveScope(stored?.archiveScope) ? { archiveScope: stored.archiveScope } : {}),
@@ -61,6 +63,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validInboxIgnore(stored?.inboxIgnore) ? { inboxIgnore: inboxNames(stored.inboxIgnore) } : {}),
   };
   const activeScope = settings.archiveScope ?? configuredScope;
+  const memoryTurns = () => settings.memoryTurns ?? DEFAULT_MEMORY_TURNS;
   function save(next: WorldSettings): void {
     durableWrite(file, JSON.stringify(next, null, 2));
     settings = next;
@@ -115,11 +118,16 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       const { dailyBudget: _old, ...rest } = settings;
       save(yuan === undefined ? rest : { ...rest, dailyBudget: yuan });
     },
-    /** Turns in her memory block; read when a block is built, so a change shows from the next session start or compaction. */
-    memoryTurns: () => settings.memoryTurns ?? DEFAULT_MEMORY_TURNS,
+    /** The shared capacity used before a world saves separate limits. */
+    memoryTurns,
     setMemoryTurns(turns: number | undefined): void {
-      const { memoryTurns: _old, ...rest } = settings;
+      const { memoryTurns: _old, memoryBlock: _limits, ...rest } = settings;
       save(turns === undefined || turns === DEFAULT_MEMORY_TURNS ? rest : { ...rest, memoryTurns: turns });
+    },
+    memoryBlock: () => settings.memoryBlock ?? memoryTurns(),
+    setMemoryBlock(limits: MemoryBlockLimits | undefined): void {
+      const { memoryBlock: _old, ...rest } = settings;
+      save(limits === undefined ? rest : { ...rest, memoryBlock: { notes: limits.notes, turns: limits.turns } });
     },
     /** Read at every turn start, so a change applies from the next turn of each session. */
     coldHours: () => settings.coldHours ?? DEFAULT_COLD_HOURS,

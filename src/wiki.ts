@@ -90,7 +90,7 @@ export function wikiGaps(pages: readonly AuthorDoc[], stale: (page: AuthorDoc) =
   const outside = pages.filter(page => !isIndex(page) && !catalogText.includes(key(page.title))).map(page => page.title);
   const staleIn = pages.filter(page => stale(page).length).map(page => page.title);
   const parts = [
-    ...broken.length ? [`${broken.length} 处 [[链接]] 指向还没有的页：${listed(broken)}（写那一页，或者改成对的名字）`] : [],
+    ...broken.length ? [`${broken.length} 处 [[链接]] 指向还没有的页：${listed(broken)}（可以改指已有页、去掉无用链接，值得单独记的再建页）`] : [],
     ...outside.length ? [index ? `${outside.length} 页还不在目录.md 里：${listed(outside)}` : `有 ${outside.length} 页，还没有目录.md`] : [],
     ...staleIn.length ? [`${staleIn.length} 页里有「引用：」指向的原文已经改过：${listed(staleIn)}`] : [],
   ];

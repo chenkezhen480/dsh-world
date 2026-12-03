@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
@@ -16,7 +16,7 @@ const OWN_ALARM = '## 每日回顾\n{{date}} 快过完了，写日记。\n';
 const OWN_SELF = '## 性子\n慢热。\n\n## 生活习惯\n早睡早起。\n';
 
 /** Her home, with a model that does whatever `edit` says to her files when she is asked to merge. */
-async function setup(t: TestContext, edit: (files: { world: string; alarm: string; self: string }) => Promise<void>) {
+async function setup(t: TestContext, edit: (files: { world: string; alarm: string; self: string }) => Promise<void>, sameName = false) {
   const requests: GenerateOptions[] = [];
   let files!: { world: string; alarm: string; self: string };
   const { ctx, root } = await hostFixture(t, request => {
@@ -27,6 +27,10 @@ async function setup(t: TestContext, edit: (files: { world: string; alarm: strin
     })();
   });
   files = { world: join(root, 'world-prompt.md'), alarm: join(root, 'alarm.md'), self: join(root, '我是谁.md') };
+  if (sameName) {
+    await mkdir(join(root, 'special'));
+    files.alarm = join(root, 'special', 'world-prompt.md');
+  }
   await writeFile(files.world, OWN_WORLD); await writeFile(files.alarm, OWN_ALARM); await writeFile(files.self, OWN_SELF);
   const { agent } = await ctx.agents.create({ sessionId: SessionId('home'), meta: {}, agentOptions: { provider: 'test', model: 'test' } });
   let applied = 0;
@@ -89,6 +93,14 @@ test('a merge that leaves a template unreadable to the plugin is put back, and t
       assert.match(s.faults.at(-1)!, reason, 'the health card says why');
     });
   }
+});
+test('templates from different directories with the same name have separate backup files', async t => {
+  const s = await setup(t, async () => {}, true);
+  assert.equal(s.merge.request(['world:认识']), undefined);
+  assert.equal((await s.settled()).status, 'done');
+  const [backup] = await readdir(join(s.root, 'prompt-history'));
+  assert.equal(await readFile(join(s.root, 'prompt-history', backup!, 'world', 'world-prompt.md'), 'utf8'), OWN_WORLD);
+  assert.equal(await readFile(join(s.root, 'prompt-history', backup!, 'alarm', 'world-prompt.md'), 'utf8'), OWN_ALARM);
 });
 
 test('an alarm.md section has to pair its own switches; a variable she already used is not unknown', async t => {

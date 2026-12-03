@@ -316,6 +316,7 @@ interface Gathered {
  */
 export function createQqNativeModule(deps: {
   ctx: Context;
+  worldId?: string;
   /** Her world's zone, for the times she reads in a group's earlier messages. */
   timeZone?: string;
   home(identity: SpeakerIdentity): Promise<Agent>;
@@ -344,6 +345,7 @@ export function createQqNativeModule(deps: {
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
     ctx: deps.ctx,
+    worldId: deps.worldId,
     home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
     inWorld: deps.inWorld,
     timeZone: deps.timeZone,
@@ -1188,6 +1190,7 @@ export function createQqNativeModule(deps: {
     if (nativeBridge || !config.bridge.port) return;
     nativeBridge = createNativeBridge({
       ctx: deps.ctx,
+      worldId: deps.worldId,
       session: identity => deps.home(identity),
       inWorld: deps.inWorld,
       config: () => {

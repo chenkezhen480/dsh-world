@@ -19,7 +19,7 @@ function unreadReference(reference: ChannelReference, error: string): ChannelRef
 }
 
 /** One home, serialized channel requests; each ends once her home has taken its words in. */
-export function createWechatHome(deps: { ctx: Context; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]> }) {
+export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]> }) {
   const queue = createChannelQueue('WeChat', { limit: 32, timeoutMs: WECHAT_REPLY_TIMEOUT_MS, timers: deps.timers });
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], suppliedMedia?: ChannelContextMessage[], suppliedReference?: ChannelReference, sentAt?: string): Promise<{ id: string; text: string }> {
     const identity = speakerIdentity(suppliedIdentity);
@@ -44,7 +44,8 @@ export function createWechatHome(deps: { ctx: Context; timeZone?: string; home(i
       queue.alive();
       const visibleReference = unread !== undefined && reference?.image ? unreadReference(reference, unread) : reference;
       const content = quotedText(text, visibleReference);
-      const source = content ? { kind: 'user' as const, identity } : { kind: 'dsh-world-channel-context' as const, form: 'recall' as const };
+      const recall = { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {} } as const;
+      const source = content ? { kind: 'user' as const, identity } : recall;
       const words = createUserMessage({ source, content: [{ type: 'text', text: identityPrefix(identity) + (content || '【收到微信图片】') }] });
       // How to reply lives in the WeChat tools' descriptions, which are sent once; only what this message brings along comes here.
       const late = lateNote(sentAt);
@@ -56,7 +57,7 @@ export function createWechatHome(deps: { ctx: Context; timeZone?: string; home(i
         ...(unread ? [`这次的图片没能读进来（${unread}），只知道收到了图片，没看到内容。`] : []),
       ];
       const instructions = parts.length || images.length
-        ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', forMessageId: words.id }, content: [...(parts.length ? [{ type: 'text' as const, text: parts.join('\n') }] : []), ...images] })
+        ? createUserMessage({ source: { ...recall, forMessageId: words.id }, content: [...(parts.length ? [{ type: 'text' as const, text: parts.join('\n') }] : []), ...images] })
         : undefined;
       // Taken in, the request is done. Her answer leaves through wechat_send, so the adapter needs no words back; waiting
       // for her whole turn meant a turn cut short or ending in error (once someone wrote again after a sticker) failed a

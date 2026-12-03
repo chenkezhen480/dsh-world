@@ -56,9 +56,10 @@ export function watching(deps: { recording: Recording; target(): Promise<RecordT
   }
 
   return {
-    record: async (input: WatchInput): Promise<DesktopResult> => {
+    record: async (input: WatchInput, check: () => void): Promise<DesktopResult> => {
       const target = await deps.target();
-      const { seconds, every, endsAt } = await recording.start(target, input.seconds, input.every, input.pause !== false);
+      check();
+      const { seconds, every, endsAt } = await recording.start(target, input.seconds, input.every, input.pause !== false, check);
       if (seconds > RECORD_WAIT_SECONDS) return { text: `开始录${deps.what(target.app)}：共 ${seconds} 秒，每 ${every} 秒一帧，${clockTime(endsAt)} 录完。这段时间可以照常操作，也可以去做别的；${deps.keep}录完用 desktop review 看，想到点被叫醒就定个闹钟；不想录了就 desktop stop，录到的照样能看。${input.pause === false ? '' : '录完会替你按一下空格让它暂停。'}` };
       await recording.finished();
       return overview('录好了。');

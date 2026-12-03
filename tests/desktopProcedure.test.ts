@@ -1,12 +1,13 @@
 // tests/desktopProcedure.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { parseProcedure } from '../src/ecosystem/computer/procedures/format.ts';
 import { runProcedure } from '../src/ecosystem/computer/procedures/run.ts';
+import { STOPPED } from '../src/ecosystem/computer/desktop/turns.ts';
 import { createProcedureLibrary } from '../src/ecosystem/computer/procedures/library.ts';
 import { computerTools } from '../src/ecosystem/computer/tools.ts';
 import type { DesktopInput } from '../src/ecosystem/computer/desktop/input.ts';
@@ -21,6 +22,17 @@ const POST = {
   ],
 };
 const picture = { data: Buffer.from('png'), mediaType: 'image/png' as const };
+test('a linked procedure category cannot be read or written through another directory', t => {
+  const base = mkdtempSync(join(tmpdir(), 'desktop-procedure-links-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const dir = join(base, 'procedures'), outside = join(base, 'outside');
+  mkdirSync(dir); mkdirSync(outside);
+  symlinkSync(outside, join(dir, POST.category), process.platform === 'win32' ? 'junction' : 'dir');
+  const library = createProcedureLibrary(dir);
+  assert.throws(() => library.save(JSON.stringify(POST)), /路径无效/);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
 function hands(fail?: (input: DesktopInput) => string | undefined) {
   const done: DesktopInput[] = [];
   return { done, act: async (input: DesktopInput) => { const why = fail?.(input); if (why) throw new Error(why); done.push(input); return { text: 'ok', image: picture }; } };
@@ -131,4 +143,42 @@ test('procedure_run replays a whole-screen operation only in foreground mode, an
   assert.match(String(await make({ desktop: window, screen }).execute({ path: 'starrail/每日奖励', args: {} } as never, watched)), /^做完了。/);
   assert.equal(screen.done.length, 7); assert.equal(window.done.length, 0);
   assert.match(JSON.stringify(deferred), /这是操作跑完时伙伴电脑整个屏幕的截图/, 'the last picture is said to be of the whole screen');
+});
+
+test('procedure_run skips a kept background replay when the current version uses the whole screen', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'screen-procedure-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const library = createProcedureLibrary(dir);
+  library.save(JSON.stringify({ ...DAILY, where: 'desktop', steps: [{ click: { x: 17, y: 23 } }] }));
+  library.save(JSON.stringify({ ...DAILY, steps: [{ open: '当前窗口' }] }));
+  const screen = hands(input => input.action === 'open' ? '找不到当前窗口' : undefined);
+  const desktop = hands();
+  const tools = computerTools({
+    agent: { id: 'home-1' } as unknown as Agent,
+    browser: { run: async () => { throw new Error('the browser is not used'); } },
+    library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => undefined, desktop, screen,
+  });
+  const run = tools.find(tool => tool.name === 'procedure_run')!;
+  const context = { signal: new AbortController().signal, deferContext: () => {} } as never;
+  const text = await run.execute({ path: 'starrail/每日奖励' } as never, context) as string;
+  assert.deepEqual(screen.done, [{ action: 'shot' }]);
+  assert.deepEqual(desktop.done, []);
+  assert.match(text, /第 1 步.*找不到当前窗口/);
+});
+
+test('the same desktop stop also interrupts a procedure that is waiting between two actions', { timeout: 2000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-procedure-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const library = createProcedureLibrary(dir);
+  library.save(JSON.stringify({ ...POST, params: {}, steps: [{ click: { x: 1, y: 1 } }, { wait: { seconds: 10 } }, { click: { x: 2, y: 2 } }] }));
+  const stop = new AbortController();
+  const done: DesktopInput[] = [];
+  const desktop = { signal: () => stop.signal, act: async (input: DesktopInput) => { done.push(input); return { text: 'ok' }; } };
+  const tools = computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => { throw new Error('the browser is not used'); } }, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => undefined, desktop });
+  const tool = tools.find(each => each.name === 'procedure_run')!;
+  const context = { signal: new AbortController().signal, deferContext: () => {} } as never;
+  const interrupted = assert.rejects(tool.execute({ path: 'wechat/发朋友圈' } as never, context), new Error(STOPPED));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(done, [{ action: 'click', x: 1, y: 1 }]);
+  stop.abort(new Error(STOPPED));
+  await interrupted;
+  assert.deepEqual(done, [{ action: 'click', x: 1, y: 1 }]);
 });

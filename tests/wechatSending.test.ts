@@ -16,7 +16,7 @@ import { createStickerLibrary } from '../src/ecosystem/wechat/stickerLibrary.ts'
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const chats = [{ id: 'owner', name: '伙伴' }, { id: 'family@chatroom', name: '家庭群' }];
-const registration = { accountId: 'wxid_bot', chats };
+const registration = { accountId: 'wxid_bot', chats, adapterId: '1'.repeat(32) };
 const words = [{ type: 'text', text: '想跟你说句话' }, { type: 'sticker', stickerId: 'st_hello' }, { type: 'text', text: '晚安' }];
 async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
   const block = { type: 'tool-call' as const, id: ToolCallId(name), name, arguments: JSON.stringify(args) };
@@ -25,6 +25,49 @@ async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
   yield { type: 'block-end', index: 0, block };
   yield { type: 'finish', reason: { kind: 'tool-calls' } };
 }
+
+test('a second adapter can claim eligible queued jobs without taking the first adapter’s claim', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const file = join(root, 'outbox.sqlite');
+  const sending = createWechatSending({ ctx, file, worldId: 'test' });
+  cleanup.push(() => sending.stop());
+  const db = new DatabaseSync(file);
+  try {
+    const enqueue = db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,'home',?,'queued',?)");
+    for (const [id, chatId] of [['first', 'owner'], ['private', 'owner'], ['group', 'family@chatroom']]) {
+      enqueue.run(id!, id!, JSON.stringify({ id, accountId: registration.accountId, chatId, messages: words }));
+    }
+  } finally { db.close(); }
+  assert.equal((await sending.poll(registration))?.id, 'first');
+  const other = { ...registration, adapterId: '2'.repeat(32), chats: [chats[1]!] };
+  assert.equal((await sending.poll(other))?.id, 'group');
+  assert.equal((await sending.poll(other))?.id, 'group');
+  await assert.rejects(sending.receipt({ id: 'first', confirmed: 3, status: 'sent' }, other.adapterId), /归属其他适配器/);
+  await sending.receipt({ id: 'first', confirmed: 3, status: 'sent' }, registration.adapterId);
+  assert.equal((await sending.poll(registration))?.id, 'private');
+  assert.equal((await sending.poll(other))?.id, 'group');
+});
+
+test('a cancellation awaiting an archive retry cannot be claimed by another adapter', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const file = join(root, 'outbox.sqlite');
+  const receipts: string[] = [];
+  const sending = createWechatSending({ ctx, file, worldId: 'test', async receipt({ id, status }) {
+    receipts.push(`${id}:${status}`);
+    if (receipts.length === 1) throw new Error('archive temporarily unavailable');
+  } });
+  cleanup.push(() => sending.stop());
+  const db = new DatabaseSync(file);
+  try {
+    const enqueue = db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,'home',?,'queued',?)");
+    for (const [id, chatId] of [['removed', 'owner'], ['next', 'family@chatroom']]) {
+      enqueue.run(id!, id!, JSON.stringify({ id, accountId: registration.accountId, chatId, messages: words }));
+    }
+  } finally { db.close(); }
+  await assert.rejects(sending.poll({ ...registration, chats: [chats[1]!] }), /archive temporarily unavailable/);
+  assert.equal((await sending.poll({ ...registration, adapterId: '2'.repeat(32) }))?.id, 'next');
+  assert.deepEqual(receipts, ['removed:failed', 'removed:failed']);
+});
 
 test('a tool continuation removes WeChat schemas and execution after leaving the workspace without new inbox input', async t => {
   let inside = true;
@@ -135,13 +178,16 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.equal(result.job.accountId, 'wxid_bot');
   assert.deepEqual(result.job.messages, words);
   assert.deepEqual((await (await post({ outbox: registration })).json()).job, result.job, 'an unacknowledged claim is returned with the same ID');
+  const other = { ...registration, adapterId: '2'.repeat(32), chats: [chats[0]!] };
+  assert.equal((await (await post({ outbox: other })).json()).job, undefined, 'a separate adapter cannot take or discard the existing claim');
+  assert.equal((await post({ receipt: { adapterId: other.adapterId, id: result.job.id, confirmed: 3, status: 'sent' } })).status, 503);
   assert.ok(agent.ctx.tools.get('wechat_send', agent), 'the tool survives the end of the turn');
   const record = (await store.readPage({ limit: 10 })).records.find(item => item.recordId === result.job.id);
   assert.ok(record);
   assert.match(record.content, /想跟你说句话[\s\S]*st_hello[\s\S]*晚安/);
   assert.doesNotMatch(record.content, /arguments|tool-call/);
   assert.equal(record.speakerId, 'wechat:wxid_bot');
-  assert.equal((await post({ receipt: { id: result.job.id, confirmed: 3, status: 'sent' } })).status, 200);
+  assert.equal((await post({ receipt: { adapterId: registration.adapterId, id: result.job.id, confirmed: 3, status: 'sent' } })).status, 200);
   assert.equal((await (await post({ outbox: registration })).json()).job, undefined);
   const confirmed = (await store.readPage({ limit: 10 })).records.find(item => item.recordId === result.job.id)!;
   assert.equal(confirmed.wechatDelivery?.status, 'sent');
@@ -193,7 +239,7 @@ test('a desktop turn reads an unmentioned group, sends to that chatId and checks
     }
     if (work.job) {
       assert.equal(work.job.chatId, 'family@chatroom'); assert.equal(work.job.messages[0].text, '我也想吃面'); sent = true;
-      await post({ receipt: { id: work.job.id, confirmed: 1, status: 'sent' } });
+      await post({ receipt: { adapterId: registration.adapterId, id: work.job.id, confirmed: 1, status: 'sent' } });
     }
     await new Promise(resolve => setTimeout(resolve, 5));
   }
@@ -224,7 +270,7 @@ test('restarting memory keeps retained WeChat words once and recalls the full wo
   agent.followup(user('安排一条微信消息')); await agent.whenIdle(); await world.flush();
   const job = await sending.poll(registration); assert.ok(job);
   await world.stop();
-  await sending.receipt({ id: job.id, confirmed: 1, status: 'sent' });
+  await sending.receipt({ id: job.id, confirmed: 1, status: 'sent' }, registration.adapterId);
   world = createWorldRuntime(ctx, config, store); await world.start();
   agent.followup(user('重载后的下一轮')); await agent.whenIdle(); await world.flush();
   const messages = requests.at(-1)!.messages;
@@ -259,12 +305,12 @@ test('a batch whose result is unknown is told once to the session that sent it, 
   const notices = () => requests.at(-1)!.messages.filter(message => message.source?.kind === 'dsh-world-wechat-delivery').map(message => message.content.map(block => block.type === 'text' ? block.text : '').join(''));
   agent.followup(user('发第一批')); await agent.whenIdle();
   const first = await sending.poll(registration); assert.ok(first);
-  await sending.receipt({ id: first.id, confirmed: 1, status: 'sent' });
+  await sending.receipt({ id: first.id, confirmed: 1, status: 'sent' }, registration.adapterId);
   agent.followup(user('发第二批')); await agent.whenIdle();
   assert.deepEqual(notices(), [], 'a batch that went out is not reported');
   const second = await sending.poll(registration); assert.ok(second);
-  await sending.receipt({ id: second.id, confirmed: 1, status: 'uncertain' });
-  await sending.receipt({ id: second.id, confirmed: 1, status: 'uncertain' });
+  await sending.receipt({ id: second.id, confirmed: 1, status: 'uncertain' }, registration.adapterId);
+  await sending.receipt({ id: second.id, confirmed: 1, status: 'uncertain' }, registration.adapterId);
   agent.followup(user('下一轮')); await agent.whenIdle();
   assert.deepEqual(notices(), ['【微信结果不明】发往微信「伙伴」的 2 条（开头是「第二批」）：前 1 条已发，第 2 条不知道发没发出，后面的没发。不要自动重发，先弄清对方收到了什么。']);
 });
@@ -282,6 +328,64 @@ test('an unconfigured target is rejected without queuing or archiving words as s
   assert.equal(failed?.type === 'tool/result' && failed.data.message.isError, true);
   assert.ok(!agent.session.deriveMessages().some(message => message.source.kind === 'dsh-world-wechat-outgoing'));
   assert.equal(await sending.poll(registration), undefined);
+});
+
+for (const receiptWins of [false, true]) test(`removed targets unblock valid work ${receiptWins ? 'when a late receipt wins' : 'without a receipt'}`, async t => {
+  const requests: GenerateOptions[] = [];
+  const jobs = [
+    { chatId: 'owner', text: '已领取的回复' },
+    { chatId: 'owner', text: '还未领取的回复' },
+    { chatId: 'family@chatroom', text: '保留的回复' },
+  ];
+  const { ctx, root, cleanup } = await hostFixture(t, request => {
+    requests.push(request);
+    const job = (requests.length % 2) === 1 && jobs.shift();
+    return job ? call('wechat_send', { chatId: job.chatId, messages: [{ type: 'text', text: job.text }] }) : textResponse('好');
+  });
+  const store = createArchiveStore({ root, worldId: 'test', agentPreset: 'test', timeZone: 'UTC' }); cleanup.push(() => store.close());
+  const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const recorder = createWechatRecorder(store, 'test');
+  let finishing = receiptWins;
+  const sending: ReturnType<typeof createWechatSending> = createWechatSending({
+    ctx, file: join(root, 'outbox.sqlite'), worldId: 'test', ...recorder,
+    async receipt(receipt) {
+      if (finishing && receipt.status === 'uncertain') {
+        finishing = false;
+        await sending.receipt({ id: receipt.id, confirmed: 1, status: 'sent' }, registration.adapterId);
+      }
+      await recorder.receipt(receipt);
+    },
+  });
+  cleanup.push(() => sending.stop());
+  for (const tool of sending.tools) cleanup.push(agent.ctx.tools.register(tool));
+  const ask = async () => {
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '下一轮' }] }));
+    await agent.whenIdle();
+  };
+  await sending.poll(registration);
+  await ask();
+  const first = await sending.poll(registration); assert.ok(first);
+  await ask();
+  await ask();
+  const remaining = { ...registration, chats: [chats[1]!] };
+  const valid = await sending.poll(remaining);
+  assert.equal(valid?.chatId, 'family@chatroom');
+  assert.equal(sending.status().pending, 1);
+  assert.equal(sending.status().uncertain, receiptWins ? 0 : 1);
+  const { records } = await store.readPage({ limit: 10 });
+  assert.equal(records.find(row => row.recordId === first.id)?.wechatDelivery?.status, receiptWins ? 'sent' : 'uncertain');
+  const waiting = records.find(row => row.content.includes('还未领取的回复'));
+  assert.equal(waiting?.wechatDelivery?.status, 'failed');
+  assert.deepEqual(await sending.poll(remaining), valid);
+  await ask();
+  const notices = requests.at(-1)!.messages.filter(message => message.source?.kind === 'dsh-world-wechat-delivery');
+  assert.equal(notices.length, receiptWins ? 1 : 2);
+  if (!receiptWins) assert.match(JSON.stringify(notices), /微信结果不明.*已领取的回复/);
+  assert.match(JSON.stringify(notices), /微信没发出.*还未领取的回复/);
+  assert.ok(notices.every(message => message.source?.kind === 'dsh-world-wechat-delivery' && message.source.worldId === 'test'));
+  await sending.receipt({ id: first.id, confirmed: 1, status: 'sent' }, registration.adapterId);
+  const confirmed = (await store.readPage({ limit: 10 })).records.find(row => row.recordId === first.id);
+  assert.equal(confirmed?.wechatDelivery?.status, 'sent', 'a late receipt can still confirm delivery');
 });
 
 test('a sticker the library does not have is refused when queued, not discovered later as a failed send', async t => {
@@ -319,7 +423,7 @@ test('claimed sends survive a host restart and group-origin sends respect the ho
   await sending.stop();
   sending = createWechatSending({ ctx, file, worldId: 'test', ...createWechatRecorder(store, 'test', isHome) });
   assert.deepEqual(await sending.poll(registration), claimed);
-  await sending.receipt({ id: claimed.id, confirmed: 3, status: 'sent' });
+  await sending.receipt({ id: claimed.id, confirmed: 3, status: 'sent' }, registration.adapterId);
   assert.equal(await sending.poll(registration), undefined);
   assert.equal(store.delivery(claimed.id)?.status, 'sent');
   assert.equal((await store.readPage({ limit: 10 })).records.length, 0);
@@ -328,7 +432,7 @@ test('claimed sends survive a host restart and group-origin sends respect the ho
   await expanded.start(); cleanup.push(() => expanded.stop()); await expanded.flush();
   let recovered = (await store.readPage({ limit: 10 })).records.find(record => record.recordId === claimed.id);
   assert.equal(recovered?.wechatDelivery?.status, 'sent', 'scope expansion preserves the receipt already confirmed outside shared memory');
-  await sending.receipt({ id: claimed.id, confirmed: 3, status: 'sent' });
+  await sending.receipt({ id: claimed.id, confirmed: 3, status: 'sent' }, registration.adapterId);
   recovered = (await store.readPage({ limit: 10 })).records.find(record => record.recordId === claimed.id);
   assert.equal(recovered?.wechatDelivery?.confirmed, 3);
 });

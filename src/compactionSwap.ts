@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { CORE_SCHEMA, EVENT_SCALAR, eventsToAst, parseEvents, visit, type Node, type ScalarNode } from 'js-yaml';
+import { writeWithFilePermissions } from './life/lifeStore.ts';
 
 export type CompactionSwap =
   | { status: 'swapped'; backup: string }
@@ -10,12 +12,46 @@ export type CompactionSwap =
 
 const STOCK = '@deepseek-ai/dsh-compaction-basic';
 const OURS = 'dsh-world/compaction';
-const stock = /^(\s*name:\s*)(['"]?)@deepseek-ai\/dsh-compaction-basic\2([ \t]*(?:#.*)?\r?)$/gm;
-const ours = /^\s*name:\s*['"]?dsh-world\/compaction['"]?\s*$/m;
+const stock = /^([ \t]*name:[ \t]*)(['"]?)@deepseek-ai\/dsh-compaction-basic\2(?=[ \t]*(?:#.*)?\r?$)/gm;
+const ours = /^([ \t]*name:[ \t]*)(['"]?)dsh-world\/compaction\2(?=[ \t]*(?:#.*)?\r?$)/gm;
+
+/** Read plugin lists only. Other plugin configs can have unrelated fields called `name`. */
+function collectPluginNames(list: Node | null | undefined, names: Set<ScalarNode>): void {
+  if (list?.kind !== 'sequence') return;
+  for (const row of list.items) {
+    if (row.kind !== 'mapping') continue;
+    const field = (key: string) => row.items.find(pair => pair.key.kind === 'scalar' && pair.key.value === key)?.value;
+    const name = field('name'), group = field('group');
+    if (name?.kind === 'scalar') names.add(name);
+    if ((name?.kind === 'scalar' && name.value === 'cordis:group') || (group?.kind === 'scalar' && group.value === 'true')) {
+      collectPluginNames(field('config'), names);
+    }
+    collectPluginNames(field('insert'), names);
+  }
+}
+
+function pluginNameOffsets(source: string, filename: string): Set<number> {
+  const events = parseEvents(source, { filename });
+  const documents = eventsToAst(events, { source, schema: CORE_SCHEMA });
+  if (documents.length !== 1) return new Set();
+  const names = new Set<ScalarNode>(), offsets = new Set<number>();
+  collectPluginNames(documents[0]!.contents, names);
+  // The AST preserves the parser's scalar order, including keys. Use it to retain the original formatting.
+  const scalars = events.filter(event => event.type === EVENT_SCALAR);
+  let index = 0;
+  visit(documents, node => {
+    if (node.kind !== 'scalar') return;
+    const scalar = scalars[index++];
+    if (!scalar) throw new Error('YAML scalar location missing');
+    if (names.has(node)) offsets.add(scalar.valueStart);
+  });
+  if (index !== scalars.length) throw new Error('YAML scalar locations do not match');
+  return offsets;
+}
 
 function backupBeside(file: string): string {
   const backup = `${file}.dsh-world.${randomBytes(16).toString('hex')}.bak`;
-  copyFileSync(file, backup);
+  writeWithFilePermissions(backup, readFileSync(file), file);
   return backup;
 }
 
@@ -29,18 +65,22 @@ export function swapStockCompaction(profileDir: string): CompactionSwap {
   const file = join(profileDir, 'cordis.patch.yml');
   if (!existsSync(file)) return { status: 'unchanged', reason: 'profile 里没有 cordis.patch.yml' };
   const text = readFileSync(file, 'utf8');
-  if (ours.test(text)) return { status: 'already' };
-  const rows = [...text.matchAll(stock)];
+  // Older profiles may have an unquoted @name. Give the YAML parser an equivalent-length plain scalar.
+  const source = text.replace(stock, (line, key: string, quote: string) => quote ? line : key + '_' + STOCK.slice(1));
+  let offsets: Set<number>;
+  try {
+    offsets = pluginNameOffsets(source, file);
+  } catch {
+    return { status: 'unchanged', reason: 'cordis.patch.yml 读不成 YAML，无法确认哪一条是压缩配置' };
+  }
+  const startOfValue = (row: RegExpExecArray) => row.index + row[1]!.length;
+  const isPluginName = (row: RegExpExecArray) => offsets.has(startOfValue(row) + row[2]!.length);
+  if ([...text.matchAll(ours)].some(isPluginName)) return { status: 'already' };
+  const rows = [...text.matchAll(stock)].filter(isPluginName);
   if (rows.length !== 1) return { status: 'unchanged', reason: rows.length ? `找到 ${rows.length} 条原版压缩配置，无法确定改哪一条` : '没有找到原版压缩那一行（可能已换成别的压缩，或写法不同）' };
   const backup = backupBeside(file);
-  const temporary = `${file}.${randomBytes(16).toString('hex')}.tmp`;
-  try {
-    writeFileSync(temporary, text.replace(stock, "$1'dsh-world/compaction'$3"), 'utf8');
-    renameSync(temporary, file);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  const row = rows[0]!;
+  writeWithFilePermissions(file, text.slice(0, startOfValue(row)) + `'${OURS}'` + text.slice(row.index + row[0].length), file);
   return { status: 'swapped', backup };
 }
 

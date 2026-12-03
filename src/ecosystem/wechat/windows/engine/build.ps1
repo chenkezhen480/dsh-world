@@ -14,9 +14,12 @@ $vcvars = Join-Path $installation 'VC\Auxiliary\Build\vcvars64.bat'
 $dll = Join-Path $outputDir 'dsh-wechat.dll'
 $command = 'cl /nologo /std:c++17 /O2 /MT /EHsc /LD /utf-8 "' + $source + '" /Fo"' + (Join-Path $outputDir 'bridge.obj') + '" /link /OUT:"' + $dll + '" /IMPLIB:"' + (Join-Path $outputDir 'bridge.lib') + '"'
 $buildScript = Join-Path $outputDir 'build.cmd'
-@('@echo off', ('call "' + $vcvars + '" >nul'), 'if errorlevel 1 exit /b 1', $command, 'exit /b %errorlevel%') | Set-Content -LiteralPath $buildScript -Encoding utf8
-& $env:ComSpec /d /c $buildScript
-if ($LASTEXITCODE -ne 0) { throw '原生桥构建失败' }
+[IO.File]::WriteAllLines($buildScript, @('@chcp 65001 >nul', '@echo off', ('call "' + $vcvars + '" >nul'), 'if errorlevel 1 exit /b 1', $command, 'exit /b %errorlevel%'), [Text.UTF8Encoding]::new($false))
+Push-Location -LiteralPath $outputDir
+try {
+  & $env:ComSpec /d /c build.cmd
+  if ($LASTEXITCODE -ne 0) { throw '原生桥构建失败' }
+} finally { Pop-Location }
 @{file=$dll; sha256=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant(); sourceSha256=$sourceHash} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runtimeDir 'current.json') -Encoding utf8
 # Older builds are never loaded again (current.json names only this one); one WeChat still holds open is left for next time.
 Get-ChildItem -LiteralPath $runtimeDir -Directory | Where-Object { $_.Name -match '^[0-9a-f]{12}$' -and $_.FullName -ne $outputDir } | ForEach-Object {

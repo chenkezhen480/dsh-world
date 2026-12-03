@@ -17,7 +17,7 @@ $pythonPath = Join-Path $runtimeDir '.venv\Scripts\python.exe'
 if (-not $ConfigFile) { $ConfigFile = Join-Path $runtimeDir 'config.json' }
 $ConfigFile = [IO.Path]::GetFullPath($ConfigFile)
 $pidFile = $ConfigFile + '.pid'
-if ($Action -eq 'Build') { & (Join-Path $PSScriptRoot 'engine\build.ps1'); exit }
+if ($Action -eq 'Build') { & (Join-Path $PSScriptRoot 'engine\build.ps1') -OutDir (Join-Path (Split-Path -Parent $ConfigFile) 'engine'); exit }
 if ($Action -eq 'Stop') {
   if (-not (Test-Path -LiteralPath $pidFile)) { throw '没有此配置的后台进程记录' }
   $workerId = [int]([IO.File]::ReadAllText($pidFile))

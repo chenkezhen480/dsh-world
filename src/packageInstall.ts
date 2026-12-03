@@ -1,6 +1,7 @@
-import { readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
+import { insideDir } from './worldScope.ts';
 
 /** This plugin's own package.json, the same file from `src/` and from the built `lib/`. */
 export const ownPackage: { version: string; repository: { url: string }; peerDependencies: Record<string, string> } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -53,9 +54,20 @@ export async function hostInstaller(manual: string): Promise<HostInstaller> {
   return { runProfilePnpm: manager.runProfilePnpm, withFileLock: files.withFileLock, writeFileAtomic: files.writeFileAtomic };
 }
 
+function missing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+/** Moves the entry itself, including a pnpm link, without copying its shared store target. */
+async function moveIfPresent(from: string, to: string): Promise<boolean> {
+  try { await rename(from, to); return true; }
+  catch (error) { if (missing(error)) return false; throw error; }
+}
+
 /**
  * Installs one optional peer package into the current profile, and only when the partner asks for it from the console:
- * startup and ordinary turns never install packages. A failed or cancelled install puts package.json and the lockfile back.
+ * startup and ordinary turns never install packages. A failed or cancelled install restores the profile files and the
+ * optional package's own entry in node_modules.
  * `label` names the package for the partner. `needsRestart()`: this process installed it, so code imported from it only
  * loads after a restart (files read from disk on each request, like the room page, do not wait for one).
  */
@@ -77,33 +89,68 @@ export function createPackageInstaller(deps: { name: string; label: string; avai
       const probe = await host.runProfilePnpm(context, ['--version'], options);
       if (probe.exitCode !== 0 || probe.timedOut || probe.incompatible?.length) throw new Error(probe.output || '宿主包管理器当前不可用，请稍后重试');
       deps.signal.throwIfAborted();
+      if (deps.available()) return false;
       const saved = await Promise.all(['package.json', 'pnpm-lock.yaml'].map(async name => {
         const path = join(profile.dir, name);
         try { return { path, bytes: await readFile(path) }; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path, bytes: undefined }; throw error; }
+        catch (error) { if (missing(error)) return { path, bytes: undefined }; throw error; }
       }));
-      try {
-        const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
-        deps.signal.throwIfAborted();
-        if (result.exitCode !== 0 || result.timedOut || result.incompatible?.length) throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
-        installed = true; return true;
-      } catch (error) {
-        for (const file of saved) {
-          if (file.bytes === undefined) await rm(file.path, { force: true });
-          else await host.writeFileAtomic(file.path, file.bytes, { mode: 0o600 });
+      const profileDir = await realpath(profile.dir);
+      const modules = join(profileDir, 'node_modules');
+      const entry = join(modules, deps.name);
+      // Check the parents, but preserve the link at the package entry even when its target lives elsewhere.
+      async function checkEntryParents(): Promise<void> {
+        for (const path of new Set([modules, dirname(entry)])) {
+          const resolved = await realpath(path).catch(error => { if (!missing(error)) throw error; });
+          if (resolved && !insideDir(profileDir, resolved)) throw new Error(`依赖目录位于当前 profile 之外：${path}`);
         }
-        throw error;
+      }
+      await checkEntryParents();
+      const backup = await mkdtemp(join(profileDir, '.dsh-world-peer-'));
+      const previous = join(backup, 'previous'), failed = join(backup, 'failed');
+      let keepBackup = false;
+      try {
+        const hadPrevious = await moveIfPresent(entry, previous);
+        try {
+          deps.signal.throwIfAborted();
+          const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
+          deps.signal.throwIfAborted();
+          if (result.exitCode !== 0 || result.timedOut || result.incompatible?.length) throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+          if (!deps.available()) throw new Error(`${deps.label}${tail}安装后未就绪，请重试`);
+          installed = true; return true;
+        } catch (error) {
+          const rollback = await Promise.allSettled([
+            ...saved.map(file => file.bytes === undefined ? rm(file.path, { force: true }) : host.writeFileAtomic(file.path, file.bytes, { mode: 0o600 })),
+            (async () => {
+              await checkEntryParents();
+              await moveIfPresent(entry, failed);
+              if (hadPrevious) {
+                await mkdir(dirname(entry), { recursive: true });
+                await rename(previous, entry);
+              }
+            })(),
+          ]);
+          const failures = rollback.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+          if (failures.length) {
+            keepBackup = true;
+            throw new AggregateError([error, ...failures], `${deps.label}安装失败，自动回滚未完成，暂存目录为 ${backup}`);
+          }
+          throw error;
+        }
+      } finally {
+        if (!keepBackup) await rm(backup, { force: true, recursive: true, maxRetries: 2 });
       }
     }, { signal: deps.signal });
   }
   return {
     needsRestart: () => installed,
+    installing: () => pending !== undefined,
     /** Installs when the package is missing (or the wrong version); true when this call or an earlier one installed it. */
     async ensure(): Promise<boolean> {
       deps.signal.throwIfAborted();
-      if (installed) return true;
-      if (deps.available()) return false;
-      return pending ??= install().finally(() => { pending = undefined; });
+      if (pending) return pending;
+      if (deps.available()) return installed;
+      return pending = install().finally(() => { pending = undefined; });
     },
   };
 }

@@ -13,7 +13,7 @@ import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
-import { blockShares, LOOK_BACK, notesSection } from './notes.ts';
+import { blockShares, blockTurnLimit, LOOK_BACK, notesSection, type MemoryBlockSetting } from './notes.ts';
 import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource, needsTimeRefresh, parseHostTimeSample } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
@@ -47,6 +47,9 @@ declare module '@deepseek-ai/dsh-session' {
   }
 }
 const digestPrompt = (text: string) => createHash('sha256').update(text).digest('hex');
+type ChannelSource = Extract<UserMessage['source'], { kind: 'dsh-world-channel-context' | 'dsh-world-wechat-outgoing' | 'dsh-world-wechat-delivery' }>;
+const isChannelSource = (source: UserMessage['source'] | undefined): source is ChannelSource =>
+  source?.kind === 'dsh-world-channel-context' || source?.kind === 'dsh-world-wechat-outgoing' || source?.kind === 'dsh-world-wechat-delivery';
 
 function recallNodes(session: Session, match: (source: UserMessage['source']) => boolean): SessionSeq[] {
   return session.surface.nodes.filter(seq => {
@@ -86,7 +89,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || kind === 'dsh-world-channel-context';
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || isChannelSource(event.data.source);
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -118,7 +121,11 @@ export function guardWorldContext(
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
     if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
-    return source?.kind === 'dsh-world-channel-context' && (!session || !authorize(session));
+    if (isChannelSource(source)) {
+      // An old context without an owner stays in the log, but cannot be replayed into any world.
+      return !session || !source.worldId || !authorize(session, source.worldId);
+    }
+    return false;
   };
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const result = await next();
@@ -134,8 +141,10 @@ export function guardWorldContext(
     if (decision.kind !== 'enter') return decision;
     const { session } = agent;
     const log = promptLog(session);
-    return retiredPrompts(session, log, assemblies.get(signal), needsLegacyReset(session, log)).length || recallNodes(session, source => revoked(source, session)).length
-      ? { ...decision, startsRequestSeries: true as const } : decision;
+    // Some host versions assemble the request before newly admitted messages exist in the session log.
+    const messages = decision.messages.filter(message => !isChannelSource(message.source) || !revoked(message.source, session));
+    return messages.length !== decision.messages.length || retiredPrompts(session, log, assemblies.get(signal), needsLegacyReset(session, log)).length || recallNodes(session, source => revoked(source, session)).length
+      ? { ...decision, messages, startsRequestSeries: true as const } : decision;
   });
   ctx.on('agent/request', ({ agent: { session }, turn, step, signal }, next) => {
     const prompt = assemblies.get(signal);
@@ -187,8 +196,7 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * block of the newest turns at its start, after each successful compaction and when it speaks again after being cold,
  * never in between, so it stays inside the provider-cached prefix. `home` archives the current home; `workspace` uses host membership. The memory block still
  * goes to every world session in her workspace (`inWorkspace`), independently of the archive scope.
- * `memoryTurns` is read each time a block is built (default 100): it is the block's places, her newest notes taking
- * all but the last 20 turns and older turns filling what her notes do not (`blockShares`).
+ * Memory limits are read each time a block is built. A world without separate limits uses its original shared capacity.
  *
  * A session silent for `coldHours` (read at each turn start, default 24) is cold (#36): its provider cache has most
  * likely expired (DeepSeek clears an unused one "usually within a few hours to a few days", best effort), so its next
@@ -201,7 +209,7 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * so a block read again on every restart was a copy of the newest turns added to that memory each time, and it made
  * the provider bill the conversation after the old block again.
  */
-export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryTurns: () => number = () => DEFAULT_MEMORY_TURNS, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
+export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryBlock: () => MemoryBlockSetting = () => DEFAULT_MEMORY_TURNS, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
   if (config.archiveScope === 'workspace' && !world?.archiveSession) throw new Error('Workspace archive requires the host workspace selection');
   const archivedByScope = world?.archiveSession ?? ((sessionId: string) => config.archiveScope !== 'home' || !!world?.isHome(sessionId));
   /** False while some session's workspace was unknown (the host's workspace service was not up yet); `retryCatchUp` reads those later. */
@@ -224,6 +232,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const notes = world?.notes;
   const tools = service ? createWorldToolRegistry({
     tools: (inside, agent) => [...memoryTools(service, inside, {
+      worldId: config.worldId,
       looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
       images: () => ctx.get('attachments') as AttachmentStore | undefined,
       inGroup: () => inGroup(agent.session),
@@ -393,9 +402,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   /** The recall a session starts with: her wiki's catalog first (a map, looked over first), then her notes, then the recent chat. */
   async function freshBlock(session: Session, state: MemoryState): Promise<UserMessage | undefined> {
     // The reads are independent, and the first step waits for all of them.
-    const places = memoryTurns();
-    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(places, archivedByScope), wikiCatalog(), noteLines()]);
-    const shares = blockShares(places, notes.length);
+    const setting = memoryBlock();
+    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), wikiCatalog(), noteLines()]);
+    const shares = blockShares(setting, notes.length);
     const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });

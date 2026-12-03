@@ -7,8 +7,8 @@ const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerI
 const entry = { id: 'm.db:1', occurredAt: '2026-10-27T10:00:00Z', text: '今晚吃面', identity: { ...identity, speakerId: 'wechat:dad', speakerName: '爸爸' } };
 function fixture(images?: (source: typeof identity, context: unknown[]) => Promise<unknown[]>, timeZone?: string) {
   let allowed = true;
-  const deferred: { source: { kind: string }; content: unknown[] }[] = [];
-  const reading = createWechatReading({ timeZone, target: (id: string) => { if (!allowed || id !== identity.conversationId) throw new Error('聊天不在配置中'); return identity; }, images: images as never });
+  const deferred: { source: { kind: string; worldId?: string }; content: unknown[] }[] = [];
+  const reading = createWechatReading({ worldId: 'fish', timeZone, target: (id: string) => { if (!allowed || id !== identity.conversationId) throw new Error('聊天不在配置中'); return identity; }, images: images as never });
   const controller = new AbortController();
   const tool = { signal: controller.signal, deferContext: (message: (typeof deferred)[number]) => { deferred.push(message); } } as never;
   const run = (args: object = {}) => reading.tool.execute({ chatId: identity.conversationId, ...args }, tool);
@@ -97,6 +97,7 @@ test('wechat_image asks the adapter for one picture by the id history showed and
   assert.equal(seen.length, 1);
   assert.equal(deferred.length, 1);
   assert.equal(deferred[0].source.kind, 'dsh-world-channel-context');
+  assert.equal(deferred[0].source.worldId, 'fish');
   assert.deepEqual(deferred[0].content.map(block => (block as { type: string }).type), ['text', 'image']);
 });
 

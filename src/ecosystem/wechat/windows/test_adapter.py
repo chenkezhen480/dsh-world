@@ -19,7 +19,7 @@ class AdapterTest(unittest.TestCase):
             core.parent.mkdir()
             core.write_bytes(b'unknown build')
             moduleFile = root / 'wechat.json'
-            moduleFile.write_text('{"references":true}', encoding='utf-8')
+            moduleFile.write_text('{"references":true,"adapterClaims":true}', encoding='utf-8')
             config = root / 'config.json'
             config.write_text(json.dumps(dict(account='wxid_bot_abcd', selfId='wxid_bot', dbDir=str(root),
                                               moduleFile=str(moduleFile), chats=[dict(id='family@chatroom', name='家庭群', trigger='mention')])), encoding='utf-8')
@@ -53,6 +53,19 @@ class AdapterTest(unittest.TestCase):
                 self.assertEqual(receipts[-1], dict(id='a' * 64, confirmed=3, status='sent'))
             finally:
                 store.close()
+
+    def test_adapter_identity_survives_restart_and_differs_across_state_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'state.sqlite'
+            store = MessageStore(path)
+            first = store.adapterId()
+            store.close()
+            for file in (path, path.with_name('other.sqlite')):
+                store = MessageStore(file)
+                try:
+                    self.assertEqual(store.adapterId() == first, file == path)
+                finally:
+                    store.close()
 
     def test_ids_are_real_senders_and_self_echoes_are_ignored(self):
         row = dict(local_id=9, shard='message_1.db', sort_seq=20, type='文本', sender_username='wxid_mom', content='wxid_mom:\n你好')

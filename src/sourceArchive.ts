@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { SessionId, SessionLogOffset, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import { abortable } from './abortable.ts';
-import { extractConversationRecords, isOrdinarySession } from './archive.ts';
+import { conversationRecordId, extractConversationRecords, isOrdinarySession } from './archive.ts';
 import type { ArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { wechatDeliveryPatch } from './ecosystem/wechat/archive.ts';
@@ -77,6 +77,11 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     const records = events.flatMap(event => {
       if (event.type === 'turn/start') turn = event.data.turn;
       if (resume && (firstLiveEvent === undefined ? event.time < resume.at : event.seq < firstLiveEvent)) return [];
+      if (event.type === 'user/message' && event.data.source.kind === 'dsh-world-wechat-outgoing' && event.data.source.worldId === undefined) {
+        // A legacy send belongs here only if this world's archive already owns its receipt.
+        const id = conversationRecordId(config.worldId, source.header.id, event.data.id);
+        if (store.delivery(id)) event = { ...event, data: { ...event.data, source: { ...event.data.source, worldId: config.worldId } } };
+      }
       return extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn }).map(record => {
         const delivery = record.wechatDelivery ? store.delivery(record.recordId) : undefined;
         return delivery ? { ...record, ...wechatDeliveryPatch(record, delivery) } : record;

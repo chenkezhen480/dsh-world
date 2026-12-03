@@ -115,6 +115,28 @@ test('a broken newest version falls back to a kept one, and she is told her newe
   assert.match(out, /^\{"rows":\[\{"uid":"42","id":"m1","text":"你好"\}\]\}\n（最新版第 2 步（提取 选择器 \.new）没跑通：一条都没有提取到.*这次退回第 1 版跑通了。/);
 });
 
+test('procedure_run reports the kept version that may have sent something and stops retrying', async t => {
+  const opened: string[] = [];
+  const s = setup(t, undefined, undefined, {
+    open: async (url: string) => {
+      opened.push(url);
+      if (url.endsWith('/new')) throw new Error('新版打不开');
+      if (url.endsWith('/check')) throw new Error('提交后的确认页打不开');
+    },
+  });
+  const save = (steps: object[]) => s.library.save(JSON.stringify({ name: '存档', category: '测试', description: '保存测试表单', params: {}, steps }));
+  save([{ open: 'https://example.com/oldest' }]);
+  save([{ open: 'https://example.com/form' }, { click: { role: 'button', name: '提交' }, outward: true }, { open: 'https://example.com/check' }]);
+  save([{ open: 'https://example.com/new' }]);
+  const path = '测试/存档';
+  const out = await s.run(s.tools(), 'procedure_run', { path });
+  assert.deepEqual(opened, ['https://example.com/new', 'https://example.com/form', 'https://example.com/check']);
+  assert.equal(s.calls.length, 1);
+  assert.match(out, /第 2 版.*第 3 步.*提交后的确认页打不开/);
+  assert.match(out, /可能已经发出.*不要直接重跑/);
+  assert.doesNotMatch(out, /还没有任何向外的动作/);
+  assert.match(s.library.lastRun(path)?.detail ?? '', /第 2 版.*第 3 步/);
+});
 
 test('the desktop tool is there only when her switch is on; its screenshot goes into the next message', async t => {
   const s = setup(t);

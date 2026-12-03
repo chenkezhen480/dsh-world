@@ -577,7 +577,8 @@ test('the memory sections of the shipped template follow their switches and say 
   const on = renderWorldPrompt({ names, life, memoryTools: true, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true);
   assert.match(on, /## 找回过去[\s\S]*memory_find[\s\S]*memory_read/);
   // Her wiki has its rules like her diary: what it is, when a page is worth writing, and where she may write it.
-  assert.match(on, /## 认识\n我对人和事现在的理解，写在 C:\/w\/room\/认识：[^\n]*有了新的、不只是一时的认识，就新开一页或改旧页[^\n]*认识页只在家里写[^\n]*读一页觉得陌生[^\n]*顺着它的「引用：」用 memory_read 读原文/);
+  assert.match(on, /## 认识\n我对人和事现在的理解，写在 C:\/w\/room\/认识：[^\n]*有合适的页就补进去[^\n]*认识页只在家里写[^\n]*读一页觉得陌生[^\n]*顺着它的「引用：」用 memory_read 读原文/);
+  assert.match(on, /只说了几句话的陌生人[^\n]*觉得这个人不错，而且有具体、值得以后记住的认识时，才例外建页[^\n]*保留有用的内容和原文引用[^\n]*再合并目录里的条目/);
   assert.doesNotMatch(renderWorldPrompt({ names, life, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true), /读一页觉得陌生/, 'no memory tools, no pointer to them');
   assert.ok(!/\{\{/.test(on), on);
   const off = renderWorldPrompt({ names, life }, shipped, undefined, true);

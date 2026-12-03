@@ -22,15 +22,17 @@ const DESKTOP_NOTE = `用伙伴的电脑（后台模式）：看当前窗口的�
 /** Foreground mode: the same actions over the whole screen with the real mouse and keyboard. */
 const SCREEN_NOTE = `用伙伴的电脑（前台模式）：伙伴把电脑交给了我。看整个屏幕的截图，用真的鼠标键盘按图上的像素操作，游戏和管理员程序也能用；伙伴的鼠标会跟着动。伙伴连按两下 Esc 或点屏幕顶上的「停下」，我就停。action 和后台模式一样：open（把程序放到最前面，没开的会启动；不写 app 就列出窗口）｜shot｜click（x、y，double、right，hold 长按几秒）｜drag（x、y 一路拖到 x2、y2；hold 先按住几秒，right）｜swipe（path 一串 [x, y]，按下就走、依次经过再松开；seconds）｜type（text，可先给 x、y，submit）｜press（key：${DESKTOP_KEYS}；hold 按住几秒，比如游戏里按住 w 走路）｜scroll（direction，可加 x、y）｜zoom（x、y 到 x2、y2；整屏截图缩小过，认名字、数字这类小字先放大，别照着缩小的图认）｜record（seconds、every、pause）｜stop｜review（from、to 或 at）。走通的步骤可以 procedure_save 存成 where:"screen" 的操作，以后在前台模式下用 procedure_run 回放。`;
 
-const FORMAT_NOTE = `格式不对时保存会被拒绝并说明哪里不对。文件是 JSON：name（操作名，中文也行，不含 / 和 .）、category（分类，比如 wechat、bilibili）、description、params（{名字:{type,required?}}）、steps。步骤各取一种：open｜click（可加 hold：按住的秒数，长按，最多 ${MAX_HOLD_SECONDS} 秒）｜type {into,text}｜press｜wait {text|anchor|url,seconds?}｜check｜extract {list,fields,limit?}｜script（可 return，as 存成值）。锚点 {role?,name?,text?,css?,nth?（从 0 数）}，role、name 用 page_read 里看到的；extract 的字段可以只写 attr，读列表项自己。文字里的 {{参数}} 会代入。会向外发出的步骤标 outward:true。extract 一条都没有、某个字段每条都空、带 as 的 script 结果为空，都算没跑通；本来就可能为空的（比如没有未读）在那一步加 allowEmpty:true。check 最多等 3 秒。没跑通而且还没有向外的动作时，会依次试最近 2 个旧版本。onAlarm:true 表示闹钟前自动跑（不能有必填参数和 outward 步骤）；summary 可用 {{as 名}} 和 {{count}}。messages 把 extract 的字段写进归档：channel、conversationType 写死，其余是 {{字段}} 模板，outgoing 算出 true 表示是你自己说的。\n伙伴电脑上用 desktop 走通的：后台模式写 where:"desktop"，前台模式写 where:"screen"（只能在前台模式下跑）。步骤各取一种：open（程序名或窗口标题，比如「微信」「朋友圈」）｜click {x,y,double?,right?,hold?}｜drag {x,y,x2,y2,right?,hold?}｜swipe {path:[[x,y],…],seconds?}｜type {text,x?,y?}｜press（同 desktop 的按键，可加 hold）｜scroll {direction,x?,y?}｜wait {seconds}。x、y 是 desktop 截图上的像素（desktop 是窗口的截图，screen 是整个屏幕的截图），大小变了会按比例跟着变。回放时步与步之间不停，手动做时等过的地方（点完才弹出的窗口）要写 wait。不能用 onAlarm、summary、messages。跑完会给最后一张截图，自己看做成了没有。`;
+const FORMAT_NOTE = `格式不对时保存会被拒绝并说明哪里不对。文件是 JSON：name（操作名，中文也行，不含 / 和 .）、category（分类，比如 wechat、bilibili）、description、params（{名字:{type,required?}}）、steps。步骤各取一种：open｜click（可加 hold：按住的秒数，长按，最多 ${MAX_HOLD_SECONDS} 秒）｜type {into,text}｜press｜wait {text|anchor|url,seconds?}｜check｜extract {list,fields,limit?}｜script（可 return，as 存成值）。锚点 {role?,name?,text?,css?,nth?（从 0 数）}，role、name 用 page_read 里看到的；extract 的字段可以只写 attr，读列表项自己。文字里的 {{参数}} 会代入。会向外发出的步骤标 outward:true。extract 一条都没有、某个字段每条都空、带 as 的 script 结果为空，都算没跑通；本来就可能为空的（比如没有未读）在那一步加 allowEmpty:true。check 最多等 3 秒。在外发前失败时，可以试最近 2 个参数与运行模式相符的旧版本。闹钟回放只试标了 onAlarm:true 的旧版本。任何版本可能已外发时，先核对结果再决定是否重跑。onAlarm:true 表示闹钟前自动跑（不能有必填参数和 outward 步骤）；summary 可用 {{as 名}} 和 {{count}}。messages 把 extract 的字段写进归档：channel、conversationType 写死，其余是 {{字段}} 模板，outgoing 算出 true 表示是你自己说的。\n伙伴电脑上用 desktop 走通的：后台模式写 where:"desktop"，前台模式写 where:"screen"（只能在前台模式下跑）。步骤各取一种：open（程序名或窗口标题，比如「微信」「朋友圈」）｜click {x,y,double?,right?,hold?}｜drag {x,y,x2,y2,right?,hold?}｜swipe {path:[[x,y],…],seconds?}｜type {text,x?,y?}｜press（同 desktop 的按键，可加 hold）｜scroll {direction,x?,y?}｜wait {seconds}。x、y 是 desktop 截图上的像素（desktop 是窗口的截图，screen 是整个屏幕的截图），大小变了会按比例跟着变。回放时步与步之间不停，手动做时等过的地方（点完才弹出的窗口）要写 wait。不能用 onAlarm、summary、messages。跑完会给最后一张截图，自己看做成了没有。`;
 
 /**
  * Her page tools and her catalog: what she learns is found with `computer_use` and run with `procedure_run`, so the tool
  * list stays the same however much she learns. Home only (see `toolRegistry`).
  */
-export function computerTools(deps: { agent: Agent; browser: Pick<Browser, 'run'>; library: ProcedureLibrary; recorder: Pick<ComputerRecorder, 'record'>; attachments(): AttachmentStore | undefined; desktop?: Pick<Desktop, 'act'>;
+type DesktopAccess = Pick<Desktop, 'act'> & Partial<Pick<Desktop, 'signal'>>;
+
+export function computerTools(deps: { agent: Agent; worldId?: string; browser: Pick<Browser, 'run'>; library: ProcedureLibrary; recorder: Pick<ComputerRecorder, 'record'>; attachments(): AttachmentStore | undefined; desktop?: DesktopAccess;
   /** Foreground mode is on: the desktop tool works the whole screen through these instead; saved operations still replay through `desktop`. */
-  screen?: Pick<Desktop, 'act'> }): ToolDefinition[] {
+  screen?: DesktopAccess }): ToolDefinition[] {
   const run = <T>(work: (page: Page, signal: AbortSignal) => Promise<T>) => deps.browser.run(work);
   // Checked before anything is queued, so a bad argument never launches or waits on the browser.
   const whole = (value: unknown, message: string) => { if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(message); return value as number; };
@@ -135,7 +137,7 @@ export function computerTools(deps: { agent: Agent; browser: Pick<Browser, 'run'
   async function attach(attachments: AttachmentStore, image: { data: Buffer; mediaType: ImageMediaType }, name: string, caption: string, context: ToolRunContext): Promise<void> {
     const [attachment] = await keepImages(attachments, [{ data: image.data, mediaType: image.mediaType, name }]);
     context.signal.throwIfAborted();
-    context.deferContext(imagesMessage(shownImage(caption, attachment!)));
+    context.deferContext(imagesMessage(shownImage(caption, attachment!), deps.worldId));
   }
 
   /** A picture of something that already happened: a missing image store costs her the picture, never the result. False then. */
@@ -171,15 +173,16 @@ export function computerTools(deps: { agent: Agent; browser: Pick<Browser, 'run'
     let outcome, last: DesktopResult['image'];
     // On the desktop every step answers with a picture; the last one is what she checks the run by.
     const hands = live && { act: async (input: DesktopInput) => { const result = await live.act(input); last = result.image ?? last; return result; } };
+    const desktopSignal = live?.signal?.();
     try {
       outcome = procedure.where !== undefined
-        ? await runVersions(procedure, kept, input, hands!, context.signal)
-        : await run((p, signal) => runVersions(procedure, kept, input, p, AbortSignal.any([signal, context.signal])));
+        ? await runVersions(procedure, kept, input, hands!, { signal: desktopSignal ? AbortSignal.any([context.signal, desktopSignal]) : context.signal })
+        : await run((p, signal) => runVersions(procedure, kept, input, p, { signal: AbortSignal.any([signal, context.signal]) }));
     } catch (error) { noteRun(deps.library, path, { thrown: error }); throw error; }
     noteRun(deps.library, path, outcome);
     const { result, ran, fallback } = outcome;
     const seen = last && procedure.where ? await lastPicture(last, procedure.where, context) : '';
-    if (!result.ok) return failureText(path, result) + seen;
+    if (!result.ok) return failureText(fallback ? `${path}（回退到第 ${fallback.version} 版）` : path, result) + seen;
     if (procedure.where !== undefined) return '做完了。' + (fallback ? `（${fallbackText(fallback)}趁现在用 desktop 把最新版走通再存。）` : '') + (seen || '（没有截图，用 desktop shot 看看结果）');
     // The version that ran declares what it read, and its own arguments are what fill the records.
     const archived = ran.messages && result.rows.length ? await archiveNote(ran.messages, result.rows, checkArgs(ran, input)) : '';

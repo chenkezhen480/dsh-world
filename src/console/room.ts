@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorText } from '../faults.ts';
 import { knownHost, sendJson } from '../http.ts';
 import { meetsRange, peerRange } from '../packageInstall.ts';
+import { insideDir } from '../worldScope.ts';
 
 /**
  * Her cottage: a static page the console shows in a frame, one copy under each world's prefix. It only reads that
@@ -33,7 +34,10 @@ export function installedRoom(profileDir?: string): { dir: string; version: stri
       throw error;
     }
   }
-  return { dir: dirname(file), version: String(JSON.parse(readFileSync(file, 'utf8')).version) };
+  const dir = dirname(file);
+  const version = String(JSON.parse(readFileSync(file, 'utf8')).version);
+  if (!statSync(join(dir, 'index.html'), { throwIfNoEntry: false })?.isFile()) throw new Error('小屋缺少首页 index.html');
+  return { dir, version };
 }
 
 export interface RoomStatus { installed: boolean; version?: string; wanted: string; current: boolean; error?: string }
@@ -55,7 +59,14 @@ export function roomFile(root: string, prefix: string, pathname: string): string
   try { rest = decodeURIComponent(pathname.slice(prefix.length)); } catch { return undefined; }
   if (!rest.startsWith('/') || rest.includes('\0') || rest.includes('\\')) return undefined;
   const file = resolve(root, '.' + (rest.endsWith('/') ? rest + 'index.html' : rest));
-  return file.startsWith(resolve(root) + sep) && TYPES[extname(file)] ? file : undefined;
+  if (!insideDir(root, file) || !TYPES[extname(file)]) return undefined;
+  try {
+    const base = realpathSync(root);
+    const target = realpathSync(file);
+    if (insideDir(base, target) && extname(target) === extname(file) && statSync(target).isFile()) return target;
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+  }
 }
 
 /** `room()` is the folder the page is served from; undefined while it is not installed. */
@@ -72,10 +83,13 @@ export function roomRoute(worldPrefix: string, allowedHosts: readonly string[] =
       let root: string | undefined;
       try { root = room(); } catch (error) { sendJson(res, { status: 500, body: { error: `小屋读不出来：${errorText(error)}` } }); return; }
       if (!root) { sendJson(res, { status: 404, body: { error: '小屋还没安装，请在控制台的「小屋」标签里安装' } }); return; }
-      const file = roomFile(root, prefix, pathname);
-      if (!file) { sendJson(res, { status: 404, body: { error: 'not found' } }); return; }
-      let data: Buffer;
-      try { data = await readFile(file); } catch (error) {
+      let file: string, data: Buffer;
+      try {
+        const target = roomFile(root, prefix, pathname);
+        if (!target) { sendJson(res, { status: 404, body: { error: 'not found' } }); return; }
+        file = target;
+        data = await readFile(target);
+      } catch (error) {
         const missing = ['ENOENT', 'EISDIR', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
         sendJson(res, missing ? { status: 404, body: { error: 'not found' } } : { status: 500, body: { error: 'internal error' } });
         return;

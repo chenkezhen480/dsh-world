@@ -25,7 +25,7 @@ export type Failure = { ok: false; step: number; action: string; error: string; 
 export type RunResult = { ok: true; rows: Row[]; values: Record<string, unknown> } | Failure;
 /** One of the versions she replaced, kept as `<name>.v<n>.json`. */
 export interface KeptVersion { procedure: Procedure; version: number }
-/** Which version a run ended on: the newest unless it failed before anything went out and a kept one worked. */
+/** Which version supplied the result, including a kept version that may already have sent something. */
 export interface VersionedRun { result: RunResult; ran: Procedure; fallback?: { version: number; newest: Failure } }
 
 /** How long a `check` waits for the page a step led to, so a check right after sending sees the page it opened. */
@@ -171,18 +171,19 @@ async function runDesktop(procedure: DesktopProcedure, args: Args, hands: Hands,
 
 /**
  * Runs her newest version; when it fails before anything went out, her kept versions newest first, since a site may
- * serve its old and new page side by side and a repair for one must not lose the other. The newest's failure is the
- * one reported when none works. A kept version whose parameters no longer fit the call is skipped.
+ * serve its old and new page side by side. Each kept version must fit the current replay and its arguments.
+ * If a kept version may have sent something, its outcome takes precedence over the newest version's failure.
  */
-export async function runVersions(newest: Procedure, kept: KeptVersion[], input: Record<string, unknown>, driver: Driver | Hands, signal?: AbortSignal): Promise<VersionedRun> {
+export async function runVersions(newest: Procedure, kept: KeptVersion[], input: Record<string, unknown>, driver: Driver | Hands, { signal, onAlarm }: { signal?: AbortSignal; onAlarm?: true } = {}): Promise<VersionedRun> {
   const result = await runProcedure(newest, checkArgs(newest, input), driver, signal);
   if (result.ok || result.outwardDone) return { result, ran: newest };
   for (const { procedure, version } of kept.slice(0, MAX_FALLBACK)) {
+    if (procedure.where !== newest.where) continue;
+    if (onAlarm && (procedure.onAlarm !== true || procedure.steps.some(step => 'outward' in step && step.outward))) continue;
     let args: Args;
     try { args = checkArgs(procedure, input); } catch { continue; }
     const older = await runProcedure(procedure, args, driver, signal);
-    if (older.ok) return { result: older, ran: procedure, fallback: { version, newest: result } };
-    if (older.outwardDone) break; // something may have gone out: no other version gets a turn
+    if (older.ok || older.outwardDone) return { result: older, ran: procedure, fallback: { version, newest: result } };
   }
   return { result, ran: newest };
 }
@@ -223,5 +224,9 @@ export function noteRun(library: Pick<ProcedureLibrary, 'note'>, path: string, o
   if ('thrown' in outcome) return library.note(path, false, cut(errorText(outcome.thrown), 200));
   const { result, fallback } = outcome;
   if (result.ok) library.note(path, true, fallback && cut(fallbackText(fallback), 200));
-  else library.note(path, false, cut(`第 ${result.step} 步：${result.error}`, 200));
+  else {
+    const version = fallback ? `第 ${fallback.version} 版，` : '';
+    const caution = result.outwardDone ? '可能已外发，请先核对。' : '';
+    library.note(path, false, cut(`${version}第 ${result.step} 步：${caution}${result.error}`, 200));
+  }
 }

@@ -39,7 +39,7 @@ test('group images are committed before their session event and never become sha
     },
   } as never);
   const agent = (await ctx.agents.create({ sessionId: SessionId('group'), meta: { agentPreset: 'test' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
-  const channel = createWechatHome({ ctx, home: async () => agent, images: (source, context) => admitContextImages(ctx, incoming, source, context) }); cleanup.push(channel.stop);
+  const channel = createWechatHome({ ctx, worldId: 'test', home: async () => agent, images: (source, context) => admitContextImages(ctx, incoming, source, context) }); cleanup.push(channel.stop);
   await channel.ask('这是什么图片', identity, [previous]);
   assert.deepEqual(await readFile(saved), png);
   const context = requests[0].messages.find(message => message.source?.kind === 'dsh-world-channel-context')!;
@@ -48,6 +48,7 @@ test('group images are committed before their session event and never become sha
   try {
     const { events } = await log.read(0, 128);
     const pictureEvent = events.find(event => event.type === 'user/message' && event.data.source.kind === 'dsh-world-channel-context')!;
+    assert.equal(pictureEvent.type === 'user/message' && pictureEvent.data.source.kind === 'dsh-world-channel-context' && pictureEvent.data.source.worldId, 'test');
     assert.match(JSON.stringify(pictureEvent), new RegExp(digest));
     assert.deepEqual(extractConversationRecords(pictureEvent, { worldId: 'test', header: log.header, inheritedEventCount: 0, turn: 1 }), []);
     const actualUser = events.find(event => event.type === 'user/message' && event.data.source.kind === 'user')!;

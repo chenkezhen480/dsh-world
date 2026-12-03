@@ -19,6 +19,7 @@ import * as worldPlugin from '../src/index.ts';
 import { moduleLimits } from '../src/ecosystem/computer/index.ts';
 import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
+import { extractConversationRecords } from '../src/archive.ts';
 import { record } from './fixtures.ts';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
@@ -980,7 +981,8 @@ for (const action of ['stop', 'unload', 'unload with another world'] as const) t
   const { agent } = await ctx.agents.create({ sessionId: SessionId('recall-stop'), meta: { agentPreset: config.agentPreset, cwd: room }, agentOptions: { provider: 'test', model: 'test' } });
   const consolePath = '/dsh-world/worlds/fish/console/';
   await consolePost(routes, consolePath + 'start');
-  agent.inject(createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall' }, content: [{ type: 'text', text: 'PRIVATE_CHANNEL_CONTEXT' }] }));
+  const source = { kind: 'dsh-world-channel-context', form: 'recall', worldId: 'fish' } as const;
+  agent.inject(createUserMessage({ source, content: [{ type: 'text', text: 'PRIVATE_CHANNEL_CONTEXT' }] }));
   agent.followup(user('before stop')); await agent.whenIdle();
   assert.match(textOf(requests.at(-1)!), /PRIVATE_RECALL/);
   assert.match(textOf(requests.at(-1)!), /PRIVATE_CHANNEL_CONTEXT/);
@@ -997,6 +999,54 @@ for (const action of ['stop', 'unload', 'unload with another world'] as const) t
   assert.doesNotMatch(textOf(requests.at(-1)!), /PRIVATE_RECALL|PRIVATE_CHANNEL_CONTEXT/);
   assert.ok(!agent.session.deriveMessages().some(message => message.source.kind === 'dsh-world-history' || message.source.kind === 'dsh-world-channel-context'));
   assert.ok(agent.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === 'dsh-world-history'));
+});
+
+test('moving to another world retires channel context and WeChat send notices from the previous world', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('reply'); });
+  isolateHome(t, root);
+  const id = SessionId('move-world-context');
+  const first = { path: join(root, 'worlds', 'fish', 'room'), sessionIds: [id] };
+  const second = { path: join(root, 'worlds', 'tata', 'room'), sessionIds: [] as SessionId[] };
+  await Promise.all([mkdir(first.path, { recursive: true }), mkdir(second.path, { recursive: true })]);
+  ctx.provide('workspaceRegistry', { list: () => [first, second] });
+  const { routes } = provideLifeHost(ctx);
+  for (const worldId of ['fish', 'tata']) {
+    const plugin = ctx.plugin(worldPlugin, { ...config, worldId, life: false });
+    cleanup.push(() => plugin.dispose());
+    await plugin.await();
+    await consolePost(routes, `/dsh-world/worlds/${worldId}/console/start`);
+  }
+  const { agent } = await ctx.agents.create({ sessionId: id, meta: { agentPreset: config.agentPreset, cwd: first.path }, agentOptions: { provider: 'test', model: 'test' } });
+  const original = {
+    kind: 'dsh-world-wechat-outgoing', form: 'recall', worldId: 'fish',
+    identity: { channel: 'wechat', accountId: 'test', speakerId: 'wechat:test', conversationId: 'old-chat', conversationType: 'private' },
+    messages: [{ type: 'text', text: 'OLD_QUEUED_WECHAT_TEXT' }],
+  } as const;
+  const oldContext = { kind: 'dsh-world-channel-context', form: 'recall', worldId: 'fish' } as const;
+  const oldDelivery = { kind: 'dsh-world-wechat-delivery', worldId: 'fish' } as const;
+  const inject = (source: Parameters<typeof createUserMessage>[0]['source'], text: string) =>
+    agent.inject(createUserMessage({ source, content: [{ type: 'text', text }] }));
+  inject(oldContext, 'OLD_CHANNEL_CONTEXT');
+  inject({ kind: 'dsh-world-channel-context', form: 'recall' }, 'CHANNEL_CONTEXT_WITHOUT_OWNER');
+  inject({ ...original, messages: [...original.messages] }, 'OLD_WECHAT_OUTBOX');
+  inject(oldDelivery, 'OLD_WECHAT_DELIVERY');
+  agent.followup(user('before moving')); await agent.whenIdle();
+  assert.match(textOf(requests.at(-1)!), /OLD_CHANNEL_CONTEXT[\s\S]*OLD_WECHAT_OUTBOX[\s\S]*OLD_WECHAT_DELIVERY/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /CHANNEL_CONTEXT_WITHOUT_OWNER/);
+
+  first.sessionIds.length = 0;
+  second.sessionIds.push(id);
+  inject(oldDelivery, 'OLD_LATE_WECHAT_DELIVERY');
+  inject({ ...oldContext, worldId: 'tata' }, 'NEW_CHANNEL_CONTEXT');
+  agent.followup(user('after moving')); await agent.whenIdle();
+  assert.match(textOf(requests.at(-1)!), /NEW_CHANNEL_CONTEXT[\s\S]*after moving/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /OLD_CHANNEL_CONTEXT|OLD_WECHAT_OUTBOX|OLD_WECHAT_DELIVERY|OLD_LATE_WECHAT_DELIVERY|OLD_QUEUED_WECHAT_TEXT/);
+  const outgoing = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.source.kind === original.kind)!;
+  const archive = { header: agent.session.header, inheritedEventCount: 0, turn: 1 };
+  assert.equal(extractConversationRecords(outgoing, { ...archive, worldId: 'fish' }).length, 1);
+  assert.deepEqual(extractConversationRecords(outgoing, { ...archive, worldId: 'tata' }), []);
+  assert.ok(agent.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === oldDelivery.kind));
 });
 
 for (const engine of ['stock', 'tool-free'] as const) test(`${engine} compaction cannot send or save stopped world context`, async t => {

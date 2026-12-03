@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 from outgoing import deliverMessages, prepareMessages
 from snapshot import NotSent, SnapshotBusy
 from groups import DEFAULT_CONTEXT_MESSAGES, mentionedIds, recentContext
@@ -278,6 +279,7 @@ class MessageStore:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.executescript('''
+          CREATE TABLE IF NOT EXISTS adapterMeta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS cursors(chatId TEXT PRIMARY KEY, seq INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messages(chatId TEXT, messageId TEXT, seq INTEGER NOT NULL,
             status TEXT NOT NULL, PRIMARY KEY(chatId,messageId));
@@ -290,6 +292,11 @@ class MessageStore:
         ''')
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
+
+    def adapterId(self):
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO adapterMeta VALUES ('id',?)", (uuid4().hex,))
+        return self.db.execute("SELECT value FROM adapterMeta WHERE key='id'").fetchone()[0]
 
     def cursor(self, chatId):
         row = self.db.execute('SELECT seq FROM cursors WHERE chatId=?', (chatId,)).fetchone()
@@ -492,6 +499,7 @@ def flushReceipts(moduleFile, store, report=reportReceipt):
 
 def pollOutgoing(config):
     binding = dict(accountId=config['selfId'], chats=[dict(id=chat['id'], name=chat['name']) for chat in config['chats']])
+    if '_adapterId' in config: binding['adapterId'] = config['_adapterId']
     if config.get('_presence') is not None: binding['presence'] = config['_presence']
     if '_pendingInbound' in config: binding['pendingInbound'] = config['_pendingInbound']
     result = postHome(config['moduleFile'], dict(outbox=binding))
@@ -735,12 +743,13 @@ def run(args, config, stateDir):
             raise ValueError('发送需要显式提供 --allow-send；先使用 status/chats 核对账号')
         if args.command == 'watch' and not Path(config['moduleFile']).is_file():
             raise ValueError('微信模块尚未启动，请先在 DSH 开启世界及 wechat 配置')
-        if args.command == 'watch' and json.loads(Path(config['moduleFile']).read_text(encoding='utf-8-sig')).get('references') is not True:
-            raise ValueError('新版适配器需要支持引用消息的宿主，请同时更新并重载 DSH 的 dsh-world 插件')
+        if args.command == 'watch' and json.loads(Path(config['moduleFile']).read_text(encoding='utf-8-sig')).get('adapterClaims') is not True:
+            raise ValueError('新版适配器需要支持发送任务归属的宿主，请同时更新并重载 DSH 的 dsh-world 插件')
         from native import connect
         if args.command == 'watch':
+            adapterId = config['_adapterId'] = store.adapterId()
             logLine('开始监听所选聊天；Ctrl+C 停止。')
-            watchConnected(config, stateDir, store, connect)
+            watchConnected(config, stateDir, store, connect, report=lambda moduleFile, receipt: reportReceipt(moduleFile, dict(receipt, adapterId=adapterId)))
             return
         database, send = connect(config, stateDir)
         if args.command == 'probe':

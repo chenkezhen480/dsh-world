@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import { createSourceArchive, isCorruptSessionLog } from '../src/sourceArchive.ts';
+import { conversationRecordId } from '../src/archive.ts';
 import { createArchiveStore, type ArchiveStore } from '../src/store.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { consoleSources } from '../src/console/snapshot.ts';
@@ -36,6 +37,35 @@ function fixture(open: (id: string) => Promise<unknown>, stored: (id: string) =>
   return { archive: createSourceArchive(ctx, config, store), ctx, store, opened, forgotten, warned, errored };
 }
 const emptyLog = { header: {}, inheritedEventCount: 0, read: async () => ({ events: [] }), close: async () => {} };
+
+test('a moved session replays ordinary words and keeps legacy WeChat sends in the world that owns the delivery', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-source-legacy-wechat-'));
+  const options = { worldId: 'fish', agentPreset: 'companion', timeZone: 'UTC' };
+  const original = createArchiveStore({ ...options, root }), destination = createArchiveStore({ ...options, worldId: 'other', root });
+  t.after(async () => { original.close(); destination.close(); await rm(root, { recursive: true, force: true }); });
+  const header: SessionHeader = { id: SessionId('moved'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
+  const words = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '普通对话' }] });
+  const reply = createUserMessage({
+    source: {
+      kind: 'dsh-world-wechat-outgoing', form: 'recall',
+      identity: { channel: 'wechat', accountId: 'wxid_bot', conversationId: 'owner', conversationType: 'private', speakerId: 'wechat:wxid_bot' },
+      messages: [{ type: 'text', text: '原世界的微信正文' }],
+    },
+    content: [{ type: 'text', text: '已排队' }],
+  });
+  const time = Date.now(), events: SessionEvent[] = [
+    { type: 'turn/start', seq: SessionSeq(0), time, data: { turn: 1 } } as SessionEvent,
+    ...[words, reply].map((data, index) => ({ type: 'user/message' as const, seq: SessionSeq(index + 1), time, surfaceOp: 'append' as const, data })),
+  ];
+  const ctx = { sessions: { get: () => undefined }, logger: { warn() {}, error() {} }, sessionPersistence: {
+    open: async () => ({ header, inheritedEventCount: 0, close: async () => {}, read: async (offset: number) => ({ events: events.slice(offset) }) }),
+  } } as unknown as Context;
+  original.registerDelivery(conversationRecordId('fish', header.id, reply.id), 1);
+  await createSourceArchive(ctx, options, original).schedule(header.id);
+  await createSourceArchive(ctx, { ...options, worldId: 'other' }, destination).schedule(header.id);
+  assert.ok((await original.readPage({ limit: 10 })).records.some(record => record.content.includes('原世界的微信正文')));
+  assert.deepEqual((await destination.readPage({ limit: 10 })).records.map(record => record.content), ['普通对话']);
+});
 
 test('a replay scheduled immediately after awaiting the previous one archives new words before flush succeeds', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-source-race-'));
@@ -140,7 +170,7 @@ test('corrupt-source gaps reach world and console health without QQ while health
   assert.equal(world.faults().length, 1, 'a skipped source must remain visible as an archive gap');
   assert.match(world.faults()[0]!, /a.*归档.*system\/message/);
   const sources = consoleSources({ ctx, config, archive: store, names: () => ({ companion: '小鱼', partner: '伙伴' }),
-    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryTurns: () => 200, faults: world.faults });
+    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryBlock: () => 200, faults: world.faults });
   assert.deepEqual((await sources.snapshot() as { health: string[] }).health, world.faults());
 });
 
