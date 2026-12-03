@@ -1636,6 +1636,62 @@
     });
   }
 
+  /**
+   * 发件箱：还没被服务端确认收到的消息。
+   *
+   * 以前 deliver() 先把气泡画出来再发请求，而请求真正到达服务端之前如果 App 被
+   * 大退杀掉，WebView 连同那条 fetch 一起没了——屏幕上画过、她那边从来没收到，
+   * 消息就这么消失，还没有任何痕迹。
+   *
+   * 现在先把要发的话写进 localStorage，服务端回了 id 才删；页面重新打开时把里面
+   * 剩下的重新发出去，所以大退最多是「晚一点到」，不会丢。
+   */
+  var OUTBOX_KEY = 'an.outbox';
+  var OUTBOX_MAX = 20;
+
+  function loadOutbox() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter(function (one) { return one && typeof one.text === 'string' && one.text; });
+    } catch (e) { return []; }
+  }
+  function saveOutbox(items) {
+    try {
+      // 只留最近 20 条：超出的老消息即便丢，也不该把整个存储拖垮
+      if (items.length > OUTBOX_MAX) items = items.slice(items.length - OUTBOX_MAX);
+      localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
+    } catch (e) { /* 存不下就退回旧行为，不影响能发 */ }
+  }
+  function outboxAdd(id, text) {
+    var items = loadOutbox();
+    items.push({ id: id, text: text, at: Date.now() });
+    saveOutbox(items);
+  }
+  function outboxDrop(id) {
+    saveOutbox(loadOutbox().filter(function (one) { return one.id !== id; }));
+  }
+
+  /** 页面重开时把未确认的消息补发掉。发不出去就留着，下次进来再试。 */
+  function flushOutbox() {
+    var items = loadOutbox();
+    if (!items.length) return;
+    items.forEach(function (one) {
+      fetch('say', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: one.text })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          // 只有服务端明确给了编号才算送到；其余情况留着下次再补
+          if (res.ok && res.body && res.body.id) {
+            outboxDrop(one.id);
+            var holder = bubble('… 补发中', false, 'pending');
+            poll(res.body.id, holder);
+          }
+        })
+        .catch(function () { /* 连不上，留着 */ });
+    });
+  }
+
   /** 真正递一句话：先按你看到的样子画出来，再送到她那边等回话。 */
   function deliver(text, shown) {
     bubble(shown || text, true);
@@ -1643,6 +1699,9 @@
     send.disabled = true; busy = true;
     setFish('thinking');
     hint.textContent = '在想';
+    // 先落进发件箱：请求还没到达服务端就被大退时，下次打开还能补发
+    var outId = 'o-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    outboxAdd(outId, text);
     fetch('say', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
@@ -1653,6 +1712,8 @@
           input.value = text; autosize();
           return;
         }
+        // 服务端确认收到，发件箱里这条可以撤了
+        outboxDrop(outId);
         return poll(res.body.id, holder);
       })
       .catch(function () {
@@ -3187,6 +3248,8 @@
 
   check(2);
   setInterval(function () { check(2); }, 30000);
+  // 上次可能有消息没确认送达（比如发完就大退），进来先补发
+  flushOutbox();
 
   // 这个壳到底什么版本：小屋/相册白屏时，这行字能立刻说明问题
   try {
