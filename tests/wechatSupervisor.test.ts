@@ -148,6 +148,15 @@ test('a build that fails, or one that still does not match, stops with what to d
   assert.equal(stale.supervisor.status().error, null);
   await stale.supervisor.stop();
 });
+test('stopping WeChat terminates an in-flight bridge build', async t => {
+  const { supervisor, launches, children, killed } = setup(t);
+  supervisor.start();
+  children[0]!.emit('exit', 3, null);
+  await supervisor.stop();
+  assert.deepEqual(killed, [children[1]!.pid]);
+  assert.equal(launches.length, 2);
+  assert.equal(supervisor.status().building, false);
+});
 
 test('an exit carries the last thing the adapter said in its log', async t => {
   const { supervisor, children, dir } = setup(t);

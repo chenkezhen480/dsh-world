@@ -26,8 +26,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   mutedUntil: '',
   forwardOwn: true,
   aliases: {},
-  snowlumaHome: '',
-  supervise: false,
   bindHomeSession: 'none',
   bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
   ...over,

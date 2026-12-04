@@ -180,6 +180,12 @@ test('a program that is not running is launched from the Start menu, and the foc
   assert.deepEqual(s.calls.find(([op]) => op === 'launch')![1], { appId: 'D:\\微信\\Weixin\\Weixin.exe' });
   assert.match(opened.text, /^微信 没开，已经启动；焦点还给了伙伴原来的窗口。\n/);
 });
+test('a lone unrelated window that appears during launch is never selected', async () => {
+  const windows = [TERMINAL];
+  const s = setup(windows, { launch: () => { windows.push({ ...TERMINAL, hwnd: 42, title: '微信' }); return {}; } });
+  await assert.rejects(s.desktop.act({ action: 'open', app: '微信' }), /没有出现窗口/);
+  assert.equal(s.ops().includes('shot'), false);
+});
 
 test('a name nobody has is said; without a name she sees what is open', async () => {
   const s = setup();

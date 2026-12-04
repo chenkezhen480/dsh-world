@@ -13,12 +13,11 @@ test('extra home tools follow their revision and leave a home that is no longer 
     const set = registered.get(id) ?? new Set<string>(); registered.set(id, set); set.add(definition.name); return () => { set.delete(definition.name); };
   } } } }) as unknown as Agent;
   let home = 'h1', revision = 'r1', extra = ['page_read', 'my_a'];
-  // reach_out is there because a home without its home tools counts as still missing them.
-  const registry = createToolRegistry({ faults: new Faults(), logger: { error() {} }, tools: () => [tool('plan_next'), tool('reach_out')], isHome: a => a.id === home, inWorld: () => true,
+  const registry = createToolRegistry({ faults: new Faults(), logger: { error() {} }, tools: () => [tool('plan_next'), tool('keep_photo')], isHome: a => a.id === home, inWorld: () => true,
     extras: { tools: () => extra.map(tool), revision: () => revision } });
   const h1 = agent('h1'), other = agent('o');
   assert.equal(registry.attach(h1), true);
-  assert.deepEqual([...registered.get('h1')!].sort(), ['my_a', 'page_read', 'plan_next', 'reach_out']);
+  assert.deepEqual([...registered.get('h1')!].sort(), ['keep_photo', 'my_a', 'page_read', 'plan_next']);
   registry.attach(other);
   assert.deepEqual([...registered.get('o')!], ['plan_next'], 'other world sessions get only the alarm tools');
   assert.equal(registry.attach(h1), false, 'the same revision changes nothing');
@@ -29,6 +28,7 @@ test('extra home tools follow their revision and leave a home that is no longer 
   assert.deepEqual([...registered.get('h1')!], ['plan_next']);
   assert.equal(registry.attach(other), true);
   assert.ok(registered.get('o')!.has('my_b'));
+  assert.ok(registered.get('o')!.has('keep_photo'));
   registry.clear();
   assert.equal(registered.get('o')!.size, 0);
 });
@@ -39,10 +39,10 @@ test('extras that cannot be listed are a fault and never keep the alarm or home 
     const set = registered.get(id) ?? new Set<string>(); registered.set(id, set); set.add(definition.name); return () => { set.delete(definition.name); };
   } } } }) as unknown as Agent;
   const faults = new Faults();
-  const registry = createToolRegistry({ faults, logger: { error() {} }, tools: () => [tool('plan_next'), tool('reach_out')], isHome: () => true, inWorld: () => true,
+  const registry = createToolRegistry({ faults, logger: { error() {} }, tools: () => [tool('plan_next'), tool('keep_photo')], isHome: () => true, inWorld: () => true,
     extras: { tools: () => [], revision: () => { throw new Error('库读不了'); } } });
   assert.doesNotThrow(() => registry.attach(agent('h')));
-  assert.deepEqual([...registered.get('h')!].sort(), ['plan_next', 'reach_out']);
+  assert.deepEqual([...registered.get('h')!].sort(), ['keep_photo', 'plan_next']);
   assert.ok(faults.list().some(fault => fault.includes('库读不了')));
 });
 

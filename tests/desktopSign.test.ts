@@ -59,7 +59,7 @@ test('a banner that cannot be drawn is a fault for the console, never a failed a
   assert.match(String(s.faults.at(-1)), /^她操作时的提示没能显示：the sign could not be drawn$/);
 });
 
-test('the partner\'s stop cuts off the step under way and every later one until they speak to her; what was recorded can still be looked at', async () => {
+test('the partner\'s stop cuts off the step under way and later actions; recorded frames can still be looked at', async () => {
   const s = setup();
   await s.desktop.act({ action: 'open', app: '微信' });
   await s.desktop.act({ action: 'record', seconds: 2 });
@@ -72,8 +72,6 @@ test('the partner\'s stop cuts off the step under way and every later one until 
   await assert.rejects(s.desktop.act({ action: 'shot' }), new Error(STOPPED));
   await assert.rejects(s.desktop.act({ action: 'open', app: '微信' }), new Error(STOPPED));
   assert.match((await s.desktop.act({ action: 'review' })).text, /录了 2s/);
-  s.desktop.release();
-  assert.equal((await s.desktop.act({ action: 'shot' })).image?.mediaType, 'image/png');
 });
 
 test('a recording the partner stops ends there, and nothing more is sent to the window, not even the pause', async () => {
@@ -88,7 +86,7 @@ test('a recording the partner stops ends there, and nothing more is sent to the 
   assert.match((await s.desktop.act({ action: 'review' })).text, /录了 \d+s、\d+ 帧/);
 });
 
-test('the module tells her of a stop that cut off no step of hers, and lets her go on once the partner speaks', async t => {
+test('the module tells her of a stop and only a fresh desktop instance can go on', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'computer-sign-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: null }), stop() {} };
   const h = helper(), told: string[] = [];
@@ -96,14 +94,18 @@ test('the module tells her of a stop that cut off no step of hers, and lets her 
   const module = createComputerModule({ worldDir, worldId: 'w', faults: new Faults(), store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform: 'win32',
     desktopDriver: listen => { events = listen; return { call: h.call, running: () => false, stop() {} }; }, companion: () => '鲸鲸', notice: text => told.push(text) });
   module.setDesktop(true);
-  const desktop = module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')!;
-  const act = (input: object) => Promise.resolve(desktop.execute(input as never, { signal: new AbortController().signal, deferContext: () => {} } as never));
+  const desktopTool = () => module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')!;
+  const desktop = desktopTool(), revision = module.revision();
+  const act = (input: object, tool = desktop) => Promise.resolve(tool.execute(input as never, { signal: new AbortController().signal, deferContext: () => {} } as never));
   await act({ action: 'open', app: '微信' });
   events!('stop');
-  assert.deepEqual(told, ['（伙伴刚才按了停下：在伙伴再跟你说话之前，不能再操作伙伴的电脑。先问问伙伴。）']);
+  assert.deepEqual(told, ['（伙伴刚才按了停下。需要伙伴在本机控制台关闭再打开「我用电脑」才能恢复。）']);
   await assert.rejects(act({ action: 'shot' }), new Error(STOPPED));
-  module.partnerSpoke();
-  assert.match(String(await act({ action: 'shot' })), /截图/);
+  module.setDesktop(false);
+  module.setDesktop(true);
+  assert.notEqual(module.revision(), revision);
+  await assert.rejects(act({ action: 'open', app: '微信' }), new Error(STOPPED));
+  assert.match(String(await act({ action: 'open', app: '微信' }, desktopTool())), /截图/);
   events!('something else');
   assert.equal(told.length, 1);
   module.stop();

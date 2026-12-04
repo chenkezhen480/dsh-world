@@ -6,8 +6,11 @@ import { ManualCompactionError, type CompactionEngine } from '@deepseek-ai/dsh-c
 import type { Session } from '@deepseek-ai/dsh-session';
 import { errorText } from '../faults.ts';
 
+export type HomeAction = 'apply' | 'compact';
+
 export interface HomeApplyState {
   status: 'idle' | 'waiting' | 'compacting' | 'done' | 'failed' | 'cancelled';
+  action?: HomeAction;
   sessionId?: string;
   message?: string;
 }
@@ -20,7 +23,7 @@ interface HomeApplyDeps {
   refresh(session: Session): void;
   changed(): void;
   /** The console health entry for a failed request; undefined clears it. */
-  fault(message: string | undefined): void;
+  fault(action: HomeAction, message: string | undefined): void;
 }
 /** The Web host's preset registry; `serviceFor` reads a service from a session's isolated preset group (0.2.1-rc.2 on). */
 interface AgentPresets { serviceFor?(agent: Agent, name: string): unknown }
@@ -45,17 +48,17 @@ export function createHomeApply(deps: HomeApplyDeps) {
   let controller: AbortController | undefined;
   let pending: Promise<void> | undefined;
   const stopped = new Error('世界已停止');
-  function update(next: HomeApplyState): void {
+  function update(next: HomeApplyState & { action: HomeAction }): void {
     state = next; deps.changed();
     // The state only lives in memory, and the nightly request after the review has no one watching it.
-    if (next.status === 'failed') { deps.ctx.logger.warn(`dsh-world: ${next.message ?? ''}`); deps.fault(next.message); }
-    else if (next.status === 'done') { deps.ctx.logger.info(`dsh-world: ${next.message ?? ''}`); deps.fault(undefined); }
+    if (next.status === 'failed') { deps.ctx.logger.warn(`dsh-world: ${next.message ?? ''}`); deps.fault(next.action, next.message); }
+    else if (next.status === 'done') { deps.ctx.logger.info(`dsh-world: ${next.message ?? ''}`); deps.fault(next.action, undefined); }
   }
-  async function run(operation: AbortController): Promise<void> {
+  async function run(action: HomeAction, operation: AbortController): Promise<void> {
     const { signal } = operation;
     const agent = await abortable(deps.home(), signal);
-    const engine = deps.compaction(agent);
-    if (!engine) throw new Error(unavailable);
+    const engine = action === 'compact' ? deps.compaction(agent) : undefined;
+    if (action === 'compact' && !engine) throw new Error(unavailable);
     const check = () => {
       if (!signal.aborted && !deps.isHome(agent)) operation.abort(new Error('家会话已变化，请重新提交'));
       signal.throwIfAborted();
@@ -64,11 +67,27 @@ export function createHomeApply(deps: HomeApplyDeps) {
       await abortable(agent.whenIdle(), signal);
       check();
       let entered = false;
+      function maintain<T>(task: (agentSignal: AbortSignal) => Promise<T>): Promise<T> {
+        try {
+          return agent.runMaintenance(async agentSignal => {
+            entered = true;
+            check();
+            agentSignal.throwIfAborted();
+            return task(agentSignal);
+          });
+        } catch (error) {
+          throw new ManualCompactionError('busy', '家会话正在执行其他任务', { cause: error });
+        }
+      }
       try {
+        if (!engine) {
+          await maintain(async () => deps.refresh(agent.session));
+          update({ action, status: 'done', sessionId: agent.id, message: '已应用保存的设置，下轮生效。' });
+          return;
+        }
         const result = await engine.compactNow({ session: agent.session, options: agent.options,
-          runMaintenance: task => agent.runMaintenance(async agentSignal => {
-            entered = true; check();
-            update({ status: 'compacting', sessionId: agent.id });
+          runMaintenance: task => maintain(async agentSignal => {
+            update({ action, status: 'compacting', sessionId: agent.id });
             const dispose = deps.ctx.on('llm/stream', async function* (request, next) {
               if (request.purpose !== 'compaction' || request.sessionId !== agent.id) { yield* next(); return; }
               check();
@@ -79,17 +98,15 @@ export function createHomeApply(deps: HomeApplyDeps) {
             try {
               const result = await task(agentSignal);
               check(); agentSignal.throwIfAborted();
-              // Refresh before maintenance releases queued input, including an empty selection.
-              deps.refresh(agent.session);
               return result;
             } finally { dispose(); }
           }),
         }, signal);
-        update({ status: 'done', sessionId: agent.id, message: result ? '已应用并压缩家会话，下轮使用已保存配置。' : '已应用已保存配置，家会话暂无内容，无需压缩。' });
+        update({ action, status: 'done', sessionId: agent.id, message: result ? '家会话已压缩。' : '家会话暂无内容，无需压缩。' });
         return;
       } catch (error) {
-        // Input can claim the idle phase between whenIdle and compactNow; no summary has started yet.
-        if (!entered && error instanceof ManualCompactionError && error.code === 'busy') { update({ status: 'waiting', sessionId: agent.id }); continue; }
+        // Queued input can take the idle slot before either action enters maintenance.
+        if (!entered && error instanceof ManualCompactionError && error.code === 'busy') { update({ action, status: 'waiting', sessionId: agent.id }); continue; }
         throw error;
       }
     }
@@ -97,13 +114,15 @@ export function createHomeApply(deps: HomeApplyDeps) {
   return {
     snapshot: () => state,
     /** Failures, including a missing engine, arrive later as the `failed` state. */
-    request(): undefined {
-      if (pending) return;
+    request(action: HomeAction): string | undefined {
+      if (pending) return state.action === action ? undefined : '家会话已有操作在排队或执行，请稍候';
       controller = new AbortController();
       const { signal } = controller;
-      update({ status: 'waiting' });
-      pending = run(controller).catch(error => {
-        update({ ...state, status: signal.reason === stopped ? 'cancelled' : 'failed', message: signal.reason === stopped ? '已取消应用并压缩家会话。' : `应用并压缩失败：${failureText(signal.aborted ? signal.reason : error)}` });
+      update({ action, status: 'waiting' });
+      const description = action === 'apply' ? '应用设置' : '压缩家会话';
+      pending = run(action, controller).catch(error => {
+        const cancelled = signal.reason === stopped;
+        update({ ...state, action, status: cancelled ? 'cancelled' : 'failed', message: cancelled ? `已取消${description}。` : `${description}失败：${failureText(signal.aborted ? signal.reason : error)}` });
       }).finally(() => { controller = undefined; pending = undefined; });
       return undefined;
     },

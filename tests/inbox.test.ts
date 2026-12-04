@@ -95,6 +95,21 @@ test('what it cannot see is a fault until it can again', async () => {
   inbox.stop();
 });
 
+test('a notification poll finishing after stop cannot call the helper again', async () => {
+  const faults = new Faults(), calls: string[] = [];
+  let reject!: (error: Error) => void;
+  const notifications = new Promise<Record<string, unknown>>((_resolve, no) => { reject = no; });
+  const inbox = createInbox({ faults, timeZone: 'UTC', timers: { set: () => 0, clear: () => {} }, tell: async () => true,
+    helper: { call: async op => { calls.push(op); return op === 'notifications' ? notifications : {}; } } });
+  inbox.start();
+  const look = inbox.look();
+  inbox.stop();
+  reject(new Error('助手已停止'));
+  await look;
+  assert.deepEqual(calls, ['notifications']);
+  assert.deepEqual(faults.list(), []);
+});
+
 test('by default Windows\' own programs are not news: what DSH starting redraws, and Windows\' own notifications (#61)', async () => {
   const { inbox, told, state, pass } = world([...DEFAULT_INBOX_IGNORE]);
   await inbox.look();

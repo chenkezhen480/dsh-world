@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '@deepseek-ai/cordis';
@@ -56,8 +56,8 @@ export function createPromptMerge(deps: {
   inWorld: InWorld;
   /** What she calls the partner, for the request in `templates/prompt-merge.md`. */
   partner(): string;
-  /** Compacts her home once she has changed something, so her next turn reads it. */
-  apply(): void;
+  /** Applies the merged settings, or gives the reason the operation could not be queued. */
+  apply(): string | void;
   changed(): void;
   /** The console health entry for a failed merge; undefined clears it. */
   fault(message: string | undefined): void;
@@ -117,8 +117,8 @@ export function createPromptMerge(deps: {
       return;
     }
     if (!changes.length) { update({ status: 'done', message: '我这一轮什么都没改。', undoable: false }); return; }
-    update({ status: 'done', message: `我改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处，正在压缩家会话，我下一轮就读到。`, changes, undoable: true });
-    deps.apply();
+    const refused = deps.apply();
+    update({ status: 'done', message: `我改了 ${changes.reduce((sum, file) => sum + file.sections.length, 0)} 处。${refused ?? '已安排应用保存的内容。'}`, changes, undoable: true });
   }
   return {
     snapshot: () => state,
@@ -135,13 +135,21 @@ export function createPromptMerge(deps: {
       } catch (error) { return `模板读不了：${errorText(error)}`; }
       if (!chosen.length) return '没有勾选要融的段，或者模板已经和自带的没有差距';
       // The copies first: whatever happens next, the way back is on disk before she is asked.
-      const folder = join(deps.historyDir, clock().toISOString().replace(/[:.]/g, '-'));
-      mkdirSync(folder, { recursive: true });
-      const self = deps.selfFile && existsSync(deps.selfFile) ? [deps.selfFile] : [];
-      saved = new Map([...list.map(template => template.file), ...self].map(file => {
-        copyFileSync(file, join(folder, basename(file)));
-        return [file, readFileSync(file, 'utf8')] as const;
-      }));
+      try {
+        mkdirSync(deps.historyDir, { recursive: true });
+        const folder = mkdtempSync(join(deps.historyDir, clock().toISOString().replace(/[:.]/g, '-') + '-'));
+        const self = deps.selfFile && existsSync(deps.selfFile) ? [{ file: deps.selfFile, kind: 'self' }] : [];
+        const sources = [...list, ...self];
+        saved = new Map(sources.map(({ file, kind }) => {
+          const name = basename(file);
+          const original = readFileSync(file, 'utf8');
+          const sharedName = sources.some(other => other.kind !== kind && basename(other.file).toLowerCase() === name.toLowerCase());
+          const destination = sharedName ? join(folder, kind) : folder;
+          if (sharedName) mkdirSync(destination);
+          writeFileSync(join(destination, name), original);
+          return [file, original] as const;
+        }));
+      } catch (error) { return `模板备份失败：${errorText(error)}`; }
       controller = new AbortController();
       const { signal } = controller;
       update({ status: 'waiting', undoable: true });
@@ -156,7 +164,7 @@ export function createPromptMerge(deps: {
       if (!state.undoable || !saved) return '没有可以撤销的融合';
       restore();
       saved = undefined;
-      update({ status: 'idle', message: '已撤销，模板和我的「我」文件已换回融合之前的样子。点「应用并压缩家会话」后我就读到。' });
+      update({ status: 'idle', message: '已撤销，模板和我的「我」文件已换回融合之前的样子。点「仅应用已保存设置」后我就读到。' });
       return undefined;
     },
     async cancel(): Promise<void> { controller?.abort(stopped); await pending; },

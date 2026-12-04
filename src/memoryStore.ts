@@ -121,15 +121,15 @@ const HAS_TERM = "instr(json_extract(body, '$.content'), ?)>0";
  */
 export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) {
   const { timeZone } = deps;
-  /** Bumped when a stored line is revised, so a page cursor taken before the revision no longer applies. */
-  let revisions = 0;
   let sessionCache: { head: number; ids: string[] } | undefined;
   const head = () => Number(db.prepare('SELECT COALESCE(MAX(sequence), 0) AS n FROM records').get()?.n);
   const recordOf = (body: string) => JSON.parse(body) as ConversationRecord;
 
   /** The newest line the archive has; a page cursor stays inside the lines that existed when it was taken. */
-  const snapshot = () => ({ head: head(), revisions });
-  const revised = () => { revisions++; };
+  const snapshot = () => {
+    const row = db.prepare("SELECT (SELECT COALESCE(MAX(sequence), 0) FROM records) AS head, value AS revisions FROM archiveMeta WHERE key='revision'").get()!;
+    return { head: Number(row.head), revisions: Number(row.revisions) };
+  };
   /** Chat sessions that have lines; the caller decides which of them it may see. */
   function sessionIds(): string[] {
     const now = head();
@@ -198,6 +198,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, count, has, item, byRecordId, refSession, read, sessionIds, snapshot, revised };
+  return { find, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

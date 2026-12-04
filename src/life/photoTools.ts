@@ -40,7 +40,7 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
   const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
   const check = () => { if (!deps.inside()) throw new Error('相册工具只能在当前家会话的世界工作区内使用'); };
   return [
-    defineTool({ name: 'keep_photo', description: '想收藏一张值得长期保留的图片时使用，由我自己决定。两种来源：不填 path 时，index 选我眼前的图片，0 是最新的一张，往前数依次加 1，聊天里收到的、引用的、工具读出来的都算；填 path 时，收藏电脑上的一个图片文件（png、jpg、webp、gif，最多 20MB，相对路径从我的房间算起）。照片保存到我的相册，不自动加入之后每轮上下文。description 最多 500 字，tags 最多 8 个、每个 40 字。', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
+    defineTool({ name: 'keep_photo', description: '把想留住的图收进相册。眼前最新一张用 index: 0，也可以填 path 选文件；说明最多 500 字，标签最多 8 个。', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
       execute: async ({ index = 0, path, description = '', tags = [] }, context) => {
         check();
         const attachments = deps.attachments();
@@ -56,8 +56,12 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
         context.signal.throwIfAborted(); check();
         return JSON.stringify(deps.store().keep(image, description, tags));
       } }),
-    defineTool({ name: 'list_photos', description: '分页查看我收藏的照片描述、标签、日期和尺寸，不读取图片正文。limit 默认 20、最多 100，offset 默认 0；hasMore 表示还有下一页。', parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output,
-      execute: async ({ limit = 20, offset = 0 }) => { check(); return JSON.stringify(deps.store().list(limit, offset)); } }),
+    defineTool({ name: 'list_photos', description: '看看相册里收藏的照片有哪些。', parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output,
+      execute: async ({ limit = 20, offset = 0 }) => {
+        check();
+        const page = deps.store().list(limit, offset);
+        return JSON.stringify({ ...page, ...(page.hasMore ? { note: `还有照片没列出来，接着翻时把 offset 填成 ${page.offset + page.limit}。` } : {}) });
+      } }),
     defineTool({ name: 'forget_photo', description: '移除一张收藏及其相册内图片副本，id 必须来自 list_photos。不会删除原聊天消息或原始附件。', parameters: { id: { type: 'string', required: true } }, output,
       execute: async ({ id }) => { check(); deps.store().forget(id); return '已移出相册。'; } }),
   ];

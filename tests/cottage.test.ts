@@ -127,6 +127,9 @@ test('a stored room is read back only when it is whole', () => {
   assert.throws(() => parseCottage({ ...room, at: 'moon' }, layout), /不认识：moon/);
   assert.throws(() => parseCottage({ ...room, crop: { ...room.crop, sownAt: 'soon' } }, layout), /菜圃读不懂/);
   assert.throws(() => parseCottage(null, layout), /不是一个对象/);
+  for (const added of [{}, [{ kind: 'flower', at: [0, 1] }]]) {
+    assert.throws(() => parseCottage({ ...room, changes: { '0,0': { removed: [], added } } }, layout), /院子里的改动读不懂/);
+  }
   assert.deepEqual(cottageView(room, T0).crop, { name: '萝卜', stage: 'sprout', thirsty: false });
 });
 

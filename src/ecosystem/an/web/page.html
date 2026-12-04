@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-world="__WORLD__">
+<html lang="zh-CN" data-world="__WORLD__" data-an-scope="__AN_SCOPE__" data-manage-world="__MANAGE_WORLD__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__TITLE__</title>
 <style>
+html[data-manage-world="false"] [data-management] { display: none !important; }
 :root {
     color-scheme: light;
     --bg: #fbfcfd;
@@ -775,7 +776,7 @@
       <button class="menu-item" data-go="habits"><b>她的习惯</b><span>作息、每天重复的小动作、这会儿在高峰还是空闲</span></button>
       <button class="menu-item" data-go="history"><b>聊天记录</b><span>按天翻，存在她电脑上</span></button>
       <button class="menu-item" data-go="diary"><b>她的日记</b><span>按日期翻</span></button>
-      <button class="menu-item" data-go="persona"><b>她的人设</b><span>六层文字，改了要另存</span></button>
+      <button class="menu-item" data-go="persona" data-management><b>她的人设</b><span>六层文字，改了要另存</span></button>
       <button class="menu-item" data-go="settings"><b>设置</b><span>生活线、预算、作息、模块、地址</span></button>
       <button class="menu-item" data-go="bg"><b>背景</b><span>她相册里的图，或手机相册</span></button>
       <div class="rowbtn"><button class="big" id="b-close">关闭</button></div>
@@ -849,7 +850,7 @@
       <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的人设</h2></div>
       <div class="persona" id="persona-form"></div>
       <div class="rowbtn"><button class="primary" id="b-persona">保存人设</button></div>
-      <div class="tip">保存会直接改写她的 persona.md；改完想让她马上用上，再去设置里点「应用并压缩家会话」。</div>
+      <div class="tip">保存会直接改写她的 persona.md。想让她下轮用上，到设置里点「仅应用已保存设置」。</div>
     </section>
 
     <section class="pane" data-pane="settings" hidden>
@@ -870,12 +871,12 @@
 
 
       <h3>能改的</h3>
-      <div class="kv"><span class="k">生活线</span><span class="v"><span id="s-life">—</span> <button id="b-life">切换</button></span></div>
-      <div class="kv"><span class="k">每天预算</span><span class="v"><input id="i-budget" type="number" step="0.5" min="0"> 元 <button id="b-budget">保存</button></span></div>
-      <div class="kv"><span class="k">回顾时间</span><span class="v"><input id="i-review" type="time"> <button id="b-review">保存</button></span></div>
-      <div class="kv"><span class="k">起床时间</span><span class="v"><input id="i-wake" type="time"> <button id="b-wake">保存</button></span></div>
-      <div class="kv"><span class="k">记忆窗口</span><span class="v"><input id="i-turns" type="number" min="1"> 轮 <button id="b-turns">保存</button></span></div>
-      <div class="kv"><span class="k">小屋天气</span><span class="v">
+      <div class="kv" data-management><span class="k">生活线</span><span class="v"><span id="s-life">—</span> <button id="b-life">切换</button></span></div>
+      <div class="kv" data-management><span class="k">每天预算</span><span class="v"><input id="i-budget" type="number" step="0.5" min="0"> 元 <button id="b-budget">保存</button></span></div>
+      <div class="kv" data-management><span class="k">回顾时间</span><span class="v"><input id="i-review" type="time"> <button id="b-review">保存</button></span></div>
+      <div class="kv" data-management><span class="k">起床时间</span><span class="v"><input id="i-wake" type="time"> <button id="b-wake">保存</button></span></div>
+      <div class="kv" data-management><span class="k">记忆窗口</span><span class="v"><input id="i-turns" type="number" min="1"> 轮 <button id="b-turns">保存</button></span></div>
+      <div class="kv" data-management><span class="k">小屋天气</span><span class="v">
         <select id="i-weather"><option value="sunny">晴</option><option value="cloudy">阴</option><option value="rain">雨</option></select>
         <button id="b-weather">应用</button></span></div>
       <div class="kv"><span class="k">夜间模式</span><span class="v">
@@ -884,9 +885,9 @@
       <div class="kv"><span class="k">她主动说的</span><span class="v">
         <label class="chip"><input type="checkbox" id="i-listen"> 也推到手机上</label>
         </span></div>
-      <div class="kv"><span class="k">模块</span></div>
-      <div class="chips" id="s-modules"></div>
-      <div class="rowbtn"><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">应用并压缩家会话</button></div>
+      <div class="kv" data-management><span class="k">模块</span></div>
+      <div class="chips" data-management id="s-modules"></div>
+      <div class="rowbtn" data-management><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">仅应用已保存设置</button><button id="b-compact-home">压缩家会话</button></div>
       <div class="rowbtn"><button id="b-teach-meme">教她怎么发表情</button></div>
       <div class="rowbtn"><button id="b-test-notify">测试通知</button></div>
 
@@ -897,7 +898,7 @@
         <button id="b-copy-lan">复制本机地址</button>
         <button id="b-copy-pub">复制跨网地址</button>
       </div>
-      <div class="rowbtn">
+      <div class="rowbtn" data-management>
         <button id="b-toggle">开/关跨网</button>
         <button id="b-restart">重连隧道</button>
       </div>
@@ -1554,15 +1555,16 @@
     })();
   }
 
-  function errorBubble(text, retryText) {
+  function errorBubble(text, retry) {
     var b = bubble(text, false, 'error');
-    if (retryText) {
+    if (retry) {
       var btn = document.createElement('button');
       btn.className = 'retry';
       btn.textContent = '重发';
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
-        input.value = retryText; autosize(); submit();
+        if (busy) return;
+        b.remove(); retry();
       });
       b.appendChild(btn);
     }
@@ -1596,82 +1598,126 @@
       });
   }
 
-  function poll(id, placeholder) {
-    return new Promise(function (resolve) {
-      var ticks = 0, settled = false;
-      var timer = setInterval(function () {
-        if (settled) return;
-        ticks++;
-        fetch('result?id=' + encodeURIComponent(id), { cache: 'no-store' })
-          .then(function (r) { return r.json(); })
-          .then(function (j) {
-            if (settled) return;
-            if (j.status === 'done') {
-              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
-              var said = String(j.text || '').trim();
-              sayAll(said);
-              notifyAway(document.title, said);
-              setFish('ok'); hint.textContent = '';
-              resolve();
-            } else if (j.status === 'error') {
-              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
-              errorBubble('（' + (j.error || '出错了') + '）');
-              resolve();
-            } else if (j.status === 'unknown') {
-              settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
-              errorBubble('（这条找不到了，重发一次）');
-              resolve();
-            } else {
-              placeholder.textContent = j.queued ? '… 排队中' : (j.busy ? '… 她在忙，忙完就回' : '… ' + ticks + 's');
-              hint.textContent = j.busy ? '她忙' : '在想';
-              if (ticks > 900) {
-                settled = true; clearInterval(timer); if (placeholder.parentElement) placeholder.parentElement.remove();
-                errorBubble('（等太久了，可能已经断了）');
-                resolve();
-              }
-            }
-          })
-          .catch(function () { });
-      }, 1200);
-    });
+  async function poll(id, holder) {
+    for (var tick = 0; tick < 900; tick++) {
+      await new Promise(function (resolve) { setTimeout(resolve, 1200); });
+      var result;
+      try {
+        var response = await fetch('result?id=' + encodeURIComponent(id), { cache: 'no-store' });
+        result = await response.json();
+      } catch (error) { continue; }
+      if (result.status === 'done') {
+        var said = String(result.text || '').trim();
+        sayAll(said);
+        notifyAway(document.title, said);
+        return;
+      }
+      if (result.status === 'error' || result.status === 'unknown') {
+        errorBubble('（' + (result.error || '找不到这条回话') + '）');
+        return;
+      }
+      holder.textContent = result.queued ? '… 排队中' : (result.busy ? '… 她在忙，忙完就回' : '… ' + (tick + 1) + 's');
+      hint.textContent = result.busy ? '她忙' : '在想';
+    }
+    throw new Error('等太久了，点重试继续等');
   }
 
-  /** 真正递一句话：先按你看到的样子画出来，再送到她那边等回话。 */
-  function deliver(text, shown) {
-    bubble(shown || text, true);
-    var holder = bubble('… 0s', false, 'pending');
-    send.disabled = true; busy = true;
-    setFish('thinking');
-    hint.textContent = '在想';
-    fetch('say', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
-        if (!res.ok || !res.body || !res.body.id) {
-          if (holder.parentElement) holder.parentElement.remove();
-          errorBubble('（没接上：' + ((res.body && res.body.error) || '未知错误') + '）', text);
-          input.value = text; autosize();
+  var OUTBOX_PREFIX = 'an.outbox:' + document.documentElement.dataset.anScope + ':' + selectedWorld + ':';
+  var OUTBOX_MAX = 20;
+  var OUTBOX_RETRY_MS = 30 * 60 * 1000;
+  var pendingInPage = new Map();
+
+  function loadOutbox() {
+    var entries = new Map(pendingInPage);
+    try {
+      for (var key of Object.keys(localStorage)) {
+        if (!key.startsWith(OUTBOX_PREFIX)) continue;
+        var one = JSON.parse(localStorage.getItem(key) || 'null');
+        if (one && key === OUTBOX_PREFIX + one.id && one.text && Number.isFinite(one.at)) entries.set(one.id, one);
+      }
+    } catch (error) {}
+    return Array.from(entries.values()).sort(function (a, b) { return a.at - b.at; });
+  }
+
+  function savePending(entry) {
+    pendingInPage.set(entry.id, entry);
+    try { localStorage.setItem(OUTBOX_PREFIX + entry.id, JSON.stringify(entry)); } catch (error) {}
+  }
+
+  function forgetPending(entry) {
+    pendingInPage.delete(entry.id);
+    try { localStorage.removeItem(OUTBOX_PREFIX + entry.id); } catch (error) {}
+  }
+
+  async function sendPending(entry) {
+    var holder = bubble('… 排队中', false, 'pending');
+    try {
+      if (!entry.jobId) {
+        if (Date.now() - entry.at >= OUTBOX_RETRY_MS) {
+          errorBubble('（超过补发时限，送达情况未知）');
+          forgetPending(entry);
           return;
         }
-        return poll(res.body.id, holder);
-      })
-      .catch(function () {
-        if (holder.parentElement) holder.parentElement.remove();
-        errorBubble('（这次没连上，点重发）', text);
-        input.value = text; autosize();
-        setFish('off');
-      })
-      .then(function () {
-        send.disabled = false; busy = false;
-        // 只有还停在「想」才恢复成「通着」；上面 catch 已经设了「连不上」就别覆盖
-        if (fishState === 'thinking') setFish('ok');
-        hint.textContent = '';
-      });
+        var response = await fetch('say', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text: entry.text, clientId: entry.id })
+        });
+        var result = await response.json();
+        if (!response.ok || !result.id) {
+          if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+            errorBubble('（' + (result.error || '没接上') + '）');
+            forgetPending(entry);
+            return;
+          }
+          throw new Error(result.error || '没接上');
+        }
+        entry.jobId = result.id;
+        savePending(entry);
+      }
+      await poll(entry.jobId, holder);
+      forgetPending(entry);
+    } finally {
+      holder.remove();
+    }
+  }
+
+  async function flushOutbox() {
+    if (busy) return;
+    var entry = loadOutbox()[0];
+    if (!entry) return;
+    busy = send.disabled = true;
+    setFish('thinking');
+    try {
+      do {
+        await sendPending(entry);
+        entry = loadOutbox()[0];
+      } while (entry);
+    } catch (error) {
+      setFish('off');
+      errorBubble('（' + (error.message || '没接上') + '）', flushOutbox);
+    } finally {
+      busy = send.disabled = false;
+      if (fishState === 'thinking') setFish('ok');
+      hint.textContent = '';
+    }
+  }
+
+  function deliver(text, shown) {
+    if (loadOutbox().length >= OUTBOX_MAX) {
+      errorBubble('（待发消息太多，请先重试）', flushOutbox);
+      input.value = text; autosize();
+      return;
+    }
+    var bytes = crypto.getRandomValues(new Uint8Array(12));
+    var id = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    savePending({ id: id, text: text, at: Date.now() });
+    bubble(shown || text, true);
+    void flushOutbox();
   }
 
   function submit() {
     var text = input.value.trim();
-    if (!text) return;
+    if (!text || busy) return;
     input.value = ''; autosize();
     deliver(text);
   }
@@ -2073,7 +2119,7 @@
 
   // ---- 聊天记录（读她世界的 conversations，按天）----
   var historyScope = 'shore';
-  var historyState = { day: '', items: [], hasMore: false, loading: false };
+  var historyState = { day: '', cursor: null, loading: false };
 
   function dayDate(day) {
     return new Date(day + 'T00:00:00');
@@ -2222,7 +2268,7 @@
     var searchRow = document.querySelector('.search-row');
     if (!detail || !logBox) return;
 
-    historyState = { day: day, items: [], hasMore: false, loading: true };
+    historyState = { day: day, cursor: null, loading: true };
     if (list) list.hidden = true;
     if (tip) tip.hidden = true;
     if (scopeRow) scopeRow.hidden = true;
@@ -2237,15 +2283,14 @@
       .then(function (j) {
         logBox.innerHTML = '';
         var items = (j && j.items) || [];
-        historyState.items = items;
-        historyState.hasMore = Boolean(j && j.hasMore);
+        historyState.cursor = j && j.nextCursor;
         historyState.loading = false;
         if (!items.length) { logBox.textContent = '这天没有记录'; return; }
         items.forEach(function (one) {
           paint(String(one.text || ''), one.who === 'me', null, one.at, logBox);
         });
         logBox.scrollTop = 0;
-        if (more) more.hidden = !historyState.hasMore;
+        if (more) more.hidden = !historyState.cursor;
       })
       .catch(function () {
         logBox.textContent = '读不到（可能没连上）';
@@ -2255,21 +2300,19 @@
 
   /** 往上翻：取比当前最早那条更早的 100 条，插到前面，滚动位置不跳。 */
   function loadOlderHistory() {
-    if (!historyState.hasMore || historyState.loading || !historyState.day) return;
+    if (!historyState.cursor || historyState.loading || !historyState.day) return;
     var logBox = document.getElementById('h-log');
     var more = document.getElementById('h-more');
-    if (!logBox || !historyState.items.length) return;
+    if (!logBox) return;
     historyState.loading = true;
     if (more) more.textContent = '正在取更早的…';
-    var oldest = historyState.items[0].at;
     var keep = logBox.scrollHeight;
 
-    fetch('history?day=' + encodeURIComponent(historyState.day) + '&scope=' + historyScope + '&limit=100&before=' + oldest, { cache: 'no-store' })
+    fetch('history?day=' + encodeURIComponent(historyState.day) + '&scope=' + historyScope + '&limit=100&cursor=' + encodeURIComponent(historyState.cursor), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var older = (j && j.items) || [];
-        historyState.items = older.concat(historyState.items);
-        historyState.hasMore = Boolean(j && j.hasMore);
+        historyState.cursor = j && j.nextCursor;
         historyState.loading = false;
         if (older.length) {
           var stage = document.createElement('div');
@@ -2283,7 +2326,7 @@
         }
         if (more) {
           more.textContent = '↑ 上滑加载更早的';
-          more.hidden = !historyState.hasMore;
+          more.hidden = !historyState.cursor;
         }
       })
       .catch(function () {
@@ -2889,7 +2932,10 @@
   });
 
   document.getElementById('b-apply-home').addEventListener('click', function (event) {
-    run(event.target, function () { return postWorld('apply-home', {}); }, '已让她把家会话重新应用并压缩');
+    run(event.target, function () { return postWorld('apply-home', {}); }, '应用设置已排队');
+  });
+  document.getElementById('b-compact-home').addEventListener('click', function (event) {
+    run(event.target, function () { return postWorld('compact-home', {}); }, '压缩家会话已排队');
   });
 
   // 把「怎么回我一个表情」这件事直接讲给她听：不改她的世界提示词，用一次对话教会
@@ -3187,6 +3233,8 @@
 
   check(2);
   setInterval(function () { check(2); }, 30000);
+  // 上次可能有消息没确认送达（比如发完就大退），进来先补发
+  flushOutbox();
 
   // 这个壳到底什么版本：小屋/相册白屏时，这行字能立刻说明问题
   try {

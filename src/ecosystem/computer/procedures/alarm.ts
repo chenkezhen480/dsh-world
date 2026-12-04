@@ -24,7 +24,7 @@ export function createAlarmFacts(deps: { library: ProcedureLibrary; browser: Pic
       const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error(`超过 ${Math.max(1, Math.ceil(left / 1000))} 秒`)); }, left); });
       try {
         const kept = deps.library.kept(path);
-        const outcome = await Promise.race([deps.browser.scratch((page, signal) => runVersions(procedure, kept, {}, page, AbortSignal.any([signal, controller.signal])), controller.signal), late]);
+        const outcome = await Promise.race([deps.browser.scratch((page, signal) => runVersions(procedure, kept, {}, page, { onAlarm: true, signal: AbortSignal.any([signal, controller.signal]) }), controller.signal), late]);
         noteRun(deps.library, path, outcome);
         if (!outcome.result.ok) broken = true;
         lines.push(summaryLine(outcome.ran, outcome.result) + (outcome.fallback ? `（最新版没跑通，用的第 ${outcome.fallback.version} 版）` : ''));

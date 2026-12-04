@@ -443,7 +443,6 @@ public static class Desk {
   }
   static readonly ManualResetEventSlim inputStopped = new ManualResetEventSlim();
   public static readonly Action StopInput = () => inputStopped.Set();
-  public static void ResumeInput() { inputStopped.Reset(); }
   static void WaitInput(int ms) {
     if (inputStopped.Wait(ms)) throw new OperationCanceledException("input stopped by the partner");
   }
@@ -698,7 +697,8 @@ public static class Sign {
   /** Where the button is on the capsule, for the click; empty once she has been stopped. */
   static Rectangle button = Rectangle.Empty;
   static Rectangle glowAt = Rectangle.Empty;
-  static long lastEscape;
+  [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+  static ulong lastEscape;
   static double scale = 1, phase;
   static int S(double v) { return (int)Math.Round(v * scale); }
 
@@ -800,8 +800,8 @@ public static class Sign {
     try {
       // LLKHF_INJECTED: a key she sent herself in foreground mode is not the partner asking her to stop.
       if (code >= 0 && active && w.ToInt64() == 0x100 && Marshal.ReadInt32(l) == 27 && (Marshal.ReadInt32(l, 8) & 0x10) == 0) {
-        long now = Environment.TickCount;
-        if (lastEscape != 0 && now - lastEscape < 500) { lastEscape = 0; capsule.BeginInvoke((MethodInvoker)Halt); } else lastEscape = now;
+        ulong now = GetTickCount64();
+        if (lastEscape != 0 && now >= lastEscape && now - lastEscape < 500) { lastEscape = 0; capsule.BeginInvoke((MethodInvoker)Halt); } else lastEscape = now;
       }
     } catch { }
     return CallNextHookEx(IntPtr.Zero, code, w, l);
@@ -959,7 +959,6 @@ function Run($op, $a) {
     'screen' { return [Desk]::Screen([string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int[]]@($a.marks | Where-Object { $null -ne $_ })) }
     'stroke' { [Desk]::Stroke([long]$a.hwnd, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
     'rstroke' { [Desk]::RealStroke([long]$a.foreground, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
-    'resumeInput' { [Desk]::ResumeInput(); return @{} }
     'rclick' { [Desk]::RealClick([long]$a.foreground, [int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold, 0); return @{} }
     'rtype' { [Desk]::RealType([long]$a.foreground, $a.x, $a.y, [string]$a.text, [bool]$a.submit); return @{} }
     'rkey' { [Desk]::RealKey([long]$a.foreground, [int]$a.vk, [int[]]@($a.modifiers | Where-Object { $null -ne $_ }), [int]$a.hold); return @{} }

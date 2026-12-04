@@ -62,13 +62,13 @@ export function isRunning(name: string): Promise<boolean> {
   });
 }
 
-/** Waits for the program's window to show up; when none says it is, a single new window is taken for it. */
-async function appear(list: () => Promise<Listed[]>, find: (windows: Listed[]) => Listed[], before: Set<number>, appearMs: number): Promise<Listed[]> {
+/** Waits for a window that matches the requested program. */
+async function appear(list: () => Promise<Listed[]>, find: (windows: Listed[]) => Listed[], appearMs: number): Promise<Listed[]> {
   for (const deadline = Date.now() + appearMs; ;) {
     const windows = await list();
     const mine = find(windows);
     if (mine.length) return mine;
-    if (Date.now() >= deadline) { const fresh = windows.filter(entry => !before.has(entry.hwnd)); return fresh.length === 1 ? fresh : []; }
+    if (Date.now() >= deadline) return [];
     await pause(Math.min(500, appearMs));
   }
 }
@@ -93,13 +93,12 @@ export async function reach(name: string, windows: Listed[], deps: {
   // The Start menu tells a renamed program by its file; one that cannot be listed leaves the tray to try, and is said when it was needed.
   let unlisted: string | undefined;
   const entry = startApp(await deps.apps().catch(error => { unlisted = errorText(error); return []; }), name);
-  /** Her name for it, else what the Start menu calls it, else its executable or Store id. */
-  const find = (list: Listed[], called: string) => { const own = windowsNamed(list, called); return own.length || !entry ? own : windowsOf(list, entry); };
+  const find = (list: Listed[]) => entry ? windowsOf(list, entry) : windowsNamed(list, name);
   const known = entry ? windowsOf(windows, entry) : [];
   if (known.length) return { windows: known, via: 'open', name };
-  const before = new Set(windows.map(each => each.hwnd)), seconds = deps.appearMs / 1000;
+  const seconds = deps.appearMs / 1000;
   if (await deps.tray(name)) {
-    const shown = await appear(deps.list, list => find(list, name), before, deps.appearMs);
+    const shown = await appear(deps.list, find, deps.appearMs);
     if (!shown.length) throw new Error(`点了 ${name} 的托盘图标，但 ${seconds} 秒内没有出现它的窗口`);
     return { windows: shown, via: 'tray', name };
   }
@@ -109,7 +108,7 @@ export async function reach(name: string, windows: Listed[], deps: {
   const exe = executable(entry.appId);
   if (exe && await deps.running(exe)) throw new Error(`${entry.name} 开着，但没有窗口，托盘里也找不到它的图标；再启动会多开一个，所以不启动。请伙伴把它打开。`);
   await deps.launch(entry.appId);
-  const launched = await appear(deps.list, list => find(list, entry.name), before, deps.appearMs);
+  const launched = await appear(deps.list, find, deps.appearMs);
   if (!launched.length) throw new Error(`${entry.name} 启动了，但 ${seconds} 秒内没有出现窗口；过一会儿再 desktop open 它`);
   return { windows: launched, via: 'launch', name: entry.name };
 }

@@ -1,0 +1,28 @@
+name: Main release
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-history:
+    name: Main release history
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Keep PR 97 out of main
+        shell: bash
+        run: |
+          history=$(git rev-list HEAD)
+          if grep -Fxq 'c83c78c337814f6b2ddd97fc24522380dce444d8' <<< "$history"; then
+            echo '::error::PR #97 stays on dev. Prepare the release from main with a clean commit.'
+            exit 1
+          fi

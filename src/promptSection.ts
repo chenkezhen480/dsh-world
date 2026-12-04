@@ -2,10 +2,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session } from '@deepseek-ai/dsh-session';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import { readPersona, renderPersona } from './persona.ts';
-import { renderSelf } from './self.ts';
+import { DEFAULT_SELF_MAX_CHARS, renderSelf } from './self.ts';
 import { belongsToWorld, inWorld } from './sourceArchive.ts';
 import type { WorldConfig } from './types.ts';
-import { readTemplate, renderWorldPrompt, type WorldNames, type WorldPrompt } from './worldPrompt.ts';
+import { readTemplate, renderWorldPrompt, type WorldNames, type WorldPrompt, type WorldSelfPrompt } from './worldPrompt.ts';
 import { syncBetweenSteps } from './worldScope.ts';
 
 // The complete prompt uses DSH's section name, so the request guard reads ownership from the assembly context.
@@ -27,11 +27,13 @@ export interface WorldPromptSource {
   elsewhere?: import('./elsewhere.ts').Elsewhere;
   /** Optional console text, read at the first step of a conversation turn. */
   turnPrompt?(): string;
+  /** Read with the self file whenever the prompt is refreshed. */
+  selfMaxChars?(): number;
   /** Her partner's own accounts on other apps (`channel:id`), so her memory says it was them. */
   partnerAccounts?(): ReadonlySet<string>;
 }
 /** Her persona, template and 「我」 as last read for one session. */
-interface Sources { persona: string; names: WorldNames; template: string; self?: { file: string; text: string } }
+interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt }
 interface Entry { text?: string; sources?: Sources; reload: boolean; restart: boolean; disposeSync: () => void; disposePrompt?: () => void }
 
 /** Replace the system prompt only for this world's preset and workspace. */
@@ -40,12 +42,13 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
   const agents = new WeakMap<Session, Agent>();
   function readSources(): Sources {
     const template = readTemplate(world.prompt.file);
+    const maxChars = world.selfMaxChars?.() ?? config.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS;
     if (template.error) deps.logger.warn(`dsh-world: ${template.error}`);
     return {
       persona: world.prompt.persona ? renderPersona(readPersona(world.prompt.persona)) : '',
       names: world.names?.() ?? world.prompt.names,
       template: template.text,
-      ...(config.selfFile ? { self: { file: config.selfFile, text: renderSelf(config.selfFile) } } : {}),
+      ...(config.selfFile ? { self: { file: config.selfFile, text: renderSelf(config.selfFile, maxChars), maxChars } } : {}),
     };
   }
   /**

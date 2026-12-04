@@ -51,6 +51,7 @@ export function createAdapterSupervisor(deps: AdapterSupervisorDeps) {
   const spawnProcess = deps.spawnProcess ?? spawn;
   const minDelay = deps.minDelayMs ?? 1000, maxDelay = deps.maxDelayMs ?? 30_000;
   let child: ChildProcess | undefined;
+  let builder: ChildProcess | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false, replacing = false, needsHuman = false, started = false, failures = 0, restarts = 0;
   /** `rebuilt`: the last start came right after a build, so needing one again means building cannot help. */
@@ -78,27 +79,30 @@ export function createAdapterSupervisor(deps: AdapterSupervisorDeps) {
     if (rebuilt) return halted(`原生桥刚重新构建过，仍然对不上它的源码；${BUILD_BY_HAND}`);
     let fd: number;
     try { fd = openSync(deps.logFile, 'a'); } catch (cause) { return halted(`原生桥需要重新构建，但写不了适配器日志：${String(cause)}`); }
-    let builder: ChildProcess;
-    try { builder = spawnProcess('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', buildScript, '-OutDir', join(dirname(deps.config), 'engine')], { stdio: ['ignore', fd, fd], windowsHide: true }); }
+    let current: ChildProcess;
+    try { current = spawnProcess('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', buildScript, '-OutDir', join(dirname(deps.config), 'engine')], { stdio: ['ignore', fd, fd], windowsHide: true }); }
     catch (cause) { return halted(`原生桥需要重新构建，自动构建没能启动：${String(cause)}；${BUILD_BY_HAND}`); }
     finally { closeSync(fd); }
+    builder = current;
     building = true;
     deps.log('dsh-world WeChat adapter: the native bridge no longer matches its source; building it again');
-    let done = false;
-    const finish = (ok: boolean) => {
-      if (done) return;
-      done = true; building = false;
-      // Stopped meanwhile, or started again by the module, which already launched it.
-      if (stopped || child) return;
-      if (!ok) return halted(`原生桥需要重新构建，自动构建没成功（详情在 wechat-adapter.log）；${BUILD_BY_HAND}`);
-      rebuilt = true;
-      launch();
-    };
-    builder.once('exit', code => finish(code === 0));
-    builder.once('error', () => finish(false));
+    exited = new Promise<void>(resolve => {
+      const finish = (ok: boolean) => {
+        if (builder !== current) return;
+        builder = undefined;
+        building = false;
+        resolve();
+        if (stopped || child) return;
+        if (!ok) return halted(`原生桥需要重新构建，自动构建没成功（详情在 wechat-adapter.log）；${BUILD_BY_HAND}`);
+        rebuilt = true;
+        launch();
+      };
+      current.once('exit', code => finish(code === 0));
+      current.once('error', () => finish(false));
+    });
   }
   function launch(): void {
-    if (stopped) return;
+    if (stopped || child || builder) return;
     for (const [what, path] of [['Python', deps.python], ['适配器配置', deps.config], ['适配器脚本', script]] as const) {
       if (!existsSync(path)) return fail(`${what}不存在：${path}`);
     }
@@ -149,7 +153,7 @@ export function createAdapterSupervisor(deps: AdapterSupervisorDeps) {
   }
   async function halt(): Promise<void> {
     if (timer) { clearTimeout(timer); timer = undefined; }
-    const running = child;
+    const running = child ?? builder;
     if (!running) return;
     killTree(running);
     await Promise.race([exited, new Promise<void>(resolve => { setTimeout(resolve, 5000).unref?.(); })]);

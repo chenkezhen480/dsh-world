@@ -181,11 +181,11 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     const failures = [...authors.failures(), ...[...scopeFailures].map(([sourceId, message]) => ({ sourceId, message }))];
     return { state: failures.length ? 'partial' : 'ready', failures, checkedAt };
   }
-  function readCursor(cursor: string, hash: string, files: string): CursorState {
+  function readCursor(cursor: string, hash: string, files: string, revisions: number): CursorState {
     let parsed: Partial<CursorState>;
     try { parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Partial<CursorState>; } catch { throw new MemoryError('invalidCursor', '翻页游标无效'); }
     if (typeof parsed.hash !== 'string' || !Number.isSafeInteger(parsed.upTo) || !Number.isSafeInteger(parsed.revisions) || typeof parsed.files !== 'string' || !Number.isSafeInteger(parsed.offset) || parsed.offset! < 0) throw new MemoryError('invalidCursor', '翻页游标无效');
-    if (parsed.hash !== hash || parsed.revisions !== store.snapshot().revisions || parsed.files !== files) throw new MemoryError('cursorExpired', '查询条件、访问范围或资料已经变化，请重新查询（cursorExpired）');
+    if (parsed.hash !== hash || parsed.revisions !== revisions || parsed.files !== files) throw new MemoryError('cursorExpired', '查询条件、访问范围或资料已经变化，请重新查询（cursorExpired）');
     return parsed as CursorState;
   }
   const cursorOf = (state: CursorState) => Buffer.from(JSON.stringify(state)).toString('base64url');
@@ -269,8 +269,9 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     }
     const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort()]));
     const files = sha(all.map(doc => doc.sourceId + doc.ref).sort().join('\n'));
-    const resumed = params.cursor ? readCursor(params.cursor, hash, files) : undefined;
-    const upTo = resumed?.upTo ?? store.snapshot().head, offset = resumed?.offset ?? 0;
+    const { head, revisions } = store.snapshot();
+    const resumed = params.cursor ? readCursor(params.cursor, hash, files, revisions) : undefined;
+    const upTo = resumed?.upTo ?? head, offset = resumed?.offset ?? 0;
     const want = offset + params.limit + 1;
     let candidates: Candidate[];
     let total: number;
@@ -290,10 +291,11 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     // Membership is asked again on what is about to be returned: a session that left the scope meanwhile is refused, not trimmed.
     for (const { item } of page) if (item.kind === 'conversation' && item.origin?.sessionId && !canSee(item.origin.sessionId)) throw new MemoryError('scopeChanged', '查询期间可读范围变了，请重新查询');
     const remaining = Math.max(0, total - offset - page.length);
+    if (store.snapshot().revisions !== revisions) throw new MemoryError('cursorExpired', '查询期间资料已经变化，请重新查询（cursorExpired）');
     return {
       items: page.map(candidate => withRelations(project(candidate, params), all)),
       remaining,
-      ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions: store.snapshot().revisions, files, offset: offset + page.length }) } : {}),
+      ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions, files, offset: offset + page.length }) } : {}),
       coverage: status(), search: { method: params.query ? 'scan' : 'browse', elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
     };
   }

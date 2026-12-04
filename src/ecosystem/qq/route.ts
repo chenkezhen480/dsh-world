@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
-import type { ConsoleDoors } from './panel.ts';
 import { MAX_BATCH_MS } from '../qq-native/batch.ts';
 
 /**
@@ -8,22 +7,13 @@ import { MAX_BATCH_MS } from '../qq-native/batch.ts';
  * by the console's `/dsh-world` prefix (the host matches the longer one first).
  *
  * Read:  GET  …/qq/native    her own OneBot channel: is it connected, what has it seen, is it replying
- *        GET  …/qq/console   SnowLuma's console address, with a session token already traded for the
- *                                     panel password
  * Write: POST …/qq/native    { autoReply?, bridge?: { port? }, mutedUntil?, allowPrivate?, allowGroups?,
- *                                     batchQuietMs?, startSnowluma? } the channel's switches, applied together; a new bridge
+ *                                     batchQuietMs?, ... } the channel's switches, applied together; a new bridge
  *                                     port restarts the balcony on the spot
- *        POST …/qq/panel-password  { username, password } remembers SnowLuma's panel password and
- *                                     trades it for a session token right away
+ *        POST …/qq/bridge-line returns the balcony launch command containing its local token (write-guarded)
  *
  * Writes require the `x-dsh-world` header: a cross-site page cannot add it (that would trigger a preflight,
  * and no preflight is answered here).
- *
- * There used to be a second half here — start/stop/halt/bind/unbind for the standalone `qq-bridge` process.
- * That process is gone (the channel now lives inside this plugin), so those doors went with it. The route is
- * registered whether or not the channel is switched on: `/native` answers `null` when it is off, and the
- * console door has nothing to do with it — which is why removing the bridge's config did not have to take
- * this endpoint down with it.
  */
 
 export const WRITE_HEADER = 'x-dsh-world';
@@ -38,7 +28,7 @@ function allowed(req: IncomingMessage, allowedHosts: readonly string[]): boolean
 
 /**
  * What the panel may change about her own channel: replying, the balcony's port, staying quiet until a time
- * (`null` speaks again at once), who may talk to her, and starting SnowLuma once by hand.
+ * (`null` speaks again at once), and who may talk to her.
  */
 export interface NativePatch {
   autoReply?: boolean;
@@ -55,11 +45,12 @@ export interface NativePatch {
   wsUrl?: string;
   accessToken?: string;
   ownerQQ?: string;
-  supervise?: boolean;
-  snowlumaHome?: string;
-  startSnowluma?: true;
+  clientPath?: string;
+  webuiUrl?: string;
 }
 type SetNative = (patch: NativePatch) => unknown;
+type LaunchClientResult = { ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string };
+type LaunchClient = (rawPath?: unknown) => Promise<LaunchClientResult> | LaunchClientResult;
 
 /** A whitelist from the panel: QQ numbers as strings or numbers, blanks dropped; an empty list lets nobody in. */
 function qqNumbers(raw: unknown, key: string): string[] | string {
@@ -121,7 +112,7 @@ function aliases(raw: unknown, key: string): Record<string, string> | string {
   return map;
 }
 
-async function write(doors: ConsoleDoors | undefined, path: string, body: Record<string, unknown> | undefined, setNative?: SetNative): Promise<JsonResult | undefined> {
+async function write(path: string, body: Record<string, unknown> | undefined, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient): Promise<JsonResult | undefined> {
   switch (path) {
     case '/native': {
       if (!setNative) return bad('原生通道没有接上');
@@ -185,15 +176,23 @@ async function write(doors: ConsoleDoors | undefined, path: string, body: Record
         if (body.groupTrigger !== 'mention' && body.groupTrigger !== 'all') return bad('groupTrigger 只能是 mention 或 all');
         patch.groupTrigger = body.groupTrigger;
       }
-      if (body?.supervise !== undefined) {
-        if (typeof body.supervise !== 'boolean') return bad('supervise 要是一个开关（true/false）');
-        patch.supervise = body.supervise;
+      if (body?.clientPath !== undefined) {
+        if (typeof body.clientPath !== 'string' || body.clientPath.length > 512) return bad('clientPath 要是 512 字以内的字符串');
+        patch.clientPath = body.clientPath.trim().replace(/^"(.*)"$/, '$1');
       }
-      if (body?.snowlumaHome !== undefined) {
-        if (typeof body.snowlumaHome !== 'string' || body.snowlumaHome.length > 512) return bad('snowlumaHome 要是 512 字以内的路径字符串');
-        patch.snowlumaHome = body.snowlumaHome.trim();
+      if (body?.webuiUrl !== undefined) {
+        if (typeof body.webuiUrl !== 'string' || body.webuiUrl.length > 512) return bad('webuiUrl 要是 512 字以内的字符串');
+        const rawUrl = body.webuiUrl.trim();
+        if (rawUrl) {
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return bad('webuiUrl 协议只能是 http: 或 https:');
+          } catch {
+            return bad('webuiUrl 不是合法的网址');
+          }
+        }
+        patch.webuiUrl = rawUrl;
       }
-      if (body?.startSnowluma === true) patch.startSnowluma = true;
       // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
       const rawBridge = body?.bridge;
       if (rawBridge !== undefined) {
@@ -206,24 +205,24 @@ async function write(doors: ConsoleDoors | undefined, path: string, body: Record
       if (!Object.keys(patch).length) return bad('至少要给一个有效的配置项（如 autoReply、allowPrivate、allowGroups、wsUrl、ownerQQ、groupTrigger 等）');
       return ok(setNative(patch));
     }
-    case '/open': {
-      if (!doors) return bad('控制台地址没有接上');
-      // 只剩一扇门了：桥的控制台随桥一起拆掉了。
-      if (body?.kind !== 'snowluma') return bad('kind 只能是 snowluma');
-      return ok(await doors.open('snowluma'));
+    case '/bridge-line': {
+      if (!bridgeLine) return bad('原生通道没有接上');
+      return ok({ line: bridgeLine() });
     }
-    case '/panel-password': {
-      if (!doors) return bad('控制台地址没有接上');
-      const username = typeof body?.username === 'string' ? body.username.trim() : '';
-      const password = typeof body?.password === 'string' ? body.password : '';
-      if (password === '') return bad('密码不能为空');
-      return ok({ snowluma: await doors.remember(username, password) });
+    case '/launch-client': {
+      if (!launchClient) return bad('原生通道没有接上');
+      if (body?.clientPath !== undefined && (typeof body.clientPath !== 'string' || body.clientPath.length > 512)) {
+        return bad('clientPath 要是 512 字以内的字符串');
+      }
+      const res = await launchClient(body?.clientPath);
+      if (res?.error) return bad(res.error);
+      return ok(res);
     }
     default: return undefined;
   }
 }
 
-export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], doors?: ConsoleDoors, native?: () => unknown, setNative?: SetNative) {
+export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], native?: () => unknown, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient) {
   const prefix = worldPrefix + '/qq';
   return {
     kind: 'prefix' as const, path: prefix,
@@ -240,14 +239,6 @@ export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [
           sendJson(res, ok(native?.() ?? null));
           return;
         }
-        if (req.method === 'GET' && path === '/console') {
-          if (!doors) {
-            sendJson(res, { status: 404, body: { error: '控制台地址没有接上' } });
-            return;
-          }
-          sendJson(res, ok({ snowluma: await doors.snowluma() }));
-          return;
-        }
         if (req.method !== 'POST') {
           sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } });
           return;
@@ -257,7 +248,7 @@ export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [
           return;
         }
         const body = jsonObject(await readBody(req, MAX_BODY_BYTES));
-        const result = await write(doors, path, body, setNative);
+        const result = await write(path, body, setNative, bridgeLine, launchClient);
         sendJson(res, result ?? { status: 404, body: { error: 'not found' } });
       } catch (error) {
         sendJson(res, { status: 500, body: { error: String(error instanceof Error ? error.message : error) } });

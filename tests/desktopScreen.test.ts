@@ -15,7 +15,7 @@ type Args = Record<string, unknown>;
 const GAME = { hwnd: 656506, owner: 0, pid: 28624, exe: 'StarRail', title: '崩坏：星穹铁道', minimized: false, width: 2560, height: 1600 };
 
 /** Two helpers: `hands` (administrator: pictures, real input, the sign) and `eyes` (ordinary: windows and starting programs). */
-function helpers(windows = [GAME]) {
+function helpers(windows: (typeof GAME & { appId?: string })[] = [GAME]) {
   const calls: [string, string, Args][] = [];
   let picture = 0, foreground = 1;
   let nextForeground: number | undefined;
@@ -24,7 +24,7 @@ function helpers(windows = [GAME]) {
     if (op === 'windows') return { windows, foreground };
     if (op === 'apps') return { apps: [{ name: '记事本', appId: 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App' }] };
     if (op === 'tray') return { result: 'missing' };
-    if (op === 'launch') { windows = [...windows, { hwnd: 77, owner: 0, pid: 7, exe: 'Notepad', title: '无标题 - 记事本', minimized: false, width: 800, height: 600 }]; return {}; }
+    if (op === 'launch') { windows = [...windows, { hwnd: 77, owner: 0, pid: 7, exe: 'Notepad', title: '无标题 - 记事本', appId: 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App', minimized: false, width: 800, height: 600 }]; return {}; }
     if (op === 'refocus') return { refocused: true };
     // A screen of 2560×1600 whose left edge is at -2560 (a second monitor on the left), pictured 1280 wide.
     if (op === 'screen') {
@@ -118,7 +118,7 @@ test('a focus switch while the screenshot is being returned cannot reassign the 
   assert.equal(h.by('hands').filter(([op]) => op === 'rclick').length, 0);
 });
 
-test('stopping then resuming cannot dispatch a swipe queued before or during its focus check', async () => {
+test('stopping cannot dispatch a swipe queued before or during its focus check', async () => {
   const h = helpers();
   let started!: () => void, finish!: () => void;
   const entered = new Promise<void>(resolve => { started = resolve; });
@@ -135,12 +135,11 @@ test('stopping then resuming cannot dispatch a swipe queued before or during its
   const queued = assert.rejects(screen.act(swipe), new Error(STOPPED));
   await entered;
   assert.equal(screen.halt().cut, true);
-  screen.release();
+  await assert.rejects(screen.act(swipe), new Error(STOPPED));
   finish();
   await Promise.all([active, queued]);
   assert.equal(h.by('hands').filter(([op]) => op === 'rstroke').length, 0);
-  await screen.act(swipe);
-  assert.deepEqual(h.by('hands').map(([op]) => op).filter(op => op === 'resumeInput' || op === 'rstroke'), ['resumeInput', 'rstroke']);
+  await assert.rejects(screen.act(swipe), new Error(STOPPED));
 });
 
 test('Windows input visits short waypoints, releases on stop and types only into the activated target', { skip: process.platform !== 'win32' }, () => {
@@ -166,6 +165,7 @@ public static class StrokeTest {
   static void KeyEvent(ushort vk, ushort scan, uint flags) { Events.Add(Front + "/" + vk + "/" + scan + "/" + flags); }
 ${travel}
 ${input}
+  public static void ClearTestStop() { inputStopped.Reset(); }
 }`;
   const encodedSource = Buffer.from(source, 'utf8').toString('base64');
   const script = `$ErrorActionPreference = 'Stop'
@@ -183,7 +183,7 @@ catch { if ($_.Exception.InnerException -isnot [OperationCanceledException]) { t
 try { [StrokeTest]::RealStroke(1, $xs, $ys, $false, 0, 20); throw 'stroke restarted before release' }
 catch { if ($_.Exception.InnerException -isnot [OperationCanceledException]) { throw } }
 [StrokeTest]::Events.Count
-[StrokeTest]::ResumeInput()
+[StrokeTest]::ClearTestStop()
 [StrokeTest]::StopOnMove = $false
 try { [StrokeTest]::RealStroke(2, $xs, $ys, $false, 0, 20); throw 'stroke used stale foreground' }
 catch { if ($_.Exception.InnerException.Message -ne 'foreground window changed') { throw } }
@@ -232,8 +232,7 @@ test('the whole screen is recorded and reviewed the same way, and the partner\'s
   assert.deepEqual(screen.halt(), { cut: false, recording: false });
   await assert.rejects(screen.act({ action: 'click', x: 1, y: 1 }), new Error(STOPPED));
   assert.match((await screen.act({ action: 'review', at: 2 })).text, /第 2s 的那一帧/);
-  screen.release();
-  await screen.act({ action: 'click', x: 1, y: 1 });
+  await assert.rejects(screen.act({ action: 'click', x: 1, y: 1 }), new Error(STOPPED));
 });
 
 test('the module turns foreground mode on only once the administrator helper is up, and her tool follows the mode', async t => {
@@ -248,14 +247,14 @@ test('the module turns foreground mode on only once the administrator helper is 
   assert.equal(await module.setForeground(true), '先打开「我用电脑」');
   module.setDesktop(true);
   const background = module.revision();
-  assert.match(description(), /^用伙伴的电脑（后台模式）/);
+  assert.equal(description(), '看当前窗口截图，按图上位置操作。都先看清画面再动手。');
   assert.equal(await module.setForeground(true), '前台模式没有打开：伙伴没有同意管理员权限');
   assert.equal(module.foregroundOn(), false);
   refuse = undefined;
   assert.equal(await module.setForeground(true), undefined);
   assert.equal(module.foregroundOn(), true);
   assert.notEqual(module.revision(), background, 'her tools are registered again');
-  assert.match(description(), /^用伙伴的电脑（前台模式）：伙伴把电脑交给了我/);
+  assert.equal(description(), '看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。');
   const catalog = () => Promise.resolve(module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'computer_use')!.execute({} as never, {} as never)) as Promise<string>;
   assert.match(await catalog(), /^现在能用：page_\*（你自己的浏览器）、desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）、procedure_\*/);
   await module.setForeground(false);
@@ -267,4 +266,50 @@ test('the module turns foreground mode on only once the administrator helper is 
   module.setDesktop(false);
   assert.deepEqual([module.foregroundOn(), stoppedForeground], [false, 4], 'turning her use of the computer off ends foreground mode too');
   module.stop();
+});
+
+test('concurrent foreground requests share one start, and a late start cannot reopen it', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'computer-foreground-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const browser = { stop() {} };
+  let finish!: () => void;
+  const approval = new Promise<void>(resolve => { finish = resolve; });
+  let started = 0, stopped = 0;
+  const helper = { call: async () => ({}), running: () => true, stop: () => {} };
+  const module = createComputerModule({ worldDir, worldId: 'w', faults: new Faults(), store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform: 'win32', desktopDriver: () => helper,
+    foregroundDriver: () => ({ ...helper, start: async () => { started++; await approval; }, stop: () => { stopped++; } }) });
+  t.after(() => module.stop());
+  module.setDesktop(true);
+  const first = module.setForeground(true), second = module.setForeground(true);
+  await Promise.resolve();
+  assert.equal(started, 1);
+  await module.setForeground(false);
+  assert.equal(stopped, 1);
+  module.setDesktop(false);
+  module.setDesktop(true);
+  finish();
+  const results = await Promise.all([first, second]);
+  assert.ok(results.every(result => result));
+  assert.equal(module.foregroundOn(), false);
+});
+
+test('stopping during the first frame keeps the screen recorder from starting its background loop', async () => {
+  const h = helpers();
+  let reached!: () => void, finish!: () => void;
+  const entered = new Promise<void>(resolve => { reached = resolve; });
+  const capture = new Promise<void>(resolve => { finish = resolve; });
+  let frames = 0;
+  const hands = { call: async (op: string, args?: Args) => {
+    if (op === 'screen' && ++frames === 1) { reached(); await capture; }
+    return h.hands.call(op, args);
+  } };
+  const screen = createScreen({ hands, eyes: h.eyes, settleMs: 0, secondMs: 2 });
+  const rejected = assert.rejects(screen.act({ action: 'record', seconds: 4 }), new Error(STOPPED));
+  await entered;
+  assert.equal(screen.halt().cut, true);
+  finish();
+  await rejected;
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(frames, 1);
+  assert.equal(h.by('hands').filter(([op]) => op === 'rkey').length, 0);
+  screen.reset();
 });

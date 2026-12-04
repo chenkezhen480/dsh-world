@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { durableWrite } from './life/lifeStore.ts';
+import { readFileSync, statSync } from 'node:fs';
+import { durableWrite, writeWithFilePermissions } from './life/lifeStore.ts';
 import { validWorldId } from './worldRoutes.ts';
 
 /** The loader id of a world added from the console; the first world keeps whatever id its partner gave it. */
@@ -15,7 +15,8 @@ const said = (line: string) => line.trim() !== '' && !line.trimStart().startsWit
  */
 export function addWorldEntry(patchFile: string, worldId: string, companionName: string): void {
   if (!validWorldId(worldId)) throw new Error('世界的名字只能用字母、数字、- 和 _，以字母或数字开头，最多 64 个字符');
-  const before = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : '';
+  const existing = statSync(patchFile, { throwIfNoEntry: false });
+  const before = existing ? readFileSync(patchFile, 'utf8') : '';
   const lines = before.split(/\r?\n/);
   const rows = lines.filter(said);
   // A new profile's patch is the host's comment and an empty list; the list is what the first row replaces.
@@ -30,10 +31,12 @@ export function addWorldEntry(patchFile: string, worldId: string, companionName:
     `    - id: ${worldEntryId(worldId)}`,
     '      name: dsh-world',
     '      config:',
-    `        worldId: ${worldId}`,
+    `        worldId: ${/^(?:\d|true$|false$|null$)/i.test(worldId) ? JSON.stringify(worldId) : worldId}`,
     ...(companionName ? [`        companionName: ${JSON.stringify(companionName)}`] : []),
     '',
   ].join('\n');
   const kept = (emptyList ? before.replace(/^[ \t]*\[\][ \t]*\r?\n?/m, '') : before).replace(/\s*$/, '');
-  durableWrite(patchFile, kept ? `${kept}\n\n${row}` : row);
+  const next = kept ? `${kept}\n\n${row}` : row;
+  if (existing) writeWithFilePermissions(patchFile, next, patchFile);
+  else durableWrite(patchFile, next);
 }

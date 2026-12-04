@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { compactionThreshold, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, foldQuietWakes, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -44,11 +44,75 @@ test('compaction replays the conversation prefix minus tool calls and results, t
   // The tool is named after the summary, without its arguments or its result.
   assert.deepEqual(result.summary, [{ type: 'text', text: '第一段 第二段\n\n【压缩前用过的工具】work' }]);
   assert.match(JSON.stringify(request.messages.at(-1)), /执行上下文压缩.*当前时间：.*时区：Asia\/Seoul/);
+  assert.match(JSON.stringify(request.messages.at(-1)), /已完成.*未完成/);
   const context = handle.agent.session.deriveMessages();
   assert.ok(!context.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')));
   assert.equal(context.filter(message => message.role !== 'system').length, 1);
   assert.ok(handle.agent.session.snapshotEvents().some(event => event.type === 'tool/result'));
   assert.ok(handle.agent.session.snapshotEvents().some(event => event.type === 'plugin:dsh-world/compaction-request' as never));
+});
+test('an oversized summary falls back to smaller requests and commits just one replacement', async t => {
+  const attempts: string[] = [];
+  let allowMerge = false;
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose !== 'compaction') { yield* textResponse('收到'); return; }
+    const text = request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+    attempts.push(text);
+    if (text.length > 6_000) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'summary window exceeded' } } };
+      return;
+    }
+    if (text.includes('oldest') && !text.includes('newest')) { yield* textResponse('old summary'); return; }
+    if (text.includes('newest') && !text.includes('oldest')) { yield* textResponse('new summary'); return; }
+    assert.match(text, /old summary[\s\S]*new summary/);
+    if (!allowMerge) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return; }
+    yield* textResponse('combined summary');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', maxTokens: 128 }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('oversized-summary'), agentOptions: { provider: 'test', model: 'test' } });
+  for (const label of ['oldest', 'newest']) {
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: label + ' ' + '消息内容 '.repeat(650) }] }));
+    await agent.whenIdle();
+  }
+  const generation = agent.session.surface.replaceGeneration;
+  const original = agent.session.deriveMessages();
+  await assert.rejects(ctx.compaction.compactNow(agent, new AbortController().signal));
+  assert.equal(agent.session.surface.replaceGeneration, generation);
+  assert.deepEqual(agent.session.deriveMessages(), original);
+  assert.equal(attempts.length, 4);
+
+  allowMerge = true;
+  const result = await ctx.compaction.compactNow(agent, new AbortController().signal);
+  assert.equal(attempts.length, 8);
+  assert.match(attempts[0]!, /oldest[\s\S]*newest/);
+  assert.deepEqual(result?.summary, [{ type: 'text', text: 'combined summary' }]);
+  assert.equal(agent.session.surface.replaceGeneration, generation + 1);
+});
+test('automatic overflow recovery can split one long message and retry the original turn', async t => {
+  let conversationAttempts = 0, summaryAttempts = 0;
+  const { ctx, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') summaryAttempts++;
+    else if (++conversationAttempts === 1) { yield* textResponse('先聊一句'); return; }
+    const text = request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+    if (text.length > 6_000) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'window exceeded' } } };
+      return;
+    }
+    if (request.purpose !== 'compaction') { assert.match(text, /first half.*second half/s); yield* textResponse('接着说'); return; }
+    yield* textResponse(text.includes('LEFT') ? 'first half' : text.includes('RIGHT') ? 'second half' : 'first half, then second half');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'UTC', maxTokens: 128 }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('oversized-turn'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '前面的短消息' }] }));
+  await agent.whenIdle();
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'LEFT ' + '消息内容 '.repeat(1300) + ' RIGHT' }] }));
+  await agent.whenIdle();
+  assert.equal(conversationAttempts, 3);
+  assert.equal(summaryAttempts, 4);
+  assert.deepEqual(errors, []);
+  assert.equal(agent.session.surface.replaceGeneration, 1);
 });
 test('failed or truncated summaries leave the original model context intact', async t => {
   const { ctx } = await hostFixture(t, async function* (request) {
@@ -62,6 +126,25 @@ test('failed or truncated summaries leave the original model context intact', as
   const before = handle.agent.session.deriveMessages();
   await assert.rejects(ctx.compaction.compactNow(handle.agent, new AbortController().signal), error => error instanceof Error && String(error.cause).includes('truncated'));
   assert.deepEqual(handle.agent.session.deriveMessages(), before);
+});
+test('summary recovery cannot retry forever when the hook keeps requesting it', { timeout: 3000 }, async t => {
+  let requests = 0, recoveries = 0;
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') {
+      requests++;
+      yield { type: 'finish', reason: { kind: 'max-tokens' } };
+    } else yield* textResponse('done');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128 }).await();
+  ctx.on('compaction/summary-error', () => { recoveries++; return true; });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('summary-retries'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '保存原文 '.repeat(150) }] }));
+  await agent.whenIdle();
+  const before = agent.session.deriveMessages();
+  await assert.rejects(ctx.compaction.compactNow(agent, new AbortController().signal));
+  assert.deepEqual([requests, recoveries], [3, 2]);
+  assert.deepEqual(agent.session.deriveMessages(), before);
 });
 test('automatic compaction immediately after a tool result removes the entire paired tail', async t => {
   let conversationCalls = 0; const resumed: GenerateOptions[] = [];
@@ -145,6 +228,24 @@ test('the tools she used in the compacted span are named once after the summary,
   assert.equal(line, `${TOOLS_LEAD}edit、plan_next、wechat_send`);
   assert.doesNotMatch(line, /PRIVATE/);
   assert.equal(toolsUsed([step()]), undefined, 'nothing called, nothing said');
+});
+
+test('compaction folds consecutive quiet wakes without swallowing a contact or mutating the originals', () => {
+  const fromLife = (text: string, marker: 'quietWake' | 'wakeClosing') => createUserMessage({ source: { kind: 'dsh-world-life', [marker]: true }, content: [{ type: 'text', text }] });
+  const wake = (text: string) => fromLife(text, 'quietWake');
+  const talk = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+  const reach = { id: 'reach', role: 'assistant', source: { kind: 'model' }, content: [
+    { type: 'tool-call', id: ToolCallId('reach'), name: 'wechat_send', arguments: '{}' },
+  ] } as never;
+  const first = wake('第一回'), closing = fromLife('收尾提醒', 'wakeClosing'), second = wake('第二回'), contact = talk('我回来了');
+  const third = wake('第三回'), fourth = wake('第四回'), fifth = wake('第五回');
+  const messages = [first, closing, second, contact, third, reach, fourth, fifth];
+  const folded = foldQuietWakes(messages);
+  assert.deepEqual(folded.map(message => message.id), [first.id, contact.id, third.id, 'reach', fourth.id]);
+  assert.deepEqual(folded[0]?.content, [{ type: 'text', text: '【我的时间】连续 2 次醒来，没收到新消息，别处也没什么动静。' }]);
+  assert.deepEqual(first.content, [{ type: 'text', text: '第一回' }]);
+  const news = createUserMessage({ source: { kind: 'dsh-world-elsewhere', form: 'notice', worldId: 'fish' }, content: [{ type: 'text', text: '群里有话' }] });
+  assert.deepEqual(foldQuietWakes([first, news, second]), [first, news, second]);
 });
 
 test('reasoning-only steps left by a removed tool call are dropped, and an echoed summary lead is not doubled', async t => {

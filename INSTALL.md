@@ -4,7 +4,7 @@
 
 先说清 QQ 现在长什么样：**只有一条路——插件自己连 OneBot v11**（代码在 `src/ecosystem/qq-native/`，对外叫「原生通道」）。以前那个外部的桥进程已经在 2026-10-27 整段拆掉了，连它那几个配置项一起没了。**插件不依赖任何私有 SDK**，原生 WebSocket 客户端内置在插件里——你只需要一个能输出 OneBot v11 WS 正向服务端的程序（SnowLuma、NapCat、Lagrange、LLOneBot 等任意一个）。
 
-这份说明以 **SnowLuma** 为例示范，但第二步以外的所有步骤对其他实现同样适用：把 `wsUrl` 和 `accessToken` 换成那个实现暴露出来的值就行，`snowlumaHome` 和 `supervise` 两项只在用 SnowLuma 时有意义，用其他实现时留空或忽略。
+这份说明以 **SnowLuma** 为例示范，但第二步以外的所有步骤对其他实现同样适用：把 `wsUrl` 和 `accessToken` 换成那个实现暴露出来的值就行。
 
 一句话说清边界：**第二步只有人能做——装登录工具、拿手机扫码登录。这两件事你替不了，其余步骤你自己做。**
 
@@ -126,15 +126,12 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
           groupTriggers: {}                     # 每个群自己的规矩：{ '681528723': all }；没写的群照 groupTrigger
           groupKeywords: []
           bindHomeSession: none                 # owner = 群各自独立、主人私聊用她的家会话；all = 都用家会话；none = 各建一个
-          snowlumaHome: 'D:\SnowLuma'           # 可选（SnowLuma 专用）：去哪儿读 config/runtime.json；其他 OneBot 实现留空即可
-          supervise: true                       # 看门狗：QQ 开着时端口不通就把 SnowLuma 拉起来；不想让插件动手就写 false
 ```
 
 > 这一段**先照抄**：token、白名单、端口这些真值要等第二步人把 OneBot 实现装好才有，第五步再填。
 > `qqNative.enabled` 写 `false`（或者整段不写）= 不接 QQ，控制台「QQ」页提示通道未开启。
 > 写 `true` 也只是**允许**接 QQ：还要在控制台「概览 → 接入」把 QQ 拨开。
 > 示例里 `bindHomeSession` 写了 `none`，是为了第一次联调不往她真正生活着的家会话里写东西；通道顺了以后改回默认的 `owner`（群各自独立、主人私聊用她的家会话）。
-> `snowlumaHome` 和 `supervise` 两项只在用 SnowLuma 时有意义；使用 NapCat / Lagrange / LLOneBot 等其他实现时，把 `snowlumaHome` 留空（或整行不写），`supervise` 随意（留空也不影响）。
 > 路径写 Windows 绝对路径，用正斜杠或单反斜杠都行。
 
 ---
@@ -213,7 +210,6 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
           groupTriggers: {}                     # 哪个群想句句都接，就写它的群号：{ '681528723': all }
           groupKeywords: [ '小鱼' ]
           bindHomeSession: owner
-          snowlumaHome: 'D:\SnowLuma'           # 可选（SnowLuma 专用）：其他 OneBot 实现留空即可
 ```
 
 改完重载插件（或者重启一次 DSH）就生效。**没有第二个进程要起**，QQ 这条线跑在插件自己的进程里。
@@ -266,7 +262,7 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 
 ### 控制台 QQ 页面上有什么
 
-「世界控制台」顶部「QQ」页里的状态卡写的是：`● 她自己连着 ws://…`（或「她自己的通道没连上」）+ `收 N 个会话 · 发 N 条[ · 失败 N][ · 挡下 N][ · 会自己回 / 只看不回]`，出问题会跟一句 `lastError`；下面一行是看门狗的状态（SnowLuma 通不通、拉起过几次、为什么拉不起来）。
+「世界控制台」顶部「QQ」页里的状态卡写的是：`● 她自己连着 ws://…`（或「她自己的通道没连上」）+ `收 N 个会话 · 发 N 条[ · 失败 N][ · 挡下 N][ · 会自己回 / 只看不回]`，出问题会跟一句 `lastError`。
 
 下面是一排控件：
 
@@ -274,26 +270,15 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 - **「她自己时间说的话：要推 / 不推」** —— 等于 `forwardOwn`。关掉后她在家歇着、收工这类话不再推到你 QQ；有人说话的轮次照常原路回，不受影响。
 - **「名单」** —— 等于 `allowPrivate` / `allowGroups`，一行一个号：私聊还是群、号码、备注（只给自己看，存 `aliases`）。加一行、删行、点「存名单」生效；全空就是谁都不收。
 - **「静默到这个点 / 立刻恢复」** —— 等于 `mutedUntil`：到点前只收不回、上下文照记，到点自己醒。
-- **「打开 SnowLuma 控制台」** —— 见下。
-- **「拉起 SnowLuma」** —— 手动把 SnowLuma 拉起来一次，和看门狗走同一条路。
 - **「刷新」** —— 重新拉一次快照。
 
 这些都是**活的**：改完下一条消息就生效，不用重启。临时覆盖存在 `~/.dsh/worlds/<世界>/qq-native.json`；profile 里的值仍然是最底下的默认。
 
 「概览 → 接入」里的 QQ 那一行管的是**通道本身**：关掉就断开这条 OneBot 连接，QQ 页提示未开启；再打开就恢复。状态记在 `world.json`。配置里没写 `qqNative.enabled: true` 时，这个开关按不动（控制台会明说）。
 
-### SnowLuma 控制台那扇门
-
-插件读 `snowlumaHome/config/runtime.json` 找 SnowLuma 的 WebUI 地址与端口，按钮点开就用系统浏览器打开、**带着登录票据**（`?token=…`），不用手输密码。
-
-- **第一次**要先填一次 SnowLuma 的**面板密码**：那边只认密码，会话令牌只活在它的进程内存里。填对一次之后，密码记在 `<世界目录>/panel.json`（权限 600），以后点开就直接进。
-- `snowlumaHome` 不填时，按 `D:\SnowLuma`、`C:\SnowLuma`、`E:\SnowLuma`、`~/SnowLuma`、`~/snowluma` 挨个认，认的是「里面有 `config/runtime.json`」这一条。
-
----
-
 ### 阳台：让本机别的程序也能跟她说上话
 
-插件自己开一条 WebSocket（**默认关着**；在控制台 QQ 卡片上点「开这条线」就是 `ws://127.0.0.1:3210`，只认口令）。机器上任何会读写一行 JSON 的程序都能接上来，递一句话给她、听她回一句。设置页那张 QQ 卡上有地址、口令，还有一个「复制这条命令」——复下来的是一个现成的小程序，粘到对面就能用：
+插件自己开一条 WebSocket（**默认关着**；在控制台 QQ 卡片上点「开这条线」就是 `ws://127.0.0.1:3210`，只认口令）。机器上任何会读写一行 JSON 的程序都能接上来，递一句话给她、听她回一句。设置页那张 QQ 卡上有地址和脱敏命令，点「复制这条命令」可取得完整命令——复下来的是一个现成的小程序，粘到对面就能用：
 
     DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210 DSH_QQ_BRIDGE_TOKEN=… node "<运行目录>/lib/qq-line.js" <这条线叫什么> <会话标识>
 
@@ -330,8 +315,6 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 | 她收得到但一个字不回 | `autoReply` 关着（卡上写着「只看不回」），或者卡上那个勾被拨掉了 |
 | 她自己开口的话没推到 QQ | `ownerQQ` 和 `allowPrivate` 都空着（没处发）；或者正在静默；或者那一轮是在回别人的话 |
 | 卡上写着「排队待发」 | 发送失败的消息在队里，每 3 秒重试一次，最多留 5 分钟；通道连回来就会发出去 |
-| 点「打开 SnowLuma 控制台」说「还差一次面板密码」 | 第一次要先填一次 SnowLuma 的面板密码，填对了就记在 `<世界目录>/panel.json`，之后不用再填 |
-| 点那扇门说「没找到 SnowLuma 的控制台配置」 | `snowlumaHome` 没填或填错；它要的是 SnowLuma 的**安装目录**（里面得有 `config/runtime.json`） |
 | 设置页「模块」里的 QQ 开关按不动 | 配置里没写 `qqNative.enabled: true`，控制台不会凭空打开一个没配的模块 |
 
 ---

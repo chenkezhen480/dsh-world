@@ -4,13 +4,15 @@ import { mkdtemp, readFile, rm, writeFile, mkdir, truncate } from 'node:fs/promi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { createArchiveStore } from '../src/store.ts';
+import { Faults } from '../src/faults.ts';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-world-'));
   const stores: ReturnType<typeof createArchiveStore>[] = [];
-  const open = () => { const store = createArchiveStore({ root, worldId: 'fish', timeZone: 'Asia/Seoul', agentPreset: 'companion' }); stores.push(store); return store; };
+  const open = (faults?: Faults) => { const store = createArchiveStore({ root, worldId: 'fish', timeZone: 'Asia/Seoul', agentPreset: 'companion' }, faults); stores.push(store); return store; };
   t.after(async () => { for (const s of stores) s.close(); await rm(root, { recursive: true, force: true }); });
   return { root, open, path: (date: string) => join(root, 'worlds/fish/conversations', `${date}.jsonl`) };
 }
@@ -19,6 +21,21 @@ test('midnight files preserve actual timestamps, turn identity and replay unique
   const records = [record('a', { occurredAt: '2026-10-23T14:59:59.000Z', turnId: 'same' }), record('b', { occurredAt: '2026-10-23T15:00:00.000Z', turnId: 'same' })];
   await store.commitRecords(records); await store.commitRecords(records);
   for (const [day, r] of [['2026-10-23', records[0]], ['2026-10-24', records[1]]] as const) assert.deepEqual((await readFile(s.path(day), 'utf8')).trim().split('\n').map(line => JSON.parse(line)), [r]);
+});
+test('the archived latest private partner message is sorted by sender time when known', async t => {
+  const s = await setup(t); const store = s.open();
+  await store.commitRecords([
+    record('late', { speakerId: 'qq:42', role: 'user', occurredAt: '2026-10-23T15:10:00.000Z', sentAt: '2026-10-23T15:00:00.000Z', content: '晚到的旧话' }),
+    record('latest', { channel: 'wechat', speakerId: 'wechat:friend', role: 'user', occurredAt: '2026-10-23T15:03:00.000Z', sentAt: '2026-10-23T15:02:00.000Z', content: '最新原话' }),
+    record('unknown', { speakerId: 'qq:99', role: 'user', occurredAt: '2026-10-23T15:11:00.000Z' }),
+    record('outbound', { speakerId: 'qq:42', role: 'assistant', occurredAt: '2026-10-23T15:12:00.000Z' }),
+    record('legacyGroup', { channel: 'qq', speakerId: 'qq:42', role: 'user', conversationType: 'group', occurredAt: '2026-10-23T15:13:00.000Z' }),
+    record('native', { role: 'user', occurredAt: '2026-10-23T15:01:00.000Z', content: '以前在家说的话' }),
+  ]);
+  assert.deepEqual(store.latestPartnerMessage(new Set(['qq:42', 'wechat:friend']), new Date('2026-10-23T15:14:00.000Z')),
+    { text: '最新原话', at: Date.parse('2026-10-23T15:02:00.000Z'), channel: '微信' });
+  assert.deepEqual(store.latestPartnerMessage(new Set(), new Date('2026-10-23T15:14:00.000Z')),
+    { text: '以前在家说的话', at: Date.parse('2026-10-23T15:01:00.000Z'), channel: '屋子里' });
 });
 test('stable pagination excludes later appends including backdated records', async t => {
   const s = await setup(t); const store = s.open();
@@ -34,10 +51,35 @@ test('failed export reports error and recovers canonical records plus source pro
   const s = await setup(t); const store = s.open();
   await mkdir(s.path('2026-10-23'));
   await assert.rejects(store.commitRecords([record('a')], { sessionId: 'a', nextSeq: 4, turn: 1 }), /archive write failed/);
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => r.recordId), ['a']);
   await rm(s.path('2026-10-23'), { recursive: true });
   store.close(); const resumed = s.open();
   assert.equal(resumed.progress('a').nextSeq, 4);
   assert.deepEqual((await resumed.readPage({ limit: 10 })).records.map(r => r.recordId), ['a']);
+});
+test('existing source cursors remain readable and new admissions survive cursor updates', async t => {
+  const s = await setup(t);
+  const world = join(s.root, 'worlds/fish');
+  await mkdir(world, { recursive: true });
+  const old = new DatabaseSync(join(world, 'archive.sqlite'));
+  try {
+    old.exec('CREATE TABLE progress (sessionId TEXT PRIMARY KEY, nextSeq INTEGER NOT NULL, turn INTEGER NOT NULL)');
+    old.prepare('INSERT INTO progress VALUES (?,?,?)').run('existing', 8, 3);
+  } finally { old.close(); }
+  const store = s.open();
+  assert.deepEqual(store.progress('existing'), { sessionId: 'existing', nextSeq: 8, turn: 3, admittedAt: 0 });
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 4, turn: 1 });
+  const admittedAt = store.progress('new').admittedAt!;
+  assert.ok(admittedAt > 0);
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 2, turn: 1 });
+  assert.equal(store.progress('new').nextSeq, 4);
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 9, turn: 2 });
+  store.close();
+  const reopened = s.open();
+  assert.deepEqual(reopened.progress('new'), { sessionId: 'new', nextSeq: 9, turn: 2, admittedAt });
+  reopened.forgetProgress('new');
+  await reopened.commitRecords([], { sessionId: 'new', nextSeq: 1, turn: 1 });
+  assert.equal(reopened.progress('new').nextSeq, 1);
 });
 test('crash after file write before progress and partial tail recover without duplication', async t => {
   const s = await setup(t); const store = s.open();
@@ -55,6 +97,39 @@ test('a shortened export is rebuilt from the database on the next write to that 
   await truncate(s.path('2026-10-23'), 0);
   await store.commitRecords([record('c')]);
   assert.deepEqual((await readFile(s.path('2026-10-23'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).recordId), ['a', 'b', 'c']);
+});
+test('paging an old day repairs missing and same-size damaged exports', async t => {
+  const s = await setup(t);
+  const store = s.open();
+  const old = record('old', { occurredAt: '2026-10-22T10:00:00.000Z' });
+  await store.commitRecords([old, record('new')]);
+  const path = s.path('2026-10-22');
+  const correct = await readFile(path, 'utf8');
+  await writeFile(path, correct.replace('"old"', '"bad"'));
+  const latest = await store.readPage({ limit: 1 });
+  assert.equal(latest.records[0]?.recordId, 'new');
+  for (const remove of [false, true]) {
+    if (remove) await rm(path);
+    const page = await store.readPage({ limit: 1, before: latest.nextCursor });
+    assert.deepEqual(page.records, [old]);
+    assert.equal(await readFile(path, 'utf8'), correct);
+  }
+});
+test('canonical pages and turns remain readable when an export cannot be repaired', async t => {
+  const s = await setup(t), faults = new Faults(), store = s.open(faults);
+  const old = record('old', { occurredAt: '2026-10-22T10:00:00.000Z' });
+  const recent = record('recent');
+  await store.commitRecords([old, recent]);
+  const path = s.path('2026-10-22');
+  await rm(path); await mkdir(path);
+  assert.deepEqual((await store.readPage({ limit: 2 })).records, [recent, old]);
+  assert.deepEqual(await store.readTurn(old.turnId), [old]);
+  assert.equal(faults.list().length, 1);
+  assert.match(faults.list()[0]!, /2026-10-22.*导出/);
+  await rm(path, { recursive: true });
+  assert.deepEqual(await store.readTurn(old.turnId), [old]);
+  assert.equal(await readFile(path, 'utf8'), JSON.stringify(old) + '\n');
+  assert.deepEqual(faults.list(), []);
 });
 test('separate processes can write the same world day safely', async t => {
   const s = await setup(t); s.open();

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
@@ -12,8 +13,7 @@ import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts
 import { createBatcher } from './batch.ts';
 import { createOutbox } from './outbox.ts';
 import { isSilentReply, planReply, stripHostNoise, type QqPart } from './replies.ts';
-import { createSnowlumaSupervisor, type SnowlumaStatus } from '../qq/supervisor.ts';
-import { startSnowluma, type StartResult } from '../qq/snowluma-start.ts';
+import { quoteBelongsToConversation, type QqQuotedMessage } from './routing.ts';
 import type { NativePatch } from '../qq/route.ts';
 import { insideDir, reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
 import type { ElsewhereSource } from '../../elsewhere.ts';
@@ -49,10 +49,10 @@ const MAX_INBOUND_FILE_BYTES = 25 * 1024 * 1024;
 const INBOUND_FILE_TIMEOUT_MS = 30_000;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
-/** The file a voice, video or file part carries out of this computer; web addresses leave nothing behind. */
+/** The file an image, voice, video or file part carries out of this computer; web/base64 addresses leave nothing behind. */
 function carriedFile(part: QqPart): string | undefined {
-  const path = part.type === 'file' ? part.path : part.type === 'record' || part.type === 'video' ? part.file : undefined;
-  return path === undefined || /^https?:\/\//i.test(path) ? undefined : path;
+  const path = part.type === 'file' ? part.path : (part.type === 'record' || part.type === 'video' || part.type === 'image') ? part.file : undefined;
+  return path === undefined || /^(?:https?|base64):/i.test(path) ? undefined : path;
 }
 
 /**
@@ -172,15 +172,15 @@ export interface QqNativeConfig {
   forwardOwn: boolean;
   /** 白名单号码的备注，只影响面板显示，不参与任何判定。 */
   aliases: Readonly<Record<string, string>>;
-  /** SnowLuma 的家目录；看门狗和「拉起 SnowLuma」都靠它。 */
-  snowlumaHome: string;
-  /** 看门狗：通道开着时盯住 wsUrl 的端口，不通就拉起 SnowLuma。 */
-  supervise: boolean;
   /** Who shares her home session: `owner` keeps it for the owner's private chat, `none` gives every
    *  conversation its own, empty follows whatever the bridge's own setting says. */
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 阳台：让这台机器上别的程序能跟家里说话的那条线。`port` 为 0 就整块不开。 */
   bridge: { port: number; token: string; title: string; contextMessages: number };
+  /** OneBot 客户端本地启动路径（可选，供控制台按钮拉起）。 */
+  clientPath?: string;
+  /** OneBot 客户端 WebUI 地址（可选，供控制台一键打开）。 */
+  webuiUrl?: string;
 }
 
 export interface QqNativeStatus {
@@ -222,9 +222,10 @@ export interface QqNativeStatus {
   /** 最近被白名单拦下的账号/群明细（最多 15 条，供面板一键放行）。 */
   recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
   ownerQQ: string;
-  supervise: boolean;
-  snowlumaHome: string;
   hasAccessToken: boolean;
+  clientPath: string;
+  webuiUrl: string;
+  clientRunning: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
   groupTrigger: 'mention' | 'all';
@@ -235,9 +236,6 @@ export interface QqNativeStatus {
   mutedUntil: string | null;
   /** 同一个人连发几句合成一次问的窗口（毫秒）。 */
   batchQuietMs: number;
-  supervisor: SnowlumaStatus;
-  /** 这次请求按下「拉起 SnowLuma」的结果。 */
-  launch?: StartResult;
 }
 
 /** 传输层交给通道的那几件（默认是 onebot.js 的 createBridge，测试可以换掉）。 */
@@ -249,7 +247,7 @@ export interface QqTransport {
   sendPrivate(userId: string, parts: string | QqPart[]): Promise<{ messageId: string }>;
   getImage?(file: string): Promise<string>;
   /** 取一条消息的原文和是谁发的（引用用）；测试替身可以不实现，取不到就写明取不到。 */
-  getMessage?(messageId: string): Promise<{ text: string; userId: string; name: string }>;
+  getMessage?(messageId: string): Promise<QqQuotedMessage>;
   /** 语音转写（QQ 侧识别）；测试替身可以不实现，转不出就标「未识别」。 */
   getRecordText?(messageId: string): Promise<string>;
   /** 发账号收藏表情（不是消息段，单发一条）；测试替身可以不实现。 */
@@ -293,7 +291,9 @@ export interface QqTransportOptions {
 }
 
 /** One message to send, kept as it was so a retry sends exactly the same. */
-interface Outgoing { kind: 'group' | 'private'; target: string; parts: string | QqPart[]; source?: 'reply' | 'own' }
+type DeliverySource = 'reply' | 'own' | 'tool';
+interface DeliveryTarget { kind: 'group' | 'private'; target: string; source?: DeliverySource }
+interface Outgoing extends DeliveryTarget { parts: string | QqPart[] }
 /** What one conversation said while its words were gathering. */
 interface Gathered {
   text: string;
@@ -316,6 +316,7 @@ interface Gathered {
  */
 export function createQqNativeModule(deps: {
   ctx: Context;
+  worldId?: string;
   /** Her world's zone, for the times she reads in a group's earlier messages. */
   timeZone?: string;
   home(identity: SpeakerIdentity): Promise<Agent>;
@@ -324,6 +325,9 @@ export function createQqNativeModule(deps: {
   isHome?(sessionId: string): boolean;
   /** Conversation bound to the current session, used to omit its own QQ news. */
   sessionKey?(sessionId: string): string | undefined;
+  partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number): void;
+  partnerSent?(text: string, sentAt: number, proactive: boolean): void;
+  partnerAlarmHint?(): string | undefined;
   config(): QqNativeConfig;
   /** 她的房间：语音、视频、文件只从这里发。不给就一个都不发。 */
   roomDir?: string;
@@ -340,13 +344,16 @@ export function createQqNativeModule(deps: {
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
   });
   const presence = createQqPresence();
+  let lastGroupInput = -Infinity;
   const attached = new Map<Agent, (() => void)[]>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
     ctx: deps.ctx,
+    worldId: deps.worldId,
     home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
     inWorld: deps.inWorld,
     timeZone: deps.timeZone,
+    logger: deps.logger,
   });
   const seen = recentIds(SEEN_LIMIT);
   // 她说出去的消息 id。有人引用她的话，引用的就是这个 id。
@@ -440,12 +447,15 @@ export function createQqNativeModule(deps: {
         },
         getContext: contextFor,
         sendMessage: async (kind, targetId, text) => {
-          if (!await say(kind, targetId, text)) return false;
+          if (!await say(kind, targetId, text, 'tool')) return false;
           const c = settings();
+          const at = Date.now();
+          if (kind === 'private' && targetId === c.ownerQQ) deps.partnerSent?.(text, at, true);
           const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
-          presence.markRead(kind, targetId, { name, speaker: '我自己', at: Date.now(), self: true });
+          presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
           return true;
         },
+        partnerAlarmHint: deps.partnerAlarmHint,
         sendPoke: target => {
           if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
           return client.sendPoke(target);
@@ -467,6 +477,7 @@ export function createQqNativeModule(deps: {
           return client.getGroupMemberList(groupId);
         },
         resolveIncomingFile,
+        activeReplyTarget: () => home.replyTarget(agent),
       });
       for (const tool of tools) list.push(registerScopedTool(agent, tool, () => !stopped && inside(agent), () => detach(agent)));
       attached.set(agent, list);
@@ -501,7 +512,7 @@ export function createQqNativeModule(deps: {
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
     groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
-    wsUrl?: string; accessToken?: string; ownerQQ?: string; supervise?: boolean; snowlumaHome?: string;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string; webuiUrl?: string;
   };
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
@@ -511,8 +522,8 @@ export function createQqNativeModule(deps: {
       if (!record(value)) return false;
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
-      return ['autoReply', 'forwardOwn', 'supervise'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
-        && ['wsUrl', 'accessToken', 'ownerQQ', 'snowlumaHome'].every(key => value[key] === undefined || typeof value[key] === 'string')
+      return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+        && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
         && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
@@ -551,8 +562,8 @@ export function createQqNativeModule(deps: {
       ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
       ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
-      ...(overrides.supervise === undefined ? {} : { supervise: overrides.supervise }),
-      ...(overrides.snowlumaHome === undefined ? {} : { snowlumaHome: overrides.snowlumaHome }),
+      clientPath: overrides.clientPath ?? base.clientPath ?? '',
+      webuiUrl: overrides.webuiUrl ?? base.webuiUrl ?? '',
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -561,31 +572,23 @@ export function createQqNativeModule(deps: {
     return until && Date.now() < Date.parse(until) ? until : null;
   };
 
-  // 端口、主机和家目录都给函数：面板上改过 wsUrl 或 snowlumaHome 之后，下一轮探活用的是新的那份。
-  // 写成固定值的话，改完端口看门狗还一直敲旧端口，报「不通」然后一遍遍去拉起一个根本用不上的 SnowLuma。
-  const supervisorEndpoint = (): { host: string; port: number } => {
-    try {
-      const parsed = new URL(settings().wsUrl);
-      return { host: parsed.hostname || '127.0.0.1', port: Number(parsed.port || 3003) };
-    } catch {
-      return { host: '127.0.0.1', port: 3003 };
-    }
-  };
-  const isLoopbackHost = (host: string): boolean => {
-    const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
-    return clean === '127.0.0.1' || clean === 'localhost' || clean === '::1';
-  };
-  const supervisor = createSnowlumaSupervisor({
-    homeDir: () => settings().snowlumaHome, host: () => supervisorEndpoint().host, port: () => supervisorEndpoint().port,
-    log: message => deps.logger.info(message),
-  });
-
   async function sendNow({ kind, target, parts }: Outgoing): Promise<void> {
     if (!client) throw new Error('QQ 通道没连上');
     const sent = await (kind === 'group' ? client.sendGroup(target, parts) : client.sendPrivate(target, parts));
     if (sent?.messageId) sentIds.add(String(sent.messageId));
     stats.sent += 1;
   }
+
+  const ownRecipient = (config: QqNativeConfig) => config.ownerQQ || config.allowPrivate[0];
+
+  function canDeliver({ kind, target, source }: DeliveryTarget): boolean {
+    const config = settings();
+    if (stopped || !config.enabled || mutedUntil(config)) return false;
+    if (source === 'own') return config.forwardOwn && kind === 'private' && ownRecipient(config) === target;
+    const allowed = kind === 'group' ? config.allowGroups : config.allowPrivate;
+    return allowed.includes(target) && (source === 'tool' || config.autoReply);
+  }
+
   // 放弃一条不是「发失败」：前者是话已经生成、只是没递出去，后者是这一轮本身没跑成。
   // 混在一个数里，面板上只看到失败往上走，分不清是排队排爆了还是模型炸了。
   const outbox = createOutbox<Outgoing>({
@@ -594,16 +597,7 @@ export function createQqNativeModule(deps: {
     retryable: error => !(error instanceof OneBotTimeoutError || error instanceof OneBotDeliveryUnknownError || error instanceof OneBotApiError),
     ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
     restoreTtlMs: RESTORE_OUTBOX_TTL_MS,
-    stillAllowed: item => {
-      const config = settings();
-      if (!config.enabled || mutedUntil(config)) return false;
-      const targetOk = item.kind === 'group'
-        ? config.allowGroups.includes(item.target)
-        : (config.allowPrivate.includes(item.target) || (item.source === 'own' && config.ownerQQ === item.target));
-      if (!targetOk) return false;
-      if (item.source === 'own') return config.forwardOwn;
-      return config.autoReply;
-    },
+    stillAllowed: canDeliver,
     dropped: (_item, reason, error) => {
       if (reason === 'error') {
         stats.failed += 1;
@@ -622,7 +616,8 @@ export function createQqNativeModule(deps: {
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
-  async function say(kind: 'group' | 'private', target: string, text: string, options?: { source?: 'reply' | 'own' }): Promise<boolean> {
+  async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource): Promise<boolean> {
+    const destination = { kind, target, source };
     const plan = planReply(text);
     let confirmed = true;
     let attempted = false;
@@ -632,13 +627,13 @@ export function createQqNativeModule(deps: {
         const m = messages[i]!;
         if (typeof m === 'string') {
           if (m.includes(needle)) {
-            messages[i] = m.replace(needle, replacement);
+            messages[i] = m.replace(needle, () => replacement);
             return true;
           }
         } else {
           for (const part of m) {
             if (part.type === 'text' && part.text.includes(needle)) {
-              part.text = part.text.replace(needle, replacement);
+              part.text = part.text.replace(needle, () => replacement);
               return true;
             }
           }
@@ -667,8 +662,10 @@ export function createQqNativeModule(deps: {
       activeForwards.push({ group, content: forward.content });
     }
     for (const forward of activeForwards) {
+      if (!canDeliver(destination)) { confirmed = false; break; }
       attempted = true;
       try {
+        if (!settings().allowGroups.includes(forward.group)) throw new Error(`群 ${forward.group} 已移出白名单`);
         if (!client?.sendGroupForward) throw new Error('当前传输层不支持合并转发');
         const result = await client.sendGroupForward(forward.group, [{ content: forward.content }]);
         if (result.messageId) sentIds.add(String(result.messageId));
@@ -690,12 +687,13 @@ export function createQqNativeModule(deps: {
       attempted = true;
       if (index) await pause(SPLIT_PAUSE_MS);
       const queuedBefore = outbox.size;
-      if (!await outbox.send({ kind, target, parts, ...(options?.source ? { source: options.source } : {}) })) {
+      if (!await outbox.send({ ...destination, parts })) {
         confirmed = false;
         if (outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
       }
     }
     for (const sticker of plan.stickers) {
+      if (!canDeliver(destination)) { confirmed = false; break; }
       attempted = true;
       try {
         if (!client?.sendCustomFace) throw new Error('当前传输层不支持发送收藏表情');
@@ -703,6 +701,7 @@ export function createQqNativeModule(deps: {
       } catch (error) { confirmed = false; deps.logger.warn(`QQ 收藏表情没发出去：${errorText(error)}`); }
     }
     for (const content of plan.qzone) {
+      if (!canDeliver(destination)) { confirmed = false; break; }
       attempted = true;
       try {
         if (!client?.publishQzone) throw new Error('当前传输层不支持发布说说');
@@ -812,6 +811,9 @@ export function createQqNativeModule(deps: {
     }
     const key = conversationKey(identity);
     const sentAt = new Date((message.time ?? 0) * 1000).getTime();
+    const occurredAt = sentAt > 0 ? sentAt : Date.now();
+    if (isGroup) lastGroupInput = Math.max(lastGroupInput, occurredAt);
+    deps.partnerMessage?.(identity, text, occurredAt);
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
     const directed = !isGroup || directedAtHer(message, config);
@@ -851,31 +853,36 @@ export function createQqNativeModule(deps: {
 
   /**
    * 引用换成被引用那条的原文，按微信的写法写成【引用】块：谁说的、说了什么，标明是引用（QUOTED_NOTE 跟着这一轮
-   * 的上下文去）。只取这一层，不顺着引用链往回翻；取不到就写明取不到，让她知道这里少了一块。
+   * 的上下文去）。只从原始结构化 segments 解析 reply id 并校验归属当前会话，绝不从纯文本正则提取，防止跨会话套取（H-08）。
    */
   async function resolveQuote(item: Gathered): Promise<void> {
+    const seg = item.segments?.find(s => s?.type === 'reply' && s.data?.id != null && String(s.data.id).trim() !== '');
+    if (!seg) return;
+    const id = String(seg.data!.id).trim();
     const mark = QUOTE_MARK.exec(item.text);
-    if (!mark) return;
-    const id = mark[1]!;
     let reference: ChannelReference;
     try {
       const quoted = await client?.getMessage?.(id);
       if (!quoted) throw new Error('这条通道取不了被引用的消息');
+      if (!quoteBelongsToConversation(quoted, item.identity)) throw new Error('被引用的消息不属于当前会话');
       const text = Array.from(quoted.text.replace(QUOTE_ANY, '[引用消息]')).slice(0, MAX_QUOTED).join('');
       reference = { id, type: 'text', text: text || '（没有文字）', ...(quoted.userId ? { speakerId: `qq:${quoted.userId}` } : {}), ...(quoted.name ? { speakerName: quoted.name } : {}) };
     } catch (error) {
       deps.logger.warn(`QQ 取被引用消息失败: ${errorText(error)}`);
       reference = { id, type: 'other', text: '（取不到原文）', error: errorText(error) };
     }
-    item.text = quotedText(item.text.replace(mark[0], '').trim(), reference);
+    const baseText = mark ? item.text.replace(mark[0], '').trim() : item.text;
+    item.text = quotedText(baseText, reference);
     item.quoted = true;
   }
 
-  /** 将 [转发消息 id=...] 展开为可读的多人聊天摘要，总长受 MAX_FORWARD_CHARS 限制。 */
+  /** 仅从原始结构化 segments 提取转发 id 并展开，绝不从用户纯文本正则匹配（H-08）。 */
   async function resolveForward(item: Gathered): Promise<void> {
+    const seg = item.segments?.find(s => s?.type === 'forward' && (s.data?.id != null || s.data?.resid != null));
+    if (!seg || !client?.getForwardMsg) return;
+    const id = String(seg.data!.id ?? seg.data!.resid ?? '').trim();
+    if (!id) return;
     const mark = FORWARD_MARK.exec(item.text);
-    if (!mark || !client?.getForwardMsg) return;
-    const id = mark[1]!.trim();
     let expansion: string;
     try {
       const nodes = await client.getForwardMsg(id);
@@ -894,7 +901,7 @@ export function createQqNativeModule(deps: {
       deps.logger.warn(`QQ 展开合并转发失败: ${errorText(error)}`);
       expansion = `[转发消息（展开失败：${errorText(error)}）]`;
     }
-    item.text = item.text.replace(mark[0], expansion).trim();
+    item.text = mark ? item.text.replace(mark[0], () => expansion).trim() : `${expansion}\n${item.text}`.trim();
   }
 
   async function downloadInboundFile(url: string, rawName: string, messageId: string): Promise<string> {
@@ -1039,7 +1046,7 @@ export function createQqNativeModule(deps: {
   }
 
   function holdBatch(key: string, gathered: Gathered[], config: QqNativeConfig): boolean {
-    if (stopped) return true;
+    if (stopped || !config.enabled || !allowed(gathered[0]!.identity, config)) return true;
     if (config.autoReply && !mutedUntil(config)) return false;
     for (const item of gathered) {
       if (allowed(item.identity, config)) rememberWithoutTurn(key, item, config, true);
@@ -1110,7 +1117,9 @@ export function createQqNativeModule(deps: {
       // 记过滤后的：复述的记录若回到上下文里，下一轮她更容易接着念。
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
-      await say(kind, identity.conversationId, words);
+      if (await say(kind, identity.conversationId, words, 'reply') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
+        deps.partnerSent?.(words, Date.now(), false);
+      }
       presence.record({
         kind, id: identity.conversationId, conversationKey: key,
         name: config.aliases?.[identity.conversationId] || (isGroup ? `群 ${identity.conversationId}` : identity.conversationId),
@@ -1146,9 +1155,7 @@ export function createQqNativeModule(deps: {
   }
 
   /**
-   * 她自己开的一轮（家里的闹钟、世界线）说完的话，也推一份给主人。只看她的家，只看由她自己的时间开起来、
-   * 中途没有人说话的那一轮：有人说话的轮次是在回那个人，QQ 进来的话已经由上面那条路原路回过了。
-   * DSH 的排程也算：它和闹钟一样是到点投进来的，没有人在等她回话，不推就没人看得到她这一轮说了什么（#64）。
+   * DSH 的排程执行结果可按设置推给 QQ 主人。生活线里的随口话留在家里，QQ 来信原路回复。
    */
   function forwardOwnTurns(): () => void {
     const turns = new Map<string, { own: boolean; said: string }>();
@@ -1160,20 +1167,21 @@ export function createQqNativeModule(deps: {
       if (event.type === 'user/message') {
         // A plain string: `schedule` is only in the types of newer hosts.
         const kind: string = event.data.source.kind;
-        if (kind === 'dsh-world-life' || kind === 'schedule') turn.own = true;
-        else if (kind === 'user') { turns.delete(session.id); return; }
+        if (kind === 'schedule') turn.own = true;
+        else if (kind === 'user' || kind === 'dsh-world-life') { turns.delete(session.id); return; }
       }
       if (event.type === 'assistant/message') {
-        const text = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+        const content = event.data.message.content;
+        const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
         if (text) turn.said = text;
       }
       if (event.type !== 'turn/end') return;
       turns.delete(session.id);
       const config = settings();
-      const owner = config.ownerQQ || config.allowPrivate[0];
+      const owner = ownRecipient(config);
       // 「歇着」「收工」这种也是话：面板上有开关，她歇着的时候可以不吵人。
       if (!turn.own || !turn.said || isSilentReply(turn.said) || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
-      void say('private', owner, turn.said, { source: 'own' }).catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
+      void say('private', owner, turn.said, 'own').catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
     });
   }
 
@@ -1188,6 +1196,7 @@ export function createQqNativeModule(deps: {
     if (nativeBridge || !config.bridge.port) return;
     nativeBridge = createNativeBridge({
       ctx: deps.ctx,
+      worldId: deps.worldId,
       session: identity => deps.home(identity),
       inWorld: deps.inWorld,
       config: () => {
@@ -1199,6 +1208,68 @@ export function createQqNativeModule(deps: {
       log: (message: string) => deps.logger.info(message),
     });
     void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+  }
+
+  let launchedPid = 0;
+  let lastLaunchAt = 0;
+  function isLaunchedClientRunning(): boolean {
+    if (!launchedPid) return false;
+    try {
+      process.kill(launchedPid, 0);
+      return true;
+    } catch {
+      launchedPid = 0;
+      return false;
+    }
+  }
+  async function launchClient(rawPath?: unknown): Promise<{ ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string }> {
+    const target = String(rawPath ?? settings().clientPath ?? '').trim().replace(/^"(.*)"$/, '$1');
+    if (!target) return { error: '请先填写 OneBot 客户端启动路径' };
+    if (!existsSync(target)) return { error: `找不到客户端文件：${target}` };
+    try {
+      if (!statSync(target).isFile()) return { error: `启动路径不是文件：${target}` };
+    } catch {
+      return { error: `无法读取客户端文件：${target}` };
+    }
+    if (client?.getState() === 'online') {
+      return { ok: true, alreadyConnected: true, clientPath: target, message: 'OneBot 通道已经连上了，不用重复启动' };
+    }
+    if (isLaunchedClientRunning()) {
+      return { ok: true, alreadyRunning: true, pid: launchedPid, clientPath: target, message: `OneBot 客户端已在运行中（PID ${launchedPid}）` };
+    }
+    if (Date.now() - lastLaunchAt < 3000) {
+      return { ok: true, throttled: true, clientPath: target, message: '刚刚已经点过启动了，请稍等几秒看它连上' };
+    }
+    lastLaunchAt = Date.now();
+    const ext = extname(target).toLowerCase();
+    const viaCmd = process.platform === 'win32' && (ext === '.bat' || ext === '.cmd' || ext === '.lnk');
+    const child = viaCmd
+      ? spawn('cmd.exe', ['/d', '/c', 'start', '""', target], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false })
+      : spawn(target, [], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false });
+    return await new Promise((resolveLaunch) => {
+      const requested = () => {
+        deps.logger.info('QQ 原生通道：已请求启动 OneBot 客户端', target);
+        resolveLaunch({ ok: true, ...(launchedPid ? { pid: launchedPid } : {}), clientPath: target, message: '已请求启动 OneBot 客户端，等待通道连接…' });
+      };
+      const failed = (detail: string) => {
+        lastLaunchAt = 0;
+        deps.logger.warn('QQ 原生通道：启动 OneBot 客户端失败', detail);
+        resolveLaunch({ error: '启动失败：' + detail });
+      };
+      child.once('error', error => failed(errorText(error)));
+      if (viaCmd) {
+        child.once('exit', (code, signal) => {
+          if (code === 0) requested();
+          else failed('启动器退出（' + (code ?? signal) + '）');
+        });
+      } else {
+        child.once('spawn', () => {
+          if (child.pid) launchedPid = child.pid;
+          child.unref();
+          requested();
+        });
+      }
+    });
   }
 
   function status(): QqNativeStatus {
@@ -1227,9 +1298,10 @@ export function createQqNativeModule(deps: {
       unanswered: presence.totalUnread(),
       recentBlocked: recentBlocked.map(item => ({ ...item })),
       ownerQQ: config.ownerQQ,
-      supervise: config.supervise,
-      snowlumaHome: config.snowlumaHome,
       hasAccessToken: Boolean(config.accessToken),
+      clientPath: config.clientPath ?? '',
+      webuiUrl: config.webuiUrl ?? '',
+      clientRunning: isLaunchedClientRunning(),
       lastError: stats.lastError,
       sent: stats.sent,
       failed: stats.failed,
@@ -1239,7 +1311,6 @@ export function createQqNativeModule(deps: {
       outbox: outbox.size,
       mutedUntil: mutedUntil(config),
       batchQuietMs: config.batchQuietMs,
-      supervisor: supervisor.status(),
     };
   }
 
@@ -1271,12 +1342,6 @@ export function createQqNativeModule(deps: {
       stats.lastError = errorText(error);
       deps.logger.warn('QQ 原生通道首次连接失败：', stats.lastError);
     });
-  }
-
-  function reconcileSupervisor(config: QqNativeConfig): void {
-    supervisor.stop();
-    // 仅当本机存在 SnowLuma 目录且指向回环地址时才启看门狗，避免使用其他 OneBot 实现时反复报缺少 snowlumaHome。
-    if (config.supervise && config.snowlumaHome && isLoopbackHost(supervisorEndpoint().host)) supervisor.start();
   }
 
   function handleNotice(type: string, raw: unknown): void {
@@ -1370,14 +1435,17 @@ export function createQqNativeModule(deps: {
 
   return {
     status,
-    presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
+    currentOwner: () => settings().ownerQQ,
+    bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
+    launchClient,
+    groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
-      look: 'QQ 群或私聊用 qq_history 看，用 qq_send 发言',
+      look: 'QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可',
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关），连接配置热更新以及手动拉起 SnowLuma 一次。一次请求里给的几项一起生效。
+     * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
@@ -1397,8 +1465,8 @@ export function createQqNativeModule(deps: {
       if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
       if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
-      if (patch.supervise !== undefined) overrides.supervise = patch.supervise;
-      if (patch.snowlumaHome !== undefined) overrides.snowlumaHome = patch.snowlumaHome;
+      if (patch.clientPath !== undefined) overrides.clientPath = patch.clientPath;
+      if (patch.webuiUrl !== undefined) overrides.webuiUrl = patch.webuiUrl;
       writeOverrides();
       const next = settings();
       for (let i = recentBlocked.length - 1; i >= 0; i--) {
@@ -1412,10 +1480,7 @@ export function createQqNativeModule(deps: {
         client = undefined;
         startClient(next);
       }
-      if (started && !stopped && (patch.supervise !== undefined || patch.snowlumaHome !== undefined || patch.wsUrl !== undefined)) {
-        reconcileSupervisor(next);
-      }
-      return { ...status(), ...(patch.startSnowluma ? { launch: startSnowluma(next.snowlumaHome) } : {}) };
+      return status();
     },
     start() {
       if (stopped || started) return;
@@ -1424,7 +1489,6 @@ export function createQqNativeModule(deps: {
       started = true;
       startClient(config);
       outbox.start();
-      reconcileSupervisor(config);
       startBridge(config);
       disposers.push(forwardOwnTurns());
       if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
@@ -1437,7 +1501,6 @@ export function createQqNativeModule(deps: {
       directory.clear();
       for (const agent of attached.keys()) detach(agent);
       presence.clear();
-      supervisor.stop();
       batches.clear();
       outbox.stop();
       home.stop();

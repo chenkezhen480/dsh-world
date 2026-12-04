@@ -1,17 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readSync, statSync, writeSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { ArchiveCursor, ConversationRecord, DeliveryState, PageQuery, RecordPage, WorldConfig } from './types.ts';
 import { formatLocalTime } from './timeContext.ts';
+import { partnerChannel, type PartnerWords } from './life/partner.ts';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import { createMemoryStore } from './memoryStore.ts';
 import { validWorldId } from './worldRoutes.ts';
+import { errorText, type Faults } from './faults.ts';
 
 export interface ExportProgress { sessionId: string; nextSeq: number; turn: number }
 interface StoredRow { sequence: number; day: string; body: string }
 const pageSize = 128;
 
-export function createArchiveStore(config: WorldConfig & { root: string }) {
+export function createArchiveStore(config: WorldConfig & { root: string }, faults?: Faults) {
   // The world id becomes a directory name.
   if (!validWorldId(config.worldId)) throw new TypeError('dsh-world: invalid worldId');
   const worldRoot = join(config.root, 'worlds', config.worldId);
@@ -26,10 +28,14 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
       body TEXT NOT NULL, fileOffset INTEGER, fileBytes INTEGER
     );
     CREATE INDEX IF NOT EXISTS recordOrder ON records(day DESC, occurredAt DESC, recordId DESC);
+    CREATE INDEX IF NOT EXISTS exportOrder ON records(day, sequence);
     CREATE INDEX IF NOT EXISTS turnOrder ON records(turnId, sourceSeq);
     CREATE INDEX IF NOT EXISTS pendingExports ON records(day, sequence) WHERE fileOffset IS NULL;
     CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, exportedBytes INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS archiveMeta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+    INSERT OR IGNORE INTO archiveMeta VALUES ('revision', 0);
     CREATE TABLE IF NOT EXISTS progress (sessionId TEXT PRIMARY KEY, nextSeq INTEGER NOT NULL, turn INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sourceAdmissions (sessionId TEXT PRIMARY KEY REFERENCES progress(sessionId) ON DELETE CASCADE, admittedAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS channelSessions (conversationKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);`);
@@ -39,25 +45,52 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
     try { const result = work(); db.exec('COMMIT'); return result; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  /** Long-term memory reads the records table on this connection; it keeps nothing of its own in the database. */
   const memory = createMemoryStore(db, { timeZone: config.timeZone });
   const decode = (row: StoredRow) => JSON.parse(row.body) as ConversationRecord;
   const dayOf = (record: ConversationRecord) => formatLocalTime(new Date(record.occurredAt), config.timeZone).slice(0, 10);
+  const checkedExports = new Map<string, string>();
+  const pendingDay = db.prepare('SELECT 1 FROM records WHERE day=? AND fileOffset IS NULL LIMIT 1');
+  const fileFor = (day: string) => join(directory, `${day}.jsonl`);
+  const stamp = ({ ino, size, mtimeMs, ctimeMs }: Stats) => `${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+  function matchesExport(fd: number, day: string, size: number): boolean {
+    let byte = 0, sequence = 0;
+    const page = db.prepare('SELECT sequence, body FROM records WHERE day=? AND fileOffset IS NOT NULL AND sequence>? ORDER BY sequence LIMIT ?');
+    while (byte < size) {
+      const rows = page.all(day, sequence, pageSize) as unknown as StoredRow[];
+      if (!rows.length) return false;
+      for (const row of rows) {
+        const expected = Buffer.from(row.body + '\n');
+        const actual = Buffer.allocUnsafe(expected.length);
+        if (readSync(fd, actual, 0, actual.length, byte) !== actual.length || !actual.equals(expected)) return false;
+        sequence = row.sequence;
+        byte += actual.length;
+      }
+    }
+    return byte === size;
+  }
   /**
    * Appends a day's unexported records to its JSONL file. The database is the canonical copy: anything past the
    * recorded size (a write cut short by a crash) is cut off and written again, and a file that was deleted or
    * shortened is exported again from the start.
    */
-  function flushDay(day: string): void {
+  function flushDay(day: string, verify = false): void {
+    let verified: string | undefined;
     transaction(() => {
-      const file = join(directory, `${day}.jsonl`);
+      const file = fileFor(day);
       const fd = openSync(file, existsSync(file) ? 'r+' : 'wx+', 0o600);
       try {
         let offset = Number(db.prepare('SELECT exportedBytes FROM days WHERE day=?').get(day)?.exportedBytes ?? 0);
-        if (fstatSync(fd).size < offset) {
+        const stats = fstatSync(fd);
+        if (!stats.isFile()) throw new Error('导出路径不是普通文件');
+        const known = checkedExports.get(day) === stamp(stats);
+        const matches = verify && stats.size === offset && matchesExport(fd, day, offset);
+        if (matches && !pendingDay.get(day)) { verified = stamp(stats); return; }
+        const rebuild = stats.size < offset || (verify && !matches);
+        if (rebuild) {
           db.prepare('UPDATE records SET fileOffset=NULL, fileBytes=NULL WHERE day=?').run(day);
           offset = 0;
         }
+        const verifiedPrefix = verify || known || offset === 0;
         ftruncateSync(fd, offset);
         let sequence = 0;
         while (true) {
@@ -74,8 +107,22 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
         }
         fsyncSync(fd);
         db.prepare('UPDATE days SET exportedBytes=? WHERE day=?').run(offset, day);
+        if (verifiedPrefix) verified = stamp(fstatSync(fd));
       } finally { closeSync(fd); }
     });
+    if (verified !== undefined) checkedExports.set(day, verified);
+    faults?.clear(`archive-export:${day}`);
+  }
+  function checkExports(rows: readonly StoredRow[]): void {
+    for (const day of new Set(rows.map(row => row.day))) {
+      try {
+        const stats = statSync(fileFor(day), { throwIfNoEntry: false });
+        const verify = !stats || checkedExports.get(day) !== stamp(stats);
+        if (verify || pendingDay.get(day)) flushDay(day, verify);
+      } catch (error) {
+        faults?.set(`archive-export:${day}`, `${day} 的聊天归档导出修复失败：${errorText(error)}`);
+      }
+    }
   }
   function flushExports(): void {
     let after = '';
@@ -93,20 +140,25 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
           db.prepare('INSERT OR IGNORE INTO records(recordId, day, occurredAt, turnId, sourceSeq, body) VALUES (?,?,?,?,?,?)').run(record.recordId, day, record.occurredAt, record.turnId, record.sourceSeq, JSON.stringify(record));
           db.prepare('INSERT OR IGNORE INTO days(day) VALUES (?)').run(day);
         }
-        if (progress) db.prepare('INSERT INTO progress VALUES (?,?,?) ON CONFLICT(sessionId) DO UPDATE SET nextSeq=excluded.nextSeq, turn=excluded.turn WHERE excluded.nextSeq>=progress.nextSeq').run(progress.sessionId, progress.nextSeq, progress.turn);
+        if (progress) {
+          const { sessionId, nextSeq, turn } = progress;
+          const inserted = db.prepare('INSERT INTO progress VALUES (?,?,?) ON CONFLICT(sessionId) DO NOTHING').run(sessionId, nextSeq, turn);
+          if (inserted.changes) db.prepare('INSERT INTO sourceAdmissions VALUES (?,?)').run(sessionId, Date.now());
+          else db.prepare('UPDATE progress SET nextSeq=?, turn=? WHERE sessionId=? AND nextSeq<=?').run(nextSeq, turn, sessionId, nextSeq);
+        }
       });
       // Records and progress commit together; the JSONL export is retried on the next write or read.
       flushExports();
     } catch (error) { throw new Error(`dsh-world: archive write failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
   async function readPage(query: PageQuery): Promise<RecordPage> {
-    flushExports();
     const before = query.before;
     const maxSequence = before?.maxSequence ?? lastSequence();
     const rows = (before
       ? db.prepare('SELECT * FROM records WHERE sequence<=? AND (day, occurredAt, recordId)<(?,?,?) ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?').all(maxSequence, before.date, before.occurredAt, before.recordId, query.limit + 1)
       : db.prepare('SELECT * FROM records WHERE sequence<=? ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?').all(maxSequence, query.limit + 1)) as unknown as StoredRow[];
     const page = rows.slice(0, query.limit);
+    checkExports(page);
     const records = page.map(decode);
     const last = page.at(-1); const lastRecord = records.at(-1);
     const nextCursor: ArchiveCursor | undefined = rows.length > query.limit && last && lastRecord ? { date: last.day, occurredAt: lastRecord.occurredAt, recordId: lastRecord.recordId, maxSequence } : undefined;
@@ -122,7 +174,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
       if (updated.wechatDelivery) db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(updated.wechatDelivery), recordId);
       if (body === row.body) return;
       db.prepare('UPDATE records SET body=? WHERE recordId=?').run(body, recordId);
-      memory.revised();
+      db.prepare("UPDATE archiveMeta SET value=value+1 WHERE key='revision'").run();
       // A changed line invalidates later byte offsets; rebuild this day from the canonical database.
       db.prepare('UPDATE records SET fileOffset=NULL, fileBytes=NULL WHERE day=?').run(row.day);
       db.prepare('UPDATE days SET exportedBytes=0 WHERE day=?').run(row.day);
@@ -132,17 +184,31 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
   function lastSequence(): number {
     return Number(db.prepare('SELECT COALESCE(MAX(sequence),0) AS n FROM records').get()?.n);
   }
+  /** Backfill archived DSH/bridge input and recognized external speakers. Legacy QQ group batches mix speakers. */
+  function latestPartnerMessage(accounts: ReadonlySet<string>, now: Date): PartnerWords | undefined {
+    const row = db.prepare(`SELECT body, COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime
+      FROM records WHERE messageTime<=? AND json_extract(body,'$.role')='user'
+      AND ((json_extract(body,'$.channel') IS NULL AND json_extract(body,'$.speakerId') IS NULL)
+        OR (json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))
+          AND NOT (json_extract(body,'$.channel') IS 'qq' AND json_extract(body,'$.conversationType') IS 'group')))
+      ORDER BY messageTime DESC, recordId DESC LIMIT 1`).get(now.toISOString(), JSON.stringify([...accounts]));
+    if (!row) return;
+    const record = JSON.parse(String(row.body)) as ConversationRecord;
+    return { at: Date.parse(String(row.messageTime)), text: record.content, channel: partnerChannel(record.channel ?? record.speakerId?.split(':')[0]) };
+  }
   /** Records in the order they were archived, after a point: what is new since then. */
   function readSince(sequence: number, limit = pageSize): { sequence: number; record: ConversationRecord }[] {
     return (db.prepare('SELECT * FROM records WHERE sequence>? ORDER BY sequence LIMIT ?').all(sequence, limit) as unknown as StoredRow[]).map(row => ({ sequence: Number(row.sequence), record: decode(row) }));
   }
   async function readTurn(turnId: string, afterSeq = -1, limit = pageSize): Promise<ConversationRecord[]> {
-    flushExports();
-    return (db.prepare('SELECT * FROM records WHERE turnId=? AND sourceSeq>? ORDER BY sourceSeq LIMIT ?').all(turnId, afterSeq, limit) as unknown as StoredRow[]).map(decode);
+    const rows = db.prepare('SELECT * FROM records WHERE turnId=? AND sourceSeq>? ORDER BY sourceSeq LIMIT ?').all(turnId, afterSeq, limit) as unknown as StoredRow[];
+    checkExports(rows);
+    return rows.map(decode);
   }
-  function progress(sessionId: string): ExportProgress {
-    const row = db.prepare('SELECT nextSeq, turn FROM progress WHERE sessionId=?').get(sessionId);
-    return { sessionId, nextSeq: Number(row?.nextSeq ?? 0), turn: Number(row?.turn ?? 0) };
+  function progress(sessionId: string): ExportProgress & { admittedAt?: number } {
+    // Older databases already followed any source with progress, even without an admission time.
+    const row = db.prepare('SELECT nextSeq, turn, COALESCE(admittedAt, 0) AS admittedAt FROM progress LEFT JOIN sourceAdmissions USING (sessionId) WHERE sessionId=?').get(sessionId);
+    return row ? { sessionId, nextSeq: Number(row.nextSeq), turn: Number(row.turn), admittedAt: Number(row.admittedAt) } : { sessionId, nextSeq: 0, turn: 0 };
   }
   /** The host no longer has this session; only the place to resume from goes, never what it archived. */
   function forgetProgress(sessionId: string): void {
@@ -200,7 +266,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }) {
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelKey, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;

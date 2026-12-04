@@ -58,7 +58,8 @@ export function createInbox(deps: {
   const pollMs = deps.pollMs ?? POLL_MS, quietMs = deps.quietMs ?? QUIET_MS;
   const waiting = new Map<string, Waiting>();
   let told: string[] = [];
-  let seen: Set<number> | undefined, handle: unknown, stopped = true, latest = 0;
+  let seen: Set<number> | undefined, handle: unknown, stopped = true, generation = 0, latest = 0;
+  const active = (before: number) => !stopped && generation === before;
 
   const ignored = (...names: string[]) => {
     const skip = [...HOME_PROGRAMS, ...deps.ignore?.() ?? []].map(name => name.toLowerCase());
@@ -72,29 +73,32 @@ export function createInbox(deps: {
     latest = clock().getTime();
   }
 
-  async function lookAtNotifications(): Promise<void> {
+  async function lookAtNotifications(before: number): Promise<void> {
     let posted: Posted[];
     try { posted = ((await deps.helper.call('notifications')).notifications ?? []) as Posted[]; }
     catch (error) {
+      if (!active(before)) return;
       const why = errorText(error);
       deps.faults.set('inbox-notifications', DENIED.test(why) ? '信箱读不到系统通知：在 Windows 设置 › 隐私和安全性 › 通知 里允许应用访问通知' : `信箱读不到系统通知：${why}`);
       return;
     }
+    if (!active(before)) return;
     deps.faults.clear('inbox-notifications');
-    const first = seen === undefined, before = seen ?? new Set<number>();
+    const first = seen === undefined, previous = seen ?? new Set<number>();
     seen = new Set(posted.map(({ id }) => id));
     if (first) return;
     for (const one of posted) {
       // The name it is shown under is checked too: a program known only by its path is still the one with its own channel.
       const from = senderName(one.app, one.appId);
-      if (before.has(one.id) || ignored(one.app, one.appId, from)) continue;
+      if (previous.has(one.id) || ignored(one.app, one.appId, from)) continue;
       note(from, { notification: { at: new Date(one.at), text: cut(one.texts.filter(Boolean).join('：')) } });
     }
   }
-  async function lookAtTaskbar(): Promise<void> {
+  async function lookAtTaskbar(before: number): Promise<void> {
     let flashed: Flashed[];
     try { flashed = ((await deps.helper.call('flashes')).flashes ?? []) as Flashed[]; }
-    catch (error) { deps.faults.set('inbox-taskbar', `信箱听不到任务栏：${errorText(error)}`); return; }
+    catch (error) { if (active(before)) deps.faults.set('inbox-taskbar', `信箱听不到任务栏：${errorText(error)}`); return; }
+    if (!active(before)) return;
     deps.faults.clear('inbox-taskbar');
     for (const one of flashed) if (!ignored(one.app, one.exe)) note(one.app || one.exe, { flash: true });
   }
@@ -122,25 +126,35 @@ export function createInbox(deps: {
       waiting.set(app, later ? { since: entry.since, notes: entry.notes + later.notes, flashed: entry.flashed || later.flashed, ...(last ? { last } : {}) } : entry);
     }
   }
-  async function tellIfQuiet(): Promise<void> {
+  async function tellIfQuiet(before: number): Promise<void> {
     if (!waiting.size || clock().getTime() - latest < quietMs) return;
     const taken = new Map(waiting);
     waiting.clear();
     try {
-      if (await deps.tell(word(taken))) told = [...taken.keys(), ...told.filter(app => !taken.has(app))].slice(0, TOLD_KEPT);
+      const admitted = await deps.tell(word(taken));
+      if (!active(before)) return;
+      if (admitted) told = [...taken.keys(), ...told.filter(app => !taken.has(app))].slice(0, TOLD_KEPT);
       else putBack(taken);
       deps.faults.clear('inbox-tell');
-    } catch (error) { putBack(taken); deps.faults.set('inbox-tell', `信箱的话没送进家：${errorText(error)}`); }
+    } catch (error) { if (active(before)) { putBack(taken); deps.faults.set('inbox-tell', `信箱的话没送进家：${errorText(error)}`); } }
   }
 
   async function look(): Promise<void> {
-    await lookAtNotifications();
-    await lookAtTaskbar();
-    await tellIfQuiet();
+    const before = generation;
+    if (!active(before)) return;
+    await lookAtNotifications(before);
+    if (!active(before)) return;
+    await lookAtTaskbar(before);
+    if (active(before)) await tellIfQuiet(before);
   }
   // One look at a time: the next is set only once this one is done, so a slow helper never piles them up.
   function arm(): void {
-    handle = timers.set(() => { handle = undefined; void look().finally(() => { if (!stopped) arm(); }); }, pollMs);
+    const before = generation;
+    handle = timers.set(() => {
+      if (!active(before)) return;
+      handle = undefined;
+      void look().finally(() => { if (active(before)) arm(); });
+    }, pollMs);
   }
   return {
     start(): void {
@@ -150,6 +164,7 @@ export function createInbox(deps: {
     },
     stop(): void {
       stopped = true;
+      generation++;
       if (handle !== undefined) { timers.clear(handle); handle = undefined; }
       waiting.clear(); seen = undefined; told = [];
       deps.faults.clear('inbox-notifications', 'inbox-taskbar', 'inbox-tell');

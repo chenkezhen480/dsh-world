@@ -4,13 +4,16 @@
 // 事件直接灌进来，跑的是真的 home.ask 和真的 agent，所以「有没有花掉一轮」是真数出来的。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { defineTool } from '@deepseek-ai/dsh-tools';
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
@@ -66,8 +69,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   mutedUntil: '',
   forwardOwn: true,
   aliases: {},
-  snowlumaHome: '',
-  supervise: false,
   bindHomeSession: 'none',
   groupTrigger: 'mention',
   groupTriggers: {},
@@ -78,6 +79,50 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
 });
 
 async function settle(ms = 400) { await new Promise(resolve => setTimeout(resolve, ms)); }
+
+test('OneBot launch keeps the saved client path when an unsaved path fails validation', async t => {
+  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const saved = join(root, 'configured-client.exe');
+  writeFileSync(stateFile, JSON.stringify({ clientPath: saved }), 'utf8');
+  const channel = createQqNativeModule({ ctx, stateFile, home: async () => assert.fail('unused'), config: configOf, logger: quiet });
+
+  const result = await channel.launchClient(join(root, 'missing-client.exe'));
+  assert.match(result.error ?? '', /找不到客户端文件/);
+  assert.equal(channel.status().clientPath, saved);
+  assert.equal(JSON.parse(readFileSync(stateFile, 'utf8')).clientPath, saved);
+});
+
+test('OneBot launch reports a request until the channel connects and surfaces launcher errors', async t => {
+  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
+  const exe = join(root, 'client.exe'), shortcut = join(root, 'client.lnk');
+  writeFileSync(exe, '');
+  writeFileSync(shortcut, '');
+  const spawnMock = t.mock.method(childProcess, 'spawn', (command: string) => {
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    queueMicrotask(() => {
+      child.emit('spawn');
+      child.emit('exit', command === 'cmd.exe' ? 1 : 0, null);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const make = () => createQqNativeModule({ ctx, home: async () => assert.fail('unused'), config: configOf, logger: quiet });
+
+  const channel = make();
+  const accepted = await channel.launchClient(exe);
+  assert.equal(accepted.ok, true);
+  assert.match(accepted.message ?? '', /已请求启动/);
+  assert.equal(channel.status().connected, false);
+
+  if (process.platform === 'win32') {
+    const rejected = await make().launchClient(shortcut);
+    assert.equal(rejected.ok, undefined);
+    assert.match(rejected.error ?? '', /启动器退出.*1/);
+    assert.equal(spawnMock.mock.callCount(), 2);
+  }
+});
 
 test('SnowLuma 图片和随后发来的文字合批，图片附件进入模型请求', { timeout: 5_000 }, async t => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a15kAAAAASUVORK5CYII=', 'base64');
@@ -285,6 +330,53 @@ test('提醒过一次还是没说出一个字：不再追问，不发，但状�
   assert.equal(channel.status().failed, 1);
   assert.match(channel.status().lastError!, /回复为空：提醒过一次/);
   assert.ok(warnings.some(line => /QQ 回复 .* 为空/.test(line)), warnings.join('\n'));
+});
+
+test('触发二次提醒时在日志里记录 session 与各步长度诊断，不污染提醒正文', async t => {
+  const requests: string[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => {
+    const idx = requests.length;
+    requests.push(JSON.stringify(request.messages));
+    if (idx === 0) {
+      return (async function* (): AsyncIterable<StreamChunk> {
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'text-delta', index: 0, text: '我先查一下' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: '我先查一下' } };
+        const block = { type: 'tool-call' as const, id: ToolCallId('check'), name: 'check', arguments: '{}' };
+        yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+        yield { type: 'tool-call-delta', index: 1, id: block.id, name: block.name, argumentsDelta: block.arguments };
+        yield { type: 'block-end', index: 1, block };
+        yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      })();
+    }
+    if (idx === 1) {
+      return (async function* (): AsyncIterable<StreamChunk> {
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })();
+    }
+    return textResponse('查好了');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  cleanup.push(agent.ctx.tools.register(defineTool({
+    name: 'check',
+    description: 'test',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => 'done',
+  })));
+  const wire = fakeTransport();
+  const warnings: string[] = [];
+  const channel = createQqNativeModule({ ctx, home: async () => agent, config: () => configOf(), logger: { ...quiet, warn: (...args: unknown[]) => { warnings.push(args.join(' ')); } }, transport: wire.factory });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emit(incoming());
+  await settle(800);
+
+  assert.equal(requests.length, 3);
+  assert.match(requests[2]!, /dsh-world-reply-nudge/);
+  assert.doesNotMatch(requests[2]!, /steps=/);
+  assert.deepEqual(wire.sent, [{ kind: 'private', to: '3475994805', text: '查好了' }]);
+  assert.ok(warnings.some(line => line.includes('QQ 回复触发二次提醒：session=home steps=[5t, 0] rawLen=0 cleanLen=0')), warnings.join('\n'));
 });
 
 test('她把聊天记录原样念了一遍、没说别的：不往群里发，状态里写明是过滤后为空，也不记进上下文（#35）', async t => {
@@ -889,4 +981,59 @@ test('a QQ message that reached her late says how long ago it was sent (#72)', a
   wire.emit({ ...incoming(), time: Math.floor(Date.now() / 1000) - 30 * 60 });
   for (let tries = 0; tries < 50 && !requests.length; tries++) await settle(100);
   assert.match(JSON.stringify(requests[0]!.messages), /这条是 30 分钟前发的，不是刚刚说的。/);
+});
+
+test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进入当轮 recall（M-07 / L-01 / H-09）', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('收到啦'); });
+  const bridgeAgent = (await ctx.agents.create({ sessionId: SessionId('bridge-thread'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const dir = mkdtempSync(join(tmpdir(), 'dw-bridge-sec-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const srvPort = await (async () => {
+    const netMod = await import('node:net');
+    const s = netMod.createServer();
+    await once(s.listen(0, '127.0.0.1'), 'listening');
+    const p = (s.address() as { port: number }).port;
+    await new Promise<void>(resolve => s.close(() => resolve()));
+    return p;
+  })();
+  const liveBridge = createNativeBridge({
+    ctx,
+    worldId: 'world-a',
+    session: async () => bridgeAgent,
+    config: () => ({ port: srvPort, token: 'sec', title: '阳台', contextMessages: 6 }),
+    worldDir: dir,
+    script: 'qq-line.js',
+    log: () => {},
+  });
+  await liveBridge.start();
+  cleanup.push(() => liveBridge.stop());
+
+  const ws = new WebSocket(`ws://127.0.0.1:${srvPort}/?token=sec`);
+  await once(ws, 'open');
+  const frames: Array<Record<string, unknown>> = [];
+  ws.on('message', raw => { frames.push(JSON.parse(String(raw)) as Record<string, unknown>); });
+
+  // M-07: sending JSON "null" must return error frame without crashing process
+  ws.send('null');
+  for (let i = 0; i < 40 && frames.length === 0; i++) await settle(25);
+  assert.equal(frames[0]?.kind, 'error');
+
+  // L-01: first message must NOT have recall; second message recall has only first turn (not second)
+  ws.send(JSON.stringify({ kind: 'message', threadId: 't1', from: '测试', text: '第一句独立话' }));
+  for (let i = 0; i < 80 && requests.length < 1; i++) await settle(25);
+  const req1Json = JSON.stringify(requests[0]!.messages);
+  assert.doesNotMatch(req1Json, /dsh-world-channel-context/);
+
+  ws.send(JSON.stringify({ kind: 'message', threadId: 't1', from: '测试', text: '第二句独立话' }));
+  for (let i = 0; i < 80 && requests.length < 2; i++) await settle(25);
+  const req2 = requests[1]!.messages;
+  const recallMsg = req2.find(m => m.role === 'user' && (m as { source?: { kind?: string } }).source?.kind === 'dsh-world-channel-context') as { source?: { worldId?: string }; content?: Array<{ text?: string }> } | undefined;
+  assert.ok(recallMsg, 'second turn has recall');
+  assert.equal(recallMsg!.source?.worldId, 'world-a');
+  const recallText = recallMsg!.content?.map(c => c.text ?? '').join('') ?? '';
+  assert.match(recallText, /第一句独立话/);
+  assert.doesNotMatch(recallText, /第二句独立话/);
+
+  ws.close();
 });

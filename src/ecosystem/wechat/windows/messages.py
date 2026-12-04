@@ -50,7 +50,7 @@ def normalizeMessage(row, chatId, selfId, people=None, *, includeSelf=False, con
         text = text[len(sender) + 2:]
     if not text.strip() and not quote: return None
     if len(text) > 2000:
-        raise ValueError('消息超过当前模块 2000 字限制，请分开发送')
+        raise MessageContentError('消息超过当前模块 2000 字限制，请分开发送')
     identity = dict(channel='wechat', accountId=selfId, conversationType='group' if chatId.endswith('@chatroom') else 'private', conversationId=chatId, speakerId='wechat:' + sender)
     identity['platformMessageId'] = messageKey(row)
     if conversationName: identity['conversationName'] = conversationName

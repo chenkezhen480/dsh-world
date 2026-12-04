@@ -7,8 +7,8 @@ const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerI
 const entry = { id: 'm.db:1', occurredAt: '2026-10-27T10:00:00Z', text: '今晚吃面', identity: { ...identity, speakerId: 'wechat:dad', speakerName: '爸爸' } };
 function fixture(images?: (source: typeof identity, context: unknown[]) => Promise<unknown[]>, timeZone?: string) {
   let allowed = true;
-  const deferred: { source: { kind: string }; content: unknown[] }[] = [];
-  const reading = createWechatReading({ timeZone, target: (id: string) => { if (!allowed || id !== identity.conversationId) throw new Error('聊天不在配置中'); return identity; }, images: images as never });
+  const deferred: { source: { kind: string; worldId?: string }; content: unknown[] }[] = [];
+  const reading = createWechatReading({ worldId: 'fish', timeZone, target: (id: string) => { if (!allowed || id !== identity.conversationId) throw new Error('聊天不在配置中'); return identity; }, images: images as never });
   const controller = new AbortController();
   const tool = { signal: controller.signal, deferContext: (message: (typeof deferred)[number]) => { deferred.push(message); } } as never;
   const run = (args: object = {}) => reading.tool.execute({ chatId: identity.conversationId, ...args }, tool);
@@ -26,10 +26,13 @@ test('history reads a configured group without a mention and keeps the same chat
   reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [entry], nextCursor: 'older-page' });
   const page = JSON.parse(await result as string);
   assert.equal(page.chatId, identity.conversationId); assert.equal(page.messages[0].identity.speakerId, 'wechat:dad');
+  assert.match(page.note, /更早.*cursor/);
   const older = run({ cursor: page.nextCursor });
   const next = reading.poll()!; assert.equal(next.cursor, 'older-page');
   reading.accept({ id: next.id, accountId: 'bot', chatId: next.chatId, messages: [] });
-  assert.deepEqual(JSON.parse(await older as string).messages, []);
+  const last = JSON.parse(await older as string);
+  assert.deepEqual(last.messages, []);
+  assert.equal(last.note, undefined);
   assert.equal(reading.poll(), undefined);
 });
 
@@ -41,6 +44,14 @@ test('history rejects invalid pagination, private chats, another account and cro
   assert.throws(() => reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [{ ...entry, identity: { ...entry.identity, conversationId: 'other@chatroom' } }] }));
   reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, error: '数据库快照不可读取' });
   await assert.rejects(result, /数据库快照不可读取/);
+});
+
+test('group reading tools direct callers who pass a group name to get the chatId from wechat_chats', async t => {
+  const { reading, run, look } = fixture(async () => []); t.after(reading.stop);
+  const args = { chatId: identity.conversationName };
+  await assert.rejects(run(args), /chatId.*@chatroom.*wechat_chats/);
+  await assert.rejects(look(args), /chatId.*@chatroom.*wechat_chats/);
+  assert.equal(reading.poll(), undefined);
 });
 
 test('cancellation, stopping and a removed target release waiting reads; late results are harmless', async () => {
@@ -89,6 +100,7 @@ test('wechat_image asks the adapter for one picture by the id history showed and
   assert.equal(seen.length, 1);
   assert.equal(deferred.length, 1);
   assert.equal(deferred[0].source.kind, 'dsh-world-channel-context');
+  assert.equal(deferred[0].source.worldId, 'fish');
   assert.deepEqual(deferred[0].content.map(block => (block as { type: string }).type), ['text', 'image']);
 });
 

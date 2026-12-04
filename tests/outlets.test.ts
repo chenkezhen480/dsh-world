@@ -46,7 +46,7 @@ test('a urlFile outlet re-reads its file before every push, so a new port is pic
   const dir = await tempDir(t); const file = join(dir, 'running.json');
   const { calls, fetchImpl } = fakeFetch();
   const outlet = createOutlet({ name: '桌面应用', urlFile: file, path: '/hook?x=1' }, () => 'http://dsh', fetchImpl);
-  assert.deepEqual(outlet.kinds, ['reply', 'busy', 'reach'], 'all kinds when none are listed');
+  assert.deepEqual(outlet.kinds, ['reply', 'busy'], 'all kinds when none are listed');
   await writeFile(file, BOM + JSON.stringify({ baseUrl: 'http://127.0.0.1:7001' }));
   await outlet.send({ text: '在呢', kind: 'reply', name: 'TA', images: ['http://h/a.png'] });
   await writeFile(file, JSON.stringify({ baseUrl: 'http://127.0.0.1:7002' }));
@@ -57,12 +57,12 @@ test('a urlFile outlet re-reads its file before every push, so a new port is pic
   ]);
   assert.ok(calls[0]!.signal instanceof AbortSignal);
 });
-test('a url outlet fills in the DSH origin, takes only the kinds it lists, and a push carries her name and the expression', async () => {
+test('a url outlet fills in the DSH origin and a reply carries her name and images', async () => {
   const { calls, fetchImpl } = fakeFetch();
-  const outlet = createOutlet({ name: '气泡', url: '{origin}/pet/broadcast?pet=main', kinds: ['reach'] }, () => 'http://127.0.0.1:5173', fetchImpl);
-  assert.deepEqual(outlet.kinds, ['reach']);
-  await outlet.send(pushOf('**想你了** ![哼](/m/a.png)', 'reach', '小鱼', 'http://127.0.0.1:5173', '可爱'));
-  assert.deepEqual(calls.map(call => [call.url, call.body]), [['http://127.0.0.1:5173/pet/broadcast?pet=main', { text: '想你了', kind: 'reach', name: '小鱼', images: ['http://127.0.0.1:5173/m/a.png'], image: '可爱' }]]);
+  const outlet = createOutlet({ name: '气泡', url: '{origin}/pet/broadcast?pet=main', kinds: ['reply'] }, () => 'http://127.0.0.1:5173', fetchImpl);
+  assert.deepEqual(outlet.kinds, ['reply']);
+  await outlet.send(pushOf('**想你了** ![哼](/m/a.png)', 'reply', '小鱼', 'http://127.0.0.1:5173'));
+  assert.deepEqual(calls.map(call => [call.url, call.body]), [['http://127.0.0.1:5173/pet/broadcast?pet=main', { text: '想你了', kind: 'reply', name: '小鱼', images: ['http://127.0.0.1:5173/m/a.png'] }]]);
   assert.throws(() => outletUrl({ name: '空的' }, () => 'http://dsh'), /推送目标「空的」没有 url 也没有 urlFile/);
 });
 test('a push fails when the app is not running, refuses, or cannot be reached', async t => {
@@ -70,7 +70,7 @@ test('a push fails when the app is not running, refuses, or cannot be reached', 
   let reply = () => Promise.resolve(Response.json({ ok: true }));
   const { fetchImpl, calls } = fakeFetch(() => reply());
   const outlet = createOutlet({ name: 'app', urlFile: file }, () => 'http://dsh', fetchImpl);
-  const push = () => outlet.send({ text: 'hi', kind: 'reach', name: 'TA' });
+  const push = () => outlet.send({ text: 'hi', kind: 'reply', name: 'TA' });
   await assert.rejects(push(), /running\.json 读不到/);
   assert.equal(calls.length, 0);
   await writeFile(file, JSON.stringify({ baseUrl: 'http://127.0.0.1:7001' }));
@@ -82,4 +82,10 @@ test('a push fails when the app is not running, refuses, or cannot be reached', 
   await assert.rejects(push(), { message: 'connect ECONNREFUSED' });
   reply = () => Promise.resolve(new Response('', { status: 200 }));
   await push();
+});
+
+test('legacy reach-only outlets stay inactive without subscribing them to bridge replies', () => {
+  const config = { name: '桌面应用', url: 'http://127.0.0.1:7001' };
+  assert.deepEqual(createOutlet({ ...config, kinds: ['reach'] }, () => 'http://dsh').kinds, []);
+  assert.deepEqual(createOutlet({ ...config, kinds: ['reach', 'reply'] }, () => 'http://dsh').kinds, ['reply']);
 });

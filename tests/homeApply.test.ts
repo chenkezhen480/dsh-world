@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { ManualCompactionError, type CompactionEngine, type CompactionResult } from '@deepseek-ai/dsh-compaction';
-import { compactionFor, createHomeApply } from '../src/console/homeApply.ts';
+import { compactionFor, createHomeApply, type HomeAction } from '../src/console/homeApply.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
@@ -36,31 +36,51 @@ function fixture() {
       } catch (error) { throw new ManualCompactionError('busy', 'busy', { cause: error }); }
     },
   } satisfies Pick<CompactionEngine, 'compactNow'>;
-  let fault: string | undefined;
-  const job = createHomeApply({ ctx: new Context(), home: async () => home, isHome: () => current, compaction: agent => unavailable || agent !== home ? undefined : engine, refresh: () => { refreshed++; }, changed() {}, fault: message => { fault = message; } });
-  return { job, idle, get summary() { return summary; }, nextSummary: () => { summary = deferred(); }, calls: () => calls, refreshed: () => refreshed, fault: () => fault, moveHome: () => { current = false; }, race: () => { busy = true; }, unavailable: () => { unavailable = true; } };
+  const faults = new Map<HomeAction, string | undefined>();
+  const job = createHomeApply({ ctx: new Context(), home: async () => home, isHome: () => current, compaction: agent => unavailable || agent !== home ? undefined : engine, refresh: () => { refreshed++; }, changed() {}, fault: (action, message) => { faults.set(action, message); } });
+  return { job, idle, get summary() { return summary; }, nextSummary: () => { summary = deferred(); }, calls: () => calls, refreshed: () => refreshed, fault: (action: HomeAction = 'compact') => faults.get(action), moveHome: () => { current = false; }, race: () => { busy = true; }, unavailable: () => { unavailable = true; } };
 }
 async function until(check: () => boolean) {
   for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
   assert.fail('home apply did not settle');
 }
 
-test('home apply waits for idle, coalesces clicks, acquires maintenance and refreshes even with nothing to compact', async () => {
+test('applying settings waits for idle and refreshes even without a compaction engine', async () => {
   const f = fixture();
-  assert.equal(f.job.request(), undefined); f.job.request();
+  f.unavailable();
+  f.job.request('compact');
+  await until(() => f.job.snapshot().status === 'failed');
+  assert.match(f.fault('compact')!, /未加载压缩服务/);
+  f.job.request('apply');
+  assert.equal(f.job.snapshot().status, 'waiting');
+  assert.equal(f.refreshed(), 0);
+  f.race();
+  f.idle.resolve();
+  await until(() => ['done', 'failed'].includes(f.job.snapshot().status));
+  assert.equal(f.job.snapshot().status, 'done', f.job.snapshot().message);
+  assert.equal(f.refreshed(), 1);
+  assert.equal(f.calls(), 0);
+  assert.equal(f.fault('apply'), undefined);
+  assert.match(f.fault('compact')!, /未加载压缩服务/);
+});
+
+test('home compaction waits for idle and coalesces clicks without applying settings on an empty selection', async () => {
+  const f = fixture();
+  assert.equal(f.job.request('compact'), undefined); f.job.request('compact');
   assert.equal(f.job.snapshot().status, 'waiting'); assert.equal(f.calls(), 0);
   f.race(); f.idle.resolve();
   await until(() => f.calls() === 1);
-  assert.equal(f.job.snapshot().status, 'compacting'); f.job.request();
+  assert.equal(f.job.snapshot().status, 'compacting'); f.job.request('compact');
+  assert.match(f.job.request('apply')!, /正在进行|在排队或执行/);
   f.summary.resolve(null);
   await until(() => f.job.snapshot().status === 'done');
-  assert.equal(f.calls(), 1); assert.equal(f.refreshed(), 1);
+  assert.equal(f.calls(), 1); assert.equal(f.refreshed(), 0);
   assert.match(f.job.snapshot().message!, /无需压缩/);
 });
 
 test('stopping cancels a waiting or running home apply without later retry', async () => {
   for (const running of [false, true]) {
-    const f = fixture(); f.job.request();
+    const f = fixture(); f.job.request('compact');
     if (running) { f.idle.resolve(); await until(() => f.calls() === 1); }
     await f.job.cancel();
     assert.equal(f.job.snapshot().status, 'cancelled');
@@ -71,10 +91,10 @@ test('stopping cancels a waiting or running home apply without later retry', asy
 });
 
 test('a replaced home is never compacted and failures remain visible without a model retry', async () => {
-  const moved = fixture(); moved.job.request(); moved.moveHome(); moved.idle.resolve();
+  const moved = fixture(); moved.job.request('compact'); moved.moveHome(); moved.idle.resolve();
   await until(() => moved.job.snapshot().status === 'failed');
   assert.match(moved.job.snapshot().message!, /家会话已变化/); assert.equal(moved.calls(), 0);
-  const failed = fixture(); failed.job.request(); failed.idle.resolve();
+  const failed = fixture(); failed.job.request('compact'); failed.idle.resolve();
   await until(() => failed.calls() === 1);
   failed.summary.reject(new ManualCompactionError('summary', 'manual compaction could not produce a smaller summary', { cause: new Error('system update without a preceding user or tool-result turn') }));
   await until(() => failed.job.snapshot().status === 'failed');
@@ -83,7 +103,7 @@ test('a replaced home is never compacted and failures remain visible without a m
   assert.equal(failed.calls(), 1); assert.equal(failed.refreshed(), 0);
   // Nobody watches the nightly request after the review, so a missing engine is a recorded failure, not a dropped return value.
   const absent = fixture(); absent.unavailable();
-  assert.equal(absent.job.request(), undefined);
+  assert.equal(absent.job.request('compact'), undefined);
   await until(() => absent.job.snapshot().status === 'failed');
   assert.match(absent.fault()!, /未加载压缩服务/); assert.equal(absent.calls(), 0);
 });
@@ -100,12 +120,12 @@ test('the home compacts with the engine in her session\'s preset, and the host-p
 });
 
 test('a later success clears the failure from the console health', async () => {
-  const f = fixture(); f.job.request(); f.idle.resolve();
+  const f = fixture(); f.job.request('compact'); f.idle.resolve();
   await until(() => f.calls() === 1);
   f.summary.reject(new Error('timeout'));
   await until(() => f.job.snapshot().status === 'failed');
   assert.match(f.fault()!, /timeout/);
-  f.nextSummary(); f.job.request();
+  f.nextSummary(); f.job.request('compact');
   await until(() => f.calls() === 2);
   f.summary.resolve(null);
   await until(() => f.job.snapshot().status === 'done');
@@ -126,7 +146,7 @@ for (const backend of ['tool-free', 'stock']) test(`${backend}: a home changed d
   const before = agent.session.surface.replaceGeneration;
   let refreshed = 0;
   const job = createHomeApply({ ctx, home: async () => agent, isHome: () => current, compaction: () => ctx.compaction, refresh: () => { refreshed++; }, changed() {}, fault() {} });
-  cleanup.push(() => { summary.resolve(); return job.cancel(); }); job.request();
+  cleanup.push(() => { summary.resolve(); return job.cancel(); }); job.request('compact');
   await until(() => summaries === 1);
   current = false; summary.resolve();
   await until(() => job.snapshot().status === 'failed');
