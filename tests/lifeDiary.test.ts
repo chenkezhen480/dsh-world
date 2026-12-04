@@ -16,12 +16,12 @@ async function diaryDir(t: test.TestContext) {
 }
 test('the reader lists dates newest first, reads one day', async t => {
   const diary = createDiaryReader(await diaryDir(t));
-  assert.deepEqual(diary.dates(), ['2026-10-23', '2026-10-22']);
+  assert.deepEqual(diary.datePage(), { dates: ['2026-10-23', '2026-10-22'], nextCursor: null });
   assert.match(diary.read('2026-10-22')!, /起了名字/);
   assert.equal(diary.read('../secret'), undefined);
 });
 test('a missing diary directory reads as empty', () => {
-  assert.deepEqual(createDiaryReader(join(tmpdir(), 'no-such-diary-dsh')).dates(), []);
+  assert.deepEqual(createDiaryReader(join(tmpdir(), 'no-such-diary-dsh')).datePage(), { dates: [], nextCursor: null });
 });
 test('the reader returns a file whole, including CRLF and a BOM, and skips non-date names', async t => {
   const dir = await diaryDir(t);

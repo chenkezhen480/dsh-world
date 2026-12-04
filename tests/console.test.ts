@@ -13,6 +13,7 @@ const sources: ConsoleSources = {
   snapshot: async () => ({ worldId: 'jingjing' }),
   activity: (day, outsideOnly) => [{ day, outsideOnly }],
   diary: date => date === '2026-10-23' ? '他去上班了。' : undefined,
+  diaryDates: () => ({ dates: ['2026-10-23'], nextCursor: null }),
 };
 function fakeActions() {
   const calls: string[] = [];
@@ -137,6 +138,28 @@ test('console reads are JSON views', async () => {
   assert.equal((await get('/dsh-world/worlds/fish/console/diary?date=../x')).status, 404);
   assert.equal(((await get('/dsh-world/worlds/fish/console/prompts')).body as { worldPrompt: { text: string } }).worldPrompt.text, 'T');
   for (const url of ['/dsh-world/worlds/fish/console/nope', '/dsh-world/worlds/fishX/console/snapshot', '/other']) assert.equal((await get(url)).status, 404, url);
+});
+
+test('diary dates are paged outside the snapshot and a newer entry does not shift the next page', async t => {
+  const diaryDir = mkdtempSync(join(tmpdir(), 'dsh-console-diary-'));
+  t.after(() => rmSync(diaryDir, { recursive: true, force: true }));
+  const dates = Array.from({ length: 29 }, (_, index) => `2026-11-${String(29 - index).padStart(2, '0')}`);
+  for (const date of dates) writeFileSync(join(diaryDir, `${date}.md`), date);
+  const src = consoleSources({
+    ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'fish', timeZone: 'UTC' } as never,
+    archive: { stats: () => ({ records: 0, sessions: 0 }) } as never,
+    names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir,
+    running: () => true, dailyBudget: () => undefined, memoryBlock: () => 0, faults: () => [],
+  });
+  const prefix = '/dsh-world/worlds/fish';
+  const read = (path: string) => handleConsole(prefix, src, fakeActions().actions, { method: 'GET', url: `${prefix}/console/${path}`, write: false });
+  assert.deepEqual(await read('diary-dates'), { status: 200, body: { dates: dates.slice(0, 14), nextCursor: dates[13] } });
+  assert.equal(Object.hasOwn((await read('snapshot')).body as object, 'diaryDates'), false);
+  writeFileSync(join(diaryDir, '2026-12-01.md'), 'new');
+  assert.deepEqual(await read(`diary-dates?before=${dates[13]}`), { status: 200, body: { dates: dates.slice(14, 28), nextCursor: dates[27] } });
+  assert.deepEqual(await read(`diary-dates?before=${dates[27]}`), { status: 200, body: { dates: dates.slice(28), nextCursor: null } });
+  assert.equal((await read('diary-dates?before=../outside')).status, 400);
+  assert.deepEqual((await read(`diary?date=${dates[28]}`)).body, { date: dates[28], text: dates[28] });
 });
 
 test('archive scope exposes only home and workspace and returns restart status', async () => {
@@ -403,16 +426,23 @@ test('consoleRoute hides errors behind a generic 500', async () => {
 });
 test('the snapshot is cached and shared between concurrent polls until invalidated, and has the same shape while stopped', async () => {
   let computed = 0; let running = true;
-  const life = { snapshot: () => { computed++; return { homeSessionId: undefined, alarm: undefined, review: undefined, faults: [] }; } };
+  const life = { snapshot: () => { computed++; return { homeSessionId: 'home', alarm: undefined, review: undefined, faults: [] }; } };
+  let presetEngine: { compactNow(): void; compactWhole?(): void } | undefined = { compactNow() {} };
+  const ctx = { agents: { get: () => ({ status: 'idle' }) }, get: (name: string) => name === 'agentPresets' ? { serviceFor: () => presetEngine } : undefined };
   const archive = { readPage: async () => ({ records: [], nextCursor: undefined }), readTurn: async () => [], stats: () => ({ records: 0, sessions: 0 }) };
   const src = consoleSources({
-    ctx: { agents: { get: () => undefined } } as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
+    ctx: ctx as never, config: { worldId: 'w', timeZone: 'UTC' } as never, archive: archive as never,
     names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => running ? life as never : undefined, diaryDir: 'Z:/no/such/dir', running: () => running, dailyBudget: () => 3, memoryBlock: () => 50, faults: () => ['桥坏了'],
   });
   const [a, b] = await Promise.all([src.snapshot(), src.snapshot()]);
   await src.snapshot();
   assert.equal(computed, 1); assert.equal(a, b);
   assert.deepEqual((a as { running: boolean; name: string; health: string[] }), { ...(a as object), running: true, name: '小鱼', health: ['桥坏了'] });
+  assert.equal((a as { homeCompaction: unknown }).homeCompaction, 'host');
+  presetEngine = { compactNow() {}, compactWhole() {} }; src.invalidate();
+  assert.equal((await src.snapshot() as { homeCompaction: unknown }).homeCompaction, 'world');
+  presetEngine = undefined; src.invalidate();
+  assert.equal((await src.snapshot() as { homeCompaction: unknown }).homeCompaction, 'unavailable');
   running = false; src.invalidate();
   const stopped = await src.snapshot() as { running: boolean; life: unknown; memory: { windowTurns: number } };
   assert.equal(stopped.running, false); assert.equal(stopped.life, null); assert.equal(stopped.memory.windowTurns, 50);

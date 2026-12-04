@@ -4,11 +4,21 @@ import { collectPaths } from './activity.ts';
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const diaryName = /^(\d{4}-\d{2}-\d{2})\.md$/;
+const DIARY_PAGE_SIZE = 14;
+export const isDiaryDate = (value: string): boolean => datePattern.test(value);
+export interface DiaryDatePage { dates: string[]; nextCursor: string | null }
+
 export function createDiaryReader(diaryDir: string) {
-  const dates = () => existsSync(diaryDir) ? readdirSync(diaryDir).filter(name => diaryName.test(name)).map(name => name.slice(0, 10)).sort().reverse() : [];
+  function datePage(before?: string): DiaryDatePage {
+    if (!existsSync(diaryDir)) return { dates: [], nextCursor: null };
+    const matching = readdirSync(diaryDir).filter(name => diaryName.test(name)).map(name => name.slice(0, 10))
+      .filter(date => before === undefined || date < before).sort().reverse();
+    const dates = matching.slice(0, DIARY_PAGE_SIZE);
+    return { dates, nextCursor: matching.length > DIARY_PAGE_SIZE ? dates[DIARY_PAGE_SIZE - 1]! : null };
+  }
   /** Only YYYY-MM-DD names are accepted, so a date can never escape the diary directory. */
-  const read = (date: string) => { const file = join(diaryDir, `${date}.md`); return datePattern.test(date) && existsSync(file) ? readFileSync(file, 'utf8') : undefined; };
-  return { dates, read };
+  const read = (date: string) => { const file = join(diaryDir, `${date}.md`); return isDiaryDate(date) && existsSync(file) ? readFileSync(file, 'utf8') : undefined; };
+  return { datePage, read };
 }
 
 /** The host's file tools that change a file; reading tools and the shell are not judged. */

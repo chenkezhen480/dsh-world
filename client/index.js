@@ -194,21 +194,45 @@
           })))))
     }
     function Diary(props) {
+      var pageState = useState(null), page = pageState[0], setPage = pageState[1]
+      var cursorState = useState([null]), cursors = cursorState[0], setCursors = cursorState[1]
       var openState = useState(null), open = openState[0], setOpen = openState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var errState = useState(null), err = errState[0], setErr = errState[1]
-      var wanted = useRef(null)
+      var wanted = useRef(0)
+      var before = cursors[cursors.length - 1]
+      var current = page && page.before === before ? page : null
+      var dates = current && current.result ? current.result.dates : []
+      var next = current && current.result && current.result.nextCursor
+      useEffect(function () {
+        var alive = true
+        api('diary-dates' + (before ? '?before=' + encodeURIComponent(before) : '')).then(
+          function (result) { if (alive) setPage({ before: before, result: result }) },
+          function (e) { if (alive) setPage({ before: before, error: String(e.message || e) }) })
+        return function () { alive = false }
+      }, [before, props.tick])
+      function changePage(nextCursors) {
+        setCursors(nextCursors); wanted.current++; setOpen(null); setErr(null)
+      }
       function show(date) {
-        wanted.current = date; setOpen(date); setText(''); setErr(null)
+        var request = ++wanted.current
+        setOpen(date); setText(''); setErr(null)
         api('diary?date=' + encodeURIComponent(date)).then(
-          function (b) { if (wanted.current === date) setText(String(b.text || '')) },
-          function (e) { if (wanted.current === date) setErr(String(e.message || e)) })
+          function (b) { if (wanted.current === request) setText(String(b.text || '')) },
+          function (e) { if (wanted.current === request) setErr(String(e.message || e)) })
       }
       return h(Card, { title: '日记' },
-        props.dates.length === 0 ? h('div', { className: 'dw-muted' }, '还没有日记') : h('div', null,
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, props.dates.map(function (d) { return h('button', { key: d, className: 'dw-btn' + (open === d ? ' primary' : ''), onClick: function () { show(d) } }, d) })),
-          err ? h('div', { className: 'dw-bad' }, '读取失败：' + err) : null,
-          open && !err ? h('pre', { className: 'dw-diary' }, text) : null))
+        !current ? h('div', { className: 'dw-muted', role: 'status' }, '读取中…')
+          : current.error ? h('div', { className: 'dw-bad', role: 'alert' }, '读取失败：' + current.error)
+          : dates.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, dates.map(function (date) {
+            return h('button', { key: date, className: 'dw-btn' + (open === date ? ' primary' : ''), onClick: function () { show(date) } }, date)
+          })) : h('div', { className: 'dw-muted' }, before ? '这一页没有日记' : '还没有日记'),
+        cursors.length > 1 || next ? h('div', { className: 'dw-setting' },
+          h('button', { className: 'dw-btn', disabled: cursors.length === 1, onClick: function () { changePage(cursors.slice(0, -1)) } }, '上一页'),
+          h('span', { className: 'dw-muted' }, '第 ' + cursors.length + ' 页'),
+          h('button', { className: 'dw-btn', disabled: !next, onClick: function () { changePage(cursors.concat(next)) } }, '下一页')) : null,
+        err ? h('div', { className: 'dw-bad', role: 'alert' }, '读取失败：' + err) : null,
+        open && !err ? h('pre', { className: 'dw-diary' }, text) : null)
     }
 
     function PhotoAlbum(props) {
@@ -358,6 +382,7 @@
 
     function HomeApply(props) {
       var snap = props.snap, state = snap.homeApply || {}
+      var engine = { world: 'dsh-world', host: '由预设或宿主提供', unavailable: '未加载' }[snap.homeCompaction]
       var sendingState = useState(false), sending = sendingState[0], setSending = sendingState[1]
       var errorState = useState(''), error = errorState[0], setError = errorState[1]
       var waiting = state.status === 'waiting', compacting = state.status === 'compacting'
@@ -368,6 +393,7 @@
       }
       return h(Card, { title: '家会话' },
         h('div', { className: 'dw-muted' }, '应用设置会在下轮刷新提示词和近期记忆。压缩会调用模型整理聊天历史。'),
+        engine ? h('div', { className: 'dw-muted' }, '当前压缩引擎：' + engine) : null,
         h('div', { className: 'dw-setting' },
           h('button', { className: 'dw-btn', disabled: disabled, onClick: function () { request('apply-home') } }, '仅应用已保存设置'),
           h('button', { className: 'dw-btn', disabled: disabled, onClick: function () { request('compact-home') } }, '压缩家会话'),
@@ -1233,7 +1259,7 @@
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
       return h('div', { className: 'dw-pane' },
         h(Activity, { days: list(snap.activityDays), zone: zone, tick: props.tick }),
-        h(Diary, { dates: list(snap.diaryDates) }),
+        h(Diary, { tick: props.tick }),
         h(Card, { title: '压缩' }, compactions.length ? h('table', null, h('tbody', null, compactions.map(function (c, i) {
           return h('tr', { key: i }, h('td', { className: 'dw-muted' }, local(c.time, zone)), h('td', null, life && c.sessionId === life.homeSessionId ? '家' : String(c.sessionId || '').slice(-8)), h('td', { className: c.ok ? 'dw-ok' : 'dw-bad' }, c.ok ? '成功' : '失败：' + (c.error || '')), h('td', { className: 'dw-muted' }, c.shadowedTokens ? '缩掉约 ' + c.shadowedTokens + ' token' : ''))
         }))) : h('div', { className: 'dw-muted' }, '还没有压缩记录')))

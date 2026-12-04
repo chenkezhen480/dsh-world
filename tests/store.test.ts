@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir, truncate } from 'node:fs/promi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { createArchiveStore } from '../src/store.ts';
 import { Faults } from '../src/faults.ts';
 import { record } from './fixtures.ts';
@@ -40,6 +41,30 @@ test('failed export reports error and recovers canonical records plus source pro
   store.close(); const resumed = s.open();
   assert.equal(resumed.progress('a').nextSeq, 4);
   assert.deepEqual((await resumed.readPage({ limit: 10 })).records.map(r => r.recordId), ['a']);
+});
+test('existing source cursors remain readable and new admissions survive cursor updates', async t => {
+  const s = await setup(t);
+  const world = join(s.root, 'worlds/fish');
+  await mkdir(world, { recursive: true });
+  const old = new DatabaseSync(join(world, 'archive.sqlite'));
+  try {
+    old.exec('CREATE TABLE progress (sessionId TEXT PRIMARY KEY, nextSeq INTEGER NOT NULL, turn INTEGER NOT NULL)');
+    old.prepare('INSERT INTO progress VALUES (?,?,?)').run('existing', 8, 3);
+  } finally { old.close(); }
+  const store = s.open();
+  assert.deepEqual(store.progress('existing'), { sessionId: 'existing', nextSeq: 8, turn: 3, admittedAt: 0 });
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 4, turn: 1 });
+  const admittedAt = store.progress('new').admittedAt!;
+  assert.ok(admittedAt > 0);
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 2, turn: 1 });
+  assert.equal(store.progress('new').nextSeq, 4);
+  await store.commitRecords([], { sessionId: 'new', nextSeq: 9, turn: 2 });
+  store.close();
+  const reopened = s.open();
+  assert.deepEqual(reopened.progress('new'), { sessionId: 'new', nextSeq: 9, turn: 2, admittedAt });
+  reopened.forgetProgress('new');
+  await reopened.commitRecords([], { sessionId: 'new', nextSeq: 1, turn: 1 });
+  assert.equal(reopened.progress('new').nextSeq, 1);
 });
 test('crash after file write before progress and partial tail recover without duplication', async t => {
   const s = await setup(t); const store = s.open();

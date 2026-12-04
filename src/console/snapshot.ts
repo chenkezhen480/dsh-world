@@ -16,6 +16,8 @@ import type { MemoryService } from '../memory.ts';
 import { blockShares, NOTE_LINES, notesSection, type MemoryBlockSetting, type Notes } from '../notes.ts';
 import { errorText } from '../faults.ts';
 import type { compactionPresetOverride } from '../compactionSwap.ts';
+import { compactsWhole } from '../compaction.ts';
+import { compactionFor } from './homeApply.ts';
 
 const SNAPSHOT_TTL_MS = 5000;
 export function estimateTokens(text: string): number {
@@ -80,6 +82,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
   async function compute(): Promise<unknown> {
     const life = deps.life()?.snapshot();
     const home = life?.homeSessionId ? deps.ctx.agents.get(SessionId(life.homeSessionId)) : undefined;
+    const engine = home ? compactionFor(deps.ctx, home) : undefined;
     const setting = deps.memoryBlock();
     // Read the way her block is built, so the console shows what her next block holds.
     let lines: string[] = [], noteFailure: string | undefined;
@@ -100,6 +103,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       schedule: deps.schedule?.() ?? null,
       life: life ? { homeSessionId: life.homeSessionId, status: home ? home.status : 'cold', alarm: life.alarm, review: life.review, recentWakes: lifeStore?.wakes().slice(-5).reverse() ?? [] } : null,
       homeApply: deps.homeApply?.() ?? null,
+      homeCompaction: home ? compactsWhole(engine) ? 'world' : engine ? 'host' : 'unavailable' : null,
       promptMerge: deps.promptMerge?.() ?? null,
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
@@ -108,7 +112,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
         approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
-      diaryDates: diary.dates(), activityDays: lifeStore?.activityDays() ?? [],
+      activityDays: lifeStore?.activityDays() ?? [],
       native,
       update: deps.update?.() ?? null,
       modules: deps.modules?.() ?? null,
@@ -127,6 +131,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
     invalidate() { cached = undefined; },
     activity: (day, outsideOnly) => lifeStore?.activity(day).filter(record => !outsideOnly || record.outside).reverse() ?? [],
     diary: date => diary.read(date),
+    diaryDates: diary.datePage,
     photos: (limit, offset) => { if (!deps.photos) throw new Error('相册不可用'); return deps.photos().list(limit, offset); },
     photo: id => deps.photos?.().image(id),
     ...(deps.longTerm ? { memoryFind: (input: Record<string, unknown>) => deps.longTerm!.find(input), memoryRead: (input: Record<string, unknown>) => deps.longTerm!.read(input) } : {}),

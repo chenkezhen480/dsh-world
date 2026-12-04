@@ -44,11 +44,75 @@ test('compaction replays the conversation prefix minus tool calls and results, t
   // The tool is named after the summary, without its arguments or its result.
   assert.deepEqual(result.summary, [{ type: 'text', text: '第一段 第二段\n\n【压缩前用过的工具】work' }]);
   assert.match(JSON.stringify(request.messages.at(-1)), /执行上下文压缩.*当前时间：.*时区：Asia\/Seoul/);
+  assert.match(JSON.stringify(request.messages.at(-1)), /已完成.*未完成/);
   const context = handle.agent.session.deriveMessages();
   assert.ok(!context.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')));
   assert.equal(context.filter(message => message.role !== 'system').length, 1);
   assert.ok(handle.agent.session.snapshotEvents().some(event => event.type === 'tool/result'));
   assert.ok(handle.agent.session.snapshotEvents().some(event => event.type === 'plugin:dsh-world/compaction-request' as never));
+});
+test('an oversized summary falls back to smaller requests and commits just one replacement', async t => {
+  const attempts: string[] = [];
+  let allowMerge = false;
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose !== 'compaction') { yield* textResponse('收到'); return; }
+    const text = request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+    attempts.push(text);
+    if (text.length > 6_000) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'summary window exceeded' } } };
+      return;
+    }
+    if (text.includes('oldest') && !text.includes('newest')) { yield* textResponse('old summary'); return; }
+    if (text.includes('newest') && !text.includes('oldest')) { yield* textResponse('new summary'); return; }
+    assert.match(text, /old summary[\s\S]*new summary/);
+    if (!allowMerge) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return; }
+    yield* textResponse('combined summary');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', maxTokens: 128 }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('oversized-summary'), agentOptions: { provider: 'test', model: 'test' } });
+  for (const label of ['oldest', 'newest']) {
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: label + ' ' + '消息内容 '.repeat(650) }] }));
+    await agent.whenIdle();
+  }
+  const generation = agent.session.surface.replaceGeneration;
+  const original = agent.session.deriveMessages();
+  await assert.rejects(ctx.compaction.compactNow(agent, new AbortController().signal));
+  assert.equal(agent.session.surface.replaceGeneration, generation);
+  assert.deepEqual(agent.session.deriveMessages(), original);
+  assert.equal(attempts.length, 4);
+
+  allowMerge = true;
+  const result = await ctx.compaction.compactNow(agent, new AbortController().signal);
+  assert.equal(attempts.length, 8);
+  assert.match(attempts[0]!, /oldest[\s\S]*newest/);
+  assert.deepEqual(result?.summary, [{ type: 'text', text: 'combined summary' }]);
+  assert.equal(agent.session.surface.replaceGeneration, generation + 1);
+});
+test('automatic overflow recovery can split one long message and retry the original turn', async t => {
+  let conversationAttempts = 0, summaryAttempts = 0;
+  const { ctx, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') summaryAttempts++;
+    else if (++conversationAttempts === 1) { yield* textResponse('先聊一句'); return; }
+    const text = request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+    if (text.length > 6_000) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'window exceeded' } } };
+      return;
+    }
+    if (request.purpose !== 'compaction') { assert.match(text, /first half.*second half/s); yield* textResponse('接着说'); return; }
+    yield* textResponse(text.includes('LEFT') ? 'first half' : text.includes('RIGHT') ? 'second half' : 'first half, then second half');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'UTC', maxTokens: 128 }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('oversized-turn'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '前面的短消息' }] }));
+  await agent.whenIdle();
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'LEFT ' + '消息内容 '.repeat(1300) + ' RIGHT' }] }));
+  await agent.whenIdle();
+  assert.equal(conversationAttempts, 3);
+  assert.equal(summaryAttempts, 4);
+  assert.deepEqual(errors, []);
+  assert.equal(agent.session.surface.replaceGeneration, 1);
 });
 test('failed or truncated summaries leave the original model context intact', async t => {
   const { ctx } = await hostFixture(t, async function* (request) {

@@ -72,11 +72,13 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
   }
 
   /** Her conversation records in one page of a session's log, and the turn its last turn start leaves. */
-  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number) {
+  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number, admittedAt: number | undefined) {
     const firstLiveEvent = resume?.live.get(source.header.id);
+    // Only sessions the world already followed were paused. A newly admitted session brings its history with it.
+    const resumeAt = resume && admittedAt !== undefined && admittedAt < resume.at ? resume.at : undefined;
     const records = events.flatMap(event => {
       if (event.type === 'turn/start') turn = event.data.turn;
-      if (resume && (firstLiveEvent === undefined ? event.time < resume.at : event.seq < firstLiveEvent)) return [];
+      if (firstLiveEvent !== undefined ? event.seq < firstLiveEvent : resumeAt !== undefined && event.time < resumeAt) return [];
       if (event.type === 'user/message' && event.data.source.kind === 'dsh-world-wechat-outgoing' && event.data.source.worldId === undefined) {
         // A legacy send belongs here only if this world's archive already owns its receipt.
         const id = conversationRecordId(config.worldId, source.header.id, event.data.id);
@@ -91,12 +93,13 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
   }
   /** Archives a live session from what it published; false when that does not reach from the archive's position to its end. */
   async function copyObserved(live: Session): Promise<boolean> {
-    let { nextSeq, turn } = store.progress(live.id);
+    const progress = store.progress(live.id);
+    let { nextSeq, turn } = progress;
     const events = (observed.get(live.id) ?? []).filter(event => event.seq >= nextSeq);
     if ((events[0]?.seq ?? live.seq) !== nextSeq || (events.at(-1)?.seq ?? nextSeq - 1) + 1 !== live.seq) return false;
     for (let from = 0; from < events.length && archived(live.id); from += pageSize) {
       const page = events.slice(from, from + pageSize);
-      const copied = pageRecords(page, live, turn);
+      const copied = pageRecords(page, live, turn, progress.admittedAt);
       turn = copied.turn; nextSeq = page.at(-1)!.seq + 1;
       await store.commitRecords(copied.records, { sessionId: live.id, nextSeq, turn });
     }
@@ -122,11 +125,12 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
       });
       if (!handle) return;
       try {
-        let { nextSeq, turn } = store.progress(id);
+        const progress = store.progress(id);
+        let { nextSeq, turn } = progress;
         while (true) {
           const { events } = await handle.read(nextSeq, pageSize);
           if (!events.length || !archived(sessionId)) break;
-          const copied = pageRecords(events, handle, turn);
+          const copied = pageRecords(events, handle, turn, progress.admittedAt);
           turn = copied.turn; nextSeq = events.at(-1)!.seq + 1;
           await store.commitRecords(copied.records, { sessionId: id, nextSeq, turn });
         }
@@ -203,9 +207,9 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     observe,
     catchUp,
     faults: () => faults.list(),
-    /** Capture live offsets before a resume can admit new turns. Stored logs and process restarts use the saved time. */
+    /** Capture live offsets for existing sources before resuming. Stored logs and process restarts use the saved time. */
     resumeAt(at: number, captureLive: boolean): void {
-      resume = { at, live: new Map(captureLive ? ctx.sessions.list().map(session => [session.id, session.seq]) : []) };
+      resume = { at, live: new Map(captureLive ? ctx.sessions.list().filter(session => store.progress(session.id).admittedAt !== undefined).map(session => [session.id, session.seq]) : []) };
     },
     /** Waits for every queued replay; rejects while any session still has an unresolved failure. */
     async flush(): Promise<void> {

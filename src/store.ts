@@ -34,6 +34,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     CREATE TABLE IF NOT EXISTS archiveMeta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     INSERT OR IGNORE INTO archiveMeta VALUES ('revision', 0);
     CREATE TABLE IF NOT EXISTS progress (sessionId TEXT PRIMARY KEY, nextSeq INTEGER NOT NULL, turn INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sourceAdmissions (sessionId TEXT PRIMARY KEY REFERENCES progress(sessionId) ON DELETE CASCADE, admittedAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS channelSessions (conversationKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);`);
@@ -138,7 +139,12 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
           db.prepare('INSERT OR IGNORE INTO records(recordId, day, occurredAt, turnId, sourceSeq, body) VALUES (?,?,?,?,?,?)').run(record.recordId, day, record.occurredAt, record.turnId, record.sourceSeq, JSON.stringify(record));
           db.prepare('INSERT OR IGNORE INTO days(day) VALUES (?)').run(day);
         }
-        if (progress) db.prepare('INSERT INTO progress VALUES (?,?,?) ON CONFLICT(sessionId) DO UPDATE SET nextSeq=excluded.nextSeq, turn=excluded.turn WHERE excluded.nextSeq>=progress.nextSeq').run(progress.sessionId, progress.nextSeq, progress.turn);
+        if (progress) {
+          const { sessionId, nextSeq, turn } = progress;
+          const inserted = db.prepare('INSERT INTO progress VALUES (?,?,?) ON CONFLICT(sessionId) DO NOTHING').run(sessionId, nextSeq, turn);
+          if (inserted.changes) db.prepare('INSERT INTO sourceAdmissions VALUES (?,?)').run(sessionId, Date.now());
+          else db.prepare('UPDATE progress SET nextSeq=?, turn=? WHERE sessionId=? AND nextSeq<=?').run(nextSeq, turn, sessionId, nextSeq);
+        }
       });
       // Records and progress commit together; the JSONL export is retried on the next write or read.
       flushExports();
@@ -186,9 +192,10 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     checkExports(rows);
     return rows.map(decode);
   }
-  function progress(sessionId: string): ExportProgress {
-    const row = db.prepare('SELECT nextSeq, turn FROM progress WHERE sessionId=?').get(sessionId);
-    return { sessionId, nextSeq: Number(row?.nextSeq ?? 0), turn: Number(row?.turn ?? 0) };
+  function progress(sessionId: string): ExportProgress & { admittedAt?: number } {
+    // Older databases already followed any source with progress, even without an admission time.
+    const row = db.prepare('SELECT nextSeq, turn, COALESCE(admittedAt, 0) AS admittedAt FROM progress LEFT JOIN sourceAdmissions USING (sessionId) WHERE sessionId=?').get(sessionId);
+    return row ? { sessionId, nextSeq: Number(row.nextSeq), turn: Number(row.turn), admittedAt: Number(row.admittedAt) } : { sessionId, nextSeq: 0, turn: 0 };
   }
   /** The host no longer has this session; only the place to resume from goes, never what it archived. */
   function forgetProgress(sessionId: string): void {

@@ -29,12 +29,10 @@ test('the client registers the world console settings section under the bundle i
     return text(el.children);
   };
   assert.match(text(registered[0].render()), /读取中/);
-  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Diary: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
+  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
   const tested = forWorld('fish');
   assert.doesNotThrow(() => text(react.createElement(tested.Activity, { days: ['2026-10-23'], zone: 'Asia/Tokyo', tick: 1 })));
   assert.match(text(react.createElement(tested.Activity, { days: [], zone: 'UTC', tick: 0 })), /还没有活动记录/);
-  assert.doesNotThrow(() => text(react.createElement(tested.Diary, { dates: ['2026-10-23'] })));
-  assert.match(text(react.createElement(tested.Diary, { dates: [] })), /还没有日记/);
   const respond = (status: number, json: () => Promise<unknown>) => { reply = async () => ({ ok: status >= 200 && status < 300, status, json }); };
   const load = tested.loadSnapshot;
   respond(404, async () => ({ error: 'not found' })); assert.equal(await load(), null);
@@ -42,7 +40,7 @@ test('the client registers the world console settings section under the bundle i
   respond(200, async () => ({ worldId: 'fish' })); assert.equal(await load(), null, 'a snapshot without life counts as off');
   respond(200, async () => ({ worldId: 'fish', life: 'on' })); assert.equal(await load(), null);
   respond(500, async () => ({ error: 'internal error' })); await assert.rejects(load(), /internal error/);
-  const degraded = { worldId: 'fish', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, health: ['生活线没能启动：life.json is not valid JSON'], memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 1, sessions: 1 }, compactions: [], diaryDates: [], activityDays: [] };
+  const degraded = { worldId: 'fish', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, health: ['生活线没能启动：life.json is not valid JSON'], memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 1, sessions: 1 }, compactions: [], activityDays: [] };
   respond(200, async () => degraded); assert.equal(((await load()) as { life: unknown }).life, null);
   await forWorld('tata').loadSnapshot();
   assert.deepEqual(fetched.slice(-2), ['/dsh-world/worlds/fish/console/snapshot', '/dsh-world/worlds/tata/console/snapshot']);
@@ -90,6 +88,70 @@ test('the client registers the world console settings section under the bundle i
   const nothing = text(react.createElement(tested.Qq, { native: null }));
   assert.match(nothing, /我的通道没开/);
   assert.doesNotMatch(nothing, /收 0 个会话/, '没开的时候不该画一行零');
+});
+
+test('the diary card replaces each date page and still opens an older entry by date', async () => {
+  type Element = { type: unknown; props: { disabled?: boolean; onClick?: () => void } | null; children: unknown[] };
+  const slots: unknown[] = [], effects: (() => void)[] = [], requests: string[] = [];
+  let at = 0, empty = false;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const index = at++;
+      if (!(index in slots)) slots[index] = init;
+      return [slots[index], (value: unknown) => { slots[index] = value; }];
+    },
+    useRef(current: unknown) { const index = at++; return slots[index] ??= { current }; },
+    useEffect(effect: () => void, deps: unknown[]) {
+      const index = at++, previous = slots[index] as unknown[] | undefined;
+      if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+      slots[index] = deps;
+    },
+  };
+  let loaded: { factory: (require: () => unknown) => { __test(id: string): { Diary(props: { tick: number }): unknown } } } | undefined;
+  const latest = '2026-11-15', oldest = '2026-11-01';
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string) => {
+      const path = url.split('/console/')[1]!;
+      requests.push(path);
+      const body = {
+        'diary-dates': empty ? { dates: [], nextCursor: null } : { dates: [latest], nextCursor: latest },
+        [`diary-dates?before=${latest}`]: { dates: [oldest], nextCursor: null },
+        [`diary?date=${oldest}`]: { date: oldest, text: '较早的日记正文' },
+      }[path];
+      assert.ok(body, path);
+      return { ok: true, json: async () => body };
+    },
+  });
+  const { Diary } = loaded!.factory(() => react).__test('fish');
+  const nodes = (node: unknown): Element[] => {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== 'object') return [];
+    const el = node as Element;
+    return [el, ...el.children.flatMap(nodes)];
+  };
+  const render = () => { at = 0; return nodes(Diary({ tick: 0 })); };
+  const button = (label: string) => render().find(el => el.type === 'button' && el.children[0] === label);
+  const flush = async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); };
+
+  assert.ok(render().some(el => el.children.includes('读取中…')));
+  await flush();
+  assert.ok(button(latest));
+  button('下一页')!.props!.onClick!();
+  render(); await flush();
+  assert.equal(button(latest), undefined);
+  assert.equal(button('下一页')?.props?.disabled, true);
+  button(oldest)!.props!.onClick!();
+  await flush();
+  assert.ok(render().some(el => el.type === 'pre' && el.children[0] === '较早的日记正文'));
+  button('上一页')!.props!.onClick!();
+  render(); await flush();
+  assert.ok(button(latest));
+  assert.deepEqual(requests, ['diary-dates', `diary-dates?before=${latest}`, `diary?date=${oldest}`, 'diary-dates']);
+  empty = true; slots.length = 0;
+  render(); await flush();
+  assert.ok(render().some(el => el.children.includes('还没有日记')));
 });
 
 test('WeChat and QQ controls open on separate pages and stay out of the overview', async () => {
@@ -264,12 +326,13 @@ test('home apply submits only the explicit action and shows backend progress and
     return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  let snap = { running: true, life: {}, homeApply: { status: 'idle', message: '' } };
+  let snap = { running: true, life: {}, homeApply: { status: 'idle', message: '' }, homeCompaction: 'host' };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ snap, refresh: () => { refreshed++; } })); };
   const button = (label = '仅应用已保存设置') => tree.find(el => el.type === 'button' && text(el) === label)!;
   render(); assert.equal(requests.length, 0); assert.equal(button().props!.disabled, false);
   assert.match(text(tree), /应用设置会在下轮刷新提示词和近期记忆/);
+  assert.match(text(tree), /当前压缩引擎：由预设或宿主提供/);
   button().props!.onClick(); render(); assert.equal(button().props!.disabled, true);
   await new Promise(setImmediate); render();
   assert.equal(refreshed, 1); assert.equal(requests.length, 1);
@@ -758,7 +821,7 @@ test('the world switcher stays visible beside add-world inside the header and re
       }
       if (url.endsWith('/console/snapshot')) {
         const id = decodeURIComponent(url.split('/')[3]!);
-        return { ok: true, status: 200, json: async () => ({ worldId: id, name: id === 'tata' ? '塔塔' : '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], diaryDates: [], activityDays: [] }) };
+        return { ok: true, status: 200, json: async () => ({ worldId: id, name: id === 'tata' ? '塔塔' : '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], activityDays: [] }) };
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },

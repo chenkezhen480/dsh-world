@@ -53,7 +53,7 @@ test('a moved session replays ordinary words and keeps legacy WeChat sends in th
     },
     content: [{ type: 'text', text: '已排队' }],
   });
-  const time = Date.now(), events: SessionEvent[] = [
+  const time = Date.now() - 60_000, events: SessionEvent[] = [
     { type: 'turn/start', seq: SessionSeq(0), time, data: { turn: 1 } } as SessionEvent,
     ...[words, reply].map((data, index) => ({ type: 'user/message' as const, seq: SessionSeq(index + 1), time, surfaceOp: 'append' as const, data })),
   ];
@@ -62,7 +62,9 @@ test('a moved session replays ordinary words and keeps legacy WeChat sends in th
   } } as unknown as Context;
   original.registerDelivery(conversationRecordId('fish', header.id, reply.id), 1);
   await createSourceArchive(ctx, options, original).schedule(header.id);
-  await createSourceArchive(ctx, { ...options, worldId: 'other' }, destination).schedule(header.id);
+  const receiving = createSourceArchive(ctx, { ...options, worldId: 'other' }, destination);
+  receiving.resumeAt(time + 1, false);
+  await receiving.schedule(header.id);
   assert.ok((await original.readPage({ limit: 10 })).records.some(record => record.content.includes('原世界的微信正文')));
   assert.deepEqual((await destination.readPage({ limit: 10 })).records.map(record => record.content), ['普通对话']);
 });
@@ -103,16 +105,18 @@ test('a stored log replay uses the saved resume time and keeps the turn of the f
   t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
   const header: SessionHeader = { id: SessionId('cold'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
   const words = (seq: number, time: number, text: string): SessionEvent => ({ type: 'user/message', seq: SessionSeq(seq), time, surfaceOp: 'append', data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
+  const resumeAt = Date.now() + 60_000;
   const events: SessionEvent[] = [
-    { type: 'turn/start', seq: SessionSeq(0), time: 100, data: { turn: 1 } } as SessionEvent,
-    words(1, 199, 'paused'), words(2, 200, 'after resume'),
+    { type: 'turn/start', seq: SessionSeq(0), time: resumeAt - 100, data: { turn: 1 } } as SessionEvent,
+    words(1, resumeAt - 1, 'paused'), words(2, resumeAt, 'after resume'),
   ];
   const ctx = { sessions: { get: () => undefined }, logger: { warn() {}, error() {} }, sessionPersistence: {
     list: async () => [{ header }],
     open: async () => ({ header, inheritedEventCount: 0, close: async () => {}, read: async (offset: number, limit: number) => ({ events: events.slice(offset, offset + limit) }) }),
   } } as unknown as Context;
+  await store.commitRecords([], { sessionId: header.id, nextSeq: 1, turn: 1 });
   const archive = createSourceArchive(ctx, options, store);
-  archive.resumeAt(200, false);
+  archive.resumeAt(resumeAt, false);
   await archive.catchUp();
   const { records } = await store.readPage({ limit: 10 });
   assert.deepEqual(records.map(({ turnId, content }) => ({ turnId, content })), [{ turnId: 'cold:1', content: 'after resume' }]);
@@ -219,9 +223,10 @@ test('a corrupt later page preserves committed words and resumes without duplica
   const store = createArchiveStore({ ...options, root });
   t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
   const header = (id: string): SessionHeader => ({ id: SessionId(id), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' });
-  const words = (seq: number, text: string): SessionEvent<'user/message'> => ({ type: 'user/message', seq: SessionSeq(seq), time: 1792758600000,
+  const resumeAt = Date.now() - 60_000, time = resumeAt - 1;
+  const words = (seq: number, text: string): SessionEvent<'user/message'> => ({ type: 'user/message', seq: SessionSeq(seq), time,
     surfaceOp: 'append', data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
-  const start = { type: 'turn/start', seq: SessionSeq(0), time: 1792758600000, data: { turn: 1 } } as SessionEvent;
+  const start = { type: 'turn/start', seq: SessionSeq(0), time, data: { turn: 1 } } as SessionEvent;
   const first = words(1, '坏页之前已归档'), second = words(2, '修复之后补归档'), healthy = words(1, '好会话照常归档');
   const reads: number[] = [];
   let broken = true, deleted = false;
@@ -240,13 +245,16 @@ test('a corrupt later page preserves committed words and resumes without duplica
       },
     },
   } as unknown as Context;
-  const archive = createSourceArchive(ctx, options, store);
+  let archive = createSourceArchive(ctx, options, store);
+  archive.resumeAt(resumeAt, false);
   await archive.catchUp(); await archive.flush();
   assert.equal(archive.faults().length, 1);
   assert.equal(store.progress('a').nextSeq, 2, 'the failed page must not advance progress');
   assert.equal((await store.readPage({ limit: 10 })).records.length, 2, 'healthy and already committed words survive');
   assert.deepEqual(reads, [0, 2]);
   broken = false; reads.length = 0;
+  archive = createSourceArchive(ctx, options, store);
+  archive.resumeAt(resumeAt, false);
   await archive.schedule('a'); await archive.flush();
   assert.deepEqual(reads, [2, 3]);
   assert.equal(store.progress('a').nextSeq, 3);

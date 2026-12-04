@@ -6,6 +6,7 @@ import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
+import { isDiaryDate, type DiaryDatePage } from '../life/diary.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
 import { errorText } from '../faults.ts';
@@ -20,6 +21,7 @@ export interface ConsoleSources {
   snapshot(): Promise<unknown>;
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
+  diaryDates(before?: string): DiaryDatePage;
   photos?(limit: number, offset: number): ReturnType<PhotoStore['list']>;
   photo?(id: string): ReturnType<PhotoStore['image']>;
   /** The same lookups the memory tools make; they check the query themselves. */
@@ -218,6 +220,11 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
       const date = url.searchParams.get('date') ?? '';
       const text = sources.diary(date);
       return text === undefined ? { status: 404, body: { error: 'no diary for this date' } } : ok({ date, text });
+    }
+    case '/console/diary-dates': {
+      const before = url.searchParams.get('before') ?? undefined;
+      if (before !== undefined && !isDiaryDate(before)) return bad('日记分页日期无效');
+      return ok(sources.diaryDates(before));
     }
     case '/console/prompts': return ok(actions.prompts());
     case '/console/memory/find': { const input = memoryInput(url.searchParams, ['limit'], ['kinds']); return memoryCall(sources.memoryFind && (() => sources.memoryFind!(input))); }

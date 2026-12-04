@@ -1199,16 +1199,19 @@ test('the first console start archives eligible host history, while resuming ski
     sessionId: SessionId(id), meta: { agentPreset: config.agentPreset, cwd }, agentOptions: { provider: 'test', model: 'test' },
   })).agent;
   const inside = await createSession('host-only-history', room), outside = await createSession('outside-history', root);
+  const moved = await createSession('moving-history', root), roomIds = [inside.id];
   const say = async (agent: typeof inside, text: string) => { agent.followup(user(text)); await agent.whenIdle(); await ctx.sessions.flush(agent.session); };
   await say(inside, 'history before installing');
   await say(outside, 'history from another workspace');
-  ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: [inside.id] }, { path: root, sessionIds: [outside.id] }] });
+  ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: roomIds }, { path: root, sessionIds: [outside.id, moved.id] }] });
   const { routes } = provideLifeHost(ctx);
   const plugin = ctx.plugin(worldPlugin, { ...config, life: false, updateCheck: false }); cleanup.push(() => plugin.dispose()); await plugin.await();
   const control = '/dsh-world/worlds/fish/console/';
   await consolePost(routes, `${control}start`);
   await consolePost(routes, `${control}stop`);
   await say(inside, 'history during a deliberate pause');
+  await say(moved, 'history from a session moved into the old world');
+  roomIds.push(moved.id);
   const entered = deferred<void>(), release = deferred<void>();
   const list = ctx.sessionPersistence.list.bind(ctx.sessionPersistence);
   t.mock.method(ctx.sessionPersistence, 'list', async (options?: Parameters<typeof list>[0]) => {
@@ -1224,7 +1227,7 @@ test('the first console start archives eligible host history, while resuming ski
   const archive = createArchiveStore({ ...config, root });
   const records = await archive.readPage({ limit: 20 }).then(page => page.records).finally(() => archive.close());
   assert.deepEqual(records.filter(record => record.role === 'user').map(record => record.content).sort(), [
-    'history after resuming', 'history before installing', 'history while session inventory is pending',
+    'history after resuming', 'history before installing', 'history from a session moved into the old world', 'history while session inventory is pending',
   ]);
 });
 
@@ -1288,7 +1291,7 @@ test('a corrupt life.json leaves the life line off and keeps workspace filtering
   assert.equal(snapshot.worldId, 'fish'); assert.equal(snapshot.life, null);
   assert.equal(snapshot.health.length, 1); assert.match(snapshot.health[0], /^生活线没能启动：.*life\.json/);
   assert.equal(snapshot.memory.records, 1); assert.deepEqual(snapshot.compactions, []); assert.deepEqual(snapshot.activityDays, []);
-  assert.deepEqual(snapshot.diaryDates, ['2026-10-22']);
+  assert.deepEqual(await consoleGet(routes, '/dsh-world/worlds/fish/console/diary-dates'), { dates: ['2026-10-22'], nextCursor: null });
   assert.ok(logged.some(line => line.includes('life.json')), logged.join('\n'));
   assert.equal(await readFile(join(root, 'worlds/fish/life.json'), 'utf8'), '{ not json');
   assert.equal(ctx.agents.list().length, 0, 'no home session was created');

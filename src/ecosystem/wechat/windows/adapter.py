@@ -41,7 +41,7 @@ PRIVATE_APP_NOTICES = {'6': '文件', '2000': '转账'}
 CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
 RECONNECT_LOG_INTERVAL_SECONDS = 30
-OBSERVATION_STALL_SECONDS = 300
+OPERATION_STALL_SECONDS = 300
 # Exit code for "a person must check WeChat and run acknowledge"; the plugin stops restarting the adapter on it.
 EXIT_NEEDS_HUMAN = 2
 # Exit code for "the native bridge must be built again"; the plugin builds it and starts the adapter again.
@@ -58,9 +58,9 @@ def logLine(message, *, file=None):
 
 
 @contextmanager
-def restartIfObservationStalls():
-    """A stuck read or probe leaves a stack in the log and exits for the supervisor to restart."""
-    faulthandler.dump_traceback_later(OBSERVATION_STALL_SECONDS, file=2, exit=True)
+def restartIfOperationStalls():
+    """A stuck adapter operation leaves a stack in the log and exits for the supervisor to restart."""
+    faulthandler.dump_traceback_later(OPERATION_STALL_SECONDS, file=2, exit=True)
     try:
         yield
     finally:
@@ -545,7 +545,8 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             config['_presence']['groups'] = store.presence.snapshot(config)
         work = poll(config)
         if work.get('read') is not None:
-            flushReading(config, database, work['read'], store)
+            with restartIfOperationStalls():
+                flushReading(config, database, work['read'], store)
         job = work.get('job')
         if job is None:
             if work.get('read') is not None: continue
@@ -563,7 +564,8 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             report(config['moduleFile'], previous)
             store.receiptPosted(previous)
             continue
-        baselineChat(database, store, chat['id'], config.get('pageSize', 50))
+        with restartIfOperationStalls():
+            baselineChat(database, store, chat['id'], config.get('pageSize', 50))
         seq, key = store.cursor(chat['id']), 'outgoing:' + replyId
         store.beginReply(replyId, len(items), chat['id'], seq)
         try:
@@ -576,8 +578,13 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             flushReceipts(config['moduleFile'], store, report)
             logLine(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
             continue
+
+        def sendItem(item):
+            with restartIfOperationStalls():
+                send(chat, item)
+
         try:
-            deliverMessages(prepared, lambda item: send(chat, item), lambda count: store.confirmReply(replyId, count))
+            deliverMessages(prepared, sendItem, lambda count: store.confirmReply(replyId, count))
             store.finish(chat['id'], key, seq)
         except NotSent as error:
             # Nothing was sent: forget this attempt and let the next poll hand the same job out again (#23),
@@ -645,7 +652,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             for chat in config['chats']:
                 if chat['id'] in pending:
                     continue
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     baselineChat(database, store, chat['id'], pageSize)
                     seedPresence(database, store, config, chat)
                     unreadRows = newMessages(database, chat['id'], store.cursor(chat['id']), pageSize)
@@ -655,7 +662,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if chat['id'].endswith('@chatroom') and row['type'] != '系统消息':
                         store.presence.observe(config['selfId'], chat['id'], row, speakerName(database, config, row))
                     try:
-                        with restartIfObservationStalls():
+                        with restartIfOperationStalls():
                             message = incomingMessage(database, chat, row, config)
                     except MessageContentError as error:
                         store.fault(chat['id'], row, error, rejected=True)
@@ -671,7 +678,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if message.get('reference', {}).get('error'):
                         store.fault(chat['id'], row, message['reference']['error'])
                     # Only a message she is asked about waits for what its sender adds; in a group, that is one that calls her.
-                    with restartIfObservationStalls():
+                    with restartIfOperationStalls():
                         rows = bufferMessages(config, database, store, chat, row) if row['type'] in ('文本', *PRIVATE_MEDIA) else [row]
                         mergeFollowing(database, chat, config, message, rows[1:])
                     # Use the latest send time in the batch so delayed delivery is recognizable.
@@ -709,7 +716,7 @@ def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=repo
         try:
             send = None
             try:
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     database, send = connect(config, stateDir)
                     ready = send.probe()
                 logLine(f"微信{'已重新连接' if nextRetryLog is not None else '账号已绑定'}，版本 {ready['version']}，PID {send.processId}；继续原聊天游标。")
@@ -726,7 +733,7 @@ def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=repo
             elif logRetry:
                 logLine(f'仍未连接已绑定的微信账号：{error}')
             if firstFailure or logRetry:
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     status(config, 'offline')
             sleep(config.get('pollSeconds', 2))
 
