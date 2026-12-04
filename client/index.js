@@ -853,6 +853,8 @@
       }, [connFrom])
       var clientPathFrom = (props.native && props.native.clientPath) || ''
       var clientPathState = useState({ from: '', value: '' }), clientPathBox = clientPathState[0], setClientPathBox = clientPathState[1]
+      var webuiFrom = (props.native && props.native.webuiUrl) || ''
+      var webuiState = useState({ from: '', value: '' }), webuiBox = webuiState[0], setWebuiBox = webuiState[1]
       var launchingState = useState(false), launching = launchingState[0], setLaunching = launchingState[1]
       var launchMsgState = useState({ ok: true, text: '' }), launchMsg = launchMsgState[0], setLaunchMsg = launchMsgState[1]
       useEffect(function () {
@@ -862,12 +864,36 @@
           return { from: clientPathFrom, value: clientPathFrom }
         })
       }, [clientPathFrom])
+      useEffect(function () {
+        if (!props.native) return
+        setWebuiBox(function (old) {
+          if (old.from === webuiFrom) return old
+          return { from: webuiFrom, value: webuiFrom }
+        })
+      }, [webuiFrom])
       function saveClientPath() {
         setLaunchMsg({ ok: true, text: '' })
         change({ clientPath: clientPathBox.value.trim() }, function () {
           setLaunchMsg({ ok: true, text: '路径已保存' })
           return 'OneBot 客户端路径已保存'
         })
+      }
+      function saveWebuiUrl() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ webuiUrl: webuiBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: 'WebUI 地址已保存' })
+          return 'OneBot WebUI 地址已保存'
+        })
+      }
+      function openWebui() {
+        var url = webuiBox.value.trim()
+        if (!url) { setLaunchMsg({ ok: false, text: '请先填写 OneBot WebUI 地址（如 http://127.0.0.1:5099）' }); return }
+        if (!/^https?:\/\//i.test(url)) { setLaunchMsg({ ok: false, text: 'WebUI 地址需要以 http:// 或 https:// 开头' }); return }
+        if (url !== webuiFrom) change({ webuiUrl: url })
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+        setLaunchMsg({ ok: true, text: '已打开 WebUI：' + url })
       }
       function launchOneBotClient() {
         var target = clientPathBox.value.trim()
@@ -956,6 +982,18 @@
             n.connected
               ? h('span', { key: 'st', className: 'dw-ok' }, '● 已连上')
               : (n.clientRunning ? h('span', { key: 'st', className: 'dw-muted' }, '● 客户端运行中') : null),
+            h('div', { key: 'wu', className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'wl', className: 'dw-muted' }, 'OneBot WebUI：'),
+              h('input', {
+                key: 'wi', type: 'text', 'aria-label': 'OneBot WebUI 地址',
+                placeholder: '填客户端 WebUI 地址，如 http://127.0.0.1:5099',
+                disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+                value: webuiBox.value,
+                onChange: function (e) { var v = e.target.value; setWebuiBox(function (old) { return { from: old.from, value: v } }) },
+              }),
+              h('button', { key: 'ws', className: 'dw-btn', disabled: busy || launching, onClick: saveWebuiUrl }, '存地址'),
+              h('button', { key: 'wo', className: 'dw-btn', disabled: busy || launching || !webuiBox.value.trim(), onClick: openWebui }, '打开 WebUI'),
+            ]),
             launchMsg.text ? h('div', { key: 'lm', className: launchMsg.ok ? 'dw-muted' : 'dw-bad', style: { width: '100%' } }, launchMsg.text) : null,
           ])
         })(props.native) : null,

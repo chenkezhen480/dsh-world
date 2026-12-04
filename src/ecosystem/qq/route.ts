@@ -46,6 +46,7 @@ export interface NativePatch {
   accessToken?: string;
   ownerQQ?: string;
   clientPath?: string;
+  webuiUrl?: string;
 }
 type SetNative = (patch: NativePatch) => unknown;
 type LaunchClientResult = { ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string };
@@ -178,6 +179,19 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
       if (body?.clientPath !== undefined) {
         if (typeof body.clientPath !== 'string' || body.clientPath.length > 512) return bad('clientPath 要是 512 字以内的字符串');
         patch.clientPath = body.clientPath.trim().replace(/^"(.*)"$/, '$1');
+      }
+      if (body?.webuiUrl !== undefined) {
+        if (typeof body.webuiUrl !== 'string' || body.webuiUrl.length > 512) return bad('webuiUrl 要是 512 字以内的字符串');
+        const rawUrl = body.webuiUrl.trim();
+        if (rawUrl) {
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return bad('webuiUrl 协议只能是 http: 或 https:');
+          } catch {
+            return bad('webuiUrl 不是合法的网址');
+          }
+        }
+        patch.webuiUrl = rawUrl;
       }
       // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
       const rawBridge = body?.bridge;

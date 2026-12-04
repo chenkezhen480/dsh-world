@@ -179,6 +179,8 @@ export interface QqNativeConfig {
   bridge: { port: number; token: string; title: string; contextMessages: number };
   /** OneBot 客户端本地启动路径（可选，供控制台按钮拉起）。 */
   clientPath?: string;
+  /** OneBot 客户端 WebUI 地址（可选，供控制台一键打开）。 */
+  webuiUrl?: string;
 }
 
 export interface QqNativeStatus {
@@ -222,6 +224,7 @@ export interface QqNativeStatus {
   ownerQQ: string;
   hasAccessToken: boolean;
   clientPath: string;
+  webuiUrl: string;
   clientRunning: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
@@ -502,7 +505,7 @@ export function createQqNativeModule(deps: {
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
     groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
-    wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string; webuiUrl?: string;
   };
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
@@ -513,7 +516,7 @@ export function createQqNativeModule(deps: {
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
       return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
-        && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath'].every(key => value[key] === undefined || typeof value[key] === 'string')
+        && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
         && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
@@ -553,6 +556,7 @@ export function createQqNativeModule(deps: {
       ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
       clientPath: overrides.clientPath ?? base.clientPath ?? '',
+      webuiUrl: overrides.webuiUrl ?? base.webuiUrl ?? '',
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -1285,6 +1289,7 @@ export function createQqNativeModule(deps: {
       ownerQQ: config.ownerQQ,
       hasAccessToken: Boolean(config.accessToken),
       clientPath: config.clientPath ?? '',
+      webuiUrl: config.webuiUrl ?? '',
       clientRunning: isLaunchedClientRunning(),
       lastError: stats.lastError,
       sent: stats.sent,
@@ -1450,6 +1455,7 @@ export function createQqNativeModule(deps: {
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
       if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
       if (patch.clientPath !== undefined) overrides.clientPath = patch.clientPath;
+      if (patch.webuiUrl !== undefined) overrides.webuiUrl = patch.webuiUrl;
       writeOverrides();
       const next = settings();
       for (let i = recentBlocked.length - 1; i >= 0; i--) {

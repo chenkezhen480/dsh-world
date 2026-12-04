@@ -173,8 +173,9 @@ test('OneBot 客户端路径保存与 POST /launch-client 接口校验', async (
     },
   );
   assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { clientPath: 123 } }))).status, 400);
-  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { clientPath: '  "D:\\SnowLuma\\launcher.bat"  ' } }))).status, 200);
-  assert.deepEqual(patches, [{ clientPath: 'D:\\SnowLuma\\launcher.bat' }]);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { webuiUrl: 'ftp://127.0.0.1:5099' } }))).status, 400);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { clientPath: '  "D:\\SnowLuma\\launcher.bat"  ', webuiUrl: ' http://127.0.0.1:5099 ' } }))).status, 200);
+  assert.deepEqual(patches, [{ clientPath: 'D:\\SnowLuma\\launcher.bat', webuiUrl: 'http://127.0.0.1:5099' }]);
   assert.equal((await call(route, request('POST', '/launch-client', { body: { clientPath: 'x' } }))).status, 400);
   const badRes = await call(route, request('POST', '/launch-client', { headers: WRITE, body: { clientPath: 'bad' } }));
   assert.equal(badRes.status, 400);
