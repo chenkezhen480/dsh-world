@@ -80,6 +80,13 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
 
 async function settle(ms = 400) { await new Promise(resolve => setTimeout(resolve, ms)); }
 
+async function waitForReply(channel: Pick<ReturnType<typeof createQqNativeModule>, 'status'>) {
+  for (const deadline = Date.now() + 5_000; channel.status().answering > 0;) {
+    assert.ok(Date.now() < deadline, 'timed out waiting for the QQ reply');
+    await settle(10);
+  }
+}
+
 test('OneBot launch keeps the saved client path when an unsaved path fails validation', async t => {
   const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
   const stateFile = join(root, 'qq-native.json');
@@ -280,10 +287,7 @@ test('开着自动回复：花一轮，把这轮的话发回同一个人', async
   channel.start(); cleanup.push(channel.stop);
 
   wire.emit(incoming());
-  for (const deadline = Date.now() + 5_000; channel.status().answering > 0;) {
-    assert.ok(Date.now() < deadline, 'timed out waiting for the QQ reply');
-    await settle(10);
-  }
+  await waitForReply(channel);
 
   assert.equal(turns, 1);
   assert.deepEqual(wire.sent, [{ kind: 'private', to: '3475994805', text: '回完了' }]);
@@ -304,7 +308,7 @@ test('这一轮完成了却没说出一个字：提醒她一次，她说出来�
   channel.start(); cleanup.push(channel.stop);
 
   wire.emit(incoming());
-  await settle(800);
+  await waitForReply(channel);
 
   assert.equal(requests.length, 2);
   assert.match(requests[1]!, /dsh-world-reply-nudge/);
@@ -323,7 +327,7 @@ test('提醒过一次还是没说出一个字：不再追问，不发，但状�
   channel.start(); cleanup.push(channel.stop);
 
   wire.emit(incoming());
-  await settle(800);
+  await waitForReply(channel);
 
   assert.equal(turns, 2);
   assert.deepEqual(wire.sent, []);
@@ -370,7 +374,7 @@ test('触发二次提醒时在日志里记录 session 与各步长度诊断，�
   channel.start(); cleanup.push(channel.stop);
 
   wire.emit(incoming());
-  await settle(800);
+  await waitForReply(channel);
 
   assert.equal(requests.length, 3);
   assert.match(requests[2]!, /dsh-world-reply-nudge/);
