@@ -128,18 +128,27 @@ test('a model request already in flight cannot send WeChat messages after its ag
 
 test('a desktop turn can send to either bound chat through persistent tools and one durable queue', async t => {
   let calls = 0;
-  const { ctx, root, cleanup } = await hostFixture(t, () => calls++ === 0 ? call('wechat_send', { chatId: 'family@chatroom', messages: words }) : textResponse('这段留在家里'));
+  const { ctx, root, cleanup } = await hostFixture(t, () => {
+    const step = calls++;
+    if (step === 0) return call('wechat_send', { chatId: 'family@chatroom', messages: words });
+    if (step === 2) return call('wechat_send', { chatId: 'owner', messages: [{ type: 'text', text: '吃了吗' }] });
+    return textResponse('这段留在家里');
+  });
   const store = createArchiveStore({ root, worldId: 'test', agentPreset: 'test', timeZone: 'UTC' }); cleanup.push(() => store.close());
   const world = createWorldRuntime(ctx, { worldId: 'test', agentPreset: 'test', timeZone: 'UTC' }, store);
   await world.start(); cleanup.push(() => world.stop());
   const agent = (await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'test' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
   const file = join(root, 'wechat.json');
   await createStickerLibrary(join(root, 'stickers')).add(Buffer.concat([Buffer.from('GIF89a'), Buffer.from('hello sticker....')]), { id: 'st_hello', tags: ['你好'] });
-  const module = createWechatModule({ ctx, file, worldId: 'test', inWorld: candidate => candidate.id === agent.id, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], ...createWechatRecorder(store, 'test') });
+  const queued: [string, string][] = [];
+  const module = createWechatModule({ ctx, file, worldId: 'test', inWorld: candidate => candidate.id === agent.id, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], ...createWechatRecorder(store, 'test'),
+    queuedMessage(_id, chatId, text) { queued.push([chatId, text]); return chatId === 'owner' ? '（可以用 plan_next 定近点。）' : undefined; } });
   module.start(); cleanup.push(() => module.stop());
-  assert.ok(agent.ctx.tools.get('wechat_send', agent), 'sending is available before any WeChat inbound message');
+  const send = agent.ctx.tools.get('wechat_send', agent);
+  assert.ok(send, 'sending is available before any WeChat inbound message');
+  assert.equal(send.description, '回微信来信时用消息开头的 chatId；想在群里说话，先用 wechat_chats 找到那个群。短句、图片和表情可以一次排好；发不出去时会另行通知。');
   assert.ok(agent.ctx.tools.get('wechat_chats', agent));
-  assert.ok(agent.ctx.tools.get('wechat_delivery', agent));
+  assert.equal(agent.ctx.tools.get('wechat_delivery', agent), undefined);
   assert.ok(agent.ctx.tools.get('wechat_history', agent));
   const server = createServer((req, res) => { void module.route.handler(req, res); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -191,10 +200,18 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.equal((await (await post({ outbox: registration })).json()).job, undefined);
   const confirmed = (await store.readPage({ limit: 10 })).records.find(item => item.recordId === result.job.id)!;
   assert.equal(confirmed.wechatDelivery?.status, 'sent');
+  assert.doesNotMatch(response.note, /plan_next/);
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '问问阿明' }] }));
+  await agent.whenIdle();
+  const privateSend = agent.session.snapshotEvents().findLast(event => event.type === 'tool/result');
+  assert.ok(privateSend?.type === 'tool/result');
+  const privateResult = JSON.parse(privateSend.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
+  assert.match(privateResult.note, /plan_next/);
+  assert.deepEqual(queued, [['owner', '吃了吗']]);
   assert.equal((await post({ outbox: { ...registration, accountId: 'other_bot' } })).status, 400);
 });
 
-test('a desktop turn reads an unmentioned group, sends to that chatId and checks the existing receipt tool', async t => {
+test('a desktop turn reads an unmentioned group and sends to that chatId', async t => {
   let step = 0;
   let historyOccurredAt: string | undefined;
   const requests: GenerateOptions[] = [];
@@ -207,8 +224,7 @@ test('a desktop turn reads an unmentioned group, sends to that chatId and checks
       historyOccurredAt = result().messages[0].occurredAt;
       return call('wechat_send', { chatId: result().chatId, messages: [{ type: 'text', text: '我也想吃面' }] });
     }
-    if (step === 3) return call('wechat_delivery', { id: result().id });
-    assert.ok(['staged', 'queued', 'claimed', 'sent'].includes(result().status), JSON.stringify(result()));
+    assert.equal(result().status, 'queued');
     return textResponse('看过群聊，也安排好发言了');
   });
   const agent = (await ctx.agents.create({ sessionId: SessionId('reader'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -244,7 +260,7 @@ test('a desktop turn reads an unmentioned group, sends to that chatId and checks
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   assert.ok(finished && read && sent); await idle;
-  assert.equal(requests.length, 4); assert.equal(errors.length, 0, errors.map(value => String((value as { error?: unknown }).error)).join('\n'));
+  assert.equal(requests.length, 3); assert.equal(errors.length, 0, errors.map(value => String((value as { error?: unknown }).error)).join('\n'));
   assert.equal(historyOccurredAt, '2026-10-27T18:00:00+08:00');
   assert.equal(module.status().pending, 0);
 });

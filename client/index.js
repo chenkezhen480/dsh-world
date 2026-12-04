@@ -22,8 +22,8 @@
       })
     }
     function getFrom(base, path) { return fetch(base + path, { cache: 'no-store' }).then(settle) }
-    function postTo(base, path, body) {
-      return fetch(base + path, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify(body || {}) }).then(settle)
+    function postTo(base, path, body, keepalive) {
+      return fetch(base + path, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify(body || {}), keepalive: keepalive === true }).then(settle)
     }
     function api(path) { return getFrom(prefix + '/console/', path) }
     function post(path, body) { return postTo(prefix + '/console/', path, body) }
@@ -346,9 +346,10 @@
       var alarmState = useState(null), alarm = alarmState[0], setAlarm = alarmState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var limitState = useState({ draft: null, busy: false, message: '' }), limit = limitState[0], setLimit = limitState[1]
       // 没勾掉的都算勾上：默认把差的都交给她，故意删掉的那段自己去掉勾。
       var offState = useState({}), off = offState[0], setOff = offState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(b.worldPrompt); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars })); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
       useEffect(load, [])
       // 她融完、撤销完，模板变了，对照要重新算。
       var mergeStatus = props.merge && props.merge.status, seenStatus = useRef(mergeStatus)
@@ -361,6 +362,17 @@
       function save(value, done) {
         post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
       }
+      function saveLimit(event) {
+        event.preventDefault()
+        if (limit.busy || limit.draft === null) return
+        var maxChars = Number(limit.draft.trim())
+        if (!Number.isSafeInteger(maxChars) || maxChars < 1) { setLimit({ draft: limit.draft, busy: false, message: '请填正整数。' }); return }
+        setLimit({ draft: limit.draft, busy: true, message: '' })
+        post('self-limit', { selfMaxChars: maxChars }).then(function (result) {
+          setPrompt(function (current) { return Object.assign({}, current, { selfMaxChars: result.selfMaxChars }) })
+          setLimit({ draft: null, busy: false, message: '已保存，下次重读世界提示词时生效。' })
+        }, failedTo(function (message) { setLimit({ draft: limit.draft, busy: false, message: message }) }))
+      }
       var picked = function (id) { return !off[id] }
       var pick = function (id, on) { var next = Object.assign({}, off); next[id] = !on; setOff(next) }
       var ids = (prompt.custom ? list(prompt.gaps).map(function (gap) { return 'world:' + gap.heading }) : [])
@@ -368,8 +380,13 @@
       var merge = props.merge || {}
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
+          h('form', { className: 'dw-setting', onSubmit: saveLimit },
+            h('label', { htmlFor: 'dw-self-limit-' + worldId }, '「我」注入上限（字）'),
+            h('input', { id: 'dw-self-limit-' + worldId, type: 'text', inputMode: 'numeric', 'aria-label': '「我」注入上限（字）', value: limit.draft === null ? String(prompt.selfMaxChars) : limit.draft, disabled: limit.busy, onChange: function (e) { setLimit({ draft: e.target.value, busy: false, message: '' }) } }),
+            h('button', { type: 'submit', className: 'dw-btn', disabled: limit.busy || limit.draft === null }, '保存上限')),
+          h(Status, { msg: limit.message }),
           h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
-            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
+            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
           h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
         prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题找出自带模板有、你的这份没有的段落，改过标题的也会列在这里。我读不到这些段落，工具照样能用。你可以自己贴进去，也可以勾上交给我融。' }) : null,
         alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '这些自定义段落少了自带模板中的变量。没写的段落会沿用自带的版本。你可以照着自带模板改，也可以勾上交给我融。' }) : null,
@@ -546,10 +563,10 @@
         notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记暂时读不到。' + notes.failure) : null,
         block ? h('div', { key: 'block' },
           h('div', { className: 'dw-block-limits' }, limitField('notes', '笔记条数'), limitField('turns', '原文轮数')),
-          h('div', { className: 'dw-muted' }, block.custom ? '两项独立读取，填 0 可停用对应内容。' : '当前自动分配。保存后分别按填写的上限读取，填 0 可停用对应内容。'),
+          h('div', { className: 'dw-muted' }, block.custom ? '两项独立读取，填 0 可停用对应内容。' : '沿用以前的分配。保存后按两项分别读取，填 0 可停用对应内容。'),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(false) } }, '保存记忆块'),
-            block.custom ? h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(true) } }, '恢复自动分配') : null)) : null,
+            h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(true) } }, '恢复默认'))) : null,
         h('div', { key: 'active', className: 'dw-muted' }, '当前归档：' + scopeNames[activeScope]),
         h('div', { key: 'scope', className: 'dw-setting' },
           h('select', { value: scope, 'aria-label': '记忆归档范围', onChange: function (e) { setScope(e.target.value); setMsg('') } },
@@ -1013,14 +1030,13 @@
               : h('button', { key: 'o', className: 'dw-btn', disabled: busy, onClick: openGate }, '开始回话'),
           ])
         })(props.native),
-        // 她自己在「自己的时间」里开的那轮（闹钟、世界线）说完，要不要把那段话推到你 QQ。
-        // 关掉之后她歇着、收工这种话就不吵你了；有事的轮次她自己会找你。
+        // 单独控制 DSH 排程的结果推送。
         props.native ? (function (n) {
           return h('div', { key: 'fo', className: 'dw-setting' }, [
-            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? '我自己时间说的话不推到你 QQ' : '我自己时间说的话也推到你 QQ'),
+            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? 'DSH 排程结果留在家里' : 'DSH 排程结果也推到你的 QQ'),
             n.forwardOwn === false
-              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开。我说完会把那段话推给你。' }) } }, '要推')
-              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关。我自己时间说的话会留在家里。' }) } }, '不推'),
+              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开启 DSH 排程结果推送。' }) } }, '要推')
+              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关闭 DSH 排程结果推送。' }) } }, '不推'),
           ])
         })(props.native) : null,
         (function (n) {
@@ -1254,7 +1270,7 @@
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, !info.available ? info.reason || setup : info.enabled ? onText : offText))
       }
       return h(Card, { title: '接入', delay: 270 },
-        row('wechat', '微信', m.wechat, '已注册 wechat_chats、wechat_history、wechat_send、wechat_delivery，可先看群聊再发言，并随之启动适配器。关闭会撤掉它们并停掉适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
+        row('wechat', '微信', m.wechat, '可用 wechat_chats、wechat_history、wechat_image 和 wechat_send 看群聊和发消息。发不出去时会另行通知。关闭后会停掉微信适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
           '配置里还没允许微信：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 wechat: true，重启 DSH 后这里就能开。微信还要另外准备 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启时检查 SDK；缺少时按需安装并提示重启 DSH。',
           '配置里还没允许 QQ：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 qqNative（enabled: true，再填 OneBot 的 wsUrl 和 accessToken，见 INSTALL.md），重启 DSH 后这里就能开。'),
@@ -1490,14 +1506,57 @@
         h(Status, { msg: msg }))
     }
     /**
-     * 她的小屋：另装的一个包（dsh-world-room），装进 profile 后在这个世界自己的前缀下打开，只读快照，可以全屏看。
+     * 她的小屋：另装的一个包（dsh-world-room），装进 profile 后在这个世界自己的前缀下打开，可以全屏看。
      * 没装、或装的版本和这一版插件对不上时，这里只给说明和安装按钮；room 为 null 是旧快照，按没装算。
      */
     function Room(props) {
       var room = props.room
       var frame = useRef(null)
+      var releaseFrame = useRef(null), presence = useRef({ client: null, lastAt: -Infinity, sequence: 0 })
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      function activity(event) {
+        if (!(event.nativeEvent || event).isTrusted || document.visibilityState !== 'visible') return
+        var current = presence.current, now = Date.now()
+        if (now - current.lastAt < 15000) return
+        if (!current.client) current.client = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
+        current.lastAt = now
+        post('room/activity', { client: current.client, sequence: ++current.sequence, active: true }).catch(function () {})
+      }
+      function detachFrame() {
+        if (releaseFrame.current) releaseFrame.current()
+        releaseFrame.current = null
+      }
+      function watchFrame() {
+        detachFrame()
+        var child = frame.current && frame.current.contentDocument
+        if (!child) return
+        child.addEventListener('pointerdown', activity)
+        child.addEventListener('keydown', activity)
+        child.addEventListener('wheel', activity, { passive: true })
+        releaseFrame.current = function () {
+          child.removeEventListener('pointerdown', activity)
+          child.removeEventListener('keydown', activity)
+          child.removeEventListener('wheel', activity)
+        }
+      }
+      useEffect(function () {
+        function leave() {
+          var current = presence.current
+          if (!current.client || current.lastAt === -Infinity) return
+          current.lastAt = -Infinity
+          postTo(prefix + '/console/', 'room/activity', { client: current.client, sequence: ++current.sequence, active: false }, true).catch(function () {})
+        }
+        function onVisibility() { if (document.visibilityState !== 'visible') leave() }
+        document.addEventListener('visibilitychange', onVisibility)
+        window.addEventListener('pagehide', leave)
+        return function () {
+          detachFrame()
+          leave()
+          document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('pagehide', leave)
+        }
+      }, [])
       function full() { var el = frame.current; if (el && el.requestFullscreen) el.requestFullscreen() }
       function install() {
         setBusy(true); setMsg('')
@@ -1513,8 +1572,8 @@
           h('div', null, h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在安装…' : update ? '更新小屋' : '安装小屋')),
           h(Status, { msg: msg }))
       }
-      return h('div', { className: 'dw-pane' },
-        h('iframe', { ref: frame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
+      return h('div', { className: 'dw-pane', onPointerDown: activity, onKeyDown: activity },
+        h('iframe', { ref: frame, onLoad: watchFrame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
         h('div', null, h('button', { className: 'dw-btn', onClick: full }, '全屏'), h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
         h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)

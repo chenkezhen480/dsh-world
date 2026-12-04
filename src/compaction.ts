@@ -40,8 +40,40 @@ interface Policy { thresholdRatio: number; defaultContextWindow: number; headroo
 export interface ToolFreeCompactionConfig extends Partial<Policy> { timeZone?: string; auto?: boolean; modelPolicies?: (Partial<Policy> & { provider: string; model: string })[] }
 interface Target { provider: string; model: string }
 
+/** Fold quiet runs in the summary request only. The session keeps every original message. */
+export function foldQuietWakes(messages: readonly Message[]): readonly Message[] {
+  const folded: Message[] = [];
+  let start = 0, count = 0, current = 0;
+  const finish = (end: number, includeCurrent = true) => {
+    const quiet = includeCurrent ? count : count - 1;
+    if (quiet >= 2) {
+      const wake = messages[start]!;
+      folded.push({ ...wake, content: [{ type: 'text', text: `【我的时间】连续 ${quiet} 次醒来，没收到新消息，别处也没什么动静。` }] });
+      if (!includeCurrent) folded.push(...messages.slice(current, end));
+    } else {
+      folded.push(...messages.slice(start, end));
+    }
+    start = end;
+    count = 0;
+  };
+  for (const [index, message] of messages.entries()) {
+    const { source } = message;
+    if (message.role === 'user' && source.kind === 'dsh-world-life' && source.quietWake) {
+      if (!count) finish(index);
+      current = index;
+      count++;
+    } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && source.wakeClosing)) {
+      if (!injectedSources.has(source.kind) || source.kind === 'dsh-world-elsewhere') finish(index, source.kind !== 'dsh-world-elsewhere');
+    } else if (count && message.role === 'assistant' && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) {
+      finish(index, false);
+    }
+  }
+  finish(messages.length);
+  return folded;
+}
+
 /**
- * The compacted span exactly as the conversation request sent it, minus every
+ * The compacted span in request order, without any
  * tool call and tool result, so the summary request shares the longest possible
  * provider-cached prefix. Assistant text split around a removed call is rejoined.
  */
@@ -337,7 +369,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     const model = policy.summarizationModel || routed?.model;
     const { maxTokens } = policy;
     if (!provider || !model) throw new Error('dsh-world: no provider/model configured for compaction');
-    const replayed = toolFreeMessages(messages);
+    const replayed = toolFreeMessages(foldQuietWakes(messages));
     if (!hasConversation(replayed)) throw new Error('dsh-world: no visible conversation remains to summarize');
     const { session } = agent;
     const head = session.surface.nodes[0] === undefined ? undefined : session.eventAt(session.surface.nodes[0]);

@@ -3,6 +3,7 @@ import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, 
 import { join } from 'node:path';
 import type { ArchiveCursor, ConversationRecord, DeliveryState, PageQuery, RecordPage, WorldConfig } from './types.ts';
 import { formatLocalTime } from './timeContext.ts';
+import { partnerChannel, type PartnerWords } from './life/partner.ts';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import { createMemoryStore } from './memoryStore.ts';
 import { validWorldId } from './worldRoutes.ts';
@@ -183,6 +184,18 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   function lastSequence(): number {
     return Number(db.prepare('SELECT COALESCE(MAX(sequence),0) AS n FROM records').get()?.n);
   }
+  /** Backfill archived DSH/bridge input and recognized external speakers. Legacy QQ group batches mix speakers. */
+  function latestPartnerMessage(accounts: ReadonlySet<string>, now: Date): PartnerWords | undefined {
+    const row = db.prepare(`SELECT body, COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime
+      FROM records WHERE messageTime<=? AND json_extract(body,'$.role')='user'
+      AND ((json_extract(body,'$.channel') IS NULL AND json_extract(body,'$.speakerId') IS NULL)
+        OR (json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))
+          AND NOT (json_extract(body,'$.channel') IS 'qq' AND json_extract(body,'$.conversationType') IS 'group')))
+      ORDER BY messageTime DESC, recordId DESC LIMIT 1`).get(now.toISOString(), JSON.stringify([...accounts]));
+    if (!row) return;
+    const record = JSON.parse(String(row.body)) as ConversationRecord;
+    return { at: Date.parse(String(row.messageTime)), text: record.content, channel: partnerChannel(record.channel ?? record.speakerId?.split(':')[0]) };
+  }
   /** Records in the order they were archived, after a point: what is new since then. */
   function readSince(sequence: number, limit = pageSize): { sequence: number; record: ConversationRecord }[] {
     return (db.prepare('SELECT * FROM records WHERE sequence>? ORDER BY sequence LIMIT ?').all(sequence, limit) as unknown as StoredRow[]).map(row => ({ sequence: Number(row.sequence), record: decode(row) }));
@@ -253,7 +266,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelKey, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;

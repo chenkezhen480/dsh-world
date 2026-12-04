@@ -58,7 +58,8 @@ test('inbox insertions reconcile WeChat tools with workspace membership and reta
   const late = (await ctx.agents.create({ sessionId: SessionId('late'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   const outside = (await ctx.agents.create({ sessionId: SessionId('outside'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   for (const candidate of [agent, late]) {
-    for (const name of ['wechat_chats', 'wechat_send', 'wechat_delivery', 'wechat_history']) assert.ok(candidate.ctx.tools.get(name, candidate), name);
+    for (const name of ['wechat_chats', 'wechat_send', 'wechat_history']) assert.ok(candidate.ctx.tools.get(name, candidate), name);
+    assert.equal(candidate.ctx.tools.get('wechat_delivery', candidate), undefined);
     assert.notEqual(candidate.ctx.tools.get('wechat_send', candidate), hostTool);
   }
   assert.equal(outside.ctx.tools.get('wechat_send', outside), hostTool);
@@ -278,10 +279,11 @@ test('running out of time while she is still busy is a busy refusal and hands no
 test('the independent WeChat endpoint authenticates and validates before entering home; stop removes only its own discovery file', async t => {
   let calls = 0;
   const receipts: unknown[] = [];
+  const partnerMessages: unknown[] = [];
   const { ctx, root, cleanup } = await hostFixture(t, () => { calls++; return textResponse('已收到'); });
   const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   const file = join(root, 'wechat.json');
-  const channel = createWechatModule({ ctx, file, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], receipt: async receipt => { receipts.push(receipt); } });
+  const channel = createWechatModule({ ctx, file, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], receipt: async receipt => { receipts.push(receipt); }, partnerMessage: (who, text, sentAt) => { partnerMessages.push([who.speakerId, text, sentAt]); } });
   channel.start(); cleanup.push(channel.stop);
   assert.equal(agent.ctx.tools.get('wechat_send', agent), undefined, 'without inWorld only the explicitly requested home receives tools');
   const other = (await ctx.agents.create({ sessionId: SessionId('other'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -305,9 +307,15 @@ test('the independent WeChat endpoint authenticates and validates before enterin
   assert.equal((await request({ text: 'hello', identity: { ...identity, channel: 'qq', speakerId: 'qq:123' } })).status, 400);
   assert.equal((await request({ text: 'a'.repeat(40000), identity })).status, 400);
   assert.equal(calls, 0);
-  const response = await request({ text: 'hello', identity });
+  assert.deepEqual(partnerMessages, []);
+  const sentAt = '2026-10-30T10:00:00Z';
+  const response = await request({ text: 'hello', identity, sentAt });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).text, '');
+  assert.deepEqual(partnerMessages, [[identity.speakerId, 'hello', sentAt]]);
+  const lastUser = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.source.kind === 'user');
+  assert.ok(lastUser?.type === 'user/message' && 'sentAt' in lastUser.data.source);
+  assert.equal(lastUser.data.source.sentAt, sentAt);
   const chats = [{ id: identity.conversationId, name: '家庭群' }, { id: 'owner', name: '私聊' }];
   const pendingInbound = { items: [{ chatId: 'owner', messageId: 'm.db:8', error: '发送结果待核对' }], total: 1 };
   assert.equal((await request({ outbox: { accountId: identity.accountId, chats, pendingInbound } })).status, 200);

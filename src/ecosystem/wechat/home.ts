@@ -19,13 +19,15 @@ function unreadReference(reference: ChannelReference, error: string): ChannelRef
 }
 
 /** One home, serialized channel requests; each ends once her home has taken its words in. */
-export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]> }) {
+export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]>; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void }) {
   const queue = createChannelQueue('WeChat', { limit: 32, timeoutMs: WECHAT_REPLY_TIMEOUT_MS, timers: deps.timers });
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], suppliedMedia?: ChannelContextMessage[], suppliedReference?: ChannelReference, sentAt?: string): Promise<{ id: string; text: string }> {
     const identity = speakerIdentity(suppliedIdentity);
     const context = channelContext(suppliedContext, identity);
     const media = channelMedia(suppliedMedia, identity);
     const reference = channelReference(suppliedReference, identity);
+    try { deps.partnerMessage?.(identity, text || (media.length ? '【收到微信图片】' : '【收到微信引用】'), sentAt); }
+    catch (error) { deps.ctx.logger.warn('dsh-world: WeChat partner observation failed:', error); }
     return queue.run(async cancelled => {
       // Until the words are handed over, running out of time only means she was busy (#busy).
       const handedOver = cancelled.catch((error: Error) => { throw new WechatHomeBusy(error.message, { cause: error }); });
@@ -45,7 +47,7 @@ export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZon
       const visibleReference = unread !== undefined && reference?.image ? unreadReference(reference, unread) : reference;
       const content = quotedText(text, visibleReference);
       const recall = { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {} } as const;
-      const source = content ? { kind: 'user' as const, identity } : recall;
+      const source = content ? { kind: 'user' as const, identity, ...(sentAt ? { sentAt } : {}) } : recall;
       const words = createUserMessage({ source, content: [{ type: 'text', text: identityPrefix(identity) + (content || '【收到微信图片】') }] });
       // How to reply lives in the WeChat tools' descriptions, which are sent once; only what this message brings along comes here.
       const late = lateNote(sentAt);

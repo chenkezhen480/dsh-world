@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { compactionThreshold, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, foldQuietWakes, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -228,6 +228,24 @@ test('the tools she used in the compacted span are named once after the summary,
   assert.equal(line, `${TOOLS_LEAD}edit、plan_next、wechat_send`);
   assert.doesNotMatch(line, /PRIVATE/);
   assert.equal(toolsUsed([step()]), undefined, 'nothing called, nothing said');
+});
+
+test('compaction folds consecutive quiet wakes without swallowing a contact or mutating the originals', () => {
+  const fromLife = (text: string, marker: 'quietWake' | 'wakeClosing') => createUserMessage({ source: { kind: 'dsh-world-life', [marker]: true }, content: [{ type: 'text', text }] });
+  const wake = (text: string) => fromLife(text, 'quietWake');
+  const talk = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+  const reach = { id: 'reach', role: 'assistant', source: { kind: 'model' }, content: [
+    { type: 'tool-call', id: ToolCallId('reach'), name: 'wechat_send', arguments: '{}' },
+  ] } as never;
+  const first = wake('第一回'), closing = fromLife('收尾提醒', 'wakeClosing'), second = wake('第二回'), contact = talk('我回来了');
+  const third = wake('第三回'), fourth = wake('第四回'), fifth = wake('第五回');
+  const messages = [first, closing, second, contact, third, reach, fourth, fifth];
+  const folded = foldQuietWakes(messages);
+  assert.deepEqual(folded.map(message => message.id), [first.id, contact.id, third.id, 'reach', fourth.id]);
+  assert.deepEqual(folded[0]?.content, [{ type: 'text', text: '【我的时间】连续 2 次醒来，没收到新消息，别处也没什么动静。' }]);
+  assert.deepEqual(first.content, [{ type: 'text', text: '第一回' }]);
+  const news = createUserMessage({ source: { kind: 'dsh-world-elsewhere', form: 'notice', worldId: 'fish' }, content: [{ type: 'text', text: '群里有话' }] });
+  assert.deepEqual(foldQuietWakes([first, news, second]), [first, news, second]);
 });
 
 test('reasoning-only steps left by a removed tool call are dropped, and an echoed summary lead is not doubled', async t => {

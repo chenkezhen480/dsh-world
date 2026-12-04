@@ -270,11 +270,16 @@ export function partOfDay(now: number, timeZone: string): string {
 }
 
 /** What she sees when she looks round: kept short, it is sent again with every later step. */
+export function describePlace(state: CottageState, layout: Layout, now: number, timeZone: string): string {
+  const place = layout.PLACES[state.at]!;
+  return `我在${place.name}，${partOfDay(now, timeZone)}${SKY_WORDS[state.weather?.kind ?? 'sunny']}。${place.near}。`;
+}
+
 export function describe(state: CottageState, layout: Layout, now: number, timeZone: string): string {
-  const place = layout.PLACES[state.at]!, can = doable(state, layout);
+  const can = doable(state, layout);
   const elsewhere = Object.entries(layout.PLACES).filter(([id]) => id !== state.at).map(([, p]) => p.name);
   return [
-    `我在${place.name}，${partOfDay(now, timeZone)}${SKY_WORDS[state.weather?.kind ?? 'sunny']}。${place.near}。`,
+    describePlace(state, layout, now, timeZone),
     ...goings(state, now),
     can.length ? `这里能：${can.join('、')}。` : '这里没有要做的事。',
     `能去：${elsewhere.join('、')}。`,

@@ -59,6 +59,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   const qzones: string[] = [];
   const recalls: string[] = [];
   const reacts: Array<{ messageId: string; emojiId: string }> = [];
+  const partnerSends: [string, boolean][] = [];
   let historyCalls = 0;
   let historyFail = false;
   let historySequence: number[] = [];
@@ -99,7 +100,9 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
     roomDir,
     inWorld: session => session.id === homeAgent.id,
     home: async () => homeAgent,
-    config: () => configOf({ autoReply: false, groupTrigger: 'all' }),
+    config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
+    partnerSent: (text, _at, proactive) => partnerSends.push([text, proactive]),
+    partnerAlarmHint: () => '（可以用 plan_next 定近点。）',
     logger: quiet,
     transport: transportFactory,
   });
@@ -135,9 +138,14 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.match(newsBefore[0]!.text, /QQ 群「测试群」1 条我还没看到，最后是群友A/);
 
   const chatsRes = JSON.parse(await qqChats.execute({}, toolCtx()) as string);
-  assert.equal(chatsRes.chats.length, 2);
+  assert.equal(chatsRes.chats.length, 3);
   assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '200').unread, 1);
   assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '100').isOwner, true);
+  const firstChat = JSON.parse(await qqChats.execute({ limit: 1 }, toolCtx()) as string);
+  const nextChat = JSON.parse(await qqChats.execute({ limit: 1, offset: 2 }, toolCtx()) as string);
+  assert.deepEqual([firstChat.chats[0].id, firstChat.hasMore], ['100', true]);
+  assert.match(firstChat.note, /offset 填成 1/);
+  assert.deepEqual([nextChat.chats[0].id, nextChat.hasMore, nextChat.note], ['200', false, undefined]);
 
   // qq_history reads via OneBot & clears unread
   const hist1 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
@@ -150,6 +158,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   historySequence = [4, 7, 9];
   const firstPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1 }, toolCtx()) as string);
   assert.equal(firstPage.nextBeforeSeq, '9');
+  assert.match(firstPage.note, /nextBeforeSeq.*beforeSeq/);
   const nextPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1, beforeSeq: firstPage.nextBeforeSeq }, toolCtx()) as string);
   assert.deepEqual(nextPage.messages.map(({ id }: { id: string }) => id), ['h7']);
   assert.equal(nextPage.nextBeforeSeq, '7');
@@ -166,10 +175,16 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   await assert.rejects(() => qqMembers.execute({ groupId: '999' }, toolCtx()), /不在白名单/);
 
   // qq_send: message, poke, qzone
-  await qqSend.execute({ action: 'message', kind: 'group', targetId: '200', text: '我来接话了' }, toolCtx());
+  const groupSend = await qqSend.execute({ action: 'message', kind: 'group', targetId: '200', text: '我来接话了' }, toolCtx());
+  const ownerSend = await qqSend.execute({ action: 'message', kind: 'private', targetId: '100', text: '吃了吗' }, toolCtx());
+  const otherSend = await qqSend.execute({ action: 'message', kind: 'private', targetId: '101', text: '你好' }, toolCtx());
   await qqSend.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, toolCtx());
   await qqSend.execute({ action: 'qzone', text: '今天天气不错' }, toolCtx());
-  assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }]);
+  assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }, { kind: 'private', to: '100', parts: '吃了吗' }, { kind: 'private', to: '101', parts: '你好' }]);
+  assert.match(ownerSend as string, /plan_next/);
+  assert.doesNotMatch(groupSend as string, /plan_next/);
+  assert.doesNotMatch(otherSend as string, /plan_next/);
+  assert.deepEqual(partnerSends, [['吃了吗', true]]);
   assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
   assert.deepEqual(qzones, ['今天天气不错']);
 
@@ -195,10 +210,6 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.match(pdfOut, /二进制/);
   await assert.rejects(() => qqFile.execute({ path: outsideFile }, toolCtx()), /已存到/);
   await assert.rejects(() => qqFile.execute({ path: 'https://example.com/a.txt' }, toolCtx()), /直链/);
-
-  // presence() summarizes quiet chats
-  const quietSummary = qq.presence(new Date());
-  assert.ok(quietSummary && quietSummary.includes('QQ：「测试群」'));
 
   // stop() detaches all 7 tools cleanly
   qq.stop();

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import type { ElsewhereSource } from '../elsewhere.ts';
 import { durableWrite } from '../life/lifeStore.ts';
-import { act, changeWeather, describe, goTo, newCottage, news, parseCottage, cottageView, ACTION_NAMES, type Layout, type CottageState, type Weather } from './life.ts';
+import { act, changeWeather, describe, describePlace, goTo, newCottage, news, parseCottage, cottageView, ACTION_NAMES, type Layout, type CottageState, type Weather } from './life.ts';
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
@@ -65,6 +65,7 @@ export function createCottageModule(deps: { worldDir: string; layout: Layout; ti
     tools: () => [tool],
     elsewhere,
     view: () => cottageView(state, now()),
+    alarmFacts: (at: Date) => describePlace(state, deps.layout, at.getTime(), deps.timeZone),
     /** Her partner sets the weather from the console. */
     setWeather(kind: Weather): void { change({ state: changeWeather(state, kind, now()), text: '' }); },
   };

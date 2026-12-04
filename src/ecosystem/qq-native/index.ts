@@ -325,6 +325,9 @@ export function createQqNativeModule(deps: {
   isHome?(sessionId: string): boolean;
   /** Conversation bound to the current session, used to omit its own QQ news. */
   sessionKey?(sessionId: string): string | undefined;
+  partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number): void;
+  partnerSent?(text: string, sentAt: number, proactive: boolean): void;
+  partnerAlarmHint?(): string | undefined;
   config(): QqNativeConfig;
   /** 她的房间：语音、视频、文件只从这里发。不给就一个都不发。 */
   roomDir?: string;
@@ -341,6 +344,7 @@ export function createQqNativeModule(deps: {
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
   });
   const presence = createQqPresence();
+  let lastGroupInput = -Infinity;
   const attached = new Map<Agent, (() => void)[]>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
@@ -445,10 +449,13 @@ export function createQqNativeModule(deps: {
         sendMessage: async (kind, targetId, text) => {
           if (!await say(kind, targetId, text, 'tool')) return false;
           const c = settings();
+          const at = Date.now();
+          if (kind === 'private' && targetId === c.ownerQQ) deps.partnerSent?.(text, at, true);
           const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
-          presence.markRead(kind, targetId, { name, speaker: '我自己', at: Date.now(), self: true });
+          presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
           return true;
         },
+        partnerAlarmHint: deps.partnerAlarmHint,
         sendPoke: target => {
           if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
           return client.sendPoke(target);
@@ -804,6 +811,9 @@ export function createQqNativeModule(deps: {
     }
     const key = conversationKey(identity);
     const sentAt = new Date((message.time ?? 0) * 1000).getTime();
+    const occurredAt = sentAt > 0 ? sentAt : Date.now();
+    if (isGroup) lastGroupInput = Math.max(lastGroupInput, occurredAt);
+    deps.partnerMessage?.(identity, text, occurredAt);
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
     const directed = !isGroup || directedAtHer(message, config);
@@ -1107,7 +1117,9 @@ export function createQqNativeModule(deps: {
       // 记过滤后的：复述的记录若回到上下文里，下一轮她更容易接着念。
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
-      await say(kind, identity.conversationId, words, 'reply');
+      if (await say(kind, identity.conversationId, words, 'reply') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
+        deps.partnerSent?.(words, Date.now(), false);
+      }
       presence.record({
         kind, id: identity.conversationId, conversationKey: key,
         name: config.aliases?.[identity.conversationId] || (isGroup ? `群 ${identity.conversationId}` : identity.conversationId),
@@ -1143,9 +1155,7 @@ export function createQqNativeModule(deps: {
   }
 
   /**
-   * 她自己开的一轮（家里的闹钟、世界线）说完的话，也推一份给主人。只看她的家，只看由她自己的时间开起来、
-   * 中途没有人说话的那一轮：有人说话的轮次是在回那个人，QQ 进来的话已经由上面那条路原路回过了。
-   * DSH 的排程也算：它和闹钟一样是到点投进来的，没有人在等她回话，不推就没人看得到她这一轮说了什么（#64）。
+   * DSH 的排程执行结果可按设置推给 QQ 主人。生活线里的随口话留在家里，QQ 来信原路回复。
    */
   function forwardOwnTurns(): () => void {
     const turns = new Map<string, { own: boolean; said: string }>();
@@ -1157,11 +1167,12 @@ export function createQqNativeModule(deps: {
       if (event.type === 'user/message') {
         // A plain string: `schedule` is only in the types of newer hosts.
         const kind: string = event.data.source.kind;
-        if (kind === 'dsh-world-life' || kind === 'schedule') turn.own = true;
-        else if (kind === 'user') { turns.delete(session.id); return; }
+        if (kind === 'schedule') turn.own = true;
+        else if (kind === 'user' || kind === 'dsh-world-life') { turns.delete(session.id); return; }
       }
       if (event.type === 'assistant/message') {
-        const text = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+        const content = event.data.message.content;
+        const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
         if (text) turn.said = text;
       }
       if (event.type !== 'turn/end') return;
@@ -1427,7 +1438,7 @@ export function createQqNativeModule(deps: {
     currentOwner: () => settings().ownerQQ,
     bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
     launchClient,
-    presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
+    groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
       look: 'QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可',
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],

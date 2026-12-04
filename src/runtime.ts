@@ -23,7 +23,7 @@ import type { ArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { worldNames } from './worldPrompt.ts';
 import { reassembleOnChange } from './worldScope.ts';
-import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_TURNS } from './worldSwitch.ts';
+import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_BLOCK } from './worldSwitch.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
 const memorySource = 'dsh-world-history';
@@ -209,7 +209,7 @@ interface MemoryState { reload: boolean; cold: boolean; position: RequestPositio
  * so a block read again on every restart was a copy of the newest turns added to that memory each time, and it made
  * the provider bill the conversation after the old block again.
  */
-export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryBlock: () => MemoryBlockSetting = () => DEFAULT_MEMORY_TURNS, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
+export function createWorldRuntime(ctx: Context, config: WorldConfig, store: ArchiveStore, world?: WorldPromptSource, memoryBlock: () => MemoryBlockSetting = () => DEFAULT_MEMORY_BLOCK, coldHours: () => number = () => DEFAULT_COLD_HOURS, now: () => number = Date.now) {
   if (config.archiveScope === 'workspace' && !world?.archiveSession) throw new Error('Workspace archive requires the host workspace selection');
   const archivedByScope = world?.archiveSession ?? ((sessionId: string) => config.archiveScope !== 'home' || !!world?.isHome(sessionId));
   /** False while some session's workspace was unknown (the host's workspace service was not up yet); `retryCatchUp` reads those later. */

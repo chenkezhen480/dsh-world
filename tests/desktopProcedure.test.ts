@@ -79,7 +79,7 @@ const HERS = { ...POST, steps: [{ open: '微信' }, { click: { x: 1171, y: 73 } 
 test('saving tells her where a replay would not wait and what may go out unmarked; a replay that hits it says so', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'desktop-procedure-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const library = createProcedureLibrary(dir);
-  const save = computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => '' } as never, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => undefined }).find(tool => tool.name === 'procedure_save')!;
+  const save = computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => '' } as never, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => undefined, desktop: hands() }).find(tool => tool.name === 'procedure_save')!;
   const said = await save.execute({ json: JSON.stringify(HERS) } as never, {} as never) as string;
   assert.match(said, /^已保存 wechat\/发朋友圈（第 1 版），可以用 procedure_run 跑了。\n先看看这几处：\n/);
   assert.match(said, /- 第 3 步 open「选择文件」紧跟在上一步后面，回放时中间不停/);
@@ -97,12 +97,16 @@ test('procedure_run replays a desktop operation and hands her the picture it end
   const saved: unknown[] = [], deferred: unknown[] = [];
   const store = { saveImages: async (images: unknown[]) => { saved.push(...images); return [{ id: 'a1' }]; } };
   const context = { signal: new AbortController().signal, deferContext: (message: unknown) => { deferred.push(message); } } as never;
-  const make = (desktop?: ReturnType<typeof hands>) => computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => { throw new Error('the browser is not used'); } }, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => store as never, ...(desktop ? { desktop } : {}) }).find(tool => tool.name === 'procedure_run')!;
+  const make = (desktop?: ReturnType<typeof hands>, screen?: ReturnType<typeof hands>) => computerTools({ agent: { id: 'home-1' } as unknown as Agent, browser: { run: async () => { throw new Error('the browser is not used'); } }, library, recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) }, attachments: () => store as never, ...(desktop ? { desktop } : {}), ...(screen ? { screen } : {}) }).find(tool => tool.name === 'procedure_run')!;
   const text = await make(hands()).execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context);
   assert.equal(text, '做完了。\n最后一张截图附在下一条消息里，看看做成了没有。');
   assert.equal(saved.length, 1);
   assert.match(JSON.stringify(deferred), /这是操作跑完时伙伴电脑上当前窗口的截图/);
-  await assert.rejects(make().execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /要先打开「我用电脑」/);
+  assert.equal(make(), undefined);
+  const background = hands(), foreground = hands();
+  await assert.rejects(make(background, foreground).execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /切到「后台」/);
+  assert.deepEqual(background.done, []);
+  assert.deepEqual(foreground.done, []);
 });
 
 // Daily rewards in a game that only foreground mode can reach: a long press, a drag, a key held.

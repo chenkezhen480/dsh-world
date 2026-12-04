@@ -2,11 +2,12 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Context } from '@deepseek-ai/cordis';
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import { defineTool } from '@deepseek-ai/dsh-tools';
+import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { conversationRecordId } from '../../archive.ts';
 import { chatLabel, speakerIdentity } from '../shared/identity.ts';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
+import { admit, type InWorld } from '../../worldScope.ts';
 
 interface Target { id: string; name: string }
 interface Job { id: string; accountId: string; chatId: string; messages: ReturnType<typeof replyMessages> }
@@ -14,7 +15,7 @@ interface Row { id: string; sessionId: string; messageId: string; status: string
 const adapterIdentity = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
-export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): string | undefined; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const db = new DatabaseSync(deps.file);
   db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS binding (accountId TEXT PRIMARY KEY);
@@ -167,41 +168,40 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     if (!chat) throw new Error('只能使用 wechat_chats 列出的已配置聊天');
     return speakerIdentity({ channel: 'wechat', accountId, speakerId: `wechat:${accountId}`, conversationId: chat.id, conversationName: chat.name, conversationType: chat.id.endsWith('@chatroom') ? 'group' : 'private' });
   }
-  const tools = [defineTool({
-    name: 'wechat_chats', description: '分页查看已绑定微信账号允许发送的私聊和群，返回准确 chatId。群聊可先用 wechat_history 读消息，再用 wechat_send 发言；不能访问列表外聊天。',
+  const chatsTool = defineTool({
+    name: 'wechat_chats', description: '看看微信能联系哪些人和群，取这里的 chatId。',
     parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output: wechatTextOutput,
     execute: async ({ limit = 20, offset = 0 }) => {
       if (stopped || !accountId) throw new Error('微信适配器尚未连接');
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('分页参数无效');
-      return JSON.stringify({ accountId, chats: chats.slice(offset, offset + limit).map(chat => ({ chatId: chat.id, name: chat.name, type: chat.id.endsWith('@chatroom') ? 'group' : 'private' })), hasMore: offset + limit < chats.length });
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数。');
+      const next = offset + limit;
+      const hasMore = next < chats.length;
+      return JSON.stringify({ accountId, chats: chats.slice(offset, next).map(chat => ({ chatId: chat.id, name: chat.name, type: chat.id.endsWith('@chatroom') ? 'group' : 'private' })), hasMore, ...(hasMore ? { note: `还有聊天没列出来，接着找时把 offset 填成 ${next}。` } : {}) });
     },
-  }), wechatSendTool(async (chatId, messages, context) => {
-    const identity = target(chatId);
-    for (const message of messages) if ('stickerId' in message && deps.hasSticker && !await deps.hasSticker(message.stickerId)) throw new Error(`表情库里没有 ${message.stickerId}，先用 sticker_search 查到准确的 id`);
-    const boundAccount = identity.accountId;
+  });
+  async function sendTo(chatId: string, input: unknown, context: ToolRunContext): Promise<string> {
     const agent = context.agent;
     if (!agent) throw new Error('微信发送需要来源会话');
+    admit(deps.inWorld, agent);
     context.signal.throwIfAborted();
-    const message = createUserMessage({ source: { kind: 'dsh-world-wechat-outgoing', form: 'recall', worldId: deps.worldId, identity, messages }, content: [{ type: 'text', text: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条，正文就是上面 wechat_send 里的；发送确认前不要重发）` }] });
+    target(chatId);
+    const messages = replyMessages(input);
+    for (const message of messages) if ('stickerId' in message && deps.hasSticker && !await deps.hasSticker(message.stickerId)) throw new Error(`表情库里没有 ${message.stickerId}，先用 sticker_search 查到准确的 id`);
+    const identity = target(chatId);
+    admit(deps.inWorld, agent);
+    context.signal.throwIfAborted();
+    const message = createUserMessage({ source: { kind: 'dsh-world-wechat-outgoing', form: 'recall', worldId: deps.worldId, identity, messages }, content: [{ type: 'text', text: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条。发送确认前不要重发。）` }] });
     const id = conversationRecordId(deps.worldId, agent.id, message.id);
-    transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: boundAccount, chatId, messages } satisfies Job)));
+    transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: identity.accountId, chatId, messages } satisfies Job)));
     context.deferContext(message);
+    const last = messages.at(-1)!;
+    const preview = last.type === 'text' ? last.text : last.type === 'image' ? '【图片】' : '【表情】';
+    const hint = identity.conversationType === 'private' ? deps.queuedMessage?.(id, chatId, preview) : undefined;
     const note = deps.isOffline?.() ? '微信离线，已保存到发送队列，等待重连后发送' : '已排队，由适配器发送';
-    return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '；没发出或结果不明会另有消息告诉我，不用查回执，也不要重复调用。' });
-  }), defineTool({
-    name: 'wechat_delivery', description: '按 wechat_send 返回的 ID 查询排队或发送结果，平时不用查：没发出或结果不明会另有消息告诉我。sent 只代表微信服务器已确认发送，不代表对方已读；uncertain 不得自动重发。',
-    parameters: { id: { type: 'string', required: true } }, output: wechatTextOutput,
-    execute: async ({ id }) => {
-      if (stopped) throw new Error('微信模块已停止');
-      if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('无效的发送 ID');
-      const row = rowOf(id);
-      if (!row) throw new Error('没有这条微信发送记录');
-      const job: Job = JSON.parse(row.body);
-      return JSON.stringify({ id, chatId: job.chatId, status: row.status, confirmed: row.confirmed, total: job.messages.length, ...(row.error ? { error: row.error } : {}) });
-    },
-  })];
+    return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '。没发出或结果不明时会另行通知，先别重发。' + (hint ? `\n${hint}` : '') });
+  }
   return {
-    tools,
+    tools: [chatsTool, wechatSendTool(sendTo)],
     target,
     /** Bound account, chats the adapter reported, and jobs waiting to go out or needing a human check. */
     status() {

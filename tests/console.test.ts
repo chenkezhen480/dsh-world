@@ -24,7 +24,8 @@ function fakeActions() {
     mergePrompts: items => { calls.push(`merge:${JSON.stringify(items)}`); return undefined; },
     undoPromptMerge: () => { calls.push('merge-undo'); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
-    prompts: () => ({ persona, worldPrompt: { text: 'T', custom: false } }),
+    prompts: () => ({ persona, selfMaxChars: 5000, worldPrompt: { text: 'T', custom: false } }),
+    setSelfMaxChars: maxChars => maxChars,
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
     saveWorldPrompt: text => { calls.push(`world:${text}`); },
     setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
@@ -47,6 +48,18 @@ function fakeActions() {
   return { actions, calls };
 }
 const get = (url: string, actions = fakeActions().actions) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'GET', url, write: false });
+
+test('a room gesture is scoped to the world and requires a protected write', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const events: unknown[][] = [];
+  const actions = { ...fakeActions().actions, roomActivity: (...event: unknown[]) => events.push(event) };
+  const client = 'a'.repeat(32);
+  const request = { method: 'POST', url: prefix + '/console/room/activity', write: true, body: { client, sequence: 1, active: true } };
+  assert.equal((await handleConsole(prefix, sources, actions, { ...request, write: false })).status, 403);
+  assert.equal((await handleConsole(prefix, sources, actions, { ...request, body: { ...request.body, sequence: 0 } })).status, 400);
+  assert.equal((await handleConsole(prefix, sources, actions, request)).status, 200);
+  assert.deepEqual(events, [[client, 1, true]]);
+});
 
 test('the turn prompt saves and clears through the console without changing another setting', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-world-turn-prompt-')); t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -489,10 +502,11 @@ test('snapshot workspace permissions follow the host catalog and refresh after i
   assert.equal((await src.snapshot() as { workspace: { defaultPermission: string } }).workspace.defaultPermission, 'workspace-write');
 });
 
-test('the memory window is kept in world.json, defaults to 200 and survives a restart', t => {
+test('the memory window is kept in world.json, defaults to 50 notes and 50 turns and preserves legacy totals', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const power = createWorldSwitch(dir);
   assert.equal(power.memoryTurns(), DEFAULT_MEMORY_TURNS);
+  assert.deepEqual(power.memoryBlock(), { notes: 50, turns: 50 });
   power.setMemoryTurns(60);
   assert.equal(createWorldSwitch(dir).memoryTurns(), 60);
   power.setMemoryTurns(undefined);
@@ -518,7 +532,21 @@ test('saving memory block limits persists the pair and rejects partial or out-of
   assert.deepEqual(reopened.memoryBlock(), { notes: 0, turns: 36 });
   assert.equal(reopened.coldHours(), 12);
   assert.equal((await save(null)).status, 200);
-  assert.equal(createWorldSwitch(dir).memoryBlock(), 60);
+  assert.deepEqual(createWorldSwitch(dir).memoryBlock(), { notes: 50, turns: 50 });
+  assert.equal(createWorldSwitch(dir).coldHours(), 12);
+});
+
+test('saving the self limit validates the input and overrides profile settings after a restart', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configured = { selfMaxChars: 7200 };
+  const power = createWorldSwitch(dir, 'workspace', '09:00', configured);
+  const actions = { ...fakeActions().actions, setSelfMaxChars: power.setSelfMaxChars };
+  const prefix = '/dsh-world/worlds/fish';
+  const save = (selfMaxChars: unknown) => handleConsole(prefix, sources, actions, { method: 'POST', url: prefix + '/console/self-limit', body: { selfMaxChars }, write: true });
+  assert.equal(power.selfMaxChars(), 7200);
+  assert.deepEqual((await save(3200)).body, { ok: true, selfMaxChars: 3200 });
+  for (const invalid of [0, -1, 1.5, '3200', null]) assert.equal((await save(invalid)).status, 400);
+  assert.equal(createWorldSwitch(dir, 'workspace', '09:00', configured).selfMaxChars(), 3200);
 });
 
 test('the cold-session hours are kept in world.json, default to 24 and survive a restart (#36)', t => {

@@ -4,13 +4,21 @@ import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages, type AlarmMess
 
 const MIN_ALARM_MS = 60_000;
 const LATE_NOTICE_MS = 2 * 60_000;
+const clockInNote = /\d{1,2}[:：]\d{2}|[零〇一二两三四五六七八九十\d]+[点點]/;
+const durationInNote = /[零〇一二两三四五六七八九十百半\d]+\s*(?:个?小时|個?小時|分钟|分鐘|秒钟|秒鐘|秒)[后後内內整]|\d+\s*(?:seconds?|minutes?|hours?)\b/i;
+const timeSensitive = /准时|準時|按时|按時|定时|定時|计时|計時|到点|到點|开会|開會|航班|接机|接機|吃药|吃藥|提醒.{0,20}喝水|\b(?:timer|medication|flight|appointment)\b/i;
+const cookingCheck = /关火|關火|熄火|起锅|起鍋|出锅|出鍋|烤箱|蒸锅|蒸鍋|(?:看|检查|檢查).{0,8}(?:汤|湯|饭熟|飯熟|锅里|鍋裡)|\b(?:oven|cooking|baking)\b/i;
 /** The local time of her evening look back unless the console sets another. */
 export const DEFAULT_REVIEW_TIME = '23:00';
 /** A local time of day, HH:MM on the 24-hour clock. */
 export const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const validClockTime = (value: unknown): value is string => typeof value === 'string' && CLOCK_TIME.test(value);
 
-export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC'): Date {
+function randomJitter(): number {
+  const draw = Math.random() * 2;
+  return draw < 1 ? -(0.08 + draw * 0.07) : 0.08 + (draw - 1) * 0.07;
+}
+export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC', { note = '', jitter = randomJitter }: { note?: string; jitter?: () => number } = {}): Date {
   if ((input.at === undefined) === (input.after_minutes === undefined)) throw new Error('请只给 at 或 after_minutes 其中一个');
   let target: Date;
   if (input.at !== undefined) {
@@ -23,6 +31,10 @@ export function resolveAlarmTime(input: { at?: string; after_minutes?: number },
   }
   if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${input.at ?? input.after_minutes}`);
   if (target.getTime() - now.getTime() < MIN_ALARM_MS) throw new Error('闹钟至少要定在 1 分钟之后');
+  if (input.after_minutes !== undefined && input.after_minutes >= 20 && ![clockInNote, durationInNote, timeSensitive, cookingCheck].some(pattern => pattern.test(note))) {
+    const adjusted = new Date(target.getTime() + Math.round(input.after_minutes * MIN_ALARM_MS * jitter()));
+    if (Number.isFinite(adjusted.getTime())) return adjusted;
+  }
   return target;
 }
 const offsetMs = (at: number, timeZone: string) => {
@@ -61,16 +73,15 @@ export function formatDuration(ms: number): string {
   const parts = [days ? `${days} 天` : '', hours ? `${hours} 小时` : '', rest || (!days && !hours) ? `${rest} 分` : ''];
   return parts.filter(Boolean).join(' ');
 }
-/**
- * What she hears when an alarm rings. The wording comes from the alarm template (`extra` carries her
- * names for templates that use them, plus `did` — one line about what she actually did since she set the
- * alarm, so the promise and the record arrive together); the 【我的时间】 mark is always the plugin's own.
- */
+/** The local clock when the alarm actually rings. Custom templates can still use the scheduled ISO time. */
 export function wakeText(alarm: Alarm, now: Date, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
-  const base = { ...extra, timeZone, fallbackWakeTime };
+  const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone, weekday: 'short' }).format(now);
+  const clock = `${weekday} ${formatLocalTime(now, timeZone).slice(11, 16)}`;
+  const base = { ...extra, timeZone, fallbackWakeTime, did: '' };
   const lateText = lateNotice(now.getTime() - Date.parse(alarm.at), messages, base);
-  const body = alarm.source === 'fallback' ? fillMessage(messages, '早上兜底', { ...base, late: lateText })
-    : fillMessage(messages, '闹钟响了', { ...base, time: formatLocalTime(new Date(alarm.at), timeZone), note: alarm.note, late: lateText }, { note: Boolean(alarm.note), did: Boolean(extra.did) });
+  const values = { ...base, clock, late: lateText };
+  const body = alarm.source === 'fallback' ? fillMessage(messages, '早上兜底', values)
+    : fillMessage(messages, '闹钟响了', { ...values, time: formatLocalTime(new Date(alarm.at), timeZone), note: alarm.note }, { note: Boolean(alarm.note) });
   return withTail(body, messages, base);
 }
 /** What a new home says the moment it is built, or her home when her world starts again. */
@@ -118,21 +129,21 @@ function withTail(body: string, messages: AlarmMessages, values: Record<string, 
   return `${ALARM_MARK}${body}${tail ? `\n${tail}` : ''}`;
 }
 const local = (at: string | number | Date, timeZone: string) => formatLocalTime(new Date(at), timeZone);
-/** plan_next's answer. Replacing her own plan says what it carried, while she can still copy it over; the plugin's own alarms are replaced silently. */
+/** Replacing her own reminder tells her what it carried. */
 export function planReply(at: Date, replaced: Alarm | undefined, timeZone: string): string {
-  const old = replaced?.source === 'plan' ? `（替换了原来做到 ${local(replaced.at, timeZone)} 的安排${replaced.note ? `：「${replaced.note}」。还想留着里面的事，就写进新的 note` : ''}。）` : '';
+  const old = replaced?.source === 'plan' ? `（换掉了原来 ${local(replaced.at, timeZone)} 的提醒${replaced.note ? `：「${replaced.note}」` : ''}。）` : '';
   return `记下了，到 ${local(at, timeZone)} 提醒我。${old}`;
 }
 export function checkReply(alarm: Alarm | undefined, now: Date, timeZone: string): string {
   if (!alarm) return '现在没有闹钟。';
   const left = Date.parse(alarm.at) - now.getTime();
   const when = `${local(alarm.at, timeZone)}（${left > 0 ? `还有 ${formatDuration(left)}` : '已经到点，正在叫我'}）`;
-  if (alarm.source === 'plan') return `我说好${alarm.note ? `做「${alarm.note}」` : ''}做到 ${when}。`;
+  if (alarm.source === 'plan') return `下次提醒在 ${when}${alarm.note ? `，留的念头是「${alarm.note}」` : ''}。`;
   return `我现在没有自己定的闹钟。下一次会在 ${when}按平常的时间叫我。`;
 }
 export function cancelReply(cancelled: Alarm | undefined, next: Alarm | undefined, timeZone: string): string {
   if (cancelled?.source !== 'plan') return `现在没有我自己定的闹钟，不用取消。${next ? `下一次会在 ${local(next.at, timeZone)} 按平常的时间叫我。` : ''}`;
-  return `取消了做到 ${local(cancelled.at, timeZone)} 的安排${cancelled.note ? `：「${cancelled.note}」` : ''}。不另定的话，我就休息到 ${next ? local(next.at, timeZone) : '明早'}。`;
+  return `取消了 ${local(cancelled.at, timeZone)} 的提醒${cancelled.note ? `：「${cancelled.note}」` : ''}。不另定的话，我就休息到 ${next ? local(next.at, timeZone) : '明早'}。`;
 }
 /** Said once inside an alarm's turn about to close with nothing planned; an emptied section asks nothing. */
 export function unplannedText(fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {

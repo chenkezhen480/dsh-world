@@ -208,18 +208,18 @@ test('@全体 is an announcement, not her name', async t => {
   assert.equal(qq.asked.length, 1);
 });
 
-test('what she says in a turn of her own at home also reaches the owner, and nothing else does', async t => {
+test('her life-line turns and ordinary DSH replies stay in DSH', async t => {
   const qq = await channel(t, text => text.includes('闹钟') ? '起来了\n\n今天先写日记' : '回你', { ownerQQ: '100' });
   qq.agent.followup(createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '【我的时间】闹钟响了' }] }));
   await qq.agent.whenIdle(); await settle(900);
-  assert.deepEqual(qq.transport.sent, [{ to: '100', parts: '起来了' }, { to: '100', parts: '今天先写日记' }]);
+  assert.deepEqual(qq.transport.sent, []);
   qq.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '桌面上说的话' }] }));
   await qq.agent.whenIdle(); await settle();
-  assert.equal(qq.transport.sent.length, 2, 'a turn answering someone is not hers to forward');
+  assert.equal(qq.transport.sent.length, 0, 'a turn answering someone is not hers to forward');
   const elsewhere = (await qq.ctx.agents.create({ sessionId: SessionId('coding'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   elsewhere.followup(createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '闹钟' }] }));
   await elsewhere.whenIdle(); await settle();
-  assert.equal(qq.transport.sent.length, 2, 'only her home');
+  assert.equal(qq.transport.sent.length, 0, 'another session also stays in DSH');
 });
 
 test('a DSH schedule delivered to her home is a turn of her own: what she says reaches the owner (#64)', async t => {
@@ -229,9 +229,9 @@ test('a DSH schedule delivered to her home is a turn of her own: what she says r
   assert.deepEqual(qq.transport.sent, [{ to: '100', parts: '今天晴，最高十二度' }]);
 });
 
-test('forwardOwn: false keeps her own home turns from reaching the owner', async t => {
+test('forwardOwn: false keeps DSH schedule results from reaching the owner', async t => {
   const qq = await channel(t, text => text.includes('闹钟') ? '起来了\n\n今天先写日记' : '回你', { ownerQQ: '100', forwardOwn: false });
-  qq.agent.followup(createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '【我的时间】闹钟响了' }] }));
+  qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: '每天的简报' }] }));
   await qq.agent.whenIdle(); await settle(900);
   assert.deepEqual(qq.transport.sent, [], 'her own turn stays home');
   qq.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '在吗' }] }));

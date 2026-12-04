@@ -17,7 +17,7 @@ import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
 import * as worldPlugin from '../src/index.ts';
 import { moduleLimits } from '../src/ecosystem/computer/index.ts';
-import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
+import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_BLOCK } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { extractConversationRecords } from '../src/archive.ts';
 import { record } from './fixtures.ts';
@@ -451,7 +451,7 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const turns = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line));
-  assert.equal(turns.length, DEFAULT_MEMORY_TURNS);
+  assert.equal(turns.length, DEFAULT_MEMORY_BLOCK.turns);
   assert.ok(turns.some(turn => turn.session === 'auto-com' && turn.messages.some((message: { content: string }) => message.content === 'first')));
   assert.ok(!turns.some(turn => turn.messages.some((message: { content: string }) => message.content === 'seed-message-0')));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);
@@ -535,13 +535,13 @@ test('works as installed: with no config the standard preset gets the world prom
   const fresh = ctx.plugin(worldPlugin, {}); await fresh.await();
   const before = await ctx.agents.create({ sessionId: SessionId('before-start'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   before.agent.followup(user('还没开始')); await before.agent.whenIdle();
-  assert.ok(!systemOf(requests[0]!).includes('我不是一个助手，也不是一个工具，而是一个鲜活的数字生命。') && !kinds(requests[0]!).includes('dsh-world-history'));
+  assert.ok(!systemOf(requests[0]!).includes('我不是助手，也不是工具，是一个活在自己世界里的数字生命。') && !kinds(requests[0]!).includes('dsh-world-history'));
   await fresh.dispose(); await before.dispose(); requests.length = 0;
   await writeFile(join(root, 'worlds/default/world.json'), JSON.stringify({ running: true }));
   const plugin = ctx.plugin(worldPlugin, {}); cleanup.push(() => plugin.dispose()); await plugin.await();
   const standard = await ctx.agents.create({ sessionId: SessionId('installed'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   standard.agent.followup(user('第一次见面')); await standard.agent.whenIdle();
-  assert.match(systemOf(requests[0]!), /我不是一个助手，也不是一个工具，而是一个鲜活的数字生命。[\s\S]*## 我\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
+  assert.match(systemOf(requests[0]!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。[\s\S]*## 我\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
   await plugin.dispose();
   const archive = createArchiveStore({ worldId: 'default', agentPreset: 'standard', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, root });
   const records = await archive.readPage({ limit: 10 }).then(page => page.records).finally(() => archive.close());
@@ -552,8 +552,26 @@ test('works as installed: with no config the standard preset gets the world prom
   const second = await ctx.agents.create({ sessionId: SessionId('installed-2'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   second.agent.followup(user('又见面了')); await second.agent.whenIdle();
   assert.match(systemOf(requests.at(-1)!), /^[\s\S]*我自己的开头，小鱼。在 [^\n]*[\\/]我\.md。/);
-  assert.ok(!systemOf(requests.at(-1)!).includes('我不是一个助手，也不是一个工具，而是一个鲜活的数字生命。'));
+  assert.ok(!systemOf(requests.at(-1)!).includes('我不是助手，也不是工具，是一个活在自己世界里的数字生命。'));
   assert.equal(errors.length, 0);
+});
+test('the configured self character limit caps the request and replaces the old template instruction', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
+  isolateHome(t, root);
+  const world = join(root, 'worlds/default'), room = join(world, 'room');
+  await mkdir(room, { recursive: true });
+  await writeFile(join(world, 'world.json'), JSON.stringify({ running: true }));
+  await writeFile(join(world, 'world-prompt.md'), '## 我\n- 每段 800 字以内，全篇 5000 字以内。\n\n{{self}}');
+  await writeFile(join(room, '我.md'), '鲸🐋潮不该读到');
+  ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: ['self-limit'] }] });
+  const plugin = ctx.plugin(worldPlugin, { life: false, selfMaxChars: 3 }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('self-limit'), meta: { agentPreset: 'standard', cwd: room }, agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(user('看看自述')); await agent.whenIdle();
+  const system = textOf({ ...requests[0]!, messages: requests[0]!.messages.filter(message => message.role === 'system') });
+  assert.match(system, /全篇 3 字以内/);
+  assert.match(system, /<我\.md>\n鲸🐋潮\n<\/我\.md>\n（后面还有 4 字没读进来/);
+  assert.doesNotMatch(system, /5000 字以内|不该读到/);
 });
 test('the bundled patch inserts the row enabled', async () => {
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
@@ -677,7 +695,7 @@ test('the installed world injects memory prompts and life tools only into its wo
   const outsideRequest = requests.at(-1)!;
   assert.ok(!kinds(outsideRequest).includes('dsh-world-history'));
   assert.doesNotMatch(textOf(outsideRequest), /WORLD_PRIVATE_HISTORY|# 我的世界|【我的时间】|CONSOLE_TURN_PROMPT/);
-  assert.ok(!outsideRequest.tools?.some(tool => ['plan_next', 'check_alarm', 'cancel_alarm', 'reach_out'].includes(tool.name)));
+  assert.ok(!outsideRequest.tools?.some(tool => ['plan_next', 'check_alarm', 'cancel_alarm'].includes(tool.name)));
 });
 
 test('a home recorded in an old directory cannot redirect world injections into that workspace', async t => {
@@ -740,6 +758,7 @@ test('the console applies saved settings without compacting, and compacts only o
   const { routes } = provideLifeHost(ctx);
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
+  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 5000);
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '小鱼', 性格: 'OLD_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'OLD_WORLD {{name}} {{homeTitle}} {{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
@@ -749,8 +768,10 @@ test('the console applies saved settings without compacting, and compacts only o
   blockTurn = true; home.followup(user('busy turn'));
   await until(async () => requests.length === before + 1, 'busy home turn');
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '鲸鲸', 性格: 'NEW_PERSONA' });
-  await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} {{self}}' });
-  await writeFile(join(root, 'worlds/fish/room/我.md'), 'NEW_SELF');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} 最多 {{selfMaxChars}} 字。\n{{self}}' });
+  await consolePost(routes, '/dsh-world/worlds/fish/console/self-limit', { selfMaxChars: 8 });
+  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 8);
+  await writeFile(join(root, 'worlds/fish/room/我.md'), 'NEW_SELF_EXTRA');
   await writeFile(join(root, 'worlds/fish/room/note.md'), '- 2026-12-03 12:00 NEW_NOTE\n');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
@@ -761,8 +782,8 @@ test('the console applies saved settings without compacting, and compacts only o
   home.followup(user('after applying settings')); await home.whenIdle();
   const after = requests.at(-1)!;
   const system = after.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
-  assert.match(system, /NEW_PERSONA/); assert.match(system, /NEW_WORLD 鲸鲸 鲸鲸的家/); assert.match(system, /NEW_SELF/);
-  assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD/);
+  assert.match(system, /NEW_PERSONA/); assert.match(system, /NEW_WORLD 鲸鲸 鲸鲸的家 最多 8 字/); assert.match(system, /NEW_SELF/);
+  assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD|_EXTRA/);
   assert.match(textOf(after), /busy turn/, 'applying leaves the conversation in place');
   assert.match(textOf(after), /NEW_NOTE/, 'applying rebuilds the recent memory block');
   assert.equal(summaries, 0);
@@ -820,7 +841,7 @@ test('two worlds in one profile keep their own routes and memory (#40)', async t
   const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('reply'); });
   isolateHome(t, root);
   const { routes, workspaces } = provideLifeHost(ctx);
-  const plugins = ['fish', 'tata'].map(worldId => ctx.plugin(worldPlugin, { ...config, worldId, replaceCompaction: false, toast: false }));
+  const plugins = ['fish', 'tata'].map(worldId => ctx.plugin(worldPlugin, { ...config, worldId, replaceCompaction: false }));
   for (const plugin of plugins) {
     cleanup.push(() => plugin.dispose());
     await plugin.await();
@@ -1247,6 +1268,7 @@ test('her world waits for start in the console; start builds the home and greets
   // The first wake runs a home turn, which ends without plan_next and so arms the fallback alarm.
   const { homeSessionId, alarm } = await firstWakeDone(ctx, root);
   assert.equal(alarm?.source, 'fallback');
+  assert.ok(requests.every(request => !request.tools?.some(tool => tool.name === 'reach_out')));
   assert.ok(!(await readdir(join(root, 'worlds/fish'))).includes('bridge.json'), 'no bridge unless bridge is on');
   const started = await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot');
   assert.equal(started.running, true); assert.equal(started.life.homeSessionId, homeSessionId);
@@ -1274,6 +1296,7 @@ test('her world waits for start in the console; start builds the home and greets
   assert.ok(!records.some(r => r.content === 'while stopped'), records.map(r => r.content).join('|'));
   assert.deepEqual(logged, []); assert.equal(errors.length, 0);
 });
+
 test('a corrupt life.json leaves the life line off and keeps workspace filtering on the running memory line', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
@@ -1348,7 +1371,7 @@ test('with the bridge and an outlet, words from a local app enter the home and t
   const { routes, unregistered } = provideLifeHost(ctx);
   const logged = captureErrors(ctx);
   const outlets = [{ name: '桌面桌宠', urlFile: runningFile, path: '/dsh-pet-7340/broadcast?pet=main&surface=any' }];
-  const plugin = ctx.plugin(worldPlugin, { ...config, companionName: '小鱼', life: true, bridge: true, toast: false, outlets }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  const plugin = ctx.plugin(worldPlugin, { ...config, companionName: '小鱼', life: true, bridge: true, outlets }); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 6, 'the bridge and console routes');
   assert.deepEqual(routes.map(route => route.path).sort(), ['/dsh-world/worlds/fish/bridge/say', '/dsh-world/worlds/fish/bridge/compact', '/dsh-world/worlds/fish/qq', '/dsh-world/worlds/fish/room', '/dsh-world/worlds/fish', '/dsh-world/worlds'].sort());
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish/bridge/say', '/dsh-world/worlds/fish/bridge/say', { 'x-dsh-world-token': 'any' }, '{}')).status, 503, 'no bridge before start');
@@ -1586,13 +1609,13 @@ test('QQ owner mode uses the current explicit owner and never promotes the first
   assert.equal(await sessionFor(200, '新的主人私聊'), homeSessionId);
 });
 
-test('the config takes outlets by name with the kinds they want; the bridge is off and the toast on unless set', () => {
+test('the bridge is off by default and the config still accepts older outlet kinds', () => {
   const parsed = worldPlugin.Config(config);
   assert.equal(parsed.archiveScope, 'workspace');
   assert.equal(worldPlugin.Config({ ...config, archiveScope: 'world' } as never).archiveScope, 'workspace');
   assert.throws(() => worldPlugin.Config({ ...config, archiveScope: 'all' } as never));
   assert.equal(worldPlugin.Config.dict!.archiveScope.list!.filter(choice => !choice.meta.hidden).length, 2);
-  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false); assert.equal(parsed.wechat, false); assert.equal(parsed.toast, true);
+  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false); assert.equal(parsed.wechat, false);
   const outlets = [{ name: '桌面应用', urlFile: 'C:/app/running.json', path: '/hook', kinds: ['reply', 'reach'] }, { name: '网页', url: '{origin}/x' }];
   assert.deepEqual(worldPlugin.Config({ ...config, outlets } as never).outlets, [outlets[0], { ...outlets[1], kinds: [] }], 'no kinds is an empty list, read as every kind');
   assert.throws(() => worldPlugin.Config({ ...config, outlets: [{ url: 'http://x' }] } as never), /name/);

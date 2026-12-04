@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
  * Outlets: where her words go outside DSH. dsh-world knows no app by name; each outlet is a URL from the
  * config that receives the documented push below. Any local app (a desktop pet, a tray app) can be one.
  */
-export type PushKind = 'reply' | 'busy' | 'reach';
-const PUSH_KINDS: readonly PushKind[] = ['reply', 'busy', 'reach'];
-/** The body every outlet receives as JSON. `images` are picture URLs from her markdown; `image` is the expression name reach_out was given. */
-export interface Push { text: string; kind: PushKind; name: string; images?: string[]; image?: string }
+export type PushKind = 'reply' | 'busy';
+const PUSH_KINDS: readonly PushKind[] = ['reply', 'busy'];
+/** The body every outlet receives as JSON. `images` are picture URLs from her markdown. */
+export interface Push { text: string; kind: PushKind; name: string; images?: string[] }
 export interface OutletConfig {
   name: string;
   /** The full URL; `{origin}` is the DSH web server's own origin. */
@@ -15,8 +15,8 @@ export interface OutletConfig {
   /** A JSON file holding `baseUrl` (read before every push, so a new port is picked up), joined with `path`. */
   urlFile?: string;
   path?: string;
-  /** What it receives; all kinds when absent. */
-  kinds?: PushKind[];
+  /** What it receives; all current kinds when absent. Older profiles may still list the retired reach kind. */
+  kinds?: (PushKind | 'reach')[];
 }
 export interface Outlet { name: string; kinds: readonly PushKind[]; send(push: Push): Promise<void> }
 export const busyText = (name: string) => `${name}在忙，忙完会在家里回你`;
@@ -40,9 +40,9 @@ export function plainMessage(markdown: string, origin?: string): { text: string;
   const text = stripped.replace(/\r\n?/g, '\n').replace(/\*\*|__|`/g, '').split('\n').map(line => line.replace(/^\s*#{1,6}\s+/, '').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return { text: text || (alts.length ? alts.filter(Boolean).join(' ') || '（表情包）' : ''), images };
 }
-export function pushOf(markdown: string, kind: PushKind, name: string, origin?: string, image?: string): Push {
+export function pushOf(markdown: string, kind: PushKind, name: string, origin?: string): Push {
   const { text, images } = plainMessage(markdown, origin);
-  return { text, kind, name, ...(images.length ? { images } : {}), ...(image ? { image } : {}) };
+  return { text, kind, name, ...(images.length ? { images } : {}) };
 }
 export function readBaseUrl(file: string): string {
   let raw: string;
@@ -63,7 +63,7 @@ export function outletUrl(config: OutletConfig, origin: () => string): string {
 /** A push counts as delivered on a 2xx whose JSON, if any, does not say `ok: false`. */
 export function createOutlet(config: OutletConfig, origin: () => string, fetchImpl: typeof fetch = fetch): Outlet {
   return {
-    name: config.name, kinds: config.kinds?.length ? config.kinds : PUSH_KINDS,
+    name: config.name, kinds: config.kinds?.length ? config.kinds.filter(kind => kind !== 'reach') : PUSH_KINDS,
     async send(push) {
       const response = await fetchImpl(outletUrl(config, origin), {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(push), signal: AbortSignal.timeout(5000),

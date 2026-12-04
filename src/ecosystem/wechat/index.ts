@@ -53,7 +53,7 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   return { items, total: report.total };
 }
 
-export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const worldId = deps.worldId ?? 'default';
   const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
@@ -175,8 +175,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
     }
   }
   return {
-    /** The quiet groups, for her alarm; groups with unread messages are news from elsewhere instead. */
-    presence: (now: Date) => !stopped && accountState === 'online' ? presence.quiet(now) : undefined,
+    groupSpokeSince: (now: Date, since: number) => !stopped && accountState === 'online' && presence.spokeSince(now, since),
     elsewhere: { look: '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {

@@ -12,15 +12,15 @@ import { catalogText } from './procedures/catalog.ts';
 import { checkArgs, cut, failureText, fallbackText, noteRun, resultText, runVersions, type Args } from './procedures/run.ts';
 import { desktopAdvice, isWebAddress, WEB_ONLY, type Computer, type MessageMap } from './procedures/format.ts';
 import type { Desktop, DesktopResult } from './desktop/desktop.ts';
-import { DESKTOP_KEYS, holdMs, MAX_HOLD_SECONDS, pressed, type DesktopInput } from './desktop/input.ts';
+import { holdMs, MAX_HOLD_SECONDS, pressed, type DesktopInput } from './desktop/input.ts';
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 /** What a picture of the partner's computer shows: one window in the background, the whole screen in front. */
 const pictured = (screen: boolean) => screen ? '伙伴电脑整个屏幕' : '伙伴电脑上当前窗口';
 
-const DESKTOP_NOTE = `用伙伴的电脑（后台模式）：看当前窗口的截图，按图上的像素操作；输入直接投给那个窗口，不动伙伴的鼠标、不抢焦点，伙伴用着电脑我也能用。学会的操作先用 computer_use 找。以管理员权限运行的程序（很多游戏）后台够不着，要用就请伙伴切到前台模式。action 取一种：open（app 写程序名，打开它当作当前窗口，托盘里的会点开；不写就列出开着的窗口）｜shot（再截一张）｜click（x、y 是截图上的像素；double 双击，right 右键，hold 按住几秒是长按）｜drag（从 x、y 按住，一路移到 x2、y2 松开；hold 先按住几秒再拖，right 用右键）｜swipe（滑动：path 是一串 [x, y]，按下就走、不长按，依次经过这些点再松开，可以走 S 形一次扫过一片；seconds 是整个滑动用几秒，不写按长度算）｜type（text；给 x、y 就先点那里；submit 再回车）｜press（key：${DESKTOP_KEYS}；hold 按住几秒）｜scroll（direction 为 up/down/left/right，可加 x、y）｜zoom（截图上 x、y 到 x2、y2 放大看：截图是缩小过的，名字、数字这类小字照着缩小的图认容易认错，要认就先放大）｜record（看视频这类会动的：先让它播起来，录 seconds 秒，最多 600；every 每几秒一帧，默认 1；pause 为 false 时录完不暂停）｜stop（停下正在录的）｜review（看录好的：不带参数看全片，from、to 细看一段，at 看某一秒）。每步之后都有新截图，自己看做对了没有；没反应就换个办法，别重复同一下。`;
-/** Foreground mode: the same actions over the whole screen with the real mouse and keyboard. */
-const SCREEN_NOTE = `用伙伴的电脑（前台模式）：伙伴把电脑交给了我。看整个屏幕的截图，用真的鼠标键盘按图上的像素操作，游戏和管理员程序也能用；伙伴的鼠标会跟着动。伙伴连按两下 Esc 或点屏幕顶上的「停下」，我就停。action 和后台模式一样：open（把程序放到最前面，没开的会启动；不写 app 就列出窗口）｜shot｜click（x、y，double、right，hold 长按几秒）｜drag（x、y 一路拖到 x2、y2；hold 先按住几秒，right）｜swipe（path 一串 [x, y]，按下就走、依次经过再松开；seconds）｜type（text，可先给 x、y，submit）｜press（key：${DESKTOP_KEYS}；hold 按住几秒，比如游戏里按住 w 走路）｜scroll（direction，可加 x、y）｜zoom（x、y 到 x2、y2；整屏截图缩小过，认名字、数字这类小字先放大，别照着缩小的图认）｜record（seconds、every、pause）｜stop｜review（from、to 或 at）。走通的步骤可以 procedure_save 存成 where:"screen" 的操作，以后在前台模式下用 procedure_run 回放。`;
+const DESKTOP_NOTE = '看当前窗口截图，按图上位置操作。都先看清画面再动手。';
+const SCREEN_NOTE = '看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。';
+const DESKTOP_ACTIONS = '看清后再用 click 点、drag 拖、swipe 滑、type 输入、press 按键、scroll 滚动。小字用 zoom 放大后再认。record 录像，stop 停止录像，review 回看。';
 
 const FORMAT_NOTE = `格式不对时保存会被拒绝并说明哪里不对。文件是 JSON：name（操作名，中文也行，不含 / 和 .）、category（分类，比如 wechat、bilibili）、description、params（{名字:{type,required?}}）、steps。步骤各取一种：open｜click（可加 hold：按住的秒数，长按，最多 ${MAX_HOLD_SECONDS} 秒）｜type {into,text}｜press｜wait {text|anchor|url,seconds?}｜check｜extract {list,fields,limit?}｜script（可 return，as 存成值）。锚点 {role?,name?,text?,css?,nth?（从 0 数）}，role、name 用 page_read 里看到的；extract 的字段可以只写 attr，读列表项自己。文字里的 {{参数}} 会代入。会向外发出的步骤标 outward:true。extract 一条都没有、某个字段每条都空、带 as 的 script 结果为空，都算没跑通；本来就可能为空的（比如没有未读）在那一步加 allowEmpty:true。check 最多等 3 秒。在外发前失败时，可以试最近 2 个参数与运行模式相符的旧版本。闹钟回放只试标了 onAlarm:true 的旧版本。任何版本可能已外发时，先核对结果再决定是否重跑。onAlarm:true 表示闹钟前自动跑（不能有必填参数和 outward 步骤）；summary 可用 {{as 名}} 和 {{count}}。messages 把 extract 的字段写进归档：channel、conversationType 写死，其余是 {{字段}} 模板，outgoing 算出 true 表示是你自己说的。\n伙伴电脑上用 desktop 走通的：后台模式写 where:"desktop"，前台模式写 where:"screen"（只能在前台模式下跑）。步骤各取一种：open（程序名或窗口标题，比如「微信」「朋友圈」）｜click {x,y,double?,right?,hold?}｜drag {x,y,x2,y2,right?,hold?}｜swipe {path:[[x,y],…],seconds?}｜type {text,x?,y?}｜press（同 desktop 的按键，可加 hold）｜scroll {direction,x?,y?}｜wait {seconds}。x、y 是 desktop 截图上的像素（desktop 是窗口的截图，screen 是整个屏幕的截图），大小变了会按比例跟着变。回放时步与步之间不停，手动做时等过的地方（点完才弹出的窗口）要写 wait。不能用 onAlarm、summary、messages。跑完会给最后一张截图，自己看做成了没有。`;
 
@@ -39,6 +39,7 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
   const REF = 'ref 是 page_read 里方括号中的编号';
   const ref = (value: unknown) => ({ ref: whole(value, REF) });
   const where = (page: Page) => page.brief().then(text => text.split('\n')[0]);
+  const live = deps.screen ?? deps.desktop;
   const page: ToolDefinition[] = [
     defineTool({ name: 'page_open', description: '在我自己的浏览器里打开一个地址（浏览器没开会先打开它，窗口在桌面上，不用伙伴的鼠标键盘），返回页面上的元素和文字，同 page_read。登录要扫码时在那个窗口里扫。', parameters: { url: { type: 'string', required: true } }, output,
       execute: async ({ url }) => { if (!isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
@@ -82,10 +83,9 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     defineTool({ name: 'page_eval', description: '在当前页面里执行一段 JS（可 return 一个能转成 JSON 的值），只在我的浏览器页面里，碰不到电脑上的文件。十秒超时，结果截到 2000 字。', parameters: { script: { type: 'string', required: true } }, output,
       execute: async ({ script }) => run(async p => cut(JSON.stringify(await p.evaluate(script, {})) ?? 'null', 2000)) }),
   ];
-  const procedures: ToolDefinition[] = [
-    defineTool({ name: 'computer_use', description: '用电脑之前先说这次要用的程序或网站（target 只写对象，比如「微信」「B站」，不写要做的事），返回我写的这一类的说明、操作名和文件所在的文件夹；要看某个操作的参数和步骤就读它的文件。不说就列出我现在能用的模块和学会的操作有哪些分类。', parameters: { target: { type: 'string' } }, output,
-      // Asked without naming anything, she is first told which of her modules she has right now: a name each, no instructions.
-      execute: async ({ target }) => target?.trim() ? catalogText(deps.library, target) : `${modules()}\n${catalogText(deps.library)}` }),
+  const use = defineTool({ name: 'computer_use', description: live ? '看看现在能怎么用电脑，或按程序和网站找学会的操作。' : '看看现在能用哪些浏览器工具。', parameters: { target: { type: 'string' } }, output,
+    execute: async ({ target }) => !live ? modules() : target?.trim() ? catalogText(deps.library, target) : `${modules()}\n${catalogText(deps.library)}` });
+  const procedures: ToolDefinition[] = !live ? [] : [
     defineTool({ name: 'procedure_run', description: '跑一个学会的操作：path 写「分类/操作」，args 是它声明的参数。不调模型，直接回放；没跑通会说第几步、为什么。', parameters: { path: { type: 'string', required: true }, args: { type: 'object', additionalProperties: true } }, output,
       execute: async ({ path, args }, context) => runStored(path, (args ?? {}) as Record<string, unknown>, context) }),
     // The format is long and only needed when she writes one, so it is handed over on asking rather than sent with every step.
@@ -105,15 +105,15 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
         catch (error) { throw new Error(`没有保存：${errorText(error)}`); }
       } }),
   ];
-  const live = deps.screen ?? deps.desktop;
   const desktop: ToolDefinition[] = !live ? [] : [
     defineTool({ name: 'desktop', description: deps.screen ? SCREEN_NOTE : DESKTOP_NOTE, output, parameters: {
-      action: { type: 'string', required: true }, app: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' },
+      action: { type: 'string' }, app: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' },
       path: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
       double: { type: 'boolean' }, right: { type: 'boolean' }, hold: { type: 'number' }, text: { type: 'string' }, submit: { type: 'boolean' }, key: { type: 'string' }, direction: { type: 'string' },
       seconds: { type: 'number' }, every: { type: 'number' }, from: { type: 'number' }, to: { type: 'number' }, at: { type: 'number' }, pause: { type: 'boolean' },
     }, execute: async (input, context) => {
       context.signal.throwIfAborted();
+      if (input.action === undefined) return (deps.screen ? '先用 shot 看整个屏幕，想切到某个程序时用 open，app 填程序名。' : '先用 open 选窗口，app 填程序名，留空就看看有哪些窗口。用 shot 看当前窗口。') + DESKTOP_ACTIONS;
       const result = await live.act(input as DesktopInput);
       if (!result.image) return result.text;
       const { caption } = result.image;
@@ -121,12 +121,12 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
         ? result.text : `${result.text}（宿主图片存储不可用，看不到截图）`;
     } }),
   ];
-  return [...page, ...procedures, ...desktop];
+  return [...page, use, ...procedures, ...desktop];
 
   /** The modules she can use now; the desktop line follows its switch and mode. */
   function modules(): string {
     const desktop = deps.screen ? 'desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）' : deps.desktop ? 'desktop（伙伴的电脑，后台模式：一个窗口，不动伙伴的鼠标）' : '';
-    return `现在能用：page_*（你自己的浏览器）、${desktop ? `${desktop}、` : ''}procedure_*（学会的操作）。`;
+    return `现在能用：page_*（你自己的浏览器）${desktop ? `、${desktop}、procedure_*（学会的操作）` : ''}。`;
   }
   function imageStore(): AttachmentStore {
     const attachments = deps.attachments();
@@ -167,8 +167,8 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     checkArgs(procedure, input);
     const kept = deps.library.kept(path);
     // Each mode replays what was found in it: one window in the background, the whole screen in the foreground.
-    const live = procedure.where === 'screen' ? deps.screen : procedure.where === 'desktop' ? deps.desktop : undefined;
-    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是伙伴电脑上的操作（后台模式），要先打开「我用电脑」`);
+    const live = procedure.where === 'screen' ? deps.screen : procedure.where === 'desktop' && !deps.screen ? deps.desktop : undefined;
+    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是在窗口上做的操作（后台模式），要请伙伴把「我用电脑」切到「后台」`);
     if (procedure.where === 'screen' && !live) throw new Error(`${path} 是在整个屏幕上做的操作（前台模式），要请伙伴把「我用电脑」切到「前台」`);
     let outcome, last: DesktopResult['image'];
     // On the desktop every step answers with a picture; the last one is what she checks the run by.

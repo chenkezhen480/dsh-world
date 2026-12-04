@@ -26,10 +26,13 @@ test('history reads a configured group without a mention and keeps the same chat
   reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [entry], nextCursor: 'older-page' });
   const page = JSON.parse(await result as string);
   assert.equal(page.chatId, identity.conversationId); assert.equal(page.messages[0].identity.speakerId, 'wechat:dad');
+  assert.match(page.note, /更早.*cursor/);
   const older = run({ cursor: page.nextCursor });
   const next = reading.poll()!; assert.equal(next.cursor, 'older-page');
   reading.accept({ id: next.id, accountId: 'bot', chatId: next.chatId, messages: [] });
-  assert.deepEqual(JSON.parse(await older as string).messages, []);
+  const last = JSON.parse(await older as string);
+  assert.deepEqual(last.messages, []);
+  assert.equal(last.note, undefined);
   assert.equal(reading.poll(), undefined);
 });
 

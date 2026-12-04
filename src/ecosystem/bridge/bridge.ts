@@ -31,7 +31,7 @@ export interface BridgeDeps {
   name?: string;
 }
 interface Tracked { id: string; sessionId: string; admitted: boolean; finalText?: string; timer?: unknown }
-const labels = (name: string): Record<PushKind, string> => ({ reply: `${name}的回复`, busy: `「${name}在忙」`, reach: `${name}找你的话` });
+const labels = (name: string): Record<PushKind, string> => ({ reply: `${name}的回复`, busy: `「${name}在忙」` });
 
 /**
  * A local app's way into her home: its words arrive as her partner's own (source `user`). The final
@@ -119,7 +119,7 @@ export function createBridge(deps: BridgeDeps) {
     try { agent = await deps.home(); }
     catch (error) { faults.set('home', `从外面送来的话没进家：${errorText(error)}`); ctx.logger.error(error); throw new HomeUnavailable(errorText(error), { cause: error }); }
     if (stopped) throw new HomeUnavailable('the bridge is stopped');
-    const words = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+    const words = createUserMessage({ source: { kind: 'user', bridgeInput: true }, content: [{ type: 'text', text }] });
     // Tracked first: steering can admit the words before it returns.
     track(words.id, agent.id);
     try {

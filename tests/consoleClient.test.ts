@@ -463,7 +463,7 @@ test('the memory card saves independent block limits and cold-session hours', as
     return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  const mem = { turns: 3, windowTurns: 200, block: { limits: { notes: 80, turns: 196 }, maxNotes: 80, custom: false }, notes: { file: 'room/note.md', inBlock: 4 }, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
+  const mem = { turns: 3, windowTurns: 100, block: { limits: { notes: 50, turns: 50 }, maxNotes: 80, custom: false }, notes: { file: 'room/note.md', inBlock: 4 }, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ mem, onSaved: () => { refreshed++; } })); };
   const label = '久未开口后重新读取（小时）';
@@ -485,14 +485,19 @@ test('the memory card saves independent block limits and cold-session hours', as
   assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { coldHours: null });
   assert.equal(input().props!.value, '24', 'empty goes back to the default and shows it');
   const setting = (label: string) => tree.find(el => el.type === 'input' && el.props!['aria-label'] === label)!;
-  assert.equal(setting('笔记条数')?.props!.value, '80');
-  assert.equal(setting('原文轮数')?.props!.value, '196');
+  assert.equal(setting('笔记条数')?.props!.value, '50');
+  assert.equal(setting('原文轮数')?.props!.value, '50');
+  assert.deepEqual(tree.find(el => el.props?.className === 'dw-block-limits')!.children.flatMap(expand).filter(el => el.type === 'input').map(el => el.props!['aria-label']), ['笔记条数', '原文轮数']);
   setting('笔记条数').props!.onChange({ target: { value: '0' } }); render();
   setting('原文轮数').props!.onChange({ target: { value: '15' } }); render();
   tree.find(el => el.type === 'button' && text(el.children) === '保存记忆块')!.props!.onClick();
   await new Promise(setImmediate);
   assert.equal(requests.at(-1)!.url, '/dsh-world/worlds/fish/console/memory-block');
   assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { limits: { notes: 0, turns: 15 } });
+  render();
+  tree.find(el => el.type === 'button' && text(el.children) === '恢复默认')!.props!.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { limits: null });
 });
 test('album shows metadata first, loads one selected image and paginates with the backend shape', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
@@ -720,6 +725,42 @@ test('the inbox list on her computer page saves each change at once and offers t
   assert.match(text(tree), /保存失败：names 必须是名字列表/);
   enabled = false; render();
   assert.match(text(tree), /「我用电脑」关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
+});
+
+test('the world prompt editor displays and saves the current world self injection limit', async () => {
+  type Element = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: any[] = [], effects: (() => void)[] = [];
+  let at = 0, mounted = false, component!: (props: object) => unknown;
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]) => ({ type, props, children }),
+    useState(value: any) {
+      const index = at++;
+      if (!(index in states)) states[index] = value;
+      return [states[index], (next: any) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+    },
+    useEffect(effect: () => void) { if (!mounted) effects.push(effect); },
+    useRef: (value: unknown) => ({ current: value }),
+  };
+  const writes: { url: string; body: unknown }[] = [];
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    fetch: async (url: string, options: { method?: string; body?: string }) => {
+      if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, selfMaxChars: 3200 } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200 } };
+    },
+    window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
+  });
+  const elements = (node: unknown): Element[] => Array.isArray(node) ? node.flatMap(elements) : node && typeof node === 'object' ? [node as Element, ...(node as Element).children.flatMap(elements)] : [];
+  const render = () => { at = 0; return elements(component({})); };
+  const flush = () => new Promise(setImmediate);
+  render(); mounted = true; for (const effect of effects) effect(); await flush();
+  const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
+  assert.equal(input.props!.value, '7200');
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  input.props!.onChange({ target: { value: '3200' } });
+  render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes, [{ url: '/dsh-world/worlds/fish/console/self-limit', body: { selfMaxChars: 3200 } }]);
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
 });
 
 test('her own templates are compared with the shipped ones: a section she lacks, a variable hers does not use, and the shipped words to copy', async () => {

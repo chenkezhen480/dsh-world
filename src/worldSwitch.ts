@@ -4,10 +4,12 @@ import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
+import { DEFAULT_SELF_MAX_CHARS, validSelfMaxChars } from './self.ts';
 
-interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
 /** Places in the memory block when nothing else is set. */
-export const DEFAULT_MEMORY_TURNS = 100;
+export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
+export const DEFAULT_MEMORY_TURNS = DEFAULT_MEMORY_BLOCK.notes + DEFAULT_MEMORY_BLOCK.turns;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
 export const DEFAULT_COLD_HOURS = 24, MAX_COLD_HOURS = 720;
 /** WeChat group messages read before a mention, and seconds a private image waits for its companions. */
@@ -28,9 +30,9 @@ export const MAX_INBOX_IGNORE = 50, MAX_INBOX_NAME = 100;
  * spend a day, and how many recent turns her memory block carries. A world that already has a life line from before the switch existed is running; a new one waits
  * for its partner to press start.
  */
-/** The config lines that 0.8.0 asked for besides the console switches (`computer`, `desktop`); 0.8.1 reads them once. */
-export interface LegacyModuleConfig { computer?: unknown; desktop?: unknown }
-export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchiveScope = 'workspace', configuredWake = '09:00', legacy: LegacyModuleConfig = {}) {
+/** Includes the legacy module flags for the one-time migration to console switches. */
+interface WorldSwitchConfig { selfMaxChars?: number; computer?: unknown; desktop?: unknown }
+export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchiveScope = 'workspace', configuredWake = '09:00', configured: WorldSwitchConfig = {}) {
   const file = join(worldDir, 'world.json');
   const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Partial<WorldSettings> : undefined;
   const turnPrompt = typeof stored?.turnPrompt === 'string' ? stored.turnPrompt.trim() : '';
@@ -44,6 +46,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
+    ...(validSelfMaxChars(stored?.selfMaxChars) ? { selfMaxChars: stored.selfMaxChars } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
     ...(validArchiveScope(stored?.archiveScope) ? { archiveScope: stored.archiveScope } : {}),
     ...(validWorkspacePermission(stored?.workspacePermission) ? { workspacePermission: stored.workspacePermission } : {}),
@@ -77,7 +80,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
   function settleLegacySwitches(): void {
     if (settings.consoleSwitchesOnly || (!settings.computerEnabled && !settings.desktopEnabled)) return;
     const { computerEnabled, desktopEnabled, ...rest } = settings;
-    const computer = computerEnabled === true && legacy.computer === true, desktop = computer && desktopEnabled === true && legacy.desktop === true;
+    const computer = computerEnabled === true && configured.computer === true, desktop = computer && desktopEnabled === true && configured.desktop === true;
     save({ ...rest, ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), consoleSwitchesOnly: true });
   }
   settleLegacySwitches();
@@ -122,11 +125,11 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     memoryTurns,
     setMemoryTurns(turns: number | undefined): void {
       const { memoryTurns: _old, memoryBlock: _limits, ...rest } = settings;
-      save(turns === undefined || turns === DEFAULT_MEMORY_TURNS ? rest : { ...rest, memoryTurns: turns });
+      save(turns === undefined ? rest : { ...rest, memoryTurns: turns });
     },
-    memoryBlock: () => settings.memoryBlock ?? memoryTurns(),
+    memoryBlock: () => settings.memoryBlock ?? settings.memoryTurns ?? DEFAULT_MEMORY_BLOCK,
     setMemoryBlock(limits: MemoryBlockLimits | undefined): void {
-      const { memoryBlock: _old, ...rest } = settings;
+      const { memoryBlock: _old, memoryTurns: _total, ...rest } = settings;
       save(limits === undefined ? rest : { ...rest, memoryBlock: { notes: limits.notes, turns: limits.turns } });
     },
     /** Read at every turn start, so a change applies from the next turn of each session. */
@@ -134,6 +137,11 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     setColdHours(hours: number | undefined): void {
       const { coldHours: _old, ...rest } = settings;
       save(hours === undefined || hours === DEFAULT_COLD_HOURS ? rest : { ...rest, coldHours: hours });
+    },
+    selfMaxChars: () => settings.selfMaxChars ?? configured.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS,
+    setSelfMaxChars(maxChars: number): number {
+      save({ ...settings, selfMaxChars: maxChars });
+      return maxChars;
     },
     turnPrompt: () => settings.turnPrompt ?? '',
     setTurnPrompt(text: string): string {

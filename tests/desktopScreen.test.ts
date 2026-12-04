@@ -247,14 +247,14 @@ test('the module turns foreground mode on only once the administrator helper is 
   assert.equal(await module.setForeground(true), '先打开「我用电脑」');
   module.setDesktop(true);
   const background = module.revision();
-  assert.match(description(), /^用伙伴的电脑（后台模式）/);
+  assert.equal(description(), '看当前窗口截图，按图上位置操作。都先看清画面再动手。');
   assert.equal(await module.setForeground(true), '前台模式没有打开：伙伴没有同意管理员权限');
   assert.equal(module.foregroundOn(), false);
   refuse = undefined;
   assert.equal(await module.setForeground(true), undefined);
   assert.equal(module.foregroundOn(), true);
   assert.notEqual(module.revision(), background, 'her tools are registered again');
-  assert.match(description(), /^用伙伴的电脑（前台模式）：伙伴把电脑交给了我/);
+  assert.equal(description(), '看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。');
   const catalog = () => Promise.resolve(module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'computer_use')!.execute({} as never, {} as never)) as Promise<string>;
   assert.match(await catalog(), /^现在能用：page_\*（你自己的浏览器）、desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）、procedure_\*/);
   await module.setForeground(false);

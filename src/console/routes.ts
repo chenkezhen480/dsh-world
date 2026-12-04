@@ -10,6 +10,7 @@ import { isDiaryDate, type DiaryDatePage } from '../life/diary.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
 import { errorText } from '../faults.ts';
+import { validSelfMaxChars } from '../self.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
@@ -39,10 +40,12 @@ export interface ConsoleActions {
   /** Puts the templates back as they were before her last merge; returns a refusal, if any. */
   undoPromptMerge(): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
+  prompts(): { persona: Persona; selfMaxChars: number; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
   savePersona(persona: Partial<Persona>): void;
   /** An empty text goes back to the shipped template. */
   saveWorldPrompt(text: string): void;
+  setSelfMaxChars(maxChars: number): number;
+  roomActivity?(client: string, sequence: number, active: boolean): void;
   setTurnPrompt(text: string): string;
   /** CNY a day for her home; undefined removes the limit. */
   setDailyBudget(yuan: number | undefined): void;
@@ -126,6 +129,18 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       catch (error) { return bad(errorText(error)); }
     }
     case '/console/persona': { const layers = persona(body); if (!layers) return bad('persona layers must be strings'); actions.savePersona(layers); return ok(); }
+    case '/console/room/activity': {
+      if (typeof body?.client !== 'string' || !/^[a-f0-9]{32}$/.test(body.client)
+        || typeof body.sequence !== 'number' || !Number.isSafeInteger(body.sequence) || body.sequence < 1 || typeof body.active !== 'boolean') return bad('小屋活动信息无效');
+      actions.roomActivity?.(body.client, body.sequence, body.active);
+      return ok();
+    }
+    case '/console/self-limit': {
+      const maxChars = body?.selfMaxChars;
+      if (!validSelfMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
+      try { return ok({ ok: true, selfMaxChars: actions.setSelfMaxChars(maxChars) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
     case '/console/turn-prompt': {
       if (typeof body?.text !== 'string') return bad('每轮开头提示必须是文字');
       return ok({ ok: true, turnPrompt: actions.setTurnPrompt(body.text) });

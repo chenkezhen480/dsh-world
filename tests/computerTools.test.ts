@@ -24,15 +24,18 @@ function setup(t: test.TestContext, record?: () => Promise<never>, failRun?: Err
   const library = createProcedureLibrary(dir);
   const recorded: unknown[] = [];
   const agent = { id: 'home-1' } as unknown as Agent;
-  const tools = () => computerTools({ agent, browser, library, recorder: { record: async (_agent, _map, rows) => { if (record) return record(); recorded.push(...rows); return { written: rows.length, skipped: 0, outOfScope: false }; } }, attachments: () => undefined });
+  const desktop = { act: async () => ({ text: '后台' }) };
+  const screen = { act: async () => ({ text: '前台' }) };
+  const tools = (mode: 'off' | 'back' | 'front' = 'back') => computerTools({ agent, browser, library, recorder: { record: async (_agent, _map, rows) => { if (record) return record(); recorded.push(...rows); return { written: rows.length, skipped: 0, outOfScope: false }; } }, attachments: () => undefined, ...(mode === 'off' ? {} : { desktop }), ...(mode === 'front' ? { screen } : {}) });
   const run = (list: ToolDefinition[], name: string, args: object = {}) => list.find(tool => tool.name === name)!.execute(args as never, { signal: new AbortController().signal, deferContext() {} } as never) as Promise<string>;
   return { calls, library, tools, run, recorded, runs: () => runs };
 }
 
 test('page tools act on her page and answer briefly', async t => {
   const s = setup(t);
-  const tools = s.tools();
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ['computer_use', 'page_click', 'page_eval', 'page_open', 'page_press', 'page_read', 'page_scroll', 'page_shot', 'page_type', 'page_wait', 'procedure_note', 'procedure_run', 'procedure_save']);
+  const tools = s.tools('off');
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ['computer_use', 'page_click', 'page_eval', 'page_open', 'page_press', 'page_read', 'page_scroll', 'page_shot', 'page_type', 'page_wait']);
+  assert.doesNotMatch(await s.run(tools, 'computer_use'), /procedure_|desktop/);
   assert.match(await s.run(tools, 'page_open', { url: 'https://www.bilibili.com/' }), /\[1\] button 发送/);
   assert.match(await s.run(tools, 'page_click', { ref: 1 }), /^已点击 \[1\]。现在：/);
   // A long press, in the words and within the limit her desktop tool has.
@@ -81,9 +84,9 @@ test('a saved operation is found with computer_use and run with procedure_run, w
   const s = setup(t);
   assert.match(await s.run(s.tools(), 'procedure_save', { json: dm() }), /^已保存 bilibili\/读私信（第 1 版）/);
   assert.match(await s.run(s.tools(), 'procedure_note', { category: 'bilibili', text: '网站：bilibili.com（B站）' }), /^已写好 bilibili 的说明（第 1 版）/);
-  assert.equal(s.tools().length, 13, 'saving never adds a tool');
+  assert.equal(s.tools().length, 14, 'saving never adds a tool');
   assert.match(await s.run(s.tools(), 'computer_use', { target: 'B站' }), /^bilibili\n网站：bilibili\.com（B站）\n操作：读私信\n/);
-  assert.match(await s.run(s.tools(), 'computer_use', {}), /^现在能用：page_\*（你自己的浏览器）、procedure_\*（学会的操作）。\n学会的操作：bilibili（1 个）/, 'asked without a target, her modules come first');
+  assert.match(await s.run(s.tools(), 'computer_use', {}), /^现在能用：page_\*（你自己的浏览器）、desktop（[^）]+）、procedure_\*（学会的操作）。\n学会的操作：bilibili（1 个）/, 'asked without a target, her modules come first');
   const out = await s.run(s.tools(), 'procedure_run', { path: 'bilibili/读私信', args: { uid: '42' } });
   assert.match(out, /"rows":\[\{"uid":"42","id":"m1","text":"你好"\}\]/);
   assert.match(out, /新记进归档 1 条/);
@@ -140,7 +143,7 @@ test('procedure_run reports the kept version that may have sent something and st
 
 test('the desktop tool is there only when her switch is on; its screenshot goes into the next message', async t => {
   const s = setup(t);
-  assert.equal(s.tools().some(tool => tool.name === 'desktop'), false);
+  assert.equal(s.tools('off').some(tool => tool.name === 'desktop'), false);
   const dir = mkdtempSync(join(tmpdir(), 'computer-tools-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const library = createProcedureLibrary(dir);
   const saved: unknown[] = [], deferred: unknown[] = [];
@@ -156,4 +159,14 @@ test('the desktop tool is there only when her switch is on; its screenshot goes 
   assert.equal(deferred.length, 1, 'no image, nothing deferred');
   const blind = make(undefined).find(item => item.name === 'desktop')!;
   assert.match(await blind.execute({ action: 'shot' } as never, context) as string, /^微信 的截图附在下一条消息里（宿主图片存储不可用，看不到截图）$/);
+});
+
+test('desktop describes and operates only the selected mode', async t => {
+  const s = setup(t);
+  const [back, front] = [s.tools('back'), s.tools('front')];
+  assert.equal(back.find(tool => tool.name === 'desktop')!.description, '看当前窗口截图，按图上位置操作。都先看清画面再动手。');
+  assert.deepEqual(front.filter(tool => tool.name === 'desktop').map(tool => tool.description), ['看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。']);
+  assert.match(await s.run(back, 'desktop'), /open.*shot/);
+  assert.match(await s.run(front, 'desktop'), /shot/);
+  assert.equal(await s.run(front, 'desktop', { action: 'shot' }), '前台');
 });

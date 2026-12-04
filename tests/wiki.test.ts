@@ -135,6 +135,11 @@ test('wiki_open is there only with a wiki, and returns the page short: no bookke
   const shown = JSON.parse(await open.execute({ title: '小林' } as never, { signal: new AbortController().signal } as never) as string);
   assert.deepEqual(Object.keys(shown), ['title', 'time', 'content', 'offset', 'totalChars']);
   assert.equal(shown.content, '慢热');
+  await writeFile(join(s.paths.wikiDir, '小林.md'), '和 [[音乐]] 有关');
+  const incomplete = JSON.parse(await open.execute({ title: '小林', limit: 3 } as never, { signal: new AbortController().signal } as never) as string);
+  assert.deepEqual(incomplete.related.missing, ['音乐']);
+  assert.match(incomplete.note, /offset 填成 3/);
+  assert.match(incomplete.note, /还没有写到的页/);
   const noWiki = createMemory({ store: s.store.memory, timeZone: 'Asia/Seoul', sources: { diaryDir: s.paths.diaryDir }, visible: () => true });
   assert.ok(!memoryTools(noWiki, () => true).some(tool => tool.name === 'wiki_open'));
 });
