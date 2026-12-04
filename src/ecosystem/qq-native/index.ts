@@ -1214,10 +1214,6 @@ export function createQqNativeModule(deps: {
   async function launchClient(rawPath?: unknown): Promise<{ ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string }> {
     const target = String(rawPath ?? settings().clientPath ?? '').trim().replace(/^"(.*)"$/, '$1');
     if (!target) return { error: '请先填写 OneBot 客户端启动路径' };
-    if (target !== (overrides.clientPath ?? '')) {
-      overrides.clientPath = target;
-      writeOverrides();
-    }
     if (!existsSync(target)) return { error: `找不到客户端文件：${target}` };
     try {
       if (!statSync(target).isFile()) return { error: `启动路径不是文件：${target}` };
@@ -1240,24 +1236,28 @@ export function createQqNativeModule(deps: {
       ? spawn('cmd.exe', ['/d', '/c', 'start', '""', target], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false })
       : spawn(target, [], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false });
     return await new Promise((resolveLaunch) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        child.unref();
-        if (!viaCmd && child.pid) launchedPid = child.pid;
-        deps.logger.info(`QQ 原生通道：已拉起 OneBot 客户端 ${target}${!viaCmd && child.pid ? `（PID ${child.pid}）` : ''}`);
-        resolveLaunch({ ok: true, ...(launchedPid ? { pid: launchedPid } : {}), clientPath: target, message: '已启动 OneBot 客户端，等待通道连接…' });
-      }, 150);
-      child.once('error', (error) => {
-        clearTimeout(timer);
-        if (settled) return;
-        settled = true;
+      const requested = () => {
+        deps.logger.info('QQ 原生通道：已请求启动 OneBot 客户端', target);
+        resolveLaunch({ ok: true, ...(launchedPid ? { pid: launchedPid } : {}), clientPath: target, message: '已请求启动 OneBot 客户端，等待通道连接…' });
+      };
+      const failed = (detail: string) => {
         lastLaunchAt = 0;
-        const detail = error instanceof Error ? error.message : String(error);
-        deps.logger.warn(`QQ 原生通道：启动 OneBot 客户端失败：${detail}`);
-        resolveLaunch({ error: `启动失败：${detail}` });
-      });
+        deps.logger.warn('QQ 原生通道：启动 OneBot 客户端失败', detail);
+        resolveLaunch({ error: '启动失败：' + detail });
+      };
+      child.once('error', error => failed(errorText(error)));
+      if (viaCmd) {
+        child.once('exit', (code, signal) => {
+          if (code === 0) requested();
+          else failed('启动器退出（' + (code ?? signal) + '）');
+        });
+      } else {
+        child.once('spawn', () => {
+          if (child.pid) launchedPid = child.pid;
+          child.unref();
+          requested();
+        });
+      }
     });
   }
 
