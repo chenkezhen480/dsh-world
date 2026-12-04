@@ -56,4 +56,15 @@ test('turning it off fails what is pending', async () => {
   driver.stop();
   await assert.rejects(call, /开关关掉了/);
   assert.equal(driver.running(), false);
+  await assert.rejects(driver.call('windows'), /开关关掉了/);
+});
+
+test('stopping an administrator start settles it without waiting for the UAC timeout', { skip: process.platform !== 'win32', timeout: 2000 }, async () => {
+  const faults = new Faults();
+  const driver = createDesktopDriver({ faults, elevated: true });
+  const start = driver.start();
+  driver.stop();
+  await assert.rejects(start, /前台模式关掉了/);
+  assert.equal(driver.running(), false);
+  assert.deepEqual(faults.list(), []);
 });

@@ -29,12 +29,10 @@ test('the client registers the world console settings section under the bundle i
     return text(el.children);
   };
   assert.match(text(registered[0].render()), /读取中/);
-  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Diary: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
+  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
   const tested = forWorld('fish');
   assert.doesNotThrow(() => text(react.createElement(tested.Activity, { days: ['2026-10-23'], zone: 'Asia/Tokyo', tick: 1 })));
   assert.match(text(react.createElement(tested.Activity, { days: [], zone: 'UTC', tick: 0 })), /还没有活动记录/);
-  assert.doesNotThrow(() => text(react.createElement(tested.Diary, { dates: ['2026-10-23'] })));
-  assert.match(text(react.createElement(tested.Diary, { dates: [] })), /还没有日记/);
   const respond = (status: number, json: () => Promise<unknown>) => { reply = async () => ({ ok: status >= 200 && status < 300, status, json }); };
   const load = tested.loadSnapshot;
   respond(404, async () => ({ error: 'not found' })); assert.equal(await load(), null);
@@ -42,7 +40,7 @@ test('the client registers the world console settings section under the bundle i
   respond(200, async () => ({ worldId: 'fish' })); assert.equal(await load(), null, 'a snapshot without life counts as off');
   respond(200, async () => ({ worldId: 'fish', life: 'on' })); assert.equal(await load(), null);
   respond(500, async () => ({ error: 'internal error' })); await assert.rejects(load(), /internal error/);
-  const degraded = { worldId: 'fish', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, health: ['生活线没能启动：life.json is not valid JSON'], memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 1, sessions: 1 }, compactions: [], diaryDates: [], activityDays: [] };
+  const degraded = { worldId: 'fish', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, health: ['生活线没能启动：life.json is not valid JSON'], memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 1, sessions: 1 }, compactions: [], activityDays: [] };
   respond(200, async () => degraded); assert.equal(((await load()) as { life: unknown }).life, null);
   await forWorld('tata').loadSnapshot();
   assert.deepEqual(fetched.slice(-2), ['/dsh-world/worlds/fish/console/snapshot', '/dsh-world/worlds/tata/console/snapshot']);
@@ -73,12 +71,12 @@ test('the client registers the world console settings section under the bundle i
   assert.match(personaPanel, /我是谁/);
   assert.match(personaPanel, /一条鱼。/);
   assert.doesNotMatch(personaPanel, /她是谁/);
-  // QQ 卡：外面那个 qq-bridge 拆掉以后，这张卡只剩她自己那条原生通道 —— 状态、两个勾、SnowLuma 的门。
+  // QQ 卡展示原生通道状态及控制项。
   const native = { connected: true, url: 'ws://127.0.0.1:3003', conversations: 2, sent: 3, failed: 0, blocked: 2, autoReply: true, lastError: null };
   const card = text(react.createElement(tested.Qq, { native }));
   assert.match(card, /我连着 ws:\/\/127\.0\.0\.1:3003/);
   assert.match(card, /收 2 个会话 · 发 3 条 · 挡下 2 · 会自己回/);
-  assert.match(card, /打开 SnowLuma 控制台/);
+  assert.doesNotMatch(card, /SnowLuma/, 'SnowLuma 专用面板与拉起按钮已移除');
   assert.doesNotMatch(card, /QQ Bridge/, '那扇门跟着桥一起没了，界面上别再留一个点了就出错的按钮');
   assert.doesNotMatch(card, /巡检|桥在跑|拉起桥|停桥/, '桥的那几行不该再出现');
   const muted = text(react.createElement(tested.Qq, { native: { ...native, autoReply: false, blocked: 0 } }));
@@ -90,6 +88,70 @@ test('the client registers the world console settings section under the bundle i
   const nothing = text(react.createElement(tested.Qq, { native: null }));
   assert.match(nothing, /我的通道没开/);
   assert.doesNotMatch(nothing, /收 0 个会话/, '没开的时候不该画一行零');
+});
+
+test('the diary card replaces each date page and still opens an older entry by date', async () => {
+  type Element = { type: unknown; props: { disabled?: boolean; onClick?: () => void } | null; children: unknown[] };
+  const slots: unknown[] = [], effects: (() => void)[] = [], requests: string[] = [];
+  let at = 0, empty = false;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const index = at++;
+      if (!(index in slots)) slots[index] = init;
+      return [slots[index], (value: unknown) => { slots[index] = value; }];
+    },
+    useRef(current: unknown) { const index = at++; return slots[index] ??= { current }; },
+    useEffect(effect: () => void, deps: unknown[]) {
+      const index = at++, previous = slots[index] as unknown[] | undefined;
+      if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+      slots[index] = deps;
+    },
+  };
+  let loaded: { factory: (require: () => unknown) => { __test(id: string): { Diary(props: { tick: number }): unknown } } } | undefined;
+  const latest = '2026-11-15', oldest = '2026-11-01';
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string) => {
+      const path = url.split('/console/')[1]!;
+      requests.push(path);
+      const body = {
+        'diary-dates': empty ? { dates: [], nextCursor: null } : { dates: [latest], nextCursor: latest },
+        [`diary-dates?before=${latest}`]: { dates: [oldest], nextCursor: null },
+        [`diary?date=${oldest}`]: { date: oldest, text: '较早的日记正文' },
+      }[path];
+      assert.ok(body, path);
+      return { ok: true, json: async () => body };
+    },
+  });
+  const { Diary } = loaded!.factory(() => react).__test('fish');
+  const nodes = (node: unknown): Element[] => {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== 'object') return [];
+    const el = node as Element;
+    return [el, ...el.children.flatMap(nodes)];
+  };
+  const render = () => { at = 0; return nodes(Diary({ tick: 0 })); };
+  const button = (label: string) => render().find(el => el.type === 'button' && el.children[0] === label);
+  const flush = async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); };
+
+  assert.ok(render().some(el => el.children.includes('读取中…')));
+  await flush();
+  assert.ok(button(latest));
+  button('下一页')!.props!.onClick!();
+  render(); await flush();
+  assert.equal(button(latest), undefined);
+  assert.equal(button('下一页')?.props?.disabled, true);
+  button(oldest)!.props!.onClick!();
+  await flush();
+  assert.ok(render().some(el => el.type === 'pre' && el.children[0] === '较早的日记正文'));
+  button('上一页')!.props!.onClick!();
+  render(); await flush();
+  assert.ok(button(latest));
+  assert.deepEqual(requests, ['diary-dates', `diary-dates?before=${latest}`, `diary?date=${oldest}`, 'diary-dates']);
+  empty = true; slots.length = 0;
+  render(); await flush();
+  assert.ok(render().some(el => el.children.includes('还没有日记')));
 });
 
 test('WeChat and QQ controls open on separate pages and stay out of the overview', async () => {
@@ -138,8 +200,7 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   const qq = open('QQ').find(node => node.type === ui.Qq);
   assert.ok(qq);
   assert.equal(qq.props!.native, snap.native);
-  qq.props!.onNeedPassword('snowluma');
-  assert.ok(render().some(node => node.type === ui.Panel && node.props!.kind === 'snowluma'));
+  assert.equal('Panel' in ui, false);
   const stopped = { ...snap, running: false, wechat: null, native: null };
   at = 0;
   states[0] = 'wechat';
@@ -265,22 +326,31 @@ test('home apply submits only the explicit action and shows backend progress and
     return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  let snap = { running: true, life: {}, homeApply: { status: 'idle', message: '' } };
+  let snap = { running: true, life: {}, homeApply: { status: 'idle', message: '' }, homeCompaction: 'host' };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ snap, refresh: () => { refreshed++; } })); };
-  const button = () => tree.find(el => el.type === 'button')!;
+  const button = (label = '仅应用已保存设置') => tree.find(el => el.type === 'button' && text(el) === label)!;
   render(); assert.equal(requests.length, 0); assert.equal(button().props!.disabled, false);
-  assert.match(text(tree), /压缩一次，换上保存的内容/);
+  assert.match(text(tree), /应用设置会在下轮刷新提示词和近期记忆/);
+  assert.match(text(tree), /当前压缩引擎：由预设或宿主提供/);
   button().props!.onClick(); render(); assert.equal(button().props!.disabled, true);
   await new Promise(setImmediate); render();
   assert.equal(refreshed, 1); assert.equal(requests.length, 1);
   assert.equal(requests[0].url, '/dsh-world/worlds/fish/console/apply-home'); assert.equal(requests[0].options.headers['x-dsh-world'], '1');
   assert.deepEqual(JSON.parse(requests[0].options.body), {}, 'the action does not save drafts');
-  for (const status of ['waiting', 'compacting']) { snap = { ...snap, homeApply: { status, message: '' } }; render(); assert.equal(button().props!.disabled, true); }
-  snap = { ...snap, homeApply: { status: 'failed', message: '应用并压缩失败：summary unavailable' } }; render();
+  button('压缩家会话').props!.onClick();
+  await new Promise(setImmediate); render();
+  assert.equal(requests[1].url, '/dsh-world/worlds/fish/console/compact-home');
+  assert.equal(refreshed, 2);
+  for (const status of ['waiting', 'compacting']) {
+    snap = { ...snap, homeApply: { status, message: '' } }; render();
+    assert.equal(button().props!.disabled, true);
+    assert.equal(button('压缩家会话').props!.disabled, true);
+  }
+  snap = { ...snap, homeApply: { status: 'failed', message: '压缩家会话失败：summary unavailable' } }; render();
   assert.equal(button().props!.disabled, false); assert.match(text(tree), /summary unavailable/);
-  error = '未加载压缩服务'; button().props!.onClick(); await new Promise(setImmediate); render();
-  assert.match(text(tree), /未加载压缩服务/); assert.equal(refreshed, 1);
+  error = '未加载压缩服务'; button('压缩家会话').props!.onClick(); await new Promise(setImmediate); render();
+  assert.match(text(tree), /未加载压缩服务/); assert.equal(refreshed, 2);
   snap = { ...snap, running: false }; render(); assert.equal(button().props!.disabled, true);
 });
 
@@ -371,7 +441,7 @@ test('the schedule card saves the review and morning times, refuses a bad one an
   assert.match(text(tree), /配置里写了 life: false[^]*重启 DSH 后这里就能改/);
 });
 
-test('the memory card saves the cold-session hours, refuses a bad one and empties back to 24 (#36)', async () => {
+test('the memory card saves independent block limits and cold-session hours', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: unknown[] = [];
   let at = 0, refreshed = 0;
@@ -393,7 +463,7 @@ test('the memory card saves the cold-session hours, refuses a bad one and emptie
     return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  const mem = { turns: 3, windowTurns: 200, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
+  const mem = { turns: 3, windowTurns: 100, block: { limits: { notes: 50, turns: 50 }, maxNotes: 80, custom: false }, notes: { file: 'room/note.md', inBlock: 4 }, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ mem, onSaved: () => { refreshed++; } })); };
   const label = '久未开口后重新读取（小时）';
@@ -414,6 +484,20 @@ test('the memory card saves the cold-session hours, refuses a bad one and emptie
   await save();
   assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { coldHours: null });
   assert.equal(input().props!.value, '24', 'empty goes back to the default and shows it');
+  const setting = (label: string) => tree.find(el => el.type === 'input' && el.props!['aria-label'] === label)!;
+  assert.equal(setting('笔记条数')?.props!.value, '50');
+  assert.equal(setting('原文轮数')?.props!.value, '50');
+  assert.deepEqual(tree.find(el => el.props?.className === 'dw-block-limits')!.children.flatMap(expand).filter(el => el.type === 'input').map(el => el.props!['aria-label']), ['笔记条数', '原文轮数']);
+  setting('笔记条数').props!.onChange({ target: { value: '0' } }); render();
+  setting('原文轮数').props!.onChange({ target: { value: '15' } }); render();
+  tree.find(el => el.type === 'button' && text(el.children) === '保存记忆块')!.props!.onClick();
+  await new Promise(setImmediate);
+  assert.equal(requests.at(-1)!.url, '/dsh-world/worlds/fish/console/memory-block');
+  assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { limits: { notes: 0, turns: 15 } });
+  render();
+  tree.find(el => el.type === 'button' && text(el.children) === '恢复默认')!.props!.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(requests.at(-1)!.options.body), { limits: null });
 });
 test('album shows metadata first, loads one selected image and paginates with the backend shape', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
@@ -643,6 +727,42 @@ test('the inbox list on her computer page saves each change at once and offers t
   assert.match(text(tree), /「我用电脑」关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
 });
 
+test('the world prompt editor displays and saves the current world self injection limit', async () => {
+  type Element = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: any[] = [], effects: (() => void)[] = [];
+  let at = 0, mounted = false, component!: (props: object) => unknown;
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]) => ({ type, props, children }),
+    useState(value: any) {
+      const index = at++;
+      if (!(index in states)) states[index] = value;
+      return [states[index], (next: any) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+    },
+    useEffect(effect: () => void) { if (!mounted) effects.push(effect); },
+    useRef: (value: unknown) => ({ current: value }),
+  };
+  const writes: { url: string; body: unknown }[] = [];
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    fetch: async (url: string, options: { method?: string; body?: string }) => {
+      if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, selfMaxChars: 3200 } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200 } };
+    },
+    window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
+  });
+  const elements = (node: unknown): Element[] => Array.isArray(node) ? node.flatMap(elements) : node && typeof node === 'object' ? [node as Element, ...(node as Element).children.flatMap(elements)] : [];
+  const render = () => { at = 0; return elements(component({})); };
+  const flush = () => new Promise(setImmediate);
+  render(); mounted = true; for (const effect of effects) effect(); await flush();
+  const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
+  assert.equal(input.props!.value, '7200');
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  input.props!.onChange({ target: { value: '3200' } });
+  render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes, [{ url: '/dsh-world/worlds/fish/console/self-limit', body: { selfMaxChars: 3200 } }]);
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
+});
+
 test('her own templates are compared with the shipped ones: a section she lacks, a variable hers does not use, and the shipped words to copy', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { TemplateGaps: unknown } } } | undefined;
@@ -742,7 +862,7 @@ test('the world switcher stays visible beside add-world inside the header and re
       }
       if (url.endsWith('/console/snapshot')) {
         const id = decodeURIComponent(url.split('/')[3]!);
-        return { ok: true, status: 200, json: async () => ({ worldId: id, name: id === 'tata' ? '塔塔' : '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], diaryDates: [], activityDays: [] }) };
+        return { ok: true, status: 200, json: async () => ({ worldId: id, name: id === 'tata' ? '塔塔' : '小鱼', timeZone: 'UTC', now: '2026-10-23T00:00:00.000Z', life: null, memory: { turns: 0, windowTurns: 200, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], activityDays: [] }) };
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },

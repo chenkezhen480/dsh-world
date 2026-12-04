@@ -22,8 +22,8 @@
       })
     }
     function getFrom(base, path) { return fetch(base + path, { cache: 'no-store' }).then(settle) }
-    function postTo(base, path, body) {
-      return fetch(base + path, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify(body || {}) }).then(settle)
+    function postTo(base, path, body, keepalive) {
+      return fetch(base + path, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify(body || {}), keepalive: keepalive === true }).then(settle)
     }
     function api(path) { return getFrom(prefix + '/console/', path) }
     function post(path, body) { return postTo(prefix + '/console/', path, body) }
@@ -151,6 +151,7 @@
       '.dw-hit{padding:10px 0;border-top:1px solid var(--line);min-width:0}.dw-hit .dw-diary{max-height:320px;overflow:auto}',
       '.dw-setting{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}.dw-setting input[type=text]{flex:1 1 120px;max-width:200px;min-width:0}',
       '.dw-setting select{flex:1 1 140px;max-width:100%;min-width:0}',
+      '.dw-block-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px}.dw-block-limits label{display:grid;gap:4px;min-width:0}.dw-block-limits input{box-sizing:border-box;width:100%;min-width:0}',
       '.dw pre.dw-diary{white-space:pre-wrap;margin:10px 0 0;font-family:var(--serif)}',
       '.dw select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 6px}',
       '@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}',
@@ -193,21 +194,45 @@
           })))))
     }
     function Diary(props) {
+      var pageState = useState(null), page = pageState[0], setPage = pageState[1]
+      var cursorState = useState([null]), cursors = cursorState[0], setCursors = cursorState[1]
       var openState = useState(null), open = openState[0], setOpen = openState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var errState = useState(null), err = errState[0], setErr = errState[1]
-      var wanted = useRef(null)
+      var wanted = useRef(0)
+      var before = cursors[cursors.length - 1]
+      var current = page && page.before === before ? page : null
+      var dates = current && current.result ? current.result.dates : []
+      var next = current && current.result && current.result.nextCursor
+      useEffect(function () {
+        var alive = true
+        api('diary-dates' + (before ? '?before=' + encodeURIComponent(before) : '')).then(
+          function (result) { if (alive) setPage({ before: before, result: result }) },
+          function (e) { if (alive) setPage({ before: before, error: String(e.message || e) }) })
+        return function () { alive = false }
+      }, [before, props.tick])
+      function changePage(nextCursors) {
+        setCursors(nextCursors); wanted.current++; setOpen(null); setErr(null)
+      }
       function show(date) {
-        wanted.current = date; setOpen(date); setText(''); setErr(null)
+        var request = ++wanted.current
+        setOpen(date); setText(''); setErr(null)
         api('diary?date=' + encodeURIComponent(date)).then(
-          function (b) { if (wanted.current === date) setText(String(b.text || '')) },
-          function (e) { if (wanted.current === date) setErr(String(e.message || e)) })
+          function (b) { if (wanted.current === request) setText(String(b.text || '')) },
+          function (e) { if (wanted.current === request) setErr(String(e.message || e)) })
       }
       return h(Card, { title: '日记' },
-        props.dates.length === 0 ? h('div', { className: 'dw-muted' }, '还没有日记') : h('div', null,
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, props.dates.map(function (d) { return h('button', { key: d, className: 'dw-btn' + (open === d ? ' primary' : ''), onClick: function () { show(d) } }, d) })),
-          err ? h('div', { className: 'dw-bad' }, '读取失败：' + err) : null,
-          open && !err ? h('pre', { className: 'dw-diary' }, text) : null))
+        !current ? h('div', { className: 'dw-muted', role: 'status' }, '读取中…')
+          : current.error ? h('div', { className: 'dw-bad', role: 'alert' }, '读取失败：' + current.error)
+          : dates.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, dates.map(function (date) {
+            return h('button', { key: date, className: 'dw-btn' + (open === date ? ' primary' : ''), onClick: function () { show(date) } }, date)
+          })) : h('div', { className: 'dw-muted' }, before ? '这一页没有日记' : '还没有日记'),
+        cursors.length > 1 || next ? h('div', { className: 'dw-setting' },
+          h('button', { className: 'dw-btn', disabled: cursors.length === 1, onClick: function () { changePage(cursors.slice(0, -1)) } }, '上一页'),
+          h('span', { className: 'dw-muted' }, '第 ' + cursors.length + ' 页'),
+          h('button', { className: 'dw-btn', disabled: !next, onClick: function () { changePage(cursors.concat(next)) } }, '下一页')) : null,
+        err ? h('div', { className: 'dw-bad', role: 'alert' }, '读取失败：' + err) : null,
+        open && !err ? h('pre', { className: 'dw-diary' }, text) : null)
     }
 
     function PhotoAlbum(props) {
@@ -249,7 +274,7 @@
       function set(key, value) { var next = Object.assign({}, persona); next[key] = value; setPersona(next); setMsg('') }
       function save() {
         setBusy(true)
-        post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。新会话或下次压缩后生效，也可点击「应用并压缩家会话」。'); if (props.onSaved) props.onSaved() },
+        post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。'); if (props.onSaved) props.onSaved() },
           failedTo(setMsg)).then(function () { setBusy(false) })
       }
       var preview = renderPersona(persona)
@@ -321,9 +346,10 @@
       var alarmState = useState(null), alarm = alarmState[0], setAlarm = alarmState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var limitState = useState({ draft: null, busy: false, message: '' }), limit = limitState[0], setLimit = limitState[1]
       // 没勾掉的都算勾上：默认把差的都交给她，故意删掉的那段自己去掉勾。
       var offState = useState({}), off = offState[0], setOff = offState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(b.worldPrompt); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars })); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
       useEffect(load, [])
       // 她融完、撤销完，模板变了，对照要重新算。
       var mergeStatus = props.merge && props.merge.status, seenStatus = useRef(mergeStatus)
@@ -336,6 +362,17 @@
       function save(value, done) {
         post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
       }
+      function saveLimit(event) {
+        event.preventDefault()
+        if (limit.busy || limit.draft === null) return
+        var maxChars = Number(limit.draft.trim())
+        if (!Number.isSafeInteger(maxChars) || maxChars < 1) { setLimit({ draft: limit.draft, busy: false, message: '请填正整数。' }); return }
+        setLimit({ draft: limit.draft, busy: true, message: '' })
+        post('self-limit', { selfMaxChars: maxChars }).then(function (result) {
+          setPrompt(function (current) { return Object.assign({}, current, { selfMaxChars: result.selfMaxChars }) })
+          setLimit({ draft: null, busy: false, message: '已保存，下次重读世界提示词时生效。' })
+        }, failedTo(function (message) { setLimit({ draft: limit.draft, busy: false, message: message }) }))
+      }
       var picked = function (id) { return !off[id] }
       var pick = function (id, on) { var next = Object.assign({}, off); next[id] = !on; setOff(next) }
       var ids = (prompt.custom ? list(prompt.gaps).map(function (gap) { return 'world:' + gap.heading }) : [])
@@ -343,31 +380,40 @@
       var merge = props.merge || {}
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
+          h('form', { className: 'dw-setting', onSubmit: saveLimit },
+            h('label', { htmlFor: 'dw-self-limit-' + worldId }, '「我」注入上限（字）'),
+            h('input', { id: 'dw-self-limit-' + worldId, type: 'text', inputMode: 'numeric', 'aria-label': '「我」注入上限（字）', value: limit.draft === null ? String(prompt.selfMaxChars) : limit.draft, disabled: limit.busy, onChange: function (e) { setLimit({ draft: e.target.value, busy: false, message: '' }) } }),
+            h('button', { type: 'submit', className: 'dw-btn', disabled: limit.busy || limit.draft === null }, '保存上限')),
+          h(Status, { msg: limit.message }),
           h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
-            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
+            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
           h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
         prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题找出自带模板有、你的这份没有的段落，改过标题的也会列在这里。我读不到这些段落，工具照样能用。你可以自己贴进去，也可以勾上交给我融。' }) : null,
         alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '这些自定义段落少了自带模板中的变量。没写的段落会沿用自带的版本。你可以照着自带模板改，也可以勾上交给我融。' }) : null,
         ids.length || list(merge.changes).length || merge.undoable ? h(PromptMerge, { merge: props.merge, running: props.running, ids: ids, picked: picked, onSent: props.refresh }) : null,
         h('div', { className: 'dw-bar' },
-          h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。新会话或下次压缩后生效，也可点击「应用并压缩家会话」。') } }, '保存'),
+          h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。') } }, '保存'),
           prompt.custom ? h('button', { className: 'dw-btn', onClick: function () { if (window.confirm('删掉你自己的这份，换回插件自带的模板？')) save('', '已换回插件自带的模板。') } }, '恢复默认') : null,
           h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg)))
     }
 
     function HomeApply(props) {
       var snap = props.snap, state = snap.homeApply || {}
+      var engine = { world: 'dsh-world', host: '由预设或宿主提供', unavailable: '未加载' }[snap.homeCompaction]
       var sendingState = useState(false), sending = sendingState[0], setSending = sendingState[1]
       var errorState = useState(''), error = errorState[0], setError = errorState[1]
       var waiting = state.status === 'waiting', compacting = state.status === 'compacting'
-      function apply() {
+      var disabled = sending || waiting || compacting || !snap.running || !snap.life || !snap.homeApply
+      function request(path) {
         setSending(true); setError('')
-        post('apply-home').then(function () { props.refresh() }, function (e) { setError(String(e.message || e)) }).then(function () { setSending(false) })
+        post(path).then(function () { props.refresh() }, function (e) { setError(String(e.message || e)) }).then(function () { setSending(false) })
       }
-      return h(Card, { title: '应用已保存配置' },
-        h('div', { className: 'dw-muted' }, '先保存人设和世界提示词，再提交。等家空闲后压缩一次，换上保存的内容；压缩会调用模型并重建上下文缓存。'),
+      return h(Card, { title: '家会话' },
+        h('div', { className: 'dw-muted' }, '应用设置会在下轮刷新提示词和近期记忆。压缩会调用模型整理聊天历史。'),
+        engine ? h('div', { className: 'dw-muted' }, '当前压缩引擎：' + engine) : null,
         h('div', { className: 'dw-setting' },
-          h('button', { className: 'dw-btn', disabled: sending || waiting || compacting || !snap.running || !snap.life || !snap.homeApply, onClick: apply }, waiting ? '等待家空闲…' : compacting ? '正在压缩家会话…' : sending ? '提交中…' : '应用并压缩家会话'),
+          h('button', { className: 'dw-btn', disabled: disabled, onClick: function () { request('apply-home') } }, '仅应用已保存设置'),
+          h('button', { className: 'dw-btn', disabled: disabled, onClick: function () { request('compact-home') } }, '压缩家会话'),
           h('span', { role: 'status', 'aria-live': 'polite', className: error || state.status === 'failed' ? 'dw-bad' : 'dw-muted' }, error || (waiting ? '已排队，不打断当前对话。' : compacting ? '正在执行，请稍候。' : state.message) || (!snap.running || !snap.life ? '请先启动世界生活线。' : ''))))
     }
 
@@ -466,20 +512,38 @@
           h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h(Status, { msg: msg }))
     }
-    /** 记忆块一共几个位置：默认 100，她的笔记在前、原话至少 20 轮，下次开始对话或压缩之后生效；隔多少小时没开口就重新读：默认 24，下一轮生效。 */
     function Memory(props) {
-      var mem = props.mem, window_ = mem && mem.windowTurns || 100
+      var mem = props.mem, block = mem && mem.block
       var notes = mem && mem.notes, inBlock = notes && notes.inBlock || 0
+      var turns = mem && mem.turns || 0, total = mem && mem.windowTurns || 0
       var activeScope = mem && mem.archiveScope || 'workspace'
       var scopeNames = { home: '仅家会话', workspace: '家所在工作区' }
       var scopeState = useState(mem && mem.selectedArchiveScope || activeScope), scope = scopeState[0], setScope = scopeState[1]
-      var draftState = useState(String(window_)), draft = draftState[0], setDraft = draftState[1]
+      var draftState = useState(null), draft = draftState[0], setDraft = draftState[1]
+      var savingState = useState(false), saving = savingState[0], setSaving = savingState[1]
       var coldState = useState(String(mem && mem.coldHours || 24)), cold = coldState[0], setCold = coldState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      function save() {
-        var text = String(draft).trim(), value = text === '' ? null : Number(text)
-        if (value !== null && !(Number.isInteger(value) && value >= 1)) { setMsg('请填一个不小于 1 的整数，留空恢复默认 100'); return }
-        post('memory', { turns: value }).then(function () { setMsg('已保存。下次开始对话或压缩之后生效。'); if (value === null) setDraft('100'); if (props.onSaved) props.onSaved() }, failedTo(setMsg))
+      function limitText(key) {
+        return draft && draft[key] !== undefined ? draft[key] : String(block.limits[key])
+      }
+      function limitField(key, label) {
+        return h('label', { key: key }, label, h('input', { type: 'text', inputMode: 'numeric', 'aria-label': label, value: limitText(key), disabled: saving, onChange: function (e) {
+          setDraft(Object.assign({}, draft, { [key]: e.target.value })); setMsg('')
+        } }))
+      }
+      function saveBlock(reset) {
+        if (saving) return
+        var noteCount = limitText('notes').trim(), turnCount = limitText('turns').trim()
+        var limits = reset ? null : { notes: Number(noteCount), turns: Number(turnCount) }
+        if (limits && (!noteCount || !turnCount || !Number.isSafeInteger(limits.notes) || limits.notes < 0 || limits.notes > block.maxNotes || !Number.isSafeInteger(limits.turns) || limits.turns < 0)) {
+          setMsg('笔记填 0 到 ' + block.maxNotes + ' 之间的整数，原文填非负整数。'); return
+        }
+        setSaving(true); setMsg('')
+        post('memory-block', { limits: limits }).then(function () {
+          setDraft(null)
+          setMsg('已保存，下次重读记忆块时生效。')
+          if (props.onSaved) return props.onSaved()
+        }).catch(failedTo(setMsg)).finally(function () { setSaving(false) })
       }
       function saveCold() {
         var text = String(cold).trim(), value = text === '' ? null : Number(text)
@@ -493,20 +557,22 @@
         }, failedTo(setMsg))
       }
       return h(Card, { title: '记忆', delay: 180 }, mem ? [
-        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + (mem.turns || 0)), h('span', { className: 'dw-muted' }, ' / ' + window_ + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原话 ' + (mem.turns || 0) + ' 轮')),
-        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: Math.min(100, Math.round((inBlock + (mem.turns || 0)) / window_ * 100)) + '%' } })),
+        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + turns), h('span', { className: 'dw-muted' }, ' / ' + total + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原文 ' + turns + ' 轮')),
+        h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: (total ? Math.min(100, Math.round((inBlock + turns) / total * 100)) : 0) + '%' } })),
         h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话' + (mem.retiredNotes ? ' · 移出笔记的 ' + mem.retiredNotes + ' 条' : '')),
-        notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记读不到，这期间位置都给原话：' + notes.failure) : null,
+        notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记暂时读不到。' + notes.failure) : null,
+        block ? h('div', { key: 'block' },
+          h('div', { className: 'dw-block-limits' }, limitField('notes', '笔记条数'), limitField('turns', '原文轮数')),
+          h('div', { className: 'dw-muted' }, block.custom ? '两项独立读取，填 0 可停用对应内容。' : '沿用以前的分配。保存后按两项分别读取，填 0 可停用对应内容。'),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(false) } }, '保存记忆块'),
+            h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(true) } }, '恢复默认'))) : null,
         h('div', { key: 'active', className: 'dw-muted' }, '当前归档：' + scopeNames[activeScope]),
         h('div', { key: 'scope', className: 'dw-setting' },
           h('select', { value: scope, 'aria-label': '记忆归档范围', onChange: function (e) { setScope(e.target.value); setMsg('') } },
             h('option', { value: 'home' }, '仅家会话'), h('option', { value: 'workspace' }, '家所在工作区')),
           h('button', { className: 'dw-btn', onClick: saveScope }, '保存范围')),
         mem.restartRequired ? h('div', { key: 'restart', className: 'dw-muted', role: 'status' }, '范围已修改，请重启 DSH。重启前继续使用当前范围。') : null,
-        h('div', { key: 'sd', className: 'dw-muted' }, '记忆块先放我最近的笔记，至少留 20 轮原话。笔记空出来的位置由更早的原话补上。'),
-        h('div', { key: 's', className: 'dw-setting' },
-          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '记忆块的位置数', placeholder: '几个位置，留空为 100', value: draft, onChange: function (e) { setDraft(e.target.value); setMsg('') } }),
-          h('button', { className: 'dw-btn', onClick: save }, '保存')),
         h('div', { key: 'cd', className: 'dw-muted' }, '一个窗口隔这么久再开口，就重新读一遍记忆块、人设和「我」；正在聊的窗口不受影响。'),
         h('div', { key: 'c', className: 'dw-setting' },
           h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '久未开口后重新读取（小时）', placeholder: '小时，留空为 24', value: cold, onChange: function (e) { setCold(e.target.value); setMsg('') } }),
@@ -647,28 +713,10 @@
         h('div', { className: 'dw-muted' }, '选你和我的那个私聊，我的记忆里就会把你在微信上说的话记为你说的。留空时用这个私聊里对方的微信昵称。'),
         h(Status, { msg: partnerMsg }))
     }
-    /** QQ：她自己那条 OneBot 通道（原生），以及 SnowLuma 控制台的入口。 */
+    /** QQ：她自己那条 OneBot 通道（原生）。 */
     function Qq(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      // 两个控制台都带 X-Frame-Options: DENY，塞不进 iframe，所以交给系统浏览器开。
-      // 地址和令牌由宿主半侧现给（…/qq/console），所以打开就是登录态。
-      function openDoor(kind) {
-        var label = 'SnowLuma'
-        setBusy(true); setMsg('')
-        qqGet('console').then(function (res) {
-          var door = res && res[kind]
-          // 还差密码的门也带着地址，先认这件事，别把登录页当成品打开。
-          if (door && door.needs === 'password') { if (props.onNeedPassword) props.onNeedPassword(kind); return null }
-          if (door && door.url) {
-            return qqPost('open', { kind: kind }).then(function (r) {
-              setMsg(r && r.opened ? '已在浏览器打开 ' + label + ' 控制台' : '失败：' + ((r && r.error) || '打不开'))
-            })
-          }
-          setMsg('失败：' + ((door && door.error) || '宿主没给地址'))
-          return null
-        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
-      }
       /** 改通道的开关：一次给的几项一起生效；`done` 拿到通道的新状态，说一句结果。 */
       function change(body, done) {
         setBusy(true); setMsg('')
@@ -803,9 +851,9 @@
       function dropKeyword(i) {
         setKw(function (old) { var words = (old.words || []).slice(); words.splice(i, 1); return { from: old.from, words: words, draft: old.draft } })
       }
-      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger / supervise / snowlumaHome
-      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention', props.native.supervise !== false, props.native.snowlumaHome || '']) : ''
-      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention', supervise: true, snowlumaHome: '' })
+      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger
+      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention']) : ''
+      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention' })
       var conn = connState[0], setConn = connState[1]
       useEffect(function () {
         if (!props.native) return
@@ -817,11 +865,71 @@
             accessToken: '',
             ownerQQ: props.native.ownerQQ || '',
             groupTrigger: props.native.groupTrigger || 'mention',
-            supervise: props.native.supervise !== false,
-            snowlumaHome: props.native.snowlumaHome || '',
           }
         })
       }, [connFrom])
+      var clientPathFrom = (props.native && props.native.clientPath) || ''
+      var clientPathState = useState({ from: '', value: '' }), clientPathBox = clientPathState[0], setClientPathBox = clientPathState[1]
+      var webuiFrom = (props.native && props.native.webuiUrl) || ''
+      var webuiState = useState({ from: '', value: '' }), webuiBox = webuiState[0], setWebuiBox = webuiState[1]
+      var launchingState = useState(false), launching = launchingState[0], setLaunching = launchingState[1]
+      var launchMsgState = useState({ ok: true, text: '' }), launchMsg = launchMsgState[0], setLaunchMsg = launchMsgState[1]
+      useEffect(function () {
+        if (!props.native) return
+        setClientPathBox(function (old) {
+          if (old.from === clientPathFrom) return old
+          return { from: clientPathFrom, value: clientPathFrom }
+        })
+      }, [clientPathFrom])
+      useEffect(function () {
+        if (!props.native) return
+        setWebuiBox(function (old) {
+          if (old.from === webuiFrom) return old
+          return { from: webuiFrom, value: webuiFrom }
+        })
+      }, [webuiFrom])
+      function saveClientPath() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ clientPath: clientPathBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: '路径已保存' })
+          return 'OneBot 客户端路径已保存'
+        })
+      }
+      function saveWebuiUrl() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ webuiUrl: webuiBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: 'WebUI 地址已保存' })
+          return 'OneBot WebUI 地址已保存'
+        })
+      }
+      function openWebui() {
+        var url = webuiBox.value.trim()
+        if (!url) { setLaunchMsg({ ok: false, text: '请先填写 OneBot WebUI 地址（如 http://127.0.0.1:5099）' }); return }
+        if (!/^https?:\/\//i.test(url)) { setLaunchMsg({ ok: false, text: 'WebUI 地址需要以 http:// 或 https:// 开头' }); return }
+        if (url !== webuiFrom) change({ webuiUrl: url })
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+        setLaunchMsg({ ok: true, text: '已打开 WebUI：' + url })
+      }
+      function launchOneBotClient() {
+        var target = clientPathBox.value.trim()
+        if (!target) { setLaunchMsg({ ok: false, text: '请先填写 OneBot 客户端启动路径' }); return }
+        if (launching || busy) return
+        setLaunching(true); setBusy(true); setMsg(''); setLaunchMsg({ ok: true, text: '' })
+        qqPost('launch-client', { clientPath: target }).then(function (res) {
+          var text = (res && res.message) || '已发送启动指令'
+          setLaunchMsg({ ok: true, text: text })
+          setMsg(text)
+          if (props.onSaved) props.onSaved()
+        }, function (e) {
+          var text = '启动失败：' + ((e && e.message) || e)
+          setLaunchMsg({ ok: false, text: text })
+          setMsg(text)
+        }).then(function () {
+          setLaunching(false); setBusy(false)
+        })
+      }
       function patchConn(p) {
         setConn(function (old) { return Object.assign({}, old, p) })
       }
@@ -830,8 +938,6 @@
           wsUrl: conn.wsUrl.trim(),
           ownerQQ: conn.ownerQQ.trim(),
           groupTrigger: conn.groupTrigger,
-          supervise: !!conn.supervise,
-          snowlumaHome: conn.snowlumaHome.trim(),
         }
         if (conn.accessToken) patch.accessToken = conn.accessToken
         change(patch, function () {
@@ -856,18 +962,14 @@
           return '已放行 ' + (item.kind === 'group' ? '群 ' : 'QQ ') + item.id
         })
       }
-      function startSnowluma() {
-        change({ startSnowluma: true }, function (state) {
-          var r = state && state.launch
-          if (r && r.alreadyRunning) return 'SnowLuma 已在运行或启动中，无需重复拉起'
-          if (!r || !r.started) return '没起来：' + ((r && r.error) || '原因不明')
-          return '已经让 SnowLuma 起来' + (r.how === 'spawn' ? '（直接起的，这条线只活到 DSH 退出）' : '') + (r.error ? '；' + r.error : '')
-        })
-      }
-      function copyLine(text) {
-        if (!text) { setMsg('这条命令还没生出来'); return }
-        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，自己选上面那行'); return }
-        navigator.clipboard.writeText(text).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，自己选上面那行') })
+      function copyLine() {
+        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，请从本机阳台口令文件查看'); return }
+        setBusy(true); setMsg('')
+        qqPost('bridge-line', {}).then(function (res) {
+          var line = res && res.line
+          if (!line) { setMsg('这条命令还没生出来'); return }
+          return navigator.clipboard.writeText(line).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，请从本机阳台口令文件查看') })
+        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
       }
       return h(Card, { title: 'QQ', delay: 240 }, [
         props.native ? (function (n) {
@@ -878,6 +980,40 @@
             n.lastError ? h('span', { key: 'c', className: 'dw-bad' }, ' · ' + n.lastError) : null,
           ])
         })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（配置项 qqNative.enabled）'),
+        props.native ? (function (n) {
+          return h('div', { key: 'launch', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
+            h('span', { key: 'l', className: 'dw-muted' }, 'OneBot 客户端：'),
+            h('input', {
+              key: 'i', type: 'text', 'aria-label': 'OneBot 客户端启动路径',
+              placeholder: '填可执行文件或脚本路径，如 D:\\NapCat\\NapCatWinBootMain.exe',
+              disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+              value: clientPathBox.value,
+              onChange: function (e) { var v = e.target.value; setClientPathBox(function (old) { return { from: old.from, value: v } }) },
+            }),
+            h('button', { key: 's', className: 'dw-btn', disabled: busy || launching, onClick: saveClientPath }, '存路径'),
+            h('button', {
+              key: 'r', className: 'dw-btn',
+              disabled: busy || launching || !clientPathBox.value.trim(),
+              onClick: launchOneBotClient,
+            }, launching ? '启动中…' : '启动 OneBot 客户端'),
+            n.connected
+              ? h('span', { key: 'st', className: 'dw-ok' }, '● 已连上')
+              : (n.clientRunning ? h('span', { key: 'st', className: 'dw-muted' }, '● 客户端运行中') : null),
+            h('div', { key: 'wu', className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'wl', className: 'dw-muted' }, 'OneBot WebUI：'),
+              h('input', {
+                key: 'wi', type: 'text', 'aria-label': 'OneBot WebUI 地址',
+                placeholder: '填客户端 WebUI 地址，如 http://127.0.0.1:5099',
+                disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+                value: webuiBox.value,
+                onChange: function (e) { var v = e.target.value; setWebuiBox(function (old) { return { from: old.from, value: v } }) },
+              }),
+              h('button', { key: 'ws', className: 'dw-btn', disabled: busy || launching, onClick: saveWebuiUrl }, '存地址'),
+              h('button', { key: 'wo', className: 'dw-btn', disabled: busy || launching || !webuiBox.value.trim(), onClick: openWebui }, '打开 WebUI'),
+            ]),
+            launchMsg.text ? h('div', { key: 'lm', className: launchMsg.ok ? 'dw-muted' : 'dw-bad', style: { width: '100%' } }, launchMsg.text) : null,
+          ])
+        })(props.native) : null,
         (function (n) {
           if (!n) return null
           // 自动回复是个闸门，不是状态展示：文案固定，动作是明确的按钮。
@@ -894,14 +1030,13 @@
               : h('button', { key: 'o', className: 'dw-btn', disabled: busy, onClick: openGate }, '开始回话'),
           ])
         })(props.native),
-        // 她自己在「自己的时间」里开的那轮（闹钟、世界线）说完，要不要把那段话推到你 QQ。
-        // 关掉之后她歇着、收工这种话就不吵你了；有事的轮次她自己会找你。
+        // 单独控制 DSH 排程的结果推送。
         props.native ? (function (n) {
           return h('div', { key: 'fo', className: 'dw-setting' }, [
-            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? '我自己时间说的话不推到你 QQ' : '我自己时间说的话也推到你 QQ'),
+            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? 'DSH 排程结果留在家里' : 'DSH 排程结果也推到你的 QQ'),
             n.forwardOwn === false
-              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开。我说完会把那段话推给你。' }) } }, '要推')
-              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关。我自己时间说的话会留在家里。' }) } }, '不推'),
+              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开启 DSH 排程结果推送。' }) } }, '要推')
+              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关闭 DSH 排程结果推送。' }) } }, '不推'),
           ])
         })(props.native) : null,
         (function (n) {
@@ -985,17 +1120,11 @@
             b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
             h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
             h('div', { key: 'y', className: 'dw-setting' }, [
-              h('button', { key: 'c', className: 'dw-btn', disabled: busy, onClick: function () { copyLine(b.line) } }, '复制这条命令'),
+              h('button', { key: 'c', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令'),
               h('button', { key: 'x', className: 'dw-btn', disabled: busy, onClick: function () { flipBridge(0) } }, '关掉这条线'),
             ]),
           ])
         })(props.native),
-        (function (sv) {
-          if (!sv) return null
-          return h('div', { key: 'sv', className: sv.lastError ? 'dw-bad' : 'dw-muted' },
-            (sv.watching ? '● 看门狗盯着' : '○ 看门狗没开') + (sv.lastCheckAt ? ' · SnowLuma ' + (sv.alive ? '通着' : '不通') : '')
-              + (sv.restarts ? ' · 已拉起 ' + sv.restarts + ' 次' : '') + (sv.lastError ? ' · ' + sv.lastError : ''))
-        })(props.native && props.native.supervisor),
         props.native && props.native.recentBlocked && props.native.recentBlocked.length ? h('div', { key: 'rb', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
           h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '最近拦截的白名单外消息（放行前会弹出确认）：'),
           props.native.recentBlocked.map(function (item) {
@@ -1027,55 +1156,13 @@
                 h('option', { value: 'all' }, '每句都接（all）'),
               ]),
             ]),
-            h('label', { key: 'sup', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
-              h('input', { type: 'checkbox', checked: !!conn.supervise, disabled: busy, onChange: function (e) { patchConn({ supervise: e.target.checked }) } }),
-              h('span', null, '启用 SnowLuma 看门狗（仅填了本机 SnowLuma 目录且连接回环地址时生效）'),
-            ]),
-            h('label', { key: 'slh', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
-              h('span', { style: { minWidth: 110 } }, 'SnowLuma 目录'),
-              h('input', { type: 'text', value: conn.snowlumaHome, placeholder: '用 NapCat / Lagrange 请留空', disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ snowlumaHome: e.target.value }) } }),
-            ]),
             h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveConn }, '保存连接设置'),
           ]),
         ]) : null,
-        h('div', { key: 'k', className: 'dw-setting' },
-          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { openDoor('snowluma') } }, '打开 SnowLuma 控制台'),
-          props.native ? h('button', { className: 'dw-btn', disabled: busy, onClick: startSnowluma }, '拉起 SnowLuma') : null),
         h('div', { key: 'b', className: 'dw-setting' },
           h('button', { className: 'dw-btn', disabled: busy, onClick: function () { if (props.onSaved) props.onSaved() } }, '刷新')),
         h(Status, { key: 'x', msg: msg }),
       ])
-    }
-    /**
-     * 第一次打开 SnowLuma 控制台时，得先用面板密码换一个会话令牌：那令牌只活在那边的进程内存里，重启就没了。
-     * 密码不在浏览器里存着，填完就交给宿主半侧，换到令牌后由宿主把系统浏览器拉起来。
-     * 两个控制台都发 X-Frame-Options: DENY，塞不进 iframe，所以只能这样开。
-     */
-    function Panel(props) {
-      var passState = useState(''), pass = passState[0], setPass = passState[1]
-      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var errState = useState(''), err = errState[0], setErr = errState[1]
-      function signIn() {
-        if (!pass) { setErr('先填密码'); return }
-        setBusy(true); setErr('')
-        qqPost('panel-password', { password: pass }).then(function (body) {
-          var next = body && body.snowluma
-          if (!next || !next.url) { setErr((next && next.error) || '登录失败'); return null }
-          setPass('')
-          return qqPost('open', { kind: 'snowluma' }).then(function (r) {
-            if (r && r.opened) { if (props.onClose) props.onClose() } else setErr((r && r.error) || '打不开浏览器')
-          })
-        }, function (e) { setErr(String((e && e.message) || e)) }).then(function () { setBusy(false) })
-      }
-      return h('div', { style: { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: 60, background: 'rgba(10,14,20,.66)', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-        h('div', { style: { width: 480, maxWidth: '92%', background: '#141b25', border: '1px solid rgba(255,255,255,.1)', borderRadius: 12, padding: 20, boxSizing: 'border-box' } },
-          h('h3', { style: { margin: '0 0 8px', color: '#e8edf4' } }, '第一次打开 SnowLuma 控制台'),
-          h('div', { className: 'dw-muted', style: { marginBottom: 16, lineHeight: 1.6 } }, '它只认密码、没有账号名这回事；会话令牌只存在进程内存里，过期就没了，所以要用面板密码换一次。密码留在你这台机器上，不会回传浏览器。'),
-          h('label', { style: { display: 'block', marginBottom: 16, color: '#c7d2de' } }, '密码 ',
-            h('input', { type: 'password', value: pass, onChange: function (e) { setPass(e.target.value) }, onKeyDown: function (e) { if (e.key === 'Enter') signIn() }, style: { width: 220 } })),
-          err ? h('div', { className: 'dw-bad', style: { marginBottom: 12 } }, '● ' + err) : null,
-          h('button', { className: 'dw-btn', disabled: busy, onClick: signIn }, busy ? '……' : '登录并打开'),
-          h('button', { className: 'dw-btn', style: { marginLeft: 10 }, onClick: function () { if (props.onClose) props.onClose() } }, '取消')))
     }
     /**
      * 信箱不理会的程序：每点一下就存，信箱下一次看任务栏就照新的来，所以不留一份会过期的草稿名单。
@@ -1183,7 +1270,7 @@
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, !info.available ? info.reason || setup : info.enabled ? onText : offText))
       }
       return h(Card, { title: '接入', delay: 270 },
-        row('wechat', '微信', m.wechat, '已注册 wechat_chats、wechat_history、wechat_send、wechat_delivery，可先看群聊再发言，并随之启动适配器。关闭会撤掉它们并停掉适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
+        row('wechat', '微信', m.wechat, '可用 wechat_chats、wechat_history、wechat_image 和 wechat_send 看群聊和发消息。发不出去时会另行通知。关闭后会停掉微信适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
           '配置里还没允许微信：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 wechat: true，重启 DSH 后这里就能开。微信还要另外准备 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启时检查 SDK；缺少时按需安装并提示重启 DSH。',
           '配置里还没允许 QQ：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 qqNative（enabled: true，再填 OneBot 的 wsUrl 和 accessToken，见 INSTALL.md），重启 DSH 后这里就能开。'),
@@ -1284,7 +1371,7 @@
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
       return h('div', { className: 'dw-pane' },
         h(Activity, { days: list(snap.activityDays), zone: zone, tick: props.tick }),
-        h(Diary, { dates: list(snap.diaryDates) }),
+        h(Diary, { tick: props.tick }),
         h(Card, { title: '压缩' }, compactions.length ? h('table', null, h('tbody', null, compactions.map(function (c, i) {
           return h('tr', { key: i }, h('td', { className: 'dw-muted' }, local(c.time, zone)), h('td', null, life && c.sessionId === life.homeSessionId ? '家' : String(c.sessionId || '').slice(-8)), h('td', { className: c.ok ? 'dw-ok' : 'dw-bad' }, c.ok ? '成功' : '失败：' + (c.error || '')), h('td', { className: 'dw-muted' }, c.shadowedTokens ? '缩掉约 ' + c.shadowedTokens + ' token' : ''))
         }))) : h('div', { className: 'dw-muted' }, '还没有压缩记录')))
@@ -1419,14 +1506,57 @@
         h(Status, { msg: msg }))
     }
     /**
-     * 她的小屋：另装的一个包（dsh-world-room），装进 profile 后在这个世界自己的前缀下打开，只读快照，可以全屏看。
+     * 她的小屋：另装的一个包（dsh-world-room），装进 profile 后在这个世界自己的前缀下打开，可以全屏看。
      * 没装、或装的版本和这一版插件对不上时，这里只给说明和安装按钮；room 为 null 是旧快照，按没装算。
      */
     function Room(props) {
       var room = props.room
       var frame = useRef(null)
+      var releaseFrame = useRef(null), presence = useRef({ client: null, lastAt: -Infinity, sequence: 0 })
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      function activity(event) {
+        if (!(event.nativeEvent || event).isTrusted || document.visibilityState !== 'visible') return
+        var current = presence.current, now = Date.now()
+        if (now - current.lastAt < 15000) return
+        if (!current.client) current.client = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
+        current.lastAt = now
+        post('room/activity', { client: current.client, sequence: ++current.sequence, active: true }).catch(function () {})
+      }
+      function detachFrame() {
+        if (releaseFrame.current) releaseFrame.current()
+        releaseFrame.current = null
+      }
+      function watchFrame() {
+        detachFrame()
+        var child = frame.current && frame.current.contentDocument
+        if (!child) return
+        child.addEventListener('pointerdown', activity)
+        child.addEventListener('keydown', activity)
+        child.addEventListener('wheel', activity, { passive: true })
+        releaseFrame.current = function () {
+          child.removeEventListener('pointerdown', activity)
+          child.removeEventListener('keydown', activity)
+          child.removeEventListener('wheel', activity)
+        }
+      }
+      useEffect(function () {
+        function leave() {
+          var current = presence.current
+          if (!current.client || current.lastAt === -Infinity) return
+          current.lastAt = -Infinity
+          postTo(prefix + '/console/', 'room/activity', { client: current.client, sequence: ++current.sequence, active: false }, true).catch(function () {})
+        }
+        function onVisibility() { if (document.visibilityState !== 'visible') leave() }
+        document.addEventListener('visibilitychange', onVisibility)
+        window.addEventListener('pagehide', leave)
+        return function () {
+          detachFrame()
+          leave()
+          document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('pagehide', leave)
+        }
+      }, [])
       function full() { var el = frame.current; if (el && el.requestFullscreen) el.requestFullscreen() }
       function install() {
         setBusy(true); setMsg('')
@@ -1442,8 +1572,8 @@
           h('div', null, h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在安装…' : update ? '更新小屋' : '安装小屋')),
           h(Status, { msg: msg }))
       }
-      return h('div', { className: 'dw-pane' },
-        h('iframe', { ref: frame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
+      return h('div', { className: 'dw-pane', onPointerDown: activity, onKeyDown: activity },
+        h('iframe', { ref: frame, onLoad: watchFrame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
         h('div', null, h('button', { className: 'dw-btn', onClick: full }, '全屏'), h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
         h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
@@ -1454,7 +1584,6 @@
     function View(props) {
       var snap = props.snap, error = props.error
       var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
-      var panelState = useState(null), panel = panelState[0], setPanel = panelState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var failState = useState(null), fail = failState[0], setFail = failState[1]
       var running = snap.running === true, desktop = snap.modules && snap.modules.desktop
@@ -1517,7 +1646,7 @@
         tab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
         tab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone }) : null,
         tab === 'qq' ? h('div', { className: 'dw-pane' }, snap.native
-          ? h(Qq, { native: snap.native, onSaved: props.refresh, onNeedPassword: setPanel })
+          ? h(Qq, { native: snap.native, onSaved: props.refresh })
           : h(Card, { title: 'QQ' }, h('div', { className: 'dw-muted' }, 'QQ 通道未开启，请在概览的「接入」中检查配置和开关。'))) : null,
         tab === 'wechat' ? h('div', { className: 'dw-pane' }, snap.wechat
           ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: props.refresh })
@@ -1526,8 +1655,7 @@
           ? h(Computer, { computer: snap.computer, zone: snap.timeZone })
           : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')),
           // The inbox exists only where she can use the computer (Windows); its list can be set before that is on.
-          desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null,
-          panel ? h(Panel, { kind: panel, onClose: function () { setPanel(null) } }) : null)
+          desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null)
     }
 
     function Console(props) {
@@ -1564,7 +1692,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Panel: Panel, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   var SELECTED_WORLD_KEY = 'dsh-world.selected'

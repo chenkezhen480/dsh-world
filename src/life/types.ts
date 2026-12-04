@@ -1,3 +1,5 @@
+import type { PartnerProgress } from './partner.ts';
+
 export type AlarmSource = 'plan' | 'fallback';
 export interface Alarm { at: string; note: string; setAt: string; source: AlarmSource }
 /** The next look back on a day: when it is due, and the local day it looks back on. */
@@ -19,10 +21,11 @@ export interface Spend { day: string; yuan: number; reminded?: true; turns?: Spe
 export interface PendingWake {
   messageId: string; sessionId: string; sentAt: string; what: string;
   scheduledAt: string; source: WakeRecord['source'];
+  silentCheck?: true;
   /** What goes back on the schedule if the turn never runs. */
   job: { alarm: Alarm } | { review: Review } | { greeting: Greeting };
 }
-export interface LifeState { version: 1; homeSessionId?: string; alarm?: Alarm; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake }
+export interface LifeState extends PartnerProgress { version: 1; homeSessionId?: string; alarm?: Alarm; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake }
 /** `first` is a new home's first wake, `return` the word when her world starts again, `review` the daily look back. */
 export interface WakeRecord { scheduledAt: string; deliveredAt: string; source: AlarmSource | 'first' | 'return' | 'review'; lateMs: number }
 export interface ActivityRecord { time: string; sessionId: string; callId: string; tool: string; summary: string; outside: boolean; gapBefore?: true; status?: 'ok' | 'error' }

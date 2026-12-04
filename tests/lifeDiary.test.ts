@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { closedDiaryRefusal, createDiaryReader } from '../src/life/diary.ts';
+import { closedDiaryRefusal, createDiaryReader, selfWriteRefusal, wikiRefusal } from '../src/life/diary.ts';
 
 async function diaryDir(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-diary-')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -16,12 +16,12 @@ async function diaryDir(t: test.TestContext) {
 }
 test('the reader lists dates newest first, reads one day', async t => {
   const diary = createDiaryReader(await diaryDir(t));
-  assert.deepEqual(diary.dates(), ['2026-10-23', '2026-10-22']);
+  assert.deepEqual(diary.datePage(), { dates: ['2026-10-23', '2026-10-22'], nextCursor: null });
   assert.match(diary.read('2026-10-22')!, /起了名字/);
   assert.equal(diary.read('../secret'), undefined);
 });
 test('a missing diary directory reads as empty', () => {
-  assert.deepEqual(createDiaryReader(join(tmpdir(), 'no-such-diary-dsh')).dates(), []);
+  assert.deepEqual(createDiaryReader(join(tmpdir(), 'no-such-diary-dsh')).datePage(), { dates: [], nextCursor: null });
 });
 test('the reader returns a file whole, including CRLF and a BOM, and skips non-date names', async t => {
   const dir = await diaryDir(t);
@@ -44,4 +44,30 @@ test('only the open days\' diaries can be written; a closed day, by any path spe
   assert.equal(refuse('write', { file_path: join(dir, 'notes.md') }), undefined, 'an undated file is not a dated diary');
   assert.equal(refuse('write', { file_path: join(dir, 'old', '2026-11-02.md') }), undefined, 'only the diary directory itself');
   assert.equal(refuse('write', { file_path: join(cwd, '2026-11-02.md') }), undefined, 'a same-named file elsewhere');
+});
+
+test('self writes and edits must fit the configured reading limit and keep the six sections', async t => {
+  const dir = await diaryDir(t);
+  const file = join(dir, '我是谁.md');
+  const self = ['性子', '喜欢和不喜欢', '说话方式', '生活方式', '和阿明的关系', '自我描述']
+    .map(heading => `## ${heading}\r\n一点想法`).join('\r\n\r\n');
+  const write = (content: string, limit = 5000) => selfWriteRefusal('write', { file_path: '我是谁.md', content }, file, dir, '阿明', limit);
+  assert.equal(write(self), undefined);
+  assert.match(write(self, 60)!, /60 字/);
+  assert.match(write(self.replace('## 性子', '## 新段落'))!, /性子/);
+  assert.match(write(self.replace('一点想法', '鲸'.repeat(801)))!, /性子.*800 字/);
+  await writeFile(file, self);
+  assert.equal(selfWriteRefusal('edit', { file_path: file, old_string: '一点想法', new_string: '变了', replace_all: true }, file, dir, '阿明', 5000), undefined);
+  assert.match(selfWriteRefusal('edit', { file_path: file, old_string: '## 自我描述', new_string: '## 别的' }, file, dir, '阿明', 5000)!, /自我描述/);
+});
+
+test('the wiki catalog accepts one linked page per line and catches duplicate or malformed rows', async t => {
+  const dir = await diaryDir(t);
+  const file = join(dir, '目录.md');
+  const write = (content: string) => wikiRefusal('write', { file_path: file, content }, dir, dir, true);
+  assert.equal(write('# 目录\n- [[小林]]｜几次相处\n[[厨房]]：做过的菜'), undefined);
+  assert.match(write('[[厨房]]：做过的菜\n[[厨房]]：重复')!, /厨房.*两次/);
+  assert.match(write('我认识的小林')!, /每页一行/);
+  assert.equal(wikiRefusal('write', { file_path: '小林.md', content: '刚聊过几次' }, dir, dir, true), undefined);
+  assert.match(wikiRefusal('write', { file_path: '小林.md', content: '' }, dir, dir, false)!, /只在家里/);
 });

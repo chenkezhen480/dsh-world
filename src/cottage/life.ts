@@ -73,7 +73,13 @@ export function parseCottage(raw: unknown, layout: Layout): CottageState {
   if (value.weather && (!isWeather(value.weather.kind) || !time(value.weather.since))) throw new Error('天气读不懂');
   const crop = value.crop;
   if (crop && (typeof crop.name !== 'string' || !time(crop.sownAt) || !time(crop.wateredUntil) || !time(crop.countedAt) || typeof crop.growth !== 'number')) throw new Error('菜圃读不懂');
-  if (!value.changes || typeof value.changes !== 'object') throw new Error('院子里的改动读不懂');
+  if (!value.changes || typeof value.changes !== 'object' || Array.isArray(value.changes)
+    || Object.values(value.changes).some(change => !change
+      || !Array.isArray(change.removed) || change.removed.some(id => typeof id !== 'string')
+      || !Array.isArray(change.added) || change.added.some(thing => !thing || typeof thing.id !== 'string'
+        || typeof thing.kind !== 'string' || !Array.isArray(thing.at) || thing.at.length < 2 || !thing.at.every(Number.isFinite)))) {
+    throw new Error('院子里的改动读不懂');
+  }
   return value as CottageState;
 }
 
@@ -264,11 +270,16 @@ export function partOfDay(now: number, timeZone: string): string {
 }
 
 /** What she sees when she looks round: kept short, it is sent again with every later step. */
+export function describePlace(state: CottageState, layout: Layout, now: number, timeZone: string): string {
+  const place = layout.PLACES[state.at]!;
+  return `我在${place.name}，${partOfDay(now, timeZone)}${SKY_WORDS[state.weather?.kind ?? 'sunny']}。${place.near}。`;
+}
+
 export function describe(state: CottageState, layout: Layout, now: number, timeZone: string): string {
-  const place = layout.PLACES[state.at]!, can = doable(state, layout);
+  const can = doable(state, layout);
   const elsewhere = Object.entries(layout.PLACES).filter(([id]) => id !== state.at).map(([, p]) => p.name);
   return [
-    `我在${place.name}，${partOfDay(now, timeZone)}${SKY_WORDS[state.weather?.kind ?? 'sunny']}。${place.near}。`,
+    describePlace(state, layout, now, timeZone),
     ...goings(state, now),
     can.length ? `这里能：${can.join('、')}。` : '这里没有要做的事。',
     `能去：${elsewhere.join('、')}。`,

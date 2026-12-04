@@ -48,14 +48,14 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return model(request, requests.length - 1); });
   const home = (await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
   const clock = { now: new Date('2026-10-23T03:00:00.000Z') }; const timers = fakeTimers(clock);
-  const pushes: Omit<Push, 'name'>[] = []; const names: string[] = []; const reachOnly: Push[] = []; const control = { pushFails: false, homeFails: undefined as string | undefined };
+  const pushes: Omit<Push, 'name'>[] = []; const names: string[] = []; const busyOnly: Push[] = []; const control = { pushFails: false, homeFails: undefined as string | undefined };
   const file = join(root, 'world', 'bridge.json'); await mkdir(join(root, 'world'), { recursive: true });
   const make = (bridgeFile = file) => createBridge({
     ctx, prefix: '/dsh-world/worlds/fish', file: bridgeFile, origin: () => 'http://127.0.0.1:5173', timers, clock: () => clock.now,
     home: async () => { if (control.homeFails) throw new Error(control.homeFails); return home; },
     outlets: [
-      { name: '桌面桌宠', kinds: ['reply', 'busy', 'reach'], send: async ({ name, ...push }) => { names.push(name); pushes.push(push); if (control.pushFails) throw new Error('connect ECONNREFUSED'); } },
-      { name: '只要 reach', kinds: ['reach'], send: async push => { reachOnly.push(push); } },
+      { name: '桌面桌宠', kinds: ['reply', 'busy'], send: async ({ name, ...push }) => { names.push(name); pushes.push(push); if (control.pushFails) throw new Error('connect ECONNREFUSED'); } },
+      { name: '只要 busy', kinds: ['busy'], send: async push => { busyOnly.push(push); } },
     ],
   });
   const bridge = make(); bridge.start(); cleanup.push(() => bridge.stop());
@@ -66,7 +66,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   ctx.tools.register(testTool('look', async () => 'a puzzle'));
   const busy = async () => { home.followup(userMessage('先玩会儿')); await playing; assert.equal(home.status, 'running'); };
   const idle = async () => { await home.whenIdle(); await tick(); await tick(); };
-  return { ctx, root, home, bridge, make, file, pushes, names, reachOnly, control, requests, errors, timers, playing, release, busy, idle };
+  return { ctx, root, home, bridge, make, file, pushes, names, busyOnly, control, requests, errors, timers, playing, release, busy, idle };
 }
 
 test('her partner\'s words reach an idle home as a followup from the user, and her reply goes to the pet', async t => {
@@ -77,7 +77,7 @@ test('her partner\'s words reach an idle home as a followup from the user, and h
   const sent = s.requests[0]!.messages.find(m => m.source?.kind === 'user')!;
   assert.equal(sent.id, id); assert.deepEqual(userTexts(s.requests[0]!), ['在吗']);
   assert.deepEqual(s.pushes, [{ text: '在的，刚醒', kind: 'reply', images: ['http://127.0.0.1:5173/m/a?size=150'] }]);
-  assert.deepEqual(s.names, ['TA'], 'an unnamed companion is TA'); assert.deepEqual(s.reachOnly, [], 'an outlet that takes only reach gets no reply');
+  assert.deepEqual(s.names, ['TA'], 'an unnamed companion is TA'); assert.deepEqual(s.busyOnly, [], 'an outlet that takes only busy gets no reply');
   assert.deepEqual(s.errors, []);
 });
 test('while she is busy the words are steered into the running turn', async t => {

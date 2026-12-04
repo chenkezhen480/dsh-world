@@ -1,4 +1,6 @@
-import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatLocalTime } from '../timeContext.ts';
 import type { ActivityRecord, CompactionRecord, LifeState, WakeRecord } from './types.ts';
@@ -12,13 +14,18 @@ function sleepSync(ms: number): void { Atomics.wait(new Int32Array(new SharedArr
 
 /**
  * Exported for tests only (injectable rename). On Windows a reader, indexer or antivirus can briefly lock the target, so a rename that fails with EPERM/EBUSY/EACCES is retried with a short backoff.
- * `mode` 只对放密语的文件用（0o600）。要在创建的那一刻就给上：先按默认权限建出来再 chmod，中间那一瞬别的用户读得到。
+ * An explicit POSIX mode is applied at creation and preserved across rename, independently of the umask.
  */
-export function durableWrite(file: string, text: string, rename: (from: string, to: string) => void = renameSync, mode = 0o666): void {
-  const temporary = `${file}.${process.pid}.tmp`;
+export function durableWrite(file: string, text: string | Buffer, rename: (from: string, to: string) => void = renameSync, mode?: number, windowsAcl?: (temporary: string) => void): void {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  const fd = openSync(temporary, 'wx', mode ?? 0o666);
   try {
-    const fd = openSync(temporary, 'w', mode);
-    try { writeFileSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
+    try {
+      if (process.platform === 'win32') windowsAcl?.(temporary);
+      else if (mode !== undefined) fchmodSync(fd, mode);
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
     for (let attempt = 1; ; attempt++) {
       try { rename(temporary, file); break; } catch (error) {
         if (attempt >= renameAttempts || !transientRename.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
@@ -26,6 +33,33 @@ export function durableWrite(file: string, text: string, rename: (from: string, 
       }
     }
   } catch (error) { rmSync(temporary, { force: true }); throw error; }
+}
+
+/** Apply the Windows ACL while the new file is still empty. */
+function applyAcl(temporary: string, source = ''): void {
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'",
+    '$target = $env:DSH_WORLD_ACL_TARGET',
+    '$acl = [Security.AccessControl.FileSecurity]::new()',
+    'if ($env:DSH_WORLD_ACL_SOURCE) {',
+    '  $section = [Security.AccessControl.AccessControlSections]::Access',
+    '  $source = [IO.File]::GetAccessControl($env:DSH_WORLD_ACL_SOURCE, $section)',
+    '  $acl.SetSecurityDescriptorBinaryForm($source.GetSecurityDescriptorBinaryForm(), $section)',
+    '} else {',
+    '  $acl.SetAccessRuleProtection($true, $false)',
+    '  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User',
+    "  $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'Allow')",
+    '  $acl.AddAccessRule($rule)',
+    '}',
+    '[IO.File]::SetAccessControl($target, $acl)',
+  ].join('\n')], { env: { ...process.env, DSH_WORLD_ACL_TARGET: temporary, DSH_WORLD_ACL_SOURCE: source }, windowsHide: true });
+}
+
+export const writePrivateFile = (file: string, text: string) => durableWrite(file, text, undefined, 0o600, applyAcl);
+
+export function writeWithFilePermissions(file: string, text: string | Buffer, original: string): void {
+  const mode = statSync(original).mode & 0o777;
+  durableWrite(file, text, undefined, mode, temporary => applyAcl(temporary, original));
 }
 function append(file: string, value: unknown): void {
   const fd = openSync(file, 'a+');

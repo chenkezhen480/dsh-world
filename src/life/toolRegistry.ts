@@ -6,7 +6,7 @@ import type { ToolDefinition, ToolGuard } from '@deepseek-ai/dsh-tools';
 
 type Registration = (() => void)[];
 const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
-const HOME_TOOLS = ['reach_out', 'keep_photo', 'list_photos', 'forget_photo'];
+const HOME_TOOLS = ['keep_photo', 'list_photos', 'forget_photo'];
 
 /** Disposes in reverse; a disposer whose agent scope is already gone may throw and is skipped. */
 function undo(list: Registration): void {
@@ -15,7 +15,7 @@ function undo(list: Registration): void {
 
 /**
  * The alarm tools are held by every world session (she can set her alarm anywhere; it rings at home), with `guard`
- * checking each of its tool calls; reach_out only by the current home. `extras` are more home-only tools whose set
+ * checking each of its tool calls; photo tools are held only by the current home. `extras` are more home-only tools whose set
  * changes at run time (her own tools): they are registered again whenever their revision moves. A registration that
  * fails (a name clash) is a fault and never breaks agent creation; it registers all of a group or none. Each tool
  * refuses to run once its session leaves her world.
@@ -38,7 +38,7 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
       let changed = false;
       try {
         const isHome = deps.isHome(agent);
-        const needsAlarm = !alarm.get(agent)?.length, needsHome = isHome && !home.get(agent)?.length;
+        const needsAlarm = !alarm.get(agent)?.length, needsHome = isHome && !home.has(agent);
         if (needsAlarm || needsHome) {
           const tools = deps.tools(agent);
           if (needsAlarm) {
@@ -48,7 +48,11 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
             catch (error) { undo(done); throw error; }
             alarm.set(agent, done); changed = true;
           }
-          if (needsHome) { home.set(agent, register(agent, tools, HOME_TOOLS)); changed = true; }
+          if (needsHome) {
+            const done = register(agent, tools, HOME_TOOLS);
+            home.set(agent, done);
+            changed ||= done.length > 0;
+          }
         }
         // After the fixed groups, so a failing extras source never keeps them away.
         const revision = isHome ? deps.extras?.revision() : undefined;
@@ -68,9 +72,9 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
       forget(agent);
       return changed;
     },
-    /** A rebuilt home takes reach_out and her own tools from the old one. */
+    /** A rebuilt home takes the photo tools and her own tools from the old one. */
     releaseOldHomes(): void {
-      for (const [agent, list] of home) if (!deps.isHome(agent)) undo(list);
+      for (const [agent, list] of home) if (!deps.isHome(agent)) { undo(list); home.delete(agent); }
       for (const agent of [...extras.keys()]) if (!deps.isHome(agent)) dropExtras(agent);
     },
     clear(): void {

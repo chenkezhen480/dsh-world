@@ -4,10 +4,10 @@
 
 ## 分支与 PR
 
-**所有 PR 统一提到 `dev` 分支**，不要直接提到 `main`。
+**日常贡献的 PR 统一提到 `dev` 分支**。只有维护者准备的发布 PR 指向 `main`。
 
 - `dev`：集成分支。从最新的 `dev` 切出你的分支，改完后向 `dev` 提 PR；维护者在这里合并、验证。
-- `main`：稳定分支，由维护者把 `dev` 的内容并入后发布，不直接接收 PR。
+- `main`：稳定分支。维护者从 `main` 建发布分支，用 `git merge --squash origin/dev` 整理并核对发布内容，提交后向 `main` 提发布 PR。PR #97（SkillPie）的原始提交只留在 `dev`，发布检查会拒绝包含该提交历史的候选分支。
 - `test`：维护者本机试用的分支，不接收 PR，也不要基于它开发。
 - 已经把 PR 提到 `main` 的，请在 PR 页面右上角 **Edit** 里把 base 改成 `dev`；GitHub 默认会选 `main`，提交前请再看一眼目标分支。
 - 提 PR 前至少运行 `npm run typecheck` 和 `npm test`，PR 描述按下文「提交说明」填写，并写明是否涉及内核。

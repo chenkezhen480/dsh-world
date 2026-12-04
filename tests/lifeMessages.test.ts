@@ -17,7 +17,7 @@ async function tempDir(t: { after(fn: () => unknown): void }) {
 test('the shipped alarm template has every section', () => {
   const { sections, error } = readAlarmMessages(undefined);
   assert.equal(error, undefined);
-  for (const key of MESSAGE_KEYS) assert.ok(sections[key].length > 0, key);
+  for (const key of MESSAGE_KEYS) assert.equal(sections[key].length > 0, key !== '结尾提醒', key);
   assert.ok(!sections['闹钟响了'].includes('【我的时间】'), 'the mark is the plugin\'s, not the template\'s');
 });
 test('sections are split on ## headings; text before the first heading is ignored', () => {
@@ -30,11 +30,11 @@ test('a world alarm.md replaces sections one by one; an unreadable one falls bac
   await writeFile(file, '## 闹钟响了\n叮！{{time}} 到啦{{#note}}：{{note}}{{/note}}\n## 结尾提醒\n');
   const own = readAlarmMessages(file);
   assert.equal(wakeText(plan, now, 'Asia/Seoul', '09:00', own), '【我的时间】叮！2026-10-23T21:00:00+09:00 到啦：看完那集', 'an empty tail section drops the tail');
-  assert.match(wakeText({ ...plan, source: 'fallback', note: '' }, now, 'UTC', '09:00', own), /^【我的时间】早上了，新的一天。我上次没说接下来做什么，就按平常的时间起来。$/, 'sections it leaves out keep the shipped wording; its empty tail applies to every alarm');
+  assert.match(wakeText({ ...plan, source: 'fallback', note: '' }, now, 'UTC', '09:00', own), /^【我的时间】周五 12:00\n早上了，新的一天。我上次没说接下来做什么，就按平常的时间起来。$/, 'sections it leaves out keep the shipped wording');
   await rm(file); await mkdir(file);
   const broken = readAlarmMessages(file);
   assert.match(broken.error!, /闹钟模板 .* 读不了，先用默认的/);
-  assert.match(wakeText(plan, now, 'UTC', '09:00', broken), /^【我的时间】2026-10-23T12:00:00\+00:00 到了，这是我说好做到的时间/);
+  assert.match(wakeText(plan, now, 'UTC', '09:00', broken), /^【我的时间】周五 12:00\n上次留的念头：「看完那集」。$/);
 });
 test('templates can use her names, and her note is never read as a template', async t => {
   const file = join(await tempDir(t), 'alarm.md');
@@ -42,20 +42,28 @@ test('templates can use her names, and her note is never read as a template', as
   const text = wakeText({ ...plan, note: '{{name}}' }, now, 'UTC', '09:00', readAlarmMessages(file), { name: '小鱼', partner: '阿明' });
   assert.equal(text, '【我的时间】小鱼，起来啦，阿明在等你。{{name}}');
 });
-test('the example time carries the configured zone\'s offset, in descriptions and errors alike', () => {
+test('the example time carries the configured zone\'s offset in errors and custom descriptions', () => {
   assert.equal(exampleTime('Asia/Seoul'), '2026-10-23T21:00:00+09:00');
   assert.equal(exampleTime('America/New_York'), '2026-10-23T21:00:00-04:00');
   assert.equal(exampleTime('UTC'), '2026-10-23T21:00:00+00:00');
   assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now, 'America/New_York'), /例如 2026-10-23T21:00:00-04:00/);
-  const descriptions = alarmDescriptions(readAlarmMessages(undefined), { example: exampleTime('Europe/Berlin'), fallbackWakeTime: '07:30' });
-  assert.match(descriptions.plan, /如 2026-10-23T21:00:00\+02:00/); assert.doesNotMatch(descriptions.plan, /想睡觉/);
+  const messages = readAlarmMessages(undefined);
+  messages.sections['plan_next 说明'] = '例如 {{example}}';
+  const descriptions = alarmDescriptions(messages, { example: exampleTime('Europe/Berlin'), fallbackWakeTime: '07:30' });
+  assert.match(descriptions.plan, /例如 2026-10-23T21:00:00\+02:00/);
   assert.match(descriptions.cancel, /早上 07:30/);
 });
 test('check_alarm and cancel_alarm are offered when the host can answer them, with the template\'s descriptions', async () => {
-  const notifier = { toast: async () => {}, outlets: [] };
-  assert.deepEqual(lifeTools({ planNext: () => '', notifier }).map(tool => tool.name), ['plan_next', 'reach_out']);
-  const tools = lifeTools({ planNext: () => '', checkAlarm: () => 'CHECK', cancelAlarm: () => 'CANCEL', notifier, descriptions: { plan: 'P', check: 'C', cancel: 'X' } });
-  assert.deepEqual(tools.map(tool => [tool.name, tool.description]), [['plan_next', 'P'], ['reach_out', tools[1]!.description], ['check_alarm', 'C'], ['cancel_alarm', 'X']]);
+  assert.deepEqual(lifeTools({ planNext: () => '' }).map(tool => tool.name), ['plan_next']);
+  const tools = lifeTools({ planNext: () => '', checkAlarm: () => 'CHECK', cancelAlarm: () => 'CANCEL', descriptions: { plan: 'P', check: 'C', cancel: 'X' } });
+  assert.deepEqual(tools.map(tool => [tool.name, tool.description]), [['plan_next', 'P'], ['check_alarm', 'C'], ['cancel_alarm', 'X']]);
   const ctx = {} as never;
-  assert.equal(await tools[2]!.execute({}, ctx), 'CHECK'); assert.equal(await tools[3]!.execute({}, ctx), 'CANCEL');
+  assert.equal(await tools[1]!.execute({}, ctx), 'CHECK'); assert.equal(await tools[2]!.execute({}, ctx), 'CANCEL');
+});
+test('the alarm tools describe a short personal reminder', () => {
+  assert.deepEqual(alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' }), {
+    plan: '给自己留个过一阵回来看看的提醒。`note` 随手写句念头就行，比如「歇会儿」「晚点看看群里」「半小时后看看汤」。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。',
+    check: '看看现在留了什么提醒、还有多久。',
+    cancel: '改主意了就取消当前的提醒；不另定的话，歇到早上 07:30。',
+  });
 });

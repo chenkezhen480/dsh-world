@@ -135,9 +135,10 @@ class QuoteTest(unittest.TestCase):
             with Image.open(next(Path(directory).rglob(result['file']))) as image:
                 self.assertEqual(image.convert('RGB').getpixel((0, 0)), (255, 0, 0))
 
-    def test_bad_quote_is_recorded_once_and_following_message_can_finish(self):
-        broken = {**quoteRow(), 'content': '<msg><appmsg><type>57</type>'}
-        normal = dict(broken, local_id=219, sort_seq=11, type='文本', content='后续普通消息')
+    def test_bad_message_is_recorded_once_and_following_message_can_finish(self):
+        quote = {**quoteRow(), 'content': '<msg><appmsg><type>57</type>'}
+        oversized = dict(quote, type='文本', content='字' * 2001)
+        normal = dict(quote, local_id=219, sort_seq=11, type='文本', content='后续普通消息')
         class Finished(Exception): pass
         calls = []
         class Database:
@@ -145,18 +146,20 @@ class QuoteTest(unittest.TestCase):
                 # The buffer reads again while it waits; stop once the following message has been asked.
                 if calls and store.cursor('owner') == 11: raise Finished()
                 return [normal, broken][offset:offset+limit]
-        with tempfile.TemporaryDirectory() as directory:
-            store = MessageStore(Path(directory) / 'state.sqlite')
-            try:
-                store.baseline('owner', 0)
-                with self.assertRaises(Finished):
-                    watch(dict(chats=[dict(id='owner')], selfId='bot', moduleFile='unused'), Database(), store, None, lambda _, message: calls.append(message['text']), poll=lambda _: {})
-                self.assertEqual(calls, ['后续普通消息'])
-                self.assertEqual(store.cursor('owner'), 11)
-                store.checkPending()
-                self.assertEqual(store.db.execute('SELECT status FROM messages WHERE messageId=? LIMIT 1', ('m.db:218',)).fetchone()[0], 'rejected')
-                self.assertEqual(store.db.execute('SELECT COUNT(*) FROM messageFaults').fetchone()[0], 1)
-            finally: store.close()
+        for broken in (quote, oversized):
+            with self.subTest(kind=broken['type']), tempfile.TemporaryDirectory() as directory:
+                calls.clear()
+                store = MessageStore(Path(directory) / 'state.sqlite')
+                try:
+                    store.baseline('owner', 0)
+                    with self.assertRaises(Finished):
+                        watch(dict(chats=[dict(id='owner')], selfId='bot', moduleFile='unused', bufferSeconds=0), Database(), store, None, lambda _, message: calls.append(message['text']), poll=lambda _: {})
+                    self.assertEqual(calls, ['后续普通消息'])
+                    self.assertEqual(store.cursor('owner'), 11)
+                    store.checkPending()
+                    self.assertEqual(store.db.execute('SELECT status FROM messages WHERE messageId=? LIMIT 1', ('m.db:218',)).fetchone()[0], 'rejected')
+                    self.assertEqual(store.db.execute('SELECT COUNT(*) FROM messageFaults').fetchone()[0], 1)
+                finally: store.close()
 
 
 if __name__ == '__main__':

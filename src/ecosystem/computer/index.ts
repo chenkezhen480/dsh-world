@@ -13,6 +13,7 @@ import { computerTools } from './tools.ts';
 import { createDesktop, type Desktop } from './desktop/desktop.ts';
 import { createDesktopDriver, type DesktopDriver } from './desktop/driver.ts';
 import { createScreen, type Screen } from './desktop/screen.ts';
+import { STOPPED } from './desktop/turns.ts';
 import { createInbox, type Inbox } from './inbox/inbox.ts';
 
 /** Her use of the partner's computer is built on Windows' own interfaces; the one place that says where it can run. */
@@ -55,9 +56,17 @@ export function createComputerModule(deps: {
   const library = createProcedureLibrary(join(deps.worldDir, 'procedures'), { faults: deps.faults });
   const browser = deps.browser ?? createBrowser({ profileDir: join(deps.worldDir, 'browser'), faults: deps.faults });
   const recorder = createComputerRecorder({ store: deps.store, worldId: deps.worldId, archived: deps.archived });
-  let desktopUse: { driver: Hands; desktop: Desktop; inbox?: Pick<Inbox, 'status' | 'stop'>; foreground?: { driver: Hands; screen: Screen } } | undefined;
+  let generation = 0;
+  let desktopUse: { generation: number; driver: Hands; desktop: Desktop; inbox?: Pick<Inbox, 'status' | 'stop'>; foreground?: { generation: number; driver: Hands; screen: Screen } } | undefined;
+  let foregroundStart: { driver: Hands; result: Promise<string | undefined> } | undefined;
   const signFault = (text: string | undefined) => { if (text) deps.faults.set('desktop-sign', text); else deps.faults.clear('desktop-sign'); };
+  function stopForegroundStart(): void {
+    const pending = foregroundStart;
+    foregroundStart = undefined;
+    pending?.driver.stop();
+  }
   function stopForeground(): void {
+    stopForegroundStart();
     const foreground = desktopUse?.foreground;
     if (!foreground) return;
     foreground.screen.reset(); foreground.driver.stop();
@@ -68,10 +77,11 @@ export function createComputerModule(deps: {
   /** The partner pressed stop on the sign. A step that was cut off tells her itself; otherwise she is told here. */
   function stopped(): void {
     if (!desktopUse) return;
+    stopForegroundStart();
     const back = desktopUse.desktop.halt(), front = desktopUse.foreground?.screen.halt();
     const cut = back.cut || front?.cut === true, recording = back.recording || front?.recording === true;
     if (cut) return;
-    deps.notice?.(`（伙伴刚才按了停下：在伙伴再跟你说话之前，不能再操作伙伴的电脑。${recording ? '正在录的那一段停在了按下的地方，录到的还能用 desktop review 看。' : ''}先问问伙伴。）`);
+    deps.notice?.(`（伙伴刚才按了停下。需要伙伴在本机控制台关闭再打开「我用电脑」才能恢复。${recording ? '正在录的那一段停在了按下的地方，录到的还能用 desktop review 看。' : ''}）`);
   }
   /** What a helper says it saw happen; the sign's stop is the one thing either helper reports. */
   const events = (name: string) => { if (name === 'stop') stopped(); };
@@ -85,24 +95,23 @@ export function createComputerModule(deps: {
   }
   return {
     tools: (agent: Agent) => computerTools({
-      agent, browser, library, recorder, attachments: deps.attachments,
+      agent, worldId: deps.worldId, browser, library, recorder, attachments: deps.attachments,
       ...(desktopUse ? { desktop: desktopUse.desktop } : {}), ...(desktopUse?.foreground ? { screen: desktopUse.foreground.screen } : {}),
     }),
     // Per instance: after off and on the registry must replace the tools of the stopped module. Her operations no longer
     // change the list; only her desktop switch does.
-    revision: () => `${token}${desktopUse ? '|desktop' : ''}${desktopUse?.foreground ? '|foreground' : ''}`,
+    revision: () => `${token}${desktopUse ? `|desktop:${desktopUse.generation}` : ''}${desktopUse?.foreground ? `|foreground:${desktopUse.foreground.generation}` : ''}`,
     desktopOn: () => desktopUse !== undefined,
     foregroundOn: () => desktopUse?.foreground !== undefined,
-    /** The partner spoke to her: a stop they pressed is lifted. */
-    partnerSpoke: () => { desktopUse?.desktop.release(); desktopUse?.foreground?.screen.release(); },
     /** Her use of the partner's computer, on or off; the driver itself starts only when she first acts. */
     setDesktop(on: boolean): void {
       if (!on) { stopDesktop(); deps.faults.clear('desktop'); return; }
       if (desktopUse) return;
       if (!windows()) { deps.faults.set('desktop', '我用电脑目前只支持 Windows'); return; }
-      const driver = deps.desktopDriver?.(events) ?? createDesktopDriver({ faults: deps.faults, events });
+      const listen = (name: string) => { if (desktopUse?.driver === driver) events(name); };
+      const driver: Hands = deps.desktopDriver?.(listen) ?? createDesktopDriver({ faults: deps.faults, events: listen });
       const desktop = createDesktop({ driver, ...(deps.companion ? { companion: deps.companion } : {}), signFault });
-      desktopUse = { driver, desktop, ...(deps.inbox ? { inbox: startInbox(deps.inbox) } : {}) };
+      desktopUse = { generation: ++generation, driver, desktop, ...(deps.inbox ? { inbox: startInbox(deps.inbox) } : {}) };
       deps.faults.clear('desktop');
     },
     /**
@@ -113,13 +122,27 @@ export function createComputerModule(deps: {
     async setForeground(on: boolean): Promise<string | undefined> {
       if (!on) { stopForeground(); return undefined; }
       if (!desktopUse) return '先打开「我用电脑」';
+      if (desktopUse.desktop.signal().aborted) return STOPPED;
       if (desktopUse.foreground) return undefined;
-      const driver = deps.foregroundDriver?.(events) ?? createDesktopDriver({ faults: deps.faults, events, elevated: true });
-      try { await driver.start?.(); }
-      catch (error) { driver.stop(); return error instanceof Error ? error.message : String(error); }
-      if (!desktopUse) { driver.stop(); return '我用电脑已经关掉了'; }
-      desktopUse.foreground = { driver, screen: createScreen({ hands: driver, eyes: desktopUse.driver, ...(deps.companion ? { companion: deps.companion } : {}), signFault }) };
-      return undefined;
+      if (foregroundStart) return foregroundStart.result;
+      const desktop = desktopUse;
+      const listen = (name: string) => { if (desktopUse?.foreground?.driver === driver) events(name); };
+      const driver: Hands = deps.foregroundDriver?.(listen) ?? createDesktopDriver({ faults: deps.faults, events: listen, elevated: true });
+      const cancelled = () => desktopUse !== desktop || foregroundStart?.driver !== driver;
+      const result = Promise.resolve().then(async () => {
+        if (cancelled()) return '前台模式已经取消';
+        try { await driver.start?.(); }
+        catch (error) {
+          if (cancelled()) return '前台模式已经取消';
+          driver.stop();
+          return error instanceof Error ? error.message : String(error);
+        }
+        if (cancelled()) { driver.stop(); return '前台模式已经取消'; }
+        desktop.foreground = { generation: ++generation, driver, screen: createScreen({ hands: driver, eyes: desktop.driver, ...(deps.companion ? { companion: deps.companion } : {}), signFault }) };
+        return undefined;
+      }).finally(() => { if (foregroundStart?.driver === driver) foregroundStart = undefined; });
+      foregroundStart = { driver, result };
+      return result;
     },
     alarmFacts: createAlarmFacts({ library, browser }),
     status: () => ({

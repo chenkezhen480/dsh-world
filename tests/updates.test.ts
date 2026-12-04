@@ -64,7 +64,8 @@ test('the upgrade command is filled in from what DSH says about this machine: it
   const posixTools = { platform: 'darwin' as const, profileDir: "/Users/o'neil/.dsh/profiles/desktop", pnpm: '/Applications/DSH/pnpm.mjs', node: '/Applications/DSH/node' };
   const sh = upgradeCommand(posixTools, '0.8.1', 'https://registry.npmjs.org/x.tgz');
   assert.equal(sh.shell, '终端');
-  assert.match(sh.command, /curl -fL -o "\$archive" 'https:\/\/registry\.npmjs\.org\/x\.tgz' &&\ntar -xzf "\$archive" -C "\$work" package\/scripts\/update-world\.mjs &&\n'\/Applications\/DSH\/node' "\$work\/package\/scripts\/update-world\.mjs" --profile '\/Users\/o'\\''neil\/\.dsh\/profiles\/desktop'/);
+  assert.match(sh.command, /\n\(\n  work=\$\(mktemp -d -- "\$\{TMPDIR:-\/tmp\}\/dsh-world-update\.X{6,}"\) \|\| exit 1\n  trap 'rm -rf -- "\$work"' EXIT/);
+  assert.match(sh.command, /curl -fL -o "\$archive" 'https:\/\/registry\.npmjs\.org\/x\.tgz' &&\n  tar -xzf "\$archive" -C "\$work" package\/scripts\/update-world\.mjs &&\n  '\/Applications\/DSH\/node' "\$work\/package\/scripts\/update-world\.mjs" --profile '\/Users\/o'\\''neil\/\.dsh\/profiles\/desktop'[^\n]*\n\)$/);
 });
 
 test('DSH Next runs the updater with its own executable in Node mode', () => {

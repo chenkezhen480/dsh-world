@@ -7,7 +7,7 @@ const PRESENCE_TTL_MS = 2 * 60_000 + 5_000;
 /** Ephemeral host view of the adapter's durable, account-bound counters. */
 export function createWechatPresence() {
   let groups: Group[] = [], observedAt = 0;
-  /** What the adapter last reported, while it is recent enough to stand for now; stale data cannot assert a quiet group. */
+  /** Only use the adapter's report while it is fresh. */
   const current = (now: Date) => {
     const age = now.getTime() - observedAt;
     return age < -60_000 || age > PRESENCE_TTL_MS ? [] : groups;
@@ -15,6 +15,9 @@ export function createWechatPresence() {
   const speaker = (row: Group) => row.lastSelf ? '我自己' : row.lastSpeaker;
   return {
     clear() { groups = []; observedAt = 0; },
+    spokeSince(now: Date, since: number): boolean {
+      return current(now).some(row => !row.lastSelf && row.lastAt > since && row.lastAt <= now.getTime());
+    },
     accept(value: unknown): void {
       const input = value as { chats: { id: string; name: string }[]; presence?: { observedAt?: unknown; groups?: unknown } };
       if (!input.presence) { groups = []; observedAt = 0; return; }
@@ -40,17 +43,6 @@ export function createWechatPresence() {
         key: `wechat:${row.chatId}`, mark: `${row.count}:${row.lastAt}`,
         text: `微信群「${row.name}」${row.count > 99 ? '99+' : row.count} 条我还没看到，最后是${speaker(row)}（${ago(now.getTime() - row.lastAt)}）`,
       }));
-    },
-    /** How long the groups with nothing unread have been quiet, for her alarm: whether to speak up there is hers. */
-    quiet(now: Date): string | undefined {
-      const rows = current(now).filter(row => !row.count);
-      if (!rows.length) return;
-      const entries = [...rows].sort((a, b) => b.lastAt - a.lastAt).slice(0, 8).map(row => {
-        const elapsed = ago(now.getTime() - row.lastAt);
-        return `「${row.name}」${elapsed.endsWith('前') ? elapsed.slice(0, -1) + '没人说话' : '刚刚有发言'}，最后是${speaker(row)}`;
-      });
-      if (rows.length > entries.length) entries.push(`另有 ${rows.length - entries.length} 个群`);
-      return '微信：' + entries.join('；');
     },
   };
 }

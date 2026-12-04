@@ -1,12 +1,12 @@
-import { defineTool } from '@deepseek-ai/dsh-tools';
+import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { SpeakerIdentity } from '../shared/identity.ts';
 
 export const wechatTextOutput = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; identity: SpeakerIdentity; messages: WechatMessage[] };
-    'dsh-world-wechat-delivery': { kind: 'dsh-world-wechat-delivery' };
+    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; worldId?: string; identity: SpeakerIdentity; messages: WechatMessage[] };
+    'dsh-world-wechat-delivery': { kind: 'dsh-world-wechat-delivery'; worldId?: string };
   }
 }
 
@@ -39,10 +39,10 @@ export function replyMessages(value: unknown): WechatMessage[] {
   });
 }
 
-export function wechatSendTool(send: (chatId: string, messages: WechatMessage[], context: import('@deepseek-ai/dsh-tools').ToolRunContext) => Promise<string>) {
+export function wechatSendTool(send: (chatId: string, messages: unknown, context: ToolRunContext) => Promise<string>) {
   return defineTool({
     name: 'wechat_send',
-    description: '主动联系微信中的人或群，或者回复当前微信消息，都用同一个工具。回复收到的微信消息时，chatId 用那条消息开头【】里写的；主动联系先用 wechat_chats 查询已配置目标；群聊可先用 wechat_history 看近期消息，再用同一个 chatId 发言，无需等别人 @。chatId 使用准确 ID，不能按昵称猜测。messages 每项是独立消息，可连续短句并穿插图片或表情，按数组顺序发送。text 放文字（里面写 @昵称 只是普通文字，不会真的 @ 到人，也不会提醒对方）；image 用允许目录内的本地绝对路径；sticker 用表情库里的 stickerId（sticker_search 查）或本地图片/GIF 路径。这里只排队；没发出或结果不明时会另有一条消息告诉我，不必每次查回执，结果不明时不要重复发送。同一聊天的一批话尽量一次排好。普通最终回答不会自动转发到微信。',
+    description: '回微信来信时用消息开头的 chatId；想在群里说话，先用 wechat_chats 找到那个群。短句、图片和表情可以一次排好；发不出去时会另行通知。',
     parameters: { chatId: { type: 'string', required: true }, messages: { type: 'array', required: true, items: { oneOf: [
       { type: 'object', additionalProperties: false, properties: { type: { type: 'string', const: 'text', required: true }, text: { type: 'string', required: true } } },
       { type: 'object', additionalProperties: false, properties: { type: { type: 'string', const: 'image', required: true }, path: { type: 'string', required: true } } },
@@ -50,6 +50,6 @@ export function wechatSendTool(send: (chatId: string, messages: WechatMessage[],
       { type: 'object', additionalProperties: false, properties: { type: { type: 'string', const: 'sticker', required: true }, path: { type: 'string', required: true } } },
     ] } } },
     output: wechatTextOutput,
-    execute: async ({ chatId, messages }, context) => send(chatId, replyMessages(messages), context),
+    execute: async ({ chatId, messages }, context) => send(chatId, messages, context),
   });
 }

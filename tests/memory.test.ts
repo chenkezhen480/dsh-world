@@ -21,6 +21,21 @@ async function setup(t: test.TestContext, visible: (id: string) => boolean = () 
 const code = (expected: string) => (error: unknown) => error instanceof MemoryError && error.code === expected;
 const excerpts = (page: { items: { excerpt: string }[] }) => page.items.map(item => item.excerpt);
 
+test('a cursor expires after an edit through another connection and after reopening', async t => {
+  const s = await setup(t);
+  await s.store.commitRecords([record('a1'), record('a2')]);
+  const first = await s.memory.find({ limit: 1 });
+  const open = () => createArchiveStore({ root: s.root, worldId: 'fish', timeZone: 'Asia/Seoul', agentPreset: 'companion' });
+  const other = open();
+  try { await other.updateRecord('a1', () => ({ content: '改过了' })); } finally { other.close(); }
+  await assert.rejects(s.memory.find({ limit: 1, cursor: first.nextCursor! }), code('cursorExpired'));
+  const reopened = open();
+  try {
+    const memory = createMemory({ store: reopened.memory, timeZone: 'Asia/Seoul', sources: s.paths, visible: () => true });
+    await assert.rejects(memory.find({ limit: 1, cursor: first.nextCursor! }), code('cursorExpired'));
+  } finally { reopened.close(); }
+});
+
 test('chat and diary are found, each with the time it really has', async t => {
   const s = await setup(t);
   await writeFile(join(s.paths.diaryDir, '2026-10-23.md'), '今天在海边捡了贝壳');

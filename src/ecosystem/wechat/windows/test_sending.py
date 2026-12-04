@@ -9,6 +9,41 @@ from adapter import HomeBusy, MessageStore, flushOutgoing, watch
 
 
 class SendingTest(unittest.TestCase):
+    def test_outgoing_reads_and_each_send_get_separate_stall_deadlines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = MessageStore(root / 'state.sqlite')
+            config = dict(selfId='bot', moduleFile=str(root / 'wechat.json'), chats=[
+                dict(id='group@chatroom', name='家人'), dict(id='private', name='伙伴'),
+            ])
+            request = dict(id='read', accountId='bot', chatId='group@chatroom', limit=2)
+            job = dict(id='a' * 64, accountId='bot', chatId='private', messages=[
+                dict(type='text', text='第一句'), dict(type='text', text='第二句'),
+            ])
+            work = iter((dict(read=request, job=job), {}))
+            deadlines = []
+            try:
+                with patch('faulthandler.dump_traceback_later') as arm, patch('faulthandler.cancel_dump_traceback_later') as cancel, patch('adapter.postHome', return_value={}):
+                    def recordDeadline(label):
+                        deadlines.append((label, arm.call_count, cancel.call_count))
+
+                    def readRows(chatId, **_):
+                        recordDeadline(chatId)
+                        return []
+
+                    database = Mock()
+                    database.get_messages.side_effect = readRows
+                    flushOutgoing(config, database, store, lambda _, item: recordDeadline(item['text']),
+                                  poll=lambda _: next(work), report=lambda *_: None)
+
+                    self.assertEqual(list(dict.fromkeys(deadlines)), [
+                        ('group@chatroom', 1, 0), ('private', 2, 1), ('第一句', 3, 2), ('第二句', 4, 3),
+                    ])
+                    self.assertEqual(cancel.call_count, 4)
+                self.assertEqual(store.reply(job['id']), dict(id=job['id'], confirmed=2, status='sent'))
+            finally:
+                store.close()
+
     def test_pending_incoming_holds_only_its_own_chat_while_other_chats_and_outgoing_keep_running(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')

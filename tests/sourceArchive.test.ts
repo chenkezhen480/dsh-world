@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import { createSourceArchive, isCorruptSessionLog } from '../src/sourceArchive.ts';
+import { conversationRecordId } from '../src/archive.ts';
 import { createArchiveStore, type ArchiveStore } from '../src/store.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { consoleSources } from '../src/console/snapshot.ts';
@@ -36,6 +37,37 @@ function fixture(open: (id: string) => Promise<unknown>, stored: (id: string) =>
   return { archive: createSourceArchive(ctx, config, store), ctx, store, opened, forgotten, warned, errored };
 }
 const emptyLog = { header: {}, inheritedEventCount: 0, read: async () => ({ events: [] }), close: async () => {} };
+
+test('a moved session replays ordinary words and keeps legacy WeChat sends in the world that owns the delivery', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-source-legacy-wechat-'));
+  const options = { worldId: 'fish', agentPreset: 'companion', timeZone: 'UTC' };
+  const original = createArchiveStore({ ...options, root }), destination = createArchiveStore({ ...options, worldId: 'other', root });
+  t.after(async () => { original.close(); destination.close(); await rm(root, { recursive: true, force: true }); });
+  const header: SessionHeader = { id: SessionId('moved'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
+  const words = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '普通对话' }] });
+  const reply = createUserMessage({
+    source: {
+      kind: 'dsh-world-wechat-outgoing', form: 'recall',
+      identity: { channel: 'wechat', accountId: 'wxid_bot', conversationId: 'owner', conversationType: 'private', speakerId: 'wechat:wxid_bot' },
+      messages: [{ type: 'text', text: '原世界的微信正文' }],
+    },
+    content: [{ type: 'text', text: '已排队' }],
+  });
+  const time = Date.now() - 60_000, events: SessionEvent[] = [
+    { type: 'turn/start', seq: SessionSeq(0), time, data: { turn: 1 } } as SessionEvent,
+    ...[words, reply].map((data, index) => ({ type: 'user/message' as const, seq: SessionSeq(index + 1), time, surfaceOp: 'append' as const, data })),
+  ];
+  const ctx = { sessions: { get: () => undefined }, logger: { warn() {}, error() {} }, sessionPersistence: {
+    open: async () => ({ header, inheritedEventCount: 0, close: async () => {}, read: async (offset: number) => ({ events: events.slice(offset) }) }),
+  } } as unknown as Context;
+  original.registerDelivery(conversationRecordId('fish', header.id, reply.id), 1);
+  await createSourceArchive(ctx, options, original).schedule(header.id);
+  const receiving = createSourceArchive(ctx, { ...options, worldId: 'other' }, destination);
+  receiving.resumeAt(time + 1, false);
+  await receiving.schedule(header.id);
+  assert.ok((await original.readPage({ limit: 10 })).records.some(record => record.content.includes('原世界的微信正文')));
+  assert.deepEqual((await destination.readPage({ limit: 10 })).records.map(record => record.content), ['普通对话']);
+});
 
 test('a replay scheduled immediately after awaiting the previous one archives new words before flush succeeds', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-source-race-'));
@@ -73,16 +105,18 @@ test('a stored log replay uses the saved resume time and keeps the turn of the f
   t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
   const header: SessionHeader = { id: SessionId('cold'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
   const words = (seq: number, time: number, text: string): SessionEvent => ({ type: 'user/message', seq: SessionSeq(seq), time, surfaceOp: 'append', data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
+  const resumeAt = Date.now() + 60_000;
   const events: SessionEvent[] = [
-    { type: 'turn/start', seq: SessionSeq(0), time: 100, data: { turn: 1 } } as SessionEvent,
-    words(1, 199, 'paused'), words(2, 200, 'after resume'),
+    { type: 'turn/start', seq: SessionSeq(0), time: resumeAt - 100, data: { turn: 1 } } as SessionEvent,
+    words(1, resumeAt - 1, 'paused'), words(2, resumeAt, 'after resume'),
   ];
   const ctx = { sessions: { get: () => undefined }, logger: { warn() {}, error() {} }, sessionPersistence: {
     list: async () => [{ header }],
     open: async () => ({ header, inheritedEventCount: 0, close: async () => {}, read: async (offset: number, limit: number) => ({ events: events.slice(offset, offset + limit) }) }),
   } } as unknown as Context;
+  await store.commitRecords([], { sessionId: header.id, nextSeq: 1, turn: 1 });
   const archive = createSourceArchive(ctx, options, store);
-  archive.resumeAt(200, false);
+  archive.resumeAt(resumeAt, false);
   await archive.catchUp();
   const { records } = await store.readPage({ limit: 10 });
   assert.deepEqual(records.map(({ turnId, content }) => ({ turnId, content })), [{ turnId: 'cold:1', content: 'after resume' }]);
@@ -140,7 +174,7 @@ test('corrupt-source gaps reach world and console health without QQ while health
   assert.equal(world.faults().length, 1, 'a skipped source must remain visible as an archive gap');
   assert.match(world.faults()[0]!, /a.*归档.*system\/message/);
   const sources = consoleSources({ ctx, config, archive: store, names: () => ({ companion: '小鱼', partner: '伙伴' }),
-    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryTurns: () => 200, faults: world.faults });
+    life: () => undefined, diaryDir: tmpdir(), running: () => true, dailyBudget: () => undefined, memoryBlock: () => 200, faults: world.faults });
   assert.deepEqual((await sources.snapshot() as { health: string[] }).health, world.faults());
 });
 
@@ -189,9 +223,10 @@ test('a corrupt later page preserves committed words and resumes without duplica
   const store = createArchiveStore({ ...options, root });
   t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
   const header = (id: string): SessionHeader => ({ id: SessionId(id), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' });
-  const words = (seq: number, text: string): SessionEvent<'user/message'> => ({ type: 'user/message', seq: SessionSeq(seq), time: 1792758600000,
+  const resumeAt = Date.now() - 60_000, time = resumeAt - 1;
+  const words = (seq: number, text: string): SessionEvent<'user/message'> => ({ type: 'user/message', seq: SessionSeq(seq), time,
     surfaceOp: 'append', data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
-  const start = { type: 'turn/start', seq: SessionSeq(0), time: 1792758600000, data: { turn: 1 } } as SessionEvent;
+  const start = { type: 'turn/start', seq: SessionSeq(0), time, data: { turn: 1 } } as SessionEvent;
   const first = words(1, '坏页之前已归档'), second = words(2, '修复之后补归档'), healthy = words(1, '好会话照常归档');
   const reads: number[] = [];
   let broken = true, deleted = false;
@@ -210,13 +245,16 @@ test('a corrupt later page preserves committed words and resumes without duplica
       },
     },
   } as unknown as Context;
-  const archive = createSourceArchive(ctx, options, store);
+  let archive = createSourceArchive(ctx, options, store);
+  archive.resumeAt(resumeAt, false);
   await archive.catchUp(); await archive.flush();
   assert.equal(archive.faults().length, 1);
   assert.equal(store.progress('a').nextSeq, 2, 'the failed page must not advance progress');
   assert.equal((await store.readPage({ limit: 10 })).records.length, 2, 'healthy and already committed words survive');
   assert.deepEqual(reads, [0, 2]);
   broken = false; reads.length = 0;
+  archive = createSourceArchive(ctx, options, store);
+  archive.resumeAt(resumeAt, false);
   await archive.schedule('a'); await archive.flush();
   assert.deepEqual(reads, [2, 3]);
   assert.equal(store.progress('a').nextSeq, 3);

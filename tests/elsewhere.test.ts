@@ -32,7 +32,11 @@ test('news from elsewhere is told once per change, a place she caught up with is
   assert.equal(elsewhere.take(session, now), undefined, 'the same news is not told twice');
   assert.match(elsewhere.take(other, now)!, /3 条/, 'each session is told for itself');
   pending = [group(5, '10:02')];
-  assert.match(elsewhere.take(session, now)!, /5 条/, 'more messages are news, with the running count');
+  const alarm = elsewhere.prepare(session, now, groups => groups.flatMap(group => group.news.map(item => item.text)).join('\n'));
+  assert.equal(alarm.text, '微信群「家人」5 条我还没看到，最后是爸爸');
+  assert.match(elsewhere.prepare(session, now).text!, /5 条/, 'an abandoned wake leaves the news pending');
+  alarm.commit();
+  assert.equal(elsewhere.take(session, now), undefined, 'alarm formatting shares the regular notice position');
   pending = [];
   assert.equal(elsewhere.take(session, now), undefined);
   pending = [group(5, '10:02')];

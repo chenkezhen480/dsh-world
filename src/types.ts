@@ -19,6 +19,8 @@ export interface WorldConfig {
   fallbackWakeTime?: string;
   /** Her own 「我」 file, part of the world prompt; defaults to `<world>/room/我.md`, or the `我是谁.md` an older world has. */
   selfFile?: string;
+  /** Maximum characters of 「我」 injected into the world prompt. Defaults to 5,000. */
+  selfMaxChars?: number;
   /** Her name (home title, notifications, memory labels); TA when unset. */
   companionName?: string;
   /** What she calls her partner in the plugin's own words; 伙伴 when unset. */
@@ -29,7 +31,7 @@ export interface WorldConfig {
   worldPromptFile?: string;
   /** The alarm wording template; defaults to `<world>/alarm.md` when it exists, else the shipped one. */
   alarmTemplateFile?: string;
-  /** Where her words go outside DSH: replies to bridged words, the busy notice, reach_out. */
+  /** Where replies to bridged words and busy notices go outside DSH. */
   outlets?: OutletConfig[];
   /** Runs the bridge: a local app may hand her partner's words to her home. */
   bridge?: boolean;
@@ -51,19 +53,11 @@ export interface WorldConfig {
     forwardOwn?: boolean;
     /** 白名单号码的备注（比如 { "100100100": "小林" }），只影响面板显示，不参与任何判定。 */
     aliases?: Record<string, string>;
-    /** SnowLuma 装在哪；空着就靠猜（D:\SnowLuma、C:\SnowLuma、~/SnowLuma）。 */
-    snowlumaHome?: string;
-    /** 看门狗：通道开着时盯住 wsUrl 的端口，不通且没有实例时按 snowlumaHome 拉起。默认开。 */
-    supervise?: boolean;
     /** 阳台：让这台机器上别的程序能跟家里说话（一行一条 JSON 的 WebSocket）。port 为 0 就不开。 */
     bridge?: { port?: number; token?: string; title?: string; contextMessages?: number };
   };
   /** With `wechat`, run the Windows adapter for as long as the module runs; naming both here is the standing permission for it to send (`--allow-send`). */
   wechatAdapter?: { python?: string; config?: string };
-  /** reach_out also shows a system notification (Windows only); on by default. */
-  toast?: boolean;
-  /** The desktop's notification identity (AppUserModelID); found in the Start menu when absent. */
-  toastAppId?: string;
   /** Names besides this machine the console and the bridge answer to (a LAN address or domain behind a reverse proxy). */
   allowedHosts?: string[];
   // 外面那个 qq-bridge 进程在 2026-10-27 拆掉了，它的五个配置键（qqBridgeDir/Port/Node/AutoStart/
@@ -80,6 +74,7 @@ export interface ConversationRecord extends Partial<SpeakerIdentity> {
   turnId: string;
   role: 'user' | 'assistant';
   occurredAt: string;
+  sentAt?: string;
   content: string;
   status: 'complete' | 'interrupted';
   wechatDelivery?: DeliveryState;

@@ -106,7 +106,7 @@ export class OneBotWsClient {
   private rejectOpening: ((err: Error) => void) | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
-  private closedByUser = false;
+  private lifecycle: 'active' | 'closed' | 'disposed' = 'closed';
   private seq = 0;
   private readonly pending = new Map<string, PendingRequest>();
 
@@ -122,9 +122,10 @@ export class OneBotWsClient {
   }
 
   connect(): Promise<void> {
+    if (this.lifecycle === 'disposed') return Promise.reject(new OneBotConnectionError('OneBot WebSocket client disposed'));
     if (this.opening) return this.opening;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) return Promise.resolve();
-    this.closedByUser = false;
+    this.lifecycle = 'active';
     const headers = this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : undefined;
     const target = appendAccessToken(this.url, this.accessToken);
     const socket = new SafeSocket(target, headers ? { headers } : undefined);
@@ -170,7 +171,7 @@ export class OneBotWsClient {
         settle(err);
         this.rejectAllPending(err);
         this.onClose?.({ ...(code !== undefined ? { code } : {}), reason });
-        if (!this.closedByUser) this.scheduleReconnect();
+        this.scheduleReconnect();
       });
     });
 
@@ -178,8 +179,13 @@ export class OneBotWsClient {
     return opened;
   }
 
+  dispose(code = 1000, reason = 'normal'): void {
+    this.lifecycle = 'disposed';
+    this.close(code, reason);
+  }
+
   close(code = 1000, reason = 'normal'): void {
-    this.closedByUser = true;
+    if (this.lifecycle !== 'disposed') this.lifecycle = 'closed';
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -274,14 +280,14 @@ export class OneBotWsClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer || this.closedByUser) return;
+    if (this.reconnectTimer || this.lifecycle !== 'active') return;
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * 2 ** Math.min(this.reconnectAttempts, 10));
     this.reconnectAttempts += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect().catch(error => {
         this.onError?.(error instanceof Error ? error : new Error(String(error)));
-        if (!this.closedByUser) this.scheduleReconnect();
+        this.scheduleReconnect();
       });
     }, delay);
     this.reconnectTimer.unref?.();

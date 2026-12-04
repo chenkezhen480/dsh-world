@@ -1,5 +1,4 @@
 import { insideDir } from '../worldScope.ts';
-import type { ActivityRecord } from './types.ts';
 
 const shells = new Set(['pwsh', 'bash', 'powershell', 'shell']);
 const pathKeys = new Set(['path', 'file_path', 'filePath', 'paths', 'cwd', 'directory', 'dir', 'target', 'source', 'destination', 'root', 'folder']);
@@ -13,17 +12,10 @@ export function collectPaths(value: unknown, keyed: boolean, out: string[]): str
   return out;
 }
 
-/**
- * Tools whose arguments mean nothing to a reader, said in words instead.
- *
- * Her alarm quotes the last call of the window, and for a tool without a file path that quote used to be
- * half a JSON object (`{"chatId": "wxid_...", "messa`). She read that on 2026-10-27 and asked for a
- * sentence. Anything not listed here keeps the old behaviour, so this table can stay short.
- */
+/** Tools whose arguments mean nothing to a reader, said in words for the activity log. */
 const spoken: Record<string, (args: Record<string, unknown>) => string | undefined> = {
   wechat_send: () => '给微信那边发了消息',
   wechat_chats: () => '看了看微信能发给谁',
-  wechat_delivery: () => '查了一条微信送到没有',
   wechat_history: () => '翻了翻微信的聊天记录',
   wechat_image: () => '看了一张微信群里的图片',
   sticker_search: () => '翻了翻表情库',
@@ -59,27 +51,4 @@ export function summarizeCall(tool: string, argumentsJson: string, roomDir: stri
   if (sentence !== undefined) return { summary: clip(sentence), outside: false };
   const paths = collectPaths(args, false, []);
   return { summary: clip(paths.length ? paths.join(', ') : argumentsJson), outside: paths.some(path => !insideDir(roomDir, path)) };
-}
-
-/**
- * What she actually did between `since` and `now`, in one line she can hold against the note she wrote.
- *
- * She asked for this (2026-10-26): an alarm that only repeats her own promise lets her believe she kept
- * it. Counting her calls and naming the last thing she touched turns "歇着" into a claim that can fail.
- * Empty string means "nothing to say" — the caller drops the sentence rather than print an empty one.
- */
-export function summarizeSince(records: readonly ActivityRecord[], sinceIso: string, now: Date): string {
-  const from = Date.parse(sinceIso);
-  const until = now.getTime();
-  if (!Number.isFinite(from)) return '';
-  const mine = records.filter(record => {
-    const at = Date.parse(record.time);
-    return Number.isFinite(at) && at >= from && at <= until;
-  });
-  if (!mine.length) return '这段时间我没动过手。';
-  const tools = [...new Set(mine.map(record => record.tool))];
-  const shown = tools.slice(0, 3).join('、') + (tools.length > 3 ? ` 等 ${tools.length} 种` : '');
-  const last = mine[mine.length - 1]!;
-  const touched = Array.from(last.summary).slice(0, 40).join('').trim();
-  return `这段时间我动了 ${mine.length} 次手（${shown}）${touched ? `，最后一次是：${touched}` : ''}。`;
 }

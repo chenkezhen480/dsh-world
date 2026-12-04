@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +63,15 @@ test('without the room package installed the route says so, and a broken install
   const broken = await get(`${ROOM}/`, {}, 'GET', () => { throw new Error('package.json is not JSON'); });
   assert.equal(broken.status, 500);
   assert.match(JSON.parse(String(broken.body)).error, /小屋读不出来：package\.json is not JSON/);
+});
+test('the room route refuses a linked subdirectory outside the package', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-room-links-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'room'), outside = join(dir, 'outside');
+  mkdirSync(root); mkdirSync(outside);
+  writeFileSync(join(outside, 'asset.js'), 'outside');
+  symlinkSync(outside, join(root, 'external'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal((await get(`${ROOM}/external/asset.js`, {}, 'GET', () => root)).status, 404);
 });
 
 test('the room route answers byte ranges, so her clips can be seeked', async () => {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createPackageInstaller, meetsRange, type HostInstaller } from '../src/packageInstall.ts';
+import { installedRoom, roomStatus } from '../src/console/room.ts';
 
 const PKG = { name: 'dsh-world-room', label: '小屋' };
 
@@ -13,7 +14,7 @@ test('package availability needs no package operation, while a missing package i
   let exists = true, calls = 0; const args: string[][] = [];
   const host: HostInstaller = {
     withFileLock: async (_path, work) => work(), writeFileAtomic: async (file, bytes) => { await writeFile(file, bytes); },
-    runProfilePnpm: async (_profile, values, options) => { calls++; args.push(values); assert.equal((options.env as Record<string, string>).npm_config_ignore_scripts, 'true'); return { exitCode: 0, output: '', incompatible: [] }; },
+    runProfilePnpm: async (_profile, values, options) => { calls++; args.push(values); if (values[0] === 'add') exists = true; assert.equal((options.env as Record<string, string>).npm_config_ignore_scripts, 'true'); return { exitCode: 0, output: '', incompatible: [] }; },
   };
   const pkg = createPackageInstaller({ ...PKG, available: () => exists, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node', args: ['host-pnpm.mjs'] } }), loadHost: async () => host, signal: new AbortController().signal });
   assert.equal(await pkg.ensure(), false); assert.equal(calls, 0);
@@ -24,6 +25,31 @@ test('package availability needs no package operation, while a missing package i
   assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
   assert.ok(args[1]!.includes('--ignore-scripts')); assert.ok(args[1]!.includes('--config.engine-strict=true'));
 });
+test('a retry waits for the pending install even if pnpm has already linked a ready-looking package', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-pending-')); t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'package.json'), '{"private":true}');
+  let linked!: () => void, finish!: () => void;
+  const linkedPromise = new Promise<void>(resolve => { linked = resolve; });
+  const finishPromise = new Promise<void>(resolve => { finish = resolve; });
+  let available = false;
+  const host: HostInstaller = {
+    withFileLock: async (_path, work) => work(), writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
+    runProfilePnpm: async (_profile, args) => {
+      if (args[0] === '--version') return { exitCode: 0, output: '10' };
+      available = true;
+      linked();
+      await finishPromise;
+      return { exitCode: 1, output: 'late install error' };
+    },
+  };
+  const pkg = createPackageInstaller({ ...PKG, available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
+  const first = assert.rejects(pkg.ensure(), /late install error/);
+  await linkedPromise;
+  const retry = assert.rejects(pkg.ensure(), /late install error/);
+  finish();
+  await Promise.all([first, retry]);
+});
+
 test('a rejected or cancelled install restores the profile and does not mark package ready', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-fail-')); t.after(() => rm(root, { recursive: true, force: true }));
   const file = join(root, 'package.json'), original = '{"dependencies":{"dsh-world":"1.0.0"}}'; await writeFile(file, original);
@@ -38,6 +64,59 @@ test('a rejected or cancelled install restores the profile and does not mark pac
   const cancelled = new AbortController(); cancelled.abort(new Error('disposed'));
   const stopped = createPackageInstaller({ ...PKG, available: () => false, profile: () => ({ dir: root, name: 'test' }), loadHost: async () => host, signal: cancelled.signal });
   await assert.rejects(stopped.ensure(), /disposed/);
+});
+
+for (const kind of ['new install', 'existing directory', 'existing link', 'missing page after pnpm success'] as const) test(`a failed room install rolls back the package entry and can retry (${kind})`, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-room-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'package.json'), lock = join(root, 'pnpm-lock.yaml');
+  const room = join(root, 'node_modules', PKG.name);
+  const versionFile = join(room, 'package.json'), page = join(room, 'index.html');
+  const linked = join(root, 'existing-local-room');
+  const previousVersion = kind === 'existing directory' || kind === 'existing link' ? '0.0.9' : undefined;
+  const profile = { dir: root, name: 'test', packageManager: { command: 'host-node' } };
+  const original = JSON.stringify({ dependencies: previousVersion ? { [PKG.name]: previousVersion } : {} });
+  await writeFile(file, original);
+  await writeFile(lock, 'original-lock');
+  if (previousVersion) {
+    const previous = kind === 'existing link' ? linked : room;
+    await mkdir(previous, { recursive: true });
+    await writeFile(join(previous, 'package.json'), JSON.stringify({ version: previousVersion }));
+    await writeFile(join(previous, 'index.html'), 'original room');
+    if (kind === 'existing link') {
+      await mkdir(join(root, 'node_modules'));
+      await symlink(linked, room, 'junction');
+    }
+  }
+  let attempts = 0;
+  const host: HostInstaller = {
+    withFileLock: async (_path, work) => work(),
+    writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
+    runProfilePnpm: async (_profile, args) => {
+      if (args[0] === '--version') return { exitCode: 0, output: '10' };
+      attempts++;
+      await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '0.1.0' } }));
+      await writeFile(lock, 'changed-lock');
+      await mkdir(room, { recursive: true });
+      await writeFile(versionFile, '{"version":"0.1.0"}');
+      if (attempts === 1 && kind === 'missing page after pnpm success') return { exitCode: 0, output: '' };
+      await writeFile(page, 'new room');
+      return attempts === 1 ? { exitCode: 1, output: 'pnpm failed after updating node_modules' } : { exitCode: 0, output: '' };
+    },
+  };
+  const status = () => roomStatus(() => installedRoom(root));
+  const installer = () => createPackageInstaller({ ...PKG, available: () => status().current, profile: () => profile, signal: new AbortController().signal, loadHost: async () => host });
+  await assert.rejects(installer().ensure(), kind === 'missing page after pnpm success' ? /未就绪/ : /pnpm failed/);
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal(await readFile(lock, 'utf8'), 'original-lock');
+  assert.equal(status().current, false);
+  assert.equal(status().version, previousVersion);
+  if (previousVersion) assert.equal(await readFile(page, 'utf8'), 'original room');
+  if (kind === 'existing link') assert.ok(await readlink(room));
+  assert.equal(await installer().ensure(), true, 'a fresh installer retries after the failure');
+  assert.equal(attempts, 2);
+  assert.equal(status().version, '0.1.0');
+  assert.equal(await readFile(page, 'utf8'), 'new room');
+  if (kind === 'existing link') assert.equal(await readFile(join(linked, 'index.html'), 'utf8'), 'original room', 'the link target is untouched');
 });
 
 test('cancellation after the package operation restores both manifest and existing lockfile', async t => {
@@ -73,8 +152,9 @@ test('the room page installs the same way, at the version range dsh-world asks f
   const root = await mkdtemp(join(tmpdir(), 'room-package-')); t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'package.json'), '{"private":true}');
   const args: string[][] = [];
-  const host: HostInstaller = { withFileLock: async (_path, work) => work(), writeFileAtomic: async () => {}, runProfilePnpm: async (_profile, values) => { args.push(values); return { exitCode: 0, output: '' }; } };
-  const room = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => false, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
+  let available = false;
+  const host: HostInstaller = { withFileLock: async (_path, work) => work(), writeFileAtomic: async () => {}, runProfilePnpm: async (_profile, values) => { args.push(values); if (values[0] === 'add') available = true; return { exitCode: 0, output: '' }; } };
+  const room = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
   assert.equal(await room.ensure(), true);
   assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
   const missing = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });

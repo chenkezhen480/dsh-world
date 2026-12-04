@@ -1,8 +1,9 @@
 // src/ecosystem/computer/procedures/library.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { errorText, type Faults } from '../../../faults.ts';
 import { durableWrite } from '../../../life/lifeStore.ts';
+import { insideDir } from '../../../worldScope.ts';
 import { ENTRY_NAME, entryName, GUIDE_NAME, parseProcedure, procedurePath, ProcedureError, UNSORTED, type Procedure } from './format.ts';
 import { MAX_FALLBACK, type KeptVersion } from './run.ts';
 
@@ -29,8 +30,20 @@ export function createProcedureLibrary(dir: string, deps: { faults?: Faults } = 
   const runs = new Map<string, RunNote>();
   const faulted = new Set<string>();
   let cache: { revision: string; list: StoredProcedure[] } | undefined;
+  function directory(path: string): boolean {
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
+      || !lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
+    return insideDir(realpathSync(dir), realpathSync(path));
+  }
+  function regularFile(file: string): boolean {
+    if (!directory(dirname(file))) throw new ProcedureError('操作目录路径无效');
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isFile() || !insideDir(realpathSync(dir), realpathSync(file))) throw new ProcedureError('操作文件路径无效');
+    return true;
+  }
   // Sorted, so the catalog and the console list her operations the same way on every disk.
-  const entries = (at: string) => { try { return readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0); } catch { return []; } };
+  const entries = (at: string) => { try { return directory(at) ? readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : []; } catch { return []; } };
   const folders = () => entries(dir).filter(entry => entry.isDirectory() && ENTRY_OK(entry.name)).map(entry => entry.name).sort();
   /** Every operation file with its category; folders first, then the flat files, so a saved one shadows a flat one. */
   const files = () => [
@@ -38,26 +51,34 @@ export function createProcedureLibrary(dir: string, deps: { faults?: Faults } = 
     ...entries(dir).filter(entry => entry.isFile() && OWN_FILE.test(entry.name)).map(entry => ({ category: UNSORTED, base: entry.name, file: join(dir, entry.name), label: entry.name })),
   ];
   const revision = () => files().flatMap(({ file }) => {
-    try { const { mtimeMs, size } = statSync(file); return [`${file}:${mtimeMs}:${size}`]; } catch { return []; } // deleted between listing and stat
+    try { if (regularFile(file)) { const { mtimeMs, size } = statSync(file); return [`${file}:${mtimeMs}:${size}`]; } } catch { /* deleted or replaced between listing and stat */ }
+    return [];
   }).join('|');
   /** The `<name>.v<n>.<ext>` numbers in a folder, highest first. */
   const keptNumbers = (folder: string, name: string, ext: string) => {
     const pattern = new RegExp(`^${name}\\.v(\\d+)\\.${ext}$`, 'u');
-    return entries(folder).map(entry => Number(pattern.exec(entry.name)?.[1] ?? 0)).filter(Boolean).sort((a, b) => b - a);
+    return entries(folder).filter(entry => entry.isFile()).map(entry => Number(pattern.exec(entry.name)?.[1] ?? 0)).filter(Boolean).sort((a, b) => b - a);
   };
   /** Writes `file`, first keeping what it replaces as the next version in its folder. Returns the new version number. */
   function replace(folder: string, name: string, ext: string, content: string): number {
+    mkdirSync(dir, { recursive: true });
+    if (!directory(dir)) throw new ProcedureError('操作目录路径无效');
     mkdirSync(folder, { recursive: true });
+    if (!directory(folder)) throw new ProcedureError('操作分类目录路径无效');
     const file = join(folder, `${name}.${ext}`);
     // Numbering continues after the highest kept version, so a gap or a deleted file never makes a save overwrite one.
     const highest = keptNumbers(folder, name, ext)[0] ?? 0;
-    const replaced = existsSync(file);
-    if (replaced) durableWrite(join(folder, `${name}.v${highest + 1}.${ext}`), readFileSync(file, 'utf8'));
+    const replaced = regularFile(file);
+    if (replaced) {
+      const backup = join(folder, `${name}.v${highest + 1}.${ext}`);
+      if (regularFile(backup)) throw new ProcedureError('操作版本已经存在');
+      durableWrite(backup, readFileSync(file, 'utf8'));
+    }
     durableWrite(file, content);
     // Only on a save, and only this name: nothing is tidied that she did not just replace.
     for (const old of keptNumbers(folder, name, ext).slice(MAX_FALLBACK)) {
       const key = `procedure-old:${name}.v${old}.${ext}`;
-      try { rmSync(join(folder, `${name}.v${old}.${ext}`)); deps.faults?.clear(key); }
+      try { const oldFile = join(folder, `${name}.v${old}.${ext}`); if (regularFile(oldFile)) rmSync(oldFile); deps.faults?.clear(key); }
       catch (error) { deps.faults?.set(key, `旧版本 ${name}.v${old}.${ext} 没能删掉：${errorText(error)}`); }
     }
     cache = undefined;
@@ -71,6 +92,7 @@ export function createProcedureLibrary(dir: string, deps: { faults?: Faults } = 
       const key = `procedure:${label}`;
       seen.add(key);
       try {
+        if (!regularFile(file)) continue;
         const procedure = parseProcedure(JSON.parse(readFileSync(file, 'utf8')), category);
         if (`${procedure.name}.json` !== base) throw new ProcedureError(`文件名应该是 ${procedure.name}.json`);
         if (procedure.category !== category) throw new ProcedureError(`分类应该是 ${category}，或者把文件挪进 ${procedure.category} 文件夹`);
@@ -90,11 +112,11 @@ export function createProcedureLibrary(dir: string, deps: { faults?: Faults } = 
     get: (path: string) => find(path)?.procedure,
     /** Categories with an operation or a note of hers, by name; `guide` is her `目录.md`, or empty. */
     categories(): Category[] {
-      const names = new Set([...list().map(entry => entry.procedure.category), ...folders().filter(name => existsSync(join(dir, name, GUIDE_FILE)))]);
+      const names = new Set([...list().map(entry => entry.procedure.category), ...folders().filter(name => entries(join(dir, name)).some(entry => entry.isFile() && entry.name === GUIDE_FILE))]);
       return [...names].sort().map(name => {
         const file = join(dir, name, GUIDE_FILE);
         let guide = '';
-        try { guide = existsSync(file) ? readFileSync(file, 'utf8') : ''; } catch { /* unreadable: shown as no note */ }
+        try { if (regularFile(file)) guide = readFileSync(file, 'utf8'); } catch { /* unreadable: shown as no note */ }
         return { name, guide };
       });
     },
@@ -109,7 +131,9 @@ export function createProcedureLibrary(dir: string, deps: { faults?: Faults } = 
       const seen = new Set([JSON.stringify(stored.procedure)]);
       return keptNumbers(folder, name, 'json').flatMap(version => {
         try {
-          const procedure = parseProcedure(JSON.parse(readFileSync(join(folder, `${name}.v${version}.json`), 'utf8')), stored.procedure.category);
+          const file = join(folder, `${name}.v${version}.json`);
+          if (!regularFile(file)) return [];
+          const procedure = parseProcedure(JSON.parse(readFileSync(file, 'utf8')), stored.procedure.category);
           const key = JSON.stringify(procedure);
           if (seen.has(key)) return [];
           seen.add(key);

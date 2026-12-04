@@ -41,17 +41,17 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
 
 test('the memory tools reach every world session with no life line at all, not other presets, and a lookup goes end to end', async t => {
   const s = await setup(t, (request, index) => index === 0 ? call('memory_find', { query: '潮汐' }) : index === 1 ? call('memory_read', { ref: JSON.parse(lastToolResult(request)).items[0].ref }) : textResponse('好'));
-  await s.store.commitRecords([record('a1', { content: '我们聊过潮汐', sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
+  await s.store.commitRecords([record('a1', { role: 'user', speakerName: '老周', occurredAt: '2026-11-26T12:00:00Z', content: '我们聊过潮汐', sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests[0]!), ['memory_find', 'memory_image', 'memory_read']);
-  // She built her own index for the rest of her room, rebuilt after every write, because nothing said where this one stops.
-  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /只看日记文件夹里的，不进子文件夹；房间里别的文件不在这里，用 grep 照字面找/);
-  // When to look is said by situation, not by a feeling: she said 「从没发过朋友圈」 sure she remembered, and had posted two.
-  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /^什么时候查：对方提到一个人、一样东西或一件以前的事.*要说「没有」「从没」「第一次」「不认识」之前，也先查一次/);
+  assert.equal(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description, '翻找以前的聊天、日记和认识页。`query` 填 1 到 5 个空格隔开的词；想按时间或种类翻看，可以不填词。要看整段原话时用 memory_read。');
   const found = JSON.parse(lastToolResult(s.requests[1]!));
   assert.equal(found.items[0].kind, 'conversation'); assert.equal(found.coverage, undefined, 'a ready index adds nothing to the result'); assert.equal(found.items[0].text, '我们聊过潮汐');
-  assert.equal(JSON.parse(lastToolResult(s.requests[2]!)).content, '我们聊过潮汐');
+  const read = JSON.parse(lastToolResult(s.requests[2]!));
+  assert.equal(read.content, '我们聊过潮汐');
+  assert.deepEqual([found.items[0].time, read.time], ['2026-11-26 21:00:00+09:00', '2026-11-26 21:00:00+09:00']);
+  assert.deepEqual([found.items[0].who, read.who], ['老周', '老周']);
   const other = await create(s.ctx, 'elsewhere', 'other');
   other.followup(user('hi')); await other.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests.at(-1)!), []);
@@ -76,6 +76,30 @@ test('invalid arguments and unreadable refs come back as tool errors, not as emp
   agent.followup(user('想想')); await agent.whenIdle();
   assert.match(lastToolResult(s.requests[1]!), /limit 必须是 1 到 8 的整数/);
   assert.match(lastToolResult(s.requests[2]!), /引用无效/);
+});
+
+test('after a source changes, both pagination and the old reference tell how to start again', async t => {
+  let ref: string;
+  const s = await setup(t, (request, index) => {
+    if (index === 0) return call('memory_find', { limit: 1 });
+    if (index === 1) {
+      const page = JSON.parse(lastToolResult(request));
+      ref = page.items[0].ref;
+      return (async function* () {
+        await s.store.updateRecord('second', () => ({ content: '改过了' }));
+        yield* call('memory_find', { limit: 1, cursor: page.nextCursor }, 'older');
+      })();
+    }
+    if (index === 2) return call('memory_read', { ref });
+    return textResponse('好');
+  });
+  await s.store.commitRecords([record('first', { occurredAt: '2026-11-25T12:00:00Z' }), record('second', { occurredAt: '2026-11-26T12:00:00Z' })]);
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('想想')); await agent.whenIdle();
+  assert.match(lastToolResult(s.requests[2]!), /去掉 cursor.*重新/);
+  assert.doesNotMatch(lastToolResult(s.requests[2]!), /cursorExpired/);
+  assert.match(lastToolResult(s.requests[3]!), /memory_find.*新 ref/);
+  assert.doesNotMatch(lastToolResult(s.requests[3]!), /sourceChanged/);
 });
 
 test('leaving the workspace removes the tools, and a lookup that is waiting while the session leaves returns nothing', async t => {
@@ -128,7 +152,9 @@ test('a lookup returns complete items, caps each page at eight, and says exactly
   const last = JSON.parse(lastToolResult(s.requests[3]!));
   assert.deepEqual([found, second, last].map(page => [page.items.length, page.remaining]), [[8, 4], [3, 1], [1, 0]]);
   assert.ok(found.nextCursor);
+  assert.match(found.note, /还有 4 条.*cursor/);
   assert.equal(last.nextCursor, undefined);
+  assert.equal(last.note, undefined);
   assert.equal(found.items[0].text, content);
   for (const key of ['sourceId', 'timeBasis', 'current', 'search']) assert.ok(!(key in found.items[0]) && !(key in found), key);
 });
@@ -142,14 +168,13 @@ test('what was said in the turn under way is not found again while it lasts, and
   ]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('你看')); await agent.whenIdle();
-  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /这一轮里说的话就在眼前，不在结果里/);
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)).items.map((item: { text: string }) => item.text), ['老周是我大学室友']);
   agent.followup(user('再看')); await agent.whenIdle();
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[3]!)).items.map((item: { text: string }) => item.text), ['今晚跟老周吃火锅去了', '老周是我大学室友']);
   assert.equal(s.errors.length, 0);
 });
 
-test('several words come back best first, a partial match says which words it lacks, and the tool says how words count', async t => {
+test('several words come back best first, and a partial match says which words it lacks', async t => {
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '老周 火锅' }) : index === 1 ? call('memory_find', { query: '吃 鱼' }) : textResponse('好'));
   await s.store.commitRecords([
     record('m1', { content: '老周说想你', sourceSessionId: 'earlier', turnId: 'earlier:2', occurredAt: '2026-11-26T12:00:00.000Z' }),
@@ -157,7 +182,6 @@ test('several words come back best first, a partial match says which words it la
   ]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
-  assert.match(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description!, /几个词用空格隔开（最多 5 个）：同一处都有的排前面（日记、认识按小节，聊天按一句），只中了一部分的排后面，并用 missing 标出没中的词/);
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)).items.map((item: { text: string; missing?: string[] }) => [item.text, item.missing]), [['和老周吃火锅', undefined], ['老周说想你', ['火锅']]]);
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)).items.map((item: { text: string; missing?: string[] }) => [item.text, item.missing]), [['和老周吃火锅', ['鱼']]], 'one word right of two is still found, and says so');
   assert.equal(s.errors.length, 0);

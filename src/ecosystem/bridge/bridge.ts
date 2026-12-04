@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
-import { durableWrite } from '../../life/lifeStore.ts';
+import { writePrivateFile } from '../../life/lifeStore.ts';
 import { errorText, Faults } from '../../faults.ts';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
 import { busyText, pushOf, type Outlet, type Push, type PushKind } from '../shared/outlets.ts';
@@ -31,7 +31,7 @@ export interface BridgeDeps {
   name?: string;
 }
 interface Tracked { id: string; sessionId: string; admitted: boolean; finalText?: string; timer?: unknown }
-const labels = (name: string): Record<PushKind, string> => ({ reply: `${name}的回复`, busy: `「${name}在忙」`, reach: `${name}找你的话` });
+const labels = (name: string): Record<PushKind, string> => ({ reply: `${name}的回复`, busy: `「${name}在忙」` });
 
 /**
  * A local app's way into her home: its words arrive as her partner's own (source `user`). The final
@@ -95,7 +95,7 @@ export function createBridge(deps: BridgeDeps) {
       }
     }));
     try {
-      durableWrite(deps.file, JSON.stringify({ origin: deps.origin(), ...bridgePaths(deps.prefix), token, pid: process.pid, startedAt: clock().toISOString(), name }, null, 2));
+      writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), ...bridgePaths(deps.prefix), token, pid: process.pid, startedAt: clock().toISOString(), name }, null, 2));
       faults.clear('file');
     } catch (error) { faults.set('file', `bridge.json 没能写入，外面的程序找不到家：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -119,7 +119,7 @@ export function createBridge(deps: BridgeDeps) {
     try { agent = await deps.home(); }
     catch (error) { faults.set('home', `从外面送来的话没进家：${errorText(error)}`); ctx.logger.error(error); throw new HomeUnavailable(errorText(error), { cause: error }); }
     if (stopped) throw new HomeUnavailable('the bridge is stopped');
-    const words = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+    const words = createUserMessage({ source: { kind: 'user', bridgeInput: true }, content: [{ type: 'text', text }] });
     // Tracked first: steering can admit the words before it returns.
     track(words.id, agent.id);
     try {

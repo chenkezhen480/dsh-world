@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 
@@ -25,8 +26,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   mutedUntil: '',
   forwardOwn: true,
   aliases: { '100': '小明', '200': '测试群' },
-  snowlumaHome: '',
-  supervise: false,
   bindHomeSession: 'none',
   bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
   ...over,
@@ -60,6 +59,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   const qzones: string[] = [];
   const recalls: string[] = [];
   const reacts: Array<{ messageId: string; emojiId: string }> = [];
+  const partnerSends: [string, boolean][] = [];
   let historyCalls = 0;
   let historyFail = false;
   let historySequence: number[] = [];
@@ -100,7 +100,9 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
     roomDir,
     inWorld: session => session.id === homeAgent.id,
     home: async () => homeAgent,
-    config: () => configOf({ autoReply: false, groupTrigger: 'all' }),
+    config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
+    partnerSent: (text, _at, proactive) => partnerSends.push([text, proactive]),
+    partnerAlarmHint: () => '（可以用 plan_next 定近点。）',
     logger: quiet,
     transport: transportFactory,
   });
@@ -136,9 +138,14 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.match(newsBefore[0]!.text, /QQ 群「测试群」1 条我还没看到，最后是群友A/);
 
   const chatsRes = JSON.parse(await qqChats.execute({}, toolCtx()) as string);
-  assert.equal(chatsRes.chats.length, 2);
+  assert.equal(chatsRes.chats.length, 3);
   assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '200').unread, 1);
   assert.equal(chatsRes.chats.find((c: { id: string }) => c.id === '100').isOwner, true);
+  const firstChat = JSON.parse(await qqChats.execute({ limit: 1 }, toolCtx()) as string);
+  const nextChat = JSON.parse(await qqChats.execute({ limit: 1, offset: 2 }, toolCtx()) as string);
+  assert.deepEqual([firstChat.chats[0].id, firstChat.hasMore], ['100', true]);
+  assert.match(firstChat.note, /offset 填成 1/);
+  assert.deepEqual([nextChat.chats[0].id, nextChat.hasMore, nextChat.note], ['200', false, undefined]);
 
   // qq_history reads via OneBot & clears unread
   const hist1 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
@@ -151,6 +158,7 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   historySequence = [4, 7, 9];
   const firstPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1 }, toolCtx()) as string);
   assert.equal(firstPage.nextBeforeSeq, '9');
+  assert.match(firstPage.note, /nextBeforeSeq.*beforeSeq/);
   const nextPage = JSON.parse(await qqHistory.execute({ targetId: '200', limit: 1, beforeSeq: firstPage.nextBeforeSeq }, toolCtx()) as string);
   assert.deepEqual(nextPage.messages.map(({ id }: { id: string }) => id), ['h7']);
   assert.equal(nextPage.nextBeforeSeq, '7');
@@ -167,10 +175,16 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   await assert.rejects(() => qqMembers.execute({ groupId: '999' }, toolCtx()), /不在白名单/);
 
   // qq_send: message, poke, qzone
-  await qqSend.execute({ action: 'message', kind: 'group', targetId: '200', text: '我来接话了' }, toolCtx());
+  const groupSend = await qqSend.execute({ action: 'message', kind: 'group', targetId: '200', text: '我来接话了' }, toolCtx());
+  const ownerSend = await qqSend.execute({ action: 'message', kind: 'private', targetId: '100', text: '吃了吗' }, toolCtx());
+  const otherSend = await qqSend.execute({ action: 'message', kind: 'private', targetId: '101', text: '你好' }, toolCtx());
   await qqSend.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, toolCtx());
   await qqSend.execute({ action: 'qzone', text: '今天天气不错' }, toolCtx());
-  assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }]);
+  assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }, { kind: 'private', to: '100', parts: '吃了吗' }, { kind: 'private', to: '101', parts: '你好' }]);
+  assert.match(ownerSend as string, /plan_next/);
+  assert.doesNotMatch(groupSend as string, /plan_next/);
+  assert.doesNotMatch(otherSend as string, /plan_next/);
+  assert.deepEqual(partnerSends, [['吃了吗', true]]);
   assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
   assert.deepEqual(qzones, ['今天天气不错']);
 
@@ -197,13 +211,125 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   await assert.rejects(() => qqFile.execute({ path: outsideFile }, toolCtx()), /已存到/);
   await assert.rejects(() => qqFile.execute({ path: 'https://example.com/a.txt' }, toolCtx()), /直链/);
 
-  // presence() summarizes quiet chats
-  const quietSummary = qq.presence(new Date());
-  assert.ok(quietSummary && quietSummary.includes('QQ：「测试群」'));
-
   // stop() detaches all 7 tools cleanly
   qq.stop();
   for (const name of ['qq_chats', 'qq_history', 'qq_send', 'qq_recall', 'qq_react', 'qq_members', 'qq_file']) {
     assert.equal(homeAgent.ctx.tools.get(name, homeAgent), undefined);
   }
+});
+
+test('被某个 QQ 会话叫醒的这一轮，qq_send 发往当前会话会被拦截避免重复发两条，但戳一戳与发往别的会话照常放行（#93）', async t => {
+  const sent: Array<{ kind: string; to: string; parts: unknown }> = [];
+  const pokes: Array<{ groupId?: string; userId: string }> = [];
+  let onGroupMessage: ((msg: unknown) => void) | undefined;
+  let toolSendResult = '';
+  let otherChatResult = '';
+  let pokeResult = '';
+
+  const { ctx, cleanup } = await hostFixture(t, async function* () {
+    const tool = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
+    const tctx = { agent: homeAgent } as unknown as Parameters<typeof tool.execute>[1];
+    toolSendResult = await tool.execute({ action: 'message', kind: 'group', targetId: '200', text: '工具里想再发一遍' }, tctx) as string;
+    otherChatResult = await tool.execute({ action: 'message', kind: 'private', targetId: '100', text: '去私聊通知一下' }, tctx) as string;
+    pokeResult = await tool.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, tctx) as string;
+    yield* textResponse('这是最终回复');
+  });
+
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('home-93'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const qq = createQqNativeModule({
+    ctx,
+    home: async () => homeAgent,
+    inWorld: s => s.id === homeAgent.id,
+    logger: quiet,
+    config: () => ({
+      enabled: true, wsUrl: 'ws://127.0.0.1:1', accessToken: '',
+      allowPrivate: ['100'], ownerQQ: '100', allowGroups: ['200'],
+      autoReply: true, contextMessages: 6, batchQuietMs: 0,
+      groupTrigger: 'all', groupTriggers: {}, groupKeywords: [],
+      mutedUntil: '', forwardOwn: false, aliases: {},
+      bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
+      bindHomeSession: 'owner',
+    }),
+    transport: opts => {
+      onGroupMessage = opts.onGroupMessage;
+      return {
+        start: async () => {},
+        stop: async () => {},
+        getState: () => 'online',
+        sendGroup: async (to, parts) => { sent.push({ kind: 'group', to, parts }); return { messageId: 'g1' }; },
+        sendPrivate: async (to, parts) => { sent.push({ kind: 'private', to, parts }); return { messageId: 'p1' }; },
+        sendPoke: async target => { pokes.push(target); },
+      };
+    },
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  onGroupMessage?.({
+    kind: 'group', messageId: 'm-93', groupId: '200', userId: '101', selfId: '999',
+    text: '在吗', time: Math.floor(Date.now() / 1000),
+    sender: { nickname: '群友' }, segments: [{ type: 'text', data: { text: '在吗' } }],
+  });
+  for (let i = 0; i < 60 && !sent.some(s => s.kind === 'group'); i++) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+
+  assert.match(toolSendResult, /直接把要说的话写在最终回复里/);
+  assert.match(otherChatResult, /已发送 QQ 私聊消息到 100/);
+  assert.match(pokeResult, /发送戳一戳/);
+  assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
+  assert.deepEqual(sent.filter(s => s.kind === 'group'), [{ kind: 'group', to: '200', parts: '这是最终回复' }]);
+  assert.deepEqual(sent.filter(s => s.kind === 'private'), [{ kind: 'private', to: '100', parts: '去私聊通知一下' }]);
+
+  // Turn ended: idle qq_send to group 200 works again
+  const tool = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
+  const idleRes = await tool.execute({ action: 'message', kind: 'group', targetId: '200', text: '回合外主动发一句' }, { agent: homeAgent } as unknown as Parameters<typeof tool.execute>[1]) as string;
+  assert.match(idleRes, /已发送 QQ 群消息到 200/);
+});
+
+test('a queued QQ reply never blocks an ongoing browser turn from using qq_send', { timeout: 5000 }, async t => {
+  function gate<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(done => { resolve = done; });
+    return { promise, resolve };
+  }
+  const started = gate<void>();
+  const queued = gate<void>();
+  const sent = gate<unknown>();
+  const toolResult = gate<string>();
+  let calls = 0;
+  let onGroupMessage: QqTransportOptions['onGroupMessage'];
+  const { ctx, cleanup } = await hostFixture(t, async function* () {
+    if (++calls === 1) {
+      started.resolve();
+      await queued.promise;
+      const tool = agent.ctx.tools.get('qq_send', agent)!;
+      const result = await tool.execute({ kind: 'group', targetId: '200', text: '由网页回合发出' },
+        { agent } as unknown as Parameters<typeof tool.execute>[1]);
+      toolResult.resolve(String(result));
+    }
+    yield* textResponse('回话');
+  });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('qq-and-browser'), agentOptions: { provider: 'test', model: 'test' } });
+  const qq = createQqNativeModule({
+    ctx,
+    home: async () => { setImmediate(() => queued.resolve()); return agent; },
+    config: () => configOf({ groupTrigger: 'all', batchQuietMs: 0, forwardOwn: false }),
+    logger: quiet,
+    transport: options => {
+      onGroupMessage = options.onGroupMessage;
+      return {
+        start: async () => {}, stop: async () => {}, getState: () => 'online',
+        sendGroup: async (_target, parts) => { sent.resolve(parts); return { messageId: 'reply' }; },
+        sendPrivate: async () => ({ messageId: 'private' }),
+      };
+    },
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '网页请求' }] }));
+  await started.promise;
+  onGroupMessage?.({ kind: 'group', messageId: 'queued', groupId: '200', userId: '101', selfId: '999', text: 'QQ 请求' });
+  assert.match(await toolResult.promise, /已发送 QQ 群消息/);
+  assert.equal(await sent.promise, '由网页回合发出');
 });

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 // with the plugin, `ws` is complete before that reconciliation runs.
 import 'ws';
 import type { Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
@@ -21,7 +22,7 @@ import { errorText, Faults } from './faults.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
 import { hostLife } from './life/host.ts';
 import { createLifeStore, durableWrite } from './life/lifeStore.ts';
-import { toastSupported, windowsToast, type Notifier } from './life/notify.ts';
+import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
@@ -32,8 +33,8 @@ import { WIKI_FOLDER } from './wiki.ts';
 import { createNotes, NOTE_FILE } from './notes.ts';
 import { createElsewhere } from './elsewhere.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
+import { usesQqHome } from './ecosystem/qq-native/routing.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
-import { createConsoleDoors, discoverSnowlumaHome } from './ecosystem/qq/panel.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
@@ -41,8 +42,8 @@ import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
 import { alarmTemplate, worldPromptGaps } from './templateGaps.ts';
-import { selfFileIn } from './self.ts';
-import { createWorldSwitch, type LegacyModuleConfig } from './worldSwitch.ts';
+import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
+import { createWorldSwitch } from './worldSwitch.ts';
 import { CLOCK_TIME, DEFAULT_REVIEW_TIME } from './life/alarm.ts';
 import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.ts';
 import { createWechatRecorder } from './ecosystem/wechat/archive.ts';
@@ -62,7 +63,7 @@ export type { WorldConfig, ConversationRecord, ConversationTurn, ArchiveCursor }
 export const name = 'dsh-world';
 export const inject = ['agents', 'sessions', 'sessionPersistence', 'llm'];
 /** What `apply` receives: the schema below fills these defaults. */
-export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'toast' | 'allowedHosts'>>;
+export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'allowedHosts'>>;
 // The installed default uses the standard preset, a world named default and the system time zone.
 // The life line is on by default and needs the desktop host's services.
 const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -73,9 +74,11 @@ export const Config = z.object({
   // Only a profile-level stock row can be switched automatically. Session presets own their compaction.
   replaceCompaction: z.boolean().default(true),
   life: z.boolean().default(true), diaryDir: z.string(), fallbackWakeTime: z.string().pattern(CLOCK_TIME).default('09:00'),
-  selfFile: z.string(), worldPromptFile: z.string(), alarmTemplateFile: z.string(), personaFile: z.string(),
+  selfFile: z.string(),
+  selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入世界提示词的最大字符数'),
+  worldPromptFile: z.string(), alarmTemplateFile: z.string(), personaFile: z.string(),
   // Where her words go outside DSH; no app is known by name (see README for the push body).
-  outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach')])) })).default([]),
+  outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach').hidden()])) })).default([]),
   // A local app reads bridge.json to send words to this world's home.
   bridge: z.boolean().default(false),
   qqNative: z.object({
@@ -99,14 +102,9 @@ export const Config = z.object({
     groupKeywords: z.array(z.string()).default([]),
     // 只停嘴不停耳：这个时间之前照收、照记，但不回，到点自己醒。ISO 时间，如 2026-10-28T08:00:00+08:00。
     mutedUntil: z.string().default(''),
-    // SnowLuma 装在哪：控制台那扇门要去它的 config/runtime.json 拿地址与端口。空着就按 D:\SnowLuma、
-    // C:\SnowLuma、~/SnowLuma 挨个认（认「里面有 config/runtime.json」这一条）。
-    snowlumaHome: z.string().default(''),
-    // 看门狗：每 30 秒探一次 wsUrl 的端口，不通且没有实例时才拉起。关掉后面板上的按钮照旧能用。
-    supervise: z.boolean().default(true),
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
-    bindHomeSession: z.union([z.const('owner').description('群各自独立，私聊用我的家会话'), z.const('all').description('都用我的家会话'), z.const('none').description('谁都不绑，每个入口各建一个'), z.const('')]).default('owner'),
+    bindHomeSession: z.union([z.const('owner').description('只有主人私聊用我的家会话'), z.const('all').description('QQ 群和私聊都用我的家会话'), z.const('none').description('QQ 群和私聊各自用独立会话'), z.const('')]).default('owner'),
     // 阳台：给这台机器上别的程序留的一条线。口令空着就由插件自己生成一条并存在世界目录里。
     bridge: z.object({
       port: z.number().default(0),
@@ -118,8 +116,6 @@ export const Config = z.object({
   wechat: z.boolean().default(false),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
-  toast: z.boolean().default(true),
-  toastAppId: z.string().description('系统通知用的 AppUserModelID；不填就在开始菜单里找 DSH 桌面版'),
   // The console and the bridge answer only this machine by name, plus these (a LAN address or domain behind a proxy).
   allowedHosts: z.array(z.string()).default([]),
 });
@@ -171,15 +167,20 @@ export function apply(ctx: Context, config: Config): void {
   if ([...worlds.rooms].some(([id, room]) => id.toLowerCase() === worldId.toLowerCase() || canonicalPath(room.path) === roomPath || canonicalPath(dirname(room.path)) === dataPath)) {
     throw new Error(`dsh-world: worldId ${worldId} 与已加载的世界重复`);
   }
-  const store = createArchiveStore({ ...config, root: dshHome });
-  const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config as LegacyModuleConfig);
-  const memoryConfig = { ...config, archiveScope: power.archiveScope() };
-  /** Her partner's own accounts elsewhere: the QQ owner from the config, and the WeChat chat chosen in the console. */
-  const partnerAccounts = (): ReadonlySet<string> => new Set([
-    ...config.qqNative?.ownerQQ ? [`qq:${config.qqNative.ownerQQ}`] : [],
-    ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
-  ]);
   const faults = new Faults();
+  const store = createArchiveStore({ ...config, root: dshHome }, faults);
+  const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config);
+  const memoryConfig = { ...config, archiveScope: power.archiveScope() };
+  let qqNative: QqNativeModule | undefined;
+  const qqOwner = () => qqNative?.currentOwner() ?? config.qqNative?.ownerQQ ?? '';
+  /** Her partner's own accounts elsewhere: the QQ owner from the config, and the WeChat chat chosen in the console. */
+  const partnerAccounts = (): ReadonlySet<string> => {
+    const owner = qqOwner();
+    return new Set([
+      ...owner ? [`qq:${owner}`] : [],
+      ...power.wechatPartner() ? [`wechat:${power.wechatPartner()}`] : [],
+    ]);
+  };
   let photoStore: PhotoStore | undefined;
   const photos = () => {
     try { photoStore ??= createPhotoStore(worldDir); faults.clear('photos'); return photoStore; }
@@ -234,7 +235,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt }, power.memoryTurns, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -270,6 +271,17 @@ export function apply(ctx: Context, config: Config): void {
   ctx.inject(['sessionController', 'permissionPresets', 'webServer'], lifeCtx => {
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
+    let life: LifeRuntime | undefined;
+    lifeCtx.effect(() => lifeCtx.on('agent/inbox/inserted', ({ agent, message }) => {
+      if (!life || !power.running() || !directPartnerInput(message.source) || !inWorldSession(agent.session)) return;
+      const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      life.contact?.receive(undefined, text, Date.now());
+    }), 'dsh-world partner input');
+    lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
+      if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
+      const words = roomTurnMessage(session);
+      if (words && (!words.proactive || life.contact?.roomActive(event.time))) life.contact?.sent('屋子里', words.text, event.time, words.proactive);
+    }), 'dsh-world home contact');
     const configEditor = lifeCtx.get('configEditor') as ConfigEditor | undefined;
     const profileDir = () => (lifeCtx.get('profileContext') as { dir?: string } | undefined)?.dir;
     const swap = () => swapCompactionOnce({ enabled: config.replaceCompaction && !lifeCtx.get('agentPresets') && !hasAgentPresets(configEditor), profileDir: profileDir(), done: power.compactionSwapped, markDone: power.markCompactionSwapped,
@@ -281,26 +293,28 @@ export function apply(ctx: Context, config: Config): void {
     // Different worlds may edit the same profile or preset on startup.
     const editProfile = (edit: () => Promise<void>) => worlds.profileEdits = worlds.profileEdits.then(edit, edit);
     const permissions = createWorkspacePermissions(lifeCtx, options.roomDir, power);
-    // SnowLuma 的控制台在 OneBot 通道关闭时仍可用。
-    const doors = createConsoleDoors({ worldDir, snowlumaHome: config.qqNative?.snowlumaHome ?? '' });
     const unregisterQq = webServer.register(
-      qqRoute(prefix, config.allowedHosts, doors, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null),
+      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, () => qqNative?.bridgeLine() ?? '', rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
     );
     lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
-    let life: LifeRuntime | undefined;
     const hostAbort = new AbortController();
     const profile = () => lifeCtx.get('profileContext') as ProfileContext | undefined;
     /** Her room page, where this profile has it installed. */
-    const room = () => roomStatus(() => installedRoom(profileDir()));
-    const roomPackage = createPackageInstaller({ name: ROOM_PACKAGE, label: '小屋', available: () => room().current, profile, signal: hostAbort.signal });
+    const findRoom = () => installedRoom(profileDir());
+    const roomPackage = createPackageInstaller({ name: ROOM_PACKAGE, label: '小屋', available: () => roomStatus(findRoom).current, profile, signal: hostAbort.signal });
+    const readyRoom = () => roomPackage.installing() ? undefined : findRoom();
+    const room = () => roomStatus(readyRoom);
     const homeApply = createHomeApply({
       ctx: lifeCtx,
       home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
       isHome: agent => !!life?.isHome(agent.id) && ctx.agents.get(agent.id) === agent && !host.isArchived(agent.id) && inWorldSession(agent.session),
       compaction: agent => compactionFor(lifeCtx, agent),
-      refresh: session => { if (!memory) throw new Error('世界记忆线已停止'); memory.refreshPrompt(session); },
+      refresh: session => { if (!memory) throw new Error('世界记忆线已停止'); memory.refreshContext(session); },
       changed: () => sources.invalidate(),
-      fault: message => { if (message) faults.set('home-apply', message); else faults.clear('home-apply'); },
+      fault: (action, message) => {
+        const key = action === 'apply' ? 'home-apply' : 'home-compact';
+        if (message) faults.set(key, message); else faults.clear(key);
+      },
     });
     // The partner's request to have her merge the shipped prompts into their own templates; applied like the button above.
     const promptMerge = createPromptMerge({
@@ -308,7 +322,7 @@ export function apply(ctx: Context, config: Config): void {
       home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
       inWorld: inWorldSession,
       partner: () => names().partner,
-      apply: () => homeApply.request(),
+      apply: () => homeApply.request('apply'),
       changed: () => sources.invalidate(),
       fault: message => { if (message) faults.set('prompt-merge', message); else faults.clear('prompt-merge'); },
     });
@@ -323,7 +337,6 @@ export function apply(ctx: Context, config: Config): void {
       if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天待核对`);
       return messages;
     };
-    let qqNative: QqNativeModule | undefined;
     let computer: ComputerModule | undefined;
     /** Her own browser follows the life line and its console switch; a failure to start is a fault, never a broken plugin. */
     function startComputer(): void {
@@ -342,17 +355,31 @@ export function apply(ctx: Context, config: Config): void {
         faults.clear('computer-module');
       } catch (error) { faults.set('computer-module', `我的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
     }
-    /** The WeChat line is worked out first and never waits on her tools; if they fail, that is a fault and the line still goes out. */
-    async function alarmContext(now: Date): Promise<string | undefined> {
-      const presence = [wechat?.presence(now), qqNative?.presence(now)].filter(Boolean).join('\n') || undefined;
+    async function alarmContext(now: Date, agent: Agent, setAtISO: string) {
+      const since = Date.parse(setAtISO);
+      let computerFacts: string | undefined;
+      let computerFailed = false;
       try {
-        const facts = await computer?.alarmFacts();
+        computerFacts = await computer?.alarmFacts();
         faults.clear('computer-alarm');
-        return [presence, facts].filter(Boolean).join('\n') || undefined;
       } catch (error) {
+        computerFailed = true;
         faults.set('computer-alarm', `我的闹钟前工具没能运行：${errorText(error)}`);
-        return presence;
       }
+      const factsAt = new Date(Math.max(now.getTime(), Date.now()));
+      const contact = life?.contact;
+      const archived = store.latestPartnerMessage(partnerAccounts(), factsAt);
+      const latest = contact?.latest(factsAt.getTime(), archived);
+      const groupSpoke = wechat?.groupSpokeSince(factsAt, since) || qqNative?.groupSpokeSince(factsAt, since);
+      const news = elsewhere.prepare(agent.session, factsAt, groups => groups.flatMap(group => group.news.map(item => item.text)).join('\n'));
+      const around = [news.text, cottage?.alarmFacts(factsAt), computerFacts].filter(Boolean);
+      const roomActive = contact?.roomActive(factsAt.getTime()) ?? false;
+      return {
+        text: [around.length ? ['【别处的动静】', ...around].join('\n') : undefined, contact?.fact(names().partner, factsAt.getTime(), archived, roomActive, latest !== undefined)].filter(Boolean).join('\n\n'),
+        quiet: Number.isFinite(since) && (latest?.at ?? -Infinity) < since && !groupSpoke && !news.text && !roomActive && !computerFacts && !computerFailed,
+        ...(latest ? { silentCheck: true as const } : {}),
+        commit: news.commit,
+      };
     }
     function stopComputer(): void { computer?.stop(); computer = undefined; faults.clear('computer-module'); faults.clear('computer-alarm'); }
     /** The console's rows for her browser and her use of the computer; one this machine cannot run says why. */
@@ -395,8 +422,22 @@ export function apply(ctx: Context, config: Config): void {
       if (wechat || life !== current || disposed || hostAbort.signal.aborted || !power.running() || !power.wechatEnabled()) return;
       const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
       channels = groupSessions;
+      const recorder = createWechatRecorder(store, config.worldId, archiveSession);
       wechat = createWechatModule({ ctx: lifeCtx, worldId: config.worldId, timeZone: config.timeZone, inWorld: inWorldSession, home: identity => identity.conversationType === 'group' ? groupSessions.open(identity) : current.home(), midTurn: agent => current.isHome(agent.id), origin: () => host.origin(), file: join(worldDir, 'wechat.json'), incomingDir: join(worldDir, 'wechat-incoming'), allowedHosts: config.allowedHosts, settings: () => ({ contextMessages: power.wechatContext(), bufferSeconds: power.wechatBufferSeconds() }),
-        ...createWechatRecorder(store, config.worldId, archiveSession) });
+        ...recorder,
+        queuedMessage(id, chatId, text) {
+          if (life !== current || chatId !== power.wechatPartner()) return;
+          current.contact?.queuedWechat(id, text, Date.now());
+          return current.partnerAlarmHint();
+        },
+        partnerMessage(identity, text, sentAt) {
+          if (life === current) current.contact?.receive(identity.speakerId, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
+        },
+        async receipt(receipt) {
+          await recorder.receipt(receipt);
+          if (life === current) current.contact?.wechatReceipt(receipt.id, receipt.status, Date.now());
+        },
+      });
       wechat.start(); unregisterWechat = webServer.register(wechat.route); unregisterWechatNews = elsewhere.register(wechat.elsewhere);
       if (config.wechatAdapter?.python && config.wechatAdapter.config) { adapter = createAdapterSupervisor({ python: config.wechatAdapter.python, config: config.wechatAdapter.config, logFile: join(worldDir, 'wechat-adapter.log'), log: message => lifeCtx.logger.warn(message) }); adapter.start(); }
     }
@@ -420,17 +461,18 @@ export function apply(ctx: Context, config: Config): void {
         qqChannels = groupSessions;
         qqNative = createQqNativeModule({
           ctx: lifeCtx,
+          worldId,
           timeZone: config.timeZone,
           inWorld: inWorldSession,
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
           sessionKey: id => store.channelKey(id),
-          // `none` keeps private test traffic out of her real home, as groups are by default.
-          home: identity => {
-            const bind = q.bindHomeSession ?? 'owner';
-            if (identity.conversationType === 'group') return bind === 'all' ? current.home() : groupSessions.open(identity);
-            return bind === 'none' ? groupSessions.open(identity) : current.home();
-          },
+          partnerMessage(identity, text, at) { if (life === current) current.contact?.receive(identity.speakerId, text, at); },
+          partnerSent(text, at, proactive) { if (life === current) current.contact?.sent('QQ', text, at, proactive); },
+          partnerAlarmHint: current.partnerAlarmHint,
+          // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.
+          home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner())
+            ? current.home() : groupSessions.open(identity),
           logger: lifeCtx.logger,
           stateFile: join(options.roomDir, '..', 'qq-native.json'),
           config: () => ({
@@ -449,8 +491,6 @@ export function apply(ctx: Context, config: Config): void {
             mutedUntil: q.mutedUntil ?? '',
             forwardOwn: q.forwardOwn ?? true,
             aliases: q.aliases ?? {},
-            snowlumaHome: discoverSnowlumaHome(q.snowlumaHome ?? ''),
-            supervise: q.supervise ?? true,
             bridge: {
               port: q.bridge?.port ?? 0,
               token: q.bridge?.token ?? '',
@@ -480,13 +520,16 @@ export function apply(ctx: Context, config: Config): void {
       try {
         await lifeStop;
         if (disposed || hostAbort.signal.aborted) return;
-        const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
-        const notifier: Notifier = { ...(config.toast && toastSupported() ? { toast: windowsToast(config.toastAppId || undefined) } : {}), outlets };
-        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, notifier, dailyBudget: power.dailyBudget, inWorkspace, photos, alarmContext: now => alarmContext(now), reviewContext: () => memoryService.wiki.gaps(),
+        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
+          partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
-          homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request(); }, partnerSpoke: () => computer?.partnerSpoke() });
+          homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
         life = current = runtime; isHome = runtime.isHome;
-        if (config.bridge) { bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion }); bridge.start(); }
+        if (config.bridge) {
+          const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
+          bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
+          bridge.start();
+        }
         if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
         if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
@@ -515,10 +558,10 @@ export function apply(ctx: Context, config: Config): void {
     }, 'dsh-world life line');
     // The host matches exact routes before the longest prefix, so this path never reaches the console.
     if (config.bridge) lifeCtx.effect(() => webServer.register(bridgeRoute(prefix, () => bridge, config.allowedHosts)), 'dsh-world bridge route');
-    if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(), config.allowedHosts)), 'dsh-world compact route');
+    if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryTurns: power.memoryTurns, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
@@ -535,7 +578,7 @@ export function apply(ctx: Context, config: Config): void {
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
-      applyHome: () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(),
+      applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
       mergePrompts: items => !power.running() || !life ? '请先启动世界生活线' : promptMerge.request(items),
       undoPromptMerge: () => promptMerge.undo(),
       restoreCompactionPreset: () => editProfile(async () => {
@@ -545,13 +588,17 @@ export function apply(ctx: Context, config: Config): void {
       }).finally(sources.invalidate),
       prompts: () => ({
         persona: readPersona(personaFile),
+        selfMaxChars: power.selfMaxChars(),
         worldPrompt: existsSync(worldPromptFile) ? (text => ({ text, custom: true, gaps: worldPromptGaps(text) }))(readFileSync(worldPromptFile, 'utf8')) : { text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'), custom: false },
         alarm: alarmTemplate(options.alarmFile),
       }),
       savePersona: persona => { writePersona(personaFile, { ...readPersona(personaFile), ...persona }); sources.invalidate(); },
+      setSelfMaxChars: power.setSelfMaxChars,
+      roomActivity: (client, sequence, active) => { if (life && power.running() && room().current) life.contact?.roomActivity(client, sequence, active, Date.now()); },
       setTurnPrompt: text => { const turnPrompt = power.setTurnPrompt(text); sources.invalidate(); return turnPrompt; },
       setDailyBudget: yuan => { power.setDailyBudget(yuan); sources.invalidate(); },
       setMemoryTurns: turns => { power.setMemoryTurns(turns); sources.invalidate(); },
+      setMemoryBlock: limits => { power.setMemoryBlock(limits); sources.invalidate(); },
       setColdHours: hours => { power.setColdHours(hours); sources.invalidate(); },
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
@@ -611,7 +658,7 @@ export function apply(ctx: Context, config: Config): void {
       saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
     };
     lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts)), 'dsh-world console routes');
-    lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => installedRoom(profileDir())?.dir)), 'dsh-world room route');
+    lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
     lifeCtx.effect(() => {
       // Profile-wide like the list itself, so it hangs on the root: the world that registered it may be the first to go.
       const addWorld = (id: string, companionName: string) => worlds.profileEdits = worlds.profileEdits.then(() => {}, () => {}).then(() => {

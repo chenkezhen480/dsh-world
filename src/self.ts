@@ -1,8 +1,9 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 
-/** Characters of her self-description read per session; she is asked to keep it to what matters. */
-export const SELF_CAP = 5000;
+/** Default number of characters of her self-description included in the world prompt. */
+export const DEFAULT_SELF_MAX_CHARS = 5000;
+export const validSelfMaxChars = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 /**
  * Her 「我」 in her room: `我.md`. A world that has only the `我是谁.md` it was called before keeps that file, never
@@ -18,17 +19,21 @@ export function selfFileIn(roomDir: string): string {
  * sections of the world prompt. What the file is and that she may rewrite it is the template's to say.
  * Empty when she has not written it. Never throws: an unreadable file becomes a short note.
  */
-export function renderSelf(selfFile: string): string {
+export function renderSelf(selfFile: string, maxChars = DEFAULT_SELF_MAX_CHARS): string {
   const name = basename(selfFile);
   let text: string;
-  // trim() also drops a leading BOM.
-  try { text = existsSync(selfFile) ? readFileSync(selfFile, 'utf8').trim() : ''; }
+  try { text = readSelfText(selfFile); }
   catch (error) { return `（这次没能读到${name}：${error instanceof Error ? error.message : String(error)}。它还在，下次会再试。）`; }
   if (!text) return '';
-  const { text: read, rest } = capOwn(text, SELF_CAP);
+  const { text: read, rest } = capOwn(text, maxChars);
   const body = `<${name}>\n${read}\n</${name}>`;
   return rest ? `${body}\n（后面还有 ${rest} 字没读进来；挑最要紧的留下吧。）` : body;
 }
+export function readSelfText(selfFile: string): string {
+  // trim() also drops a leading BOM.
+  return existsSync(selfFile) ? readFileSync(selfFile, 'utf8').trim() : '';
+}
+
 /** Her own text as much of it as is read in, by characters, never splitting one; `rest` is how many were left out. */
 export function capOwn(text: string, cap: number): { text: string; rest: number } {
   const chars = Array.from(text);

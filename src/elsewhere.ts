@@ -34,24 +34,35 @@ export function renderElsewhere(groups: readonly { look: string; news: readonly 
 export function createElsewhere() {
   const sources = new Set<ElsewhereSource>();
   const told = new WeakMap<Session, Map<string, string>>();
+  function prepare(session: Session, now: Date, render = renderElsewhere) {
+    const previous = told.get(session);
+    const marks = new Map<string, string>(), groups: { look: string; news: ElsewhereNews[] }[] = [];
+    for (const source of sources) {
+      const pending = source.news(now, session);
+      for (const news of pending) marks.set(news.key, news.mark);
+      const fresh = pending.filter(news => previous?.get(news.key) !== news.mark);
+      if (fresh.length) groups.push({ look: source.look, news: fresh });
+    }
+    return {
+      text: groups.length ? render(groups) : undefined,
+      commit(): void {
+        // A prepared wake can be superseded, or another step can tell newer news meanwhile.
+        if (told.get(session) === previous) told.set(session, marks);
+      },
+    };
+  }
   return {
     register(source: ElsewhereSource): () => void {
       sources.add(source);
       return () => { sources.delete(source); };
     },
+    prepare,
     /** The block of what is new for this session, marking it told; undefined when nothing is. */
     take(session: Session, now: Date): string | undefined {
-      const previous = told.get(session) ?? new Map<string, string>();
-      const marks = new Map<string, string>(), groups: { look: string; news: ElsewhereNews[] }[] = [];
-      for (const source of sources) {
-        const pending = source.news(now, session);
-        for (const news of pending) marks.set(news.key, news.mark);
-        const fresh = pending.filter(news => previous.get(news.key) !== news.mark);
-        if (fresh.length) groups.push({ look: source.look, news: fresh });
-      }
       // A place she has since caught up with is forgotten, so its next message is news again.
-      told.set(session, marks);
-      return groups.length ? renderElsewhere(groups) : undefined;
+      const news = prepare(session, now);
+      news.commit();
+      return news.text;
     },
     /** What she was told is gone from her view (compaction, leaving her world): tell again what is still pending. */
     retell(session: Session): void { told.delete(session); },

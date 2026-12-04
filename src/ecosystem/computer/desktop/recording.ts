@@ -89,6 +89,7 @@ export function createRecording(deps: { call(op: string, args?: Record<string, u
     try {
       const first = await into.target.capture(file, FRAME_EDGE);
       await wait(PROBE_GAP);
+      if (into.quiet || into.discarded) return false;
       return moved(first, await into.target.capture(file, FRAME_EDGE));
     } finally { rmSync(file, { force: true }); }
   }
@@ -98,7 +99,10 @@ export function createRecording(deps: { call(op: string, args?: Record<string, u
     if (last.length < 2 || !last.slice(1).some((each, index) => moved(last[index]!.print, each.print))) { into.paused = 'still'; return; }
     await into.target.space();
     await wait(KEY_SETTLE);
-    into.paused = await probe(into) ? 'running' : 'paused';
+    if (into.quiet || into.discarded) return;
+    const moving = await probe(into);
+    if (into.quiet || into.discarded) return;
+    into.paused = moving ? 'running' : 'paused';
     if (into.paused === 'paused') pausedTarget = into.target.key;
   }
   /** Each frame is aimed at its own moment from the start, so a slow one does not push the rest later. */
@@ -128,16 +132,16 @@ export function createRecording(deps: { call(op: string, args?: Record<string, u
 
   return {
     /** Starts over a target; the first frame is taken before this returns, so one that cannot be pictured fails here. */
-    async start(target: RecordTarget, seconds: unknown, every: unknown = 1, pauseAfter = true): Promise<{ seconds: number; every: number; endsAt: Date; resumed: boolean }> {
+    async start(target: RecordTarget, seconds: unknown, every: unknown = 1, pauseAfter = true, check: () => void): Promise<{ seconds: number; every: number; endsAt: Date; resumed: boolean }> {
       if (typeof seconds !== 'number' || !(seconds >= 1 && seconds <= MAX_SECONDS)) throw new Error(`seconds 要在 1 到 ${MAX_SECONDS} 之间（录多少秒）`);
       if (typeof every !== 'number' || !(every >= MIN_EVERY && every <= MAX_EVERY)) throw new Error(`every 要在 ${MIN_EVERY} 到 ${MAX_EVERY} 之间（每几秒一帧）`);
       const count = Math.floor(seconds / every) + 1;
       if (count > MAX_FRAMES) throw new Error(`这样要录 ${count} 帧，最多 ${MAX_FRAMES} 帧：把 every 调大`);
       const resumed = pausedTarget === target.key;
       clear();
-      if (resumed) { await target.space(); await wait(KEY_SETTLE); }
+      if (resumed) { await target.space(); check(); await wait(KEY_SETTLE); check(); }
       const fresh: Take = { dir: mkdtempSync(join(tmpdir(), 'dsh-world-record-')), app: target.app, target, seconds, every, startedAt: Date.now(), frames: [], ended: false, resumed, stopped: false, discarded: false, done: Promise.resolve() };
-      try { await frame(fresh, 0); }
+      try { await frame(fresh, 0); check(); }
       catch (error) { rmSync(fresh.dir, { recursive: true, force: true }); throw error; }
       take = fresh;
       fresh.done = run(fresh, count, pauseAfter);

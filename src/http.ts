@@ -2,15 +2,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export interface JsonResult { status: number; body: unknown; headers?: Record<string, string> }
 
-/** The request body as text, or undefined past `limit` bytes (still drained, so the client sees the answer). */
+const oversized = new WeakSet<IncomingMessage>();
+
+/** The request body as text. Stop reading at the limit and close the connection after replying. */
 export async function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
   const chunks: Buffer[] = []; let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
     size += buffer.length;
-    if (size <= limit) chunks.push(buffer);
+    if (size > limit) { oversized.add(req); return undefined; }
+    chunks.push(buffer);
   }
-  return size > limit ? undefined : Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks).toString('utf8');
 }
 /** The parsed JSON object of a body, or undefined when it is not one. */
 export function jsonObject(raw: string | undefined): Record<string, unknown> | undefined {
@@ -19,7 +22,7 @@ export function jsonObject(raw: string | undefined): Record<string, unknown> | u
 }
 /** JSON, never cached, no CORS headers. */
 export function sendJson(res: ServerResponse, result: JsonResult): void {
-  res.writeHead(result.status, { ...result.headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(result.status, { ...result.headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(oversized.has(res.req) ? { connection: 'close' } : {}) });
   res.end(JSON.stringify(result.body));
 }
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];

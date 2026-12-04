@@ -4,13 +4,17 @@ import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../person
 import type { TemplateGap } from '../templateGaps.ts';
 import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxIgnore, MAX_INBOX_IGNORE, MAX_INBOX_NAME } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
+import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
+import { isDiaryDate, type DiaryDatePage } from '../life/diary.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
 import { errorText } from '../faults.ts';
+import { validSelfMaxChars } from '../self.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
+import type { HomeAction } from './homeApply.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -18,6 +22,7 @@ export interface ConsoleSources {
   snapshot(): Promise<unknown>;
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
+  diaryDates(before?: string): DiaryDatePage;
   photos?(limit: number, offset: number): ReturnType<PhotoStore['list']>;
   photo?(id: string): ReturnType<PhotoStore['image']>;
   /** The same lookups the memory tools make; they check the query themselves. */
@@ -28,22 +33,25 @@ export interface ConsoleSources {
 export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
-  /** Enqueue one application of saved prompts and idle-home compaction; returns a refusal, if any. */
-  applyHome(): string | undefined;
+  /** Run one action after the home goes idle, or return a refusal. */
+  applyHome(action: HomeAction): string | undefined;
   /** Asks her to merge the chosen shipped sections (`world:<标题>`, `alarm:<标题>`) into the partner's own templates; returns a refusal, if any. */
   mergePrompts(items: string[]): string | undefined;
   /** Puts the templates back as they were before her last merge; returns a refusal, if any. */
   undoPromptMerge(): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
+  prompts(): { persona: Persona; selfMaxChars: number; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
   savePersona(persona: Partial<Persona>): void;
   /** An empty text goes back to the shipped template. */
   saveWorldPrompt(text: string): void;
+  setSelfMaxChars(maxChars: number): number;
+  roomActivity?(client: string, sequence: number, active: boolean): void;
   setTurnPrompt(text: string): string;
   /** CNY a day for her home; undefined removes the limit. */
   setDailyBudget(yuan: number | undefined): void;
   /** Turns in her memory block; undefined goes back to the default. */
   setMemoryTurns(turns: number | undefined): void;
+  setMemoryBlock(limits: MemoryBlockLimits | undefined): void;
   /** Hours of silence after which a session re-reads her memory and prompt; undefined goes back to the default. */
   setColdHours(hours: number | undefined): void;
   setArchiveScope(scope: MemoryArchiveScope): boolean;
@@ -105,7 +113,11 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
-    case '/console/apply-home': { const refused = actions.applyHome(); return refused ? bad(refused) : ok(); }
+    case '/console/apply-home':
+    case '/console/compact-home': {
+      const refused = actions.applyHome(path === '/console/apply-home' ? 'apply' : 'compact');
+      return refused ? bad(refused) : ok();
+    }
     case '/console/prompt-merge': {
       const items = body?.items;
       if (!Array.isArray(items) || !items.every(item => typeof item === 'string')) return bad('items 必须是要融的段的列表');
@@ -117,6 +129,18 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       catch (error) { return bad(errorText(error)); }
     }
     case '/console/persona': { const layers = persona(body); if (!layers) return bad('persona layers must be strings'); actions.savePersona(layers); return ok(); }
+    case '/console/room/activity': {
+      if (typeof body?.client !== 'string' || !/^[a-f0-9]{32}$/.test(body.client)
+        || typeof body.sequence !== 'number' || !Number.isSafeInteger(body.sequence) || body.sequence < 1 || typeof body.active !== 'boolean') return bad('小屋活动信息无效');
+      actions.roomActivity?.(body.client, body.sequence, body.active);
+      return ok();
+    }
+    case '/console/self-limit': {
+      const maxChars = body?.selfMaxChars;
+      if (!validSelfMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
+      try { return ok({ ok: true, selfMaxChars: actions.setSelfMaxChars(maxChars) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
     case '/console/turn-prompt': {
       if (typeof body?.text !== 'string') return bad('每轮开头提示必须是文字');
       return ok({ ok: true, turnPrompt: actions.setTurnPrompt(body.text) });
@@ -133,6 +157,12 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (turns === undefined && coldHours === undefined) return bad('nothing to change');
       if (turns !== undefined) actions.setMemoryTurns(turns ?? undefined);
       if (coldHours !== undefined) actions.setColdHours(coldHours ?? undefined);
+      return ok();
+    }
+    case '/console/memory-block': {
+      const limits = body?.limits;
+      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文轮数须为非负整数`);
+      actions.setMemoryBlock(limits ?? undefined);
       return ok();
     }
     case '/console/wechat': {
@@ -205,6 +235,11 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
       const date = url.searchParams.get('date') ?? '';
       const text = sources.diary(date);
       return text === undefined ? { status: 404, body: { error: 'no diary for this date' } } : ok({ date, text });
+    }
+    case '/console/diary-dates': {
+      const before = url.searchParams.get('before') ?? undefined;
+      if (before !== undefined && !isDiaryDate(before)) return bad('日记分页日期无效');
+      return ok(sources.diaryDates(before));
     }
     case '/console/prompts': return ok(actions.prompts());
     case '/console/memory/find': { const input = memoryInput(url.searchParams, ['limit'], ['kinds']); return memoryCall(sources.memoryFind && (() => sources.memoryFind!(input))); }

@@ -42,6 +42,7 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     : { fault: 'computer-desktop', name: '我用电脑的助手', stopped: '我用电脑的开关关掉了' });
   const pending = new Map<number, Pending>();
   let link: Link | undefined, starting: Promise<Link> | undefined, nextId = 1, failedStarts = 0, answered = false, halted: string | undefined;
+  let closed = false, cancelElevation: (() => void) | undefined;
 
   function failAll(why: string): void {
     for (const [id, entry] of pending) { clearTimeout(entry.timer); entry.reject(new Error(why)); pending.delete(id); }
@@ -55,6 +56,7 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     failAll(`${name}退出了：${why}`);
   }
   function settle(line: string): void {
+    if (closed) return;
     let message: { id?: number; data?: Record<string, unknown>; error?: string; event?: string };
     try { message = JSON.parse(line) as typeof message; } catch { return; }
     // Not an answer: something the helper saw happen, such as the partner stopping her.
@@ -85,8 +87,13 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     const elevateMs = deps.elevateMs ?? ELEVATE_MS;
     return new Promise<Link>((resolve, reject) => {
       let settled = false;
+      let launcher: ChildProcess | undefined;
+      const candidates = new Set<Socket>();
       const server: Server = createServer((socket: Socket) => {
         if (settled) { socket.destroy(); return; }
+        candidates.add(socket);
+        socket.on('close', () => candidates.delete(socket));
+        socket.on('error', () => { /* close follows */ });
         let proven = false;
         createInterface({ input: socket }).on('line', line => {
           if (proven) { settle(line); return; }
@@ -94,20 +101,35 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
           try { hello = (JSON.parse(line) as { hello?: unknown }).hello; } catch { /* not the helper */ }
           // Anything else that found the pipe is not the helper this run started.
           if (hello !== key || settled) { socket.destroy(); return; }
-          proven = true; settled = true; clearTimeout(timer); server.close();
+          proven = true;
+          candidates.delete(socket);
+          closePipe();
           const made: Link = { write: text => socket.write(text), end: () => socket.destroy() };
           socket.on('close', () => lost(made, '和 DSH 的连接断了'));
-          socket.on('error', () => { /* close follows */ });
           resolve(made);
         });
       });
-      const fail = (why: string) => { if (settled) return; settled = true; clearTimeout(timer); server.close(); reject(new Error(why)); };
+      const closePipe = () => {
+        settled = true;
+        cancelElevation = undefined;
+        clearTimeout(timer);
+        server.close();
+        for (const socket of candidates) socket.destroy();
+      };
+      const fail = (why: string) => {
+        if (settled) return;
+        closePipe();
+        launcher?.kill();
+        reject(new Error(why));
+      };
       const timer = setTimeout(() => fail(`${Math.round(elevateMs / 1000)} 秒内没有确认管理员权限`), elevateMs);
+      cancelElevation = () => fail(stopped);
       server.on('error', error => fail(errorText(error)));
       server.listen(`\\\\.\\pipe\\${pipe}`, () => {
+        if (settled) return;
         // The launcher only asks Windows to start the helper as administrator; the helper itself dials the pipe.
         const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `"${HELPER_SCRIPT}"`, '-Pipe', pipe, '-Key', key];
-        const launcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList ${args.map(quotePowerShell).join(',')}`], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+        launcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList ${args.map(quotePowerShell).join(',')}`], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
         let said = '';
         launcher.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString('utf8'); });
         launcher.on('error', error => fail(errorText(error)));
@@ -116,6 +138,7 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     });
   }
   function send(target: Link, op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (closed) return Promise.reject(new Error(stopped));
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -128,10 +151,15 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     });
   }
   function ready(): Promise<Link> {
+    if (closed) return Promise.reject(new Error(stopped));
     if (halted) return Promise.reject(new Error(halted));
     if (link) return Promise.resolve(link);
     if (!deps.elevated) return Promise.resolve(link = startChild());
-    return starting ??= startElevated().then(made => { link = made; deps.faults.clear(FAULT); return made; }, (error: unknown) => {
+    return starting ??= startElevated().then(made => {
+      if (closed) { made.end(); throw new Error(stopped); }
+      link = made; deps.faults.clear(FAULT); return made;
+    }, (error: unknown) => {
+      if (closed) throw error;
       halted = `前台模式没有打开：${errorText(error)}`;
       deps.faults.set(FAULT, halted);
       throw new Error(halted);
@@ -142,16 +170,19 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     /** One helper operation by name, e.g. `windows` or `click`; a refusal rejects with the helper's reason. */
     call(op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
       // A helper already up takes the call at once, so stopping right after a call still fails it.
-      if (!link && !deps.elevated && !halted) link = startChild();
+      if (!link && !closed && !deps.elevated && !halted) link = startChild();
       return link ? send(link, op, args) : ready().then(target => send(target, op, args));
     },
     /** Starts it now rather than on first use: foreground mode asks for administrator rights when it is turned on. */
     start: async (): Promise<void> => { await ready(); },
     running: () => link !== undefined,
-    /** Ends the helper and forgets a halted start, so turning the switch on again tries afresh. */
+    /** Ends this instance, including a still-pending request for administrator rights. */
     stop(): void {
+      if (closed) return;
+      closed = true;
+      cancelElevation?.();
       const ending = link;
-      link = undefined; halted = undefined; failedStarts = 0;
+      link = undefined;
       failAll(stopped);
       ending?.end();
       deps.faults.clear(FAULT);

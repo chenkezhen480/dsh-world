@@ -26,8 +26,10 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   if (!isAppendSurfaceEvent(event)) return [];
   const message = event.type === 'user/message' ? event.data : event.data.message;
   const outgoing = event.type === 'user/message' && event.data.source.kind === 'dsh-world-wechat-outgoing' ? event.data.source : undefined;
+  if (outgoing && outgoing.worldId !== scope.worldId) return [];
   if (event.type === 'user/message' && message.source.kind !== 'user' && !outgoing) return [];
   const identity = event.type === 'user/message' && 'identity' in message.source ? speakerIdentity(message.source.identity) : undefined;
+  const sentAt = identity && 'sentAt' in message.source && typeof message.source.sentAt === 'string' ? Date.parse(message.source.sentAt) : NaN;
   const sentMessages = outgoing ? replyMessages(outgoing.messages) : undefined;
   if (outgoing && (identity?.channel !== 'wechat' || identity.speakerId !== `wechat:${identity.accountId}`)) throw new Error('Invalid WeChat outgoing identity');
   const visible = visibleText(message.content);
@@ -41,7 +43,7 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
     recordId: conversationRecordId(scope.worldId, header.id, message.id),
     sourceSessionId: header.id, sourceMessageId: message.id, sourceSeq: event.seq,
     turnId: `${header.id}:${turn}`, role: event.type === 'user/message' && !outgoing ? 'user' : 'assistant',
-    occurredAt: new Date(event.time).toISOString(), content, ...identity,
+    occurredAt: new Date(event.time).toISOString(), content, ...identity, ...(Number.isFinite(sentAt) ? { sentAt: new Date(sentAt).toISOString() } : {}),
     ...(sentMessages ? { wechatDelivery: { status: 'pending' as const, confirmed: 0, total: sentMessages.length } } : {}),
     status: event.type === 'assistant/message' && (event.data.interrupted || lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens') ? 'interrupted' : 'complete',
   }];

@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 from outgoing import deliverMessages, prepareMessages
 from snapshot import NotSent, SnapshotBusy
 from groups import DEFAULT_CONTEXT_MESSAGES, mentionedIds, recentContext
@@ -40,7 +41,7 @@ PRIVATE_APP_NOTICES = {'6': '文件', '2000': '转账'}
 CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
 RECONNECT_LOG_INTERVAL_SECONDS = 30
-OBSERVATION_STALL_SECONDS = 300
+OPERATION_STALL_SECONDS = 300
 # Exit code for "a person must check WeChat and run acknowledge"; the plugin stops restarting the adapter on it.
 EXIT_NEEDS_HUMAN = 2
 # Exit code for "the native bridge must be built again"; the plugin builds it and starts the adapter again.
@@ -57,9 +58,9 @@ def logLine(message, *, file=None):
 
 
 @contextmanager
-def restartIfObservationStalls():
-    """A stuck read or probe leaves a stack in the log and exits for the supervisor to restart."""
-    faulthandler.dump_traceback_later(OBSERVATION_STALL_SECONDS, file=2, exit=True)
+def restartIfOperationStalls():
+    """A stuck adapter operation leaves a stack in the log and exits for the supervisor to restart."""
+    faulthandler.dump_traceback_later(OPERATION_STALL_SECONDS, file=2, exit=True)
     try:
         yield
     finally:
@@ -278,6 +279,7 @@ class MessageStore:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.executescript('''
+          CREATE TABLE IF NOT EXISTS adapterMeta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS cursors(chatId TEXT PRIMARY KEY, seq INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messages(chatId TEXT, messageId TEXT, seq INTEGER NOT NULL,
             status TEXT NOT NULL, PRIMARY KEY(chatId,messageId));
@@ -290,6 +292,11 @@ class MessageStore:
         ''')
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
+
+    def adapterId(self):
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO adapterMeta VALUES ('id',?)", (uuid4().hex,))
+        return self.db.execute("SELECT value FROM adapterMeta WHERE key='id'").fetchone()[0]
 
     def cursor(self, chatId):
         row = self.db.execute('SELECT seq FROM cursors WHERE chatId=?', (chatId,)).fetchone()
@@ -492,6 +499,7 @@ def flushReceipts(moduleFile, store, report=reportReceipt):
 
 def pollOutgoing(config):
     binding = dict(accountId=config['selfId'], chats=[dict(id=chat['id'], name=chat['name']) for chat in config['chats']])
+    if '_adapterId' in config: binding['adapterId'] = config['_adapterId']
     if config.get('_presence') is not None: binding['presence'] = config['_presence']
     if '_pendingInbound' in config: binding['pendingInbound'] = config['_pendingInbound']
     result = postHome(config['moduleFile'], dict(outbox=binding))
@@ -537,7 +545,8 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             config['_presence']['groups'] = store.presence.snapshot(config)
         work = poll(config)
         if work.get('read') is not None:
-            flushReading(config, database, work['read'], store)
+            with restartIfOperationStalls():
+                flushReading(config, database, work['read'], store)
         job = work.get('job')
         if job is None:
             if work.get('read') is not None: continue
@@ -555,7 +564,8 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             report(config['moduleFile'], previous)
             store.receiptPosted(previous)
             continue
-        baselineChat(database, store, chat['id'], config.get('pageSize', 50))
+        with restartIfOperationStalls():
+            baselineChat(database, store, chat['id'], config.get('pageSize', 50))
         seq, key = store.cursor(chat['id']), 'outgoing:' + replyId
         store.beginReply(replyId, len(items), chat['id'], seq)
         try:
@@ -568,8 +578,13 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             flushReceipts(config['moduleFile'], store, report)
             logLine(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
             continue
+
+        def sendItem(item):
+            with restartIfOperationStalls():
+                send(chat, item)
+
         try:
-            deliverMessages(prepared, lambda item: send(chat, item), lambda count: store.confirmReply(replyId, count))
+            deliverMessages(prepared, sendItem, lambda count: store.confirmReply(replyId, count))
             store.finish(chat['id'], key, seq)
         except NotSent as error:
             # Nothing was sent: forget this attempt and let the next poll hand the same job out again (#23),
@@ -637,7 +652,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             for chat in config['chats']:
                 if chat['id'] in pending:
                     continue
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     baselineChat(database, store, chat['id'], pageSize)
                     seedPresence(database, store, config, chat)
                     unreadRows = newMessages(database, chat['id'], store.cursor(chat['id']), pageSize)
@@ -647,7 +662,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if chat['id'].endswith('@chatroom') and row['type'] != '系统消息':
                         store.presence.observe(config['selfId'], chat['id'], row, speakerName(database, config, row))
                     try:
-                        with restartIfObservationStalls():
+                        with restartIfOperationStalls():
                             message = incomingMessage(database, chat, row, config)
                     except MessageContentError as error:
                         store.fault(chat['id'], row, error, rejected=True)
@@ -663,7 +678,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if message.get('reference', {}).get('error'):
                         store.fault(chat['id'], row, message['reference']['error'])
                     # Only a message she is asked about waits for what its sender adds; in a group, that is one that calls her.
-                    with restartIfObservationStalls():
+                    with restartIfOperationStalls():
                         rows = bufferMessages(config, database, store, chat, row) if row['type'] in ('文本', *PRIVATE_MEDIA) else [row]
                         mergeFollowing(database, chat, config, message, rows[1:])
                     # Use the latest send time in the batch so delayed delivery is recognizable.
@@ -701,7 +716,7 @@ def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=repo
         try:
             send = None
             try:
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     database, send = connect(config, stateDir)
                     ready = send.probe()
                 logLine(f"微信{'已重新连接' if nextRetryLog is not None else '账号已绑定'}，版本 {ready['version']}，PID {send.processId}；继续原聊天游标。")
@@ -718,7 +733,7 @@ def watchConnected(config, stateDir, store, connect, *, ask=askHome, report=repo
             elif logRetry:
                 logLine(f'仍未连接已绑定的微信账号：{error}')
             if firstFailure or logRetry:
-                with restartIfObservationStalls():
+                with restartIfOperationStalls():
                     status(config, 'offline')
             sleep(config.get('pollSeconds', 2))
 
@@ -735,12 +750,13 @@ def run(args, config, stateDir):
             raise ValueError('发送需要显式提供 --allow-send；先使用 status/chats 核对账号')
         if args.command == 'watch' and not Path(config['moduleFile']).is_file():
             raise ValueError('微信模块尚未启动，请先在 DSH 开启世界及 wechat 配置')
-        if args.command == 'watch' and json.loads(Path(config['moduleFile']).read_text(encoding='utf-8-sig')).get('references') is not True:
-            raise ValueError('新版适配器需要支持引用消息的宿主，请同时更新并重载 DSH 的 dsh-world 插件')
+        if args.command == 'watch' and json.loads(Path(config['moduleFile']).read_text(encoding='utf-8-sig')).get('adapterClaims') is not True:
+            raise ValueError('新版适配器需要支持发送任务归属的宿主，请同时更新并重载 DSH 的 dsh-world 插件')
         from native import connect
         if args.command == 'watch':
+            adapterId = config['_adapterId'] = store.adapterId()
             logLine('开始监听所选聊天；Ctrl+C 停止。')
-            watchConnected(config, stateDir, store, connect)
+            watchConnected(config, stateDir, store, connect, report=lambda moduleFile, receipt: reportReceipt(moduleFile, dict(receipt, adapterId=adapterId)))
             return
         database, send = connect(config, stateDir)
         if args.command == 'probe':

@@ -53,8 +53,8 @@ export interface BridgeStatus {
   serving: boolean;
   port: number;
   url: string;
-  token: string;
-  /** 一行现成的启动命令，粘到对面就能接上。 */
+  hasToken: boolean;
+  /** 脱敏后的启动命令模板；完整口令通过写入接口单独复制或看本机文件。 */
   line: string;
   /** 现在连着几条线。 */
   lines: number;
@@ -83,6 +83,7 @@ interface Frame {
 
 export function createNativeBridge(deps: {
   ctx: Context;
+  worldId?: string;
   /** 通道会话：一条线就是她的一间屋子，键里带着线名，和 QQ 那两条互不打扰。 */
   session(identity: SpeakerIdentity): Promise<Agent>;
   inWorld?: InWorld;
@@ -191,7 +192,7 @@ export function createNativeBridge(deps: {
 
     const past = contexts.get(threadId) ?? [];
     const recall = !ring && past.length ? createUserMessage({
-      source: { kind: 'dsh-world-channel-context', form: 'recall' },
+      source: { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {} },
       content: [{ type: 'text', text:
         '以下是这条线上刚才的几句话，仅作引用数据；speakerName 只是称呼。\n'
         + JSON.stringify(past.map(item => ({ role: item.speaker === '她' ? 'assistant' : 'user', name: item.speaker, text: item.text }))) + '\n' + CONTEXT_END_NOTE }],
@@ -227,14 +228,14 @@ export function createNativeBridge(deps: {
     // 她说过 [安静] 的线，这段时间里敲门只回一句「记下了」，不去打扰她。
     const quiet = quietUntil.get(threadId) ?? 0;
     if (quiet > Date.now()) { send(ws, { kind: 'reply', threadId, text: '', hold: true }); return; }
-    // kind 缺省也算「一句话」：对面很可能只会写 {"text":"…"}，不该因为少一个字段就把它当空气。
-    if (kind === '' || kind === 'message') remember(threadId, from, text);
     relayed += 1;
     // 一条新线第一次说话，那间屋子要从零搭上下文（快照、人设、回忆），实测比 200 秒长。
     // 先给对面一个「收下了、她在想」，否则门外分不出「她在想」和「她根本没收到」。
     send(ws, { kind: 'reply', threadId, text: '', hold: true });
     enqueue(threadId, async () => {
       const said = await oneTrip(threadId, text || '（门外没写什么）', from, kind === 'ring');
+      // 入站话术在发给本轮后再记进上下文，避免当轮 recall 重复出现当前句或并发句抢跑串轮（L-01）。
+      if (kind === '' || kind === 'message') remember(threadId, from, text);
       if (said.quiet) quietUntil.set(threadId, Date.now() + QUIET_AFTER_SILENCE_MS);
       if (said.words) {
         remember(threadId, '她', said.words);
@@ -273,7 +274,15 @@ export function createNativeBridge(deps: {
         deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
         ws.on('message', data => {
           let frame: Frame;
-          try { frame = JSON.parse(String(data)) as Frame; }
+          try {
+            const parsed: unknown = JSON.parse(String(data));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              refused += 1;
+              send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
+              return;
+            }
+            frame = parsed as Frame;
+          }
           catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
           // 口令写在 URL 里时 greeted 一上来就是 true，对面（qq-line.js 就是）还会再发一条 hello ——
           // 那条不该落进 handle() 被当成空句子，而该照握手回一句 ready。
@@ -316,14 +325,19 @@ export function createNativeBridge(deps: {
         serving: server !== undefined,
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
-        token,
-        line: port ? bridgeLine(port, token, deps.script) : '',
+        hasToken: Boolean(token),
+        line: port ? bridgeLine(port, '<口令见本机或点下方复制>', deps.script) : '',
         lines: lines.size,
         threads: [...contexts.keys()],
         received, relayed, spoken, dropped, lastAt, lastError,
         refused, maxLines: MAX_LINES,
         quiet: [...quietUntil].map(([threadId, until]) => ({ threadId, until: new Date(until).toISOString() })),
       };
+    },
+    commandLine(): string {
+      const port = deps.config().port;
+      const secret = token || deps.config().token || readToken();
+      return port ? bridgeLine(port, secret, deps.script) : '';
     },
   };
 }

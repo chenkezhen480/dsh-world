@@ -42,6 +42,23 @@ test('a profile that already uses it, has none to swap, or is ambiguous is left 
   for (const p of [already, none, two]) assert.equal(p.backups().length, 0, 'no backup when nothing changed');
   assert.equal(two.read(), before);
 });
+test('a line that looks like a plugin name inside a YAML block is preserved', t => {
+  const block = "- id: notes\n  config:\n    text: |\n      name: dsh-world/compaction\n      name: '@deepseek-ai/dsh-compaction-basic'\n";
+  const p = profile(t, block + patch(stockRow()));
+  assert.equal(swapStockCompaction(p.dir).status, 'swapped');
+  assert.equal(p.read(), block + patch("      - id: compaction-basic\n        name: 'dsh-world/compaction'\n"));
+});
+
+test('only names on plugin rows are candidates, including rows under insert', t => {
+  const config = (value: string) => `- id: custom\n  name: custom-plugin\n  config:\n    name: '${value}'\n`;
+  const onlyConfig = profile(t, config('@deepseek-ai/dsh-compaction-basic'));
+  assert.equal(swapStockCompaction(onlyConfig.dir).status, 'unchanged');
+  assert.equal(onlyConfig.read(), config('@deepseek-ai/dsh-compaction-basic'));
+  const inserted = "- insert:\n    - id: compaction-basic\n      name: '@deepseek-ai/dsh-compaction-basic' # keep this\n";
+  const realPlugin = profile(t, config('dsh-world/compaction') + inserted);
+  assert.equal(swapStockCompaction(realPlugin.dir).status, 'swapped');
+  assert.equal(realPlugin.read(), config('dsh-world/compaction') + inserted.replace('@deepseek-ai/dsh-compaction-basic', 'dsh-world/compaction'));
+});
 
 test('it is tried once: a swap or an existing one is remembered, a profile it could not read is looked at again, and it can be switched off', async t => {
   const run = async (p: ReturnType<typeof profile>, overrides: Partial<Parameters<typeof swapCompactionOnce>[0]> = {}) => {

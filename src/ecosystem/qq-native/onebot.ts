@@ -24,6 +24,7 @@ import {
   OneBotWsClient,
 } from './onebot-ws.ts';
 import type { QqHistoryRow } from './tools.ts';
+import type { QqQuotedMessage } from './routing.ts';
 
 export type { OneBotSegment };
 export {
@@ -144,7 +145,6 @@ export function createBridge(options: Loose) {
 
   let state: BridgeState = 'closed';
   let client: OneBotWsClient | null = null;
-  let stopped = true;
   // 仅用于标准 OneBot heartbeat 的在线态变化去重，避免每次心跳重复刷 notice。
   let lastHeartbeatOnline: boolean | undefined;
 
@@ -234,7 +234,10 @@ export function createBridge(options: Loose) {
   function serial<T>(label: string, work: (bot: OneBotWsClient) => Promise<T>): Promise<T> {
     if (!client) return Promise.reject(new Error(`QQ 桥未启动或已停止，无法${label}`));
     const bot = client;
-    const task = sendChain.then(() => withTimeout(work(bot), SEND_TIMEOUT_MS, label));
+    const task = sendChain.then(() => {
+      if (client !== bot) throw new Error(`QQ 桥未启动或已停止，无法${label}`);
+      return withTimeout(work(bot), SEND_TIMEOUT_MS, label);
+    });
     sendChain = task.then(
       () => sleep(sendDelayMs),
       error => {
@@ -248,6 +251,13 @@ export function createBridge(options: Loose) {
   function enqueueSend(kind: 'group' | 'private', targetId: number, parts: Loose) {
     return serial(`发送（${kind}:${targetId}）`, async bot => {
       const { rest, files } = splitFiles(parts);
+      const resolvedFiles: string[] = [];
+      for (const file of files) {
+        const filePath = resolve(String(requirePartField(file, 'path', 'file')));
+        const info = await stat(filePath);
+        if (!info.isFile()) throw new TypeError(`文件不存在或不是普通文件: ${filePath}`);
+        resolvedFiles.push(filePath);
+      }
       let messageId = '';
       const hasText = Array.isArray(rest) ? rest.length > 0 : Boolean(rest);
       if (hasText) {
@@ -257,8 +267,8 @@ export function createBridge(options: Loose) {
           : await bot.call('send_private_msg', { user_id: targetId, message: segments }, SEND_TIMEOUT_MS);
         messageId = String(result?.message_id ?? '');
       }
-      for (const file of files) {
-        await sendLocalFile(bot, kind, targetId, String(requirePartField(file, 'path', 'file')));
+      for (const filePath of resolvedFiles) {
+        await sendLocalFile(bot, kind, targetId, filePath);
       }
       return { messageId };
     });
@@ -310,31 +320,31 @@ export function createBridge(options: Loose) {
       requestTimeoutMs: REQUEST_TIMEOUT_MS,
     });
     bot.onOpen = () => {
+      if (client !== bot) return;
       setState('online');
       log('info', `WS 已连接 ${bot.url}`);
     };
     bot.onClose = info => {
-      setState(stopped ? 'closed' : 'connecting');
-      log('warn', `WS 关闭 code=${info?.code ?? '?'} reason=${info?.reason ?? '?'}${stopped ? '' : '（将自动重连）'}`);
+      if (client !== bot) return;
+      setState('connecting');
+      log('warn', `WS 关闭 code=${info?.code ?? '?'} reason=${info?.reason ?? '?'}（将自动重连）`);
     };
     bot.onError = error => {
-      log('error', `WS 错误: ${error?.message ?? String(error)}`);
+      if (client === bot) log('error', `WS 错误: ${error?.message ?? String(error)}`);
     };
-    bot.onEvent = dispatchEvent;
+    bot.onEvent = event => { if (client === bot) dispatchEvent(event); };
     return bot;
   }
 
   return {
     async start() {
       if (client) return;
-      stopped = false;
       lastHeartbeatOnline = undefined;
       setState('connecting');
       let bot: OneBotWsClient;
       try {
         bot = buildClient();
       } catch (error) {
-        stopped = true;
         setState('closed');
         log('error', `创建 OneBot 客户端失败: ${(error as Loose)?.message ?? error}`);
         throw error;
@@ -350,13 +360,12 @@ export function createBridge(options: Loose) {
     },
 
     async stop() {
-      stopped = true;
       lastHeartbeatOnline = undefined;
       loginCache = undefined;
       const bot = client;
       client = null;
       if (bot) {
-        try { bot.close(); } catch (error) { log('warn', `关闭 WS 时出错: ${(error as Loose)?.message ?? error}`); }
+        try { bot.dispose(); } catch (error) { log('warn', `关闭 WS 时出错: ${(error as Loose)?.message ?? error}`); }
       }
       setState('closed');
     },
@@ -373,11 +382,22 @@ export function createBridge(options: Loose) {
       return enqueueSend('private', id, parts);
     },
 
-    async getMessage(messageId: string): Promise<{ text: string; userId: string; name: string }> {
+    async getMessage(messageId: string): Promise<QqQuotedMessage> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取被引用的消息');
       const data = await withTimeout(client.call('get_msg', { message_id: Number(messageId) }), SEND_TIMEOUT_MS, '取被引用的消息');
       const message = data?.message ?? data?.raw_message ?? '';
-      return { text: segmentsToText(message).replace(/\s+/g, ' ').trim(), userId: String(data?.user_id ?? ''), name: String(data?.sender?.card || data?.sender?.nickname || '') };
+      const rawType = data?.message_type;
+      const messageType = rawType === 'group' || rawType === 'private' ? rawType : undefined;
+      const groupId = data?.group_id != null && String(data.group_id) ? String(data.group_id) : undefined;
+      const targetId = data?.target_id != null && String(data.target_id) ? String(data.target_id) : undefined;
+      return {
+        text: segmentsToText(message).replace(/\s+/g, ' ').trim(),
+        userId: String(data?.user_id ?? ''),
+        name: String(data?.sender?.card || data?.sender?.nickname || ''),
+        ...(messageType ? { messageType } : {}),
+        ...(groupId ? { groupId } : {}),
+        ...(targetId ? { targetId } : {}),
+      };
     },
 
     async getRecordText(messageId: string): Promise<string> {

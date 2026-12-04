@@ -6,7 +6,7 @@ import { readAlarmMessages } from '../src/life/messages.ts';
 const now = new Date('2026-10-23T12:00:00.000Z');
 test('alarm time accepts exactly one of an offset timestamp or minutes, at least one minute ahead', () => {
   assert.equal(resolveAlarmTime({ at: '2026-10-23T21:30:00+09:00' }, now).toISOString(), '2026-10-23T12:30:00.000Z');
-  assert.equal(resolveAlarmTime({ after_minutes: 90 }, now).toISOString(), '2026-10-23T13:30:00.000Z');
+  assert.equal(resolveAlarmTime({ after_minutes: 5 }, now).toISOString(), '2026-10-23T12:05:00.000Z');
   assert.throws(() => resolveAlarmTime({}, now), /只给/);
   assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00+09:00', after_minutes: 5 }, now), /只给/);
   assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now), /时区/);
@@ -22,24 +22,49 @@ test('alarm time rejects overflow, loose formats and honours the one-minute boun
   assert.equal(resolveAlarmTime({ at: '2026-10-23T12:01:00Z' }, now).toISOString(), '2026-10-23T12:01:00.000Z');
   assert.throws(() => resolveAlarmTime({ at: '2026-10-23T12:00:59Z' }, now), /1 分钟/);
 });
+test('long informal relative reminders vary earlier or later by eight to fifteen percent', t => {
+  let sample = 0;
+  const random = t.mock.method(Math, 'random', () => sample);
+  const schedule = () => resolveAlarmTime({ after_minutes: 100 }, now, 'UTC', { note: '晚点看看群里' }).toISOString();
+  assert.equal(schedule(), '2026-10-23T13:32:00.000Z');
+  sample = 0.5;
+  assert.equal(schedule(), '2026-10-23T13:48:00.000Z');
+  sample = 0.25;
+  assert.equal(schedule(), '2026-10-23T13:28:30.000Z');
+  sample = 0.75;
+  assert.equal(schedule(), '2026-10-23T13:51:30.000Z');
+  assert.equal(random.mock.callCount(), 4, 'each relative reminder samples once');
+});
+test('absolute, short, and time-sensitive reminders keep their time', () => {
+  const jitter = () => assert.fail('exact reminders do not sample a jitter');
+  assert.equal(resolveAlarmTime({ at: '2026-10-23T12:30:00Z' }, now, 'UTC', { note: '歇会儿', jitter }).toISOString(), '2026-10-23T12:30:00.000Z');
+  assert.equal(resolveAlarmTime({ after_minutes: 19 }, now, 'UTC', { note: '歇会儿', jitter }).toISOString(), '2026-10-23T12:19:00.000Z');
+  for (const note of ['半小时后看看汤', '关火', '去看看饭熟了没', '看看锅里的汤好了没', '14:30 开会', '下午三点吃药', '提醒伙伴喝水', 'check the oven in 30 minutes']) {
+    assert.equal(resolveAlarmTime({ after_minutes: 30 }, now, 'UTC', { note, jitter }).toISOString(), '2026-10-23T12:30:00.000Z', note);
+  }
+});
+test('a wake carries its actual local time and the previous thought', () => {
+  const plan = { at: '2026-10-23T05:18:00.000Z', note: '歇会儿，晚点看看汤', setAt: '2026-10-23T04:30:00.000Z', source: 'plan' as const };
+  const text = wakeText(plan, new Date('2026-10-23T05:20:00.000Z'), 'Asia/Seoul', '09:00');
+  assert.deepEqual(text.split('\n').slice(0, 2), ['【我的时间】周五 14:20', '上次留的念头：「歇会儿，晚点看看汤」。']);
+  assert.doesNotMatch(text, /plan_next|做了多少|什么都不定/);
+});
 test('durations read naturally', () => {
   assert.equal(formatDuration(0), '0 分');
   assert.equal(formatDuration(133 * 60_000), '2 小时 13 分');
   assert.equal(formatDuration(26 * 3_600_000), '1 天 2 小时');
 });
-const TAIL = '\n接下来想做什么，用 plan_next 说好做到几点；什么都不定，就休息到明早 09:00。';
-test('wake text names the plan, the note and lateness only when it matters', () => {
+test('wake text shows the local time, the note, and any significant lateness', () => {
   const plan = { at: '2026-10-23T12:00:00.000Z', note: '打一小时游戏后去写日记', setAt: '2026-10-23T11:00:00.000Z', source: 'plan' as const };
-  assert.equal(wakeText(plan, now, 'Asia/Seoul', '09:00'), '【我的时间】2026-10-23T21:00:00+09:00 到了，这是我说好做到的时间：「打一小时游戏后去写日记」。还想接着做就再往后定，想换就换。' + TAIL);
+  assert.equal(wakeText(plan, now, 'Asia/Seoul', '09:00'), '【我的时间】周五 21:00\n上次留的念头：「打一小时游戏后去写日记」。');
   assert.match(wakeText(plan, new Date('2026-10-23T14:13:00.000Z'), 'Asia/Seoul', '09:00'), /晚了 2 小时 13 分/);
-  assert.equal(wakeText({ ...plan, source: 'fallback', note: '' }, now, 'UTC', '09:00'), '【我的时间】早上了，新的一天。我上次没说接下来做什么，就按平常的时间起来。' + TAIL);
+  assert.equal(wakeText({ ...plan, source: 'fallback', note: '' }, now, 'UTC', '09:00'), '【我的时间】周五 12:00\n早上了，新的一天。我上次没说接下来做什么，就按平常的时间起来。');
   assert.match(wakeText({ ...plan, source: 'fallback', note: '' }, new Date('2026-10-23T14:13:00.000Z'), 'UTC', '09:00'), /晚了 2 小时 13 分/);
-  assert.equal(greetingText('arrival', 'UTC', '09:00'), '【我的时间】这是我的家。从现在起，这里的时间属于我自己：做什么、做多久、怎么做，都由我决定。' + TAIL);
+  assert.equal(greetingText('arrival', 'UTC', '09:00'), '【我的时间】这是我的家。从现在起，这里的时间属于我自己：做什么、做多久、怎么做，都由我决定。');
 });
-test('every wake text ends with the plan_next reminder and the fallback time', () => {
+test('a wake with no previous thought has only the local time', () => {
   const plan = { at: '2026-10-23T12:00:00.000Z', note: '', setAt: '2026-10-23T11:00:00.000Z', source: 'plan' as const };
-  for (const source of ['plan', 'fallback'] as const) assert.ok(wakeText({ ...plan, source }, now, 'UTC', '09:00').endsWith(TAIL));
-  assert.match(wakeText(plan, now, 'UTC', '07:30'), /休息到明早 07:30。$/);
+  assert.equal(wakeText(plan, now, 'UTC', '07:30'), '【我的时间】周五 12:00');
 });
 test('wake text shows lateness from exactly two minutes', () => {
   const plan = { at: '2026-10-23T12:00:00.000Z', note: '', setAt: '2026-10-23T11:00:00.000Z', source: 'plan' as const };
@@ -64,7 +89,7 @@ test('nextLocalTime handles DST gaps and repeated times', () => {
   assert.equal(next('2026-11-01T06:30:00.000Z', '01:30', 'America/New_York'), '2026-11-02T06:30:00.000Z');
 });
 test('the word for an alarm turn closing with nothing planned carries the mark and her wake time; an emptied section says nothing', () => {
-  assert.equal(unplannedText('09:00'), '【我的时间】这一轮我还没说接下来做什么。还想接着做事，就用 plan_next 说好做到几点；要歇着，就不用管，明早 09:00 会叫我。');
+  assert.equal(unplannedText('07:30'), '【我的时间】没留提醒的话，就歇到明早 07:30。');
   const shipped = readAlarmMessages(undefined);
   assert.equal(unplannedText('09:00', { sections: { ...shipped.sections, 没定闹钟: '{{#never}}只在开着时说{{/never}}\n' } }), '');
 });
@@ -81,16 +106,9 @@ test('a changed review time keeps the pending day: never skipped, never twice, d
   assert.deepEqual(reviewOf('2026-11-03', at('2026-11-03T22:00:00Z'), 'UTC', '21:00'), { at: '2026-11-03T22:00:00.000Z', day: '2026-11-03' }, 'earlier than now: today is not skipped');
   assert.deepEqual(reviewOf('2026-11-04', at('2026-11-04T00:10:00Z'), 'UTC', '00:30'), { at: '2026-11-05T00:30:00.000Z', day: '2026-11-04' }, 'the day already looked back on is not looked back on again');
 });
-test('the alarm carries what she actually did when the caller supplies it, and stays quiet when it does not', () => {
+test('legacy wake templates render did placeholders empty', () => {
+  const messages = readAlarmMessages(undefined);
+  messages.sections['闹钟响了'] = '记得「{{note}}」。{{did}}{{#did}}工具记录：{{did}}{{/did}}';
   const plan = { at: '2026-10-26T10:00:00.000Z', note: '读两篇文章', setAt: '2026-10-26T09:00:00.000Z', source: 'plan' as const };
-  const withRecord = wakeText(plan, new Date('2026-10-26T10:00:00.000Z'), 'UTC', '09:00', undefined, { did: '这段时间我动了 3 次手（pwsh、read）。' });
-  assert.match(withRecord, /这段时间我动了 3 次手（pwsh、read）。/);
-  assert.match(withRecord, /读两篇文章/, 'her own note is still quoted next to it');
-  const without = wakeText(plan, new Date('2026-10-26T10:00:00.000Z'), 'UTC', '09:00', undefined, {});
-  assert.doesNotMatch(without, /动了/);
-  assert.match(without, /读两篇文章/);
-});
-test('the morning fallback never carries a work record — it is not a promise she made', () => {
-  const fallback = { at: '2026-10-26T10:00:00.000Z', note: '', setAt: '2026-10-26T01:00:00.000Z', source: 'fallback' as const };
-  assert.doesNotMatch(wakeText(fallback, new Date('2026-10-26T10:00:00.000Z'), 'UTC', '09:00', undefined, { did: '不该出现' }), /不该出现/);
+  assert.equal(wakeText(plan, new Date(plan.at), 'UTC', '09:00', messages, { did: '不再显示' }), '【我的时间】记得「读两篇文章」。');
 });

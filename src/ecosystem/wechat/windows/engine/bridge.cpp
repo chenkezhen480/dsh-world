@@ -127,8 +127,8 @@ static void execute(Job* job, Completion* completion) {
         if (job->request.kind == 3) {
             Wide path{qt.text, 0, static_cast<uint64_t>(qt.length), 1023};
             if (job->call<int(*)(Wide*)>(ValidateGif)(&path) != 2) { status = ERROR_NOT_SUPPORTED; __leave; }
-            probeReady = true;
             job->call<Probe*(*)(Probe*, Wide*)>(ProbeGif)(&probe, &path);
+            probeReady = true;
             if (!probe.valid || !probe.width || !probe.height || probe.width > 1024 || probe.height > 1024) {
                 status = ERROR_INVALID_DATA; __leave;
             }
