@@ -4,9 +4,11 @@
 // 事件直接灌进来，跑的是真的 home.ask 和真的 agent，所以「有没有花掉一轮」是真数出来的。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
@@ -77,6 +79,50 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
 });
 
 async function settle(ms = 400) { await new Promise(resolve => setTimeout(resolve, ms)); }
+
+test('OneBot launch keeps the saved client path when an unsaved path fails validation', async t => {
+  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const saved = join(root, 'configured-client.exe');
+  writeFileSync(stateFile, JSON.stringify({ clientPath: saved }), 'utf8');
+  const channel = createQqNativeModule({ ctx, stateFile, home: async () => assert.fail('unused'), config: configOf, logger: quiet });
+
+  const result = await channel.launchClient(join(root, 'missing-client.exe'));
+  assert.match(result.error ?? '', /找不到客户端文件/);
+  assert.equal(channel.status().clientPath, saved);
+  assert.equal(JSON.parse(readFileSync(stateFile, 'utf8')).clientPath, saved);
+});
+
+test('OneBot launch reports a request until the channel connects and surfaces launcher errors', async t => {
+  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
+  const exe = join(root, 'client.exe'), shortcut = join(root, 'client.lnk');
+  writeFileSync(exe, '');
+  writeFileSync(shortcut, '');
+  const spawnMock = t.mock.method(childProcess, 'spawn', (command: string) => {
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    queueMicrotask(() => {
+      child.emit('spawn');
+      child.emit('exit', command === 'cmd.exe' ? 1 : 0, null);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const make = () => createQqNativeModule({ ctx, home: async () => assert.fail('unused'), config: configOf, logger: quiet });
+
+  const channel = make();
+  const accepted = await channel.launchClient(exe);
+  assert.equal(accepted.ok, true);
+  assert.match(accepted.message ?? '', /已请求启动/);
+  assert.equal(channel.status().connected, false);
+
+  if (process.platform === 'win32') {
+    const rejected = await make().launchClient(shortcut);
+    assert.equal(rejected.ok, undefined);
+    assert.match(rejected.error ?? '', /启动器退出.*1/);
+    assert.equal(spawnMock.mock.callCount(), 2);
+  }
+});
 
 test('SnowLuma 图片和随后发来的文字合批，图片附件进入模型请求', { timeout: 5_000 }, async t => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a15kAAAAASUVORK5CYII=', 'base64');
