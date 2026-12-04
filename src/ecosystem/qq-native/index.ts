@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
@@ -176,6 +177,8 @@ export interface QqNativeConfig {
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 阳台：让这台机器上别的程序能跟家里说话的那条线。`port` 为 0 就整块不开。 */
   bridge: { port: number; token: string; title: string; contextMessages: number };
+  /** OneBot 客户端本地启动路径（可选，供控制台按钮拉起）。 */
+  clientPath?: string;
 }
 
 export interface QqNativeStatus {
@@ -218,6 +221,8 @@ export interface QqNativeStatus {
   recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }>;
   ownerQQ: string;
   hasAccessToken: boolean;
+  clientPath: string;
+  clientRunning: boolean;
   bindHomeSession: 'owner' | 'all' | 'none' | '';
   /** 群里接话的规矩。 */
   groupTrigger: 'mention' | 'all';
@@ -497,7 +502,7 @@ export function createQqNativeModule(deps: {
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
     groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
-    wsUrl?: string; accessToken?: string; ownerQQ?: string;
+    wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string;
   };
   let overridesReadOnly = false;
   const overrides = ((): Overrides => {
@@ -508,7 +513,7 @@ export function createQqNativeModule(deps: {
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
       return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
-        && ['wsUrl', 'accessToken', 'ownerQQ'].every(key => value[key] === undefined || typeof value[key] === 'string')
+        && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
         && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
@@ -547,6 +552,7 @@ export function createQqNativeModule(deps: {
       ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
       ...(overrides.ownerQQ === undefined ? {} : { ownerQQ: overrides.ownerQQ }),
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
+      clientPath: overrides.clientPath ?? base.clientPath ?? '',
       bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
@@ -1189,6 +1195,68 @@ export function createQqNativeModule(deps: {
     void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
   }
 
+  let launchedPid = 0;
+  let lastLaunchAt = 0;
+  function isLaunchedClientRunning(): boolean {
+    if (!launchedPid) return false;
+    try {
+      process.kill(launchedPid, 0);
+      return true;
+    } catch {
+      launchedPid = 0;
+      return false;
+    }
+  }
+  async function launchClient(rawPath?: unknown): Promise<{ ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string }> {
+    const target = String(rawPath ?? settings().clientPath ?? '').trim().replace(/^"(.*)"$/, '$1');
+    if (!target) return { error: '请先填写 OneBot 客户端启动路径' };
+    if (target !== (overrides.clientPath ?? '')) {
+      overrides.clientPath = target;
+      writeOverrides();
+    }
+    if (!existsSync(target)) return { error: `找不到客户端文件：${target}` };
+    try {
+      if (!statSync(target).isFile()) return { error: `启动路径不是文件：${target}` };
+    } catch {
+      return { error: `无法读取客户端文件：${target}` };
+    }
+    if (client?.getState() === 'online') {
+      return { ok: true, alreadyConnected: true, clientPath: target, message: 'OneBot 通道已经连上了，不用重复启动' };
+    }
+    if (isLaunchedClientRunning()) {
+      return { ok: true, alreadyRunning: true, pid: launchedPid, clientPath: target, message: `OneBot 客户端已在运行中（PID ${launchedPid}）` };
+    }
+    if (Date.now() - lastLaunchAt < 3000) {
+      return { ok: true, throttled: true, clientPath: target, message: '刚刚已经点过启动了，请稍等几秒看它连上' };
+    }
+    lastLaunchAt = Date.now();
+    const ext = extname(target).toLowerCase();
+    const viaCmd = process.platform === 'win32' && (ext === '.bat' || ext === '.cmd' || ext === '.lnk');
+    const child = viaCmd
+      ? spawn('cmd.exe', ['/d', '/c', 'start', '""', target], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false })
+      : spawn(target, [], { cwd: dirname(target), detached: true, stdio: 'ignore', windowsHide: false });
+    return await new Promise((resolveLaunch) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        if (!viaCmd && child.pid) launchedPid = child.pid;
+        deps.logger.info(`QQ 原生通道：已拉起 OneBot 客户端 ${target}${!viaCmd && child.pid ? `（PID ${child.pid}）` : ''}`);
+        resolveLaunch({ ok: true, ...(launchedPid ? { pid: launchedPid } : {}), clientPath: target, message: '已启动 OneBot 客户端，等待通道连接…' });
+      }, 150);
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        lastLaunchAt = 0;
+        const detail = error instanceof Error ? error.message : String(error);
+        deps.logger.warn(`QQ 原生通道：启动 OneBot 客户端失败：${detail}`);
+        resolveLaunch({ error: `启动失败：${detail}` });
+      });
+    });
+  }
+
   function status(): QqNativeStatus {
     const config = settings();
     return {
@@ -1216,6 +1284,8 @@ export function createQqNativeModule(deps: {
       recentBlocked: recentBlocked.map(item => ({ ...item })),
       ownerQQ: config.ownerQQ,
       hasAccessToken: Boolean(config.accessToken),
+      clientPath: config.clientPath ?? '',
+      clientRunning: isLaunchedClientRunning(),
       lastError: stats.lastError,
       sent: stats.sent,
       failed: stats.failed,
@@ -1351,6 +1421,7 @@ export function createQqNativeModule(deps: {
     status,
     currentOwner: () => settings().ownerQQ,
     bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
+    launchClient,
     presence: (now: Date) => !stopped && client?.getState() === 'online' ? presence.quiet(now) : undefined,
     elsewhere: {
       look: 'QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可',
@@ -1378,6 +1449,7 @@ export function createQqNativeModule(deps: {
       if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
       if (patch.ownerQQ !== undefined) overrides.ownerQQ = patch.ownerQQ;
+      if (patch.clientPath !== undefined) overrides.clientPath = patch.clientPath;
       writeOverrides();
       const next = settings();
       for (let i = recentBlocked.length - 1; i >= 0; i--) {

@@ -45,8 +45,11 @@ export interface NativePatch {
   wsUrl?: string;
   accessToken?: string;
   ownerQQ?: string;
+  clientPath?: string;
 }
 type SetNative = (patch: NativePatch) => unknown;
+type LaunchClientResult = { ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string };
+type LaunchClient = (rawPath?: unknown) => Promise<LaunchClientResult> | LaunchClientResult;
 
 /** A whitelist from the panel: QQ numbers as strings or numbers, blanks dropped; an empty list lets nobody in. */
 function qqNumbers(raw: unknown, key: string): string[] | string {
@@ -108,7 +111,7 @@ function aliases(raw: unknown, key: string): Record<string, string> | string {
   return map;
 }
 
-async function write(path: string, body: Record<string, unknown> | undefined, setNative?: SetNative, bridgeLine?: () => string): Promise<JsonResult | undefined> {
+async function write(path: string, body: Record<string, unknown> | undefined, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient): Promise<JsonResult | undefined> {
   switch (path) {
     case '/native': {
       if (!setNative) return bad('原生通道没有接上');
@@ -172,6 +175,10 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
         if (body.groupTrigger !== 'mention' && body.groupTrigger !== 'all') return bad('groupTrigger 只能是 mention 或 all');
         patch.groupTrigger = body.groupTrigger;
       }
+      if (body?.clientPath !== undefined) {
+        if (typeof body.clientPath !== 'string' || body.clientPath.length > 512) return bad('clientPath 要是 512 字以内的字符串');
+        patch.clientPath = body.clientPath.trim().replace(/^"(.*)"$/, '$1');
+      }
       // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
       const rawBridge = body?.bridge;
       if (rawBridge !== undefined) {
@@ -188,11 +195,20 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
       if (!bridgeLine) return bad('原生通道没有接上');
       return ok({ line: bridgeLine() });
     }
+    case '/launch-client': {
+      if (!launchClient) return bad('原生通道没有接上');
+      if (body?.clientPath !== undefined && (typeof body.clientPath !== 'string' || body.clientPath.length > 512)) {
+        return bad('clientPath 要是 512 字以内的字符串');
+      }
+      const res = await launchClient(body?.clientPath);
+      if (res?.error) return bad(res.error);
+      return ok(res);
+    }
     default: return undefined;
   }
 }
 
-export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], native?: () => unknown, setNative?: SetNative, bridgeLine?: () => string) {
+export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], native?: () => unknown, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient) {
   const prefix = worldPrefix + '/qq';
   return {
     kind: 'prefix' as const, path: prefix,
@@ -218,7 +234,7 @@ export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [
           return;
         }
         const body = jsonObject(await readBody(req, MAX_BODY_BYTES));
-        const result = await write(path, body, setNative, bridgeLine);
+        const result = await write(path, body, setNative, bridgeLine, launchClient);
         sendJson(res, result ?? { status: 404, body: { error: 'not found' } });
       } catch (error) {
         sendJson(res, { status: 500, body: { error: String(error instanceof Error ? error.message : error) } });

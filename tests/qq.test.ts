@@ -157,3 +157,30 @@ test('热配置校验：wsUrl / accessToken / ownerQQ / groupTrigger', async () 
     groupTrigger: 'all',
   }]);
 });
+
+test('OneBot 客户端路径保存与 POST /launch-client 接口校验', async () => {
+  const patches: unknown[] = [];
+  const launches: unknown[] = [];
+  const route = qqRoute(
+    '/dsh-world/worlds/fish',
+    [],
+    native,
+    patch => { patches.push(patch); return { ok: true }; },
+    () => 'line',
+    rawPath => {
+      launches.push(rawPath);
+      return rawPath === 'bad' ? { error: '找不到客户端文件：bad' } : { ok: true, message: '已启动 OneBot 客户端' };
+    },
+  );
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { clientPath: 123 } }))).status, 400);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { clientPath: '  "D:\\SnowLuma\\launcher.bat"  ' } }))).status, 200);
+  assert.deepEqual(patches, [{ clientPath: 'D:\\SnowLuma\\launcher.bat' }]);
+  assert.equal((await call(route, request('POST', '/launch-client', { body: { clientPath: 'x' } }))).status, 400);
+  const badRes = await call(route, request('POST', '/launch-client', { headers: WRITE, body: { clientPath: 'bad' } }));
+  assert.equal(badRes.status, 400);
+  assert.match(String(badRes.body.error), /找不到客户端文件/);
+  const okRes = await call(route, request('POST', '/launch-client', { headers: WRITE, body: { clientPath: 'D:\\SnowLuma\\launcher.bat' } }));
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.ok, true);
+  assert.deepEqual(launches, ['bad', 'D:\\SnowLuma\\launcher.bat']);
+});

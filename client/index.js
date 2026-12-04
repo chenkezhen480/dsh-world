@@ -851,6 +851,42 @@
           }
         })
       }, [connFrom])
+      var clientPathFrom = (props.native && props.native.clientPath) || ''
+      var clientPathState = useState({ from: '', value: '' }), clientPathBox = clientPathState[0], setClientPathBox = clientPathState[1]
+      var launchingState = useState(false), launching = launchingState[0], setLaunching = launchingState[1]
+      var launchMsgState = useState({ ok: true, text: '' }), launchMsg = launchMsgState[0], setLaunchMsg = launchMsgState[1]
+      useEffect(function () {
+        if (!props.native) return
+        setClientPathBox(function (old) {
+          if (old.from === clientPathFrom) return old
+          return { from: clientPathFrom, value: clientPathFrom }
+        })
+      }, [clientPathFrom])
+      function saveClientPath() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ clientPath: clientPathBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: '路径已保存' })
+          return 'OneBot 客户端路径已保存'
+        })
+      }
+      function launchOneBotClient() {
+        var target = clientPathBox.value.trim()
+        if (!target) { setLaunchMsg({ ok: false, text: '请先填写 OneBot 客户端启动路径' }); return }
+        if (launching || busy) return
+        setLaunching(true); setBusy(true); setMsg(''); setLaunchMsg({ ok: true, text: '' })
+        qqPost('launch-client', { clientPath: target }).then(function (res) {
+          var text = (res && res.message) || '已发送启动指令'
+          setLaunchMsg({ ok: true, text: text })
+          setMsg(text)
+          if (props.onSaved) props.onSaved()
+        }, function (e) {
+          var text = '启动失败：' + ((e && e.message) || e)
+          setLaunchMsg({ ok: false, text: text })
+          setMsg(text)
+        }).then(function () {
+          setLaunching(false); setBusy(false)
+        })
+      }
       function patchConn(p) {
         setConn(function (old) { return Object.assign({}, old, p) })
       }
@@ -901,6 +937,28 @@
             n.lastError ? h('span', { key: 'c', className: 'dw-bad' }, ' · ' + n.lastError) : null,
           ])
         })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（配置项 qqNative.enabled）'),
+        props.native ? (function (n) {
+          return h('div', { key: 'launch', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
+            h('span', { key: 'l', className: 'dw-muted' }, 'OneBot 客户端：'),
+            h('input', {
+              key: 'i', type: 'text', 'aria-label': 'OneBot 客户端启动路径',
+              placeholder: '填可执行文件或脚本路径，如 D:\\NapCat\\NapCatWinBootMain.exe',
+              disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+              value: clientPathBox.value,
+              onChange: function (e) { var v = e.target.value; setClientPathBox(function (old) { return { from: old.from, value: v } }) },
+            }),
+            h('button', { key: 's', className: 'dw-btn', disabled: busy || launching, onClick: saveClientPath }, '存路径'),
+            h('button', {
+              key: 'r', className: 'dw-btn',
+              disabled: busy || launching || !clientPathBox.value.trim(),
+              onClick: launchOneBotClient,
+            }, launching ? '启动中…' : '启动 OneBot 客户端'),
+            n.connected
+              ? h('span', { key: 'st', className: 'dw-ok' }, '● 已连上')
+              : (n.clientRunning ? h('span', { key: 'st', className: 'dw-muted' }, '● 客户端运行中') : null),
+            launchMsg.text ? h('div', { key: 'lm', className: launchMsg.ok ? 'dw-muted' : 'dw-bad', style: { width: '100%' } }, launchMsg.text) : null,
+          ])
+        })(props.native) : null,
         (function (n) {
           if (!n) return null
           // 自动回复是个闸门，不是状态展示：文案固定，动作是明确的按钮。

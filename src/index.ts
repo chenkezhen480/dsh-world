@@ -282,7 +282,7 @@ export function apply(ctx: Context, config: Config): void {
     const editProfile = (edit: () => Promise<void>) => worlds.profileEdits = worlds.profileEdits.then(edit, edit);
     const permissions = createWorkspacePermissions(lifeCtx, options.roomDir, power);
     const unregisterQq = webServer.register(
-      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, () => qqNative?.bridgeLine() ?? ''),
+      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, () => qqNative?.bridgeLine() ?? '', rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
     );
     lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
     let life: LifeRuntime | undefined;
