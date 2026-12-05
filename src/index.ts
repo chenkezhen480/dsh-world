@@ -631,6 +631,10 @@ export function apply(ctx: Context, config: Config): void {
           if (patch.qq === false) stopQqNative();
           if (patch.qq === true && life && !restartRequired) await startQqNative(life);
           if (patch.qq === true && life && !restartRequired && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
+          // The balcony port from the console: the module restarts it on the spot (port 0 closes it).
+          // Session state like foreground — the configured `qqNative.bridge.port` is still what a
+          // restart reads, so a port someone wants kept goes into the config as well.
+          if (patch.bridge !== undefined && life && qqNative) qqNative.update({ bridge: { port: patch.bridge?.port ?? 0 } });
           // 岸：手机端。它不依赖生活线，开着就起 http 服务。
           if (patch.an === false) stopAn();
           if (patch.an === true) await startAn(life);
