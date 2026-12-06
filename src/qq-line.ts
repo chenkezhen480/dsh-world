@@ -10,7 +10,7 @@
  *   标准错误 ← 给人看的日志
  *
  * 用法（口令与地址从环境变量给，免得写进命令行历史）：
- *   DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210 DSH_QQ_BRIDGE_TOKEN=… node qq-line.js <这条线叫什么> <会话标识>
+ *   DSH_QQ_BRIDGE_URL=ws://127.0.0.1:<端口> DSH_QQ_BRIDGE_TOKEN=… node qq-line.js <这条线叫什么> <会话标识>
  *
  * 为什么做成「吃 stdin、吐 stdout」：对面是什么程序我们不知道，不知道就别猜 —— 会写一行 JSON、
  * 会读一行 JSON 的东西都能用它。断线会自己重连，连上之前递进来的话排在队里。

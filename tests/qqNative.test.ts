@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter, once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -705,6 +706,31 @@ test('阳台：端口占用时如实报告失败，释放端口后可以重试',
   await bridge.start();
   assert.equal(bridge.status().serving, true);
   assert.equal(bridge.status().lastError, null);
+});
+
+test('阳台：把在用的端口写进 qq-bridge.json，关掉时记 0，对面不用自己配端口', async t => {
+  const { ctx, cleanup, root } = await hostFixture(t, () => textResponse('unused'));
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(probe, 'listening');
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const bridge = createNativeBridge({
+    ctx, session: async () => assert.fail('no messages expected'),
+    config: () => ({ port, token: '', title: '阳台', contextMessages: 4 }),
+    worldDir: root, script: 'qq-line.js', log: () => {},
+  });
+  cleanup.push(bridge.stop);
+  await bridge.start();
+  const file = join(root, 'qq-bridge.json');
+  const opened = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(opened.port, port, 'the port the door actually opened on is published');
+  assert.equal(typeof opened.token, 'string');
+  assert.ok(opened.token.length >= 16);
+
+  bridge.stop();
+  const closed = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(closed.port, 0, 'a closed door must not keep advertising the old port');
+  assert.equal(closed.token, opened.token, 'closing keeps the token, so the far side need not change');
 });
 
 test('阳台：外面递一句话进来，她把原话吐回那条线；口令不对连不上', async t => {

@@ -213,6 +213,11 @@ export interface QqNativeStatus {
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
   bridge: BridgeStatus | null;
+  /**
+   * 阳台该开在哪：面板把它填进「开这条线」，不用再猜一个固定号码。
+   * 配置和面板覆盖都没有时是 0，表示还没定。
+   */
+  bridgePort: number;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -1287,6 +1292,7 @@ export function createQqNativeModule(deps: {
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
       bridge: nativeBridge?.status() ?? null,
+      bridgePort: config.bridge.port,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],

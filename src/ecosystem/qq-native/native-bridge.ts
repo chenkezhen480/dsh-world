@@ -125,6 +125,19 @@ export function createNativeBridge(deps: {
     return fresh;
   }
 
+  /**
+   * 把这条线此刻的地址一起写进同一个文件，对面读它就够了——不用再从自己的配置里猜端口。
+   * 口令本来就在这儿，加了端口不会多暴露什么；关掉时记 0，对面据此知道门是关着的。
+   */
+  function publish(port: number): void {
+    const file = join(deps.worldDir, 'qq-bridge.json');
+    try {
+      writeFileSync(file, `${JSON.stringify({ token, port }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    } catch (error) {
+      deps.log(`阳台的地址没能写进 qq-bridge.json（对面得自己配端口）：${String(error)}`);
+    }
+  }
+
   function sameToken(given: string): boolean {
     const a = Buffer.from(given);
     const b = Buffer.from(token);
@@ -269,6 +282,7 @@ export function createNativeBridge(deps: {
       }
       lastError = null;
       if (!server || stopped) return;
+      publish(config.port);
       server.on('connection', (ws, request) => {
         // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
         if (lines.size >= MAX_LINES) {
@@ -328,6 +342,8 @@ export function createNativeBridge(deps: {
       lines.clear();
       server?.close();
       server = undefined;
+      // 门关了就把地址一起改掉，否则对面按旧端口一直重连一个没人听的号码。
+      if (token) publish(0);
     },
     status(): BridgeStatus {
       const config = deps.config();
