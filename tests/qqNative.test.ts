@@ -685,6 +685,28 @@ test('阳台等待空闲期间移出工作区，不再注入上下文或敲门�
   });
 });
 
+test('阳台：端口占用时如实报告失败，释放端口后可以重试', async t => {
+  const { ctx, cleanup, root } = await hostFixture(t, () => textResponse('unused'));
+  const occupied = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  cleanup.push(() => { if (occupied.address()) occupied.close(); });
+  await once(occupied, 'listening');
+  const address = occupied.address();
+  assert.ok(address && typeof address === 'object');
+  const bridge = createNativeBridge({
+    ctx, session: async () => assert.fail('no messages expected'),
+    config: () => ({ port: address.port, token: 'secret-token-port-conflict', title: '阳台', contextMessages: 4 }),
+    worldDir: root, script: 'qq-line.js', log: () => {},
+  });
+  cleanup.push(bridge.stop);
+  await assert.rejects(bridge.start(), { code: 'EADDRINUSE' });
+  assert.equal(bridge.status().serving, false);
+  assert.match(bridge.status().lastError!, /EADDRINUSE/);
+  await new Promise<void>(resolve => occupied.close(resolve));
+  await bridge.start();
+  assert.equal(bridge.status().serving, true);
+  assert.equal(bridge.status().lastError, null);
+});
+
 test('阳台：外面递一句话进来，她把原话吐回那条线；口令不对连不上', async t => {
   let turns = 0;
   const { ctx, cleanup } = await hostFixture(t, () => { turns += 1; return textResponse('听见了，这条线是通的。'); });

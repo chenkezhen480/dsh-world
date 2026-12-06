@@ -254,10 +254,21 @@ export function createNativeBridge(deps: {
       if (!config.port) { deps.log('阳台：没配端口，不跑'); return; }
       token = config.token || readToken();
       server = new WebSocketServer({ host: '127.0.0.1', port: config.port });
-      await new Promise<void>((resolve, reject) => {
-        server!.once('listening', () => resolve());
-        server!.once('error', error => reject(error));
-      });
+      // A port already taken rejects here; drop the half-made server so the next start() is not
+      // skipped by the `if (server) return` guard, and say it failed instead of claiming serving.
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server!.once('listening', () => resolve());
+          server!.once('error', error => reject(error));
+        });
+      } catch (error) {
+        lastError = String(error);
+        server?.close();
+        server = undefined;
+        throw error;
+      }
+      lastError = null;
+      if (!server || stopped) return;
       server.on('connection', (ws, request) => {
         // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
         if (lines.size >= MAX_LINES) {
@@ -322,7 +333,8 @@ export function createNativeBridge(deps: {
       const config = deps.config();
       const port = config.port;
       return {
-        serving: server !== undefined,
+        // A server object without an address is one that never finished listening.
+        serving: Boolean(server?.address()),
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
         hasToken: Boolean(token),
