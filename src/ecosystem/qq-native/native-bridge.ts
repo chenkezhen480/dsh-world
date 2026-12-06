@@ -260,82 +260,138 @@ export function createNativeBridge(deps: {
     });
   }
 
+  /** 把一条线的连接处理挂上去。切换端口时对新旧两个 server 都调同一份逻辑。 */
+  function wire(target: WebSocketServer): void {
+    target.on('connection', (ws, request) => {
+      // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
+      if (lines.size >= MAX_LINES) {
+        refused += 1;
+        send(ws, { kind: 'error', message: `线太多了（${MAX_LINES} 条），等一下再来` });
+        ws.close();
+        return;
+      }
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      const given = url.searchParams.get('token') ?? '';
+      let authorised = given ? sameToken(given) : false;
+      let greeted = authorised;
+      lines.add(ws);
+      deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
+      ws.on('message', data => {
+        let frame: Frame;
+        try {
+          const parsed: unknown = JSON.parse(String(data));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            refused += 1;
+            send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
+            return;
+          }
+          frame = parsed as Frame;
+        }
+        catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
+        // 口令写在 URL 里时 greeted 一上来就是 true，对面（qq-line.js 就是）还会再发一条 hello ——
+        // 那条不该落进 handle() 被当成空句子，而该照握手回一句 ready。
+        if (greeted && authorised && frame.kind === 'hello') {
+          send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
+          return;
+        }
+        if (!greeted) {
+          const claimed = typeof frame.token === 'string' ? frame.token : '';
+          if (frame.kind !== 'hello' || !claimed || !sameToken(claimed)) {
+            send(ws, { kind: 'error', message: '口令不对' });
+            ws.close();
+            return;
+          }
+          greeted = true;
+          authorised = true;
+          send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
+          return;
+        }
+        if (!authorised) return;
+        try { handle(ws, frame); }
+        catch (error) { send(ws, { kind: 'error', message: String(error) }); }
+      });
+      ws.on('close', () => { lines.delete(ws); });
+      ws.on('error', error => { lastError = String(error); });
+    });
+  }
+
+  /** 第一次开：听上这个端口就算成，失败就清干净再抛。 */
+  async function listenOn(port: number): Promise<void> {
+    const fresh = new WebSocketServer({ host: '127.0.0.1', port });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        fresh.once('listening', () => resolve());
+        fresh.once('error', error => reject(error));
+      });
+    } catch (error) {
+      lastError = String(error);
+      fresh.close();
+      throw error;
+    }
+    lastError = null;
+    if (stopped) { fresh.close(); return; }
+    server = fresh;
+    publish(port);
+    wire(fresh);
+    deps.log(`阳台开着：ws://127.0.0.1:${port}（对口令才让进）`);
+  }
+
+  /** 最近一次 start() 的结果，给「开了没有」这种问句一个确定的答复。 */
+  let pending: Promise<void> = Promise.resolve();
+
   return {
     async start(): Promise<void> {
       if (server || stopped) return;
       const config = deps.config();
       if (!config.port) { deps.log('阳台：没配端口，不跑'); return; }
       token = config.token || readToken();
-      server = new WebSocketServer({ host: '127.0.0.1', port: config.port });
-      // A port already taken rejects here; drop the half-made server so the next start() is not
-      // skipped by the `if (server) return` guard, and say it failed instead of claiming serving.
+      pending = listenOn(config.port);
+      await pending;
+    },
+
+    /** 等 start() 落定（含失败），调用方据此判断门到底开没开。 */
+    ready(): Promise<void> {
+      return pending.catch(() => undefined);
+    },
+
+    /**
+     * 换一个端口。先把新端口听上再关旧的：新端口被占用时旧的那条还在，门外的人不会断，
+     * 失败原因直接交给调用方，而不是只写进日志让人事后去翻。
+     */
+    async switchTo(port: number): Promise<void> {
+      if (stopped) throw new Error('阳台已经关了');
+      if (!token) token = deps.config().token || readToken();
+      if (!port) { this.stop(); return; }
+      const current = server?.address();
+      if (current && typeof current === 'object' && current.port === port) return;
+
+      const previous = server;
+      const previousLines = new Set(lines);
+      // 新监听先起在一个干净的作用域里；它失败不会动到正在服务的那一个。
+      const next = new WebSocketServer({ host: '127.0.0.1', port });
       try {
         await new Promise<void>((resolve, reject) => {
-          server!.once('listening', () => resolve());
-          server!.once('error', error => reject(error));
+          next.once('listening', () => resolve());
+          next.once('error', error => reject(error));
         });
       } catch (error) {
         lastError = String(error);
-        server?.close();
-        server = undefined;
+        next.close();
         throw error;
       }
+
+      // 新门听上了，才把旧的放下：先告诉已连着的线，免得对面以为还能用。
+      server = next;
       lastError = null;
-      if (!server || stopped) return;
-      publish(config.port);
-      server.on('connection', (ws, request) => {
-        // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
-        if (lines.size >= MAX_LINES) {
-          refused += 1;
-          send(ws, { kind: 'error', message: `线太多了（${MAX_LINES} 条），等一下再来` });
-          ws.close();
-          return;
-        }
-        const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-        const given = url.searchParams.get('token') ?? '';
-        let authorised = given ? sameToken(given) : false;
-        let greeted = authorised;
-        lines.add(ws);
-        deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
-        ws.on('message', data => {
-          let frame: Frame;
-          try {
-            const parsed: unknown = JSON.parse(String(data));
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              refused += 1;
-              send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
-              return;
-            }
-            frame = parsed as Frame;
-          }
-          catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
-          // 口令写在 URL 里时 greeted 一上来就是 true，对面（qq-line.js 就是）还会再发一条 hello ——
-          // 那条不该落进 handle() 被当成空句子，而该照握手回一句 ready。
-          if (greeted && authorised && frame.kind === 'hello') {
-            send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
-            return;
-          }
-          if (!greeted) {
-            const claimed = typeof frame.token === 'string' ? frame.token : '';
-            if (frame.kind !== 'hello' || !claimed || !sameToken(claimed)) {
-              send(ws, { kind: 'error', message: '口令不对' });
-              ws.close();
-              return;
-            }
-            greeted = true;
-            authorised = true;
-            send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
-            return;
-          }
-          if (!authorised) return;
-          try { handle(ws, frame); }
-          catch (error) { send(ws, { kind: 'error', message: String(error) }); }
-        });
-        ws.on('close', () => { lines.delete(ws); });
-        ws.on('error', error => { lastError = String(error); });
-      });
-      deps.log(`阳台开着：ws://127.0.0.1:${config.port}（对口令才让进）`);
+      publish(port);
+      wire(next);
+      if (previous && previous !== next) {
+        for (const ws of previousLines) { try { ws.close(); } catch { /* 已经断了 */ } }
+        previous.close();
+      }
+      deps.log(`阳台挪到 ws://127.0.0.1:${port}`);
     },
+
     stop(): void {
       stopped = true;
       for (const ws of lines) { try { ws.close(); } catch { /* 已经断了 */ } }
@@ -347,10 +403,12 @@ export function createNativeBridge(deps: {
     },
     status(): BridgeStatus {
       const config = deps.config();
-      const port = config.port;
+      // 报实际在听的那个端口，不是配置里那个：换过端口之后两者会不一样。
+      const address = server?.address();
+      const port = address && typeof address === 'object' ? address.port : config.port;
       return {
         // A server object without an address is one that never finished listening.
-        serving: Boolean(server?.address()),
+        serving: Boolean(address),
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
         hasToken: Boolean(token),

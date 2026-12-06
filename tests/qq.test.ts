@@ -54,6 +54,24 @@ test('复制阳台命令走 POST /bridge-line 且受写头保护', async () => {
   assert.match(String(res.body.line), /DSH_QQ_BRIDGE_TOKEN=secret/);
 });
 
+test('阳台端口：换失败要回 400 并说明原因，不合格的端口先拒、不动别的开关', async () => {
+  const patches: unknown[] = [];
+  const failing = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return { ok: false as const, error: '端口 43121 没换成：EADDRINUSE' }; });
+  const post = (body: unknown) => call(failing, request('POST', '/native', { headers: WRITE, body }));
+
+  const refused = await post({ bridge: { port: 43121 } });
+  assert.equal(refused.status, 400);
+  assert.match(String(refused.body.error), /EADDRINUSE/);
+
+  // 端口不合法时整单拒掉，别的开关不会被带进去。
+  patches.length = 0;
+  for (const bad of [{ port: '43121' }, { port: null }, {}, 43121]) {
+    const res = await post({ autoReply: true, bridge: bad });
+    assert.equal(res.status, 400, JSON.stringify({ bad, res: res.body }));
+  }
+  assert.deepEqual(patches, [], 'an invalid bridge must reject the whole request');
+});
+
 test('面板的白名单与静默校验后一起交给通道', async () => {
   const patches: unknown[] = [];
   const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return { ok: true }; });

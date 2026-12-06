@@ -641,7 +641,12 @@ export function apply(ctx: Context, config: Config): void {
           if (patch.qq === true && life) await startQqNative(life);
           if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
           // The console port is a QQ override persisted by qqNative.update() in qq-native.json; config is its default.
-          if (patch.bridge !== undefined && qqNative) qqNative.update({ bridge: { port: patch.bridge?.port ?? 0 } });
+          // It can fail (port taken, channel not running) — say so instead of reporting the switch as applied.
+          if (patch.bridge !== undefined) {
+            if (!qqNative) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
+            const result = await qqNative.update({ bridge: { port: patch.bridge?.port ?? 0 } });
+            if (result.ok === false) return result.error ?? '阳台端口没换成';
+          }
         } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
         finally { sources.invalidate(); }
         faults.clear('wechat');

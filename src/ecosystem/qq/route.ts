@@ -48,7 +48,7 @@ export interface NativePatch {
   clientPath?: string;
   webuiUrl?: string;
 }
-type SetNative = (patch: NativePatch) => unknown;
+type SetNative = (patch: NativePatch) => unknown | Promise<unknown>;
 type LaunchClientResult = { ok?: true; error?: string; alreadyConnected?: boolean; alreadyRunning?: boolean; throttled?: boolean; pid?: number; clientPath?: string; message?: string };
 type LaunchClient = (rawPath?: unknown) => Promise<LaunchClientResult> | LaunchClientResult;
 
@@ -117,6 +117,15 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
     case '/native': {
       if (!setNative) return bad('原生通道没有接上');
       const patch: NativePatch = {};
+      // 先校验 bridge：它一旦不合法就整单拒掉，不留「别的开关已经写进去了」的半套状态。
+      const rawBridge = body?.bridge;
+      if (rawBridge !== undefined) {
+        if (typeof rawBridge !== 'object' || rawBridge === null || Array.isArray(rawBridge)) return bad('bridge 要是一个对象');
+        const port = (rawBridge as Record<string, unknown>).port;
+        if (port === undefined) return bad('bridge 里要给 port');
+        if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 要是 0 到 65535 之间的整数');
+        patch.bridge = { port };
+      }
       if (typeof body?.autoReply === 'boolean') patch.autoReply = body.autoReply;
       for (const key of ['allowPrivate', 'allowGroups'] as const) {
         if (body?.[key] === undefined) continue;
@@ -193,17 +202,11 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
         }
         patch.webuiUrl = rawUrl;
       }
-      // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
-      const rawBridge = body?.bridge;
-      if (rawBridge !== undefined) {
-        if (typeof rawBridge !== 'object' || rawBridge === null || Array.isArray(rawBridge)) return bad('bridge 要是一个对象');
-        const port = (rawBridge as Record<string, unknown>).port;
-        if (port === undefined) return bad('bridge 里要给 port');
-        if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 要是 0 到 65535 之间的整数');
-        patch.bridge = { port };
-      }
       if (!Object.keys(patch).length) return bad('至少要给一个有效的配置项（如 autoReply、allowPrivate、allowGroups、wsUrl、ownerQQ、groupTrigger 等）');
-      return ok(setNative(patch));
+      // 换端口可能失败（新端口被占用、通道没在跑）；那种情况要如实回 400，不能报成功。
+      const updated = await setNative(patch) as { ok?: false; error?: string } | null | undefined;
+      if (updated && updated.ok === false) return bad(updated.error ?? '切换失败');
+      return ok(updated ?? null);
     }
     case '/bridge-line': {
       if (!bridgeLine) return bad('原生通道没有接上');

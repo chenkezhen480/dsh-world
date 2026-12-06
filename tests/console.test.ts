@@ -316,6 +316,14 @@ test('the module switches take booleans, say what they change, and report why a 
   const refused = await post({ qq: true }, { ...actions, setModules: async () => '没有配置 QQ 桥目录' });
   assert.deepEqual(refused, { status: 400, body: { error: '没有配置 QQ 桥目录' } });
 });
+test('a failed balcony port change is reported to the caller, not swallowed', async () => {
+  const { actions, calls } = fakeActions();
+  const post = (body: Record<string, unknown>, a: ConsoleActions = actions) => handleConsole('/dsh-world/worlds/fish', sources, a, { method: 'POST', url: '/dsh-world/worlds/fish/console/modules', write: true, body });
+  const busy = await post({ bridge: { port: 43121 } }, { ...actions, setModules: async () => '端口 43121 没换成：EADDRINUSE' });
+  assert.equal(busy.status, 400);
+  assert.match(String((busy.body as { error?: string }).error), /EADDRINUSE/);
+  assert.ok(!calls.some(call => call.startsWith('modules:')), 'nothing else may be applied when the port fails');
+});
 test('the module switch rejects an explicitly invalid balcony port even with another valid change', async () => {
   const { actions, calls } = fakeActions();
   const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/modules', write: true, body });
