@@ -316,6 +316,15 @@ test('the module switches take booleans, say what they change, and report why a 
   const refused = await post({ qq: true }, { ...actions, setModules: async () => '没有配置 QQ 桥目录' });
   assert.deepEqual(refused, { status: 400, body: { error: '没有配置 QQ 桥目录' } });
 });
+test('the module switch rejects an explicitly invalid balcony port even with another valid change', async () => {
+  const { actions, calls } = fakeActions();
+  const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/modules', write: true, body });
+  for (const port of [null, '4201', true]) {
+    const result = await post({ qq: true, bridge: { port } });
+    assert.equal(result.status, 400, JSON.stringify({ port, result }));
+  }
+  assert.deepEqual(calls, [], 'an invalid port must not apply the otherwise-valid QQ switch');
+});
 test('wechat settings validate their range and keep omitted fields', async () => {
   const { actions, calls } = fakeActions();
   const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/wechat', write: true, body });

@@ -1557,6 +1557,53 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   assert.equal(errors.length, 0);
 });
 
+test('the balcony port needs a running world and QQ, while qq:true can start and persist it', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())));
+  let connections = 0;
+  server.on('connection', () => { connections++; });
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}` } });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  const worldFile = join(root, 'worlds/fish/world.json');
+  const post = (body: object) => routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify(body));
+  const beforeStoppedRequest = await readFile(worldFile, 'utf8').catch(() => undefined);
+  const stopped = await post({ bridge: { port: 43121 } });
+  assert.equal(stopped.status, 400, JSON.stringify(stopped.body));
+  assert.match(String(stopped.body.error), /世界|生活线|QQ|阳台/);
+  assert.equal(await readFile(worldFile, 'utf8').catch(() => undefined), beforeStoppedRequest, 'a refused port change must not persist module switches');
+
+  await consolePost(routes, world + '/console/start'); await firstWakeDone(ctx, root);
+  const beforeQqRequest = await readFile(worldFile, 'utf8');
+  const qqOff = await post({ bridge: { port: 43121 } });
+  assert.equal(qqOff.status, 400, JSON.stringify(qqOff.body));
+  assert.equal(await readFile(worldFile, 'utf8'), beforeQqRequest, 'QQ being off must be checked before persisting switches');
+
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => probe.once('listening', resolve));
+  const bridgePort = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const updated = await post({ qq: true, bridge: { port: bridgePort } });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  await until(async () => connections === 1, 'QQ connection');
+  await until(async () => {
+    const snapshot = await consoleGet(routes, world + '/console/snapshot');
+    return snapshot.native?.bridge?.serving === true && snapshot.native.bridge.port === bridgePort;
+  }, 'balcony listener');
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'worlds/fish/qq-native.json'), 'utf8')), { bridge: { port: bridgePort } });
+
+  const beforeCloseRequest = await readFile(worldFile, 'utf8');
+  const closing = await post({ qq: false, bridge: { port: 0 } });
+  assert.equal(closing.status, 400, JSON.stringify(closing.body));
+  assert.equal(await readFile(worldFile, 'utf8'), beforeCloseRequest, 'a rejected mixed request must not disable QQ');
+  assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: true, running: true });
+});
+
 test('QQ owner mode uses the current explicit owner and never promotes the first allowed private chat', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('reply'); });

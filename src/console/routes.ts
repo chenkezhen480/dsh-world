@@ -64,8 +64,10 @@ export interface ConsoleActions {
   /**
    * Turns the WeChat, QQ, computer, desktop and cottage modules on or off now (their tools and routes come and go with the switch),
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
+   * `bridge.port` moves the QQ module's balcony (0 closes it); the port is saved with the QQ console overrides in
+   * `qq-native.json`, while `qqNative.bridge.port` supplies the default when no override exists.
    */
-  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean; bridge?: { port?: number } | null }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -181,8 +183,19 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/modules': {
       const wechat = body?.wechat, qq = body?.qq, computer = body?.computer, desktop = body?.desktop, foreground = body?.foreground, cottage = body?.cottage;
       if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(cottage)) return bad('wechat、qq、computer、desktop、foreground 和 cottage 必须是 true 或 false');
-      if ([wechat, qq, computer, desktop, foreground, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }) });
+      // `bridge` carries the balcony (qqNative.bridge) port: { port: number } opens or moves it, null closes it,
+      // and an omitted bridge leaves it as it is. A port given in any other form is refused, not ignored.
+      const bridge = body?.bridge;
+      if (bridge !== undefined && bridge !== null && (typeof bridge !== 'object' || Array.isArray(bridge))) return bad('bridge 必须是 { port }、null（关闭）或省略');
+      let bridgePort: number | undefined;
+      if (bridge === null) bridgePort = 0;
+      else if (bridge !== undefined && bridge !== null && Object.hasOwn(bridge, 'port')) {
+        const port = (bridge as Record<string, unknown>).port;
+        if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 必须是 0 到 65535 的整数（0 关闭阳台）');
+        bridgePort = port;
+      }
+      if ([wechat, qq, computer, desktop, foreground, cottage].every(flag => flag === undefined) && bridgePort === undefined) return bad('nothing to change');
+      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }), ...(bridgePort === undefined ? {} : { bridge: { port: bridgePort } }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
