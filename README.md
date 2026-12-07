@@ -186,7 +186,7 @@ DSH 设置里的「世界控制台」：
   name: dsh-world
   config:
     companionName: 小鱼          # 她的名字（控制台人设里写了名字时以人设为准），默认 TA
-    partnerName: 伙伴            # 她对你的称呼，默认 伙伴
+    partnerName: TA              # 她对你的称呼，默认 TA
     worldId: default             # 当前 profile 使用的世界目录名
     agentPreset: standard        # 她所在的预设
     timeZone: Asia/Shanghai      # 默认系统时区

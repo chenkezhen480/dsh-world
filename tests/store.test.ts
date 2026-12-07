@@ -47,6 +47,31 @@ test('stable pagination excludes later appends including backdated records', asy
   assert.deepEqual(second.records.map(r => r.recordId), ['b', 'a']);
   assert.equal(second.nextCursor, undefined);
 });
+
+test('a memory flash draws only from the partner’s own scoped home or private messages in the date window', async t => {
+  const s = await setup(t); const store = s.open();
+  const content = '等发了工资想去看看那把机械键盘。';
+  const own = { sourceSessionId: 'home', role: 'user', content, occurredAt: '2026-11-18T09:30:00.000Z' } as const;
+  const privateChat = { sourceSessionId: 'private', channel: 'wechat', conversationType: 'private', speakerId: 'wechat:owner' } as const;
+  const from = new Date('2026-10-07T10:00:00.000Z'), to = new Date('2026-11-29T10:00:00.000Z'), now = new Date('2026-12-06T10:00:00.000Z');
+  const allowed = new Set(['home', 'private', 'other']);
+  const accounts = new Set(['wechat:owner', 'qq:owner']);
+  const sample = () => store.samplePartnerMessage('home', accounts, allowed, from, to, now);
+  await store.commitRecords([
+    record('old', { ...own, occurredAt: '2026-10-01T00:00:00.000Z' }),
+    record('new', { ...own, occurredAt: '2026-12-02T00:00:00.000Z' }),
+    record('short', { ...own, content: '嗯' }),
+    record('assistant', { ...own, role: 'assistant' }),
+    record('wrong-room', { ...own, sourceSessionId: 'other' }),
+    record('wechat-group', { ...own, ...privateChat, conversationType: 'group' }),
+    record('qq-group', { ...own, channel: 'qq', speakerId: 'qq:owner', conversationType: 'group' }),
+    record('wrong-account', { ...own, ...privateChat, speakerId: 'wechat:someone-else' }),
+    record('hidden', { ...own, ...privateChat, sourceSessionId: 'hidden' }),
+  ]);
+  assert.equal(sample(), undefined);
+  await store.commitRecords([record('late', { ...own, ...privateChat, sentAt: own.occurredAt, occurredAt: '2026-12-05T00:00:00.000Z' })]);
+  assert.deepEqual(sample(), { date: '2026-11-18', text: content, kind: 'conversation' });
+});
 test('failed export reports error and recovers canonical records plus source progress on reopen', async t => {
   const s = await setup(t); const store = s.open();
   await mkdir(s.path('2026-10-23'));

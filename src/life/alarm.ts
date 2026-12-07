@@ -74,16 +74,23 @@ export function formatDuration(ms: number): string {
   const parts = [days ? `${days} 天` : '', hours ? `${hours} 小时` : '', rest || (!days && !hours) ? `${rest} 分` : ''];
   return parts.filter(Boolean).join(' ');
 }
+function localClockLabel(now: Date, timeZone: string): string {
+  const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone, weekday: 'short' }).format(now);
+  return `${weekday} ${formatLocalTime(now, timeZone).slice(11, 16)}`;
+}
 /** The local clock when the alarm actually rings. Custom templates can still use the scheduled ISO time. */
 export function wakeText(alarm: Alarm, now: Date, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
-  const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone, weekday: 'short' }).format(now);
-  const clock = `${weekday} ${formatLocalTime(now, timeZone).slice(11, 16)}`;
+  const clock = localClockLabel(now, timeZone);
   const base = { ...extra, timeZone, fallbackWakeTime, did: '' };
   const lateText = lateNotice(now.getTime() - Date.parse(alarm.at), messages, base);
   const values = { ...base, clock, late: lateText };
   const body = alarm.source === 'fallback' ? fillMessage(messages, '早上兜底', values)
     : fillMessage(messages, '闹钟响了', { ...values, time: formatLocalTime(new Date(alarm.at), timeZone), note: alarm.note }, { note: Boolean(alarm.note) });
   return withTail(body, messages, base);
+}
+/** A quiet-room check-in carries only the current clock mark without inventing an alarm thought or morning greeting. */
+export function silenceText(now: Date, timeZone: string): string {
+  return `${ALARM_MARK}${localClockLabel(now, timeZone)}`;
 }
 /** What a new home says the moment it is built, or her home when her world starts again. */
 export function greetingText(kind: 'arrival' | 'return', timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {

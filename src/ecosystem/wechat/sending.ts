@@ -4,6 +4,7 @@ import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-ses
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { conversationRecordId } from '../../archive.ts';
+import { replyingToWechat } from '../../life/partner.ts';
 import { chatLabel, speakerIdentity } from '../shared/identity.ts';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
@@ -196,7 +197,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     context.deferContext(message);
     const last = messages.at(-1)!;
     const preview = last.type === 'text' ? last.text : last.type === 'image' ? '【图片】' : '【表情】';
-    const hint = identity.conversationType === 'private' ? deps.queuedMessage?.(id, chatId, preview) : undefined;
+    const hint = identity.conversationType === 'private' && !replyingToWechat(agent.session, chatId) ? deps.queuedMessage?.(id, chatId, preview) : undefined;
     const note = deps.isOffline?.() ? '微信离线，已保存到发送队列，等待重连后发送' : '已排队，由适配器发送';
     return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '。没发出或结果不明时会另行通知，先别重发。' + (hint ? `\n${hint}` : '') });
   }

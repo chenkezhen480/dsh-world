@@ -54,7 +54,7 @@
       return (d ? d + ' 天 ' : '') + (hr ? hr + ' 小时 ' : '') + mi + ' 分'
     }
     function list(value) { return Array.isArray(value) ? value : [] }
-    var sourceLabel = { first: '新家', return: '回来', plan: '闹钟', fallback: '早上兜底', review: '回顾' }
+    var sourceLabel = { first: '新家', return: '回来', plan: '闹钟', fallback: '早上兜底', review: '回顾', silence: '屋里静了' }
     var statusLabel = { running: '正在做事', idle: '空闲', cold: '休息中' }
 
     var LAYERS = [

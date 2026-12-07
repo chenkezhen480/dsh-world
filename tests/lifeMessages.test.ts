@@ -62,7 +62,7 @@ test('check_alarm and cancel_alarm are offered when the host can answer them, wi
 });
 test('the alarm tools describe a short personal reminder', () => {
   assert.deepEqual(alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' }), {
-    plan: '给自己留个过一阵回来看看的提醒。`note` 随手写句念头就行，比如「歇会儿」「晚点看看群里」「半小时后看看汤」。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。',
+    plan: '给自己留个下次醒来的时间和一句随手念头——不管是准备做点事、歇会儿、晚点看看群里，还是刚聊完想过会儿回头瞄一眼回信，都可以用它定个点。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。',
     check: '看看现在留了什么提醒、还有多久。',
     cancel: '改主意了就取消当前的提醒；不另定的话，歇到早上 07:30。',
   });

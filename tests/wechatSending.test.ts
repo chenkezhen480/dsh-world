@@ -132,6 +132,7 @@ test('a desktop turn can send to either bound chat through persistent tools and 
     const step = calls++;
     if (step === 0) return call('wechat_send', { chatId: 'family@chatroom', messages: words });
     if (step === 2) return call('wechat_send', { chatId: 'owner', messages: [{ type: 'text', text: '吃了吗' }] });
+    if (step === 4) return call('wechat_send', { chatId: 'owner', messages: [{ type: 'text', text: '知道了' }] });
     return textResponse('这段留在家里');
   });
   const store = createArchiveStore({ root, worldId: 'test', agentPreset: 'test', timeZone: 'UTC' }); cleanup.push(() => store.close());
@@ -208,6 +209,15 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   const privateResult = JSON.parse(privateSend.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
   assert.match(privateResult.note, /plan_next/);
   assert.deepEqual(queued, [['owner', '吃了吗']]);
+  const identity = { channel: 'wechat', accountId: 'wxid_bot', conversationId: 'owner', speakerId: 'wechat:owner', conversationType: 'private' as const };
+  agent.followup(createUserMessage({ source: { kind: 'user', identity }, content: [{ type: 'text', text: '我刚吃完' }] }));
+  await agent.whenIdle();
+  const reply = agent.session.snapshotEvents().findLast(event => event.type === 'tool/result');
+  assert.ok(reply?.type === 'tool/result');
+  const replyResult = JSON.parse(reply.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
+  assert.equal(replyResult.status, 'queued');
+  assert.doesNotMatch(replyResult.note, /plan_next/);
+  assert.deepEqual(queued, [['owner', '吃了吗']], 'a reply in the same chat does not start pending outreach');
   assert.equal((await post({ outbox: { ...registration, accountId: 'other_bot' } })).status, 400);
 });
 
