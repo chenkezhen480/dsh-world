@@ -380,6 +380,12 @@ export function createNativeBridge(deps: {
         throw error;
       }
 
+      // 等新监听这段时间里可能有人关了门。关门优先：把刚听上的那个放掉，不接管。
+      if (stopped) {
+        next.close();
+        throw new Error('阳台已经关了');
+      }
+
       // 新门听上了，才把旧的放下：先告诉已连着的线，免得对面以为还能用。
       server = next;
       lastError = null;
@@ -404,8 +410,9 @@ export function createNativeBridge(deps: {
     status(): BridgeStatus {
       const config = deps.config();
       // 报实际在听的那个端口，不是配置里那个：换过端口之后两者会不一样。
+      // 没在听就报 0——报「配置里写着几」会让人以为门还开着。
       const address = server?.address();
-      const port = address && typeof address === 'object' ? address.port : config.port;
+      const port = address && typeof address === 'object' ? address.port : 0;
       return {
         // A server object without an address is one that never finished listening.
         serving: Boolean(address),

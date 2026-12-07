@@ -606,13 +606,6 @@ export function apply(ctx: Context, config: Config): void {
       async setModules(patch) {
         if (patch.wechat !== undefined && !config.wechat) return '没有配置微信模块（配置里 wechat: true）';
         if (patch.qq !== undefined && !config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
-        // Checked before anything is written: a refused request must not leave the module switches half applied.
-        if (patch.bridge !== undefined) {
-          if (!config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
-          if (patch.qq === false) return '不能同时关闭原生 QQ 通道并调整阳台端口';
-          if (!power.running() || !life) return '请先启动世界生活线，再调整阳台端口';
-          if (patch.qq !== true && !qqNative) return '请先打开原生 QQ 通道，再调整阳台端口';
-        }
         const limits = moduleLimits();
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
@@ -640,16 +633,25 @@ export function apply(ctx: Context, config: Config): void {
           if (patch.qq === false) stopQqNative();
           if (patch.qq === true && life) await startQqNative(life);
           if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
-          // The console port is a QQ override persisted by qqNative.update() in qq-native.json; config is its default.
-          // It can fail (port taken, channel not running) — say so instead of reporting the switch as applied.
-          if (patch.bridge !== undefined) {
-            if (!qqNative) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
-            const result = await qqNative.update({ bridge: { port: patch.bridge?.port ?? 0 } });
-            if (result.ok === false) return result.error ?? '阳台端口没换成';
-          }
         } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
         finally { sources.invalidate(); }
         faults.clear('wechat');
+        return undefined;
+      },
+      /**
+       * 阳台端口单独一个入口。它和模块开关分开，因为失败方式不一样：端口会被占用，
+       * 而模块开关不会——混在一条请求里失败时，另一项已经写进去了。
+       *
+       * 这里只碰端口：不开关 QQ、不写 world.json 的任何模块位。
+       */
+      async setBridge(target) {
+        if (!config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
+        if (!power.running() || !life) return '请先启动世界生活线，再调整阳台端口';
+        const port = target?.port ?? 0;
+        if (port && !qqNative) return '请先打开原生 QQ 通道，再调整阳台端口';
+        const result = await qqNative!.update({ bridge: { port } });
+        if (result.ok === false) return result.error ?? '阳台端口没换成';
+        sources.invalidate();
         return undefined;
       },
       installRoom: async () => {

@@ -299,6 +299,14 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 
 **QQ 通道没在运行时**改端口不会假装成功：接口如实返回「通道没在运行，端口已记下但要等它启动后才生效」，覆盖值照样记下来，等通道起来按它开。
 
+**从控制台脚本改端口**走它自己那条路由，和模块开关分开（端口会失败，模块开关不会）：
+
+    POST …/console/bridge   { "port": 17790 }   打开或移动
+    POST …/console/bridge   { "port": 0 }       关闭
+    POST …/console/bridge   { "bridge": null }  同上
+
+它只碰端口：不开关 QQ、不写模块开关。`/console/modules` 仍然只收 wechat、qq、computer、desktop 那几个布尔。
+
 那张卡上会显示「阳台开着 ws://127.0.0.1:<端口> · 连着几条线 · 收了几句、回了几句、她开口几次」，出问题就看同一行的 `lastError`。
 
 ## 验证清单

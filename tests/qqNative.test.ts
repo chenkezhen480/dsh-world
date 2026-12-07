@@ -708,6 +708,71 @@ test('阳台：端口占用时如实报告失败，释放端口后可以重试',
   assert.equal(bridge.status().lastError, null);
 });
 
+test('阳台：换端口途中被关掉，就不能再自己打开', async t => {
+  const { ctx, cleanup, root } = await hostFixture(t, () => textResponse('unused'));
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(probe, 'listening');
+  const startPort = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const target = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(target, 'listening');
+  const targetPort = (target.address() as AddressInfo).port;
+  await new Promise<void>(resolve => target.close(() => resolve()));
+
+  const bridge = createNativeBridge({
+    ctx, session: async () => assert.fail('no messages expected'),
+    config: () => ({ port: startPort, token: '', title: '阳台', contextMessages: 4 }),
+    worldDir: root, script: 'qq-line.js', log: () => {},
+  });
+  cleanup.push(bridge.stop);
+  await bridge.start();
+  assert.equal(bridge.status().serving, true);
+
+  // 换端口还在等新监听时，有人把它关了。
+  const switching = bridge.switchTo(targetPort);
+  bridge.stop();
+  await switching.catch(() => undefined);
+
+  assert.equal(bridge.status().serving, false, 'a stop during a switch must win');
+  assert.equal(bridge.status().port, 0, 'nothing may be advertised after a stop');
+  const file = JSON.parse(readFileSync(join(root, 'qq-bridge.json'), 'utf8'));
+  assert.equal(file.port, 0, 'qq-bridge.json must not advertise a port after a stop');
+});
+
+test('阳台：换端口失败不动已经存下的端口', async t => {
+  const { ctx, cleanup, root } = await hostFixture(t, () => textResponse('unused'));
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(probe, 'listening');
+  const goodPort = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const taken = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(taken, 'listening');
+  const takenPort = (taken.address() as AddressInfo).port;
+  cleanup.push(() => { if (taken.address()) taken.close(); });
+
+  // 真实的存档状态：覆盖值就是当前在用的端口。
+  writeFileSync(join(root, 'qq-native.json'), JSON.stringify({ bridge: { port: goodPort } }, null, 2));
+
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    config: () => configOf({ bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile: join(root, 'qq-native.json'), logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+  assert.equal(channel.status().bridgePort, goodPort, 'starts on the saved port');
+
+  const result = await channel.update({ bridge: { port: takenPort } });
+  assert.equal(result.ok, false);
+  assert.match(String(result.error), /EADDRINUSE/);
+
+  // 失败后：门还在原端口上服务，存档里也还是原端口——不是被清掉，也不是被改成没在用的那个。
+  const saved = JSON.parse(readFileSync(join(root, 'qq-native.json'), 'utf8'));
+  assert.equal(saved.bridge?.port, goodPort, 'a failed switch must leave the saved port untouched');
+  assert.equal(channel.status().bridge?.serving, true, 'the old listener must still serve');
+  assert.equal(channel.status().bridge?.port, goodPort);
+});
+
 test('阳台：换到被占用的端口时旧监听还在，失败原因交给调用方', async t => {
   const { ctx, cleanup, root } = await hostFixture(t, () => textResponse('unused'));
   const free = new WebSocketServer({ host: '127.0.0.1', port: 0 });

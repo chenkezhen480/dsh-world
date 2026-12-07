@@ -38,6 +38,7 @@ function fakeActions() {
     setCompactAfterReview: on => { calls.push(`compact-after-review:${on}`); },
     setSchedule: next => { calls.push(`schedule:${JSON.stringify(next)}`); },
     setModules: async modules => { calls.push(`modules:${JSON.stringify(modules)}`); return undefined; },
+    setBridge: async target => { calls.push(`bridge:${JSON.stringify(target)}`); return undefined; },
     setCottageWeather: weather => { calls.push(`weather:${weather}`); return undefined; },
     showComputer: async () => { calls.push('show-computer'); return undefined; },
     installRoom: async () => { calls.push('install-room'); return undefined; },
@@ -318,20 +319,31 @@ test('the module switches take booleans, say what they change, and report why a 
 });
 test('a failed balcony port change is reported to the caller, not swallowed', async () => {
   const { actions, calls } = fakeActions();
-  const post = (body: Record<string, unknown>, a: ConsoleActions = actions) => handleConsole('/dsh-world/worlds/fish', sources, a, { method: 'POST', url: '/dsh-world/worlds/fish/console/modules', write: true, body });
-  const busy = await post({ bridge: { port: 43121 } }, { ...actions, setModules: async () => '端口 43121 没换成：EADDRINUSE' });
+  const post = (body: Record<string, unknown>, a: ConsoleActions = actions) => handleConsole('/dsh-world/worlds/fish', sources, a, { method: 'POST', url: '/dsh-world/worlds/fish/console/bridge', write: true, body });
+  const busy = await post({ port: 43121 }, { ...actions, setBridge: async () => '端口 43121 没换成：EADDRINUSE' });
   assert.equal(busy.status, 400);
   assert.match(String((busy.body as { error?: string }).error), /EADDRINUSE/);
-  assert.ok(!calls.some(call => call.startsWith('modules:')), 'nothing else may be applied when the port fails');
+  assert.ok(!calls.some(call => call.startsWith('modules:')), 'only the port is touched, never the module switches');
 });
-test('the module switch rejects an explicitly invalid balcony port even with another valid change', async () => {
+test('the balcony port route refuses a bad port before calling anything', async () => {
+  const { actions, calls } = fakeActions();
+  const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/bridge', write: true, body });
+  // P4：缺 port 的 { port: undefined } / 空对象必须在改任何东西之前被拒。
+  for (const body of [{}, { bridge: {} }, { port: '4321' }, { port: null }, { port: 1.5 }, { port: 70000 }, { bridge: 'x' }]) {
+    const result = await post(body);
+    assert.equal(result.status, 400, JSON.stringify({ body, result }));
+  }
+  assert.deepEqual(calls, [], 'a refused port must not touch any switch');
+  assert.equal((await post({ port: 17790 })).status, 200);
+  assert.deepEqual(calls, ['bridge:{"port":17790}']);
+});
+test('the module switches no longer carry a balcony port at all', async () => {
   const { actions, calls } = fakeActions();
   const post = (body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/modules', write: true, body });
-  for (const port of [null, '4201', true]) {
-    const result = await post({ qq: true, bridge: { port } });
-    assert.equal(result.status, 400, JSON.stringify({ port, result }));
-  }
-  assert.deepEqual(calls, [], 'an invalid port must not apply the otherwise-valid QQ switch');
+  // bridge 已从这个入口移走：带着它只当不认识，不会顺手开 QQ（P3/P4 的结构性根除）。
+  const result = await post({ qq: true, bridge: {} });
+  assert.equal(result.status, 200);
+  assert.deepEqual(calls, ['modules:{"qq":true}'], 'bridge is not part of the module payload');
 });
 test('wechat settings validate their range and keep omitted fields', async () => {
   const { actions, calls } = fakeActions();
