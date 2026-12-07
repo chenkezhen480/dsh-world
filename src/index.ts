@@ -24,6 +24,7 @@ import { hostLife } from './life/host.ts';
 import { createLifeStore, durableWrite } from './life/lifeStore.ts';
 import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
+import { formatReviewConversations, parseChannelKey } from './life/reviewConversations.ts';
 import { memoryFlashRange, type MemoryFlashSource } from './life/memoryFlash.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
@@ -554,6 +555,14 @@ export function apply(ctx: Context, config: Config): void {
         const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, memoryFlash, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
+          reviewConversations: (from, to, present, homeSessionId) => formatReviewConversations(memoryService.conversationsBetween(from, to), {
+            timeZone: config.timeZone,
+            names: names(),
+            homeSessionId,
+            partnerAccounts: partnerAccounts(),
+            presentMessageIds: present,
+            channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
+          }),
           toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
         life = current = runtime; isHome = runtime.isHome;
         if (config.bridge) {

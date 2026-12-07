@@ -46,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
+interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string } }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -73,7 +73,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -417,7 +417,7 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
-  assert.match(text, /\n3\. 认识。用 memory_find 翻这一天的聊天和日记[^\n]*再看 [^ ]*room[\\/]认识[^\n]*目录\.md 简要说明各页讲什么，全篇 3000 字以内/);
+  assert.match(text, /\n3\. 认识。对照今天的对话和刚记完的日记[^\n]*再看 [^ ]*room[\\/]认识[^\n]*目录\.md 简要说明各页讲什么，全篇 3000 字以内/);
   assert.match(text, /每页占一行（50 字以内），顺手带上外号\/别称、关键地点或没了结的小事当线索/);
   assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[^\n]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[^\n]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
   assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
@@ -540,7 +540,7 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   s.timers.advance(11 * 3_600_000); await s.idle();
   assert.equal(s.requests.length, 1, 'the look back, and nothing after it although her alarm is hours away');
   const text = textOf(s.requests[0]!);
-  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*聊天用 memory_find[^\n]*from 写 2026-10-23T00:00:00\+09:00，to 写 2026-10-24T00:00:00\+09:00/);
+  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*不用再用 memory_find 翻今天的记录/);
   assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
@@ -620,8 +620,8 @@ test('a look back missed while the app was closed comes late, for the day it bel
   await createAgent(s.ctx, 'home-0');
   await s.start();
   const text = textOf(s.requests[0]!);
-  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有可翻的聊天记录[\s\S]*做过的事在 [^\n]*2026-10-22\.jsonl[\s\S]*（晚了 13 小时/);
-  assert.match(text, /from 写 2026-10-22T00:00:00\+09:00，to 写 2026-10-23T00:00:00\+09:00/);
+  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有聊天记录[\s\S]*做过的事在 [^\n]*2026-10-22\.jsonl[\s\S]*（晚了 13 小时/);
+  assert.match(text, /对照今天的对话和刚记完的日记/);
   assert.ok(!text.includes('改之前的那份'), 'no 「我」 yet, nothing kept');
   assert.deepEqual(s.store.read().review, { at: '2026-10-23T14:00:00.000Z', day: '2026-10-23' }, 'the next one is tonight');
 });
@@ -646,9 +646,11 @@ test('she can edit an old diary after its late look back ends', async t => {
 });
 test('a quiet day with no chat and no activity gets a light note without self, wiki gaps, or compaction', async t => {
   let afterCalls = 0;
+  let digestCalls = 0;
   const s = await setup(t, () => textResponse('嗯，晚安'), {
     afterReview: () => { afterCalls++; },
     reviewContext: () => '认识页的情况：有 2 页，还没有目录.md。',
+    reviewConversations: () => { digestCalls++; return '【今日对话摘录】\n不应该出现'; },
     before: async worldDir => {
       await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-24T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
       await mkdir(join(worldDir, 'room'), { recursive: true });
@@ -660,8 +662,9 @@ test('a quiet day with no chat and no activity gets a light note without self, w
   s.timers.advance(11 * 3_600_000); await s.idle();
   const text = textOf(s.requests[0]!);
   assert.match(text, /【我的时间】2026-10-23 今天挺清静，有想记的就往 [^\n]*diary 随手写两句，没有就睡。/);
-  assert.doesNotMatch(text, /自定义完整回顾|1\. 日记|2\. 我|3\. 认识|4\. 笔记|认识页的情况/);
+  assert.doesNotMatch(text, /自定义完整回顾|1\. 日记|2\. 我|3\. 认识|4\. 笔记|认识页的情况|今日对话摘录/);
   assert.equal(afterCalls, 0);
+  assert.equal(digestCalls, 0);
   assert.equal(existsSync(join(s.worldDir, 'room', 'self.history', '2026-10-23.md')), false);
   assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
   const reviewMessage = s.requests[0]!.messages.find(message => message.source?.kind === 'dsh-world-life');
