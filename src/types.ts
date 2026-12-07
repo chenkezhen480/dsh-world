@@ -85,6 +85,7 @@ export interface ArchiveScope {
   header: SessionHeader;
   inheritedEventCount: number;
   turn: number;
+  reviewOnlyTurn?: boolean;
 }
 export interface ArchiveCursor {
   date: string;

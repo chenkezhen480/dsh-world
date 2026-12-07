@@ -14,6 +14,7 @@ test('consecutive users and proactive assistant share host turn identity', () =>
   const records = [user('u1', 'one'), user('u2', 'two'), assistant('m1')].flatMap(e => extractConversationRecords(e, scope));
   assert.deepEqual(records.map(r => [r.turnId, r.role, r.content]), [['a:1', 'user', 'one'], ['a:1', 'user', 'two'], ['a:1', 'assistant', 'visible']]);
   assert.equal(extractConversationRecords(assistant('proactive'), scope).length, 1);
+  assert.deepEqual(extractConversationRecords(assistant('review-monologue'), { ...scope, reviewOnlyTurn: true }), []);
 });
 test('replay is stable, regenerated message is independent, inherited messages are excluded', () => {
   const first = extractConversationRecords(assistant('m1'), scope)[0];

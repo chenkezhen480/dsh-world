@@ -71,37 +71,41 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
     else events.push(event);
   }
 
-  /** Her conversation records in one page of a session's log, and the turn its last turn start leaves. */
-  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number, admittedAt: number | undefined) {
+  /** Her conversation records in one page of a session's log, and the turn and review state its last events leave. */
+  function pageRecords(events: readonly SessionEvent[], source: { header: SessionHeader; inheritedEventCount: SessionLogOffset }, turn: number, turnFlags: number, admittedAt: number | undefined) {
     const firstLiveEvent = resume?.live.get(source.header.id);
     // Only sessions the world already followed were paused. A newly admitted session brings its history with it.
     const resumeAt = resume && admittedAt !== undefined && admittedAt < resume.at ? resume.at : undefined;
     const records = events.flatMap(event => {
-      if (event.type === 'turn/start') turn = event.data.turn;
+      if (event.type === 'turn/start') { turn = event.data.turn; turnFlags = 0; }
+      else if (event.type === 'user/message') {
+        if (event.data.source.kind === 'user') turnFlags = 2;
+        else if (event.data.source.kind === 'dsh-world-life' && event.data.source.reviewWake && turnFlags !== 2) turnFlags = 1;
+      }
       if (firstLiveEvent !== undefined ? event.seq < firstLiveEvent : resumeAt !== undefined && event.time < resumeAt) return [];
       if (event.type === 'user/message' && event.data.source.kind === 'dsh-world-wechat-outgoing' && event.data.source.worldId === undefined) {
         // A legacy send belongs here only if this world's archive already owns its receipt.
         const id = conversationRecordId(config.worldId, source.header.id, event.data.id);
         if (store.delivery(id)) event = { ...event, data: { ...event.data, source: { ...event.data.source, worldId: config.worldId } } };
       }
-      return extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn }).map(record => {
+      return extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn, ...(turnFlags === 1 ? { reviewOnlyTurn: true } : {}) }).map(record => {
         const delivery = record.wechatDelivery ? store.delivery(record.recordId) : undefined;
         return delivery ? { ...record, ...wechatDeliveryPatch(record, delivery) } : record;
       });
     });
-    return { records, turn };
+    return { records, turn, turnFlags };
   }
   /** Archives a live session from what it published; false when that does not reach from the archive's position to its end. */
   async function copyObserved(live: Session): Promise<boolean> {
     const progress = store.progress(live.id);
-    let { nextSeq, turn } = progress;
+    let { nextSeq, turn, turnFlags = 0 } = progress;
     const events = (observed.get(live.id) ?? []).filter(event => event.seq >= nextSeq);
     if ((events[0]?.seq ?? live.seq) !== nextSeq || (events.at(-1)?.seq ?? nextSeq - 1) + 1 !== live.seq) return false;
     for (let from = 0; from < events.length && archived(live.id); from += pageSize) {
       const page = events.slice(from, from + pageSize);
-      const copied = pageRecords(page, live, turn, progress.admittedAt);
-      turn = copied.turn; nextSeq = page.at(-1)!.seq + 1;
-      await store.commitRecords(copied.records, { sessionId: live.id, nextSeq, turn });
+      const copied = pageRecords(page, live, turn, turnFlags, progress.admittedAt);
+      turn = copied.turn; turnFlags = copied.turnFlags; nextSeq = page.at(-1)!.seq + 1;
+      await store.commitRecords(copied.records, { sessionId: live.id, nextSeq, turn, ...(turnFlags ? { turnFlags } : {}) });
     }
     return true;
   }
@@ -126,13 +130,13 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
       if (!handle) return;
       try {
         const progress = store.progress(id);
-        let { nextSeq, turn } = progress;
+        let { nextSeq, turn, turnFlags = 0 } = progress;
         while (true) {
           const { events } = await handle.read(nextSeq, pageSize);
           if (!events.length || !archived(sessionId)) break;
-          const copied = pageRecords(events, handle, turn, progress.admittedAt);
-          turn = copied.turn; nextSeq = events.at(-1)!.seq + 1;
-          await store.commitRecords(copied.records, { sessionId: id, nextSeq, turn });
+          const copied = pageRecords(events, handle, turn, turnFlags, progress.admittedAt);
+          turn = copied.turn; turnFlags = copied.turnFlags; nextSeq = events.at(-1)!.seq + 1;
+          await store.commitRecords(copied.records, { sessionId: id, nextSeq, turn, ...(turnFlags ? { turnFlags } : {}) });
         }
       } finally { await handle.close(); }
     } finally { settleObserved(sessionId); }
