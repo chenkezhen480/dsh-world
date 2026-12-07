@@ -4,10 +4,11 @@ import { durableWrite } from './life/lifeStore.ts';
 import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.ts';
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
-import { DEFAULT_SELF_MAX_CHARS, validSelfMaxChars } from './self.ts';
+import { DEFAULT_SELF_MAX_CHARS, validMaxChars } from './self.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from './wiki.ts';
 import type { InboxMode } from './ecosystem/inbox/inbox.ts';
 
-interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
+interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -33,7 +34,7 @@ export const MAX_INBOX_NAMES = 50, MAX_INBOX_NAME = 100;
  * for its partner to press start.
  */
 /** Includes the legacy module flags for the one-time migration to console switches. */
-interface WorldSwitchConfig { selfMaxChars?: number; computer?: unknown; desktop?: unknown }
+interface WorldSwitchConfig { selfMaxChars?: number; wikiCatalogMaxChars?: number; computer?: unknown; desktop?: unknown }
 export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchiveScope = 'workspace', configuredWake = '09:00', configured: WorldSwitchConfig = {}) {
   const file = join(worldDir, 'world.json');
   const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Partial<WorldSettings> : undefined;
@@ -48,7 +49,8 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
-    ...(validSelfMaxChars(stored?.selfMaxChars) ? { selfMaxChars: stored.selfMaxChars } : {}),
+    ...(validMaxChars(stored?.selfMaxChars) ? { selfMaxChars: stored.selfMaxChars } : {}),
+    ...(validMaxChars(stored?.wikiCatalogMaxChars) ? { wikiCatalogMaxChars: stored.wikiCatalogMaxChars } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
     ...(validArchiveScope(stored?.archiveScope) ? { archiveScope: stored.archiveScope } : {}),
     ...(validWorkspacePermission(stored?.workspacePermission) ? { workspacePermission: stored.workspacePermission } : {}),
@@ -153,6 +155,11 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     selfMaxChars: () => settings.selfMaxChars ?? configured.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS,
     setSelfMaxChars(maxChars: number): number {
       save({ ...settings, selfMaxChars: maxChars });
+      return maxChars;
+    },
+    wikiCatalogMaxChars: () => settings.wikiCatalogMaxChars ?? configured.wikiCatalogMaxChars ?? DEFAULT_WIKI_CATALOG_MAX_CHARS,
+    setWikiCatalogMaxChars(maxChars: number): number {
+      save({ ...settings, wikiCatalogMaxChars: maxChars });
       return maxChars;
     },
     turnPrompt: () => settings.turnPrompt ?? '',

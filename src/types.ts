@@ -21,6 +21,7 @@ export interface WorldConfig {
   selfFile?: string;
   /** Maximum characters of 「我」 injected into the world prompt. Defaults to 5,000. */
   selfMaxChars?: number;
+  wikiCatalogMaxChars?: number;
   /** Her name (home title, notifications, memory labels); TA when unset. */
   companionName?: string;
   /** What she calls her partner in the plugin's own words; 伙伴 when unset. */

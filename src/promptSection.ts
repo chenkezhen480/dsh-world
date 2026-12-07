@@ -33,7 +33,7 @@ export interface WorldPromptSource {
   partnerAccounts?(): ReadonlySet<string>;
 }
 /** Her persona, template and 「我」 as last read for one session. */
-interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt }
+interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt & { text: string } }
 interface Entry { text?: string; sources?: Sources; reload: boolean; restart: boolean; disposeSync: () => void; disposePrompt?: () => void }
 
 /** Replace the system prompt only for this world's preset and workspace. */
@@ -60,7 +60,7 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
     if (!entry.sources || entry.reload) { entry.sources = readSources(); entry.reload = false; }
     const { persona, names, template, self } = entry.sources;
     const body = renderWorldPrompt({ ...world.prompt, names }, template, self, world.isHome(agent.id));
-    return [persona, body].filter(Boolean).join('\n\n');
+    return [self?.text, body, persona].filter(Boolean).join('\n\n');
   }
 
   function sync(agent: Agent, entry: Entry): void {

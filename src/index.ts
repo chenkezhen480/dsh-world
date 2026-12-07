@@ -30,7 +30,7 @@ import { readPersona, writePersona } from './persona.ts';
 import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
-import { WIKI_FOLDER } from './wiki.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
 import { createNotes, NOTE_FILE } from './notes.ts';
 import { createElsewhere } from './elsewhere.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
@@ -77,7 +77,8 @@ export const Config = z.object({
   replaceCompaction: z.boolean().default(true),
   life: z.boolean().default(true), diaryDir: z.string(), fallbackWakeTime: z.string().pattern(CLOCK_TIME).default('09:00'),
   selfFile: z.string(),
-  selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入世界提示词的最大字符数'),
+  selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入系统提示词的最大字符数'),
+  wikiCatalogMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_WIKI_CATALOG_MAX_CHARS).description('「认识目录」读入会话记忆的最大字符数'),
   worldPromptFile: z.string(), alarmTemplateFile: z.string(), personaFile: z.string(),
   // Where her words go outside DSH; no app is known by name (see README for the push body).
   outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach').hidden()])) })).default([]),
@@ -220,7 +221,7 @@ export function apply(ctx: Context, config: Config): void {
   const archiveSession = createArchiveSelection(power.archiveScope(), id => isHome(id), inWorkspace);
   const inWorldSession = (session: Session) => inWorld(session, config, inWorkspace);
   /** Long-term memory over the archive and her own files; the tools and the console are two doors to it. */
-  const memoryService = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: options.diaryDir, wikiDir }, visible: id => archiveSession(id) });
+  const memoryService = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: options.diaryDir, wikiDir }, visible: id => archiveSession(id), wikiCatalogMaxChars: power.wikiCatalogMaxChars });
 
   /** What is wrong with long-term memory, in the console's health list: a source that could not be read. */
   const memoryHealth = (): string[] => memoryService.status().failures.map(failure => `记忆来源 ${failure.sourceId}：${failure.message}`);
@@ -537,7 +538,7 @@ export function apply(ctx: Context, config: Config): void {
       try {
         await lifeStop;
         if (disposed || hostAbort.signal.aborted) return;
-        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
+        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
@@ -608,11 +609,13 @@ export function apply(ctx: Context, config: Config): void {
       prompts: () => ({
         persona: readPersona(personaFile),
         selfMaxChars: power.selfMaxChars(),
+        wikiCatalogMaxChars: power.wikiCatalogMaxChars(),
         worldPrompt: existsSync(worldPromptFile) ? (text => ({ text, custom: true, gaps: worldPromptGaps(text) }))(readFileSync(worldPromptFile, 'utf8')) : { text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'), custom: false },
         alarm: alarmTemplate(options.alarmFile),
       }),
       savePersona: persona => { writePersona(personaFile, { ...readPersona(personaFile), ...persona }); sources.invalidate(); },
       setSelfMaxChars: power.setSelfMaxChars,
+      setWikiCatalogMaxChars: power.setWikiCatalogMaxChars,
       roomActivity: (client, sequence, active) => { if (life && power.running() && room().current) life.contact?.roomActivity(client, sequence, active, Date.now()); },
       setTurnPrompt: text => { const turnPrompt = power.setTurnPrompt(text); sources.invalidate(); return turnPrompt; },
       setDailyBudget: yuan => { power.setDailyBudget(yuan); sources.invalidate(); },

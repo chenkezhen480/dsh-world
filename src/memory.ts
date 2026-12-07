@@ -7,6 +7,7 @@ import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
 import { bestMatch, matchingLines, queryTerms, sections, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
 import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
+import { recentDiaryCatalog, sampleDiaryMemory } from './diaryMemory.ts';
 
 export { MEMORY_KINDS, MemoryError } from './memoryStore.ts';
 export { readStable } from './memoryFiles.ts';
@@ -30,6 +31,7 @@ export interface MemoryContent {
   /** A wiki page's links each way and what they miss. */
   related?: PageRelations;
 }
+interface CatalogResult { text?: string; failure?: string }
 export interface MemoryService {
   find(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage>;
   /** The model sees chat text and matching lines in written files. Its turn under way is already in its context. */
@@ -37,11 +39,11 @@ export interface MemoryService {
   hasConversations(fromMs: number, toMs: number): boolean;
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
-  /** Her wiki as a whole: the catalog a session starts with, and the gaps her evening review is told about. */
+  catalogs(): Promise<{ wiki: CatalogResult; diary: CatalogResult }>;
+  diaryMemory(fromDate: string, toDate: string, random: () => number): Promise<{ date: string; text: string } | undefined>;
+  /** Her wiki and the gaps her evening review is told about. */
   wiki: {
     dir?: string;
-    /** `failure`: some of the wiki could not be read; what could still is in `text`. */
-    catalog(): Promise<{ text?: string; failure?: string }>;
     gaps(): Promise<string | undefined>;
     /** One page by its name, with its relations; a name that fits none is refused with the names close to it. */
     open(input: Record<string, unknown>): Promise<MemoryContent>;
@@ -51,6 +53,7 @@ export interface MemoryDeps {
   store: MemoryStore;
   timeZone: string;
   sources: MemorySources;
+  wikiCatalogMaxChars?: () => number;
   /** Whether the caller may see this chat session; may throw while the host cannot say yet, which counts as no. */
   visible(sessionId: string): boolean;
   now?: () => Date;
@@ -228,14 +231,12 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     const doc = item.kind === 'wiki' ? all.find(each => each.sourceId === item.sourceId) : undefined;
     return doc ? { ...item, related: relationsOf(doc, all) } : item;
   }
-  const wikiFailure = () => authors.failures().filter(({ sourceId }) => sourceId === 'dir:wiki' || sourceId.startsWith('wiki:')).map(({ message }) => message).join('；') || undefined;
+  function catalogResult(kind: 'wiki' | 'diary', text: string | undefined): CatalogResult {
+    const failure = authors.failures().filter(({ sourceId }) => sourceId === `dir:${kind}` || sourceId.startsWith(`${kind}:`)).map(({ message }) => message).join('；');
+    return { ...(text ? { text } : {}), ...(failure ? { failure } : {}) };
+  }
   const wiki: MemoryService['wiki'] = {
     ...(deps.sources.wikiDir ? { dir: deps.sources.wikiDir } : {}),
-    async catalog() {
-      if (!deps.sources.wikiDir) return {};
-      const text = wikiCatalog(wikiPages(await docs()), deps.sources.wikiDir), failure = wikiFailure();
-      return { ...(text ? { text } : {}), ...(failure ? { failure } : {}) };
-    },
     async gaps() {
       if (!deps.sources.wikiDir) return undefined;
       const all = await docs();
@@ -320,6 +321,17 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     find: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content, at }) => ({ ...item, excerpt: excerptOf(content, at) })),
     findText: (input, exceptTurnId) => findPage(input, exceptTurnId, toolItem, TOOL_FIND_LIMIT),
     hasConversations: (fromMs, toMs) => store.has({ fromMs, toMs, order: 'newest', limit: 1 }, sessionsInScope()),
+    async catalogs() {
+      const all = await docs();
+      const { wikiDir, diaryDir } = deps.sources;
+      return {
+        wiki: catalogResult('wiki', wikiDir ? wikiCatalog(wikiPages(all), wikiDir, deps.wikiCatalogMaxChars?.()) : undefined),
+        diary: catalogResult('diary', diaryDir ? recentDiaryCatalog(all, diaryDir) : undefined),
+      };
+    },
+    async diaryMemory(fromDate, toDate, random) {
+      return deps.sources.diaryDir ? sampleDiaryMemory(await docs(), fromDate, toDate, random) : undefined;
+    },
     read, status, wiki,
   };
 }

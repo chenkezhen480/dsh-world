@@ -367,14 +367,17 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (!compactsWhole(engine)) return;
     await faults.track(`cold:${agent.id}`, `会话 ${agent.id} 久未开口后的压缩失败，已改为只重读记忆块和人设`, async () => { await engine.compactWhole(agent, signal); }).catch(() => {});
   }
-  /** Her wiki's catalog; a wiki that cannot be read is a fault and leaves the chat part of the block as it is. */
-  async function wikiCatalog(): Promise<string | undefined> {
-    if (!service) return undefined;
+  /** One snapshot for both catalogs; a directory failure leaves the chat part of the block available. */
+  async function memoryCatalogs(): Promise<string[]> {
+    if (!service) return [];
     try {
-      const { text, failure } = await service.wiki.catalog();
-      if (failure) faults.set('wiki', `认识页没能全部读到：${failure}`); else faults.clear('wiki');
-      return text;
-    } catch (error) { faults.set('wiki', `认识页的目录没能读出来：${errorText(error)}`); return undefined; }
+      const { wiki, diary } = await service.catalogs();
+      for (const [key, label, result] of [['wiki', '认识页', wiki], ['diary-catalog', '日记', diary]] as const) {
+        if (result.failure) faults.set(key, `${label}没能全部读到：${result.failure}`); else faults.clear(key);
+      }
+      faults.clear('memory-catalogs');
+      return [wiki.text, diary.text].filter((text): text is string => Boolean(text));
+    } catch (error) { faults.set('memory-catalogs', `记忆目录没能读出来：${errorText(error)}`); return []; }
   }
   /** Her notes; a file that cannot be read is a fault, and its places in the block go to turns meanwhile. */
   async function noteLines(): Promise<string[]> {
@@ -382,16 +385,16 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     try { const lines = await world.notes.lines(); faults.clear('note'); return lines; }
     catch (error) { faults.set('note', `笔记没能读出来：${errorText(error)}`); return []; }
   }
-  /** The recall a session starts with: her wiki's catalog first (a map, looked over first), then her notes, then the recent chat. */
+  /** The recall a session starts with: both catalogs, then her notes and recent chat. */
   async function freshBlock(session: Session, state: MemoryState): Promise<UserMessage | undefined> {
     // The reads are independent, and the first step waits for all of them.
     const setting = memoryBlock();
-    const [allTurns, catalog, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), wikiCatalog(), noteLines()]);
+    const [allTurns, catalogs, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
     const shares = blockShares(setting, notes.length);
     const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
-    const body = [catalog, shown.length && world?.notes ? notesSection(shown, world.notes.file) : undefined, rendered].filter(Boolean).join('\n\n');
+    const body = [...catalogs, shown.length && world?.notes ? notesSection(shown, world.notes.file) : undefined, rendered].filter(Boolean).join('\n\n');
     const text = body && inGroup(session) ? `${body}\n\n${GROUP_PRIVACY}` : body;
     // A session entering this workspace can still carry an inherited recall from another world.
     retireMemory(session, state, included(session));

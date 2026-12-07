@@ -14,13 +14,14 @@ import { formatLocalTime } from '../timeContext.ts';
 import { createPartnerContact } from './partner.ts';
 import { inWorld } from '../sourceArchive.ts';
 import type { WorldConfig } from '../types.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
 import type { ToolCatalog } from '../toolCatalog.ts';
 import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, unplannedText, wakeText } from './alarm.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
-import { closedDiaryRefusal, selfWriteRefusal, wikiRefusal } from './diary.ts';
+import { selfWriteRefusal, wikiRefusal } from './diary.ts';
 import { createHome } from './home.ts';
 import type { LifeHost } from './host.ts';
 import { createJournal } from './journal.ts';
@@ -45,6 +46,7 @@ export interface LifeDeps {
   /** CNY her home may spend a day; undefined or absent is no limit. */
   dailyBudget?: () => number | undefined;
   selfMaxChars?: () => number;
+  wikiCatalogMaxChars?: () => number;
   alarmJitter?: () => number;
   partner?: Pick<Parameters<typeof createPartnerContact>[0], 'accounts' | 'legacyFile' | 'fault'>;
   /** Called once each evening look back has been handed to her home (not for alarms or greetings, and not when delivery failed). */
@@ -101,7 +103,8 @@ export function createLifeRuntime(deps: LifeDeps) {
   }
   const wake = () => options.schedule().wake;
   const selfMaxChars = () => deps.selfMaxChars?.() ?? config.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS;
-  const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()) });
+  const wikiCatalogMaxChars = () => deps.wikiCatalogMaxChars?.() ?? config.wikiCatalogMaxChars ?? DEFAULT_WIKI_CATALOG_MAX_CHARS;
+  const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()), wikiCatalogMaxChars: String(wikiCatalogMaxChars()) });
   const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
   /** Into her home at its next step; the host's checkpoint before that step's request makes it durable. */
   const steerIn = (agent: Agent, message: string | UserMessage) => admit(includes, agent).steer(typeof message === 'string' ? lifeMessage(message) : message);
@@ -298,15 +301,6 @@ export function createLifeRuntime(deps: LifeDeps) {
   const greet = (greeting: Greeting) => sayOwn(greeting.kind === 'arrival' ? '新家的第一句话' : '重新开始的那句话', greeting.kind === 'arrival' ? 'first' : 'return', greeting.at, { greeting },
     () => { delete state.greeting; }, () => { state.greeting ??= greeting; },
     () => greetingText(greeting.kind, timeZone, wake(), alarmMessages(), templateValues()));
-  /** The day whose look back her home is in now: its diary stays open until that turn ends, even past midnight. */
-  let reviewing: string | undefined;
-  /** A day's diary is open until its look back has ended: today, and a day whose look back is still to come or under way. */
-  function openDiaryDays(today: string): Set<string> {
-    const days = new Set([today]);
-    if (state.review && state.review.day < today) days.add(state.review.day);
-    if (reviewing) days.add(reviewing);
-    return days;
-  }
   /**
    * The evening look back on her day; her 「我」 is kept as it was, so she can rewrite it freely. What her wiki is
    * missing (links to pages not written, pages her catalog leaves out) follows the text her template gives, whatever
@@ -316,7 +310,6 @@ export function createLifeRuntime(deps: LifeDeps) {
     const wiki = await optionalFacts(deps.reviewContext, 'review-facts', '回顾附加的认识页情况');
     let snapshot: string | undefined;
     const take = () => {
-      reviewing = review.day;
       try { snapshot = keepSelfCopy(options.selfFile, review.day); faults.clear('snapshot'); }
       catch (error) { faults.set('snapshot', `「我」没能留底：${errorText(error)}`); ctx.logger.error(error); }
       state.review = nextReview(clock(), timeZone, options.schedule().review);
@@ -502,12 +495,11 @@ export function createLifeRuntime(deps: LifeDeps) {
     ...(deps.toolCatalog ? { catalog: deps.toolCatalog } : {}),
     inWorld: agent => !stopped && includes(agent.session),
     isHome: agent => agent.id === state.homeSessionId,
-    // Closed diary days stay as written, and her wiki has a single writer at home.
+    // Her wiki has a single writer at home.
     guard: ({ name, arguments: args, agent }) => {
-      const today = formatLocalTime(clock(), timeZone).slice(0, 10), cwd = agent?.session.header.cwd ?? options.roomDir;
-      return closedDiaryRefusal(name, args, options.diaryDir, cwd, openDiaryDays(today), today)
-        ?? selfWriteRefusal(name, args, options.selfFile, cwd, names.partner, selfMaxChars())
-        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId) : undefined);
+      const cwd = agent?.session.header.cwd ?? options.roomDir;
+      return selfWriteRefusal(name, args, options.selfFile, cwd, selfMaxChars())
+        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId, wikiCatalogMaxChars()) : undefined);
     },
     tools: agent => [
       ...lifeTools({ planNext, checkAlarm, cancelAlarm, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),
@@ -581,7 +573,6 @@ export function createLifeRuntime(deps: LifeDeps) {
           }
         }
         if (event.type !== 'turn/end') return;
-        if (state.delivering?.source !== 'review') reviewing = undefined;
         home.turnEnded(session.id);
         fallbackAlarm();
       }),

@@ -340,16 +340,43 @@
             }))
         }))
     }
+    function usePromptLimit(value, field, route, label, onSaved) {
+      var state = useState({ draft: null, busy: false, message: '' }), limit = state[0], setLimit = state[1]
+      var id = 'dw-' + route + '-' + worldId
+      function save(event) {
+        event.preventDefault()
+        if (limit.busy || limit.draft === null) return
+        var maxChars = Number(limit.draft.trim())
+        if (!Number.isSafeInteger(maxChars) || maxChars < 1) { setLimit({ draft: limit.draft, busy: false, message: '请填正整数。' }); return }
+        setLimit({ draft: limit.draft, busy: true, message: '' })
+        post(route, { [field]: maxChars }).then(function (result) {
+          onSaved(field, result[field])
+          setLimit({ draft: null, busy: false, message: '已保存。家会话可点「仅应用已保存设置」。' })
+        }, failedTo(function (message) { setLimit({ draft: limit.draft, busy: false, message: message }) }))
+      }
+      return [
+        h('form', { key: field, className: 'dw-setting', onSubmit: save },
+          h('label', { htmlFor: id }, label),
+          h('input', { id: id, type: 'text', inputMode: 'numeric', 'aria-label': label, value: limit.draft === null ? String(value) : limit.draft, disabled: limit.busy, onChange: function (e) { setLimit({ draft: e.target.value, busy: false, message: '' }) } }),
+          h('button', { type: 'submit', className: 'dw-btn', disabled: limit.busy || limit.draft === null }, '保存上限')),
+        h(Status, { key: field + '-status', msg: limit.message })
+      ]
+    }
+
     /** 世界提示词模板：自己的一份，或插件自带的；自己的那份和 alarm.md 各和自带的对照一下，差的可以交给她融。 */
     function PromptEditor(props) {
       var state = useState(null), prompt = state[0], setPrompt = state[1]
       var alarmState = useState(null), alarm = alarmState[0], setAlarm = alarmState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      var limitState = useState({ draft: null, busy: false, message: '' }), limit = limitState[0], setLimit = limitState[1]
       // 没勾掉的都算勾上：默认把差的都交给她，故意删掉的那段自己去掉勾。
       var offState = useState({}), off = offState[0], setOff = offState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars })); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function savedLimit(field, value) {
+        setPrompt(function (current) { return Object.assign({}, current, { [field]: value }) })
+      }
+      var selfLimit = usePromptLimit(prompt && prompt.selfMaxChars, 'selfMaxChars', 'self-limit', '「我」注入上限（字）', savedLimit)
+      var wikiLimit = usePromptLimit(prompt && prompt.wikiCatalogMaxChars, 'wikiCatalogMaxChars', 'wiki-catalog-limit', '「认识目录」注入上限（字）', savedLimit)
       useEffect(load, [])
       // 她融完、撤销完，模板变了，对照要重新算。
       var mergeStatus = props.merge && props.merge.status, seenStatus = useRef(mergeStatus)
@@ -362,17 +389,6 @@
       function save(value, done) {
         post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
       }
-      function saveLimit(event) {
-        event.preventDefault()
-        if (limit.busy || limit.draft === null) return
-        var maxChars = Number(limit.draft.trim())
-        if (!Number.isSafeInteger(maxChars) || maxChars < 1) { setLimit({ draft: limit.draft, busy: false, message: '请填正整数。' }); return }
-        setLimit({ draft: limit.draft, busy: true, message: '' })
-        post('self-limit', { selfMaxChars: maxChars }).then(function (result) {
-          setPrompt(function (current) { return Object.assign({}, current, { selfMaxChars: result.selfMaxChars }) })
-          setLimit({ draft: null, busy: false, message: '已保存，下次重读世界提示词时生效。' })
-        }, failedTo(function (message) { setLimit({ draft: limit.draft, busy: false, message: message }) }))
-      }
       var picked = function (id) { return !off[id] }
       var pick = function (id, on) { var next = Object.assign({}, off); next[id] = !on; setOff(next) }
       var ids = (prompt.custom ? list(prompt.gaps).map(function (gap) { return 'world:' + gap.heading }) : [])
@@ -380,13 +396,9 @@
       var merge = props.merge || {}
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
-          h('form', { className: 'dw-setting', onSubmit: saveLimit },
-            h('label', { htmlFor: 'dw-self-limit-' + worldId }, '「我」注入上限（字）'),
-            h('input', { id: 'dw-self-limit-' + worldId, type: 'text', inputMode: 'numeric', 'aria-label': '「我」注入上限（字）', value: limit.draft === null ? String(prompt.selfMaxChars) : limit.draft, disabled: limit.busy, onChange: function (e) { setLimit({ draft: e.target.value, busy: false, message: '' }) } }),
-            h('button', { type: 'submit', className: 'dw-btn', disabled: limit.busy || limit.draft === null }, '保存上限')),
-          h(Status, { msg: limit.message }),
+          selfLimit, wikiLimit,
           h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
-            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} {{self}} 和 {{#home}}…{{/home}} 等，见 README')),
+            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} 和 {{#home}}…{{/home}} 等，见 README')),
           h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
         prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题找出自带模板有、你的这份没有的段落，改过标题的也会列在这里。我读不到这些段落，工具照样能用。你可以自己贴进去，也可以勾上交给我融。' }) : null,
         alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '这些自定义段落少了自带模板中的变量。没写的段落会沿用自带的版本。你可以照着自带模板改，也可以勾上交给我融。' }) : null,
