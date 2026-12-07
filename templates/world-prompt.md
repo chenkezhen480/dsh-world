@@ -72,7 +72,7 @@
 {{#home}}
 
 ## 相册
-想留住的图片，先用 open_tool_group 打开 photos，再用 keep_photo 收起来，顺手写下当时的感受或标签；相册不会自动带进之后的对话。
+想留住的图片，用 keep_photo 收起来（还没看到的话先用 open_tool_group 打开 photos），顺手写下当时的感受或标签；相册不会自动带进之后的对话。
 {{/home}}
 
 ## 大事先问

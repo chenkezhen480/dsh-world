@@ -108,7 +108,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
       reassembleOnChange(deps.ctx, attach),
     ] : [],
   ];
-  const home = createWechatHome({ ...deps, openTools: !!deps.toolCatalog, worldId, inboxFile: join(dirname(deps.file), 'wechat-inbox.sqlite'), home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
+  const home = createWechatHome({ ...deps, openTools: agent => Boolean(deps.toolCatalog && !deps.toolCatalog.isOpen(agent.session, 'wechat')), worldId, inboxFile: join(dirname(deps.file), 'wechat-inbox.sqlite'), home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
   async function handle(req: IncomingMessage): Promise<JsonResult> {
     const given = req.headers['x-dsh-world-token'];
     if (!knownHost(req.headers.host, deps.allowedHosts) || req.headers['sec-fetch-site'] === 'cross-site' || typeof given !== 'string') return { status: 403, body: { error: 'forbidden' } };
@@ -176,7 +176,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
   }
   return {
     groupSpokeSince: (now: Date, since: number) => !stopped && accountState === 'online' && presence.spokeSince(now, since),
-    elsewhere: { look: deps.toolCatalog ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
+    elsewhere: { look: session => deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'wechat') ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {
       writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true, adapterClaims: true, inboundReceipts: true }, null, 2));

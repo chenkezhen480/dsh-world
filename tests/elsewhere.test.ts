@@ -191,3 +191,15 @@ test('in a group session, her recent chats and news from elsewhere both say priv
   assert.ok(notices(last('home')).length > 0);
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
+
+test('elsewhere source look resolves per session', () => {
+  const elsewhere = createElsewhere(), first = { id: SessionId('a') } as Session, second = { id: SessionId('b') } as Session;
+  const open = new Set<Session>([second]);
+  elsewhere.register({
+    look: session => open.has(session) ? '微信群用 wechat_history 看' : '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群',
+    news: () => [group(2)],
+  });
+  const now = new Date();
+  assert.match(elsewhere.take(first, now)!, /先用 open_tool_group 打开 wechat/);
+  assert.match(elsewhere.take(second, now)!, /（微信群用 wechat_history 看）$/);
+});
