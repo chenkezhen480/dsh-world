@@ -1164,49 +1164,55 @@
         h(Status, { key: 'x', msg: msg }),
       ])
     }
-    /**
-     * 信箱不理会的程序：每点一下就存，信箱下一次看任务栏就照新的来，所以不留一份会过期的草稿名单。
-     * 「最近报过」是她这次启动以来听到的名字，点一下就不再报。她用电脑关着时名单照样能改，打开后照它来。
-     */
     function Inbox(props) {
-      var inbox = props.inbox, names = inbox.ignore
+      var inbox = props.inbox, allowlist = inbox.mode === 'allowlist'
+      var names = allowlist ? inbox.allow : inbox.ignore
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var draftState = useState(''), draft = draftState[0], setDraft = draftState[1]
       var has = function (name) { return names.some(function (each) { return each.toLowerCase() === name.toLowerCase() }) }
       var told = inbox.told.filter(function (name) { return !has(name) })
-      function save(next, done) {
+      function save(path, patch, done) {
         setBusy(true); setMsg('')
-        post('inbox-ignore', { names: next }).then(function () { setBusy(false); setMsg(done); if (props.onSaved) props.onSaved() },
+        post(path, patch).then(function () { setBusy(false); setMsg(done); if (props.onSaved) props.onSaved() },
           function (e) { setBusy(false); setMsg('保存失败：' + (e.message || e)) })
+      }
+      function saveNames(next, done) {
+        save('inbox', allowlist ? { allow: next } : { ignore: next }, done)
       }
       function add(name) {
         name = name.trim()
         if (!name) return
         if (has(name)) { setMsg('「' + name + '」已经在名单里'); return }
-        save(names.concat([name]), '存好了：信箱不再报「' + name + '」')
+        saveNames(names.concat([name]), allowlist ? '已允许「' + name + '」' : '信箱不再报「' + name + '」')
         setDraft('')
       }
       return h(Card, { title: '信箱', delay: 60 },
-        h('div', { className: 'dw-muted', style: { marginBottom: 8 } }, props.listening
-          ? '我用电脑时，信箱替我看任务栏。有程序在闪或弹通知，等安静 10 秒再告诉我。微信、QQ 有自己的通道，不算。'
-          : '「我用电脑」关着，信箱现在没在听。名单可以先存，等在概览的「接入」里打开「我用电脑」后生效。'),
+        !inbox.available ? h('div', { className: 'dw-muted' }, inbox.reason) : h('div', { className: 'dw-setting' },
+          h('span', null, inbox.running ? '监听中' : inbox.enabled ? '已开启，世界运行时监听' : '已关闭'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { save('modules', { inbox: !inbox.enabled }, inbox.enabled ? '信箱已关闭' : '信箱已开启') } }, inbox.enabled ? '关闭信箱' : '开启信箱')),
+        h('div', { className: 'dw-muted', style: { marginBottom: 8 } }, '任务栏闪烁和系统通知会在安静 10 秒后汇总给我。有独立通道的程序会由各自的通道处理。'),
         h('div', { className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
-          h('div', { key: 'note', style: { flexBasis: '100%' } }, '信箱不理会这些程序（写我听到的名字，或程序的 exe 名）：'),
+          h('span', { key: 'mode', className: 'dw-seg', role: 'group', 'aria-label': '信箱过滤模式' }, [['blocklist', '黑名单'], ['allowlist', '白名单']].map(function (option) {
+            var selected = inbox.mode === option[0]
+            return h('button', { key: option[0], className: selected ? 'on' : '', 'aria-pressed': selected, disabled: busy,
+              onClick: function () { if (!selected) save('inbox', { mode: option[0] }, '已切换到' + option[1]) } }, option[1])
+          })),
+          h('div', { key: 'note', style: { flexBasis: '100%' } }, allowlist ? '信箱只报告这些程序。' : '信箱不理会这些程序。'),
           names.length ? names.map(function (name) {
             return h('span', { key: name }, [
               h('span', { key: 'w' }, name),
-              h('button', { key: 'x', onClick: function () { save(names.filter(function (each) { return each !== name }), '存好了：信箱又会报「' + name + '」') }, title: '让信箱再报它', disabled: busy }, '×'),
+              h('button', { key: 'x', onClick: function () { saveNames(names.filter(function (each) { return each !== name }), '已移除「' + name + '」') }, 'aria-label': '移除 ' + name, disabled: busy }, '×'),
             ])
-          }) : h('span', { key: 'none', className: 'dw-muted' }, '（一个都没有，什么都报）'),
-          h('input', { key: 'add', value: draft, placeholder: '加一个程序', 'aria-label': '信箱不理会的程序', disabled: busy,
+          }) : h('span', { key: 'none', className: 'dw-muted' }, allowlist ? '名单为空，信箱不会报告任何程序。' : '黑名单为空。'),
+          h('input', { key: 'add', type: 'text', value: draft, placeholder: '程序名称或 exe 文件名', 'aria-label': '添加程序到信箱名单', disabled: busy,
             onChange: function (e) { setDraft(e.target.value) }, onKeyDown: function (e) { if (e.key === 'Enter') add(draft) } }),
           h('button', { key: 'save', className: 'dw-btn', disabled: busy || !draft.trim(), onClick: function () { add(draft) } }, '加上'),
-          inbox.custom ? h('button', { key: 'reset', className: 'dw-btn', disabled: busy, onClick: function () { save(null, '存好了：回到默认名单') } }, '恢复默认') : null,
+          !allowlist && inbox.custom ? h('button', { key: 'reset', className: 'dw-btn', disabled: busy, onClick: function () { saveNames(null, '已恢复默认黑名单') } }, '恢复默认') : null,
           told.length ? h('div', { key: 'told', style: { flexBasis: '100%' } }, ['最近报过：'].concat(told.map(function (name) {
-            return h('button', { key: name, className: 'dw-btn', disabled: busy, onClick: function () { add(name) } }, '不再报「' + name + '」')
+            return h('button', { key: name, className: 'dw-btn', disabled: busy, onClick: function () { add(name) } }, (allowlist ? '允许「' : '不再报「') + name + '」')
           }))) : null,
-          h('div', { key: 'about', className: 'dw-muted', style: { flexBasis: '100%' } }, '默认的是 Windows 自己的程序，它们不会是有人在叫我：控制台窗口（conhost、OpenConsole）、远程桌面（msrdc、mstsc）、资源管理器（explorer），以及 Windows 自己的通知（Windows.SystemToast、Microsoft.Windows）。不分大小写；写「Microsoft.Windows」也算上以「Microsoft.Windows.」开头的。DSH 自己（DeepSeek Harness，我的家）不在名单里，也永远不报：那是我自己的话。'),
+          h('div', { key: 'about', className: 'dw-muted', style: { flexBasis: '100%' } }, '程序名称、exe 文件名和通知 ID 都可以匹配，忽略大小写。DSH 自己的通知会跳过。'),
         ]),
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
@@ -1255,7 +1261,7 @@
           h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, [['off', '关闭'], ['back', '后台'], ['front', '前台']].map(function (option) {
             return h('button', { key: option[0], className: mode === option[0] ? 'on' : '', disabled: !!busy, 'aria-pressed': mode === option[0], onClick: function () { choose(option[0]) } }, option[1])
           })),
-          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about + (mode === 'off' ? '' : '我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。开着时我的信箱也在听：任务栏上有程序在闪或弹通知，等安静 10 秒告诉我一句（微信、QQ 有自己的通道，不算；不理会哪些程序在「我的电脑」页里改）。')))
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about + (mode === 'off' ? '' : '我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。')))
       }
       /**
        * Every row is always listed; only its button follows what the config and this machine allow. `setup` says what is
@@ -1276,6 +1282,7 @@
           '配置里还没允许 QQ：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 qqNative（enabled: true，再填 OneBot 的 wsUrl 和 accessToken，见 INSTALL.md），重启 DSH 后这里就能开。'),
         m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。') : null,
         m.desktop ? desktopRow() : null,
+        m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,
         m.cottage ? row('cottage', '我住进小屋', m.cottage, '我有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，我下一次醒着时会在「别处的动静」里看到（不会叫醒我）。我在哪、在忙什么，小屋里看得到。只在我的家里能用。', '小屋只是画面，我自己看不到也用不了。开启后我才住进去，我的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
@@ -1579,14 +1586,14 @@
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
     }
 
-    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑']]
+    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑'], ['inbox', '信箱']]
     /** 一份快照的画面；life 为 null（停着，或生活线没能启动）或缺了哪一块都不会崩。 */
     function View(props) {
       var snap = props.snap, error = props.error
       var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var failState = useState(null), fail = failState[0], setFail = failState[1]
-      var running = snap.running === true, desktop = snap.modules && snap.modules.desktop
+      var running = snap.running === true, inbox = snap.modules && snap.modules.inbox
       var name = snap.name && snap.name !== 'TA' ? snap.name : ''
       var addingState = useState(false), adding = addingState[0], setAdding = addingState[1]
       var newIdState = useState(''), newId = newIdState[0], setNewId = newIdState[1]
@@ -1653,9 +1660,8 @@
           : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。'))) : null,
         tab === 'computer' ? h('div', { className: 'dw-pane' }, snap.computer
           ? h(Computer, { computer: snap.computer, zone: snap.timeZone })
-          : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')),
-          // The inbox exists only where she can use the computer (Windows); its list can be set before that is on.
-          desktop && desktop.available && desktop.inbox ? h(Inbox, { inbox: desktop.inbox, listening: desktop.running === true, onSaved: props.refresh }) : null) : null)
+          : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。'))) : null,
+        tab === 'inbox' && inbox ? h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: props.refresh })) : null)
     }
 
     function Console(props) {

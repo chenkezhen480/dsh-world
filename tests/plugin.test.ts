@@ -1517,7 +1517,7 @@ test('a module the config does not provide cannot be switched on from the consol
   assert.equal(result.status, 400);
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: { ...row(limits.desktop), inbox: { ignore: [...DEFAULT_INBOX_IGNORE], custom: false, told: [] } }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
   assert.equal(desktopAlone.status, 400);
@@ -1525,6 +1525,29 @@ test('a module the config does not provide cannot be switched on from the consol
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
+});
+
+test('the console runs and configures the inbox independently of the desktop', { skip: process.platform !== 'win32' }, async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  await firstWakeDone(ctx, root);
+  await consolePost(routes, world + '/console/inbox', { mode: 'allowlist', allow: ['OUTLOOK.exe'] });
+  await consolePost(routes, world + '/console/modules', { inbox: true });
+  const modules = async () => (await consoleGet(routes, world + '/console/snapshot')).modules;
+  const on = await modules();
+  assert.deepEqual([on.inbox.enabled, on.inbox.running, on.inbox.allow, on.inbox.mode, on.computer.running, on.desktop.running],
+    [true, true, ['OUTLOOK.exe'], 'allowlist', false, false]);
+  await consolePost(routes, world + '/console/modules', { desktop: false, computer: false });
+  assert.equal((await modules()).inbox.running, true);
+  await consolePost(routes, world + '/console/modules', { inbox: false });
+  assert.equal((await modules()).inbox.running, false);
+  assert.deepEqual((await modules()).inbox.allow, ['OUTLOOK.exe']);
 });
 
 test('with the room installed in the profile, her cottage is switched on from the console: she gets one cottage tool and her room is kept', async t => {

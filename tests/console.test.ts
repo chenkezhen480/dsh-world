@@ -43,7 +43,7 @@ function fakeActions() {
     installRoom: async () => { calls.push('install-room'); return undefined; },
     restartWechatAdapter: async () => { calls.push('adapter-restart'); return true; },
     setWechatSettings: next => { calls.push(`wechat:${JSON.stringify(next)}`); },
-    setInboxIgnore: names => { calls.push(`inbox-ignore:${JSON.stringify(names)}`); },
+    setInboxSettings: settings => { calls.push(`inbox:${JSON.stringify(settings)}`); },
   };
   return { actions, calls };
 }
@@ -609,6 +609,20 @@ test('the computer switch and her browser window are reachable from the console'
   assert.deepEqual(calls.slice(-2), ['modules:{"computer":true}', 'show-computer']);
 });
 
+test('the console validates and forwards the inbox switch and filter together with the other module settings', async () => {
+  const { actions, calls } = fakeActions();
+  const post = (path: string, body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: `/dsh-world/worlds/fish/console/${path}`, write: true, body });
+  assert.equal((await post('modules', { inbox: true })).status, 200);
+  assert.equal((await post('modules', { inbox: 'yes' })).status, 400);
+  assert.equal((await post('inbox', { mode: 'allowlist', allow: ['Outlook'], ignore: null })).status, 200);
+  for (const body of [{}, { mode: 'other' }, { allow: null }, { allow: [5] }, { ignore: 'Outlook' }]) {
+    assert.equal((await post('inbox', body)).status, 400);
+  }
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], 'modules:{"inbox":true}');
+  assert.deepEqual(JSON.parse(calls[1]!.slice('inbox:'.length)), { mode: 'allowlist', allow: ['Outlook'], ignore: null });
+});
+
 test('the room is installed only by a write from the console, and a failed install comes back in words', async () => {
   const { actions, calls } = fakeActions();
   const request = (method: string, write: boolean) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method, url: '/dsh-world/worlds/fish/console/room/install', write, body: {} });
@@ -652,7 +666,7 @@ test('the inbox list takes names or null and refuses anything else (#61)', async
   assert.equal((await post({ names: [] })).status, 200);
   assert.equal((await post({ names: null })).status, 200);
   for (const body of [{}, { names: '远程桌面' }, { names: [3] }, { names: ['x'.repeat(101)] }, { names: Array.from({ length: 51 }, (_, i) => `p${i}`) }]) assert.equal((await post(body)).status, 400, JSON.stringify(body).slice(0, 40));
-  assert.deepEqual(calls, ['inbox-ignore:["远程桌面","Mem Reduct"]', 'inbox-ignore:[]', 'inbox-ignore:null']);
+  assert.deepEqual(calls, ['inbox:{"ignore":["远程桌面","Mem Reduct"]}', 'inbox:{"ignore":[]}', 'inbox:{"ignore":null}']);
 });
 test('her inbox leaves out Windows\' own programs until the partner edits the list, which survives a restart (#61)', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -661,16 +675,42 @@ test('her inbox leaves out Windows\' own programs until the partner edits the li
   assert.deepEqual(power.inboxIgnore(), DEFAULT_INBOX_IGNORE, 'a new world, or one from before the list, starts with the default');
   assert.ok(power.inboxIgnore().includes('conhost') && power.inboxIgnore().includes('msrdc'), 'the two that called her each time DSH started');
   assert.equal(power.inboxIgnoreCustom(), false);
-  power.setInboxIgnore([' 远程桌面 ', 'conhost', 'CONHOST', '', 'Mem Reduct']);
+  power.setInboxSettings({ ignore: [' 远程桌面 ', 'conhost', 'CONHOST', '', 'Mem Reduct'] });
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), ['远程桌面', 'conhost', 'Mem Reduct'], 'trimmed, blanks dropped, each name once');
   assert.equal(createWorldSwitch(dir).inboxIgnoreCustom(), true);
-  power.setInboxIgnore([]);
+  power.setInboxSettings({ ignore: [] });
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), [], 'an empty list leaves nothing out');
-  power.setInboxIgnore([...DEFAULT_INBOX_IGNORE].reverse().map(name => name.toUpperCase()));
+  power.setInboxSettings({ ignore: [...DEFAULT_INBOX_IGNORE].reverse().map(name => name.toUpperCase()) });
   assert.equal('inboxIgnore' in stored(), false, 'the default in another order is the default, and is not written out');
-  power.setInboxIgnore(['Mem Reduct']);
-  power.setInboxIgnore(null);
+  power.setInboxSettings({ ignore: ['Mem Reduct'] });
+  power.setInboxSettings({ ignore: null });
   assert.equal('inboxIgnore' in stored(), false);
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, inboxIgnore: 'conhost' }));
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), DEFAULT_INBOX_IGNORE, 'a list written wrong by hand is the default, not nothing');
+});
+
+test('the inbox retains an existing watcher once and then has an independent switch and filter', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, consoleSwitchesOnly: true, computerEnabled: true, desktopEnabled: true, inboxIgnore: ['Terminal'] }));
+  const power = createWorldSwitch(dir);
+  assert.equal(power.inboxEnabled(), true);
+  power.setModules({ computer: false, desktop: false });
+  assert.equal(power.inboxEnabled(), true);
+  power.setInboxSettings({ mode: 'allowlist', allow: [' 邮件 ', 'Mail', 'mail'] });
+  const restarted = createWorldSwitch(dir);
+  assert.equal(restarted.inboxEnabled(), true);
+  assert.deepEqual(restarted.inboxFilter(), { mode: 'allowlist', names: ['邮件', 'Mail'] });
+  restarted.setModules({ inbox: false, computer: true, desktop: true });
+  assert.equal(createWorldSwitch(dir).inboxEnabled(), false);
+  restarted.setInboxSettings({ mode: 'blocklist' });
+  assert.deepEqual(createWorldSwitch(dir).inboxFilter(), { mode: 'blocklist', names: ['Terminal'] });
+});
+
+test('turning on desktop use in a new world leaves the independent inbox off after a restart', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const power = createWorldSwitch(dir);
+  power.setModules({ computer: true, desktop: true });
+  const restarted = createWorldSwitch(dir);
+  assert.equal(restarted.desktopEnabled(), true);
+  assert.equal(restarted.inboxEnabled(), false);
 });

@@ -9,6 +9,7 @@
 - `qq-native/`：QQ 的原生通道——内置原生 OneBot v11 WebSocket 客户端（`onebot-ws.ts`、`onebot-codec.ts`、`onebot.ts`，负责收发、去重、白名单、群里被叫到才接、文件上传等），以及「阳台」那条给本机别的程序用的线（`native-bridge.ts`，对面跑的是 `src/qq-line.ts`）。
 - `shared/`：通用来源身份、群上下文、平台会话路由和消息出口。
 - `bridge/`：桌宠及其他本地程序向家的通用桥。
+- `inbox/`：独立监听 Windows 任务栏闪烁和系统通知，按世界设置过滤后送到家会话。
 - `an/`：独立安装的手机聊天通道，可访问家会话和小屋。见 [手机模块](an/README.md)。
 - `computer/`：她自己的浏览器（系统 Edge、CDP）、页面原语和她按分类学会的操作（`computer_use` 查、`procedure_run` 跑）；只在家会话。见 [说明](computer/README.md)。
 

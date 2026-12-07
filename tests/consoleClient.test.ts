@@ -208,18 +208,18 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   at = 0;
   states[0] = 'qq';
   assert.match(text(ui.View({ snap: stopped, refresh })), /QQ.*未开启/);
-  // Her computer page: the browser card, and below it the inbox settings, even before her use of the computer is on.
-  const inbox = { ignore: ['conhost'], custom: false, told: [] };
-  const modules = { wechat: nothing, qq: nothing, computer: nothing, desktop: { available: true, enabled: false, running: false, inbox }, cottage: nothing, foreground: nothing };
+  const inbox = { available: true, enabled: false, running: false, mode: 'blocklist', ignore: ['conhost'], allow: [], custom: false, told: [] };
+  const modules = { wechat: nothing, qq: nothing, computer: nothing, desktop: nothing, inbox, cottage: nothing, foreground: nothing };
   at = 0;
   states[0] = 'computer';
   const page = nodes(ui.View({ snap: { ...stopped, modules }, refresh }));
   assert.ok(page.some(node => node.type === 'button' && text(node) === '我的电脑'), 'the tab is named for the whole computer');
-  const card = page.find(node => node.type === ui.Inbox);
-  assert.ok(card, 'the inbox settings live on her computer page');
-  assert.deepEqual([card.props!.inbox, card.props!.listening, card.props!.onSaved], [inbox, false, refresh]);
+  assert.ok(!page.some(node => node.type === ui.Inbox), 'the computer page does not render the inbox');
   at = 0;
-  assert.ok(!nodes(ui.View({ snap: { ...stopped, modules: { ...modules, desktop: { ...modules.desktop, available: false, reason: '我用电脑目前只支持 Windows。' } } }, refresh })).some(node => node.type === ui.Inbox), 'no inbox where she cannot use the computer');
+  states[0] = 'inbox';
+  const card = nodes(ui.View({ snap: { ...stopped, modules }, refresh })).find(node => node.type === ui.Inbox);
+  assert.ok(card, 'the inbox settings have their own page even when the desktop is unavailable');
+  assert.deepEqual([card.props!.inbox, card.props!.onSaved], [inbox, refresh]);
 });
 
 test('workspace permissions render host options, preserve dirty drafts on polls and save the selected value with errors shown', async () => {
@@ -668,7 +668,7 @@ test('the archive tab builds its query in the configured zone, drops a late answ
   assert.ok(!seen.some(entry => entry.startsWith('read:')));
 });
 
-test('the inbox list on her computer page saves each change at once and offers the names she was told (#61)', async () => {
+test('the inbox console controls the switch, mode and both lists independently', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: unknown[] = [];
   let at = 0, refreshed = 0, error = '';
@@ -692,39 +692,48 @@ test('the inbox list on her computer page saves each change at once and offers t
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
   const off = { available: false, enabled: false, running: false };
-  let inbox = { ignore: ['conhost', 'msrdc'], custom: false, told: ['远程桌面', 'MSRDC', 'Microsoft Edge'] }, enabled = true, tree: El[] = [];
-  const render = () => { at = 0; tree = expand(Inbox({ inbox, listening: enabled, onSaved: () => { refreshed++; } })); };
+  let inbox = { available: true, enabled: true, running: true, mode: 'blocklist', allow: [] as string[], ignore: ['conhost', 'msrdc'], custom: false, told: ['远程桌面', 'MSRDC', 'Microsoft Edge'] }, tree: El[] = [];
+  const render = () => { at = 0; tree = expand(Inbox({ inbox, onSaved: () => { refreshed++; } })); };
   const button = (label: string | RegExp) => tree.find(el => el.type === 'button' && (typeof label === 'string' ? text(el) === label : label.test(text(el))))!;
   const settle = async () => { await new Promise(setImmediate); render(); };
   at = 0;
-  const switches = text(expand(Modules({ running: true, modules: { wechat: off, qq: off, computer: { available: true, enabled: true, running: true }, desktop: { available: true, enabled: true, running: true, inbox }, foreground: off } })));
-  assert.match(switches, /我用电脑 · 后台模式[^]*不理会哪些程序在「我的电脑」页里改/);
+  const switches = text(expand(Modules({ running: true, modules: { wechat: off, qq: off, computer: off, desktop: off, inbox, foreground: off } })));
+  assert.match(switches, /我用电脑 · 这台电脑用不了[^]*信箱 · 运行中/);
   assert.doesNotMatch(switches, /信箱不理会这些程序/, 'the 接入 card keeps the switches only');
   render();
-  assert.match(text(tree), /^信箱我用电脑时，信箱替我看任务栏/);
-  assert.match(text(tree), /信箱不理会这些程序[^]*conhost×msrdc×[^]*最近报过：不再报「远程桌面」不再报「Microsoft Edge」[^]*默认的是 Windows 自己的程序/, 'a told name already left out, in any case, is not offered');
+  assert.match(text(tree), /^信箱监听中关闭信箱/);
+  assert.match(text(tree), /信箱不理会这些程序[^]*conhost×msrdc×[^]*最近报过：不再报「远程桌面」不再报「Microsoft Edge」/, 'a told name already left out, in any case, is not offered');
   assert.equal(tree.some(el => el.type === 'button' && text(el) === '恢复默认'), false, 'nothing to go back to while it is the default');
   button('不再报「远程桌面」').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/inbox-ignore', body: { names: ['conhost', 'msrdc', '远程桌面'] } });
-  assert.match(text(tree), /存好了：信箱不再报「远程桌面」/); assert.equal(refreshed, 1);
-  inbox = { ignore: ['conhost', 'msrdc', '远程桌面'], custom: true, told: ['远程桌面'] }; render();
+  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/inbox', body: { ignore: ['conhost', 'msrdc', '远程桌面'] } });
+  assert.match(text(tree), /信箱不再报「远程桌面」/); assert.equal(refreshed, 1);
+  inbox = { ...inbox, ignore: ['conhost', 'msrdc', '远程桌面'], custom: true, told: ['远程桌面'] }; render();
   assert.doesNotMatch(text(tree), /最近报过/);
   button('×').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: ['msrdc', '远程桌面'] }, '× takes out that one name');
+  assert.deepEqual(requests.at(-1)!.body, { ignore: ['msrdc', '远程桌面'] }, '× takes out that one name');
   tree.find(el => el.type === 'input')!.props!.onChange({ target: { value: ' Mem Reduct ' } }); render();
   tree.find(el => el.type === 'input')!.props!.onKeyDown({ key: 'Enter' }); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: ['conhost', 'msrdc', '远程桌面', 'Mem Reduct'] });
+  assert.deepEqual(requests.at(-1)!.body, { ignore: ['conhost', 'msrdc', '远程桌面', 'Mem Reduct'] });
   assert.equal(tree.find(el => el.type === 'input')!.props!.value, '', 'the box empties once added');
   const before = requests.length;
   tree.find(el => el.type === 'input')!.props!.onChange({ target: { value: 'MSRDC' } }); render();
   button('加上').props!.onClick(); render();
   assert.equal(requests.length, before, 'a name already there is not sent again'); assert.match(text(tree), /「MSRDC」已经在名单里/);
   button('恢复默认').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: null });
+  assert.deepEqual(requests.at(-1)!.body, { ignore: null });
   error = 'names 必须是名字列表'; button('恢复默认').props!.onClick(); await settle();
   assert.match(text(tree), /保存失败：names 必须是名字列表/);
-  enabled = false; render();
-  assert.match(text(tree), /「我用电脑」关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
+  error = '';
+  button('白名单').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { mode: 'allowlist' });
+  button('关闭信箱').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/modules', body: { inbox: false } });
+  inbox = { ...inbox, mode: 'allowlist', enabled: false, running: false }; render();
+  assert.match(text(tree), /已关闭开启信箱[^]*名单为空，信箱不会报告任何程序/);
+  button('允许「远程桌面」').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { allow: ['远程桌面'] });
+  button('开启信箱').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { inbox: true });
 });
 
 test('the world prompt editor displays and saves the current world self injection limit', async () => {

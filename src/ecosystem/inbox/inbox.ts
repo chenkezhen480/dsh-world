@@ -1,16 +1,16 @@
-// src/ecosystem/computer/inbox/inbox.ts
-import { errorText, type Faults } from '../../../faults.ts';
-import { realTimers, type LifeTimers } from '../../../life/alarmTimer.ts';
-import { formatLocalTime } from '../../../timeContext.ts';
-import type { DesktopDriver } from '../desktop/driver.ts';
-import { executable } from '../desktop/programs.ts';
+import { errorText, type Faults } from '../../faults.ts';
+import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
+import { formatLocalTime } from '../../timeContext.ts';
+import type { DesktopDriver } from '../computer/desktop/driver.ts';
+import { executable } from '../computer/desktop/programs.ts';
 
 export type Inbox = ReturnType<typeof createInbox>;
+export type InboxMode = 'blocklist' | 'allowlist';
 
 interface Posted { id: number; app: string; appId: string; at: string; texts: string[] }
 interface Flashed { app: string; exe: string; at: string }
 /** What one program has to say since she was last told: when it began, its notifications, the latest one, and whether its button flashed. */
-interface Waiting { since: Date; notes: number; last?: { at: Date; text: string }; flashed: boolean }
+interface Waiting { names: string[]; since: Date; notes: number; last?: { at: Date; text: string }; flashed: boolean }
 
 const POLL_MS = 2_000;
 /** Signals come in bursts: once this long has passed without a new one, what gathered goes to her in one word. */
@@ -42,16 +42,16 @@ export function senderName(app: string, appId: string): string {
 /**
  * Her inbox: the program watches the taskbar for her (a button that flashes, a system notification) and tells her in
  * one word when her home is free; whether to look or answer is hers. It knows no platform and opens nothing. DSH itself
- * is left out, and so are the programs the partner leaves out and those with a channel of their own (`ignore`), so the
- * same message never reaches her twice. Nothing is kept
+ * is left out, as are programs with their own channel. The partner's selected filter also applies. Nothing is kept
  * on disk; what was there before it started is the baseline, so a restart repeats nothing.
  */
 export function createInbox(deps: {
   faults: Faults; timeZone: string; helper: Pick<DesktopDriver, 'call'>;
   /** Her home takes the word only when it is not in a turn; false keeps it here for later. */
   tell(text: string): Promise<boolean>;
-  /** Names of programs left out besides DSH, matched against a program's name, executable or notification id. */
-  ignore?(): string[];
+  /** Programs with their own channel, excluded regardless of the selected filter. */
+  ignore?(): readonly string[];
+  filter?(): { mode: InboxMode; names: readonly string[] };
   clock?: () => Date; timers?: LifeTimers; pollMs?: number; quietMs?: number;
 }) {
   const clock = deps.clock ?? (() => new Date()), timers = deps.timers ?? realTimers;
@@ -61,12 +61,19 @@ export function createInbox(deps: {
   let seen: Set<number> | undefined, handle: unknown, stopped = true, generation = 0, latest = 0;
   const active = (before: number) => !stopped && generation === before;
 
-  const ignored = (...names: string[]) => {
-    const skip = [...HOME_PROGRAMS, ...deps.ignore?.() ?? []].map(name => name.toLowerCase());
-    return names.some(name => name && skip.some(each => name.toLowerCase() === each || name.toLowerCase().startsWith(`${each}.`)));
-  };
-  function note(app: string, signal: { notification?: { at: Date; text: string }; flash?: true }): void {
-    const entry = waiting.get(app) ?? { since: clock(), notes: 0, flashed: false };
+  const normalize = (name: string) => name.trim().toLowerCase().replace(/\.exe$/, '');
+  function matches(names: readonly string[], rules: readonly string[]): boolean {
+    const candidates = names.map(normalize).filter(Boolean);
+    return rules.map(normalize).some(rule => rule && candidates.some(name => name === rule || name.startsWith(`${rule}.`)));
+  }
+  function ignored(names: string[]): boolean {
+    if (matches(names, HOME_PROGRAMS) || matches(names, deps.ignore?.() ?? [])) return true;
+    const filter = deps.filter?.();
+    return filter ? matches(names, filter.names) === (filter.mode === 'blocklist') : false;
+  }
+  function note(app: string, names: string[], signal: { notification?: { at: Date; text: string }; flash?: true }): void {
+    const entry = waiting.get(app) ?? { names: [], since: clock(), notes: 0, flashed: false };
+    entry.names = [...new Set([...entry.names, ...names])];
     if (signal.notification) { entry.notes++; entry.last = signal.notification; }
     if (signal.flash) entry.flashed = true;
     waiting.set(app, entry);
@@ -90,8 +97,9 @@ export function createInbox(deps: {
     for (const one of posted) {
       // The name it is shown under is checked too: a program known only by its path is still the one with its own channel.
       const from = senderName(one.app, one.appId);
-      if (previous.has(one.id) || ignored(one.app, one.appId, from)) continue;
-      note(from, { notification: { at: new Date(one.at), text: cut(one.texts.filter(Boolean).join('：')) } });
+      const names = [one.app, one.appId, from];
+      if (previous.has(one.id) || ignored(names)) continue;
+      note(from, names, { notification: { at: new Date(one.at), text: cut(one.texts.filter(Boolean).join('：')) } });
     }
   }
   async function lookAtTaskbar(before: number): Promise<void> {
@@ -100,7 +108,10 @@ export function createInbox(deps: {
     catch (error) { if (active(before)) deps.faults.set('inbox-taskbar', `信箱听不到任务栏：${errorText(error)}`); return; }
     if (!active(before)) return;
     deps.faults.clear('inbox-taskbar');
-    for (const one of flashed) if (!ignored(one.app, one.exe)) note(one.app || one.exe, { flash: true });
+    for (const one of flashed) {
+      const names = [one.app, one.exe];
+      if (!ignored(names)) note(one.app || one.exe, names, { flash: true });
+    }
   }
 
   const clockTime = (at: Date) => formatLocalTime(at, deps.timeZone).slice(11, 16);
@@ -123,13 +134,14 @@ export function createInbox(deps: {
     for (const [app, entry] of taken) {
       const later = waiting.get(app);
       const last = later?.last ?? entry.last;
-      waiting.set(app, later ? { since: entry.since, notes: entry.notes + later.notes, flashed: entry.flashed || later.flashed, ...(last ? { last } : {}) } : entry);
+      waiting.set(app, later ? { names: [...new Set([...entry.names, ...later.names])], since: entry.since, notes: entry.notes + later.notes, flashed: entry.flashed || later.flashed, ...(last ? { last } : {}) } : entry);
     }
   }
   async function tellIfQuiet(before: number): Promise<void> {
     if (!waiting.size || clock().getTime() - latest < quietMs) return;
-    const taken = new Map(waiting);
+    const taken = new Map([...waiting].filter(([, entry]) => !ignored(entry.names)));
     waiting.clear();
+    if (!taken.size) return;
     try {
       const admitted = await deps.tell(word(taken));
       if (!active(before)) return;
