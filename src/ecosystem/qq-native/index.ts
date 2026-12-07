@@ -214,6 +214,11 @@ export interface QqNativeStatus {
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
   bridge: BridgeStatus | null;
+  /**
+   * 阳台该开在哪：面板把它填进「开这条线」，不用再猜一个固定号码。
+   * 配置和面板覆盖都没有时是 0，表示还没定。
+   */
+  bridgePort: number;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -1188,9 +1193,10 @@ export function createQqNativeModule(deps: {
    * `qq-bridge`），所以它跟她别的会话互不打扰。口令落在世界目录（qq-bridge.json），
    * 重启 DSH 对面那份配置不用改。
    */
-  function startBridge(config: QqNativeConfig): void {
-    if (nativeBridge || !config.bridge.port) return;
-    nativeBridge = createNativeBridge({
+  /** 开阳台那条线；返回实例（没开就是 undefined），好让调用方等它落定再判断成败。 */
+  function startBridge(config: QqNativeConfig): NativeBridge | undefined {
+    if (nativeBridge || !config.bridge.port) return nativeBridge;
+    const made = createNativeBridge({
       ctx: deps.ctx,
       worldId: deps.worldId,
       session: identity => deps.home(identity),
@@ -1203,7 +1209,9 @@ export function createQqNativeModule(deps: {
       script: join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'qq-line.js'),
       log: (message: string) => deps.logger.info(message),
     });
-    void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    nativeBridge = made;
+    void made.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    return made;
   }
 
   let launchedPid = 0;
@@ -1283,6 +1291,7 @@ export function createQqNativeModule(deps: {
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
       bridge: nativeBridge?.status() ?? null,
+      bridgePort: config.bridge.port,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],
@@ -1441,14 +1450,18 @@ export function createQqNativeModule(deps: {
     } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
+     * 阳台端口以及连接配置热更新。一次请求里给的几项一起生效。
+     *
+     * 换端口是唯一会失败的一项：新端口被占用时旧的那条还在，`{ ok: false }` 把原因交回去，
+     * 而不是只写日志——调用端（面板、控制台）得知道这次没成。
      */
-    update(patch: NativePatch): QqNativeStatus {
+    async update(patch: NativePatch): Promise<QqNativeStatus & { ok?: false; error?: string }> {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
       if (patch.mutedUntil !== undefined) overrides.mutedUntil = patch.mutedUntil;
       if (patch.allowPrivate !== undefined) overrides.allowPrivate = patch.allowPrivate;
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
-      if (patch.bridge) overrides.bridge = { port: patch.bridge.port };
+      // 端口的覆盖值等阳台真的听上了再写：先写再试，失败时文件里已经指向一个没在用的端口。
+      const wantedBridge = patch.bridge;
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
       if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
@@ -1470,13 +1483,58 @@ export function createQqNativeModule(deps: {
         const nowAllowed = b.kind === 'group' ? next.allowGroups.includes(b.id) : next.allowPrivate.includes(b.id);
         if (nowAllowed) recentBlocked.splice(i, 1);
       }
-      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(next); }
+      // 端口最后做：它是唯一可能失败的一项，前面那些开关照常生效，失败原因单独交回调用端。
+      let bridgeFailure: string | undefined;
+      if (wantedBridge) {
+        const port = wantedBridge.port;
+        if (!started || stopped) {
+          // 通道没跑：不假装切了。覆盖值仍然记下来，下次启动照它开。
+          overrides.bridge = { port };
+          writeOverrides();
+          bridgeFailure = '原生 QQ 通道没有运行，端口已记下但要等它启动后才生效';
+        } else if (!port) {
+          nativeBridge?.stop();
+          nativeBridge = undefined;
+          overrides.bridge = { port: 0 };
+          writeOverrides();
+        } else if (nativeBridge) {
+          try {
+            await nativeBridge.switchTo(port);
+            overrides.bridge = { port };
+            writeOverrides();
+          } catch (error) {
+            // 旧监听还在服务（switchTo 先听新的再放旧的），把占用原因原样交回去。
+            // 覆盖值没动过，仍是真正在听的那个端口，重启后还是它。
+            bridgeFailure = `端口 ${port} 没换成：${errorText(error)}`;
+          }
+        } else {
+          // 门还开着没跑起来（QQ 刚打开）：先记进覆盖值，startBridge 才会按它开。
+          overrides.bridge = { port };
+          writeOverrides();
+          const made = startBridge(settings()) ?? nativeBridge;
+          if (!made) {
+            overrides.bridge = undefined;
+            writeOverrides();
+            bridgeFailure = `阳台没能开在 ${port} 上`;
+          } else {
+            await made.ready();
+            if (!made.status().serving) {
+              bridgeFailure = `阳台没能开在 ${port} 上：${made.status().lastError ?? '未知原因'}`;
+              made.stop();
+              nativeBridge = undefined;
+              overrides.bridge = undefined;
+              writeOverrides();
+            }
+          }
+        }
+      }
       if (started && !stopped && (patch.wsUrl !== undefined || patch.accessToken !== undefined)) {
         void client?.stop();
         client = undefined;
         startClient(next);
       }
-      return status();
+      const state = status();
+      return bridgeFailure ? { ...state, ok: false as const, error: bridgeFailure } : state;
     },
     start() {
       if (stopped || started) return;

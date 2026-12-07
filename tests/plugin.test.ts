@@ -1976,3 +1976,72 @@ test('a session only archived in the host keeps its resume point', async t => {
   const after = createArchiveStore({ ...config, root });
   try { assert.deepEqual(after.sourcePage(''), ['shelved']); } finally { after.close(); }
 });
+
+test('the balcony port has its own route: it never flips module switches, and needs QQ to be running', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())));
+  let connections = 0;
+  server.on('connection', () => { connections++; });
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}` } });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  const worldFile = join(root, 'worlds/fish/world.json');
+  const bridge = (body: object | null) => routeCall(routes, world, world + '/console/bridge', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify(body));
+  const modules = (body: object) => routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify(body));
+
+  // 世界没跑：拒绝，且不去碰任何模块开关。
+  const beforeStopped = await readFile(worldFile, 'utf8').catch(() => undefined);
+  const stopped = await bridge({ port: 43121 });
+  assert.equal(stopped.status, 400, JSON.stringify(stopped.body));
+  assert.match(String(stopped.body.error), /世界|生活线/);
+  assert.equal(await readFile(worldFile, 'utf8').catch(() => undefined), beforeStopped, 'a refused port change must not persist anything');
+
+  await consolePost(routes, world + '/console/start'); await firstWakeDone(ctx, root);
+
+  // 世界跑着、QQ 没开：说清楚要先开 QQ，不顺手替他开（这正是 P3）。
+  const beforeQq = await readFile(worldFile, 'utf8');
+  const qqOff = await bridge({ port: 43121 });
+  assert.equal(qqOff.status, 400, JSON.stringify(qqOff.body));
+  assert.match(String(qqOff.body.error), /QQ/);
+  assert.equal(await readFile(worldFile, 'utf8'), beforeQq, 'the port route must not touch the module switches');
+  assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: false, running: false });
+
+  // 面板把 QQ 打开之后，端口这条路才开始工作。
+  await modules({ qq: true });
+  await until(async () => connections === 1, 'QQ connection');
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => probe.once('listening', resolve));
+  const bridgePort = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const updated = await bridge({ port: bridgePort });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  await until(async () => {
+    const snapshot = await consoleGet(routes, world + '/console/snapshot');
+    return snapshot.native?.bridge?.serving === true && snapshot.native.bridge.port === bridgePort;
+  }, 'balcony listener');
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'worlds/fish/qq-native.json'), 'utf8')), { bridge: { port: bridgePort } });
+
+  // 换到被占用的端口：400，旧门还开着，存档还指向旧端口（P2）。
+  const occupied = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => occupied.once('listening', resolve));
+  const takenPort = (occupied.address() as AddressInfo).port;
+  const failed = await bridge({ port: takenPort });
+  assert.equal(failed.status, 400, JSON.stringify(failed.body));
+  assert.match(String(failed.body.error), /EADDRINUSE/);
+  const after = await consoleGet(routes, world + '/console/snapshot');
+  assert.equal(after.native?.bridge?.serving, true, 'the old listener must survive');
+  assert.equal(after.native?.bridge?.port, bridgePort);
+  assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/qq-native.json'), 'utf8')).bridge.port, bridgePort, 'a failed switch must not rewrite the saved port');
+  await new Promise<void>(resolve => occupied.close(() => resolve()));
+
+  // 关阳台：只关这一条线，QQ 仍开着。
+  const closed = await bridge({ bridge: null });
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  await until(async () => (await consoleGet(routes, world + '/console/snapshot')).native?.bridge == null, 'balcony closed');
+  assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: true, running: true });
+});

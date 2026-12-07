@@ -679,6 +679,20 @@ export function apply(ctx: Context, config: Config): void {
         faults.clear('wechat');
         return undefined;
       },
+      /**
+       * 阳台端口单独一个入口。它不碰模块开关：端口会被占用、模块开关不会，混在一条请求里
+       * 失败时另一项已经写进去了。这里也不开关 QQ，只改那条线自己的端口。
+       */
+      async setBridge(target) {
+        if (!config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
+        if (!power.running() || !life) return '请先启动世界生活线，再调整阳台端口';
+        const port = target?.port ?? 0;
+        if (port && !qqNative) return '请先打开原生 QQ 通道，再调整阳台端口';
+        const result = await qqNative!.update({ bridge: { port } });
+        if (result.ok === false) return result.error ?? '阳台端口没换成';
+        sources.invalidate();
+        return undefined;
+      },
       installRoom: async () => {
         try { await roomPackage.ensure(); faults.clear('room-install'); if (life) await startCottage(); return undefined; }
         catch (error) { const message = `小屋安装失败：${errorText(error)}`; faults.set('room-install', message); return message; }

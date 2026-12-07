@@ -67,6 +67,14 @@ export interface ConsoleActions {
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
   setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  /**
+   * Sets the balcony (qqNative.bridge) port, on its own route: a number opens or moves it, 0 closes it.
+   * Returns why it could not, or nothing.
+   *
+   * Deliberately not folded into `setModules`: a port can be taken and a module switch cannot, so a
+   * request carrying both would leave the switches applied when the port failed. This touches only the port.
+   */
+  setBridge(port: { port: number } | null): Promise<string | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -193,6 +201,20 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (mode === undefined && ignore === undefined && allow === undefined) return bad('nothing to change');
       actions.setInboxSettings({ ...(mode === undefined ? {} : { mode }), ...(ignore === undefined ? {} : { ignore }), ...(allow === undefined ? {} : { allow }) });
       return ok();
+    }
+    case '/console/bridge': {
+      // 阳台端口单独一条路，只管端口：不开关 QQ/微信等模块，也不写 world.json 的模块位。
+      // 不写成 `body?.bridge ?? body`：`bridge: null` 是「关掉」，会被 ?? 吃掉。
+      const wrapped = Object.hasOwn(body ?? {}, 'bridge');
+      const raw = wrapped ? (body as Record<string, unknown>).bridge : body;
+      if (raw === undefined) return bad('要给 { port }（打开或移动）或 { bridge: null }（关闭）');
+      if (raw === null) { const refused = await actions.setBridge(null); return refused ? bad(refused) : ok(); }
+      if (typeof raw !== 'object' || Array.isArray(raw)) return bad('bridge 必须是 { port }、null（关闭）');
+      const port = (raw as Record<string, unknown>).port;
+      // 缺 port 时这里是 undefined，一样落到下面的类型检查里。
+      if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 必须是 0 到 65535 的整数（0 关闭阳台）');
+      const refused = await actions.setBridge({ port });
+      return refused ? bad(refused) : ok();
     }
     case '/console/modules': {
       const { wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};

@@ -739,6 +739,9 @@
       }
       // 阳台：拨端口就是开关（0 是关）。
       function flipBridge(port) { change({ bridge: { port: port } }) }
+      // 「开这条线」用的端口：默认是配置/覆盖值里那个，没有就留空让人填。
+      var portState = useState(props.native && props.native.bridgePort ? String(props.native.bridgePort) : '')
+      var portDraft = portState[0], setPortDraft = portState[1]
       // 静默：给一个时间点，到点前只收不回，到点自己醒；null 立刻恢复。
       var muteState = useState(''), muteAt = muteState[0], setMuteAt = muteState[1]
       function muteUntil(local) {
@@ -752,6 +755,11 @@
         var ms = props.native && typeof props.native.batchQuietMs === 'number' ? String(Math.round(props.native.batchQuietMs / 1000)) : ''
         setQuiet(function (cur) { return cur === '' ? ms : cur })
       }, [props.native && props.native.batchQuietMs])
+      // 端口在别处改过（比如走 /console/bridge）就跟着更新，但别冲掉用户正在敲的值。
+      useEffect(function () {
+        var port = props.native && props.native.bridgePort ? String(props.native.bridgePort) : ''
+        setPortDraft(function (cur) { return cur === '' ? port : cur })
+      }, [props.native && props.native.bridgePort])
       function saveQuiet() {
         var sec = Number(String(quiet).trim())
         if (!isFinite(sec) || sec < 0 || sec > 30) { setMsg('填 0 到 30 之间的秒数（一批最多等 30 秒）'); return }
@@ -1120,9 +1128,17 @@
         (function (n) {
           if (!n) return null
           var b = n.bridge
+          // 端口来自配置或面板上次存下的覆盖值；没配过就让用户填，不替他定一个号码。
+          function openBridge() {
+            var raw = portDraft.trim()
+            var port = Number(raw)
+            if (!raw || !/^\d+$/.test(raw) || port < 1 || port > 65535) { setMsg('端口要填 1–65535 的整数'); return }
+            flipBridge(port)
+          }
           if (!b) return h('div', { key: 'nb', className: 'dw-setting' }, [
             h('span', { key: 's', className: 'dw-muted' }, '阳台：关着（要用就在这儿打开）'),
-            h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { flipBridge(3210) } }, '开这条线（3210）'),
+            h('input', { key: 'p', type: 'text', inputMode: 'numeric', 'aria-label': '阳台端口', placeholder: '端口，比如 17790', value: portDraft, disabled: busy, onChange: function (e) { setPortDraft(e.target.value) } }),
+            h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: openBridge }, '开这条线'),
           ])
           return h('div', { key: 'nb' }, [
             h('div', { key: 'l', className: 'dw-muted' },

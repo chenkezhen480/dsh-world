@@ -125,6 +125,19 @@ export function createNativeBridge(deps: {
     return fresh;
   }
 
+  /**
+   * 把这条线此刻的地址一起写进同一个文件，对面读它就够了——不用再从自己的配置里猜端口。
+   * 口令本来就在这儿，加了端口不会多暴露什么；关掉时记 0，对面据此知道门是关着的。
+   */
+  function publish(port: number): void {
+    const file = join(deps.worldDir, 'qq-bridge.json');
+    try {
+      writeFileSync(file, `${JSON.stringify({ token, port }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    } catch (error) {
+      deps.log(`阳台的地址没能写进 qq-bridge.json（对面得自己配端口）：${String(error)}`);
+    }
+  }
+
   function sameToken(given: string): boolean {
     const a = Buffer.from(given);
     const b = Buffer.from(token);
@@ -247,18 +260,9 @@ export function createNativeBridge(deps: {
     });
   }
 
-  return {
-    async start(): Promise<void> {
-      if (server || stopped) return;
-      const config = deps.config();
-      if (!config.port) { deps.log('阳台：没配端口，不跑'); return; }
-      token = config.token || readToken();
-      server = new WebSocketServer({ host: '127.0.0.1', port: config.port });
-      await new Promise<void>((resolve, reject) => {
-        server!.once('listening', () => resolve());
-        server!.once('error', error => reject(error));
-      });
-      server.on('connection', (ws, request) => {
+  /** 一条线听上之后，把连接处理挂上去。切换端口时对新旧两个 server 用同一份逻辑。 */
+  function attach(target: WebSocketServer): void {
+    target.on('connection', (ws, request) => {
         // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
         if (lines.size >= MAX_LINES) {
           refused += 1;
@@ -309,7 +313,87 @@ export function createNativeBridge(deps: {
         ws.on('close', () => { lines.delete(ws); });
         ws.on('error', error => { lastError = String(error); });
       });
-      deps.log(`阳台开着：ws://127.0.0.1:${config.port}（对口令才让进）`);
+  }
+
+  /** 第一次开：听上这个端口就算成，失败就清干净再抛。 */
+  let pending: Promise<void> = Promise.resolve();
+  async function listenOn(port: number): Promise<void> {
+    const fresh = new WebSocketServer({ host: '127.0.0.1', port });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        fresh.once('listening', () => resolve());
+        fresh.once('error', error => reject(error));
+      });
+    } catch (error) {
+      lastError = String(error);
+      fresh.close();
+      throw error;
+    }
+    lastError = null;
+    if (stopped) { fresh.close(); return; }
+    server = fresh;
+    publish(port);
+    attach(fresh);
+    deps.log(`阳台开着：ws://127.0.0.1:${port}（对口令才让进）`);
+  }
+
+  return {
+    async start(): Promise<void> {
+      if (server || stopped) return;
+      const config = deps.config();
+      if (!config.port) { deps.log('阳台：没配端口，不跑'); return; }
+      token = config.token || readToken();
+      pending = listenOn(config.port);
+      await pending;
+    },
+
+    /** 等 start() 落定（含失败），调用方据此判断门到底开没开。 */
+    ready(): Promise<void> {
+      return pending.catch(() => undefined);
+    },
+
+    /**
+     * 换一个端口。先把新端口听上再关旧的：新端口被占用时旧的那条还在，门外的人不会断，
+     * 失败原因直接交给调用方，而不是只写进日志让人事后去翻。
+     */
+    async switchTo(port: number): Promise<void> {
+      if (stopped) throw new Error('阳台已经关了');
+      if (!token) token = deps.config().token || readToken();
+      if (!port) { this.stop(); return; }
+      const current = server?.address();
+      if (current && typeof current === 'object' && current.port === port) return;
+
+      const previous = server;
+      const previousLines = new Set(lines);
+      // 新监听先起在一个干净的作用域里；它失败不会动到正在服务的那一个。
+      const next = new WebSocketServer({ host: '127.0.0.1', port });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          next.once('listening', () => resolve());
+          next.once('error', error => reject(error));
+        });
+      } catch (error) {
+        lastError = String(error);
+        next.close();
+        throw error;
+      }
+
+      // 等新监听这段时间里可能有人关了门。关门优先：把刚听上的那个放掉，不接管。
+      if (stopped) {
+        next.close();
+        throw new Error('阳台已经关了');
+      }
+
+      // 新门听上了，才把旧的放下：先告诉已连着的线，免得对面以为还能用。
+      server = next;
+      lastError = null;
+      publish(port);
+      attach(next);
+      if (previous && previous !== next) {
+        for (const ws of previousLines) { try { ws.close(); } catch { /* 已经断了 */ } }
+        previous.close();
+      }
+      deps.log(`阳台挪到 ws://127.0.0.1:${port}`);
     },
     stop(): void {
       stopped = true;
@@ -317,12 +401,17 @@ export function createNativeBridge(deps: {
       lines.clear();
       server?.close();
       server = undefined;
+      // 门关了就把地址一起改掉，否则对面按旧端口一直重连一个没人听的号码。
+      if (token) publish(0);
     },
     status(): BridgeStatus {
-      const config = deps.config();
-      const port = config.port;
+      // 报实际在听的那个端口：换过端口之后它会和配置里的不一样。
+      // 没在听就报 0——报「配置里写着几」会让人以为门还开着。
+      const address = server?.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
       return {
-        serving: server !== undefined,
+        // 有 server 对象不等于在听：没完成监听的不会有地址。
+        serving: Boolean(address),
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
         hasToken: Boolean(token),
