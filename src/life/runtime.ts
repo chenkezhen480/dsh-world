@@ -62,6 +62,8 @@ export interface LifeDeps {
   reviewContext?: () => string | undefined | Promise<string | undefined>;
   /** Whether the archive has readable chat in this half-open range. */
   reviewHasConversations(from: number, to: number): boolean;
+  /** Formatted pure-dialogue digest for the reviewed day, skipping messages still present on the home surface. */
+  reviewConversations?(from: number, to: number, presentMessageIds: ReadonlySet<string>, homeSessionId: string): string | undefined;
   /** More tools for her home whose set changes at run time; registered again when the revision moves. */
   homeTools?: HomeTools;
   toolCatalog?: ToolCatalog;
@@ -348,13 +350,24 @@ export function createLifeRuntime(deps: LifeDeps) {
       delete state.roomSilence;
       state.review = nextReview(clock(), timeZone, options.schedule().review);
     };
-    return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, now => {
+    return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, (now, agent) => {
       const text = reviewText(review, now, {
         ...range, hasConversations, quiet,
         ...withValue('conversations', existing('conversations')), ...withValue('activity', activity), ...withValue('snapshot', snapshot),
         diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir), ...withValue('noteFile', options.noteFile),
       }, timeZone, wake(), alarmMessages(), templateValues());
-      return wiki ? `${text}\n\n${wiki}` : text;
+      let digest: string | undefined;
+      if (!quiet && hasConversations && deps.reviewConversations) {
+        try {
+          const present = new Set(agent.session.deriveMessages().map(message => message.id));
+          digest = deps.reviewConversations(range.from, range.to, present, agent.id);
+          faults.clear('review-conversations');
+        } catch (error) {
+          ctx.logger.error(error);
+          faults.set('review-conversations', `回顾附加的今日对话没取到：${errorText(error)}`);
+        }
+      }
+      return [text, wiki, digest].filter(Boolean).join('\n\n');
     }, quiet ? undefined : () => deps.afterReview?.(), { reviewWake: true });
   }
   /** An optional facts line never holds up what it follows: a failure or a wait past the limit is a fault and the message goes without it. */

@@ -37,6 +37,7 @@ export interface MemoryService {
   /** The model sees chat text and matching lines in written files. Its turn under way is already in its context. */
   findText(input: Record<string, unknown>, exceptTurnId?: string): Promise<MemoryPage<MemoryTextItem>>;
   hasConversations(fromMs: number, toMs: number): boolean;
+  conversationsBetween(fromMs: number, toMs: number): ConversationRecord[];
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
   catalogs(): Promise<{ wiki: CatalogResult; diary: CatalogResult }>;
@@ -321,6 +322,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     find: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content, at }) => ({ ...item, excerpt: excerptOf(content, at) })),
     findText: (input, exceptTurnId) => findPage(input, exceptTurnId, toolItem, TOOL_FIND_LIMIT),
     hasConversations: (fromMs, toMs) => store.has({ fromMs, toMs, order: 'newest', limit: 1 }, sessionsInScope()),
+    conversationsBetween: (fromMs, toMs) => store.between(fromMs, toMs, sessionsInScope()),
     async catalogs() {
       const all = await docs();
       const { wikiDir, diaryDir } = deps.sources;

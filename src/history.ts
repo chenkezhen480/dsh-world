@@ -59,7 +59,7 @@ export function shortenLocalImages(content: string): string {
   return content.replace(localImage, (_all, alt: string, path: string) => `[${path.includes('/api/memes/') ? '表情包' : '图片'}${alt ? `：${alt}` : ''}]`);
 }
 /** Chat names by conversation, from whichever lines of the block carry one (older lines may lack it). */
-function chatNames(messages: readonly ConversationRecord[]): Map<string, string> {
+export function chatNames(messages: readonly ConversationRecord[]): Map<string, string> {
   const found = new Map<string, string>();
   for (const message of messages) {
     if (!message.channel || !message.conversationId) continue;
@@ -72,7 +72,7 @@ function chatNames(messages: readonly ConversationRecord[]): Map<string, string>
  * Nicknames, with a short account tail where two accounts in the block share one, or where someone else goes by
  * a name she uses for herself or her partner (`reserved`): role is the only place that says who spoke.
  */
-function speakerNames(messages: readonly ConversationRecord[], reserved: ReadonlySet<string>, displayName: (message: ConversationRecord) => string | undefined): (message: ConversationRecord) => string | undefined {
+export function speakerNames(messages: readonly ConversationRecord[], reserved: ReadonlySet<string>, displayName: (message: ConversationRecord) => string | undefined): (message: ConversationRecord) => string | undefined {
   const accounts = new Map<string, Set<string>>();
   for (const message of messages) {
     const name = displayName(message);

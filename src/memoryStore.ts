@@ -160,6 +160,12 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? terms : []), take) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }
+  function between(fromMs: number, toMs: number, sessions: readonly string[]): ConversationRecord[] {
+    if (!sessions.length) return [];
+    const rows = db.prepare(`SELECT body FROM records WHERE ${SESSION} IN (SELECT value FROM json_each(?)) AND ${SQL_INSTANT}>=? AND ${SQL_INSTANT}<? ORDER BY ${SQL_INSTANT} ASC, sourceSeq ASC, recordId ASC`)
+      .all(JSON.stringify(sessions), instant(fromMs), instant(toMs)) as unknown as { body: string }[];
+    return rows.map(row => recordOf(row.body));
+  }
   function count(params: FindParams, sessions: readonly string[], upTo: number): number {
     const { where, values } = findFilter(params, sessions, upTo);
     return Number(db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...values)?.n);
@@ -198,6 +204,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
+  return { find, between, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;
