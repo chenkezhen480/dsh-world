@@ -283,12 +283,14 @@ class MessageStore:
           CREATE TABLE IF NOT EXISTS cursors(chatId TEXT PRIMARY KEY, seq INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messages(chatId TEXT, messageId TEXT, seq INTEGER NOT NULL,
             status TEXT NOT NULL, PRIMARY KEY(chatId,messageId));
+          CREATE INDEX IF NOT EXISTS pendingMessages ON messages(chatId) WHERE status='pending';
           CREATE TABLE IF NOT EXISTS receipts(replyId TEXT PRIMARY KEY, total INTEGER NOT NULL,
             confirmed INTEGER NOT NULL, status TEXT NOT NULL, posted INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messageFaults(chatId TEXT, messageId TEXT, error TEXT NOT NULL,
             PRIMARY KEY(chatId,messageId));
           CREATE TABLE IF NOT EXISTS inboundFailures(chatId TEXT NOT NULL, messageId TEXT NOT NULL, error TEXT NOT NULL,
             PRIMARY KEY(chatId,messageId));
+          CREATE TABLE IF NOT EXISTS inboundBatches(chatId TEXT PRIMARY KEY, payload TEXT NOT NULL);
         ''')
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
@@ -321,9 +323,21 @@ class MessageStore:
             self.db.execute('DELETE FROM inboundFailures WHERE chatId=? AND messageId=?', (chatId, key))
             self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (seq, chatId))
 
-    def beginBatch(self, chatId, rows):
+    def beginBatch(self, chatId, rows, message=None):
         with self.db:
             self.db.executemany("INSERT INTO messages VALUES (?,?,?,'pending')", [(chatId, messageKey(row), int(row['sort_seq'])) for row in rows])
+            if message is not None and 'deliveryId' in message:
+                self.db.execute('INSERT INTO inboundBatches VALUES (?,?)', (chatId, json.dumps(message, ensure_ascii=False)))
+
+    def activeBatch(self, chatId):
+        row = self.db.execute('SELECT payload FROM inboundBatches WHERE chatId=?', (chatId,)).fetchone()
+        if row:
+            entries = self.db.execute("SELECT messageId,seq FROM messages WHERE chatId=? AND status='pending' AND messageId NOT LIKE 'outgoing:%' ORDER BY seq,rowid LIMIT ?",
+                                      (chatId, MAX_BATCH_ROWS)).fetchall()
+            return json.loads(row[0]), entries
+
+    def hasBatch(self, chatId):
+        return self.db.execute('SELECT 1 FROM inboundBatches WHERE chatId=?', (chatId,)).fetchone() is not None
 
     def fault(self, chatId, row, error, *, rejected=False):
         key = messageKey(row)
@@ -346,10 +360,16 @@ class MessageStore:
                                 [(chatId, messageKey(row), failure) for row in rows])
 
     def finishBatch(self, chatId, rows):
+        self.completeBatch(chatId, [(messageKey(row), int(row['sort_seq'])) for row in rows])
+
+    def completeBatch(self, chatId, entries):
         with self.db:
-            result = self.db.executemany("UPDATE messages SET status='done' WHERE chatId=? AND messageId=? AND status='pending'", [(chatId, messageKey(row)) for row in rows])
-            if result.rowcount != len(rows): raise RuntimeError('接收批次状态不一致，停止且不推进位置')
-            self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (max(int(row['sort_seq']) for row in rows), chatId))
+            keys = [(chatId, key) for key, _seq in entries]
+            result = self.db.executemany("UPDATE messages SET status='done' WHERE chatId=? AND messageId=? AND status='pending'", keys)
+            if not entries or result.rowcount != len(entries): raise RuntimeError('接收批次状态不一致，停止且不推进位置')
+            self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (max(seq for _key, seq in entries), chatId))
+            self.db.executemany('DELETE FROM inboundFailures WHERE chatId=? AND messageId=?', keys)
+            self.db.execute('DELETE FROM inboundBatches WHERE chatId=?', (chatId,))
 
     def checkPending(self):
         row = self.db.execute("SELECT chatId,messageId FROM messages WHERE status='pending' ORDER BY rowid LIMIT 1").fetchone()
@@ -357,25 +377,27 @@ class MessageStore:
             raise NeedsHuman(pendingText(row[0], row[1]))
 
     def pendingChats(self):
-        """The chats waiting for a person to check an unconfirmed message, each with its oldest such message."""
-        pending = {}
-        for chatId, key in self.db.execute("SELECT chatId,messageId FROM messages WHERE status='pending' ORDER BY rowid"):
-            pending.setdefault(chatId, key)
-        return pending
+        """The oldest unconfirmed inbound message in each chat. Outbound receipts have their own queue."""
+        return dict(self.db.execute("""SELECT chatId,messageId FROM messages WHERE rowid IN (
+            SELECT MIN(rowid) FROM messages WHERE status='pending' AND messageId NOT LIKE 'outgoing:%' GROUP BY chatId
+        ) ORDER BY rowid"""))
 
     def pendingInbound(self, pending, chats):
-        """A bounded snapshot from the same rows that hold back delivery, excluding sends and removed chats."""
+        """A bounded snapshot from the same rows that hold back delivery, excluding removed chats."""
         configured = {chat['id'] for chat in chats}
-        rows = [(chatId, key) for chatId, key in pending.items() if chatId in configured and not key.startswith('outgoing:')]
+        rows = [(chatId, key) for chatId, key in pending.items() if chatId in configured]
         result = []
         for chatId, key in rows[:PENDING_INBOUND_LIMIT]:
             entry = dict(chatId=chatId, messageId=key)
+            if self.hasBatch(chatId): entry['retrying'] = True
             cause = self.db.execute('SELECT error FROM inboundFailures WHERE chatId=? AND messageId=? LIMIT 1', (chatId, key)).fetchone()
             if cause and cause[0]: entry['error'] = cause[0]
             result.append(entry)
         return dict(items=result, total=len(rows))
 
     def acknowledge(self, chatId, key):
+        if not key.startswith('outgoing:') and self.hasBatch(chatId):
+            raise ValueError('此批消息支持自动确认，请恢复 DSH 连接后重试，不要逐条核对')
         row = self.db.execute("SELECT seq FROM messages WHERE chatId=? AND messageId=? AND status='pending' LIMIT 1", (chatId, key)).fetchone()
         if not row:
             raise ValueError('没有这条待核对消息')
@@ -456,6 +478,8 @@ def postHome(moduleFile, message):
 
 def postHomeOnce(moduleFile, message, timeout):
     connection = json.loads(Path(moduleFile).read_text(encoding='utf-8-sig'))
+    if 'deliveryId' in message and connection.get('inboundReceipts') is not True:
+        raise HomeRequestError('当前 DSH 不支持恢复微信入站回执，请启动支持该协议的插件版本')
     if message.get('reference') and connection.get('references') is not True:
         raise RuntimeError('引用消息需要新版宿主支持，请更新并重载 DSH 的 dsh-world 插件')
     if message.get('media') and connection.get('protocol', 0) < 3:
@@ -503,6 +527,7 @@ def pollOutgoing(config):
     if config.get('_presence') is not None: binding['presence'] = config['_presence']
     if '_pendingInbound' in config: binding['pendingInbound'] = config['_pendingInbound']
     result = postHome(config['moduleFile'], dict(outbox=binding))
+    config['_inboundReceipts'] = result.get('inboundReceipts') is True
     syncSettings(config, result.get('settings'))
     return result
 
@@ -646,11 +671,20 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             flushOutgoing(config, database, store, send, poll=poll, report=report)
             for chatId, key in pending.items():
                 if held.get(chatId) != key:
-                    logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{pendingText(chatId, key)}', file=sys.stderr)
+                    detail = (f'{chatId} / {key}：将按原批次编号重试。' if store.hasBatch(chatId) else pendingText(chatId, key))
+                    logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{detail}', file=sys.stderr)
             held = pending
             paused = None
             for chat in config['chats']:
                 if chat['id'] in pending:
+                    batch = store.activeBatch(chat['id']) if config.get('_inboundReceipts') else None
+                    if batch is not None:
+                        payload, entries = batch
+                        try:
+                            askWhileSending(config, payload, database, store, send, ask, report, poll, lambda _error: None)
+                        except (HomeBusy, HomeRequestError):
+                            continue
+                        store.completeBatch(chat['id'], entries)
                     continue
                 with restartIfOperationStalls():
                     baselineChat(database, store, chat['id'], pageSize)
@@ -685,12 +719,19 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     sentAt = next((item['create_time'] for item in reversed(rows) if item.get('create_time') is not None), None)
                     if sentAt is not None:
                         message['sentAt'] = datetime.fromtimestamp(int(sentAt), timezone.utc).isoformat()
-                    store.beginBatch(chat['id'], rows)
+                    if config.get('_inboundReceipts'):
+                        message['deliveryId'] = uuid4().hex
+                    store.beginBatch(chat['id'], rows, message)
                     try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
                     except HomeBusy as error:
                         # She is still busy and has not seen it: hand the same messages over on a later poll.
-                        store.abandonBatch(chat['id'], rows)
+                        if 'deliveryId' not in message:
+                            store.abandonBatch(chat['id'], rows)
                         logLine(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr)
+                        break
+                    except HomeRequestError:
+                        if 'deliveryId' not in message:
+                            raise
                         break
                     store.finishBatch(chat['id'], rows)
                     flushOutgoing(config, database, store, send, poll=poll, report=report)

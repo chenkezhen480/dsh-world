@@ -5,7 +5,7 @@ import io
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 from pathlib import Path
-from adapter import HomeBusy, MessageStore, flushOutgoing, watch
+from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, watch
 
 
 class SendingTest(unittest.TestCase):
@@ -90,6 +90,43 @@ class SendingTest(unittest.TestCase):
                 self.assertIn('不会重复', ''.join(call.args[0] for call in stderr.write.call_args_list))
             finally: store.close()
 
+    def test_lost_inbound_ack_retries_the_same_batch_after_adapter_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'state.sqlite'
+            config = dict(selfId='bot', moduleFile='module', _inboundReceipts=True,
+                          chats=[dict(id='private', name='伙伴')])
+            row = dict(local_id=21, shard='m.db', sort_seq=21, type='文本', sender_username='owner', content='在吗')
+            database = Mock()
+            database.get_messages.side_effect = lambda _chat, limit, offset=0: [row][offset:offset + limit]
+            attempts = []
+
+            def lostReply(_file, message):
+                attempts.append(message.copy())
+                raise HomeRequestError('response lost after enqueue')
+
+            def restored(_file, message):
+                attempts.append(message.copy())
+                return dict(text='')
+
+            for ask in (lostReply, restored):
+                store = MessageStore(path)
+                try:
+                    store.baseline('private', 20)
+                    with patch('adapter.time.sleep'), patch('adapter.time.monotonic', side_effect=range(0, 10000, 10)), patch('sys.stderr'), self.assertRaises(StopIteration):
+                        def poll(_config):
+                            if ask is lostReply and len(attempts) == 1 and store.pendingInbound(store.pendingChats(), config['chats'])['items'][0].get('error'):
+                                raise StopIteration('restart adapter')
+                            if ask is restored and len(attempts) == 2 and not store.pendingChats():
+                                raise StopIteration('restart adapter')
+                            return {}
+                        watch(config, database, store, Mock(), ask=ask, report=lambda *_: None, poll=poll)
+                    self.assertEqual(store.cursor('private'), 20 if ask is lostReply else 21)
+                finally:
+                    store.close()
+                if ask is lostReply:
+                    self.assertRegex(attempts[0].get('deliveryId', ''), r'^[a-f0-9]{32}$')
+            self.assertEqual(attempts, [attempts[0], attempts[0]])
+
     def test_uncertain_claim_only_reports_its_receipt_and_does_not_block_the_next_job(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
@@ -104,6 +141,7 @@ class SendingTest(unittest.TestCase):
                 send.assert_called_once_with(config['chats'][0], second['messages'][0])
                 self.assertEqual(store.reply(first['id'])['status'], 'uncertain')
                 self.assertEqual(store.reply(second['id'])['status'], 'sent')
+                self.assertEqual(store.pendingChats(), {}, 'an uncertain outbound send must not hold incoming messages')
                 with self.assertRaisesRegex(RuntimeError, 'outgoing:'): store.checkPending()
             finally: store.close()
 
