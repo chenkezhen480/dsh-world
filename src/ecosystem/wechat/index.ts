@@ -18,7 +18,8 @@ import { createStickerLibrary } from './stickerLibrary.ts';
 import { createStickerTools } from './stickerTools.ts';
 import { createWechatPresence } from './presence.ts';
 import type { ElsewhereSource } from '../../elsewhere.ts';
-import { reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
+import { reassembleOnChange, type InWorld } from '../../worldScope.ts';
+import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
 
 import { worldPath } from '../../worldRoutes.ts';
 
@@ -53,7 +54,7 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   return { items, total: report.total };
 }
 
-export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const worldId = deps.worldId ?? 'default';
   const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
@@ -70,7 +71,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   const reading = createWechatReading({ worldId, timeZone: deps.timeZone, target: sending.target, images });
   const stickerTools = createStickerTools({ library: stickers, stagingDir: join(stickerDir, 'incoming'), target: sending.target, ask: reading.ask });
   const presence = createWechatPresence();
-  const attached = new Map<Agent, (() => void)[]>();
+  const attached = new Map<Agent, () => void>();
   const requests = new Set<Promise<JsonResult>>();
   let closing: Promise<void> | undefined;
   let stopped = false;
@@ -81,10 +82,10 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   const { inWorld } = deps;
   const inside = (agent: Agent) => !inWorld || inWorld(agent.session);
   function detach(agent: Agent): boolean {
-    const disposers = attached.get(agent);
-    if (!disposers) return false;
+    const dispose = attached.get(agent);
+    if (!dispose) return false;
     attached.delete(agent);
-    for (const dispose of disposers.reverse()) { try { dispose(); } catch { /* agent already disposed */ } }
+    dispose();
     return true;
   }
   /** Gives the agent the WeChat tools while it is in her world and takes them away once it leaves; true when that changed them. */
@@ -92,12 +93,8 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
     if (stopped) return false;
     if (!inside(agent)) return detach(agent);
     if (attached.has(agent)) return false;
-    const disposers: (() => void)[] = [];
-    try {
-      for (const tool of [...sending.tools, reading.tool, reading.imageTool, ...stickerTools]) disposers.push(registerScopedTool(agent, tool, () => !stopped && inside(agent), () => detach(agent)));
-      attached.set(agent, disposers);
-    }
-    catch (error) { for (const dispose of disposers.reverse()) dispose(); throw error; }
+    const tools = [...sending.tools, reading.tool, reading.imageTool, ...stickerTools];
+    attached.set(agent, offerToolGroup(deps.toolCatalog, agent, 'wechat', tools, () => !stopped && inside(agent), () => detach(agent)));
     return true;
   }
   // Following her world, every session is reconciled as it is created, receives a message and assembles its prompt;
@@ -110,7 +107,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
       reassembleOnChange(deps.ctx, attach),
     ] : [],
   ];
-  const home = createWechatHome({ ...deps, worldId, home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
+  const home = createWechatHome({ ...deps, openTools: !!deps.toolCatalog, worldId, home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
   async function handle(req: IncomingMessage): Promise<JsonResult> {
     const given = req.headers['x-dsh-world-token'];
     if (!knownHost(req.headers.host, deps.allowedHosts) || req.headers['sec-fetch-site'] === 'cross-site' || typeof given !== 'string') return { status: 403, body: { error: 'forbidden' } };
@@ -176,7 +173,7 @@ export function createWechatModule(deps: { ctx: Context; home(identity: SpeakerI
   }
   return {
     groupSpokeSince: (now: Date, since: number) => !stopped && accountState === 'online' && presence.spokeSince(now, since),
-    elsewhere: { look: '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
+    elsewhere: { look: deps.toolCatalog ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {
       writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true, adapterClaims: true }, null, 2));

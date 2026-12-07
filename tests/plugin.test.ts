@@ -1457,6 +1457,55 @@ test('a configured WeChat module stays off until the console switch is turned on
   assert.ok(existsSync(file), 'turning it on starts it');
   assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules.wechat, { available: true, enabled: true, running: true });
 });
+test('the world opens a tool group for the next step and closes it at the end of the turn', async t => {
+  const requests: GenerateOptions[] = [];
+  const calls = [
+    { name: 'open_tool_group', args: { group: 'photos' } },
+    { name: 'list_photos', args: {} },
+  ];
+  let capture = false;
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (!capture) { yield* textResponse('ready'); return; }
+    const call = calls[requests.length];
+    requests.push(request);
+    if (!call || !request.tools?.some(tool => tool.name === call.name)) { yield* textResponse('done'); return; }
+    const block = { type: 'tool-call' as const, id: ToolCallId(call.name), name: call.name, arguments: JSON.stringify(call.args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true, updateCheck: false });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  await consolePost(routes, world + '/console/modules', { wechat: true });
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  capture = true;
+  home.followup(user('看看相册')); await home.whenIdle();
+  home.followup(user('早安')); await home.whenIdle();
+
+  const names = (index: number) => requests[index]?.tools?.map(tool => tool.name) ?? [];
+  assert.ok(names(0).includes('open_tool_group'), 'the first request exposes the directory');
+  assert.ok(names(0).includes('memory_find') && names(0).includes('memory_read'), 'recall is directly available');
+  assert.ok(!names(0).includes('list_photos') && !names(0).includes('wechat_history'), 'closed groups stay out of the request');
+  assert.ok(names(1).includes('list_photos') && !names(1).includes('wechat_history'), 'only the opened group is added on the next step');
+  const photoResult = requests[2]?.messages.find(message => message.role === 'tool' && message.toolCallId === 'list_photos')?.content[0];
+  assert.equal(photoResult?.type, 'text', 'the original photo tool runs within that turn');
+  assert.deepEqual(JSON.parse(photoResult.text), { photos: [], total: 0, hasMore: false, limit: 20, offset: 0 });
+  assert.ok(names(3).includes('open_tool_group') && !names(3).includes('list_photos'), 'the next turn starts with the group closed again');
+  const directory = (index: number) => requests[index]?.tools?.find(tool => tool.name === 'open_tool_group');
+  assert.match(directory(3)?.description ?? '', /wechat/);
+  await consolePost(routes, world + '/console/modules', { wechat: false });
+  home.followup(user('继续聊天')); await home.whenIdle();
+  assert.ok(directory(4) && !directory(4)?.description.includes('wechat'), 'disabled modules disappear from the directory');
+  assert.equal(errors.length, 0);
+});
+
 test('a module the config does not provide cannot be switched on from the console', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);

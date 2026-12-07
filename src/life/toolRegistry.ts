@@ -2,11 +2,18 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-tools';
 import { errorText, type Faults } from '../faults.ts';
 import { registerScopedTool } from '../worldScope.ts';
+import { offerToolGroup, type ToolCatalog } from '../toolCatalog.ts';
 import type { ToolDefinition, ToolGuard } from '@deepseek-ai/dsh-tools';
 
 type Registration = (() => void)[];
 const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
 const HOME_TOOLS = ['keep_photo', 'list_photos', 'forget_photo'];
+
+export interface HomeTools {
+  tools(agent: Agent): readonly ToolDefinition[];
+  computer?(agent: Agent): readonly ToolDefinition[];
+  revision(): string;
+}
 
 /** Disposes in reverse; a disposer whose agent scope is already gone may throw and is skipped. */
 function undo(list: Registration): void {
@@ -20,7 +27,7 @@ function undo(list: Registration): void {
  * fails (a name clash) is a fault and never breaks agent creation; it registers all of a group or none. Each tool
  * refuses to run once its session leaves her world.
  */
-export function createToolRegistry(deps: { faults: Faults; logger: { error(...args: unknown[]): void }; tools: (agent: Agent) => readonly ToolDefinition[]; isHome(agent: Agent): boolean; inWorld(agent: Agent): boolean; guard?: ToolGuard; extras?: { tools(agent: Agent): readonly ToolDefinition[]; revision(): string } }) {
+export function createToolRegistry(deps: { faults: Faults; logger: { error(...args: unknown[]): void }; tools: (agent: Agent) => readonly ToolDefinition[]; isHome(agent: Agent): boolean; inWorld(agent: Agent): boolean; guard?: ToolGuard; extras?: HomeTools; catalog?: ToolCatalog }) {
   const alarm = new Map<Agent, Registration>();
   const home = new Map<Agent, Registration>();
   const extras = new Map<Agent, { revision: string; done: Registration }>();
@@ -38,6 +45,7 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
       let changed = false;
       try {
         const isHome = deps.isHome(agent);
+        const homeAllowed = () => deps.isHome(agent) && deps.inWorld(agent);
         const needsAlarm = !alarm.get(agent)?.length, needsHome = isHome && !home.has(agent);
         if (needsAlarm || needsHome) {
           const tools = deps.tools(agent);
@@ -49,7 +57,8 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
             alarm.set(agent, done); changed = true;
           }
           if (needsHome) {
-            const done = register(agent, tools, HOME_TOOLS);
+            const photos = tools.filter(tool => HOME_TOOLS.includes(tool.name));
+            const done = photos.length ? [offerToolGroup(deps.catalog, agent, 'photos', photos, homeAllowed)] : [];
             home.set(agent, done);
             changed ||= done.length > 0;
           }
@@ -57,7 +66,12 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
         // After the fixed groups, so a failing extras source never keeps them away.
         const revision = isHome ? deps.extras?.revision() : undefined;
         if (revision !== undefined && extras.get(agent)?.revision !== revision) {
-          dropExtras(agent); extras.set(agent, { revision, done: register(agent, deps.extras!.tools(agent)) }); changed = true;
+          dropExtras(agent);
+          const computer = deps.extras!.computer?.(agent) ?? [];
+          const done = register(agent, deps.extras!.tools(agent));
+          try { if (computer.length) done.push(offerToolGroup(deps.catalog, agent, 'computer', computer, homeAllowed)); }
+          catch (error) { undo(done); throw error; }
+          extras.set(agent, { revision, done }); changed = true;
         }
         deps.faults.clear(`attach:${agent.id}`);
       } catch (error) { deps.faults.set(`attach:${agent.id}`, `工具挂载失败：${errorText(error)}`); deps.logger.error(error); }

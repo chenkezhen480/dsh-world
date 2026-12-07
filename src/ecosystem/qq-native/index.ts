@@ -15,7 +15,8 @@ import { createOutbox } from './outbox.ts';
 import { isSilentReply, planReply, stripHostNoise, type QqPart } from './replies.ts';
 import { quoteBelongsToConversation, type QqQuotedMessage } from './routing.ts';
 import type { NativePatch } from '../qq/route.ts';
-import { insideDir, reassembleOnChange, registerScopedTool, type InWorld } from '../../worldScope.ts';
+import { insideDir, reassembleOnChange, type InWorld } from '../../worldScope.ts';
+import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
 import type { ElsewhereSource } from '../../elsewhere.ts';
 import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
 import { readJsonState, writeJsonState } from './jsonFile.ts';
@@ -316,6 +317,7 @@ interface Gathered {
  */
 export function createQqNativeModule(deps: {
   ctx: Context;
+  toolCatalog?: ToolCatalog;
   worldId?: string;
   /** Her world's zone, for the times she reads in a group's earlier messages. */
   timeZone?: string;
@@ -345,7 +347,7 @@ export function createQqNativeModule(deps: {
   });
   const presence = createQqPresence();
   let lastGroupInput = -Infinity;
-  const attached = new Map<Agent, (() => void)[]>();
+  const attached = new Map<Agent, () => void>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
   const home = createQqHome({
     ctx: deps.ctx,
@@ -419,10 +421,10 @@ export function createQqNativeModule(deps: {
   }
 
   function detach(agent: Agent): boolean {
-    const list = attached.get(agent);
-    if (!list) return false;
+    const dispose = attached.get(agent);
+    if (!dispose) return false;
     attached.delete(agent);
-    for (const dispose of list.reverse()) { try { dispose(); } catch { /* agent already disposed */ } }
+    dispose();
     return true;
   }
 
@@ -430,61 +432,54 @@ export function createQqNativeModule(deps: {
     if (stopped) return false;
     if (!inside(agent)) return detach(agent);
     if (attached.has(agent)) return false;
-    const list: (() => void)[] = [];
-    try {
-      const tools = createQqTools({
-        timeZone: deps.timeZone,
-        isStopped: () => stopped,
-        chats: () => {
-          const c = settings();
-          return { allowPrivate: c.allowPrivate, allowGroups: c.allowGroups, ownerQQ: c.ownerQQ, aliases: c.aliases, groupTrigger: c.groupTrigger, groupTriggers: c.groupTriggers };
-        },
-        unreadCount: (kind, id) => presence.unreadCount(kind, id),
-        markRead: (kind, id) => presence.markRead(kind, id),
-        getGroupHistory: async (groupId, count, beforeSeq) => {
-          if (!client?.getGroupHistory) throw new Error('当前传输层不支持拉取群历史');
-          return client.getGroupHistory(groupId, count, beforeSeq);
-        },
-        getContext: contextFor,
-        sendMessage: async (kind, targetId, text) => {
-          if (!await say(kind, targetId, text, 'tool')) return false;
-          const c = settings();
-          const at = Date.now();
-          if (kind === 'private' && targetId === c.ownerQQ) deps.partnerSent?.(text, at, true);
-          const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
-          presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
-          return true;
-        },
-        partnerAlarmHint: deps.partnerAlarmHint,
-        sendPoke: target => {
-          if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
-          return client.sendPoke(target);
-        },
-        publishQzone: content => {
-          if (!client?.publishQzone) throw new Error('当前传输层不支持发 QQ 空间说说');
-          return client.publishQzone(content);
-        },
-        deleteMessage: messageId => {
-          if (!client || client.getState() !== 'online' || !client.deleteMessage) throw new Error('QQ 通道未连上或不支持撤回消息');
-          return client.deleteMessage(messageId);
-        },
-        setMsgEmojiLike: (messageId, emojiId) => {
-          if (!client || client.getState() !== 'online' || !client.setMsgEmojiLike) throw new Error('QQ 通道未连上或不支持贴表情回应');
-          return client.setMsgEmojiLike(messageId, emojiId);
-        },
-        getGroupMemberList: async groupId => {
-          if (!client || client.getState() !== 'online' || !client.getGroupMemberList) throw new Error('QQ 通道未连上或不支持拉取群成员名册');
-          return client.getGroupMemberList(groupId);
-        },
-        resolveIncomingFile,
-        activeReplyTarget: () => home.replyTarget(agent),
-      });
-      for (const tool of tools) list.push(registerScopedTool(agent, tool, () => !stopped && inside(agent), () => detach(agent)));
-      attached.set(agent, list);
-    } catch (error) {
-      for (const dispose of list.reverse()) dispose();
-      throw error;
-    }
+    const tools = createQqTools({
+      timeZone: deps.timeZone,
+      isStopped: () => stopped,
+      chats: () => {
+        const c = settings();
+        return { allowPrivate: c.allowPrivate, allowGroups: c.allowGroups, ownerQQ: c.ownerQQ, aliases: c.aliases, groupTrigger: c.groupTrigger, groupTriggers: c.groupTriggers };
+      },
+      unreadCount: (kind, id) => presence.unreadCount(kind, id),
+      markRead: (kind, id) => presence.markRead(kind, id),
+      getGroupHistory: async (groupId, count, beforeSeq) => {
+        if (!client?.getGroupHistory) throw new Error('当前传输层不支持拉取群历史');
+        return client.getGroupHistory(groupId, count, beforeSeq);
+      },
+      getContext: contextFor,
+      sendMessage: async (kind, targetId, text) => {
+        if (!await say(kind, targetId, text, 'tool')) return false;
+        const c = settings();
+        const at = Date.now();
+        if (kind === 'private' && targetId === c.ownerQQ) deps.partnerSent?.(text, at, true);
+        const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
+        presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
+        return true;
+      },
+      partnerAlarmHint: deps.partnerAlarmHint,
+      sendPoke: target => {
+        if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
+        return client.sendPoke(target);
+      },
+      publishQzone: content => {
+        if (!client?.publishQzone) throw new Error('当前传输层不支持发 QQ 空间说说');
+        return client.publishQzone(content);
+      },
+      deleteMessage: messageId => {
+        if (!client || client.getState() !== 'online' || !client.deleteMessage) throw new Error('QQ 通道未连上或不支持撤回消息');
+        return client.deleteMessage(messageId);
+      },
+      setMsgEmojiLike: (messageId, emojiId) => {
+        if (!client || client.getState() !== 'online' || !client.setMsgEmojiLike) throw new Error('QQ 通道未连上或不支持贴表情回应');
+        return client.setMsgEmojiLike(messageId, emojiId);
+      },
+      getGroupMemberList: async groupId => {
+        if (!client || client.getState() !== 'online' || !client.getGroupMemberList) throw new Error('QQ 通道未连上或不支持拉取群成员名册');
+        return client.getGroupMemberList(groupId);
+      },
+      resolveIncomingFile,
+      activeReplyTarget: () => home.replyTarget(agent),
+    });
+    attached.set(agent, offerToolGroup(deps.toolCatalog, agent, 'qq', tools, () => !stopped && inside(agent), () => detach(agent)));
     return true;
   }
 
@@ -1436,12 +1431,12 @@ export function createQqNativeModule(deps: {
 
   return {
     status,
+    launchClient,
     currentOwner: () => settings().ownerQQ,
     bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
-    launchClient,
     groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
-      look: 'QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可',
+      look: `${deps.toolCatalog ? '先用 open_tool_group 打开 qq。' : ''}QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可`,
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
