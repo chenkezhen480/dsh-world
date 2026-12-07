@@ -37,6 +37,7 @@ import { usesQqHome } from './ecosystem/qq-native/routing.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
+import { createToolCatalog } from './toolCatalog.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
@@ -269,6 +270,7 @@ export function apply(ctx: Context, config: Config): void {
 
   // The console and the life line need the desktop host.
   ctx.inject(['sessionController', 'permissionPresets', 'webServer'], lifeCtx => {
+    const toolCatalog = createToolCatalog(lifeCtx);
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
     let life: LifeRuntime | undefined;
@@ -423,7 +425,7 @@ export function apply(ctx: Context, config: Config): void {
       const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
       channels = groupSessions;
       const recorder = createWechatRecorder(store, config.worldId, archiveSession);
-      wechat = createWechatModule({ ctx: lifeCtx, worldId: config.worldId, timeZone: config.timeZone, inWorld: inWorldSession, home: identity => identity.conversationType === 'group' ? groupSessions.open(identity) : current.home(), midTurn: agent => current.isHome(agent.id), origin: () => host.origin(), file: join(worldDir, 'wechat.json'), incomingDir: join(worldDir, 'wechat-incoming'), allowedHosts: config.allowedHosts, settings: () => ({ contextMessages: power.wechatContext(), bufferSeconds: power.wechatBufferSeconds() }),
+      wechat = createWechatModule({ ctx: lifeCtx, toolCatalog, worldId: config.worldId, timeZone: config.timeZone, inWorld: inWorldSession, home: identity => identity.conversationType === 'group' ? groupSessions.open(identity) : current.home(), midTurn: agent => current.isHome(agent.id), origin: () => host.origin(), file: join(worldDir, 'wechat.json'), incomingDir: join(worldDir, 'wechat-incoming'), allowedHosts: config.allowedHosts, settings: () => ({ contextMessages: power.wechatContext(), bufferSeconds: power.wechatBufferSeconds() }),
         ...recorder,
         queuedMessage(id, chatId, text) {
           if (life !== current || chatId !== power.wechatPartner()) return;
@@ -461,6 +463,7 @@ export function apply(ctx: Context, config: Config): void {
         qqChannels = groupSessions;
         qqNative = createQqNativeModule({
           ctx: lifeCtx,
+          toolCatalog,
           worldId,
           timeZone: config.timeZone,
           inWorld: inWorldSession,
@@ -523,7 +526,7 @@ export function apply(ctx: Context, config: Config): void {
         const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
-          homeTools: { tools: agent => [...computer?.tools(agent) ?? [], ...cottage?.tools() ?? []], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
+          toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
         life = current = runtime; isHome = runtime.isHome;
         if (config.bridge) {
           const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));

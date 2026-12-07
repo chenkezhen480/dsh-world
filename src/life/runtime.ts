@@ -5,8 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type {} from '@deepseek-ai/dsh-agent-loop';
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
-import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session';
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
+import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-system-prompt';
 import '../hostContract.ts';
 import { errorText, Faults } from '../faults.ts';
@@ -17,6 +16,7 @@ import { inWorld } from '../sourceArchive.ts';
 import type { WorldConfig } from '../types.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
+import type { ToolCatalog } from '../toolCatalog.ts';
 import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, unplannedText, wakeText } from './alarm.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
@@ -28,7 +28,7 @@ import { stepCost } from './pricing.ts';
 import { addStep, openTurn, turnTrigger } from './turnCost.ts';
 import type { LifeStore } from './lifeStore.ts';
 import { ALARM_MARK, exampleTime, readAlarmMessages } from './messages.ts';
-import { createToolRegistry } from './toolRegistry.ts';
+import { createToolRegistry, type HomeTools } from './toolRegistry.ts';
 import { alarmDescriptions, lifeTools } from './tools.ts';
 import type { PhotoStore } from './photos.ts';
 import { photoTools } from './photoTools.ts';
@@ -56,7 +56,8 @@ export interface LifeDeps {
   /** Whether the archive has readable chat in this half-open range. */
   reviewHasConversations(from: number, to: number): boolean;
   /** More tools for her home whose set changes at run time; registered again when the revision moves. */
-  homeTools?: { tools(agent: Agent): readonly ToolDefinition[]; revision(): string };
+  homeTools?: HomeTools;
+  toolCatalog?: ToolCatalog;
   photos?: () => PhotoStore;
   /** Her room's workspace; the life line reaches only its sessions. Absent, every session of hers. */
   inWorkspace?: (sessionId: string) => boolean;
@@ -498,6 +499,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   const tools = createToolRegistry({
     faults, logger: ctx.logger,
     ...(deps.homeTools ? { extras: deps.homeTools } : {}),
+    ...(deps.toolCatalog ? { catalog: deps.toolCatalog } : {}),
     inWorld: agent => !stopped && includes(agent.session),
     isHome: agent => agent.id === state.homeSessionId,
     // Closed diary days stay as written, and her wiki has a single writer at home.
