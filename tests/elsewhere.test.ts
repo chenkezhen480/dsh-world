@@ -48,7 +48,7 @@ test('news from elsewhere is told once per change, a place she caught up with is
   assert.equal(elsewhere.take(session, now), undefined, 'an unregistered source says nothing');
 });
 
-test('at a turn start the news comes before the new message, later in the turn at the step end before the time, appended and never outside her world', async t => {
+test('news precedes new messages at the start of a request and is appended at later steps only in the world', async t => {
   const requests: GenerateOptions[] = [];
   let pending: ElsewhereNews[] = [group(3)];
   let turnPrompt = '就事论事。\n用短句。';
@@ -89,7 +89,8 @@ test('at a turn start the news comes before the new message, later in the turn a
   const later = requests.at(-1)!;
   assert.equal(kinds(later).filter(kind => kind === 'dsh-world-turn-prompt').length, 3, 'one per conversation turn, including a turn with a tool step');
   assert.equal(notices(later).length, 2, 'news arriving mid-turn is told on the next step');
-  assert.deepEqual(kinds(later).slice(-2), ['dsh-world-elsewhere', 'time-context'], 'at the step end, ahead of the time');
+  assert.equal(kinds(later).at(-1), 'dsh-world-elsewhere', 'later steps append news without another host time block');
+  assert.equal(kinds(later).filter(kind => kind === 'time-context').length, 3, 'one time block per request');
   assert.match(notices(later)[1]!, /4 条我还没看到/);
 
   turnPrompt = '';

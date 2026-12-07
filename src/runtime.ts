@@ -5,7 +5,6 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createSystemMessage, createUserMessage, isAgentLoopRequest, type MessageId, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { appendPluginRecord, pluginRecordOf, SessionLogOffset, SessionSeq, type Session } from '@deepseek-ai/dsh-session';
-import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction';
 import './hostContract.ts';
 import { isOrdinarySession } from './archive.ts';
 import { compactsWhole, llmError } from './compaction.ts';
@@ -13,8 +12,8 @@ import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
-import { blockShares, blockTurnLimit, LOOK_BACK, notesSection, type MemoryBlockSetting } from './notes.ts';
-import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource, needsTimeRefresh, parseHostTimeSample } from './timeContext.ts';
+import { blockShares, blockTurnLimit, notesSection, type MemoryBlockSetting } from './notes.ts';
+import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
 import { createSessionNews } from './sessionNews.ts';
 import { createPromptSections, type WorldPromptAssemblies, type WorldPromptSource } from './promptSection.ts';
@@ -32,8 +31,8 @@ const moodSource = 'dsh-world-mood';
 const MOOD_GONE = '【我的心情值】心情值不再记了：上面最后那条不会再更新，set_mood 也没有了。';
 const elsewhereSource = 'dsh-world-elsewhere';
 const turnPromptSource = 'dsh-world-turn-prompt';
-/** Before the partner's words each turn: what her notes lack is still in long-term memory. */
 const lookBackSource = 'dsh-world-look-back';
+const lookBackText = '对话里的关键词不清楚的话，一定要通过memory_find去更早的记忆里找找，别凭印象回答';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
@@ -189,7 +188,7 @@ export function guardWorldContext(
  * Per session: whether the memory block must be (re)built at the next step, whether this turn opened cold, and the
  * position and time of the latest request.
  */
-interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; lastTimeAt?: number; inScope: boolean; restart: boolean; pendingId?: string; retiring: SessionSeq[] }
+interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingId?: string; retiring: SessionSeq[] }
 
 /**
  * The memory line: her conversations are archived as they happen, and every world session gets a memory
@@ -277,32 +276,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     }
     return undefined;
   }
-  /** Epoch time of the latest time-context notice still on the surface after the latest checkpoint. */
-  function lastVisibleTimeAt(session: Session): number | undefined {
-    for (let i = session.surface.nodes.length - 1; i >= 0; i--) {
-      const event = session.eventAt(session.surface.nodes[i]!);
-      if (event?.type !== 'user/message') continue;
-      if (isCompactCheckpointSource(event.data.source)) break;
-      if (isTimeContextSource(event.data.source)) return event.time;
-    }
-    return undefined;
-  }
-  /** True when the immediately preceding step recorded a tool result, so an empty continuation pre-step runs the model again. */
-  function prevStepHadToolResult(session: Session): boolean {
-    for (let seq = session.seq - 1; seq >= session.inheritedEventCount; seq--) {
-      const event = session.eventAt(SessionSeq(seq));
-      if (!event) continue;
-      if (event.type === 'tool/result') return true;
-      if (event.type === 'step/start') return false;
-    }
-    return false;
-  }
   function newMemoryState(session: Session): MemoryState {
-    const inScope = included(session), lastRequestAt = lastStepAt(session), lastTimeAt = lastVisibleTimeAt(session);
+    const inScope = included(session), lastRequestAt = lastStepAt(session);
     return {
       reload: !keepsBlock(session), cold: false, position: { turn: 1, step: 1 }, retiring: [], inScope, restart: !inScope && belongsToWorld(session, config),
       ...(lastRequestAt === undefined ? {} : { lastRequestAt }),
-      ...(lastTimeAt === undefined ? {} : { lastTimeAt }),
     };
   }
   /**
@@ -433,25 +411,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
       const decision = await next();
       if (stopped || decision.kind !== 'enter' || signal.aborted || !included(agent.session)) return decision;
-      if (step === 1 && !decision.messages.length) return decision;
-      const state = memory.get(agent.session);
-      if (decision.messages.some(message => isTimeContextSource(message.source))) {
-        const messages = decision.messages.map(timeNotice);
-        if (state) {
-          const sample = decision.messages
-            .filter(message => isTimeContextSource(message.source))
-            .map(message => message.content.length === 1 && message.content[0]?.type === 'text' ? parseHostTimeSample(message.content[0].text) : undefined)
-            .find(Boolean);
-          state.lastTimeAt = sample?.now.getTime() ?? now();
-        }
-        return { ...decision, messages };
-      }
-      if (!decision.messages.length && !(step > 1 && prevStepHadToolResult(agent.session))) return decision;
-      const lastAt = state?.lastTimeAt ?? lastVisibleTimeAt(agent.session);
-      const currentMs = now();
-      if (step !== 1 && lastAt !== undefined && !needsTimeRefresh(lastAt, currentMs, config.timeZone)) return decision;
-      if (state) state.lastTimeAt = currentMs;
-      return { ...decision, messages: [...decision.messages, createTimeNoticeMessage(new Date(currentMs), config.timeZone)] };
+      const messages = decision.messages.filter(message => !isTimeContextSource(message.source));
+      if (step !== 1 || !messages.length) return messages.length === decision.messages.length ? decision : { ...decision, messages };
+      const sample = decision.messages.find(message => isTimeContextSource(message.source));
+      const time = sample ? timeNotice(sample) : createTimeNoticeMessage(new Date(now()), config.timeZone);
+      return { ...decision, messages: [...messages, time] };
     }, { prepend: true });
   }
 
@@ -475,7 +439,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const state = memory.get(session);
         const compacted = event.type === 'compaction/end' && event.data.error === undefined;
         if (state && event.type === 'user/message' && event.data.id === state.pendingId) { state.reload = false; state.pendingId = undefined; }
-        if (state && compacted) { state.lastTimeAt = undefined; world?.elsewhere?.retell(session); }
+        if (state && compacted) world?.elsewhere?.retell(session);
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
         if (cold) state.cold = true;
@@ -503,7 +467,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         let decision = await next();
         const { agent, step, signal } = payload;
         // An empty first step ends the turn; any later step runs anyway, so adding to it is safe.
-        if (decision.kind !== 'enter' || (step === 1 && !decision.messages.length) || signal.aborted || !mayCarryWorld(agent.session)) return decision;
+        if (decision.kind !== 'enter' || (step === 1 && !decision.messages.some(message => !isTimeContextSource(message.source))) || signal.aborted || !mayCarryWorld(agent.session)) return decision;
         if (prompts?.takeRestart(agent.session)) decision = { ...decision, startsRequestSeries: true };
         await attach(agent);
         const state = memory.get(agent.session)!;
@@ -524,7 +488,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const head: UserMessage[] = [];
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
-        if (startsChat && service && world?.notes) head.push(turnNotice(lookBackSource, LOOK_BACK));
+        if (step === 1 && service && world?.notes) head.push(turnNotice(lookBackSource, lookBackText));
         const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return decision;
