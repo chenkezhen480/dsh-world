@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
+import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
@@ -57,14 +58,15 @@ function wire(failures = 0, extra: Partial<QqTransport> = {}) {
   };
 }
 
-async function channel(t: test.TestContext, reply: string | ((text: string) => string), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport>; inboundFileLimits?: { maxBytes?: number; timeoutMs?: number } } = {}) {
+async function channel(t: test.TestContext, reply: string | ((text: string) => string | AsyncIterable<StreamChunk>), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport>; inboundFileLimits?: { maxBytes?: number; timeoutMs?: number } } = {}) {
   const asked: string[] = [], notes: string[] = [];
   const { ctx, cleanup } = await hostFixture(t, request => {
     const words = request.messages.filter(message => message.role === 'user' && ['user', 'dsh-world-life', 'schedule'].includes(message.source?.kind ?? '')).at(-1);
     const last = words?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
     asked.push(last);
     notes.push(request.messages.filter(message => message.role === 'user' && message.source?.kind === 'dsh-world-channel-context').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '');
-    return textResponse(typeof reply === 'string' ? reply : reply(last));
+    const response = typeof reply === 'string' ? reply : reply(last);
+    return typeof response === 'string' ? textResponse(response) : response;
   });
   const agent = (await ctx.agents.create({ sessionId: SessionId('qq-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   const transport = wire(failures, extra.transport);
@@ -227,6 +229,30 @@ test('a DSH schedule delivered to her home is a turn of her own: what she says r
   qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: '每天的简报' }] }));
   await qq.agent.whenIdle(); await settle(900);
   assert.deepEqual(qq.transport.sent, [{ to: '100', parts: '今天晴，最高十二度' }]);
+});
+
+test('DSH schedule forwarding ignores text alongside a tool that finishes and preserves a real parenthesized message', async t => {
+  async function* narration(): AsyncIterable<StreamChunk> {
+    const text = '（等他回）', id = ToolCallId('finish');
+    yield { type: 'block-start', index: 0, blockType: 'text' };
+    yield { type: 'text-delta', index: 0, text };
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } };
+    yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 1, id, name: 'finish_turn', argumentsDelta: '{}' };
+    yield { type: 'block-end', index: 1, block: { type: 'tool-call', id, name: 'finish_turn', arguments: '{}' } };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const qq = await channel(t, text => text === '自己歇会儿' ? narration() : '（我到家了）', { ownerQQ: '100' });
+  qq.agent.ctx.tools.register(defineTool({ name: 'finish_turn', description: 'End quietly', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async (_args, execution) => { execution.concludeTurn(); return 'done'; },
+  }));
+  for (const text of ['自己歇会儿', '报个平安']) {
+    qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text }] }));
+    await qq.agent.whenIdle();
+  }
+  await until(() => qq.transport.sent.some(message => message.parts === '（我到家了）'), 'scheduled message');
+  assert.deepEqual(qq.transport.sent, [{ to: '100', parts: '（我到家了）' }]);
 });
 
 test('forwardOwn: false keeps DSH schedule results from reaching the owner', async t => {
