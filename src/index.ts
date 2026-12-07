@@ -28,6 +28,7 @@ import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
 import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
+import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { WIKI_FOLDER } from './wiki.ts';
 import { createNotes, NOTE_FILE } from './notes.ts';
@@ -345,13 +346,6 @@ export function apply(ctx: Context, config: Config): void {
       if (computer || !power.computerEnabled()) return;
       try {
         computer = createComputerModule({ worldDir, worldId: config.worldId, faults, store, archived: archiveSession, attachments: () => lifeCtx.get('attachments') as AttachmentStore | undefined,
-          // 信箱随「她用电脑」开关：替她看任务栏（按钮在闪、系统通知），有动静时汇总成一句话告诉她，看不看由她定。
-          inbox: {
-            timeZone: config.timeZone, tell: async (text: string) => await life?.tell(text) ?? false,
-            // What the partner leaves out (Windows' own programs unless they changed it), and a program with a channel of
-            // its own, which reaches her there: the taskbar would tell her the same thing twice.
-            ignore: () => [...power.inboxIgnore(), ...(wechat ? ['Weixin', 'WeChat', '微信'] : []), ...(qqNative ? ['QQ'] : [])],
-          },
           companion: () => names().companion, notice: text => life?.notice(text) });
         computer.setDesktop(power.desktopEnabled());
         faults.clear('computer-module');
@@ -384,12 +378,32 @@ export function apply(ctx: Context, config: Config): void {
       };
     }
     function stopComputer(): void { computer?.stop(); computer = undefined; faults.clear('computer-module'); faults.clear('computer-alarm'); }
-    /** The console's rows for her browser and her use of the computer; one this machine cannot run says why. */
-    const computerRows = (limits: ReturnType<typeof moduleLimits>) => ({
+    let inbox: ReturnType<typeof startInbox> | undefined;
+    function stopWorldInbox(): void {
+      inbox?.stop(); inbox = undefined; faults.clear('inbox-module');
+    }
+    function reconcileInbox(): void {
+      if (!life || !power.inboxEnabled() || inboxUnavailable()) { stopWorldInbox(); return; }
+      if (inbox) return;
+      try {
+        inbox = startInbox({ faults, timeZone: config.timeZone, tell: async text => await life?.tell(text) ?? false,
+          filter: power.inboxFilter,
+          ignore: () => [...(wechat ? ['Weixin', 'WeChat', '微信'] : []), ...(qqNative ? ['QQ'] : [])],
+        });
+        faults.clear('inbox-module');
+      } catch (error) { faults.set('inbox-module', `信箱没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
+    }
+    function inboxRow() {
+      const reason = inboxUnavailable();
+      return { available: !reason, ...(reason ? { reason } : {}), enabled: power.inboxEnabled(), running: inbox !== undefined,
+        mode: power.inboxMode(), ignore: power.inboxIgnore(), allow: power.inboxAllow(), custom: power.inboxIgnoreCustom(), told: inbox?.status().told ?? [] };
+    }
+    /** The console's local module rows; one this machine cannot run says why. */
+    const localModuleRows = (limits: ReturnType<typeof moduleLimits>) => ({
+      inbox: inboxRow(),
       computer: { available: !limits.computer, ...(limits.computer ? { reason: limits.computer } : {}), enabled: power.computerEnabled(), running: computer !== undefined },
       desktop: {
         available: !limits.desktop, ...(limits.desktop ? { reason: limits.desktop } : {}), enabled: power.desktopEnabled(), running: computer?.desktopOn() === true,
-        inbox: { ignore: power.inboxIgnore(), custom: power.inboxIgnoreCustom(), told: computer?.inbox()?.told ?? [] },
       },
     });
     let cottage: CottageModule | undefined;
@@ -537,6 +551,7 @@ export function apply(ctx: Context, config: Config): void {
         if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
         startComputer();
+        reconcileInbox();
         await startCottage();
         faults.clear('life');
         const started = runtime.start({ resumed });
@@ -546,6 +561,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     function stopLife(): Promise<void> {
       isHome = id => id === storedHome();
+      stopWorldInbox();
       bridge?.stop(); life?.stop();
       const closingWechat = stopWechat();
       stopQqNative();
@@ -568,7 +584,7 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...computerRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...localModuleRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -612,11 +628,17 @@ export function apply(ctx: Context, config: Config): void {
         const limits = moduleLimits();
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
+        const inboxLimit = patch.inbox === true ? inboxUnavailable() : undefined;
+        if (inboxLimit) return inboxLimit;
         // Her use of the computer runs inside the browser module; switched on alone it would wait forever.
         if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「我的浏览器」才能启用「我用电脑」';
         if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
         power.setModules(patch);
         try {
+          if (patch.inbox !== undefined) {
+            reconcileInbox();
+            if (patch.inbox && life && !inbox) return '信箱没能启动，请查看健康状态';
+          }
           if (patch.wechat === false) await stopWechat();
           if (patch.wechat === true && life) await startWechat(life);
           if (patch.computer === false) stopComputer();
@@ -656,7 +678,7 @@ export function apply(ctx: Context, config: Config): void {
       },
       restartWechatAdapter: async () => { if (!adapter) return false; try { await adapter.restart(); } finally { sources.invalidate(); } return true; },
       setWechatSettings: next => { power.setWechat(next); sources.invalidate(); },
-      setInboxIgnore: names => { power.setInboxIgnore(names); sources.invalidate(); },
+      setInboxSettings: next => { power.setInboxSettings(next); sources.invalidate(); },
       setArchiveScope: scope => { power.setArchiveScope(scope); sources.invalidate(); return power.restartRequired(); },
       saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
     };

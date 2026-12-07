@@ -5,8 +5,10 @@ import { validArchiveScope, type MemoryArchiveScope } from './archiveSelection.t
 import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
 import { DEFAULT_SELF_MAX_CHARS, validSelfMaxChars } from './self.ts';
+import type { InboxMode } from './ecosystem/inbox/inbox.ts';
 
-interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxIgnore?: string[] }
+interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
+export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
 export const DEFAULT_MEMORY_TURNS = DEFAULT_MEMORY_BLOCK.notes + DEFAULT_MEMORY_BLOCK.turns;
@@ -22,7 +24,7 @@ export const DEFAULT_WECHAT_BUFFER_SECONDS = 3, MAX_WECHAT_BUFFER_SECONDS = 30;
  * about the machine. Named by executable or notification id, so they hold in every display language.
  */
 export const DEFAULT_INBOX_IGNORE: readonly string[] = ['conhost', 'OpenConsole', 'msrdc', 'mstsc', 'explorer', 'Windows.SystemToast', 'Microsoft.Windows'];
-export const MAX_INBOX_IGNORE = 50, MAX_INBOX_NAME = 100;
+export const MAX_INBOX_NAMES = 50, MAX_INBOX_NAME = 100;
 
 /**
  * Her world's own settings, changed from the world console and kept in `<world>/world.json` so they outlast a
@@ -63,7 +65,10 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(stored?.consoleSwitchesOnly === true ? { consoleSwitchesOnly: true } : {}),
     ...(validClockTime(stored?.reviewTime) ? { reviewTime: stored.reviewTime } : {}),
     ...(validClockTime(stored?.wakeTime) ? { wakeTime: stored.wakeTime } : {}),
-    ...(validInboxIgnore(stored?.inboxIgnore) ? { inboxIgnore: inboxNames(stored.inboxIgnore) } : {}),
+    ...(typeof stored?.inboxEnabled === 'boolean' ? { inboxEnabled: stored.inboxEnabled } : {}),
+    ...(validInboxMode(stored?.inboxMode) ? { inboxMode: stored.inboxMode } : {}),
+    ...(validInboxNames(stored?.inboxIgnore) ? { inboxIgnore: inboxNames(stored.inboxIgnore) } : {}),
+    ...(validInboxNames(stored?.inboxAllow) ? { inboxAllow: inboxNames(stored.inboxAllow) } : {}),
   };
   const activeScope = settings.archiveScope ?? configuredScope;
   const memoryTurns = () => settings.memoryTurns ?? DEFAULT_MEMORY_TURNS;
@@ -84,6 +89,13 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     save({ ...rest, ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), consoleSwitchesOnly: true });
   }
   settleLegacySwitches();
+  // Before the inbox had a switch it ran when both computer switches were on.
+  if (settings.inboxEnabled === undefined && settings.computerEnabled && settings.desktopEnabled) {
+    save({ ...settings, inboxEnabled: true });
+  }
+  const inboxIgnore = () => settings.inboxIgnore ?? [...DEFAULT_INBOX_IGNORE];
+  const inboxAllow = () => settings.inboxAllow ?? [];
+  const inboxMode = () => settings.inboxMode ?? 'blocklist';
   return {
     archiveScope: () => activeScope,
     selectedArchiveScope: () => settings.archiveScope ?? configuredScope,
@@ -161,12 +173,15 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     computerEnabled: () => settings.computerEnabled === true,
     /** Her use of the partner's computer: off until someone turns it on. */
     desktopEnabled: () => settings.desktopEnabled === true,
+    inboxEnabled: () => settings.inboxEnabled === true,
     /** Her life in the cottage (the cottage tool and its news): off until someone turns it on. */
     cottageEnabled: () => settings.cottageEnabled === true,
-    setModules(next: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; cottage?: boolean }): void {
+    setModules(next: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
       const { wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
       const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true;
-      save({ ...rest, wechatEnabled: wechat, ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
+      // Turning on both computer switches now must not look like a legacy inbox on the next start.
+      const inbox = next.inbox ?? settings.inboxEnabled ?? (computer && desktop ? false : undefined);
+      save({ ...rest, wechatEnabled: wechat, ...(inbox === undefined ? {} : { inboxEnabled: inbox }), ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
     },
     /** Her evening look back and her morning wake when nothing is pending; the configured `fallbackWakeTime` is the morning's default. */
     reviewTime: () => settings.reviewTime ?? DEFAULT_REVIEW_TIME,
@@ -191,13 +206,21 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       save({ ...rest, ...(context === undefined || context === DEFAULT_WECHAT_CONTEXT ? {} : { wechatContext: context }), ...(buffer === undefined || buffer === DEFAULT_WECHAT_BUFFER_SECONDS ? {} : { wechatBufferSeconds: buffer }), ...(partner === undefined ? {} : { wechatPartner: partner }) });
     },
     /** Read at every look, so a change applies from the next one. */
-    inboxIgnore: () => settings.inboxIgnore ?? [...DEFAULT_INBOX_IGNORE],
+    inboxIgnore,
+    inboxAllow,
+    inboxMode,
     inboxIgnoreCustom: () => settings.inboxIgnore !== undefined,
-    /** null, or the same names as the default in any order, goes back to the default; an empty list leaves nothing out. */
-    setInboxIgnore(names: readonly string[] | null): void {
-      const { inboxIgnore: _old, ...rest } = settings;
-      const kept = names === null ? undefined : inboxNames(names);
-      save(kept === undefined || sameNames(kept, DEFAULT_INBOX_IGNORE) ? rest : { ...rest, inboxIgnore: kept });
+    inboxFilter: () => ({ mode: inboxMode(), names: inboxMode() === 'allowlist' ? inboxAllow() : inboxIgnore() }),
+    setInboxSettings(next: InboxSettingsPatch): void {
+      const { inboxIgnore: oldIgnore, inboxAllow: oldAllow, inboxMode: oldMode, ...rest } = settings;
+      const ignore = next.ignore === undefined ? oldIgnore : next.ignore === null ? undefined : inboxNames(next.ignore);
+      const allow = next.allow === undefined ? oldAllow : inboxNames(next.allow);
+      const mode = next.mode ?? oldMode;
+      save({ ...rest,
+        ...(ignore === undefined || sameNames(ignore, DEFAULT_INBOX_IGNORE) ? {} : { inboxIgnore: ignore }),
+        ...(allow?.length ? { inboxAllow: allow } : {}),
+        ...(mode === 'allowlist' ? { inboxMode: mode } : {}),
+      });
     },
   };
 }
@@ -209,8 +232,9 @@ export const validWechatContext = (value: unknown): value is number => typeof va
 export const validWechatBuffer = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_WECHAT_BUFFER_SECONDS;
 /** A private chat's id as the adapter reports it (`wxid_…` or a custom WeChat id); a group's ends in @chatroom and is never a person. */
 export const validWechatPartner = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
-export const validInboxIgnore = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.length <= MAX_INBOX_IGNORE && value.every(name => typeof name === 'string' && name.trim().length <= MAX_INBOX_NAME);
+export const validInboxMode = (value: unknown): value is InboxMode => value === 'blocklist' || value === 'allowlist';
+export const validInboxNames = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= MAX_INBOX_NAMES && value.every(name => typeof name === 'string' && name.trim().length <= MAX_INBOX_NAME);
 /** Trimmed, blanks dropped, and each name once: the inbox matches without regard to case. */
 function inboxNames(names: readonly string[]): string[] {
   const kept = new Map<string, string>();

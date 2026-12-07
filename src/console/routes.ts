@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
 import type { TemplateGap } from '../templateGaps.ts';
-import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxIgnore, MAX_INBOX_IGNORE, MAX_INBOX_NAME } from '../worldSwitch.ts';
+import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
@@ -62,10 +62,10 @@ export interface ConsoleActions {
   setSchedule(schedule: { review?: string | null; wake?: string | null }): void;
   /** A field left out stays as it is; null goes back to its default. */
   /**
-   * Turns the WeChat, QQ, computer, desktop and cottage modules on or off now (their tools and routes come and go with the switch),
+   * Turns the WeChat, QQ, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -75,9 +75,9 @@ export interface ConsoleActions {
   /** Restarts the adapter the plugin manages; false when it does not manage one. */
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
-  /** Programs her inbox leaves out, matched by the name she is told or the executable; null goes back to Windows' own programs. */
-  setInboxIgnore(names: readonly string[] | null): void;
+  setInboxSettings(settings: InboxSettingsPatch): void;
 }
+const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
 const MEMORY_STATUS: Record<MemoryErrorCode, number> = { invalidQuery: 400, invalidRef: 400, invalidCursor: 400, notFound: 404, outOfScope: 403, cursorExpired: 409, sourceChanged: 409, scopeChanged: 409, readFailed: 500 };
@@ -175,14 +175,23 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/inbox-ignore': {
       const names = body?.names;
-      if (names !== null && !validInboxIgnore(names)) return bad(`names 必须是名字列表（最多 ${MAX_INBOX_IGNORE} 个，每个不超过 ${MAX_INBOX_NAME} 字），或 null 恢复默认`);
-      actions.setInboxIgnore(names); return ok();
+      if (names !== null && !validInboxNames(names)) return bad(`names 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
+      actions.setInboxSettings({ ignore: names }); return ok();
+    }
+    case '/console/inbox': {
+      const { mode, ignore, allow } = body ?? {};
+      if (mode !== undefined && !validInboxMode(mode)) return bad('mode 必须是 blocklist 或 allowlist');
+      if (ignore !== undefined && ignore !== null && !validInboxNames(ignore)) return bad(`ignore 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
+      if (allow !== undefined && !validInboxNames(allow)) return bad(`allow 必须是名字列表。${inboxListHelp}`);
+      if (mode === undefined && ignore === undefined && allow === undefined) return bad('nothing to change');
+      actions.setInboxSettings({ ...(mode === undefined ? {} : { mode }), ...(ignore === undefined ? {} : { ignore }), ...(allow === undefined ? {} : { allow }) });
+      return ok();
     }
     case '/console/modules': {
-      const wechat = body?.wechat, qq = body?.qq, computer = body?.computer, desktop = body?.desktop, foreground = body?.foreground, cottage = body?.cottage;
-      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(cottage)) return bad('wechat、qq、computer、desktop、foreground 和 cottage 必须是 true 或 false');
-      if ([wechat, qq, computer, desktop, foreground, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }) });
+      const { wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};
+      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
+      if ([wechat, qq, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
+      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
