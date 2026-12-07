@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { cp, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs, promisify } from 'node:util';
@@ -28,11 +28,33 @@ async function digest(file) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
-async function copyDirectory(from, to) {
+const BROWSER_ROOT_CACHES = new Set([
+  'GrShaderCache', 'GPUPersistentCache', 'ShaderCache',
+  'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache',
+  'component_crx_cache', 'extensions_crx_cache', 'Crashpad', 'BrowserMetrics',
+]);
+const BROWSER_PROFILE_CACHES = new Set([
+  'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache',
+]);
+const BROWSER_SW_CACHES = new Set(['CacheStorage', 'ScriptCache']);
+
+/** Disposable Chromium caches inside `<world>/browser/`; logins, cookies and extensions stay backed up. */
+function isWorldBrowserCache(key) {
+  const parts = key.split(sep);
+  if (parts.length < 3 || parts[1] !== 'browser') return false;
+  if (parts.length === 3) return BROWSER_ROOT_CACHES.has(parts[2]);
+  if (parts.length === 4) return BROWSER_PROFILE_CACHES.has(parts[3]);
+  return parts.length === 5 && parts[3] === 'Service Worker' && BROWSER_SW_CACHES.has(parts[4]);
+}
+
+async function copyDirectory(from, to, excluded = () => false) {
   await cp(from, to, {
     recursive: true, verbatimSymlinks: true, preserveTimestamps: true,
-    filter: process.platform === 'win32' ? async (source, dest) => {
-      if (!(await lstat(source)).isSymbolicLink()) return true;
+    filter: async (source, dest) => {
+      const key = relative(from, source);
+      if (!key) return true;
+      if (excluded(key)) return false;
+      if (process.platform !== 'win32' || !(await lstat(source)).isSymbolicLink()) return true;
       const target = await readlink(source);
       const absolute = isAbsolute(target) ? target : resolve(dirname(source), target);
       const info = await stat(absolute).catch(error => {
@@ -42,7 +64,7 @@ async function copyDirectory(from, to) {
       // Junctions need no symlink privilege. Internal links must read the copy, while external plugins stay in place.
       await symlink(copiedTarget(absolute, from, to), dest, 'junction');
       return false;
-    } : undefined,
+    },
   });
 }
 /** Readable package links in node_modules and one level into @scopes, as resolved by DSH at startup. */
@@ -60,6 +82,7 @@ async function packageLinks(modules) {
   }
   return links;
 }
+const samePath = (a, b) => relative(a, b) === '';
 function within(parent, file) {
   const below = relative(parent, file);
   return below !== '..' && !below.startsWith('..' + sep) && !isAbsolute(below);
@@ -77,13 +100,14 @@ async function verifyPackageLinks(before, from, to) {
   if (changed.length) throw new Error(`These package links do not open at their expected locations in ${to}: ${changed.join(', ')}`);
 }
 async function fingerprint(root, excluded = []) {
+  const skip = typeof excluded === 'function' ? excluded : key => excluded.includes(key);
   const files = Object.create(null);
   if (!await exists(root)) return files;
   async function visit(directory) {
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const file = join(directory, entry.name), key = relative(root, file);
-      if (excluded.includes(key)) continue;
+      if (skip(key)) continue;
       if (entry.isSymbolicLink()) files[key] = 'link:' + await readlink(file);
       else if (entry.isDirectory()) await visit(file);
       else if (entry.isFile()) files[key] = await digest(file);
@@ -92,6 +116,74 @@ async function fingerprint(root, excluded = []) {
   }
   await visit(root);
   return files;
+}
+
+async function profileDirs(home) {
+  const root = join(home, 'profiles');
+  if (!await exists(root)) return [];
+  const entries = await readdir(root, { withFileTypes: true });
+  return entries.filter(entry => entry.isDirectory()).map(entry => join(root, entry.name));
+}
+
+async function referencedBackupTargets(profiles) {
+  const targets = [];
+  for (const dir of profiles) {
+    const manifest = await json(join(dir, 'package.json')).catch(() => undefined);
+    for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+      for (const spec of Object.values(manifest?.[group] ?? {})) {
+        if (typeof spec !== 'string' || !spec.startsWith('file:')) continue;
+        let target;
+        try { target = spec.startsWith('file://') ? fileURLToPath(spec) : resolve(dir, spec.slice(5)); }
+        catch { continue; }
+        targets.push(target, await realpath(target).catch(() => target));
+      }
+    }
+    for (const linkTarget of (await packageLinks(join(dir, 'node_modules'))).values()) targets.push(linkTarget);
+  }
+  return targets;
+}
+
+async function readBackupProfile(entryDir) {
+  for (const name of ['manifest.json', 'result.json']) {
+    const data = await json(join(entryDir, name)).catch(() => undefined);
+    if (typeof data?.profile === 'string') return realpath(data.profile).catch(() => resolve(data.profile));
+  }
+  return undefined;
+}
+
+async function ownsBackup(entryDir, entryName, profile, otherProfileNames) {
+  const recorded = await readBackupProfile(entryDir);
+  if (recorded !== undefined) return samePath(recorded, profile);
+  const name = basename(profile), prefix = `dsh-world-${name}-`;
+  if (!entryName.startsWith(prefix)) return false;
+  return !otherProfileNames.some(other => other.length > name.length && other.startsWith(`${name}-`) && entryName.startsWith(`dsh-world-${other}-`));
+}
+
+/** Removes superseded backups of this profile after a successful install; never deletes anything still referenced. */
+async function pruneOldBackups(home, profile, currentBackup, log) {
+  const backupParent = join(home, 'backups');
+  if (!await exists(backupParent)) return [];
+  const profiles = await profileDirs(home);
+  const otherProfileNames = profiles.map(dir => basename(dir)).filter(name => name !== basename(profile));
+  const referenced = await referencedBackupTargets(profiles);
+  const entries = await readdir(backupParent, { withFileTypes: true });
+  const removed = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const entryDir = join(backupParent, entry.name);
+    const entryReal = await realpath(entryDir).catch(() => entryDir);
+    if (samePath(entryDir, currentBackup) || samePath(entryReal, currentBackup)) continue;
+    if (!await ownsBackup(entryDir, entry.name, profile, otherProfileNames)) continue;
+    if (referenced.some(target => within(entryDir, target) || within(entryReal, target))) continue;
+    try {
+      await rm(entryDir, { recursive: true, force: true });
+      removed.push(entry.name);
+    } catch (error) {
+      log(`Warning: could not remove old backup ${entryDir}: ${error.message}`);
+    }
+  }
+  if (removed.length) log(`Removed ${removed.length} old backup(s): ${removed.join(', ')}`);
+  return removed;
 }
 
 /** The pnpm major that laid out the profile's node_modules, from pnpm's own record (JSON or YAML); undefined when it has none. */
@@ -181,16 +273,18 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
     linksBefore = await packageLinks(modules);
-    log(`Backing up profile and world data to ${backup}; every file is copied, which can take a few minutes`);
+    log(`Backing up profile and world data to ${backup}; browser caches are skipped, and every other file is copied, which can take a few minutes`);
     await copyDirectory(profile, join(backup, 'profile'));
     if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
     log('Backed up the profile');
     const protectedFiles = new Map();
     protectedFiles.set(profile, await fingerprint(profile, ['node_modules', 'package.json', 'pnpm-lock.yaml']));
+    const worldsRoot = join(home, 'worlds');
     for (const name of ['worlds', 'sessions']) {
       const root = join(home, name);
-      protectedFiles.set(root, await fingerprint(root));
-      if (await exists(root)) { await copyDirectory(root, join(backup, name)); log(`Backed up ${name}`); }
+      const excluded = root === worldsRoot ? isWorldBrowserCache : [];
+      protectedFiles.set(root, await fingerprint(root, excluded));
+      if (await exists(root)) { await copyDirectory(root, join(backup, name), root === worldsRoot ? isWorldBrowserCache : undefined); log(`Backed up ${name}`); }
     }
     for (const name of Object.keys(original.dependencies ?? {}).filter(name => name !== 'dsh-world')) {
       if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`Invalid dependency name: ${name}`);
@@ -247,11 +341,13 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     if (typeof specifier !== 'string' || !specifier.startsWith('file:') || resolve(profile, specifier.slice(5)) !== savedArchive) throw new Error('Installed package is not bound to the preserved archive');
     if (!isDeepStrictEqual(updated, expected)) throw new Error('Other profile configuration or dependency registrations changed');
     for (const [root, before] of protectedFiles) {
-      const after = await fingerprint(root, root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml'] : []);
+      const excluded = root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml'] : root === worldsRoot ? isWorldBrowserCache : [];
+      const after = await fingerprint(root, excluded);
       if (!isDeepStrictEqual(before, after)) throw new Error(`Protected configuration or world files changed: ${root}`);
     }
     const result = { version: installed.version, profile, backup, archive: savedArchive, archiveSha256 };
     await writeFile(join(backup, 'result.json'), JSON.stringify(result, null, 2));
+    await pruneOldBackups(home, profile, backup, log).catch(error => log(`Warning: old backup cleanup failed: ${error.message}`));
     log(`Updated dsh-world to ${installed.version}. Restart DSH when ready. Backup: ${backup}`);
     return result;
   } catch (error) {
@@ -280,7 +376,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
 if (process.argv[1] && await realpath(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {
   try {
     const { values } = parseArgs({ options: { profile: { type: 'string' }, package: { type: 'string' }, pnpm: { type: 'string' }, help: { type: 'boolean' } } });
-    if (values.help) console.log('Usage: node update-world.mjs --profile <DSH_HOME/profiles/name> --package <compiled.tgz> --pnpm <DSH pnpm.cjs or pnpm.mjs>\nExit DSH first. The updater backs up the full profile, worlds and sessions; failed installs restore the old profile. No Git, npm or TypeScript is needed.');
+    if (values.help) console.log('Usage: node update-world.mjs --profile <DSH_HOME/profiles/name> --package <compiled.tgz> --pnpm <DSH pnpm.cjs or pnpm.mjs>\nExit DSH first. The updater backs up the profile, worlds (skipping browser caches) and sessions, restores the old profile on failure, and cleans up older unreferenced backups after a successful update. No Git, npm or TypeScript is needed.');
     else {
       if (!values.profile || !values.package || !values.pnpm) throw new Error('--profile, --package and --pnpm are required; see --help');
       const options = { profile: resolve(values.profile), archive: resolve(values.package), pnpm: resolve(values.pnpm) };
