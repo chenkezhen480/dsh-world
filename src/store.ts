@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ArchiveCursor, ConversationRecord, DeliveryState, PageQuery, RecordPage, WorldConfig } from './types.ts';
 import { formatLocalTime } from './timeContext.ts';
 import { partnerChannel, type PartnerWords } from './life/partner.ts';
+import type { MemoryFlashSource } from './life/memoryFlash.ts';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import { createMemoryStore } from './memoryStore.ts';
 import { validWorldId } from './worldRoutes.ts';
@@ -196,6 +197,23 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     const record = JSON.parse(String(row.body)) as ConversationRecord;
     return { at: Date.parse(String(row.messageTime)), text: record.content, channel: partnerChannel(record.channel ?? record.speakerId?.split(':')[0]) };
   }
+  /** One eligible old message. The indexed day bounds keep the draw out of the rest of the archive. */
+  function samplePartnerMessage(homeId: string, accounts: ReadonlySet<string>, visible: ReadonlySet<string>, from: Date, to: Date, now: Date): MemoryFlashSource | undefined {
+    if (!visible.size) return undefined;
+    const day = (date: Date) => formatLocalTime(date, config.timeZone).slice(0, 10);
+    const row = db.prepare(`SELECT COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime,
+        json_extract(body,'$.content') AS content
+      FROM records WHERE day BETWEEN ? AND ? AND messageTime BETWEEN ? AND ?
+      AND json_extract(body,'$.role')='user' AND LENGTH(TRIM(content))>=15
+      AND json_extract(body,'$.sourceSessionId') IN (SELECT value FROM json_each(?))
+      AND ((json_extract(body,'$.sourceSessionId')=? AND json_extract(body,'$.channel') IS NULL
+          AND json_extract(body,'$.speakerId') IS NULL AND json_extract(body,'$.conversationType') IS NULL)
+        OR (json_extract(body,'$.channel') IN ('qq','wechat') AND json_extract(body,'$.conversationType')='private'
+          AND json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))))
+      ORDER BY RANDOM() LIMIT 1`).get(day(from), day(now), from.toISOString(), to.toISOString(), JSON.stringify([...visible]), homeId, JSON.stringify([...accounts]));
+    if (!row) return undefined;
+    return { kind: 'conversation', date: day(new Date(String(row.messageTime))), text: String(row.content) };
+  }
   /** Records in the order they were archived, after a point: what is new since then. */
   function readSince(sequence: number, limit = pageSize): { sequence: number; record: ConversationRecord }[] {
     return (db.prepare('SELECT * FROM records WHERE sequence>? ORDER BY sequence LIMIT ?').all(sequence, limit) as unknown as StoredRow[]).map(row => ({ sequence: Number(row.sequence), record: decode(row) }));
@@ -266,7 +284,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, samplePartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelKey, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;

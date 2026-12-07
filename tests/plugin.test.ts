@@ -746,6 +746,32 @@ function provideLifeHost(ctx: Context) {
   });
   return { routes, unregistered, workspaces };
 }
+
+test('finished room outreach counts even when the partner is away from the room', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('想起来跟你说句话。'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const pings = async () => JSON.parse(await readFile(join(root, 'worlds/fish/life.json'), 'utf8')).unansweredPings;
+  home.followup(user('先聊一会儿'));
+  await home.whenIdle();
+  assert.equal(await pings(), 0);
+  for (const expected of [1, 2]) {
+    home.followup(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】闹钟响了。' }] }));
+    await home.whenIdle();
+    assert.equal(await pings(), expected);
+  }
+  home.followup(user('我看到了'));
+  await home.whenIdle();
+  assert.equal(await pings(), 0);
+});
+
 test('the console applies saved settings without compacting, and compacts only on a separate request', async t => {
   const requests: GenerateOptions[] = [];
   let summaries = 0, blockTurn = false, releaseTurn!: () => void, releaseSummary!: () => void;

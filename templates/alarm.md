@@ -25,7 +25,7 @@
 （晚了 {{lateBy}}。）
 
 ## 没定闹钟
-没留提醒的话，就歇到明早 {{fallbackWakeTime}}。
+还没留接下来的时间——想过会儿回来看看或接着干点啥，就用 plan_next 留个点；想直接歇着就不用管，明早 {{fallbackWakeTime}} 自然醒。
 
 ## 每日回顾
 回头看看 {{date}} 这一天吧。{{#hasConversations}}这一天的聊天用 memory_find 按时间翻（不带 query，kinds 写 ["conversation"]，from 写 {{reviewFrom}}，to 写 {{reviewTo}}）{{/hasConversations}}{{^hasConversations}}这一天没有可翻的聊天记录{{/hasConversations}}{{#activity}}，做过的事在 {{activity}}{{/activity}}，日记在 {{diaryDir}}。
@@ -44,7 +44,7 @@
 ## 结尾提醒
 
 ## plan_next 说明
-给自己留个过一阵回来看看的提醒。`note` 随手写句念头就行，比如「歇会儿」「晚点看看群里」「半小时后看看汤」。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。
+给自己留个下次醒来的时间和一句随手念头——不管是准备做点事、歇会儿、晚点看看群里，还是刚聊完想过会儿回头瞄一眼回信，都可以用它定个点。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。
 
 ## check_alarm 说明
 看看现在留了什么提醒、还有多久。

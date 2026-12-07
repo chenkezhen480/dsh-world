@@ -11,7 +11,7 @@ export interface WorldSelfPrompt { file: string; maxChars?: number }
 export const DEFAULT_PARTNER_NAME = 'TA';
 /** No name is assumed for either side. */
 export function worldNames(config: { companionName?: string; partnerName?: string }): WorldNames {
-  return { companion: config.companionName?.trim() || 'TA', partner: config.partnerName?.trim() || '伙伴' };
+  return { companion: config.companionName?.trim() || 'TA', partner: config.partnerName?.trim() || DEFAULT_PARTNER_NAME };
 }
 export const homeTitle = (names: WorldNames) => `${names.companion}的家`;
 /** Her room as a workspace in the host's sidebar. */

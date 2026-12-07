@@ -24,6 +24,7 @@ import { hostLife } from './life/host.ts';
 import { createLifeStore, durableWrite } from './life/lifeStore.ts';
 import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
+import { memoryFlashRange, type MemoryFlashSource } from './life/memoryFlash.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
@@ -42,7 +43,7 @@ import { createToolCatalog } from './toolCatalog.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
-import { DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
+import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
 import { alarmTemplate, worldPromptGaps } from './templateGaps.ts';
 import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
@@ -71,7 +72,7 @@ export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceC
 const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const Config = z.object({
   worldId: z.string().default('default'), agentPreset: z.string().default('standard'), timeZone: z.string().default(systemTimeZone),
-  companionName: z.string(), partnerName: z.string(),
+  companionName: z.string(), partnerName: z.string().default(DEFAULT_PARTNER_NAME),
   archiveScope: z.union([z.const('home').description('仅家会话'), z.const('workspace').description('家所在工作区'), z.transform(z.const('world').hidden(), () => 'workspace' as const).hidden()]).default('workspace').description('记忆归档范围，修改后重启生效'),
   // Only a profile-level stock row can be switched automatically. Session presets own their compaction.
   replaceCompaction: z.boolean().default(true),
@@ -284,7 +285,7 @@ export function apply(ctx: Context, config: Config): void {
     lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
       const words = roomTurnMessage(session);
-      if (words && (!words.proactive || life.contact?.roomActive(event.time))) life.contact?.sent('屋子里', words.text, event.time, words.proactive);
+      if (words) life.contact?.sent('屋子里', words.text, event.time, words.proactive);
     }), 'dsh-world home contact');
     const configEditor = lifeCtx.get('configEditor') as ConfigEditor | undefined;
     const profileDir = () => (lifeCtx.get('profileContext') as { dir?: string } | undefined)?.dir;
@@ -372,11 +373,23 @@ export function apply(ctx: Context, config: Config): void {
       const around = [news.text, cottage?.alarmFacts(factsAt), computerFacts].filter(Boolean);
       const roomActive = contact?.roomActive(factsAt.getTime()) ?? false;
       return {
-        text: [around.length ? ['【别处的动静】', ...around].join('\n') : undefined, contact?.fact(names().partner, factsAt.getTime(), archived, roomActive, latest !== undefined)].filter(Boolean).join('\n\n'),
-        quiet: Number.isFinite(since) && (latest?.at ?? -Infinity) < since && !groupSpoke && !news.text && !roomActive && !computerFacts && !computerFailed,
-        ...(latest ? { silentCheck: true as const } : {}),
+        text: around.length ? ['【别处的动静】', ...around].join('\n') : '',
+        quiet: Number.isFinite(since) && (latest?.at ?? -Infinity) < since && !groupSpoke && !around.length && !roomActive && !computerFailed,
+        partnerFact: () => {
+          const at = Math.max(factsAt.getTime(), Date.now());
+          return contact?.fact(names().partner, at, archived, contact.roomActive(at));
+        },
         commit: news.commit,
       };
+    }
+    async function memoryFlash(now: Date, agent: Agent, random: () => number): Promise<MemoryFlashSource | undefined> {
+      const { from, to, fromDate, toDate } = memoryFlashRange(now, config.timeZone);
+      const diary = async (): Promise<MemoryFlashSource | undefined> => {
+        const entry = await memoryService.diaryMemory(fromDate, toDate, random);
+        return entry ? { kind: 'diary', ...entry } : undefined;
+      };
+      const chat = () => store.samplePartnerMessage(agent.id, partnerAccounts(), new Set(store.memory.sessionIds().filter(archiveSession)), from, to, now);
+      return random() < 0.5 ? (await diary()) ?? chat() : chat() ?? diary();
     }
     function stopComputer(): void { computer?.stop(); computer = undefined; faults.clear('computer-module'); faults.clear('computer-alarm'); }
     let inbox: ReturnType<typeof startInbox> | undefined;
@@ -538,7 +551,7 @@ export function apply(ctx: Context, config: Config): void {
       try {
         await lifeStop;
         if (disposed || hostAbort.signal.aborted) return;
-        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
+        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, memoryFlash, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });

@@ -82,7 +82,7 @@ test('the shipped template: room, diary, 我, world line and ask-first rules, wi
   assert.match(home, /自己的家里（「小鱼的家」）/); assert.match(home, /不是伙伴在说话/);
   assert.match(home, /【我的时间】/); assert.match(home, /用 plan_next 留个时间和随手念头/); assert.match(home, /什么都不定就歇到早上 07:30/);
   assert.match(home, /对方在屋里就直接说话[^\n]*想说「在吗」「吃了吗」「记得喝水」「我刚整理完日记」，也可以发。/);
-  assert.match(home, /十几分钟到半小时[^\n]*前两次可以顺着话头轻轻追一句/);
+  assert.match(home, /十几分钟到半小时[^\n]*实在惦记就顺手轻追一句，隔了大半天一直没动静就先放着，回自己的日子，不刷屏就行/);
   assert.doesNotMatch(home, /reach_out/);
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
   assert.match(home, /## 我\n我眼中的自己写在 S\.md（每次最多读前 5000 字）。[\s\S]*\* \*\*性子\*\*：[\s\S]*\* \*\*喜欢和不喜欢\*\*：[\s\S]*\* \*\*说话方式\*\*：[\s\S]*\* \*\*生活方式\*\*：[\s\S]*\* \*\*和伙伴的关系\*\*：[\s\S]*\* \*\*自我描述\*\*：[\s\S]*某天的经历和感受写进日记，以后一直要照着过、要记住的自己放进这里。\n/);
@@ -113,9 +113,10 @@ test('the old world line instructions for the retired notification tool are remo
   const legacy = '## 世界线\n- 想找{{partner}}（分享好玩的东西、无聊了想聊天），就在这里直接说，再用 reach_out 把这句话送到{{partner}}面前。\n闹钟在家里响；找{{partner}}（reach\\_out）只有家里能用。\n- 这一段是我写的。';
   assert.equal(renderWorldPrompt({ names, life }, legacy, undefined, true), '## 世界线\n闹钟在家里响。\n- 这一段是我写的。');
 });
-test('an unnamed companion is TA and the partner 伙伴; a template file replaces the shipped one, an unreadable one falls back', async t => {
-  assert.deepEqual(worldNames({}), { companion: 'TA', partner: '伙伴' });
-  assert.deepEqual(worldNames({ companionName: ' 鲸鲸 ', partnerName: '' }), { companion: '鲸鲸', partner: '伙伴' });
+test('unnamed people default to TA and named people retain their names; template overrides remain supported', async t => {
+  assert.deepEqual(worldNames({}), { companion: 'TA', partner: 'TA' });
+  assert.deepEqual(worldNames({ companionName: ' 鲸鲸 ', partnerName: '' }), { companion: '鲸鲸', partner: 'TA' });
+  assert.equal(worldNames({ partnerName: ' 阿明 ' }).partner, '阿明');
   const dir = await tempDir(t);
   assert.deepEqual(readTemplate(join(dir, 'missing.md')), { text: shipped });
   await writeFile(join(dir, 'mine.md'), '我的模板 {{name}}\n');
