@@ -1171,12 +1171,13 @@ export function createQqNativeModule(deps: {
         else if (kind === 'user' || kind === 'dsh-world-life') { turns.delete(session.id); return; }
       }
       if (event.type === 'assistant/message') {
-        const content = event.data.message.content;
-        const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
-        if (text) turn.said = text;
+        const { content } = event.data.message;
+        turn.said = event.data.interrupted || content.some(block => block.type === 'tool-call') ? ''
+          : content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
       }
       if (event.type !== 'turn/end') return;
       turns.delete(session.id);
+      if (event.data.reason.kind !== 'completed') return;
       const config = settings();
       const owner = ownRecipient(config);
       // 「歇着」「收工」这种也是话：面板上有开关，她歇着的时候可以不吵人。
