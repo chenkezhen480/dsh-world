@@ -87,7 +87,7 @@ test('the shipped template: room, diary, 我, world line and ask-first rules, wi
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
   assert.match(home, /## 我\n我眼中的自己写在 S\.md（每次最多读前 5000 字）。[\s\S]*\* \*\*性子\*\*：[\s\S]*\* \*\*喜欢和不喜欢\*\*：[\s\S]*\* \*\*说话方式\*\*：[\s\S]*\* \*\*生活方式\*\*：[\s\S]*\* \*\*和伙伴的关系\*\*：[\s\S]*\* \*\*自我描述\*\*：[\s\S]*某天的经历和感受写进日记，以后一直要照着过、要记住的自己放进这里。\n/);
   assert.match(home, /## 日记\n[^\n]*用第一人称记下想留住的具体片段[^\n]*旧日记不会自动带进对话/);
-  assert.doesNotMatch(home, /occurredAt|coverage|JSONL|目录\.md|固定分成六段|每段 800 字|\{\{name\}\}/i);
+  assert.doesNotMatch(home, /occurredAt|coverage|JSONL|目录\.md|固定分成六段|每段 800 字|忌讳什么|\{\{name\}\}/i);
 
   const away = renderWorldPrompt({ names: { companion: '小鱼', partner: '阿明' }, life }, shipped, { file: 'S.md' }, false);
   assert.match(away, /我的家在「小鱼的家」。[^\n]*到点会在家里提醒我/); assert.match(away, /这些事先问阿明/);

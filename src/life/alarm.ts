@@ -121,13 +121,13 @@ export function reviewWindow(day: string, timeZone: string): { from: number; to:
 /** Where her day is written down; a file that does not exist is left out. */
 export interface ReviewFiles {
   from: number; to: number; hasConversations: boolean; conversations?: string; activity?: string;
-  diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string;
+  diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string; quiet?: boolean;
 }
 /** The evening look back: the day, where to read it, and her 「我」 to rewrite if she has changed. */
 export function reviewText(review: Review, now: Date, files: ReviewFiles, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
   const base = { wikiCatalogMaxChars: String(DEFAULT_WIKI_CATALOG_MAX_CHARS), ...extra, timeZone, fallbackWakeTime };
   const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
-  return withTail(fillMessage(messages, '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
+  return withTail(fillMessage(messages, files.quiet ? '清静回顾' : '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
 }
 function lateNotice(late: number, messages: AlarmMessages, values: Record<string, string>): string {
   return late >= LATE_NOTICE_MS ? fillMessage(messages, '晚到说明', { ...values, lateBy: formatDuration(late) }) : '';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -412,13 +413,14 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   const pending = (worldDir: string) => writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-25T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
   let gaps: string | undefined = '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 林子（可以改指已有页、去掉无用链接，值得单独记的再建页）。整理认识时顺手处理。';
   let wikiCatalogMaxChars = 3000;
-  const shipped = await setup(t, () => textResponse('想想今天'), { before: pending, reviewContext: () => gaps, wikiCatalogMaxChars: () => wikiCatalogMaxChars });
+  const shipped = await setup(t, () => textResponse('想想今天'), { before: pending, reviewHasConversations: () => true, reviewContext: () => gaps, wikiCatalogMaxChars: () => wikiCatalogMaxChars });
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
   assert.match(text, /\n3\. 认识。用 memory_find 翻这一天的聊天和日记[^\n]*再看 [^ ]*room[\\/]认识[^\n]*目录\.md 简要说明各页讲什么，全篇 3000 字以内/);
   assert.match(text, /每页占一行（50 字以内），顺手带上外号\/别称、关键地点或没了结的小事当线索/);
-  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错，也有具体、值得记住的认识，才单独建页[^\n]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
+  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[^\n]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[^\n]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
+  assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
   assert.match(text, /\n4\. 笔记。下次开口前该记得的事实用 note_add 补到 [^ ]*room[\\/]note\.md[^\n]*有变化再记一条并写明以新的为准/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
@@ -429,7 +431,7 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   assert.match(JSON.stringify(latest), /全篇 2500 字以内/);
   assert.doesNotMatch(JSON.stringify(latest), /认识页的情况/, 'a whole wiki adds nothing');
   gaps = '认识页的情况：有 2 页，还没有目录.md。整理认识时顺手处理。';
-  const own = await setup(t, () => textResponse('想想今天'), { before: async worldDir => { await pending(worldDir); await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n我自己的回顾措辞。\n'); }, reviewContext: () => gaps });
+  const own = await setup(t, () => textResponse('想想今天'), { before: async worldDir => { await pending(worldDir); await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n我自己的回顾措辞。\n'); }, reviewHasConversations: () => true, reviewContext: () => gaps });
   await createAgent(own.ctx, 'home-0'); await own.start();
   own.timers.advance(11 * 3_600_000); await own.idle();
   assert.match(textOf(own.requests[0]!), /我自己的回顾措辞。[\s\S]*认识页的情况：有 2 页，还没有目录\.md/);
@@ -507,6 +509,7 @@ test('the world is told when the evening look back has been handed to her, and f
   const told: string[] = [];
   let held: { ctx: Awaited<ReturnType<typeof setup>>['ctx']; requests: unknown[] } | undefined, requestsWhenIdle = -1;
   const s = await setup(t, () => textResponse('想想今天'), {
+    reviewHasConversations: () => true,
     // What the console's apply-and-compact relies on: asked for right now, whenIdle still holds until her look back has run.
     afterReview: () => { told.push('review'); void held!.ctx.agents.get(SessionId('home-0'))!.whenIdle().then(() => { requestsWhenIdle = held!.requests.length; }); },
     before: async worldDir => {
@@ -588,7 +591,7 @@ test('the reviewed day uses local midnight at both ends across a daylight saving
 });
 test('new review and morning times from the console move what is pending at once; an alarm of her own stays', async t => {
   const schedule = { review: '23:00', wake: '09:00' };
-  const s = await setup(t, () => textResponse('好'), { schedule });
+  const s = await setup(t, () => textResponse('好'), { schedule, reviewHasConversations: () => true });
   await s.start();
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   Object.assign(schedule, { review: '22:00', wake: '07:30' });
@@ -611,11 +614,13 @@ test('new review and morning times from the console move what is pending at once
 test('a look back missed while the app was closed comes late, for the day it belongs to', async t => {
   const s = await setup(t, () => textResponse('补上'), { before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', review: { at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' } }));
+    await mkdir(join(worldDir, 'activity'), { recursive: true });
+    await writeFile(join(worldDir, 'activity', '2026-10-22.jsonl'), '{"tool":"read"}\n');
   } });
   await createAgent(s.ctx, 'home-0');
   await s.start();
   const text = textOf(s.requests[0]!);
-  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有可翻的聊天记录[\s\S]*（晚了 13 小时/);
+  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有可翻的聊天记录[\s\S]*做过的事在 [^\n]*2026-10-22\.jsonl[\s\S]*（晚了 13 小时/);
   assert.match(text, /from 写 2026-10-22T00:00:00\+09:00，to 写 2026-10-23T00:00:00\+09:00/);
   assert.ok(!text.includes('改之前的那份'), 'no 「我」 yet, nothing kept');
   assert.deepEqual(s.store.read().review, { at: '2026-10-23T14:00:00.000Z', day: '2026-10-23' }, 'the next one is tonight');
@@ -627,7 +632,7 @@ test('she can edit an old diary after its late look back ends', async t => {
     const last = request.messages.at(-1)!, asked = last.role === 'user' ? JSON.stringify(last.content) : '';
     const call = asked.includes('回头看看 2026-10-22') ? 'during' : asked.includes('再改一下昨天的') ? 'after' : undefined;
     return call ? toolCall(call === 'during' ? 'write' : 'edit', { file_path: join(s.worldDir, 'diary', '2026-10-22.md') }, call) : textResponse('好');
-  }, { before: async worldDir => {
+  }, { reviewHasConversations: () => true, before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', review: { at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' } }));
   } });
   for (const name of ['write', 'edit']) {
@@ -638,6 +643,29 @@ test('she can edit an old diary after its late look back ends', async t => {
   assert.deepEqual(written, ['write']);
   home.followup(userMessage('再改一下昨天的')); await s.idle();
   assert.deepEqual(written, ['write', 'edit']);
+});
+test('a quiet day with no chat and no activity gets a light note without self, wiki gaps, or compaction', async t => {
+  let afterCalls = 0;
+  const s = await setup(t, () => textResponse('嗯，晚安'), {
+    afterReview: () => { afterCalls++; },
+    reviewContext: () => '认识页的情况：有 2 页，还没有目录.md。',
+    before: async worldDir => {
+      await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-24T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
+      await mkdir(join(worldDir, 'room'), { recursive: true });
+      await writeFile(join(worldDir, 'room', 'self.md'), '我是早上的我');
+      await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n自定义完整回顾。\n');
+    },
+  });
+  await createAgent(s.ctx, 'home-0'); await s.start();
+  s.timers.advance(11 * 3_600_000); await s.idle();
+  const text = textOf(s.requests[0]!);
+  assert.match(text, /【我的时间】2026-10-23 今天挺清静，有想记的就往 [^\n]*diary 随手写两句，没有就睡。/);
+  assert.doesNotMatch(text, /自定义完整回顾|1\. 日记|2\. 我|3\. 认识|4\. 笔记|认识页的情况/);
+  assert.equal(afterCalls, 0);
+  assert.equal(existsSync(join(s.worldDir, 'room', 'self.history', '2026-10-23.md')), false);
+  assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
+  const reviewMessage = s.requests[0]!.messages.find(message => message.source?.kind === 'dsh-world-life');
+  assert.equal((reviewMessage?.source as { reviewWake?: true } | undefined)?.reviewWake, true);
 });
 test('started again from the console, a home without an alarm of her own is told she is back; one with her alarm waits for it', async t => {
   const back = await setup(t, () => textResponse('回来了'), { before: existingHome() });

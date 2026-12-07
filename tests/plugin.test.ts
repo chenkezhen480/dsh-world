@@ -11,7 +11,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUserMessage, isAgentLoopRequest, LlmAdapter, LlmError, ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
-import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session';
+import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
@@ -1975,4 +1975,78 @@ test('a session only archived in the host keeps its resume point', async t => {
   assert.equal(errors.length, 0);
   const after = createArchiveStore({ ...config, root });
   try { assert.deepEqual(after.sourcePage(''), ['shelved']); } finally { after.close(); }
+});
+test('pure review turns skip archiving assistant text while alarm turns and partner-interrupted reviews keep theirs across replays', async t => {
+  let step = 0;
+  let reachedTool!: () => void;
+  const atTool = new Promise<void>(resolve => { reachedTool = resolve; });
+  let releaseTool!: () => void;
+  const holdTool = new Promise<void>(resolve => { releaseTool = resolve; });
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* () {
+    step++;
+    if (step === 3) {
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: '先翻一下' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '先翻一下' } };
+      const call = { type: 'tool-call' as const, id: ToolCallId('c1'), name: 'pause_review', arguments: '{}' };
+      yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 1, id: call.id, name: call.name, argumentsDelta: call.arguments };
+      yield { type: 'block-end', index: 1, block: call };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse(`reply-${step}`);
+  });
+  ctx.tools.register(defineTool({ name: 'pause_review', description: 'pause', parameters: {}, output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: v }] }, execute: async () => { reachedTool(); await holdTool; return 'ok'; } }));
+  let store = createArchiveStore({ ...config, root });
+  let world = createWorldRuntime(ctx, config, store);
+  await world.start();
+  const closed = { done: false };
+  cleanup.push(async () => { if (!closed.done) { await world.stop(); store.close(); } });
+  const options = { provider: 'test', model: 'test' };
+  const homeHandle = await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: options });
+  const home = homeHandle.agent;
+
+  // 1. Normal alarm wake: proactive assistant reply is archived.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】早上了' }] }));
+  await home.whenIdle(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), [['assistant', 'reply-1']]);
+
+  // 2. Pure review wake: closing monologue is skipped.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】回顾一下' }] }));
+  await home.whenIdle(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), [['assistant', 'reply-1']]);
+
+  // 3. Review wake interrupted mid-turn by partner: pre-partner step stays skipped; partner message + post-partner reply are archived.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】再回顾' }] }));
+  await atTool;
+  home.steer(user('还没睡呀？'));
+  releaseTool();
+  await home.whenIdle(); await world.flush();
+  const live = (await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]);
+  assert.deepEqual(live, [['assistant', 'reply-4'], ['user', '还没睡呀？'], ['assistant', 'reply-1']]);
+
+  // 4. Restart mid-review: persisted turnFlags=1 survives across restart and still skips the subsequent assistant message.
+  const seq0 = home.session.seq;
+  await homeHandle.dispose();
+  await world.stop();
+  const log = await ctx.sessionPersistence.open(SessionId('home'), 'write');
+  const nextTurn = 4;
+  await log.append([
+    { type: 'turn/start', seq: SessionSeq(seq0), time: Date.now(), data: { turn: nextTurn } },
+    { type: 'user/message', seq: SessionSeq(seq0 + 1), time: Date.now(), surfaceOp: 'append', data: createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】重启前回顾' }] }) },
+  ]);
+  await log.flush(); await log.close();
+  world = createWorldRuntime(ctx, config, store); await world.start(); await world.flush(); await world.stop();
+  assert.equal(store.progress('home').turnFlags, 1);
+  const log2 = await ctx.sessionPersistence.open(SessionId('home'), 'write');
+  await log2.append([
+    { type: 'assistant/message', seq: SessionSeq(seq0 + 2), time: Date.now(), surfaceOp: 'append', data: { turn: nextTurn, step: 1, message: { role: 'assistant', id: 'm-replay-skip' as never, source: { kind: 'model', provider: 'test', model: 'test' }, content: [{ type: 'text', text: '重启后回顾独白' }] }, stream: [] } },
+    { type: 'turn/end', seq: SessionSeq(seq0 + 3), time: Date.now(), data: { turn: nextTurn, reason: { kind: 'completed' } } },
+  ]);
+  await log2.flush(); await log2.close();
+  world = createWorldRuntime(ctx, config, store); await world.start(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), live);
+  closed.done = true; await world.stop(); store.close();
+  assert.equal(errors.length, 0);
 });

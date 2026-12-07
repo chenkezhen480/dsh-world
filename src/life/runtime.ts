@@ -111,7 +111,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   const selfMaxChars = () => deps.selfMaxChars?.() ?? config.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS;
   const wikiCatalogMaxChars = () => deps.wikiCatalogMaxChars?.() ?? config.wikiCatalogMaxChars ?? DEFAULT_WIKI_CATALOG_MAX_CHARS;
   const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()), wikiCatalogMaxChars: String(wikiCatalogMaxChars()) });
-  const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
+  const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
   /** Into her home at its next step; the host's checkpoint before that step's request makes it durable. */
   const steerIn = (agent: Agent, message: string | UserMessage) => admit(includes, agent).steer(typeof message === 'string' ? lifeMessage(message) : message);
   /** Steered in and flushed at once, for a word the plugin then watches through to its step. */
@@ -298,13 +298,13 @@ export function createLifeRuntime(deps: LifeDeps) {
    * A message of the plugin's own, taken off the schedule while it is sent and put back if it fails: it backs
    * off like an alarm. It counts once its turn starts a step.
    */
-  async function sayOwn(what: string, source: WakeRecord['source'], scheduledAt: string, job: PendingWake['job'], take: () => void, putBack: () => void, text: (now: Date) => string, delivered?: () => void): Promise<void> {
+  async function sayOwn(what: string, source: WakeRecord['source'], scheduledAt: string, job: PendingWake['job'], take: () => void, putBack: () => void, text: (now: Date, agent: Agent) => string, delivered?: () => void, flags?: { reviewWake?: true }): Promise<void> {
     try {
       const agent = await home.open();
       if (stopped) return;
       take();
       const now = clock();
-      const message = lifeMessage(text(now));
+      const message = lifeMessage(text(now, agent), flags);
       expect(agent, message, what, scheduledAt, source, job, now);
       await sendWake(agent, message);
     } catch (error) {
@@ -333,24 +333,29 @@ export function createLifeRuntime(deps: LifeDeps) {
    * the template says, for her to mend while she tidies her pages.
    */
   async function lookBack(review: Review): Promise<void> {
-    const wiki = await optionalFacts(deps.reviewContext, 'review-facts', '回顾附加的认识页情况');
+    const existing = (dir: string) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
+    const range = reviewWindow(review.day, timeZone);
+    const hasConversations = deps.reviewHasConversations(range.from, range.to);
+    const activity = existing('activity');
+    const quiet = !hasConversations && !activity;
+    const wiki = quiet ? undefined : await optionalFacts(deps.reviewContext, 'review-facts', '回顾附加的认识页情况');
     let snapshot: string | undefined;
     const take = () => {
-      try { snapshot = keepSelfCopy(options.selfFile, review.day); faults.clear('snapshot'); }
-      catch (error) { faults.set('snapshot', `「我」没能留底：${errorText(error)}`); ctx.logger.error(error); }
+      if (!quiet) {
+        try { snapshot = keepSelfCopy(options.selfFile, review.day); faults.clear('snapshot'); }
+        catch (error) { faults.set('snapshot', `「我」没能留底：${errorText(error)}`); ctx.logger.error(error); }
+      }
       delete state.roomSilence;
       state.review = nextReview(clock(), timeZone, options.schedule().review);
     };
-    const existing = (dir: string) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
     return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, now => {
-      const range = reviewWindow(review.day, timeZone);
       const text = reviewText(review, now, {
-        ...range, hasConversations: deps.reviewHasConversations(range.from, range.to),
-        ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
+        ...range, hasConversations, quiet,
+        ...withValue('conversations', existing('conversations')), ...withValue('activity', activity), ...withValue('snapshot', snapshot),
         diaryDir: options.diaryDir, selfFile: options.selfFile, ...withValue('wikiDir', options.wikiDir), ...withValue('noteFile', options.noteFile),
       }, timeZone, wake(), alarmMessages(), templateValues());
       return wiki ? `${text}\n\n${wiki}` : text;
-    }, () => deps.afterReview?.());
+    }, quiet ? undefined : () => deps.afterReview?.(), { reviewWake: true });
   }
   /** An optional facts line never holds up what it follows: a failure or a wait past the limit is a fault and the message goes without it. */
   async function optionalFacts<T>(get: (() => T | Promise<T>) | undefined, key: string, what: string): Promise<T | undefined> {
