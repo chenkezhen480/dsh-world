@@ -8,7 +8,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createMemory } from '../src/memory.ts';
-import { createNotes, LOOK_BACK } from '../src/notes.ts';
+import { createNotes } from '../src/notes.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
 
@@ -87,20 +87,23 @@ test('a rebuilt memory block uses the two limits independently, including zero',
   assert.doesNotMatch(notesOnly, /这是我最近的聊天记录/);
 });
 
-test('the reminder comes before his words on every turn, not on her own turns, and is never archived', async t => {
+test('the reminder opens each request, including her alarm turns, and is never archived', async t => {
   const { open, say, store, errors } = await world(t, 100);
   const home = await open('home');
   const first = await say(home, user('在吗'));
   assert.deepEqual(kinds(first).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
-  assert.equal(textOf(first.messages.at(-3)!), LOOK_BACK);
+  const reminder = '对话里的关键词不清楚的话，一定要通过memory_find去更早的记忆里找找，别凭印象回答';
+  assert.equal(textOf(first.messages.at(-3)!), reminder);
   const second = await say(home, user('还在'));
   assert.deepEqual(second.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
   assert.deepEqual(kinds(second).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
+  assert.equal(textOf(second.messages.at(-3)!), reminder);
   const own = await say(home, createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '【我的时间】到点了' }] }));
-  assert.equal(kinds(own).filter(kind => kind === 'dsh-world-look-back').length, 2, 'her own alarm turn goes without it');
+  assert.deepEqual(kinds(own).slice(-3), ['dsh-world-look-back', 'dsh-world-life', 'time-context']);
+  assert.equal(textOf(own.messages.at(-3)!), reminder);
   const archived = (await store.readPage({ limit: 50 })).records.map(record => record.content).join('\n');
   assert.match(archived, /在吗/);
-  assert.doesNotMatch(archived, /笔记中没有的/);
+  assert.ok(!archived.includes(reminder));
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
 
