@@ -24,8 +24,9 @@ function fakeActions() {
     mergePrompts: items => { calls.push(`merge:${JSON.stringify(items)}`); return undefined; },
     undoPromptMerge: () => { calls.push('merge-undo'); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
-    prompts: () => ({ persona, selfMaxChars: 5000, worldPrompt: { text: 'T', custom: false } }),
+    prompts: () => ({ persona, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false } }),
     setSelfMaxChars: maxChars => maxChars,
+    setWikiCatalogMaxChars: maxChars => maxChars,
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
     saveWorldPrompt: text => { calls.push(`world:${text}`); },
     setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
@@ -547,6 +548,22 @@ test('saving the self limit validates the input and overrides profile settings a
   assert.deepEqual((await save(3200)).body, { ok: true, selfMaxChars: 3200 });
   for (const invalid of [0, -1, 1.5, '3200', null]) assert.equal((await save(invalid)).status, 400);
   assert.equal(createWorldSwitch(dir, 'workspace', '09:00', configured).selfMaxChars(), 3200);
+});
+
+test('the wiki catalog limit defaults to 3000 and can be saved independently of the self limit', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(createWorldSwitch(dir).wikiCatalogMaxChars(), 3000);
+  const configured = { selfMaxChars: 7200, wikiCatalogMaxChars: 4000 };
+  const power = createWorldSwitch(dir, 'workspace', '09:00', configured);
+  const actions = { ...fakeActions().actions, setWikiCatalogMaxChars: power.setWikiCatalogMaxChars };
+  const prefix = '/dsh-world/worlds/fish';
+  const save = (wikiCatalogMaxChars: unknown) => handleConsole(prefix, sources, actions, { method: 'POST', url: prefix + '/console/wiki-catalog-limit', body: { wikiCatalogMaxChars }, write: true });
+  assert.equal(power.wikiCatalogMaxChars(), 4000);
+  assert.deepEqual((await save(2500)).body, { ok: true, wikiCatalogMaxChars: 2500 });
+  for (const invalid of [0, -1, 1.5, '2500', null]) assert.equal((await save(invalid)).status, 400);
+  const reloaded = createWorldSwitch(dir, 'workspace', '09:00', configured);
+  assert.equal(reloaded.wikiCatalogMaxChars(), 2500);
+  assert.equal(reloaded.selfMaxChars(), 7200);
 });
 
 test('the cold-session hours are kept in world.json, default to 24 and survive a restart (#36)', t => {

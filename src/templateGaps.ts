@@ -57,7 +57,7 @@ const hasWords = (text: string) => text.split('\n').filter(line => !HEADING.test
  * never told as missing; it is told as renamed, for her template to follow or not.
  */
 const RENAMED: Readonly<Record<string, { from: string; note: string }>> = {
-  我: { from: '我是谁', note: '「我是谁」这一段现在叫「我」；里面固定的六段，「生活习惯」现在叫「生活方式」。' },
+  我: { from: '我是谁', note: '「我是谁」这一段现在叫「我」。' },
 };
 
 /**

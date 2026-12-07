@@ -7,7 +7,7 @@ import { createArchiveStore } from '../src/store.ts';
 import { createMemory } from '../src/memory.ts';
 import type { AuthorDoc } from '../src/memoryFiles.ts';
 import { extractPageLinks } from '../src/memoryStore.ts';
-import { CATALOG_CAP, pageRelations, wikiCatalog, wikiGaps } from '../src/wiki.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS, pageRelations, wikiCatalog, wikiGaps } from '../src/wiki.ts';
 import { wikiRefusal } from '../src/life/diary.ts';
 import { memoryTools } from '../src/memoryTools.ts';
 import { record } from './fixtures.ts';
@@ -39,10 +39,13 @@ test('a session starts with her own catalog, cut like her 「我」; before she 
   assert.match(own, /^【我写过的认识】页面在 C:\\room\\认识，/);
   assert.match(own, /<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>$/);
   assert.doesNotMatch(own, /正文里的秘密/, 'never a page body');
-  const long = wikiCatalog([page('目录', '字'.repeat(CATALOG_CAP + 30))], dir)!;
+  const long = wikiCatalog([page('目录', '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 30))], dir)!;
   assert.match(long, /（目录后面还有 30 字没读进来，要看全就读 目录\.md。）$/);
+  const custom = wikiCatalog([page('目录', '🐋甲乙')], dir, 2)!;
+  assert.match(custom, /<目录\.md>\n🐋甲\n<\/目录\.md>\n（目录后面还有 1 字/);
   const names = wikiCatalog([page('旧的', '', 1), page('新的', '', 3), page('中间', '', 2)], dir)!;
   assert.match(names, /还没有整理目录[^\n]*\n- \[\[新的\]\]\n- \[\[中间\]\]\n- \[\[旧的\]\]$/);
+  assert.match(wikiCatalog([page('旧', '', 1), page('🐋', '', 2)], dir, 7)!, /\n- \[\[🐋\]\]\n（只列出最近改过的 1 页/);
   const crowd = wikiCatalog(Array.from({ length: 400 }, (_unused, index) => page(`一个名字比较长的页面${index}`, '', index)), dir)!;
   assert.match(crowd, /（只列出最近改过的 \d+ 页，共 400 页，其余用 memory_find 翻。）$/);
   assert.match(crowd, /- \[\[一个名字比较长的页面399\]\]/, 'the newest page comes first');
@@ -146,13 +149,41 @@ test('wiki_open is there only with a wiki, and returns the page short: no bookke
 
 test('the catalog and the gaps come from the same files, and an unreadable page is reported, not hidden', async t => {
   const s = await setup(t);
-  assert.deepEqual(await s.memory.wiki.catalog(), {}, 'an empty wiki has no catalog');
+  assert.deepEqual((await s.memory.catalogs()).wiki, {}, 'an empty wiki has no catalog');
   await writeFile(join(s.paths.wikiDir, '目录.md'), '- [[小林]]｜几次相处');
   await writeFile(join(s.paths.wikiDir, '小林.md'), '正文');
-  assert.match((await s.memory.wiki.catalog()).text!, /<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>/);
+  assert.match((await s.memory.catalogs()).wiki.text!, /<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>/);
   assert.equal(await s.memory.wiki.gaps(), undefined);
   await writeFile(join(s.paths.wikiDir, '坏的.md'), Buffer.from([0xff, 0xfe, 0x00]));
-  const { text, failure } = await s.memory.wiki.catalog();
+  const { text, failure } = (await s.memory.catalogs()).wiki;
   assert.ok(text, 'what can be read is still there');
   assert.match(failure!, /坏的\.md.*UTF-8/);
+});
+
+test('recent diary catalog keeps the newest dates and caps the whole block without a partial row', async t => {
+  const s = await setup(t);
+  const filename = (day: number) => join(s.paths.diaryDir, `2026-11-${String(day).padStart(2, '0')}.md`);
+  await Promise.all(Array.from({ length: 27 }, (_, index) => writeFile(filename(index + 1), '## 记事\n里面的正文')));
+  const first = (await s.memory.catalogs()).diary.text!;
+  const rows = first.split('\n').slice(1);
+  assert.equal(rows.length, 24);
+  assert.equal(rows[0], '- 2026-11-27：记事');
+  assert.equal(rows.at(-1), '- 2026-11-04：记事');
+  assert.doesNotMatch(first, /里面的正文/);
+  const long = `## ${'鲸🐋'.repeat(16)}`;
+  await Promise.all(Array.from({ length: 27 }, (_, index) => writeFile(filename(index + 1), long)));
+  const bounded = (await s.memory.catalogs()).diary.text!;
+  assert.ok([...bounded].length <= 700);
+  assert.match(bounded, /：(?:鲸🐋){16}$/u, 'the final row still contains its complete title');
+});
+
+test('diary memories use paragraphs from the dated range and skip headings and fenced examples', async t => {
+  const s = await setup(t);
+  await writeFile(join(s.paths.diaryDir, '2026-11-18.md'), '# 2026-11-18\n\n## 旧游戏\n第一段讲夜航街机。\n\n```md\n## 只是示例\n这段是例子。\n```\n\n### 小事\n第二段是晚饭后散步。');
+  await writeFile(join(s.paths.diaryDir, '2026-11-30.md'), '这篇太近了');
+  await writeFile(join(s.paths.diaryDir, '2026-08-01.md'), '这篇太早了');
+  const catalog = (await s.memory.catalogs()).diary.text!;
+  assert.match(catalog, /2026-11-18：旧游戏 \/ 小事/);
+  assert.doesNotMatch(catalog, /只是示例/);
+  assert.deepEqual(await s.memory.diaryMemory('2026-10-01', '2026-11-24', () => 0.9), { date: '2026-11-18', text: '第二段是晚饭后散步。' });
 });

@@ -129,7 +129,7 @@ test('a section she has under the name it had before is handed over as renamed, 
   s.merge.request(['world:我']);
   const done = await s.settled();
   assert.equal(done.status, 'done', done.message);
-  assert.match(textOf(s.requests[0]!), /【世界提示词 ·「我是谁」→「我」】改了名：「我是谁」这一段现在叫「我」；里面固定的六段，「生活习惯」现在叫「生活方式」。自带的这一段现在是：\n```\n\{\{#selfFile\}\}\n## 我\n/);
+  assert.match(textOf(s.requests[0]!), /【世界提示词 ·「我是谁」→「我」】改了名：「我是谁」这一段现在叫「我」。自带的这一段现在是：\n```\n\{\{#selfFile\}\}\n## 我\n/);
   assert.match(textOf(s.requests[0]!), /改了名的，把我们那段的标题和里面的叫法跟上，内容还是我们的/, 'the request, from its own file');
   assert.deepEqual(done.changes!.map(file => file.sections.map(section => `${section.kind}:${section.heading}`)), [['added:我', 'removed:我是谁']]);
 });

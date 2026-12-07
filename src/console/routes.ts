@@ -10,7 +10,7 @@ import { isDiaryDate, type DiaryDatePage } from '../life/diary.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
 import { errorText } from '../faults.ts';
-import { validSelfMaxChars } from '../self.ts';
+import { validMaxChars } from '../self.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
@@ -40,11 +40,12 @@ export interface ConsoleActions {
   /** Puts the templates back as they were before her last merge; returns a refusal, if any. */
   undoPromptMerge(): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; selfMaxChars: number; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
+  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
   savePersona(persona: Partial<Persona>): void;
   /** An empty text goes back to the shipped template. */
   saveWorldPrompt(text: string): void;
   setSelfMaxChars(maxChars: number): number;
+  setWikiCatalogMaxChars(maxChars: number): number;
   roomActivity?(client: string, sequence: number, active: boolean): void;
   setTurnPrompt(text: string): string;
   /** CNY a day for her home; undefined removes the limit. */
@@ -137,8 +138,14 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/self-limit': {
       const maxChars = body?.selfMaxChars;
-      if (!validSelfMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
+      if (!validMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
       try { return ok({ ok: true, selfMaxChars: actions.setSelfMaxChars(maxChars) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
+    case '/console/wiki-catalog-limit': {
+      const maxChars = body?.wikiCatalogMaxChars;
+      if (!validMaxChars(maxChars)) return bad('「认识目录」注入上限必须是正整数');
+      try { return ok({ ok: true, wikiCatalogMaxChars: actions.setWikiCatalogMaxChars(maxChars) }); }
       catch (error) { return bad(errorText(error)); }
     }
     case '/console/turn-prompt': {

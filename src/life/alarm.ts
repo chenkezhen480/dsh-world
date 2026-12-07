@@ -1,4 +1,5 @@
 import { formatLocalTime } from '../timeContext.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import type { Alarm, Review } from './types.ts';
 import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
 
@@ -117,7 +118,7 @@ export interface ReviewFiles {
 }
 /** The evening look back: the day, where to read it, and her 「我」 to rewrite if she has changed. */
 export function reviewText(review: Review, now: Date, files: ReviewFiles, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
-  const base = { ...extra, timeZone, fallbackWakeTime };
+  const base = { wikiCatalogMaxChars: String(DEFAULT_WIKI_CATALOG_MAX_CHARS), ...extra, timeZone, fallbackWakeTime };
   const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
   return withTail(fillMessage(messages, '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
 }

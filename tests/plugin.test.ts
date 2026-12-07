@@ -234,16 +234,19 @@ for (const restart of ['same', 'other-scope', 'cold'] as const) test(`a DSH rest
   }
 });
 
-test('a session starts with her wiki catalog before the recent chat, never a page body, and keeps it until the next refresh', async t => {
+test('a session keeps its wiki and diary catalogs until the next memory refresh', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
   hostTime(ctx);
   const wikiDir = join(root, 'room', '认识'); await mkdir(wikiDir, { recursive: true });
+  const diaryDir = join(root, '日记'); await mkdir(diaryDir);
   await writeFile(join(wikiDir, '小林.md'), 'PAGE_BODY_SENTINEL 第一次见他觉得有点冷淡');
   await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜几次相处');
+  const diary = join(diaryDir, '2026-10-23.md');
+  await writeFile(diary, '# 2026-10-23\n## 夜航街机\nDIARY_BODY_SENTINEL 不注入正文\n### 夜市\n补记');
   const store = createArchiveStore({ ...config, root });
   const { createMemory } = await import('../src/memory.ts');
-  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir }, visible: () => true });
+  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir, diaryDir }, visible: () => true });
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const open = async (id: string) => (await ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -253,18 +256,20 @@ test('a session starts with her wiki catalog before the recent chat, never a pag
   first.followup(user('小林最近怎么样')); await first.whenIdle();
   const blocks = recall(requests.at(-1)!);
   assert.equal(blocks.length, 1, 'nothing archived yet: the catalog alone makes the block');
-  assert.match(textOf({ messages: blocks } as GenerateOptions), /^【我写过的认识】[\s\S]*<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>$/);
-  assert.doesNotMatch(textOf(requests.at(-1)!), /PAGE_BODY_SENTINEL/, 'a name in her message pulls in no page');
+  assert.match(textOf({ messages: blocks } as GenerateOptions), /^【我写过的认识】[\s\S]*<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>\n\n【最近的日记】[^\n]*\n- 2026-10-23：夜航街机 \/ 夜市$/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /PAGE_BODY_SENTINEL|DIARY_BODY_SENTINEL/);
   await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜改过的目录');
+  await writeFile(diary, '# 2026-10-23\n修改后散文开头，记录这天的小事和市场');
   first.followup(user('再说说小林')); await first.whenIdle();
   assert.deepEqual(recall(requests.at(-1)!).map(message => message.id), blocks.map(message => message.id), 'the same catalog until the next refresh');
-  assert.doesNotMatch(textOf(requests.at(-1)!), /改过的目录/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /改过的目录|修改后散文开头/);
 
   await store.commitRecords([record('wiki-seed', { content: 'CHAT_SEED_LINE' })]);
   const second = await open('wiki-second');
   second.followup(user('早')); await second.whenIdle();
   const both = textOf({ messages: recall(requests.at(-1)!) } as GenerateOptions);
   assert.ok(both.indexOf('改过的目录') >= 0 && both.indexOf('改过的目录') < both.indexOf('CHAT_SEED_LINE'), 'a new session reads the catalog as it is now, ahead of the chat');
+  assert.match(both, /【最近的日记】[^\n]*\n- 2026-10-23：修改后散文开头/);
   assert.deepEqual(world.faults(), []); assert.deepEqual(errors, []);
 });
 
@@ -275,13 +280,13 @@ test('a wiki that cannot be read is a fault and leaves the recent chat in the bl
   await store.commitRecords([record('wiki-fault-seed', { content: 'CHAT_STILL_HERE' })]);
   const { createMemory } = await import('../src/memory.ts');
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir: join(root, 'wiki') }, visible: () => true });
-  const memory = { ...real, wiki: { ...real.wiki, catalog: async () => { throw new Error('磁盘读不了'); } } };
+  const memory = { ...real, catalogs: async () => ({ wiki: { failure: '磁盘读不了' }, diary: {} }) };
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('wiki-fault'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   agent.followup(user('早')); await agent.whenIdle();
   assert.match(textOf(requests.at(-1)!), /CHAT_STILL_HERE/);
-  assert.ok(world.faults().some(fault => /认识页的目录没能读出来：磁盘读不了/.test(fault)), world.faults().join('|'));
+  assert.ok(world.faults().some(fault => /认识页没能全部读到：磁盘读不了/.test(fault)), world.faults().join('|'));
 });
 
 test('memory refresh in a long history lands the fresh block at the tail, not where the old block sat (#21)', async t => {
@@ -571,7 +576,7 @@ test('the configured self character limit caps the request and replaces the old 
   const system = textOf({ ...requests[0]!, messages: requests[0]!.messages.filter(message => message.role === 'system') });
   assert.match(system, /全篇 3 字以内/);
   assert.match(system, /<我\.md>\n鲸🐋潮\n<\/我\.md>\n（后面还有 4 字没读进来/);
-  assert.doesNotMatch(system, /5000 字以内|不该读到/);
+  assert.doesNotMatch(system, /800 字以内|5000 字以内|不该读到/);
 });
 test('the bundled patch inserts the row enabled', async () => {
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
@@ -758,7 +763,12 @@ test('the console applies saved settings without compacting, and compacts only o
   const { routes } = provideLifeHost(ctx);
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
-  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 5000);
+  const prompts = '/dsh-world/worlds/fish/console/prompts';
+  assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 5000);
+  assert.equal((await consoleGet(routes, prompts)).wikiCatalogMaxChars, 3000);
+  const wikiDir = join(root, 'worlds/fish/room/认识');
+  await mkdir(wikiDir, { recursive: true });
+  await writeFile(join(wikiDir, '目录.md'), '旧认识目录还保留全篇');
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '小鱼', 性格: 'OLD_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'OLD_WORLD {{name}} {{homeTitle}} {{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
@@ -770,13 +780,16 @@ test('the console applies saved settings without compacting, and compacts only o
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '鲸鲸', 性格: 'NEW_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} 最多 {{selfMaxChars}} 字。\n{{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/self-limit', { selfMaxChars: 8 });
-  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 8);
+  await consolePost(routes, '/dsh-world/worlds/fish/console/wiki-catalog-limit', { wikiCatalogMaxChars: 5 });
+  assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 8);
+  assert.equal((await consoleGet(routes, prompts)).wikiCatalogMaxChars, 5);
   await writeFile(join(root, 'worlds/fish/room/我.md'), 'NEW_SELF_EXTRA');
   await writeFile(join(root, 'worlds/fish/room/note.md'), '- 2026-12-03 12:00 NEW_NOTE\n');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'waiting');
   assert.equal(summaries, 0); assert.match(textOf(requests.at(-1)!), /OLD_PERSONA/);
+  assert.match(textOf(requests.at(-1)!), /<目录\.md>\n旧认识目录还保留全篇\n<\/目录\.md>/);
   releaseTurn();
   await until(async () => (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status === 'done', 'application result');
   home.followup(user('after applying settings')); await home.whenIdle();
@@ -786,6 +799,8 @@ test('the console applies saved settings without compacting, and compacts only o
   assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD|_EXTRA/);
   assert.match(textOf(after), /busy turn/, 'applying leaves the conversation in place');
   assert.match(textOf(after), /NEW_NOTE/, 'applying rebuilds the recent memory block');
+  assert.match(textOf(after), /<目录\.md>\n旧认识目录\n<\/目录\.md>/);
+  assert.doesNotMatch(textOf(after), /还保留全篇/);
   assert.equal(summaries, 0);
   const beforeCompaction = requests.length;
   await consolePost(routes, '/dsh-world/worlds/fish/console/compact-home');

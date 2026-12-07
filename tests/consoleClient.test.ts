@@ -736,6 +736,51 @@ test('the inbox console controls the switch, mode and both lists independently',
   assert.deepEqual(requests.at(-1)!.body, { inbox: true });
 });
 
+test('the world prompt editor displays and saves each injection limit independently', async () => {
+  type Element = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: any[] = [], effects: (() => void)[] = [];
+  let at = 0, mounted = false, component!: (props: object) => unknown;
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]) => ({ type, props, children }),
+    useState(value: any) {
+      const index = at++;
+      if (!(index in states)) states[index] = value;
+      return [states[index], (next: any) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+    },
+    useEffect(effect: () => void) { if (!mounted) effects.push(effect); },
+    useRef: (value: unknown) => ({ current: value }),
+  };
+  const writes: { url: string; body: unknown }[] = [];
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    fetch: async (url: string, options: { method?: string; body?: string }) => {
+      if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, ...JSON.parse(options.body!) } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200, wikiCatalogMaxChars: 3000 } };
+    },
+    window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
+  });
+  const elements = (node: unknown): Element[] => Array.isArray(node) ? node.flatMap(elements) : node && typeof node === 'object' ? [node as Element, ...(node as Element).children.flatMap(elements)] : [];
+  const render = () => { at = 0; return elements(component({})); };
+  const flush = () => new Promise(setImmediate);
+  render(); mounted = true; for (const effect of effects) effect(); await flush();
+  const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
+  assert.equal(input.props!.value, '7200');
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  input.props!.onChange({ target: { value: '3200' } });
+  render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes, [{ url: '/dsh-world/worlds/fish/console/self-limit', body: { selfMaxChars: 3200 } }]);
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
+  const wikiForm = () => render().find(el => el.type === 'form' && elements(el).some(child => child.props?.['aria-label'] === '「认识目录」注入上限（字）'))!;
+  const wikiInput = () => elements(wikiForm()).find(el => el.type === 'input')!;
+  assert.equal(wikiInput().props!.value, '3000');
+  wikiInput().props!.onChange({ target: { value: '2400' } });
+  wikiForm().props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes.at(-1), { url: '/dsh-world/worlds/fish/console/wiki-catalog-limit', body: { wikiCatalogMaxChars: 2400 } });
+  assert.equal(wikiInput().props!.value, '2400');
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
+});
+
 test('the world prompt editor displays and saves the current world self injection limit', async () => {
   type Element = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: any[] = [], effects: (() => void)[] = [];
