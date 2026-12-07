@@ -6,7 +6,7 @@ from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
-from adapter import HomeBusy, postHome, reportStatus
+from adapter import HomeBusy, HomeRequestError, postHome, reportStatus
 
 
 class TransportTest(unittest.TestCase):
@@ -70,6 +70,16 @@ class TransportTest(unittest.TestCase):
                 postHome(self.file, dict(text='可能已经生成'))
         self.assertEqual(request.call_count, 1)
         sleep.assert_not_called()
+
+    def test_identified_inbound_batch_waits_for_a_host_that_can_deduplicate_it(self):
+        batch = dict(deliveryId='a' * 32, text='已准备的入站消息')
+        with patch('adapter.urlopen', return_value=io.BytesIO(b'{"accepted":true}')) as request:
+            with self.assertRaisesRegex(HomeRequestError, '不支持恢复微信入站回执'):
+                postHome(self.file, batch)
+            request.assert_not_called()
+            self.file.write_text(json.dumps({**self.connection, 'inboundReceipts': True}), encoding='utf-8')
+            self.assertTrue(postHome(self.file, batch)['accepted'])
+            self.assertEqual(json.loads(request.call_args.args[0].data), batch)
 
     def test_control_requests_do_not_hold_the_sender_for_a_model_response_timeout(self):
         for message, timeout in ((dict(outbox={}), 5), (dict(text='等本轮回复'), 190)):

@@ -23,7 +23,7 @@ import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
 
 import { worldPath } from '../../worldRoutes.ts';
 
-interface PendingInbound { chatId: string; messageId: string; error?: string }
+interface PendingInbound { chatId: string; messageId: string; error?: string; retrying?: true }
 interface PendingInboundReport { items: PendingInbound[]; total: number }
 const PENDING_INBOUND_LIMIT = 8;
 const REQUEST_BODY_BYTES = 64 * 1024;
@@ -47,8 +47,9 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   const items = report.items.map((row: Partial<PendingInbound> | null): PendingInbound => {
     if (!row || typeof row.chatId !== 'string' || !chats.has(row.chatId)
       || typeof row.messageId !== 'string' || !row.messageId || row.messageId.length > 256 || /[\u0000-\u001f\u007f]/.test(row.messageId)
+      || (row.retrying !== undefined && row.retrying !== true)
       || (row.error !== undefined && (typeof row.error !== 'string' || !row.error.trim() || [...row.error].length > 300))) throw new Error('微信入站待核对项无效');
-    return { chatId: row.chatId, messageId: row.messageId, ...(row.error === undefined ? {} : { error: row.error }) };
+    return { chatId: row.chatId, messageId: row.messageId, ...(row.error === undefined ? {} : { error: row.error }), ...(row.retrying ? { retrying: true as const } : {}) };
   });
   if (new Set(items.map(row => row.chatId)).size !== items.length) throw new Error('微信入站待核对聊天重复');
   return { items, total: report.total };
@@ -107,7 +108,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
       reassembleOnChange(deps.ctx, attach),
     ] : [],
   ];
-  const home = createWechatHome({ ...deps, openTools: !!deps.toolCatalog, worldId, home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
+  const home = createWechatHome({ ...deps, openTools: !!deps.toolCatalog, worldId, inboxFile: join(dirname(deps.file), 'wechat-inbox.sqlite'), home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; }, images });
   async function handle(req: IncomingMessage): Promise<JsonResult> {
     const given = req.headers['x-dsh-world-token'];
     if (!knownHost(req.headers.host, deps.allowedHosts) || req.headers['sec-fetch-site'] === 'cross-site' || typeof given !== 'string') return { status: 403, body: { error: 'forbidden' } };
@@ -133,7 +134,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
         const pending = readPendingInbound(body.outbox);
         const job = await sending.poll(body.outbox); presence.accept(body.outbox); const read = reading.poll();
         pendingInbound = pending; accountState = 'online';
-        return { status: 200, body: { accepted: true, settings: settings(), ...(job ? { job } : {}), ...(read ? { read } : {}) } };
+        return { status: 200, body: { accepted: true, inboundReceipts: true, settings: settings(), ...(job ? { job } : {}), ...(read ? { read } : {}) } };
       }
       catch (error) { presence.clear(); deps.ctx.logger.warn('dsh-world WeChat outbox failed:', error); return { status: 400, body: { error: 'invalid WeChat outbox binding or pending job; check adapter configuration' } }; }
     }
@@ -154,6 +155,8 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
       catch (error) { deps.ctx.logger.warn('dsh-world WeChat receipt failed:', error); return { status: 503, body: { error: 'receipt not recorded; retry receipt only' } }; }
     }
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const deliveryId = body?.deliveryId;
+    if (deliveryId !== undefined && (typeof deliveryId !== 'string' || !/^[a-f0-9]{32}$/.test(deliveryId))) return { status: 400, body: { error: 'bad delivery id' } };
     let identity: SpeakerIdentity; let context: ChannelContextMessage[]; let media: ChannelContextMessage[]; let reference: ChannelReference | undefined;
     try { identity = speakerIdentity(body?.identity); context = channelContext(body?.context, identity, settings().contextMessages); media = channelMedia(body?.media, identity); reference = channelReference(body?.reference, identity); } catch { return { status: 400, body: { error: 'bad identity or context' } }; }
     if ((!text && !media.length && !reference) || [...text].length > 2000) return { status: 400, body: { error: 'bad request' } };
@@ -162,7 +165,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
     try {
       // When the adapter says when it was sent: an older one leaves it out, and the message is then taken as just sent.
       const sentAt = typeof body?.sentAt === 'string' && Number.isFinite(Date.parse(body.sentAt)) ? body.sentAt : undefined;
-      const answer = await home.ask(text, identity, context, media, reference, sentAt);
+      const answer = await home.ask(text, identity, context, media, reference, sentAt, deliveryId);
       return { status: 200, body: { accepted: true, ...answer } };
     } catch (error) {
       if (error instanceof WechatHomeBusy) return { status: 409, body: { error: 'home busy; message not taken in, ask again later' } };
@@ -176,16 +179,16 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
     elsewhere: { look: deps.toolCatalog ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },
     start() {
-      writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true, adapterClaims: true }, null, 2));
+      writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), token, path, pid: process.pid, protocol: 4, references: true, adapterClaims: true, inboundReceipts: true }, null, 2));
       if (inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
     },
     stop() {
       if (stopped) return closing;
-      stopped = true; reading.stop(); home.stop();
+      stopped = true; reading.stop();
       for (const dispose of disposers) dispose();
       for (const agent of attached.keys()) detach(agent);
       try { if (JSON.parse(readFileSync(deps.file, 'utf8')).token === token) rmSync(deps.file, { force: true }); } catch { /* already absent, or a newer module owns the file */ }
-      return closing = Promise.allSettled([...requests]).then(() => sending.stop());
+      return closing = Promise.allSettled([home.stop(), ...requests]).then(() => sending.stop());
     },
     route: { kind: 'exact' as const, path, handler: async (req: IncomingMessage, res: ServerResponse) => {
       let result: JsonResult;

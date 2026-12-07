@@ -5,6 +5,7 @@ import { Socket } from 'node:net';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createUserMessage, ToolCallId, type ContextFormed, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type { Context } from '@deepseek-ai/cordis';
@@ -274,6 +275,39 @@ test('running out of time while she is still busy is a busy refusal and hands no
   release(); await home.whenIdle();
   const texts = home.session.snapshotEvents().flatMap(event => event.type === 'user/message' ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []) : []);
   assert.equal(texts.some(text => text.includes('她在忙时来的微信')), false, 'the refused words never reached her');
+});
+
+test('WeChat acknowledges a durable inbox entry while a long step is still running', async t => {
+  let release!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const running = new Promise<void>(resolve => { entered = resolve; });
+  const { ctx, root, cleanup } = await hostFixture(t, () => (async function* () {
+    entered(); await gate; yield* textResponse('收到');
+  })());
+  const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const params = { ctx, inboxFile: join(root, 'wechat-inbox.sqlite'), home: async () => home, midTurn: () => true };
+  const channel = createWechatHome(params);
+  cleanup.push(channel.stop);
+  const deliveryId = '1'.repeat(32);
+  const partner = { ...identity, conversationType: 'private' as const, conversationId: 'wxid_partner' };
+  home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '先忙一件事' }] }));
+  try {
+    await running;
+    const first = await Promise.race([
+      channel.ask('等你忙完', partner, undefined, undefined, undefined, undefined, deliveryId),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('durable handoff was not acknowledged')), 500).unref()),
+    ]);
+    assert.equal(home.inbox.nextStep.filter(message => message.id === first.id).length, 1);
+    await channel.stop();
+    // Simulate stopping after the inbox flush but before accepting the HTTP receipt.
+    const journal = new DatabaseSync(params.inboxFile);
+    try { journal.prepare('UPDATE inboundReceipts SET accepted=0 WHERE deliveryId=?').run(deliveryId); }
+    finally { journal.close(); }
+    const reopened = createWechatHome({ ...params, home: async () => { throw new Error('retry should use the existing session receipt'); } });
+    cleanup.push(reopened.stop);
+    assert.deepEqual(await reopened.ask('等你忙完', partner, undefined, undefined, undefined, undefined, deliveryId), first);
+    assert.equal(home.inbox.nextStep.filter(message => message.id === first.id).length, 1);
+  } finally { release(); await home.whenIdle(); }
 });
 
 test('the independent WeChat endpoint authenticates and validates before entering home; stop removes only its own discovery file', async t => {

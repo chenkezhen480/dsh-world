@@ -333,10 +333,10 @@ export function apply(ctx: Context, config: Config): void {
     const wechatFailure = () => {
       const pending = wechat?.status().pendingInbound;
       if (!pending) return [];
-      const messages = pending.items.map(({ chatId, messageId, error }) =>
-        `微信「${chatId}」：消息 ${messageId} 待核对${error ? `（${error}）` : ''}`);
+      const messages = pending.items.map(({ chatId, messageId, error, retrying }) =>
+        `微信「${chatId}」：消息 ${messageId} ${retrying ? '正在恢复入站投递' : '待核对'}${error ? `（${error}）` : ''}`);
       const remaining = pending.total - pending.items.length;
-      if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天待核对`);
+      if (remaining > 0) messages.push(`微信另有 ${remaining} 个聊天入站暂缓`);
       return messages;
     };
     let computer: ComputerModule | undefined;
