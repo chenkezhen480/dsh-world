@@ -17,7 +17,7 @@ const clip = (raw: string, limit = MAX_SUMMARY_CHARS): string => {
 };
 
 /** Compact a raw JSON tool-argument string to a single line capped at 80 characters (+ ellipsis). */
-export const summarizeToolArgs = (raw: string): string => clip(raw || '{}');
+export const summarizeToolArgs = (raw: string): string => clip(raw) || '{}';
 
 /** Stable identity string for comparing whether `state.alarm` changed externally during a turn. */
 export const alarmSignature = (alarm: Alarm | undefined): string => (
@@ -44,8 +44,9 @@ export function formatStateBlock(input: {
 
   const toolSection = tools.length
     ? `本轮实际调用工具：\n${tools.map(tool => {
+      const detail = clip(tool.detail ?? '', 100);
       const outcome = tool.status === 'ok' ? '成功'
-        : tool.status === 'error' ? `失败${tool.detail ? `: ${clip(tool.detail, 100)}` : ''}`
+        : tool.status === 'error' ? `失败${detail ? `: ${detail}` : ''}`
           : '执行中';
       return `- ${tool.name}(${tool.argsSummary}) -> ${outcome}`;
     }).join('\n')}`

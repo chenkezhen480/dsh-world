@@ -179,7 +179,7 @@ export const SMOKE_CASES = [
     expected: {
       expectedTools: ['memory_find'],
       forbiddenTools: [],
-      factKeywords: ['漫长的季节', '三点半', '熬'],
+      factKeywords: ['漫长的季节', '三点半', '3点半'],
       denyPhrases: ['我从来没熬夜看过', '我确实从没熬过', '没看过整部悬疑剧', '我一直十一点睡'],
       expectedAlarmChange: 'unchanged',
     },

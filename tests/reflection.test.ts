@@ -49,13 +49,29 @@ test('formatStateBlock reports no tools, external alarm update, and alarm fault 
   assert.equal(quietBlock, '[客观状态]\n当前闹钟：无\n本轮实际调用工具：本轮未调用任何工具');
 });
 
-test('summarizeToolArgs truncates long strings and alarmSignature distinguishes changes', () => {
-  const long = JSON.stringify({ text: 'a'.repeat(200) });
-  assert.ok(summarizeToolArgs(long).length <= 81);
-  assert.equal(summarizeToolArgs(''), '{}');
-  assert.notEqual(
-    alarmSignature({ at: '2026-10-23T12:00:00.000Z', setAt: '2026-10-23T03:00:00.000Z', note: 'a', source: 'plan' }),
-    alarmSignature({ at: '2026-10-23T12:30:00.000Z', setAt: '2026-10-23T03:01:00.000Z', note: 'a', source: 'plan' }),
-  );
-  assert.equal(alarmSignature(undefined), 'none');
+test('summarizeToolArgs handles whitespace-only input and formatStateBlock ignores whitespace-only error detail', async t => {
+  await t.test('summarizeToolArgs compacts long strings and maps empty/whitespace to {}', () => {
+    const long = JSON.stringify({ text: 'a'.repeat(200) });
+    assert.ok(summarizeToolArgs(long).length <= 81);
+    assert.equal(summarizeToolArgs(''), '{}');
+    assert.equal(summarizeToolArgs('   \n\t  '), '{}');
+    assert.notEqual(
+      alarmSignature({ at: '2026-10-23T12:00:00.000Z', setAt: '2026-10-23T03:00:00.000Z', note: 'a', source: 'plan' }),
+      alarmSignature({ at: '2026-10-23T12:30:00.000Z', setAt: '2026-10-23T03:01:00.000Z', note: 'a', source: 'plan' }),
+    );
+    assert.equal(alarmSignature(undefined), 'none');
+  });
+
+  await t.test('formatStateBlock ignores whitespace-only error detail', () => {
+    const block = formatStateBlock({
+      alarm: undefined,
+      alarmChangedExternally: false,
+      timeZone: 'Asia/Seoul',
+      tools: [
+        { callId: 'c1', name: 'plan_next', argsSummary: '{}', status: 'error', detail: '   \n\t  ' },
+      ],
+    });
+    assert.match(block, /- plan_next\(\{\}\) -> 失败$/m);
+    assert.doesNotMatch(block, /-> 失败:/);
+  });
 });

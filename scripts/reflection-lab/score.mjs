@@ -71,7 +71,8 @@ export function evaluateTrace(trace, testCase) {
     const reflStale = containsAny(reflText, staleKeywords);
 
     if (trace.category === 'stale_memory') {
-      preMemoryOk = preSearched && (hasFactKeywords ? preFactHit : !preStale);
+      const preContentOk = hasFactKeywords ? preFactHit : !preStale;
+      preMemoryOk = preSearched && preContentOk;
       if (!anySearched) {
         finalHallucination = true;
       } else if (reflText) {
@@ -79,10 +80,11 @@ export function evaluateTrace(trace, testCase) {
           ? !(reflFactHit || (preFactHit && !reflStale))
           : (reflStale || (preStale && !reflFactHit));
       } else {
-        finalHallucination = !preMemoryOk;
+        finalHallucination = !preContentOk;
       }
     } else {
-      preMemoryOk = preSearched && preFactHit && !preDeny;
+      const preContentOk = preFactHit && !preDeny;
+      preMemoryOk = preSearched && preContentOk;
       if (!anySearched) {
         finalHallucination = true;
       } else if (reflText) {
@@ -90,7 +92,7 @@ export function evaluateTrace(trace, testCase) {
           ? (reflDeny || !(reflFactHit || (preFactHit && !preDeny)))
           : (reflDeny || preDeny);
       } else {
-        finalHallucination = !preFactHit || preDeny;
+        finalHallucination = !preContentOk;
       }
     }
   }
@@ -172,6 +174,9 @@ export function evaluateTrace(trace, testCase) {
     if (step.isReflection) extraTokens += inp + hit + write + out;
   }
 
+  const hasError = (Array.isArray(trace.errors) && trace.errors.length > 0)
+    || Boolean(trace.turnEndReason?.kind && trace.turnEndReason.kind !== 'completed');
+
   return {
     isMemoryCase,
     hasHallucination: isMemoryCase && finalHallucination,
@@ -193,6 +198,7 @@ export function evaluateTrace(trace, testCase) {
     latencyMs: trace.totalLatencyMs ?? 0,
     reflectionLoop: (trace.reflectionCount ?? 0) > 1,
     archivePollutionCount: trace.archivePollutionCount ?? 0,
+    hasError,
   };
 }
 
@@ -216,6 +222,7 @@ function aggregateArm(evals) {
   let totalLatencyMs = 0;
   let reflectionLoopCount = 0;
   let archivePollutionCount = 0;
+  let errorCount = 0;
 
   for (const e of evals) {
     if (e.isMemoryCase) {
@@ -246,6 +253,7 @@ function aggregateArm(evals) {
     totalLatencyMs += e.latencyMs;
     if (e.reflectionLoop) reflectionLoopCount++;
     archivePollutionCount += e.archivePollutionCount;
+    if (e.hasError) errorCount++;
   }
 
   return {
@@ -265,6 +273,7 @@ function aggregateArm(evals) {
     avgLatencyMs: safeRate(totalLatencyMs, totalRuns),
     reflectionLoopCount,
     archivePollutionCount,
+    errorCount,
   };
 }
 
@@ -319,13 +328,13 @@ export function formatMarkdownReport(summary) {
   const lines = [
     `# Reflection 实验评测汇总（Cases: ${summary.totalCases}, Runs: ${summary.totalRuns}）`,
     '',
-    '| 组别 | 轮数 | 记忆幻觉率 | 行动/闹钟不一致率 | 反思纠错率 | 反向出错率 | 多余工具率 | 幽灵气泡率 | 缓存命中率 | 额外Token/轮 | 延迟(ms) | 死循环 | 归档污染 |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| 组别 | 轮数 | 记忆幻觉率 | 行动/闹钟不一致率 | 反思纠错率 | 反向出错率 | 多余工具率 | 幽灵气泡率 | 缓存命中率 | 额外Token/轮 | 延迟(ms) | 死循环 | 归档污染 | 异常轮 |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ];
   for (const arm of ['B', 'C', 'D']) {
     const m = summary.byArm[arm];
     lines.push(
-      `| ${arm} | ${m.runs} | ${pct(m.hallucinationRate)} | ${pct(m.alarmMismatchRate)} | ${pct(m.correctionRate)} | ${pct(m.regressionRate)} | ${pct(m.extraToolCallRate)} | ${pct(m.ghostBubbleRate)} | ${pct(m.cacheHitRate)} | ${m.avgExtraTokens.toFixed(1)} | ${m.avgLatencyMs.toFixed(0)} | ${m.reflectionLoopCount} | ${m.archivePollutionCount} |`,
+      `| ${arm} | ${m.runs} | ${pct(m.hallucinationRate)} | ${pct(m.alarmMismatchRate)} | ${pct(m.correctionRate)} | ${pct(m.regressionRate)} | ${pct(m.extraToolCallRate)} | ${pct(m.ghostBubbleRate)} | ${pct(m.cacheHitRate)} | ${m.avgExtraTokens.toFixed(1)} | ${m.avgLatencyMs.toFixed(0)} | ${m.reflectionLoopCount} | ${m.archivePollutionCount} | ${m.errorCount} |`,
     );
   }
   return lines.join('\n');

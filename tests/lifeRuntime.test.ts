@@ -1676,4 +1676,144 @@ test('queued reflection message is retracted by takeBackAsk on abort or incoming
     assert.equal(s.requests.length, 4, 'next full turn runs reflection normally');
     assert.match(lastMsgText(s.requests[3]!), /\*\*收尾前的念头\*\*/);
   });
+
+  await t.test('check_alarm in home reflection unblocks plan_next/cancel_alarm after external edit, while non-home check_alarm does not', async t => {
+    let edited = false;
+    let checked = false;
+    const sessionOf = (request: GenerateOptions) => (request as { sessionId?: string }).sessionId;
+    const s = await setup(t, request => {
+      const last = request.messages.at(-1);
+      if (last?.role === 'user' && lastMsgText(request).includes('晚点提醒')) {
+        if (!edited) { edited = true; s.life.planNext({ after_minutes: 45 }, '外部闹钟'); }
+        return textResponse('好');
+      }
+      if (last?.role === 'user' && lastMsgText(request).includes('**收尾前的念头**')) {
+        return toolCall('plan_next', { after_minutes: 15, note: '未查重定' }, 'blind-retry-1');
+      }
+      if (last?.role === 'tool') {
+        const text = JSON.stringify(last.content);
+        if (!checked && text.includes('已有其他会话或调度更新了闹钟')) {
+          checked = true;
+          return toolCall('check_alarm', {}, 'home-check');
+        }
+        if (text.includes('外部闹钟')) {
+          return toolCall('plan_next', { after_minutes: 25, note: '查过重定' }, 'home-replan');
+        }
+        return textResponse('查过重定好了');
+      }
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('晚点提醒')); await s.idle();
+    assert.equal(s.store.read().alarm?.note, '查过重定');
+    assert.ok(s.requests.some(req => sessionOf(req) === 'home-0' && JSON.stringify(req.messages.at(-1)).includes('已有其他会话或调度更新了闹钟')));
+
+    // Non-home session calling check_alarm must NOT unblock home's blocked reflection.
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void; const waiting = new Promise<void>(resolve => { entered = resolve; });
+    let blockedStep = 0;
+    const s2 = await setup(t, request => {
+      if (sessionOf(request) === 'chat') {
+        return request.messages.at(-1)?.role === 'tool' ? textResponse('群里看过了') : toolCall('check_alarm', {}, 'chat-check-2');
+      }
+      const last = request.messages.at(-1);
+      if (last?.role === 'user' && lastMsgText(request).includes('测试跨会话')) {
+        s2.life.planNext({ after_minutes: 50 }, '外部先定');
+        return textResponse('好');
+      }
+      if (last?.role === 'user' && lastMsgText(request).includes('**收尾前的念头**')) {
+        return toolCall('wait_gate', {}, 'wait-gate');
+      }
+      if (last?.role === 'tool') {
+        if (blockedStep++ === 0) return toolCall('plan_next', { after_minutes: 10, note: '偷跑重定' }, 'home-sneak');
+        return textResponse('还是得先自己查');
+      }
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    s2.ctx.tools.register(testTool('wait_gate', async () => { entered(); await gate; return 'ok'; }));
+    const home2 = await createAgent(s2.ctx, 'home-0');
+    const chat2 = await createAgent(s2.ctx, 'chat');
+    await s2.start();
+    home2.followup(userMessage('测试跨会话'));
+    await waiting;
+    chat2.followup(userMessage('帮我看看闹钟')); await chat2.whenIdle();
+    release(); await s2.idle();
+    assert.equal(s2.store.read().alarm?.note, '外部先定');
+    assert.ok(s2.requests.some(req => sessionOf(req) === 'home-0' && JSON.stringify(req.messages.at(-1)).includes('已有其他会话或调度更新了闹钟')));
+  });
+
+  await t.test('a single reflection phase can edit or cancel its own alarm twice without false external-edit block', async t => {
+    const s = await setup(t, (_request, index) => {
+      if (index === 0) return textResponse('先聊着');
+      if (index === 1) return toolCall('plan_next', { after_minutes: 20, note: '第一次定' }, 'refl-plan-1');
+      if (index === 2) return toolCall('plan_next', { after_minutes: 35, note: '第二次改' }, 'refl-plan-2');
+      if (index === 3) return toolCall('cancel_alarm', {}, 'refl-cancel');
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('聊聊')); await s.idle();
+    assert.equal(s.requests.length, 5);
+    assert.equal(s.store.read().alarm?.source, 'fallback');
+    assert.ok(!s.requests.some(req => JSON.stringify(req.messages.at(-1)).includes('已有其他会话或调度更新了闹钟')));
+  });
+
+  await t.test('home own mid-turn alarmWake does not trigger false external-alarm warning or block plan_next in 3-A reflection', async t => {
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void; const inTool = new Promise<void>(resolve => { entered = resolve; });
+    const s = await setup(t, (_request, index) => {
+      if (index === 0) return toolCall('slow_step', {}, 'slow-1');
+      if (index === 1) return textResponse('闹钟响了先收着');
+      if (index === 2) return toolCall('plan_next', { after_minutes: 25, note: '反思续定' }, 'refl-replan');
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    s.ctx.tools.register(testTool('slow_step', async () => { entered(); await gate; return 'done'; }));
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    // Schedule an alarm to fire mid-turn while partner is talking.
+    s.life.planNext({ after_minutes: 1 }, '中场提醒');
+    const done = (home.followup(userMessage('边说边等')), s.idle());
+    await inTool;
+    s.timers.advance(60_000);
+    await s.life.settled();
+    release();
+    await done;
+    assert.equal(s.requests.length, 4);
+    const reflReq = s.requests[2]!;
+    assert.match(lastMsgText(reflReq), /\*\*收尾前的念头\*\*/);
+    assert.doesNotMatch(lastMsgText(reflReq), /已有其他会话或调度更新过闹钟/);
+    assert.doesNotMatch(JSON.stringify(s.requests[3]!.messages.at(-1)), /已有其他会话或调度更新了闹钟/);
+    assert.equal(s.store.read().alarm?.note, '反思续定');
+  });
+
+  await t.test('dsh-world-reply-nudge turns never trigger reflection', async t => {
+    const s = await setup(t, () => textResponse('[[silent]]'), { before: existingHome(), reflectionMode: 'state' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(createUserMessage({ source: { kind: 'dsh-world-reply-nudge' }, content: [{ type: 'text', text: '对方还在等' }] }));
+    await s.idle();
+    assert.equal(s.requests.length, 1);
+    assert.equal(hasReflection(s.requests), false);
+  });
+
+  await t.test('overlapping moveIn + immediate new-home reflection does not drop old-home reflectionAsk', async t => {
+    const s = await setup(t, () => textResponse('好'), { before: existingHome(), reflectionMode: 'blind' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    let moved = false;
+    s.ctx.on('agent/turn-stopping', async ({ agent }) => {
+      if (agent !== home || moved) return;
+      moved = true;
+      s.archived.add('home-0');
+      const newHome = await s.life.home();
+      newHome.followup(userMessage('新家直接聊'));
+      await newHome.whenIdle();
+      home.cancel({ kind: 'user' }, { keepInbox: true });
+    });
+    home.followup(userMessage('旧家最后一句'));
+    await home.whenIdle();
+    assert.equal(moved, true);
+    assert.deepEqual([...home.inbox.nextStep, ...home.inbox.nextTurn], []);
+  });
 });

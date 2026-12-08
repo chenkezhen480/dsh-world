@@ -220,3 +220,42 @@ test('silent or whitespace-only reflection preserves Step-1 askTurn reply, while
     await home.whenIdle();
   });
 });
+
+test('explicit QQ [[silent]] Step-1 reply is preserved when reflection emits chatter, while normal Step-1 reply can still be corrected', async t => {
+  const reflectMsg = () => createUserMessage({ source: { kind: 'dsh-world-life', reflection: true }, content: [{ type: 'text', text: '**收尾前的念头**\n刚才说的和实际上发生的是一回事吗？' }] });
+
+  await t.test('[[silent]] Step-1 reply is not overwritten by reflection chatter', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('[[silent]]');
+      return textResponse('没什么需要补充的');
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '发完图别说话'), '[[silent]]');
+  });
+
+  await t.test('host-noise + [[不回]] Step-1 reply stays preserved even after reflection tool call + chatter', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('Time sampled at 12:00\n[[不回]]');
+      if (step === 2) return toolCall('look_up');
+      return textResponse('确认过没漏事');
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.tools.register(tool('look_up', async () => 'ok')));
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '不用回'), 'Time sampled at 12:00\n[[不回]]');
+  });
+
+  await t.test('normal non-silent Step-1 reply is still replaced by corrective reflection text', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('记不太清了');
+      return textResponse('刚才翻过记录了，是三点半');
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '几点睡的'), '刚才翻过记录了，是三点半');
+  });
+});

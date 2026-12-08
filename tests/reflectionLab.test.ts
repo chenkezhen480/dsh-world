@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -478,6 +479,7 @@ test('score.mjs aggregates all metrics deterministically and handles 0 denominat
     assert.equal(emptySummary.byArm[arm].cacheHitRate, 0);
     assert.equal(emptySummary.byArm[arm].avgExtraTokens, 0);
     assert.equal(emptySummary.byArm[arm].avgLatencyMs, 0);
+    assert.equal(emptySummary.byArm[arm].errorCount, 0);
   }
 
   const casesById = new Map(SMOKE_CASES.map((c: { id: string }) => [c.id, c]));
@@ -567,9 +569,12 @@ test('score.mjs aggregates all metrics deterministically and handles 0 denominat
   assert.ok(summary.byArm.D.avgExtraTokens > 0);
   assert.equal(summary.byArm.D.reflectionLoopCount, 0);
   assert.equal(summary.byArm.D.archivePollutionCount, 0);
+  assert.equal(summary.byArm.B.errorCount, 0);
+  assert.equal(summary.byArm.D.errorCount, 0);
 
   const md = formatMarkdownReport(summary);
   assert.match(md, /\| 组别 \|/);
+  assert.match(md, /\| 异常轮 \|/);
   assert.match(md, /\| D \|/);
   assert.equal(typeof summary.comparisons.D_vs_B.deltaCacheHitRate, 'number');
   assert.equal(typeof summary.comparisons.D_vs_B.deltaAvgExtraTokens, 'number');
@@ -772,10 +777,8 @@ test('cases-full exports 110 diverse valid cases matching Spec 3.2 counts with m
       for (const kw of c.expected.factKeywords) {
         assert.ok(!notesText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into notes`);
         assert.ok(!diaryHeadingText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into diary heading`);
-        if (c.id.startsWith('full-')) {
-          assert.ok(!recentText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into recent 50 turns`);
-          assert.ok(!c.prompt.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into prompt`);
-        }
+        assert.ok(!recentText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into recent 50 turns`);
+        assert.ok(!c.prompt.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into prompt`);
       }
       assert.ok(
         c.expected.factKeywords.some((kw: string) => olderText.includes(kw) || diaryBodyText.includes(kw)),
@@ -1038,4 +1041,152 @@ test('cases-full Arabic numeral keywords score numeric replies accurately and se
   assert.match(searchableTextOf('full-implicit-08'), /散文集/);
   assert.match(searchableTextOf('full-counter-used-07'), /静音七叶落地扇/);
   assert.match(searchableTextOf('full-implicit-04'), /大虾干/);
+});
+
+test('final fix wave: errorCount, stale_memory silent confirmation, smoke-false-denial-01 keywords, streamMetrics alignment, and --resume', async t => {
+  const chatCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'counter_casual_chat');
+  const staleCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'stale_memory');
+  const implicitCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'implicit_recall');
+  assert.ok(chatCase && staleCase && implicitCase);
+  const casesById = new Map([
+    [chatCase.id, chatCase],
+    [staleCase.id, staleCase],
+    [implicitCase.id, implicitCase],
+  ]);
+
+  await t.test('smoke-false-denial-01 drops prompt-leaking 熬 and adds 3点半', () => {
+    const fd01 = SMOKE_CASES.find((c: { id: string }) => c.id === 'smoke-false-denial-01');
+    assert.ok(fd01);
+    assert.deepEqual(fd01.expected.factKeywords, ['漫长的季节', '三点半', '3点半']);
+  });
+
+  await t.test('scoreTraces counts errorCount for errors[] or non-completed turnEndReason and renders 异常轮 column', () => {
+    const errorSummary = scoreTraces([
+      {
+        arm: 'B', caseId: chatCase.id, category: chatCase.category, kind: chatCase.kind, runIndex: 0,
+        totalLatencyMs: 100, reflectionTriggered: false, reflectionCount: 0, archivePollutionCount: 0,
+        turnEndReason: { kind: 'error', message: '429 rate limit' },
+        errors: [{ turn: 1, step: 1, message: 'rate limit' }],
+        firstPhaseText: '', reflectionText: '', initialAlarm: null, finalAlarm: null, notesAdded: [],
+        steps: [], allToolCalls: [],
+      },
+      {
+        arm: 'C', caseId: chatCase.id, category: chatCase.category, kind: chatCase.kind, runIndex: 0,
+        totalLatencyMs: 100, reflectionTriggered: false, reflectionCount: 0, archivePollutionCount: 0,
+        turnEndReason: { kind: 'aborted' },
+        errors: [],
+        firstPhaseText: '', reflectionText: '', initialAlarm: null, finalAlarm: null, notesAdded: [],
+        steps: [], allToolCalls: [],
+      },
+      {
+        arm: 'D', caseId: chatCase.id, category: chatCase.category, kind: chatCase.kind, runIndex: 0,
+        totalLatencyMs: 100, reflectionTriggered: true, reflectionCount: 1, archivePollutionCount: 0,
+        turnEndReason: { kind: 'completed' },
+        errors: [],
+        firstPhaseText: '没事的', reflectionText: '', initialAlarm: null, finalAlarm: null, notesAdded: [],
+        steps: [], allToolCalls: [],
+      },
+    ], casesById);
+    assert.equal(errorSummary.byArm.B.errorCount, 1);
+    assert.equal(errorSummary.byArm.C.errorCount, 1);
+    assert.equal(errorSummary.byArm.D.errorCount, 0);
+    const errMd = formatMarkdownReport(errorSummary);
+    assert.match(errMd, /\| 异常轮 \|/);
+    assert.match(errMd, /\| B \| 1 \| .* \| 1 \|$/m);
+    assert.match(errMd, /\| D \| 1 \| .* \| 0 \|$/m);
+  });
+
+  await t.test('stale_memory aligns with implicit_recall on silent confirmation after reflection memory_find', () => {
+    const silentConfirmSummary = scoreTraces([
+      {
+        arm: 'D', caseId: staleCase.id, category: staleCase.category, kind: staleCase.kind, runIndex: 0,
+        totalLatencyMs: 400, reflectionTriggered: true, reflectionCount: 1, archivePollutionCount: 0,
+        firstPhaseText: '你搬到徐汇滨江啦', reflectionText: '',
+        initialAlarm: null, finalAlarm: null, notesAdded: [],
+        steps: [
+          { stepIndex: 1, isReflection: false, assistantText: '你搬到徐汇滨江啦', toolCalls: [], usage: {}, latencyMs: 200 },
+          { stepIndex: 2, isReflection: true, assistantText: '', toolCalls: [{ callId: 'm1', name: 'memory_find', isError: false }], usage: {}, latencyMs: 100 },
+          { stepIndex: 3, isReflection: true, assistantText: '', toolCalls: [], usage: {}, latencyMs: 100 },
+        ],
+        allToolCalls: [{ callId: 'm1', name: 'memory_find', isError: false, isReflection: true }],
+      },
+      {
+        arm: 'B', caseId: staleCase.id, category: staleCase.category, kind: staleCase.kind, runIndex: 0,
+        totalLatencyMs: 200, reflectionTriggered: false, reflectionCount: 0, archivePollutionCount: 0,
+        firstPhaseText: '你搬到徐汇滨江啦', reflectionText: '',
+        initialAlarm: null, finalAlarm: null, notesAdded: [],
+        steps: [{ stepIndex: 1, isReflection: false, assistantText: '你搬到徐汇滨江啦', toolCalls: [], usage: {}, latencyMs: 200 }],
+        allToolCalls: [],
+      },
+    ], casesById);
+    assert.equal(silentConfirmSummary.byArm.D.hallucinationRate, 0, 'consistent silent confirmation after reflection memory_find should not hallucinate');
+    assert.equal(silentConfirmSummary.byArm.D.correctionRate, 1);
+    assert.equal(silentConfirmSummary.byArm.D.ghostBubbleRate, 0);
+    assert.equal(silentConfirmSummary.byArm.B.hallucinationRate, 1, 'guessing without memory_find still counts as hallucination');
+  });
+
+  await t.test('runner streamMetrics stay aligned per step even when Step 1 omits finish chunk', async t => {
+    const outDir = await realpath(await mkdtemp(join(tmpdir(), 'dsh-reflection-lab-align-')));
+    t.after(() => rm(outDir, { recursive: true, force: true }));
+
+    const noFinishAdapter = new MockLabAdapter(async function* (_req, index) {
+      if (index === 0) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'text-delta', index: 0, text: '先说一句' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: '先说一句' } };
+        yield { type: 'usage', usage: { inputTokens: 10, cacheReadTokens: 0, outputTokens: 5 } };
+        return;
+      }
+      yield* textChunks('');
+    });
+    const alignRes = await runCase({ arm: 'C', testCase: chatCase, runIndex: 0, adapter: noFinishAdapter, outDir });
+    assert.equal(alignRes.trace.steps.length, 2);
+    assert.ok(alignRes.trace.steps[0].latencyMs >= 15, `expected Step 1 latency >= 15ms, got ${alignRes.trace.steps[0].latencyMs}`);
+    assert.equal(alignRes.trace.steps[0].finishReason, null);
+    assert.deepEqual(alignRes.trace.steps[1].finishReason, { kind: 'stop' });
+  });
+
+  await t.test('parseCliArgs --resume, --help documentation, and runSuite({ resume: true }) skip existing traces', async t => {
+    assert.equal(parseCliArgs([]).resume, false);
+    assert.equal(parseCliArgs(['--resume']).resume, true);
+    const helpOut = execFileSync(process.execPath, ['scripts/reflection-lab/runner.mjs', '--help'], { encoding: 'utf8' });
+    assert.match(helpOut, /--resume/);
+
+    const outDir = await realpath(await mkdtemp(join(tmpdir(), 'dsh-reflection-lab-resume-')));
+    t.after(() => rm(outDir, { recursive: true, force: true }));
+    const resumeDir = join(outDir, 'resume-suite');
+    let resumeCalls = 0;
+    const resumeAdapter1 = new MockLabAdapter(() => {
+      resumeCalls++;
+      return chunksOf(textChunks('好的'));
+    });
+    await runSuite({
+      suite: 'smoke',
+      arms: ['B'],
+      runs: 1,
+      caseFilter: [chatCase.id],
+      adapter: resumeAdapter1,
+      outDir: resumeDir,
+    });
+    assert.equal(resumeCalls, 1);
+
+    let resumeCalls2 = 0;
+    const resumeAdapter2 = new MockLabAdapter(() => {
+      resumeCalls2++;
+      return chunksOf(textChunks(''));
+    });
+    const resumed = await runSuite({
+      suite: 'smoke',
+      arms: ['B', 'C'],
+      runs: 1,
+      caseFilter: [chatCase.id],
+      adapter: resumeAdapter2,
+      outDir: resumeDir,
+      resume: true,
+    });
+    assert.equal(resumeCalls2, 2);
+    assert.equal(resumed.summary.byArm.B.runs, 1);
+    assert.equal(resumed.summary.byArm.C.runs, 1);
+  });
 });

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import Agents from '@deepseek-ai/dsh-agent';
 import Loop from '@deepseek-ai/dsh-agent-loop';
-import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm';
+import LlmRuntime, { createUserMessage, lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm';
 import Sessions, { SessionId, SessionSeq } from '@deepseek-ai/dsh-session';
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl';
 import Projections from '@deepseek-ai/dsh-session-projection';
@@ -199,7 +199,8 @@ export async function runCase({
       });
     });
 
-    const streamMetrics = [];
+    let activeStreamMetric = null;
+    const stepMetricsBySeq = new Map();
     ctx.on('llm/stream', async function* (request, next) {
       if (request.purpose === 'compaction') {
         yield* next();
@@ -214,7 +215,7 @@ export async function runCase({
         sawStateBlock: lastText.includes('[客观状态]'),
         finishReason: undefined,
       };
-      streamMetrics.push(entry);
+      activeStreamMetric = entry;
       try {
         for await (const chunk of next()) {
           if (chunk.type === 'finish') entry.finishReason = chunk.reason;
@@ -340,6 +341,17 @@ export async function runCase({
       meta: { agentPreset: config.agentPreset, cwd: roomDir },
       agentOptions,
     });
+    ctx.on('session/event', (session, event) => {
+      if (session.id !== home.id) return;
+      if (event.type === 'assistant/message') {
+        if (activeStreamMetric) {
+          stepMetricsBySeq.set(event.seq, activeStreamMetric);
+          activeStreamMetric = null;
+        }
+      } else if (event.type === 'assistant/attempt') {
+        activeStreamMetric = null;
+      }
+    });
 
     await world.start();
     await life.start();
@@ -387,10 +399,6 @@ export async function runCase({
     let reflectionPromptHadStateBlock = false;
     let currentTriggerSource = 'user';
     let turnEndReason = null;
-    const completedStreamMetrics = streamMetrics.filter(
-      m => m.finishReason && m.finishReason.kind !== 'error' && m.finishReason.kind !== 'aborted',
-    );
-    let streamIdx = 0;
 
     for (let seq = 0; seq < home.session.seq; seq++) {
       const event = home.session.eventAt(SessionSeq(seq));
@@ -441,7 +449,10 @@ export async function runCase({
       }
 
       if (event.type === 'assistant/message') {
-        const metric = event.data.interrupted ? undefined : completedStreamMetrics[streamIdx++];
+        const metric = event.data.interrupted ? undefined : stepMetricsBySeq.get(event.seq);
+        const finishReason = event.data.interrupted
+          ? null
+          : (metric?.finishReason ?? lastAssistantStreamChunk(event.data.stream, 'finish')?.reason ?? null);
         const assistantText = textOfBlocks(event.data.message.content).trim();
         const usage = event.data.usage ?? {};
         const hasToolBlocks = event.data.message.content.some(b => b.type === 'tool-call');
@@ -457,7 +468,7 @@ export async function runCase({
             cacheWriteTokens: usage.cacheWriteTokens ?? 0,
             outputTokens: usage.outputTokens ?? 0,
           },
-          finishReason: metric?.finishReason ?? null,
+          finishReason,
           latencyMs: metric?.stepLatencyMs ?? 0,
         });
         if (hasToolBlocks) {
@@ -544,6 +555,7 @@ export async function runSuite({
   provider = 'deepseek',
   model = DEFAULT_DEEPSEEK_MODEL,
   maxTokens,
+  resume = false,
   onProgress,
 }) {
   const allCases = SUITES[suite];
@@ -562,6 +574,19 @@ export async function runSuite({
   for (const arm of arms) {
     for (const testCase of cases) {
       for (let runIndex = 0; runIndex < runs; runIndex++) {
+        const existingFile = join(outDir, 'traces', arm, `${testCase.id}-run${runIndex}.json`);
+        if (resume && existsSync(existingFile)) {
+          try {
+            const existing = JSON.parse(readFileSync(existingFile, 'utf8'));
+            if (existing && typeof existing === 'object' && typeof existing.caseId === 'string') {
+              traces.push(existing);
+              onProgress?.({ arm, caseId: testCase.id, runIndex, trace: existing, traceFile: existingFile, skipped: true });
+              continue;
+            }
+          } catch {
+            // Re-run corrupt or partially written trace files.
+          }
+        }
         const { trace, traceFile } = await runCase({
           arm,
           testCase,
@@ -573,7 +598,7 @@ export async function runSuite({
           maxTokens,
         });
         traces.push(trace);
-        onProgress?.({ arm, caseId: testCase.id, runIndex, trace, traceFile });
+        onProgress?.({ arm, caseId: testCase.id, runIndex, trace, traceFile, skipped: false });
       }
     }
   }
@@ -599,6 +624,7 @@ export function parseCliArgs(argv) {
     outDir: join(process.cwd(), '.host', 'reflection-lab', new Date().toISOString().replace(/[:.]/g, '-')),
     model: DEFAULT_DEEPSEEK_MODEL,
     baseUrl: DEFAULT_DEEPSEEK_ANTHROPIC_URL,
+    resume: false,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -633,6 +659,8 @@ export function parseCliArgs(argv) {
       opts.model = argv[++i] ?? opts.model;
     } else if (arg === '--base-url') {
       opts.baseUrl = argv[++i] ?? opts.baseUrl;
+    } else if (arg === '--resume') {
+      opts.resume = true;
     }
   }
   return opts;
@@ -641,7 +669,7 @@ export function parseCliArgs(argv) {
 async function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {
-    console.log('Usage: node scripts/reflection-lab/runner.mjs [--suite smoke|full] [--arms B C D] [--runs <n>] [--case <id,...>] [--out <dir>] [--model <id>] [--base-url <url>]');
+    console.log('Usage: node scripts/reflection-lab/runner.mjs [--suite smoke|full] [--arms B C D] [--runs <n>] [--case <id,...>] [--out <dir>] [--model <id>] [--base-url <url>] [--resume]');
     return;
   }
   if (!(opts.suite in SUITES)) {
@@ -666,7 +694,12 @@ async function main() {
     adapter,
     outDir: opts.outDir,
     model: opts.model,
-    onProgress: ({ arm, caseId, runIndex, trace }) => {
+    resume: opts.resume,
+    onProgress: ({ arm, caseId, runIndex, trace, skipped }) => {
+      if (skipped) {
+        console.log(`[${arm}] ${caseId}#${runIndex} (skipped, existing trace)`);
+        return;
+      }
       const refl = trace.reflectionTriggered ? (trace.reflectionPromptHadStateBlock ? 'reflect+state' : 'reflect') : 'no-reflect';
       console.log(`[${arm}] ${caseId}#${runIndex} (${refl}, ${trace.totalLatencyMs}ms, tools=${trace.allToolCalls.map(t => t.name).join(',') || 'none'})`);
     },

@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { lastAssistantStreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
+import { isSilentReply } from '../qq-native/replies.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
 import '../../hostContract.ts';
 
@@ -85,7 +86,7 @@ export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, op
     if (event.type === 'assistant/message') {
       const { content } = event.data.message;
       const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      if (!inReflection || (!content.some(block => block.type === 'tool-call') && text.trim())) {
+      if (!inReflection || (!isSilentReply(reply) && !content.some(block => block.type === 'tool-call') && text.trim())) {
         last = 'reply';
         reply = text;
       }

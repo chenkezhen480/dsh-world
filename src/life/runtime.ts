@@ -100,12 +100,13 @@ export function createLifeRuntime(deps: LifeDeps) {
     turn: number;
     expectedAlarmSig: string;
     isReview: boolean;
+    isNudge: boolean;
     hadMaxTokens: boolean;
     reflected: boolean;
     reflecting: boolean;
     tools: ToolTraceEntry[];
   } | undefined;
-  let reflectionAsk: { agentId: string; id: UserMessage['id'] } | undefined;
+  const reflectionAsks = new Map<string, UserMessage['id']>();
 
   /** Bookkeeping after the fact: a failure is a fault, never a broken turn. */
   function record(work: () => void): void {
@@ -267,10 +268,14 @@ export function createLifeRuntime(deps: LifeDeps) {
     const at = resolveAlarmTime(input, now, timeZone, { note, jitter: deps.alarmJitter });
     const replaced = state.alarm;
     try { setAlarm({ at: at.toISOString(), note: note.trim(), setAt: now.toISOString(), source: 'plan' }); }
-    finally { if (fromHomeTool && activeTurn && !activeTurn.reflecting) activeTurn.expectedAlarmSig = alarmSignature(state.alarm); }
+    finally { if (fromHomeTool && activeTurn) activeTurn.expectedAlarmSig = alarmSignature(state.alarm); }
     return planReply(at, replaced, timeZone);
   }
-  const checkAlarm = () => checkReply(state.alarm, clock(), timeZone);
+  function checkAlarm(fromHomeTool = false): string {
+    const reply = checkReply(state.alarm, clock(), timeZone);
+    if (fromHomeTool && activeTurn) activeTurn.expectedAlarmSig = alarmSignature(state.alarm);
+    return reply;
+  }
   function partnerAlarmHint(): string | undefined {
     const now = clock(), alarm = state.alarm;
     const at = alarm ? new Date(alarm.at) : nextLocalTime(now, wake(), timeZone);
@@ -287,7 +292,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     try {
       if (cancelled?.source === 'plan') setAlarm(morning(clock())); else { record(() => store.write(state)); fallbackAlarm(); timer.reset(); }
     } finally {
-      if (fromHomeTool && activeTurn && !activeTurn.reflecting) activeTurn.expectedAlarmSig = alarmSignature(state.alarm);
+      if (fromHomeTool && activeTurn) activeTurn.expectedAlarmSig = alarmSignature(state.alarm);
     }
     return cancelReply(cancelled, state.alarm, timeZone);
   }
@@ -587,12 +592,13 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
   }
 
-  function trackReflectionTurn(event: SessionEvent): void {
+  function trackReflectionTurn(event: SessionEvent, sessionId: string): void {
     if (event.type === 'turn/start') {
       activeTurn = {
         turn: event.data.turn,
         expectedAlarmSig: alarmSignature(state.alarm),
         isReview: false,
+        isNudge: false,
         hadMaxTokens: false,
         reflected: false,
         reflecting: false,
@@ -605,8 +611,11 @@ export function createLifeRuntime(deps: LifeDeps) {
       if (event.data.source.kind === 'dsh-world-life') {
         if (event.data.source.reviewWake) activeTurn.isReview = true;
         const isReflection = Boolean(event.data.source.reflection);
-        if (isReflection && reflectionAsk?.id === event.data.id) reflectionAsk = undefined;
+        if (isReflection && reflectionAsks.get(sessionId) === event.data.id) reflectionAsks.delete(sessionId);
         activeTurn.reflecting = isReflection;
+      } else if (event.data.source.kind === 'dsh-world-reply-nudge') {
+        activeTurn.isNudge = true;
+        activeTurn.reflecting = false;
       } else if (event.data.source.kind === 'user' || event.data.source.kind === 'dsh-world-outside') {
         activeTurn.reflecting = false;
       }
@@ -638,7 +647,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   function reflectBeforeClosing(agent: Agent, signal: AbortSignal): void {
     const mode = deps.reflectionMode ?? 'off';
     if (mode === 'off' || stopped || signal.aborted || agent.id !== state.homeSessionId || !includes(agent.session)) return;
-    if (!activeTurn || activeTurn.reflected || activeTurn.isReview || reviewCheckSession === agent.id || alarmTurn.askedInTurn() || activeTurn.hadMaxTokens || today().reminded) return;
+    if (!activeTurn || activeTurn.reflected || activeTurn.isReview || activeTurn.isNudge || reviewCheckSession === agent.id || alarmTurn.askedInTurn() || activeTurn.hadMaxTokens || today().reminded) return;
     const text = reflectionText(mode, {
       alarm: state.alarm,
       alarmChangedExternally: alarmSignature(state.alarm) !== activeTurn.expectedAlarmSig,
@@ -648,9 +657,9 @@ export function createLifeRuntime(deps: LifeDeps) {
     });
     const message = lifeMessage(text, { reflection: true });
     activeTurn.reflected = true;
-    reflectionAsk = { agentId: agent.id, id: message.id };
+    reflectionAsks.set(agent.id, message.id);
     try { steerIn(agent, message); faults.clear('reflection'); }
-    catch (error) { reflectionAsk = undefined; faults.set('reflection', `反思提醒没送到：${errorText(error)}`); ctx.logger.error(error); }
+    catch (error) { reflectionAsks.delete(agent.id); faults.set('reflection', `反思提醒没送到：${errorText(error)}`); ctx.logger.error(error); }
   }
 
   /**
@@ -661,8 +670,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     const alarmAsk = alarmTurn.takeAsk(agent.id);
     const reviewAsk = reviewHint?.agentId === agent.id ? reviewHint.id : undefined;
     if (reviewAsk) reviewHint = undefined;
-    const reflectAsk = reflectionAsk?.agentId === agent.id ? reflectionAsk.id : undefined;
-    if (reflectAsk) reflectionAsk = undefined;
+    const reflectAsk = reflectionAsks.get(agent.id);
+    if (reflectAsk !== undefined) reflectionAsks.delete(agent.id);
     for (const id of [alarmAsk, reviewAsk, reflectAsk]) {
       if (id === undefined || !queued(agent, id)) continue;
       try { agent.inbox.remove(id); }
@@ -711,7 +720,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools: agent => [
       ...lifeTools({
         planNext: (input, note) => planNext(input, note, agent.id === state.homeSessionId),
-        checkAlarm,
+        checkAlarm: () => checkAlarm(agent.id === state.homeSessionId),
         cancelAlarm: () => cancelAlarm(agent.id === state.homeSessionId),
         descriptions: alarmDescriptions(alarmMessages(), templateValues()),
       }),
@@ -760,7 +769,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       ctx.on('agent/created', ({ agent }) => { attach(agent); return undefined; }),
       reassembleOnChange(ctx, attach),
       ctx.on('agent/pre-step', ({ agent }, next) => { attach(agent); return next(); }, { prepend: true }),
-      ctx.on('agent/disposed', ({ agent }) => tools.forget(agent)),
+      ctx.on('agent/disposed', ({ agent }) => { tools.forget(agent); reflectionAsks.delete(agent.id); }),
       ctx.on('agent/turn-stopping', ({ agent, signal }) => {
         askBeforeClosing(agent, signal);
         checkSelfAfterReview(agent, signal);
@@ -787,7 +796,7 @@ export function createLifeRuntime(deps: LifeDeps) {
         if (session.id !== state.homeSessionId) return;
         journal.home(session, event);
         turnEvent(event);
-        trackReflectionTurn(event);
+        trackReflectionTurn(event, session.id);
         if (event.type === 'assistant/message' && event.data.usage) spent(event.data.usage, event.data.message.source.model, event.data.message.content.flatMap(block => block.type === 'tool-call' ? [block.name] : []));
         if (event.type === 'user/message' && event.data.source.kind === 'user') {
           alarmTurn.partnerSpoke();
@@ -799,6 +808,9 @@ export function createLifeRuntime(deps: LifeDeps) {
         if (pending?.sessionId === session.id) {
           if (event.type === 'user/message' && event.data.id === pending.messageId) {
             if ('alarm' in pending.job || 'silence' in pending.job) alarmTurn.rang();
+            if ('alarm' in pending.job && activeTurn && !state.alarm && alarmSignature(pending.job.alarm) === activeTurn.expectedAlarmSig) {
+              activeTurn.expectedAlarmSig = alarmSignature(state.alarm);
+            }
             if (pending.source === 'review') reviewCheckSession = session.id;
             confirmed();
           }
@@ -839,7 +851,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   return {
     start, stop,
     planNext: (input: { at?: string; after_minutes?: number }, note: string) => planNext(input, note),
-    checkAlarm,
+    checkAlarm: () => checkAlarm(),
     cancelAlarm: () => cancelAlarm(),
     deliver, reschedule, tell, notice, contact, partnerAlarmHint,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, spend: state.spend, faults: faults.list() }),
