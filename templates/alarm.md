@@ -48,10 +48,10 @@
 ## 结尾提醒
 
 ## plan_next 说明
-给自己留个下次醒来的时间和一句随手念头——不管是准备做点事、歇会儿、晚点看看群里，还是刚聊完想过会儿回头瞄一眼回信，都可以用它定个点。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。
+Schedule your next wake time with a brief note—whether starting a task, resting, checking groups later, or checking back for a reply. Provide either `at` (ISO timestamp with timezone offset) or `after_minutes` (minutes from now, at least 1); a new reminder replaces the existing one.
 
 ## check_alarm 说明
-看看现在留了什么提醒、还有多久。
+Check the currently scheduled reminder and remaining time.
 
 ## cancel_alarm 说明
-改主意了就取消当前的提醒；不另定的话，歇到早上 {{fallbackWakeTime}}。
+Cancel the current reminder; if none is set afterward, wake at the morning fallback ({{fallbackWakeTime}}).

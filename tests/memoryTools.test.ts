@@ -45,7 +45,10 @@ test('the memory tools reach every world session with no life line at all, not o
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests[0]!), ['memory_find', 'memory_image', 'memory_read']);
-  assert.equal(s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description, '翻找以前的聊天、日记和认识页。`query` 填 1 到 5 个空格隔开的词；想按时间或种类翻看，可以不填词。要看整段原话时用 memory_read。');
+  assert.equal(
+    s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description,
+    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text.',
+  );
   const found = JSON.parse(lastToolResult(s.requests[1]!));
   assert.equal(found.items[0].kind, 'conversation'); assert.equal(found.coverage, undefined, 'a ready index adds nothing to the result'); assert.equal(found.items[0].text, '我们聊过潮汐');
   const read = JSON.parse(lastToolResult(s.requests[2]!));

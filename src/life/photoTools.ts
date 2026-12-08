@@ -40,7 +40,7 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
   const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
   const check = () => { if (!deps.inside()) throw new Error('相册工具只能在当前家会话的世界工作区内使用'); };
   return [
-    defineTool({ name: 'keep_photo', description: '把想留住的图收进相册。眼前最新一张用 index: 0，也可以填 path 选文件；说明最多 500 字，标签最多 8 个。', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
+    defineTool({ name: 'keep_photo', description: 'Save an image to the album. Pass index: 0 for the newest visible image, or path for an image file; description max 500 chars, tags max 8.', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
       execute: async ({ index = 0, path, description = '', tags = [] }, context) => {
         check();
         const attachments = deps.attachments();
@@ -56,13 +56,13 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
         context.signal.throwIfAborted(); check();
         return JSON.stringify(deps.store().keep(image, description, tags));
       } }),
-    defineTool({ name: 'list_photos', description: '看看相册里收藏的照片有哪些。', parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output,
+    defineTool({ name: 'list_photos', description: 'List saved photos in the album.', parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output,
       execute: async ({ limit = 20, offset = 0 }) => {
         check();
         const page = deps.store().list(limit, offset);
         return JSON.stringify({ ...page, ...(page.hasMore ? { note: `还有照片没列出来，接着翻时把 offset 填成 ${page.offset + page.limit}。` } : {}) });
       } }),
-    defineTool({ name: 'forget_photo', description: '移除一张收藏及其相册内图片副本，id 必须来自 list_photos。不会删除原聊天消息或原始附件。', parameters: { id: { type: 'string', required: true } }, output,
+    defineTool({ name: 'forget_photo', description: 'Remove a saved photo and its album copy using an id from list_photos; leaves original chat messages and attachments untouched.', parameters: { id: { type: 'string', required: true } }, output,
       execute: async ({ id }) => { check(); deps.store().forget(id); return '已移出相册。'; } }),
   ];
 }

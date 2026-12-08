@@ -19,10 +19,11 @@ export async function loadLayout(roomDir: string): Promise<Layout> {
 }
 
 function toolNote(partner: string): string {
-  return `我的小屋和院子。我在哪、锅里煮着什么、晾着的衣服、菜圃里种的，都是真的，${partner}在控制台的小屋里看得到我。`
-    + 'action 取一种：look（看看我在哪、周围有什么、在忙的事、能去哪）｜go（place 写地方，比如 厨房、餐桌、扶手椅、书桌、床上、窗边、菜圃、晾衣绳、院门口）｜'
-    + `do（do 写要做的事：${ACTION_NAMES.join('、')}；做饭要 what 写做什么，种菜要 what 写种什么；先 go 到对应的地方）。`
-    + '做饭、晾衣服、种菜都要等一阵。好了或者菜缺水了，我下一次醒着时会在「别处的动静」里看到，但它不会叫醒我：要准时回来，得我自己用 plan_next 定闹钟。';
+  return `Interact with the cottage and yard; ${partner} can see your location, cooking, laundry, and crops in the console cottage view. `
+    + 'Set action to: look (check current place, surroundings, activities, and reachable places) | '
+    + 'go (set place to a Chinese location name such as 厨房, 餐桌, 扶手椅, 书桌, 床上, 窗边, 菜圃, 晾衣绳, 院门口) | '
+    + `do (go to the matching place first, then set do to one of: ${ACTION_NAMES.join(', ')}; pass what for cooking dish or crop name). `
+    + 'Cooking, drying laundry, and growing crops take time; updates appear in 「别处的动静」 when awake next, without waking you—set plan_next yourself to return on time.';
 }
 
 /**
