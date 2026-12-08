@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { FULL_CASES } from './cases-full.mjs';
 import { SMOKE_CASES } from './cases-smoke.mjs';
 
-const DEFAULT_CASES = [...SMOKE_CASES, ...FULL_CASES];
+const DEFAULT_CASES = [...new Map([...SMOKE_CASES, ...FULL_CASES].map(c => [c.id, c])).values()];
 const toCaseMap = list => new Map(list.map(c => [c.id, c]));
 const CASE_PRESETS = {
   smoke: SMOKE_CASES,

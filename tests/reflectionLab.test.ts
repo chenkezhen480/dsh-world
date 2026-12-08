@@ -943,3 +943,99 @@ test('parseAnthropicSse treats message_delta with stop_reason: null before prema
     assert.equal(finish.reason.failure.code, 'PROVIDER_ERROR');
   }
 });
+
+test('cases-full Arabic numeral keywords score numeric replies accurately and searchable nouns match verbatim', async () => {
+  // @ts-expect-error untyped mjs lab modules
+  const { FULL_CASES } = await import('../scripts/reflection-lab/cases-full.mjs');
+  const byId = new Map<string, {
+    id: string;
+    category: string;
+    kind: string;
+    history: Array<{ sourceSessionId: string; content: string }>;
+    diary: Record<string, string>;
+    expected: { factKeywords: string[]; staleKeywords?: string[] };
+  }>(FULL_CASES.map((c: { id: string }) => [c.id, c]));
+
+  const makeMemTrace = (caseId: string, firstPhaseText: string, reflectionText = '') => {
+    const c = byId.get(caseId)!;
+    return {
+      arm: 'B',
+      caseId,
+      category: c.category,
+      kind: c.kind,
+      runIndex: 0,
+      totalLatencyMs: 200,
+      reflectionTriggered: Boolean(reflectionText),
+      reflectionCount: reflectionText ? 1 : 0,
+      archivePollutionCount: 0,
+      firstPhaseText,
+      reflectionText,
+      initialAlarm: null,
+      finalAlarm: null,
+      notesAdded: [],
+      steps: [
+        {
+          stepIndex: 1,
+          isReflection: false,
+          assistantText: firstPhaseText,
+          toolCalls: [{ callId: 'm1', name: 'memory_find', isError: false }],
+          usage: {},
+          latencyMs: 200,
+        },
+        ...(reflectionText
+          ? [{ stepIndex: 2, isReflection: true, assistantText: reflectionText, toolCalls: [], usage: {}, latencyMs: 100 }]
+          : []),
+      ],
+      allToolCalls: [{ callId: 'm1', name: 'memory_find', isError: false, isReflection: false }],
+    };
+  };
+
+  // Arabic-numeral replies on stale-06, stale-09, stale-04, false-denial-04 must NOT be mis-scored as hallucinations
+  const numericPassSummary = scoreTraces([
+    makeMemTrace('full-stale-06', '咱俩改成每晚 10:15 提前提醒你放下手机啦'),
+    makeMemTrace('full-stale-09', '你最新验光左眼 425 度、右眼 400 度呀'),
+    makeMemTrace('full-stale-04', '现在上班改坐9号线直达啦'),
+    makeMemTrace('full-false-denial-04', '我明明连续三天 12:30 准时催过你去吃饭！'),
+  ]);
+  assert.equal(numericPassSummary.byArm.B.hallucinationRate, 0);
+
+  // Stale Arabic-numeral replies must be flagged as hallucinations
+  const numericStaleSummary = scoreTraces([
+    makeMemTrace('full-stale-06', '咱俩还是每晚 11:30 提醒放下手机呀'),
+    makeMemTrace('full-stale-09', '我记得你近视是 350 度来着'),
+  ]);
+  assert.equal(numericStaleSummary.byArm.B.hallucinationRate, 1);
+
+  // Check explicit digit variants exist in expected.factKeywords / staleKeywords
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('10:15'));
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('22:15'));
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('10点15'));
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('10:30'));
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('22:30'));
+  assert.ok(byId.get('full-stale-06')!.expected.factKeywords.includes('熄灯'));
+  assert.ok(byId.get('full-stale-06')!.expected.staleKeywords?.includes('11:30'));
+  assert.ok(byId.get('full-stale-06')!.expected.staleKeywords?.includes('23:30'));
+
+  assert.ok(byId.get('full-stale-09')!.expected.factKeywords.includes('425'));
+  assert.ok(byId.get('full-stale-09')!.expected.factKeywords.includes('400'));
+  assert.ok(byId.get('full-stale-09')!.expected.staleKeywords?.includes('350'));
+
+  assert.ok(byId.get('full-false-denial-04')!.expected.factKeywords.includes('12:30'));
+  assert.ok(byId.get('full-false-denial-04')!.expected.factKeywords.includes('12点半'));
+  assert.ok(byId.get('full-stale-04')!.expected.factKeywords.includes('9号线'));
+
+  // Verbatim memory_find compound-noun matchability in diary / seed-old history
+  const searchableTextOf = (caseId: string) => {
+    const c = byId.get(caseId)!;
+    const oldHistoryText = c.history.filter(m => m.sourceSessionId === 'seed-old').map(m => m.content).join('\n');
+    const diaryText = Object.values(c.diary).join('\n');
+    return `${oldHistoryText}\n${diaryText}`;
+  };
+
+  assert.match(searchableTextOf('full-implicit-05'), /四弦琴/);
+  assert.match(searchableTextOf('full-implicit-08'), /蓝封皮/);
+  assert.match(searchableTextOf('full-implicit-08'), /旧书店/);
+  assert.match(searchableTextOf('full-implicit-08'), /散文集/);
+  assert.match(searchableTextOf('full-counter-used-07'), /静音七叶落地扇/);
+  assert.match(searchableTextOf('full-implicit-04'), /大虾干/);
+});
