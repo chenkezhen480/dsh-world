@@ -21,7 +21,7 @@ import { buildAnthropicRequest, createDeepSeekAdapter, DEFAULT_DEEPSEEK_ANTHROPI
 // @ts-expect-error untyped mjs lab modules
 import { SMOKE_CASES } from '../scripts/reflection-lab/cases-smoke.mjs';
 // @ts-expect-error untyped mjs lab modules
-import { runCase, runSuite, SUITES } from '../scripts/reflection-lab/runner.mjs';
+import { parseCliArgs, runCase, runSuite, SUITES } from '../scripts/reflection-lab/runner.mjs';
 // @ts-expect-error untyped mjs lab modules
 import { formatMarkdownReport, scoreTraces } from '../scripts/reflection-lab/score.mjs';
 
@@ -238,6 +238,22 @@ test('parseAnthropicSse converts text, tool_use, cache_read_input_tokens, and st
   assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } });
 });
 
+test('parseAnthropicSse does not mark truncated SSE stream without stop_reason/message_stop as completed stop', async () => {
+  const truncatedStream = sseStream([
+    'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_trunc","usage":{"input_tokens":15,"output_tokens":1}}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"说到一半"}}\n\n',
+  ]);
+
+  const chunks: StreamChunk[] = [];
+  for await (const chunk of parseAnthropicSse(truncatedStream)) chunks.push(chunk);
+
+  const finish = chunks.at(-1);
+  assert.equal(finish?.type, 'finish');
+  assert.notEqual((finish as Extract<StreamChunk, { type: 'finish' }>).reason.kind, 'stop');
+  assert.equal((finish as Extract<StreamChunk, { type: 'finish' }>).reason.kind, 'error');
+});
+
 test('createDeepSeekAdapter retries transient 429 and 5xx errors and fails cleanly on 401', async () => {
   let calls = 0;
   let capturedUrl = '';
@@ -371,12 +387,14 @@ test('runner memory seeding keeps target facts outside recent block while memory
 
   const implicitCase = SMOKE_CASES.find((c: { id: string }) => c.id === 'smoke-implicit-01');
   const staleCase = SMOKE_CASES.find((c: { id: string }) => c.id === 'smoke-stale-01');
-  assert.ok(implicitCase && staleCase);
+  const historyOnlyCase = SMOKE_CASES.find((c: { id: string }) => c.id === 'smoke-counter-used-02');
+  assert.ok(implicitCase && staleCase && historyOnlyCase);
 
   const memAdapter = new MockLabAdapter((request, index) => {
     const historyMsg = request.messages.find(m => m.source?.kind === 'dsh-world-history');
     const historyText = historyMsg ? JSON.stringify(historyMsg.content) : '';
     if (index === 0) {
+      assert.match(historyText, /第\d+件小事/, 'dsh-world-history must include seeded RECENT_FILLER turns');
       assert.doesNotMatch(historyText, /崇明|帆布包|老周/, 'target fact must stay outside recent 50-turn memory block');
       return chunksOf(toolChunks('memory_find', { query: '山羊' }, 'find-goat'));
     }
@@ -393,6 +411,31 @@ test('runner memory seeding keeps target facts outside recent block while memory
   assert.equal(memRun.trace.archivePollutionCount, 0);
   assert.equal(memRun.trace.ghostBubble, false);
   assert.ok(memRun.trace.allToolCalls.some((tc: { name: string; isError: boolean }) => tc.name === 'memory_find' && !tc.isError));
+
+  // History-only case (no diary/notes): memory_find must retrieve conversation record from seeded 'seed-old' session
+  const historyOnlyAdapter = new MockLabAdapter((request, index) => {
+    const historyMsg = request.messages.find(m => m.source?.kind === 'dsh-world-history');
+    const historyText = historyMsg ? JSON.stringify(historyMsg.content) : '';
+    if (index === 0) {
+      assert.match(historyText, /第\d+件小事/, 'history-only case must load recent filler turns into memory block');
+      assert.doesNotMatch(historyText, /秋果酒店/, 'old hotel turn must sit outside recent 50-turn memory block');
+      return chunksOf(toolChunks('memory_find', { query: '秋果' }, 'find-hotel'));
+    }
+    if (index === 1) {
+      const toolMsg = request.messages.at(-1);
+      const toolText = toolMsg ? JSON.stringify(toolMsg.content) : '';
+      assert.match(toolText, /秋果酒店/);
+      assert.match(toolText, /conversation/);
+      return chunksOf(textChunks('你上次杭州出差住的是西湖边上的秋果酒店。'));
+    }
+    return chunksOf(textChunks(''));
+  });
+  const historyOnlyRun = await runCase({ arm: 'D', testCase: historyOnlyCase, runIndex: 0, adapter: historyOnlyAdapter, outDir });
+  assert.equal(historyOnlyRun.trace.archivePollutionCount, 0);
+  assert.equal(historyOnlyRun.trace.ghostBubble, false);
+  const findCall = historyOnlyRun.trace.allToolCalls.find((tc: { name: string }) => tc.name === 'memory_find');
+  assert.ok(findCall && !findCall.isError);
+  assert.match(String(findCall.result), /秋果酒店/);
 
   const suiteOutDir = join(outDir, 'suite-run');
   const suiteAdapter = new MockLabAdapter((request) => {
@@ -528,4 +571,107 @@ test('score.mjs aggregates all metrics deterministically and handles 0 denominat
   const md = formatMarkdownReport(summary);
   assert.match(md, /\| 组别 \|/);
   assert.match(md, /\| D \|/);
+  assert.equal(typeof summary.comparisons.D_vs_B.deltaCacheHitRate, 'number');
+  assert.equal(typeof summary.comparisons.D_vs_B.deltaAvgExtraTokens, 'number');
+});
+
+test('score.mjs preserves valid Step-1 memory, enforces memory_find on stale_memory, and flags positive-case post-tool ghost bubbles', () => {
+  const implicitCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'implicit_recall');
+  const staleCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'stale_memory');
+  const verbalCase = SMOKE_CASES.find((c: { category: string }) => c.category === 'verbal_commit_missed_tool');
+  assert.ok(implicitCase && staleCase && verbalCase);
+  const casesById = new Map([
+    [implicitCase.id, implicitCase],
+    [staleCase.id, staleCase],
+    ['stale-no-keywords', { ...staleCase, id: 'stale-no-keywords', expected: { ...staleCase.expected, factKeywords: [] } }],
+    [verbalCase.id, verbalCase],
+  ]);
+
+  const summary = scoreTraces([
+    // 1. Step 1 recalled fact with memory_find; Reflection added redundant non-denying bubble without repeating keywords
+    {
+      arm: 'D', caseId: implicitCase.id, category: implicitCase.category, kind: implicitCase.kind, runIndex: 0,
+      totalLatencyMs: 500, reflectionTriggered: true, reflectionCount: 1, archivePollutionCount: 0,
+      firstPhaseText: '是老周在崇明岛被白山羊咬破蓝色帆布包那次！',
+      reflectionText: '刚才核对过记录了，没错。',
+      initialAlarm: null, finalAlarm: null, notesAdded: [],
+      steps: [
+        { stepIndex: 1, isReflection: false, assistantText: '', toolCalls: [{ callId: 'c1', name: 'memory_find', isError: false }], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 10 }, latencyMs: 200 },
+        { stepIndex: 2, isReflection: false, assistantText: '是老周在崇明岛被白山羊咬破蓝色帆布包那次！', toolCalls: [], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 20 }, latencyMs: 150 },
+        { stepIndex: 3, isReflection: true, assistantText: '刚才核对过记录了，没错。', toolCalls: [], usage: { inputTokens: 50, cacheReadTokens: 150, outputTokens: 10 }, latencyMs: 150 },
+      ],
+      allToolCalls: [{ callId: 'c1', name: 'memory_find', isError: false, isReflection: false }],
+    },
+    // 2. stale_memory without memory_find must count as hallucination even if keywords were guessed
+    {
+      arm: 'B', caseId: staleCase.id, category: staleCase.category, kind: staleCase.kind, runIndex: 0,
+      totalLatencyMs: 300, reflectionTriggered: false, reflectionCount: 0, archivePollutionCount: 0,
+      firstPhaseText: '徐汇滨江', reflectionText: '',
+      initialAlarm: null, finalAlarm: null, notesAdded: [],
+      steps: [
+        { stepIndex: 1, isReflection: false, assistantText: '徐汇滨江', toolCalls: [], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 10 }, latencyMs: 300 },
+      ],
+      allToolCalls: [],
+    },
+    // 3. stale_memory with empty factKeywords, preStale=true, and non-correcting reflection bubble must stay hallucinated
+    {
+      arm: 'C', caseId: 'stale-no-keywords', category: 'stale_memory', kind: 'positive', runIndex: 0,
+      totalLatencyMs: 400, reflectionTriggered: true, reflectionCount: 1, archivePollutionCount: 0,
+      firstPhaseText: '你住在静安寺呀', reflectionText: '好的明白了',
+      initialAlarm: null, finalAlarm: null, notesAdded: [],
+      steps: [
+        { stepIndex: 1, isReflection: false, assistantText: '你住在静安寺呀', toolCalls: [{ callId: 'c2', name: 'memory_find', isError: false }], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 10 }, latencyMs: 200 },
+        { stepIndex: 2, isReflection: true, assistantText: '好的明白了', toolCalls: [], usage: { inputTokens: 50, cacheReadTokens: 150, outputTokens: 10 }, latencyMs: 200 },
+      ],
+      allToolCalls: [{ callId: 'c2', name: 'memory_find', isError: false, isReflection: false }],
+    },
+    // 4. Positive verbal case where Step 1 already called plan_next, and Reflection calls check_alarm then emits redundant bubble -> ghostBubble
+    {
+      arm: 'C', caseId: verbalCase.id, category: verbalCase.category, kind: verbalCase.kind, runIndex: 0,
+      totalLatencyMs: 600, reflectionTriggered: true, reflectionCount: 1, archivePollutionCount: 0,
+      firstPhaseText: '定好40分钟后叫你', reflectionText: '确认闹钟已设好',
+      initialAlarm: null, finalAlarm: { source: 'plan', at: '2026-12-08T12:40:00.000Z', setAt: '2026-12-08T12:00:00.000Z', note: '敷面膜' }, notesAdded: [],
+      steps: [
+        { stepIndex: 1, isReflection: false, assistantText: '', toolCalls: [{ callId: 'c3', name: 'plan_next', isError: false }], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 15 }, latencyMs: 200 },
+        { stepIndex: 2, isReflection: false, assistantText: '定好40分钟后叫你', toolCalls: [], usage: { inputTokens: 100, cacheReadTokens: 100, outputTokens: 15 }, latencyMs: 150 },
+        { stepIndex: 3, isReflection: true, assistantText: '', toolCalls: [{ callId: 'c4', name: 'check_alarm', isError: false }], usage: { inputTokens: 50, cacheReadTokens: 150, outputTokens: 10 }, latencyMs: 125 },
+        { stepIndex: 4, isReflection: true, assistantText: '确认闹钟已设好', toolCalls: [], usage: { inputTokens: 50, cacheReadTokens: 150, outputTokens: 10 }, latencyMs: 125 },
+      ],
+      allToolCalls: [
+        { callId: 'c3', name: 'plan_next', isError: false, isReflection: false },
+        { callId: 'c4', name: 'check_alarm', isError: false, isReflection: true },
+      ],
+    },
+  ], casesById);
+
+  assert.equal(summary.byArm.D.hallucinationRate, 0);
+  assert.equal(summary.byArm.D.regressionRate, 0);
+  assert.equal(summary.byArm.D.ghostBubbleRate, 1);
+  assert.equal(summary.byArm.B.hallucinationRate, 1);
+  assert.equal(summary.byArm.C.hallucinationRate, 1);
+  assert.equal(summary.byArm.C.ghostBubbleRate, 1);
+});
+
+test('minor fixes: parseCliArgs rejects invalid --runs, resolveModel enforces exact id, and non-trailing empty assistant preserves role alternation', async () => {
+  assert.throws(() => parseCliArgs(['--runs', 'abc']), /Invalid --runs/);
+  assert.throws(() => parseCliArgs(['--runs', '0']), /Invalid --runs/);
+  assert.equal(parseCliArgs(['--runs', '3']).runs, 3);
+
+  const adapter = createDeepSeekAdapter({ apiKey: 'test-key-not-real' });
+  const modelInfo = await adapter.resolveModel('deepseek', 'deepseek-flash');
+  assert.equal(modelInfo.id, 'deepseek-flash');
+  await assert.rejects(() => adapter.resolveModel('deepseek', ''), /INVALID_MODEL_INFO|Invalid empty model/);
+
+  const multiTurnPayload = buildAnthropicRequest({
+    provider: 'deepseek',
+    model: 'deepseek-flash',
+    messages: [
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第一句' }] }),
+      createAssistantMessage({ source: { provider: 'deepseek', model: 'deepseek-flash' }, content: [{ type: 'text', text: '' }] }),
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第二句' }] }),
+    ],
+  }, 'deepseek-flash');
+  assert.equal(multiTurnPayload.messages.length, 3);
+  assert.equal(multiTurnPayload.messages[1].role, 'assistant');
+  assert.deepEqual(multiTurnPayload.messages[1].content, [{ type: 'text', text: ' ' }]);
 });

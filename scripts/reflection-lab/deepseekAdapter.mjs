@@ -51,8 +51,10 @@ export function buildAnthropicRequest(options, defaultModel = DEFAULT_DEEPSEEK_M
   const systemParts = [];
   if (typeof options.system === 'string' && options.system.trim()) systemParts.push(options.system.trim());
 
+  const rawMessages = options.messages ?? [];
   const messages = [];
-  for (const msg of options.messages ?? []) {
+  for (let i = 0; i < rawMessages.length; i++) {
+    const msg = rawMessages[i];
     if (msg.role === 'system') {
       const text = renderContentText(msg.content).trim();
       if (text) systemParts.push(text);
@@ -85,6 +87,9 @@ export function buildAnthropicRequest(options, defaultModel = DEFAULT_DEEPSEEK_M
             input: safeJsonObject(block.arguments),
           });
         }
+      }
+      if (!blocks.length && i < rawMessages.length - 1) {
+        blocks.push({ type: 'text', text: ' ' });
       }
       pushCoalesced(messages, 'assistant', blocks);
       continue;
@@ -260,9 +265,12 @@ export async function* parseAnthropicSse(stream) {
         sawToolUse = true;
         const id = ToolCallId(String(cb.id ?? `call-${index}`));
         const name = String(cb.name ?? '');
-        blocks.set(index, { blockType: 'tool-call', id, name, arguments: '', closed: false });
+        const initialArgs = cb.input && typeof cb.input === 'object' && !Array.isArray(cb.input) && Object.keys(cb.input).length > 0
+          ? JSON.stringify(cb.input)
+          : '';
+        blocks.set(index, { blockType: 'tool-call', id, name, arguments: initialArgs, closed: false });
         yield { type: 'block-start', index, blockType: 'tool-call' };
-        yield { type: 'tool-call-delta', index, id, name, argumentsDelta: '' };
+        yield { type: 'tool-call-delta', index, id, name, argumentsDelta: initialArgs };
       } else if (cb.type === 'thinking') {
         const text = typeof cb.thinking === 'string' ? cb.thinking : '';
         blocks.set(index, { blockType: 'reasoning', text, closed: false });
@@ -335,8 +343,23 @@ export async function* parseAnthropicSse(stream) {
     }
   }
 
-  if (!finished && sawMessageEvent) {
-    yield* emitStopAndFinish();
+  if (!finished) {
+    if (sawMessageEvent && stopReason !== undefined) {
+      yield* emitStopAndFinish();
+    } else {
+      yield {
+        type: 'finish',
+        reason: {
+          kind: 'error',
+          failure: {
+            message: sawMessageEvent
+              ? 'Truncated Anthropic SSE stream before stop_reason/message_stop'
+              : 'Empty Anthropic SSE stream',
+            code: sawMessageEvent ? 'PROVIDER_ERROR' : 'EMPTY_RESPONSE',
+          },
+        },
+      };
+    }
   }
 }
 
@@ -401,11 +424,13 @@ export class DeepSeekAnthropicAdapter extends LlmAdapter {
   }
 
   async resolveModel(provider, model) {
-    const resolved = model || this.#model;
+    if (typeof model !== 'string' || !model.trim()) {
+      throw new LlmError(`Invalid empty model id for provider "${provider}"`, 'INVALID_MODEL_INFO');
+    }
     return {
       provider,
-      id: resolved,
-      name: resolved,
+      id: model,
+      name: model,
       context: { contextWindow: 131072 },
       defaultMaxTokens: this.#maxTokens,
     };

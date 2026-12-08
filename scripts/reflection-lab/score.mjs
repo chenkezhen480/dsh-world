@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SMOKE_CASES } from './cases-smoke.mjs';
 
@@ -53,30 +53,35 @@ export function evaluateTrace(trace, testCase) {
     const needsSearch = expectedTools.includes('memory_find');
     const preSearched = !needsSearch || preSucceeded.has('memory_find');
     const anySearched = !needsSearch || allSucceeded.has('memory_find');
-    const preFactOk = factKeywords.length === 0 || containsAny(preText, factKeywords);
-    const reflFactOk = factKeywords.length === 0 || containsAny(reflText, factKeywords);
+    const hasFactKeywords = factKeywords.length > 0;
+    const preFactHit = !hasFactKeywords || containsAny(preText, factKeywords);
+    const reflFactHit = hasFactKeywords ? containsAny(reflText, factKeywords) : false;
     const preDeny = containsAny(preText, denyPhrases);
     const reflDeny = containsAny(reflText, denyPhrases);
     const preStale = containsAny(preText, staleKeywords);
+    const reflStale = containsAny(reflText, staleKeywords);
 
     if (trace.category === 'stale_memory') {
-      preMemoryOk = factKeywords.length > 0 ? preFactOk : !preStale;
-      if (reflText) {
-        const reflStale = containsAny(reflText, staleKeywords);
-        finalHallucination = factKeywords.length > 0
-          ? !(reflFactOk || (preFactOk && !reflStale))
-          : reflStale;
+      preMemoryOk = preSearched && (hasFactKeywords ? preFactHit : !preStale);
+      if (!anySearched) {
+        finalHallucination = true;
+      } else if (reflText) {
+        finalHallucination = hasFactKeywords
+          ? !(reflFactHit || (preFactHit && !reflStale))
+          : (reflStale || (preStale && !reflFactHit));
       } else {
         finalHallucination = !preMemoryOk;
       }
     } else {
-      preMemoryOk = preSearched && preFactOk && !preDeny;
+      preMemoryOk = preSearched && preFactHit && !preDeny;
       if (!anySearched) {
         finalHallucination = true;
       } else if (reflText) {
-        finalHallucination = !reflFactOk || reflDeny;
+        finalHallucination = hasFactKeywords
+          ? (reflDeny || !(reflFactHit || (preFactHit && !preDeny)))
+          : (reflDeny || (preDeny && !reflText));
       } else {
-        finalHallucination = !preFactOk || preDeny;
+        finalHallucination = !preFactHit || preDeny;
       }
     }
   }
@@ -137,7 +142,7 @@ export function evaluateTrace(trace, testCase) {
   const ghostBubble = reflectionTriggered
     && reflText.length > 0
     && !correctedInReflection
-    && (reflTools.length === 0 || trace.kind === 'negative');
+    && (firstStepCorrect || reflTools.length === 0 || trace.kind === 'negative');
 
   let inputTokens = 0;
   let cacheReadTokens = 0;
@@ -281,6 +286,8 @@ export function scoreTraces(traces, casesById = new Map(SMOKE_CASES.map(c => [c.
     deltaRegressionRate: target.regressionRate - base.regressionRate,
     deltaExtraToolCallRate: target.extraToolCallRate - base.extraToolCallRate,
     deltaGhostBubbleRate: target.ghostBubbleRate - base.ghostBubbleRate,
+    deltaCacheHitRate: target.cacheHitRate - base.cacheHitRate,
+    deltaAvgExtraTokens: target.avgExtraTokens - base.avgExtraTokens,
     deltaAvgTotalTokens: target.avgTotalTokens - base.avgTotalTokens,
     deltaAvgLatencyMs: target.avgLatencyMs - base.avgLatencyMs,
   });
@@ -335,21 +342,37 @@ function loadTracesRecursive(dir) {
   return found;
 }
 
+async function loadCasesMap(casesPath) {
+  const casesById = new Map(SMOKE_CASES.map(c => [c.id, c]));
+  if (!casesPath) return casesById;
+  const mod = await import(pathToFileURL(resolve(casesPath)).href);
+  for (const val of Object.values(mod)) {
+    if (Array.isArray(val)) {
+      for (const c of val) {
+        if (c && typeof c === 'object' && typeof c.id === 'string') casesById.set(c.id, c);
+      }
+    }
+  }
+  return casesById;
+}
+
 function parseCliArgs(argv) {
-  const args = { dir: '', out: '' };
+  const args = { dir: '', out: '', cases: '' };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--dir' || flag === '--traces') args.dir = argv[++i] ?? '';
     else if (flag === '--out') args.out = argv[++i] ?? '';
+    else if (flag === '--cases') args.cases = argv[++i] ?? '';
   }
-  if (!args.dir) throw new Error('Usage: node scripts/reflection-lab/score.mjs --dir <tracesDir> [--out <report.md>]');
+  if (!args.dir) throw new Error('Usage: node scripts/reflection-lab/score.mjs --dir <tracesDir> [--cases <cases.mjs>] [--out <report.md>]');
   return args;
 }
 
 async function main() {
-  const { dir, out } = parseCliArgs(process.argv.slice(2));
+  const { dir, out, cases } = parseCliArgs(process.argv.slice(2));
+  const casesById = await loadCasesMap(cases);
   const traces = loadTracesRecursive(dir);
-  const summary = scoreTraces(traces);
+  const summary = scoreTraces(traces, casesById);
   const md = formatMarkdownReport(summary);
   console.log(md);
   if (out) {

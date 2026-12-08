@@ -226,6 +226,7 @@ export async function runCase({
     store = createArchiveStore({ ...config, root: workRoot });
     const seedRecords = buildSeedRecords(worldId, testCase.history);
     if (seedRecords.length) await store.commitRecords(seedRecords);
+    const seededSessionIds = new Set(seedRecords.map(r => r.sourceSessionId));
 
     const workspaces = new Map();
     let created = 0;
@@ -265,7 +266,7 @@ export async function runCase({
     };
 
     const inWorkspace = id => workspaces.get(roomDir)?.sessionIds.includes(id) ?? false;
-    const archiveSession = inWorkspace;
+    const archiveSession = id => inWorkspace(id) || seededSessionIds.has(id);
     const lifeOptions = {
       worldDir,
       roomDir,
@@ -384,6 +385,9 @@ export async function runCase({
     let reflectionPromptHadStateBlock = false;
     let currentTriggerSource = 'user';
     let turnEndReason = null;
+    const completedStreamMetrics = streamMetrics.filter(
+      m => m.finishReason && m.finishReason.kind !== 'error' && m.finishReason.kind !== 'aborted',
+    );
     let streamIdx = 0;
 
     for (let seq = 0; seq < home.session.seq; seq++) {
@@ -435,7 +439,7 @@ export async function runCase({
       }
 
       if (event.type === 'assistant/message') {
-        const metric = streamMetrics[streamIdx++];
+        const metric = event.data.interrupted ? undefined : completedStreamMetrics[streamIdx++];
         const assistantText = textOfBlocks(event.data.message.content).trim();
         const usage = event.data.usage ?? {};
         const hasToolBlocks = event.data.message.content.some(b => b.type === 'tool-call');
@@ -583,7 +587,7 @@ export async function runSuite({
   return { outDir, traces, summary, reportMd };
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const opts = {
     suite: 'smoke',
     arms: ['B', 'C', 'D'],
@@ -607,7 +611,12 @@ function parseCliArgs(argv) {
       }
       if (collected.length) opts.arms = collected;
     } else if (arg === '--runs') {
-      opts.runs = Math.max(1, Number.parseInt(argv[++i] ?? '1', 10));
+      const rawRuns = argv[++i] ?? '';
+      const parsedRuns = Number(rawRuns);
+      if (!Number.isInteger(parsedRuns) || parsedRuns < 1) {
+        throw new Error(`Invalid --runs value "${rawRuns}". Expected a positive integer.`);
+      }
+      opts.runs = parsedRuns;
     } else if (arg === '--case') {
       const raw = argv[++i] ?? '';
       for (const part of raw.split(',')) {
