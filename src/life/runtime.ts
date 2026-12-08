@@ -602,11 +602,12 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
     if (!activeTurn) return;
     if (event.type === 'user/message') {
-      if (reflectionAsk?.id === event.data.id) reflectionAsk = undefined;
       if (event.data.source.kind === 'dsh-world-life') {
         if (event.data.source.reviewWake) activeTurn.isReview = true;
-        if (event.data.source.reflection) activeTurn.reflecting = true;
-      } else if (event.data.source.kind === 'user') {
+        const isReflection = Boolean(event.data.source.reflection);
+        if (isReflection && reflectionAsk?.id === event.data.id) reflectionAsk = undefined;
+        activeTurn.reflecting = isReflection;
+      } else if (event.data.source.kind === 'user' || event.data.source.kind === 'dsh-world-outside') {
         activeTurn.reflecting = false;
       }
       return;
@@ -727,7 +728,6 @@ export function createLifeRuntime(deps: LifeDeps) {
       // The old home's turn ends outside her home now, so its alarm mark is dropped here.
       alarmTurn.turnEnded();
       activeTurn = undefined;
-      reflectionAsk = undefined;
       delete state.roomSilence;
       state.greeting = { at: clock().toISOString(), kind: 'arrival' };
       tools.releaseOldHomes();
