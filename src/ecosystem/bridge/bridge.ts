@@ -9,6 +9,7 @@ import { errorText, Faults } from '../../faults.ts';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
 import { busyText, pushOf, type Outlet, type Push, type PushKind } from '../shared/outlets.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
+import '../../hostContract.ts';
 
 export const bridgePaths = (prefix: string) => ({ sayPath: prefix + '/bridge/say', compactPath: prefix + '/bridge/compact' });
 export const REPLY_TIMEOUT_MS = 3 * 60_000;
@@ -30,7 +31,7 @@ export interface BridgeDeps {
   /** Her name, in the busy notice and the console's faults; TA when unnamed. */
   name?: string;
 }
-interface Tracked { id: string; sessionId: string; admitted: boolean; finalText?: string; timer?: unknown }
+interface Tracked { id: string; sessionId: string; admitted: boolean; inReflection: boolean; finalText?: string; timer?: unknown }
 const labels = (name: string): Record<PushKind, string> => ({ reply: `${name}的回复`, busy: `「${name}在忙」` });
 
 /**
@@ -65,7 +66,7 @@ export function createBridge(deps: BridgeDeps) {
   }
   function track(id: string, sessionId: string): void {
     untrack();
-    const entry: Tracked = { id, sessionId, admitted: false };
+    const entry: Tracked = { id, sessionId, admitted: false, inReflection: false };
     // The reply stays tracked after "busy": it is still pushed when it comes.
     entry.timer = timers.set(() => { entry.timer = undefined; if (tracked === entry && !stopped) send({ text: busyText(name), kind: 'busy', name }); }, REPLY_TIMEOUT_MS);
     tracked = entry;
@@ -74,16 +75,21 @@ export function createBridge(deps: BridgeDeps) {
     disposers.push(ctx.on('session/event', (session, event) => {
       if (!tracked || session.id !== tracked.sessionId) return;
       if (event.type === 'user/message') {
-        if (event.data.id === tracked.id) tracked.admitted = true;
-        else if (tracked.admitted && event.data.source.kind === 'user') untrack();
+        if (event.data.id === tracked.id) { tracked.admitted = true; tracked.inReflection = false; }
+        else if (tracked.admitted) {
+          if (event.data.source.kind === 'user') untrack();
+          else if (event.data.source.kind === 'dsh-world-life') tracked.inReflection = Boolean(event.data.source.reflection);
+          else if (event.data.source.kind === 'dsh-world-outside') tracked.inReflection = false;
+        }
         return;
       }
       if (!tracked.admitted) return;
       if (event.type === 'assistant/message') {
         const { content } = event.data.message;
         // Text accompanying a tool call can be narration, including when the tool itself ends the turn.
-        tracked.finalText = content.some(block => block.type === 'tool-call') ? undefined
+        const text = content.some(block => block.type === 'tool-call') ? undefined
           : content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+        if (!tracked.inReflection || text?.trim()) tracked.finalText = text;
       }
       // The next turn end in this session closes the turn that admitted the words, even when steered in.
       if (event.type === 'turn/end') {

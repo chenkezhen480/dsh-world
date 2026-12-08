@@ -297,3 +297,34 @@ test('plugin-sourced time-context blocks are excluded from visible conversation 
   assert.equal(hasConversation([timeMsg({ kind: 'time-context' }), timeMsg({ kind: 'plugin', plugin: 'time-context' })]), false);
   assert.equal(hasConversation([timeMsg({ kind: 'plugin', plugin: 'time-context' }), createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })]), true);
 });
+
+test('compaction strips reflection prompts, ignores lone reflection turns, rejoins corrective replies, and keeps quiet-wake folding intact', () => {
+  const talk = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+  const reflect = createUserMessage({ source: { kind: 'dsh-world-life', reflection: true }, content: [{ type: 'text', text: '**收尾前的念头**\n刚才说的和实际上发生的是一回事吗？' }] });
+  const call = { type: 'tool-call' as const, id: ToolCallId('mem'), name: 'memory_find', arguments: '{}' };
+  const stepText = (id: string, text: string) => ({ id, role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text }] }) as never;
+  const stepCall = (id: string) => ({ id, role: 'assistant', source: { kind: 'model' }, content: [{ type: 'reasoning', text: '查一下' }, call] }) as never;
+  const stepEmpty = (id: string) => ({ id, role: 'assistant', source: { kind: 'model' }, content: [] }) as never;
+  const result = { id: 'tool-res', role: 'tool', toolCallId: call.id, source: { kind: 'tool' }, content: [{ type: 'text', text: '之前发过两条' }] } as never;
+
+  assert.equal(hasConversation([reflect]), false);
+  assert.equal(hasConversation([reflect, stepText('blank', '  \n')]), false);
+  assert.equal(hasConversation([createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】闹钟响了' }] })]), true);
+
+  const user = talk('你以前发过这条吗');
+  const first = stepText('s1', '没有啊');
+  const silent = toolFreeMessages([user, first, reflect, stepCall('s2'), result, stepEmpty('s3')]);
+  assert.deepEqual(silent, [user, first]);
+
+  const corrected = toolFreeMessages([user, first, reflect, stepCall('s2'), result, stepText('s3', '诶等等，我翻了一下确实发过')]);
+  assert.equal(corrected.length, 2);
+  assert.equal(corrected[0]?.id, user.id);
+  assert.equal(corrected[1]?.role, 'assistant');
+  assert.deepEqual(corrected[1]?.content, [{ type: 'text', text: '没有啊' }, { type: 'text', text: '诶等等，我翻了一下确实发过' }]);
+
+  const quiet = (text: string) => createUserMessage({ source: { kind: 'dsh-world-life', quietWake: true }, content: [{ type: 'text', text }] });
+  const q1 = quiet('第一次醒来'), q2 = quiet('第二次醒来');
+  const folded = foldQuietWakes([q1, stepEmpty('qe1'), reflect, stepEmpty('qe2'), q2, stepEmpty('qe3')]);
+  assert.equal(folded.filter(m => m.role === 'user').length, 1);
+  assert.deepEqual(folded[0]?.content, [{ type: 'text', text: '【我的时间】连续 2 次醒来，没收到新消息，别处也没什么动静。' }]);
+});

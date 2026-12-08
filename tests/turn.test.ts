@@ -144,3 +144,79 @@ test('her own alarm ringing during the turn does not make it fail', async t => {
   release();
   assert.equal(await reply, '回完了');
 });
+
+test('silent or whitespace-only reflection preserves Step-1 askTurn reply, while corrective text updates it and non-reflection life resets scoping', async t => {
+  const reflectMsg = () => createUserMessage({ source: { kind: 'dsh-world-life', reflection: true }, content: [{ type: 'text', text: '**收尾前的念头**\n刚才说的和实际上发生的是一回事吗？' }] });
+  const emptyStop = async function* (): AsyncIterable<StreamChunk> { yield { type: 'finish', reason: { kind: 'stop' } }; };
+
+  await t.test('tool call then empty stop returns Step-1 reply even with context snapshot after reflection', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('没问题的');
+      if (step === 2) {
+        home.session.append('user/message', createUserMessage({ source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'time', text: '当前时间' }] }, content: [{ type: 'text', text: '当前时间' }] }), { surfaceOp: 'append' });
+        return toolCall('look_up');
+      }
+      return emptyStop();
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.tools.register(tool('look_up', async () => 'checked')));
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '帮我看看'), '没问题的');
+  });
+
+  await t.test('tool-call narration and whitespace-only reflection reply preserve Step-1 reply', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => (async function* (): AsyncIterable<StreamChunk> {
+      if (step++ === 0) { yield* textResponse('没问题的'); return; }
+      if (step === 2) {
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'text-delta', index: 0, text: '我翻翻看' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: '我翻翻看' } };
+        const block = { type: 'tool-call' as const, id: ToolCallId('look_up'), name: 'look_up', arguments: '{}' };
+        yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+        yield { type: 'tool-call-delta', index: 1, id: block.id, name: block.name, argumentsDelta: block.arguments };
+        yield { type: 'block-end', index: 1, block };
+        yield { type: 'finish', reason: { kind: 'tool-calls' } };
+        return;
+      }
+      yield* textResponse(' \n');
+    })());
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.tools.register(tool('look_up', async () => 'checked')));
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '帮我看看'), '没问题的');
+  });
+
+  await t.test('corrective reflection reply replaces Step-1 reply', async t => {
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('没问题的');
+      if (step === 2) return toolCall('look_up');
+      return textResponse('其实之前发过两条');
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.tools.register(tool('look_up', async () => 'checked')));
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    assert.equal(await ask(ctx, home, '帮我看看'), '其实之前发过两条');
+  });
+
+  await t.test('non-reflection dsh-world-life steered after reflection resets inReflection', async t => {
+    const { gate, reached, release, entered } = gated();
+    let step = 0, reflected = false;
+    const { ctx, cleanup } = await hostFixture(t, () => {
+      if (step++ === 0) return textResponse('没问题的');
+      if (step === 2) return toolCall('look_up');
+      return emptyStop();
+    });
+    const home = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+    cleanup.push(ctx.tools.register(tool('look_up', async () => { entered(); await gate; return 'checked'; })));
+    cleanup.push(ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !reflected) { reflected = true; home.steer(reflectMsg()); } }));
+    const reply = ask(ctx, home, '帮我看看');
+    await reached;
+    home.steer(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】闹钟响了' }] }));
+    release();
+    assert.equal(await reply, '');
+    await home.whenIdle();
+  });
+});

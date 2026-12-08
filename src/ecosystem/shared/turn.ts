@@ -58,7 +58,7 @@ export function createChannelQueue(name: string, options: { limit: number; timeo
  */
 export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, options: { name: string; inWorld?: InWorld | undefined; context?: UserMessage | undefined; cancelled?: Promise<never> | undefined; steer?: boolean | undefined }): Promise<string> {
   const cancelled = options.cancelled ?? new Promise<never>(() => {});
-  let admitted = false, failed = false, cut = false, reply = '';
+  let admitted = false, failed = false, cut = false, inReflection = false, reply = '';
   // Enough to tell, when it fails, which way it went.
   let seen = 0, last = 'none';
   let finish!: () => void;
@@ -70,16 +70,25 @@ export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, op
     if (event.type === 'user/message') {
       if (event.data.id === words.id) {
         admitted = true;
+        inReflection = false;
       }
       else {
         last = `inject/${event.data.source.kind}`;
-        if (admitted && event.data.source.kind === 'user') { cut = true; finish(); return; }
+        if (admitted && event.data.source.kind === 'user') { inReflection = false; cut = true; finish(); return; }
+        if (admitted) {
+          if (event.data.source.kind === 'dsh-world-life') inReflection = Boolean(event.data.source.reflection);
+          else if (event.data.source.kind === 'dsh-world-outside') inReflection = false;
+        }
       }
     }
     if (!admitted) return;
     if (event.type === 'assistant/message') {
-      last = 'reply';
-      reply = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      const { content } = event.data.message;
+      const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      if (!inReflection || (!content.some(block => block.type === 'tool-call') && text.trim())) {
+        last = 'reply';
+        reply = text;
+      }
       if (event.data.interrupted || lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens') failed = true;
     }
     if (event.type === 'turn/end') {

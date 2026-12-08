@@ -40,6 +40,8 @@ interface Policy { thresholdRatio: number; defaultContextWindow: number; headroo
 export interface ToolFreeCompactionConfig extends Partial<Policy> { timeZone?: string; auto?: boolean; modelPolicies?: (Partial<Policy> & { provider: string; model: string })[] }
 interface Target { provider: string; model: string }
 
+const isReflectionPrompt = (message: Message) => message.role === 'user' && message.source.kind === 'dsh-world-life' && Boolean(message.source.reflection);
+
 /** Fold quiet runs in the summary request only. The session keeps every original message. */
 export function foldQuietWakes(messages: readonly Message[]): readonly Message[] {
   const folded: Message[] = [];
@@ -62,7 +64,7 @@ export function foldQuietWakes(messages: readonly Message[]): readonly Message[]
       if (!count) finish(index);
       current = index;
       count++;
-    } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && source.wakeClosing)) {
+    } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && (source.wakeClosing || source.reflection))) {
       if (!injectedSources.has(source.kind) || source.kind === 'dsh-world-elsewhere') finish(index, source.kind !== 'dsh-world-elsewhere');
     } else if (count && message.role === 'assistant' && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) {
       finish(index, false);
@@ -80,7 +82,7 @@ export function foldQuietWakes(messages: readonly Message[]): readonly Message[]
 export function toolFreeMessages(messages: readonly Message[]): Message[] {
   const kept: Message[] = [];
   for (const message of messages) {
-    if (message.role === 'tool') continue;
+    if (message.role === 'tool' || isReflectionPrompt(message)) continue;
     // A mid-history update (memory block, tool change) may only follow a user turn on DeepSeek Messages. A tool result was
     // that turn after a tool call; with it removed, such an update would sit between two replies and the request is refused.
     // What these updates carry is provided again after compaction, so the summary loses nothing.
@@ -111,7 +113,7 @@ export function toolsUsed(messages: readonly Message[]): string | undefined {
 }
 
 export function hasConversation(messages: readonly Message[]): boolean {
-  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !isTimeContextSource(message.source) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
+  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !isTimeContextSource(message.source) && !isReflectionPrompt(message) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
 }
 
 function routedTarget(session: Session): Target | undefined {

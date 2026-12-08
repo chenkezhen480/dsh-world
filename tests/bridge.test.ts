@@ -311,3 +311,62 @@ test('the compact route asks for nothing on a bad token, a cross-site request, a
   assert.equal((await callCompact(undefined, request, { headers: ok })).status, 503);
   assert.equal(asked, 0);
 });
+
+test('silent or whitespace-only reflection preserves the Step-1 bridge reply, while corrective text replaces it and non-reflection life resets tracking', async t => {
+  const reflectMsg = () => createUserMessage({ source: { kind: 'dsh-world-life', reflection: true }, content: [{ type: 'text', text: '**收尾前的念头**\n刚才说的和实际上发生的是一回事吗？' }] });
+  const silentEnd = async function* (): AsyncIterable<StreamChunk> { yield { type: 'finish', reason: { kind: 'stop' } }; };
+
+  await t.test('tool call then empty stop preserves Step-1 reply even with context injections', async t => {
+    let step = 0, reflected = false;
+    const s = await setup(t, () => {
+      if (step++ === 0) return textResponse('我帮你查过了');
+      if (step === 2) {
+        s.home.session.append('user/message', createUserMessage({ source: { kind: 'time-context' } as never, content: [{ type: 'text', text: '当前时间' }] }), { surfaceOp: 'append' });
+        return toolOnly('look');
+      }
+      return silentEnd();
+    });
+    s.ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === s.home && !reflected) { reflected = true; s.home.steer(reflectMsg()); } });
+    await s.bridge.say('在吗'); await s.idle();
+    assert.deepEqual(s.pushes, [{ text: '我帮你查过了', kind: 'reply' }]);
+  });
+
+  await t.test('narration with tool call and whitespace-only reflection reply preserves Step-1 reply', async t => {
+    let step = 0, reflected = false;
+    const s = await setup(t, () => {
+      if (step++ === 0) return textResponse('我帮你查过了');
+      if (step === 2) return textThenTool('我先看看记录', 'look');
+      return textResponse(' \n');
+    });
+    s.ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === s.home && !reflected) { reflected = true; s.home.steer(reflectMsg()); } });
+    await s.bridge.say('在吗'); await s.idle();
+    assert.deepEqual(s.pushes, [{ text: '我帮你查过了', kind: 'reply' }]);
+  });
+
+  await t.test('corrective non-empty reflection reply replaces Step-1 reply', async t => {
+    let step = 0, reflected = false;
+    const s = await setup(t, () => {
+      if (step++ === 0) return textResponse('我帮你查过了');
+      if (step === 2) return toolOnly('look');
+      return textResponse('其实之前发过两条');
+    });
+    s.ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === s.home && !reflected) { reflected = true; s.home.steer(reflectMsg()); } });
+    await s.bridge.say('在吗'); await s.idle();
+    assert.deepEqual(s.pushes, [{ text: '其实之前发过两条', kind: 'reply' }]);
+  });
+
+  await t.test('non-reflection dsh-world-life steered after reflection clears inReflection', async t => {
+    let step = 0, reflected = false;
+    const s = await setup(t, () => {
+      if (step++ === 0) return textResponse('我帮你查过了');
+      if (step === 2) return toolOnly('play_game');
+      return textResponse(' ');
+    });
+    s.ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === s.home && !reflected) { reflected = true; s.home.steer(reflectMsg()); } });
+    await s.bridge.say('在吗');
+    await s.playing;
+    try { s.home.steer(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】闹钟响了' }] })); }
+    finally { s.release(); await s.idle(); }
+    assert.deepEqual(s.pushes, []);
+  });
+});
