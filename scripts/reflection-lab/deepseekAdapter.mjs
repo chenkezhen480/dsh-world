@@ -344,7 +344,7 @@ export async function* parseAnthropicSse(stream) {
   }
 
   if (!finished) {
-    if (sawMessageEvent && stopReason !== undefined) {
+    if (sawMessageEvent && stopReason != null) {
       yield* emitStopAndFinish();
     } else {
       yield {

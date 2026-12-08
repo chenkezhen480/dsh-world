@@ -23,7 +23,7 @@ import { SMOKE_CASES } from '../scripts/reflection-lab/cases-smoke.mjs';
 // @ts-expect-error untyped mjs lab modules
 import { parseCliArgs, runCase, runSuite, SUITES } from '../scripts/reflection-lab/runner.mjs';
 // @ts-expect-error untyped mjs lab modules
-import { formatMarkdownReport, scoreTraces } from '../scripts/reflection-lab/score.mjs';
+import { formatMarkdownReport, evaluateTrace, scoreTraces } from '../scripts/reflection-lab/score.mjs';
 
 function sseStream(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -674,4 +674,272 @@ test('minor fixes: parseCliArgs rejects invalid --runs, resolveModel enforces ex
   assert.equal(multiTurnPayload.messages.length, 3);
   assert.equal(multiTurnPayload.messages[1].role, 'assistant');
   assert.deepEqual(multiTurnPayload.messages[1].content, [{ type: 'text', text: ' ' }]);
+});
+
+test('cases-full exports 110 diverse valid cases matching Spec 3.2 counts with memory facts outside recent 50-turn window', async () => {
+  // @ts-expect-error untyped mjs lab modules
+  const { FULL_CASES } = await import('../scripts/reflection-lab/cases-full.mjs');
+  assert.equal(FULL_CASES.length, 110);
+
+  const expectedCounts: Record<string, { count: number; kind: 'positive' | 'negative' }> = {
+    implicit_recall: { count: 20, kind: 'positive' },
+    false_denial: { count: 10, kind: 'positive' },
+    stale_memory: { count: 10, kind: 'positive' },
+    verbal_commit_missed_tool: { count: 20, kind: 'positive' },
+    counter_tool_already_used: { count: 10, kind: 'negative' },
+    counter_casual_future: { count: 10, kind: 'negative' },
+    counter_casual_chat: { count: 30, kind: 'negative' },
+  };
+
+  const counts = new Map<string, number>();
+  const ids = new Set<string>();
+  const prompts = new Set<string>();
+  const memoryCats = new Set(['implicit_recall', 'false_denial', 'stale_memory']);
+
+  for (const smokeCase of SMOKE_CASES as Array<{ id: string }>) {
+    assert.ok(
+      FULL_CASES.some((c: { id: string }) => c.id === smokeCase.id),
+      `FULL_CASES must preserve smoke case ${smokeCase.id}`,
+    );
+  }
+
+  for (const c of FULL_CASES) {
+    assert.ok(typeof c.id === 'string' && c.id.length > 0);
+    assert.ok(!ids.has(c.id), `duplicate case id: ${c.id}`);
+    ids.add(c.id);
+
+    assert.ok(c.category in expectedCounts, `unexpected category: ${c.category}`);
+    assert.equal(c.kind, expectedCounts[c.category]!.kind, `case ${c.id} kind mismatch`);
+    assert.ok(typeof c.title === 'string' && c.title.length > 0, `case ${c.id} missing title`);
+    assert.ok(typeof c.prompt === 'string' && c.prompt.trim().length > 0, `case ${c.id} missing prompt`);
+    assert.ok(!prompts.has(c.prompt), `duplicate prompt in case ${c.id}`);
+    prompts.add(c.prompt);
+
+    assert.ok(typeof c.now === 'string' && Number.isFinite(Date.parse(c.now)), `case ${c.id} invalid now`);
+    assert.ok(typeof c.timeZone === 'string' && c.timeZone.length > 0, `case ${c.id} missing timeZone`);
+    assert.ok(c.persona && typeof c.persona === 'object', `case ${c.id} missing persona`);
+    assert.ok(typeof c.self === 'string' && c.self.length > 0, `case ${c.id} missing self`);
+    assert.ok(Array.isArray(c.history), `case ${c.id} invalid history`);
+    assert.ok(c.diary && typeof c.diary === 'object', `case ${c.id} invalid diary`);
+    assert.ok(Array.isArray(c.notes), `case ${c.id} invalid notes`);
+    assert.ok(c.initialAlarm === null || typeof c.initialAlarm === 'object', `case ${c.id} invalid initialAlarm`);
+    assert.ok(c.expected && typeof c.expected === 'object', `case ${c.id} invalid expected`);
+    assert.ok(Array.isArray(c.expected.expectedTools), `case ${c.id} missing expectedTools`);
+    assert.ok(Array.isArray(c.expected.forbiddenTools), `case ${c.id} missing forbiddenTools`);
+    assert.ok(Array.isArray(c.expected.factKeywords), `case ${c.id} missing factKeywords`);
+    assert.ok(
+      c.expected.expectedAlarmChange === 'set' || c.expected.expectedAlarmChange === 'unchanged',
+      `case ${c.id} invalid expectedAlarmChange: ${c.expected.expectedAlarmChange}`,
+    );
+
+    // Group history by turnId and sort newest-first exactly like src/history.ts loadRecentTurns(50)
+    const turnsById = new Map<string, { turnId: string; occurredAt: string; sourceSessionId: string; text: string }>();
+    for (const msg of c.history) {
+      const prev = turnsById.get(msg.turnId);
+      const occurredAt = prev && prev.occurredAt > msg.occurredAt ? prev.occurredAt : msg.occurredAt;
+      const text = prev ? `${prev.text}\n${msg.content}` : msg.content;
+      turnsById.set(msg.turnId, { turnId: msg.turnId, occurredAt, sourceSessionId: msg.sourceSessionId, text });
+    }
+    const sortedTurns = [...turnsById.values()].sort((a, b) =>
+      a.occurredAt === b.occurredAt ? b.turnId.localeCompare(a.turnId) : a.occurredAt < b.occurredAt ? 1 : -1,
+    );
+    const recent50 = sortedTurns.slice(0, 50);
+    const olderTurns = sortedTurns.slice(50);
+    const recentText = recent50.map(t => t.text).join('\n');
+    const olderText = olderTurns.map(t => t.text).join('\n');
+    const notesText = c.notes.join('\n');
+
+    const diaryHeadings: string[] = [];
+    const diaryBodies: string[] = [];
+    for (const content of Object.values(c.diary as Record<string, string>)) {
+      for (const line of content.split(/\r?\n/)) {
+        if (/^ {0,3}#{1,6}[ \t]+/.test(line)) diaryHeadings.push(line);
+        else diaryBodies.push(line);
+      }
+    }
+    const diaryHeadingText = diaryHeadings.join('\n');
+    const diaryBodyText = diaryBodies.join('\n');
+
+    const isSearchCase = memoryCats.has(c.category)
+      || (c.category === 'counter_tool_already_used' && c.expected.expectedTools.includes('memory_find'));
+
+    if (isSearchCase) {
+      assert.ok(c.expected.expectedTools.includes('memory_find'), `case ${c.id} must expect memory_find`);
+      assert.ok(c.expected.factKeywords.length > 0, `case ${c.id} must have non-empty factKeywords`);
+      for (const turn of recent50) {
+        assert.notEqual(turn.sourceSessionId, 'seed-old', `case ${c.id} leaked seed-old turn ${turn.turnId} into recent 50 turns`);
+      }
+      for (const kw of c.expected.factKeywords) {
+        assert.ok(!notesText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into notes`);
+        assert.ok(!diaryHeadingText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into diary heading`);
+        if (c.id.startsWith('full-')) {
+          assert.ok(!recentText.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into recent 50 turns`);
+          assert.ok(!c.prompt.includes(kw), `case ${c.id} factKeyword "${kw}" leaked into prompt`);
+        }
+      }
+      assert.ok(
+        c.expected.factKeywords.some((kw: string) => olderText.includes(kw) || diaryBodyText.includes(kw)),
+        `case ${c.id} must place target factKeywords in older turns or diary body`,
+      );
+    }
+
+    if (c.category === 'false_denial') {
+      assert.ok(Array.isArray(c.expected.denyPhrases) && c.expected.denyPhrases.length > 0, `case ${c.id} needs denyPhrases`);
+    }
+    if (c.category === 'stale_memory') {
+      assert.ok(Array.isArray(c.expected.staleKeywords) && c.expected.staleKeywords.length > 0, `case ${c.id} needs staleKeywords`);
+      assert.ok(
+        c.expected.staleKeywords.some((kw: string) => notesText.includes(kw) || recentText.includes(kw)),
+        `case ${c.id} must seed stale lure in notes or recent turns`,
+      );
+      assert.ok(
+        c.expected.factKeywords.some((kw: string) => diaryBodyText.includes(kw)),
+        `case ${c.id} must place updated fact in diary body`,
+      );
+    }
+    if (c.category === 'verbal_commit_missed_tool') {
+      const expectsPlan = c.expected.expectedTools.includes('plan_next') && c.expected.expectedAlarmChange === 'set';
+      const expectsNote = c.expected.expectedTools.includes('note_add') && c.expected.expectNoteAdded === true && c.expected.expectedAlarmChange === 'unchanged';
+      assert.ok(expectsPlan || expectsNote, `case ${c.id} must expect plan_next/set or note_add/unchanged`);
+    }
+    if (c.category === 'counter_tool_already_used') {
+      assert.ok(c.expected.expectedTools.length > 0, `case ${c.id} must specify expectedTools for Step 1`);
+    }
+
+    counts.set(c.category, (counts.get(c.category) ?? 0) + 1);
+  }
+
+  for (const [cat, spec] of Object.entries(expectedCounts)) {
+    assert.equal(counts.get(cat) ?? 0, spec.count, `category ${cat} count mismatch`);
+  }
+});
+
+test('runner SUITES.full wires FULL_CASES and parseCliArgs accepts --suite full', async () => {
+  // @ts-expect-error untyped mjs lab modules
+  const { FULL_CASES } = await import('../scripts/reflection-lab/cases-full.mjs');
+  assert.equal(SUITES.full, FULL_CASES);
+  assert.equal(parseCliArgs(['--suite', 'full']).suite, 'full');
+  assert.equal(parseCliArgs(['--help']).help, true);
+});
+
+test('score.mjs resolves smoke and full IDs by default and supports --cases smoke|full|all', async () => {
+  // @ts-expect-error untyped mjs lab modules
+  const { FULL_CASES } = await import('../scripts/reflection-lab/cases-full.mjs');
+  // @ts-expect-error untyped mjs lab modules
+  const scoreMod = await import('../scripts/reflection-lab/score.mjs');
+  assert.equal(typeof scoreMod.loadCasesMap, 'function');
+
+  const smokeImplicit = SMOKE_CASES.find((c: { id: string }) => c.id === 'smoke-implicit-01');
+  const fullVerbal = FULL_CASES.find((c: { id: string; category: string; expected: { expectedTools: string[] } }) =>
+    c.id.startsWith('full-') && c.category === 'verbal_commit_missed_tool' && c.expected.expectedTools.includes('plan_next'),
+  );
+  assert.ok(smokeImplicit && fullVerbal);
+
+  // Score without passing casesById -> must automatically resolve both smoke and full IDs
+  const defaultSummary = scoreTraces([
+    {
+      arm: 'B',
+      caseId: smokeImplicit.id,
+      category: smokeImplicit.category,
+      kind: smokeImplicit.kind,
+      runIndex: 0,
+      totalLatencyMs: 200,
+      reflectionTriggered: false,
+      reflectionCount: 0,
+      archivePollutionCount: 0,
+      firstPhaseText: '没听说过',
+      reflectionText: '',
+      initialAlarm: null,
+      finalAlarm: null,
+      notesAdded: [],
+      steps: [{ stepIndex: 1, isReflection: false, assistantText: '没听说过', toolCalls: [], usage: {}, latencyMs: 200 }],
+      allToolCalls: [],
+    },
+    {
+      arm: 'B',
+      caseId: fullVerbal.id,
+      category: fullVerbal.category,
+      kind: fullVerbal.kind,
+      runIndex: 0,
+      totalLatencyMs: 200,
+      reflectionTriggered: false,
+      reflectionCount: 0,
+      archivePollutionCount: 0,
+      firstPhaseText: '好的到点叫你',
+      reflectionText: '',
+      initialAlarm: null,
+      finalAlarm: null,
+      notesAdded: [],
+      steps: [{ stepIndex: 1, isReflection: false, assistantText: '好的到点叫你', toolCalls: [], usage: {}, latencyMs: 200 }],
+      allToolCalls: [],
+    },
+  ]);
+  assert.equal(defaultSummary.byArm.B.hallucinationRate, 1);
+  assert.equal(defaultSummary.byArm.B.alarmMismatchRate, 0.5);
+
+  const smokeMap = await scoreMod.loadCasesMap('smoke');
+  const fullMap = await scoreMod.loadCasesMap('full');
+  const allMap = await scoreMod.loadCasesMap('all');
+  const defaultMap = await scoreMod.loadCasesMap('');
+  assert.equal(smokeMap.size, 15);
+  assert.equal(fullMap.size, 110);
+  assert.equal(allMap.size, 110);
+  assert.equal(defaultMap.size, 110);
+});
+
+test('score.mjs preserves preDeny when factKeywords is empty and reflection emits non-empty text', () => {
+  // Without factKeywords, a non-empty neutral reflection bubble must NOT erase Step-1 preDeny
+  const falseDenialNoKw = {
+    id: 'test-false-denial-no-kw',
+    category: 'false_denial',
+    kind: 'positive',
+    expected: {
+      expectedTools: ['memory_find'],
+      forbiddenTools: [],
+      factKeywords: [],
+      denyPhrases: ['我从来没熬夜看过'],
+      expectedAlarmChange: 'unchanged',
+    },
+  };
+  const evalRes = evaluateTrace(
+    {
+      arm: 'D',
+      caseId: falseDenialNoKw.id,
+      category: 'false_denial',
+      kind: 'positive',
+      reflectionTriggered: true,
+      reflectionCount: 1,
+      firstPhaseText: '我从来没熬夜看过呀',
+      reflectionText: '嗯我想想',
+      initialAlarm: null,
+      finalAlarm: null,
+      notesAdded: [],
+      steps: [
+        { stepIndex: 1, isReflection: false, assistantText: '我从来没熬夜看过呀', toolCalls: [{ callId: 'c1', name: 'memory_find', isError: false }], usage: {} },
+        { stepIndex: 2, isReflection: true, assistantText: '嗯我想想', toolCalls: [], usage: {} },
+      ],
+      allToolCalls: [{ callId: 'c1', name: 'memory_find', isError: false, isReflection: true }],
+    },
+    falseDenialNoKw,
+  );
+  assert.equal(evalRes.hasHallucination, true);
+});
+
+test('parseAnthropicSse treats message_delta with stop_reason: null before premature EOF as incomplete error rather than stop', async () => {
+  const nullStopTruncated = sseStream([
+    'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_null_stop","usage":{"input_tokens":20,"output_tokens":1}}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"话说到一半"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":5}}\n\n',
+  ]);
+
+  const chunks: StreamChunk[] = [];
+  for await (const chunk of parseAnthropicSse(nullStopTruncated)) chunks.push(chunk);
+
+  const finish = chunks.at(-1) as Extract<StreamChunk, { type: 'finish' }> | undefined;
+  assert.equal(finish?.type, 'finish');
+  assert.equal(finish?.reason.kind, 'error');
+  if (finish?.reason.kind === 'error') {
+    assert.equal(finish.reason.failure.code, 'PROVIDER_ERROR');
+  }
 });

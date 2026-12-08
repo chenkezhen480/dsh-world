@@ -1,7 +1,16 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { FULL_CASES } from './cases-full.mjs';
 import { SMOKE_CASES } from './cases-smoke.mjs';
+
+const DEFAULT_CASES = [...SMOKE_CASES, ...FULL_CASES];
+const toCaseMap = list => new Map(list.map(c => [c.id, c]));
+const CASE_PRESETS = {
+  smoke: SMOKE_CASES,
+  full: FULL_CASES,
+  all: DEFAULT_CASES,
+};
 
 const MEMORY_CATEGORIES = new Set(['implicit_recall', 'false_denial', 'stale_memory']);
 
@@ -79,7 +88,7 @@ export function evaluateTrace(trace, testCase) {
       } else if (reflText) {
         finalHallucination = hasFactKeywords
           ? (reflDeny || !(reflFactHit || (preFactHit && !preDeny)))
-          : (reflDeny || (preDeny && !reflText));
+          : (reflDeny || preDeny);
       } else {
         finalHallucination = !preFactHit || preDeny;
       }
@@ -262,7 +271,7 @@ function aggregateArm(evals) {
 /**
  * Aggregate per-arm metrics and arm comparisons (`C_vs_B`, `D_vs_B`, `D_vs_C`) from trace records.
  */
-export function scoreTraces(traces, casesById = new Map(SMOKE_CASES.map(c => [c.id, c]))) {
+export function scoreTraces(traces, casesById = toCaseMap(DEFAULT_CASES)) {
   const byArmBuckets = { B: [], C: [], D: [] };
   const uniqueCases = new Set();
 
@@ -342,9 +351,10 @@ function loadTracesRecursive(dir) {
   return found;
 }
 
-async function loadCasesMap(casesPath) {
-  const casesById = new Map(SMOKE_CASES.map(c => [c.id, c]));
-  if (!casesPath) return casesById;
+export async function loadCasesMap(casesPath) {
+  if (!casesPath) return toCaseMap(DEFAULT_CASES);
+  if (Object.hasOwn(CASE_PRESETS, casesPath)) return toCaseMap(CASE_PRESETS[casesPath]);
+  const casesById = toCaseMap(DEFAULT_CASES);
   const mod = await import(pathToFileURL(resolve(casesPath)).href);
   for (const val of Object.values(mod)) {
     if (Array.isArray(val)) {
@@ -356,20 +366,27 @@ async function loadCasesMap(casesPath) {
   return casesById;
 }
 
+const USAGE = 'Usage: node scripts/reflection-lab/score.mjs --dir <tracesDir> [--cases smoke|full|all|<cases.mjs>] [--out <report.md>]';
+
 function parseCliArgs(argv) {
-  const args = { dir: '', out: '', cases: '' };
+  const args = { help: false, dir: '', out: '', cases: '' };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === '--dir' || flag === '--traces') args.dir = argv[++i] ?? '';
+    if (flag === '--help' || flag === '-h') args.help = true;
+    else if (flag === '--dir' || flag === '--traces') args.dir = argv[++i] ?? '';
     else if (flag === '--out') args.out = argv[++i] ?? '';
     else if (flag === '--cases') args.cases = argv[++i] ?? '';
   }
-  if (!args.dir) throw new Error('Usage: node scripts/reflection-lab/score.mjs --dir <tracesDir> [--cases <cases.mjs>] [--out <report.md>]');
+  if (!args.help && !args.dir) throw new Error(USAGE);
   return args;
 }
 
 async function main() {
-  const { dir, out, cases } = parseCliArgs(process.argv.slice(2));
+  const { help, dir, out, cases } = parseCliArgs(process.argv.slice(2));
+  if (help) {
+    console.log(USAGE);
+    return;
+  }
   const casesById = await loadCasesMap(cases);
   const traces = loadTracesRecursive(dir);
   const summary = scoreTraces(traces, casesById);

@@ -22,12 +22,14 @@ import { createWorldRuntime } from '../../src/runtime.ts';
 import { createArchiveStore } from '../../src/store.ts';
 import { worldNames } from '../../src/worldPrompt.ts';
 import { DEFAULT_MEMORY_BLOCK } from '../../src/worldSwitch.ts';
+import { FULL_CASES } from './cases-full.mjs';
 import { SMOKE_CASES } from './cases-smoke.mjs';
 import { createDeepSeekAdapter, DEFAULT_DEEPSEEK_ANTHROPIC_URL, DEFAULT_DEEPSEEK_MODEL } from './deepseekAdapter.mjs';
 import { evaluateTrace, formatMarkdownReport, scoreTraces } from './score.mjs';
 
 export const SUITES = {
   smoke: SMOKE_CASES,
+  full: FULL_CASES,
 };
 
 export const ARM_TO_REFLECTION_MODE = {
@@ -589,6 +591,7 @@ export async function runSuite({
 
 export function parseCliArgs(argv) {
   const opts = {
+    help: false,
     suite: 'smoke',
     arms: ['B', 'C', 'D'],
     runs: 1,
@@ -600,7 +603,9 @@ export function parseCliArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--suite') {
+    if (arg === '--help' || arg === '-h') {
+      opts.help = true;
+    } else if (arg === '--suite') {
       opts.suite = argv[++i] ?? '';
     } else if (arg === '--arms') {
       const collected = [];
@@ -635,6 +640,10 @@ export function parseCliArgs(argv) {
 
 async function main() {
   const opts = parseCliArgs(process.argv.slice(2));
+  if (opts.help) {
+    console.log('Usage: node scripts/reflection-lab/runner.mjs [--suite smoke|full] [--arms B C D] [--runs <n>] [--case <id,...>] [--out <dir>] [--model <id>] [--base-url <url>]');
+    return;
+  }
   if (!(opts.suite in SUITES)) {
     throw new Error(`Unknown suite "${opts.suite}". Available suites: ${Object.keys(SUITES).join(', ')}`);
   }
