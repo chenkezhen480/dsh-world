@@ -78,6 +78,7 @@ export const Config = z.object({
   // Only a profile-level stock row can be switched automatically. Session presets own their compaction.
   replaceCompaction: z.boolean().default(true),
   life: z.boolean().default(true), diaryDir: z.string(), fallbackWakeTime: z.string().pattern(CLOCK_TIME).default('09:00'),
+  reflectionMode: z.union([z.const('off'), z.const('blind'), z.const('state')]).default('off').hidden(),
   selfFile: z.string(),
   selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入系统提示词的最大字符数'),
   wikiCatalogMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_WIKI_CATALOG_MAX_CHARS).description('「认识目录」读入会话记忆的最大字符数'),
