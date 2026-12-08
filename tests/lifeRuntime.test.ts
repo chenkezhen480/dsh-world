@@ -46,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string } }
+interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string }; reflectionMode?: 'off' | 'blind' | 'state' }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -73,7 +73,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}), ...(setupOptions.reflectionMode ? { reflectionMode: setupOptions.reflectionMode } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -1370,4 +1370,240 @@ test('room silence is cleared by partner input or plan_next and stays silent at 
   contact.receive(undefined, '晚安前一句', s.clock.now.getTime());
   home.followup(userMessage('晚安前一句')); await s.idle();
   assert.equal(s.store.read().roomSilence, undefined);
+});
+
+const lastMsgText = (request: GenerateOptions) => textOf({ messages: [request.messages.at(-1)!] } as GenerateOptions);
+const hasReflection = (requests: GenerateOptions[]) => requests.some(request => /\*\*收尾前的念头\*\*/.test(textOf(request)));
+
+test('reflection runs once per home turn in blind mode without stateBlock, and never loops', async t => {
+  const s = await setup(t, (request, index) => {
+    if ((request as { sessionId?: string }).sessionId === 'chat') return textResponse('在');
+    if (index === 0) return textResponse('好，我九点提醒你');
+    if (index === 1) return toolCall('plan_next', { after_minutes: 60, note: '九点提醒' });
+    return textResponse('');
+  }, { before: existingHome(), reflectionMode: 'blind' });
+  const home = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  home.followup(userMessage('帮我九点提醒一下')); await s.idle();
+  assert.equal(s.requests.length, 3);
+  assert.equal(turnsOf(home), 1);
+  const reflected = s.requests[1]!.messages.at(-1)!;
+  assert.deepEqual(reflected.role === 'user' && reflected.source, { kind: 'dsh-world-life', reflection: true });
+  assert.match(lastMsgText(s.requests[1]!), /\*\*收尾前的念头\*\*/);
+  assert.doesNotMatch(lastMsgText(s.requests[1]!), /\[客观状态\]/);
+  assert.equal(s.alarm()?.source, 'plan');
+  assert.equal(s.store.read().alarm?.note, '九点提醒');
+
+  const chat = await createAgent(s.ctx, 'chat');
+  chat.followup(userMessage('在吗')); await chat.whenIdle();
+  assert.equal(s.requests.length, 4, 'non-home session never triggers reflection');
+});
+
+test('reflection injects stateBlock in state mode with actual alarm and tool call failures', async t => {
+  const s = await setup(t, (_request, index) => {
+    if (index === 0) return toolCall('memory_find', { query: '旧事' });
+    if (index === 1) return toolCall('plan_next', { after_minutes: 0, note: 'too soon' });
+    if (index === 2) return textResponse('记下了');
+    return textResponse('');
+  }, { before: existingHome(), reflectionMode: 'state' });
+  s.ctx.tools.register(defineTool({
+    name: 'memory_find',
+    description: 'test',
+    parameters: { query: { type: 'string' } },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => '找到一条旧事',
+  }));
+  const home = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  home.followup(userMessage('帮我查查旧事顺便定个闹钟')); await s.idle();
+  assert.equal(s.requests.length, 4);
+  const prompt = lastMsgText(s.requests[3]!);
+  assert.match(prompt, /\*\*收尾前的念头\*\*/);
+  assert.match(prompt, /\[客观状态\]/);
+  assert.match(prompt, /当前闹钟：fallback/);
+  assert.match(prompt, /- memory_find\(\{"query":"旧事"\}\) -> 成功/);
+  assert.match(prompt, /- plan_next\(\{"after_minutes":0,"note":"too soon"\}\) -> 失败: .*after_minutes 必须是正数/);
+});
+
+test('reflection skips reviewWake, askBeforeClosing alarm turns, dailyBudget-exceeded turns, and max-tokens turns', async t => {
+  await t.test('reviewWake', async t => {
+    const s = await setup(t, () => textResponse('回顾好了'), {
+      reflectionMode: 'state',
+      reviewHasConversations: () => true,
+      before: worldDir => writeFile(join(worldDir, 'life.json'), JSON.stringify({
+        version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-25T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' },
+      })),
+    });
+    await createAgent(s.ctx, 'home-0');
+    await s.start();
+    s.timers.advance(11 * 3_600_000); await s.idle();
+    assert.equal(s.requests.length, 1);
+    assert.equal(hasReflection(s.requests), false);
+  });
+
+  await t.test('askBeforeClosing', async t => {
+    const s = await setup(t, () => textResponse('嗯'), { before: existingHome('起来'), reflectionMode: 'blind' });
+    await createAgent(s.ctx, 'home-0');
+    await s.start();
+    assert.equal(s.requests.length, 2);
+    assert.match(textOf(s.requests[1]!), /【我的时间】还没留接下来的时间/);
+    assert.equal(hasReflection(s.requests), false);
+  });
+
+  await t.test('dailyBudget', async t => {
+    const s = await setup(t, () => (async function* () {
+      yield { type: 'block-start', index: 0, blockType: 'text' } as StreamChunk;
+      yield { type: 'text-delta', index: 0, text: '嗯' } as StreamChunk;
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '嗯' } } as StreamChunk;
+      yield { type: 'usage', usage: { inputTokens: 4000, outputTokens: 1000 } } as StreamChunk;
+      yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk;
+    })(), { before: existingHome(), reflectionMode: 'blind', dailyBudget: () => 0.0001 });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('聊聊')); await s.idle();
+    assert.equal(s.store.read().spend?.reminded, true);
+    assert.equal(hasReflection(s.requests), false);
+  });
+
+  await t.test('max-tokens', async t => {
+    const s = await setup(t, () => (async function* () {
+      yield { type: 'block-start', index: 0, blockType: 'text' } as StreamChunk;
+      yield { type: 'text-delta', index: 0, text: '太长了' } as StreamChunk;
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '太长了' } } as StreamChunk;
+      yield { type: 'finish', reason: { kind: 'max-tokens' } } as StreamChunk;
+    })(), { before: existingHome(), reflectionMode: 'blind' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('写长点')); await s.idle();
+    assert.equal(s.requests.length, 1);
+    assert.equal(hasReflection(s.requests), false);
+  });
+});
+
+test('reflection runs on ordinary alarmWake turns when askBeforeClosing did not fire (3-A)', async t => {
+  const s = await setup(t, (_request, index) => {
+    if (index === 0) return toolCall('plan_next', { after_minutes: 30, note: '接着忙' });
+    if (index === 1) return textResponse('好的，继续');
+    return textResponse('');
+  }, { before: existingHome('起来'), reflectionMode: 'blind' });
+  const home = await createAgent(s.ctx, 'home-0');
+  await s.start();
+  assert.equal(s.requests.length, 3);
+  assert.equal(turnsOf(home), 1);
+  assert.match(lastMsgText(s.requests[2]!), /\*\*收尾前的念头\*\*/);
+  assert.ok(!s.requests.some(req => /还没留接下来的时间/.test(textOf(req))));
+  assert.equal(s.alarm()?.source, 'plan');
+});
+
+test('queued reflection message is retracted by takeBackAsk on abort or incoming partner message, cross-session alarm edits block blind overwrite during reflection, and mid-turn start skips reflection', async t => {
+  await t.test('abort retracts queued reflection message', async t => {
+    const s = await setup(t, () => textResponse('好'), { before: existingHome(), reflectionMode: 'blind' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    let sawQueued = false;
+    s.ctx.on('agent/turn-stopping', ({ agent }) => {
+      if (agent !== home) return;
+      sawQueued = home.inbox.nextStep.some(m => m.source.kind === 'dsh-world-life' && (m.source as { reflection?: true }).reflection === true);
+      agent.cancel({ kind: 'user' }, { keepInbox: true });
+    });
+    home.followup(userMessage('记一下')); await s.idle();
+    assert.equal(sawQueued, true);
+    assert.equal(s.requests.length, 1);
+    assert.equal(turnsOf(home), 1);
+    assert.deepEqual([...home.inbox.nextStep, ...home.inbox.nextTurn], []);
+  });
+
+  await t.test('incoming partner message retracts queued reflection message', async t => {
+    const s = await setup(t, () => textResponse('好'), { before: existingHome(), reflectionMode: 'blind' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    let spoke = false;
+    s.ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === home && !spoke && home.inbox.nextStep.length) { spoke = true; home.steer(userMessage('补充一句')); } });
+    home.followup(userMessage('先聊这个')); await s.idle();
+    assert.equal(s.requests.length, 2);
+    assert.match(lastMsgText(s.requests[1]!), /补充一句/);
+    assert.doesNotMatch(lastMsgText(s.requests[1]!), /\*\*收尾前的念头\*\*/);
+    assert.deepEqual([...home.inbox.nextStep, ...home.inbox.nextTurn], []);
+  });
+
+  await t.test('external planNext edit blocks blind overwrite during reflection', async t => {
+    let edited = false;
+    const s = await setup(t, (_request, index) => {
+      if (index === 0) {
+        if (!edited) { edited = true; s.life.planNext({ after_minutes: 45 }, '外部闹钟'); }
+        return textResponse('好');
+      }
+      if (index === 1) return toolCall('plan_next', { after_minutes: 10, note: '反思覆盖' });
+      return textResponse('原来已经改过了');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('晚点提醒我')); await s.idle();
+    assert.equal(s.requests.length, 3);
+    assert.match(lastMsgText(s.requests[1]!), /注意：本轮期间已有其他会话或调度更新过闹钟/);
+    assert.match(JSON.stringify(s.requests[2]!.messages.at(-1)), /已有其他会话或调度更新了闹钟/);
+    assert.equal(s.store.read().alarm?.note, '外部闹钟');
+  });
+
+  await t.test('another session calling plan_next blocks blind overwrite during home reflection', async t => {
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void; const running = new Promise<void>(resolve => { entered = resolve; });
+    const sessionOf = (request: GenerateOptions) => (request as { sessionId?: string }).sessionId;
+    const s = await setup(t, request => {
+      if (sessionOf(request) === 'chat') {
+        return request.messages.at(-1)?.role === 'tool' ? textResponse('群里定好了') : toolCall('plan_next', { after_minutes: 50, note: '群里定的' }, 'chat-plan');
+      }
+      if (request.messages.at(-1)?.role === 'tool' && JSON.stringify(request.messages.at(-1)).includes('wait_step')) return textResponse('先聊着');
+      if (lastMsgText(request).includes('**收尾前的念头**')) return toolCall('plan_next', { after_minutes: 15, note: '家里覆盖' }, 'home-reflect-plan');
+      if (request.messages.at(-1)?.role === 'tool') return textResponse('不覆盖了');
+      return toolCall('wait_step', {}, 'wait-call');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    s.ctx.tools.register(testTool('wait_step', async () => { entered(); await gate; return 'done'; }));
+    const home = await createAgent(s.ctx, 'home-0');
+    const chat = await createAgent(s.ctx, 'chat');
+    await s.start();
+    home.followup(userMessage('先忙着'));
+    await running;
+    chat.followup(userMessage('五十分钟后提醒')); await chat.whenIdle();
+    release(); await s.idle();
+    assert.equal(s.store.read().alarm?.note, '群里定的');
+    assert.ok(s.requests.some(req => sessionOf(req) === 'home-0' && JSON.stringify(req.messages.at(-1)).includes('已有其他会话或调度更新了闹钟')));
+  });
+
+  await t.test('same-turn step-1 plan_next can still be amended during reflection when unchanged externally', async t => {
+    const s = await setup(t, (_request, index) => {
+      if (index === 0) return toolCall('plan_next', { after_minutes: 20, note: '第一步定的' });
+      if (index === 1) return textResponse('好的');
+      if (index === 2) return toolCall('plan_next', { after_minutes: 35, note: '第二步改的' });
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'blind' });
+    const home = await createAgent(s.ctx, 'home-0');
+    await s.start();
+    home.followup(userMessage('帮我定个闹钟')); await s.idle();
+    assert.equal(s.requests.length, 4);
+    assert.equal(s.store.read().alarm?.note, '第二步改的');
+  });
+
+  await t.test('mid-turn startup skips reflection for the in-flight turn, then reflects on the next turn', async t => {
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void; const running = new Promise<void>(resolve => { entered = resolve; });
+    const s = await setup(t, (_request, index) => {
+      if (index === 0) return toolCall('wait_here', {});
+      if (index === 1) return textResponse('弄完了');
+      if (index === 2) return textResponse('下一轮好');
+      return textResponse('');
+    }, { before: existingHome(), reflectionMode: 'state' });
+    s.ctx.tools.register(testTool('wait_here', async () => { entered(); await gate; return 'waited'; }));
+    const home = await createAgent(s.ctx, 'home-0');
+    home.followup(userMessage('先跑起来'));
+    await running;
+    await s.life.start();
+    release(); await home.whenIdle(); await s.idle();
+    assert.equal(s.requests.length, 2, 'mid-turn start skips reflection without turn/start');
+    assert.equal(hasReflection(s.requests), false);
+
+    home.followup(userMessage('下一轮')); await s.idle();
+    assert.equal(s.requests.length, 4, 'next full turn runs reflection normally');
+    assert.match(lastMsgText(s.requests[3]!), /\*\*收尾前的念头\*\*/);
+  });
 });

@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type {} from '@deepseek-ai/dsh-agent-loop';
-import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, lastAssistantStreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-system-prompt';
 import '../hostContract.ts';
@@ -30,6 +30,7 @@ import { addStep, openTurn, turnTrigger } from './turnCost.ts';
 import type { LifeStore } from './lifeStore.ts';
 import { ALARM_MARK, exampleTime, readAlarmMessages } from './messages.ts';
 import { FLASH_CHANCE, FLASH_COOLDOWN_MS, memoryFlashText, type MemoryFlashSource } from './memoryFlash.ts';
+import { alarmSignature, reflectionText, summarizeToolArgs, type ReflectionMode, type ToolTraceEntry } from './reflection.ts';
 import { createToolRegistry, type HomeTools } from './toolRegistry.ts';
 import { alarmDescriptions, lifeTools } from './tools.ts';
 import type { PhotoStore } from './photos.ts';
@@ -48,6 +49,8 @@ export interface LifeDeps {
   ctx: Context; config: WorldConfig; options: LifeOptions; store: LifeStore; host: LifeHost; clock?: () => Date; timers?: LifeTimers;
   /** CNY her home may spend a day; undefined or absent is no limit. */
   dailyBudget?: () => number | undefined;
+  /** End-of-turn reflection check mode for her home; `'off'` by default. */
+  reflectionMode?: ReflectionMode;
   selfMaxChars?: () => number;
   wikiCatalogMaxChars?: () => number;
   alarmJitter?: () => number;
@@ -93,6 +96,16 @@ export function createLifeRuntime(deps: LifeDeps) {
   let lastDirectInputAt: number | undefined;
   let reviewCheckSession: string | undefined;
   let reviewHint: { agentId: string; id: UserMessage['id'] } | undefined;
+  let activeTurn: {
+    turn: number;
+    expectedAlarmSig: string;
+    isReview: boolean;
+    hadMaxTokens: boolean;
+    reflected: boolean;
+    reflecting: boolean;
+    tools: ToolTraceEntry[];
+  } | undefined;
+  let reflectionAsk: { agentId: string; id: UserMessage['id'] } | undefined;
 
   /** Bookkeeping after the fact: a failure is a fault, never a broken turn. */
   function record(work: () => void): void {
@@ -113,7 +126,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   const selfMaxChars = () => deps.selfMaxChars?.() ?? config.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS;
   const wikiCatalogMaxChars = () => deps.wikiCatalogMaxChars?.() ?? config.wikiCatalogMaxChars ?? DEFAULT_WIKI_CATALOG_MAX_CHARS;
   const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()), wikiCatalogMaxChars: String(wikiCatalogMaxChars()) });
-  const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
+  const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true; reflection?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
   /** Into her home at its next step; the host's checkpoint before that step's request makes it durable. */
   const steerIn = (agent: Agent, message: string | UserMessage) => admit(includes, agent).steer(typeof message === 'string' ? lifeMessage(message) : message);
   /** Steered in and flushed at once, for a word the plugin then watches through to its step. */
@@ -241,12 +254,20 @@ export function createLifeRuntime(deps: LifeDeps) {
     try { setAlarm(morning(clock())); }
     catch (error) { faults.set('alarm', `断线保护闹钟没能保存：${errorText(error)}`); ctx.logger.error(error); }
   }
-  function planNext(input: { at?: string; after_minutes?: number }, note: string): string {
+  function assertAlarmUnchangedExternally(fromHomeTool: boolean): void {
+    if (!fromHomeTool || !activeTurn?.reflecting) return;
+    if (alarmSignature(state.alarm) !== activeTurn.expectedAlarmSig) {
+      throw new Error('已有其他会话或调度更新了闹钟，请先用 check_alarm 查看最新提醒再决定是否重定');
+    }
+  }
+  function planNext(input: { at?: string; after_minutes?: number }, note: string, fromHomeTool = false): string {
     if (stopped) throw new Error('生活线已停止');
+    assertAlarmUnchangedExternally(fromHomeTool);
     const now = clock();
     const at = resolveAlarmTime(input, now, timeZone, { note, jitter: deps.alarmJitter });
     const replaced = state.alarm;
-    setAlarm({ at: at.toISOString(), note: note.trim(), setAt: now.toISOString(), source: 'plan' });
+    try { setAlarm({ at: at.toISOString(), note: note.trim(), setAt: now.toISOString(), source: 'plan' }); }
+    finally { if (fromHomeTool && activeTurn && !activeTurn.reflecting) activeTurn.expectedAlarmSig = alarmSignature(state.alarm); }
     return planReply(at, replaced, timeZone);
   }
   const checkAlarm = () => checkReply(state.alarm, clock(), timeZone);
@@ -258,11 +279,16 @@ export function createLifeRuntime(deps: LifeDeps) {
     return `（下一次提醒要到 ${time}，如果想过一会儿回来瞄一眼有没有回信，可以顺手用 plan_next 把时间定近点。）`;
   }
   /** Back to the morning fallback, exactly as if she had set nothing. */
-  function cancelAlarm(): string {
+  function cancelAlarm(fromHomeTool = false): string {
     if (stopped) throw new Error('生活线已停止');
+    assertAlarmUnchangedExternally(fromHomeTool);
     const cancelled = state.alarm;
     delete state.roomSilence;
-    if (cancelled?.source === 'plan') setAlarm(morning(clock())); else { record(() => store.write(state)); fallbackAlarm(); timer.reset(); }
+    try {
+      if (cancelled?.source === 'plan') setAlarm(morning(clock())); else { record(() => store.write(state)); fallbackAlarm(); timer.reset(); }
+    } finally {
+      if (fromHomeTool && activeTurn && !activeTurn.reflecting) activeTurn.expectedAlarmSig = alarmSignature(state.alarm);
+    }
     return cancelReply(cancelled, state.alarm, timeZone);
   }
   /**
@@ -561,6 +587,71 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
   }
 
+  function trackReflectionTurn(event: SessionEvent): void {
+    if (event.type === 'turn/start') {
+      activeTurn = {
+        turn: event.data.turn,
+        expectedAlarmSig: alarmSignature(state.alarm),
+        isReview: false,
+        hadMaxTokens: false,
+        reflected: false,
+        reflecting: false,
+        tools: [],
+      };
+      return;
+    }
+    if (!activeTurn) return;
+    if (event.type === 'user/message') {
+      if (reflectionAsk?.id === event.data.id) reflectionAsk = undefined;
+      if (event.data.source.kind === 'dsh-world-life') {
+        if (event.data.source.reviewWake) activeTurn.isReview = true;
+        if (event.data.source.reflection) activeTurn.reflecting = true;
+      } else if (event.data.source.kind === 'user') {
+        activeTurn.reflecting = false;
+      }
+      return;
+    }
+    if (event.type === 'tool/call' && event.data.turn === activeTurn.turn) {
+      activeTurn.tools.push({
+        callId: event.data.callId,
+        name: event.data.name,
+        argsSummary: summarizeToolArgs(event.data.arguments),
+        status: 'pending',
+      });
+      return;
+    }
+    if (event.type === 'tool/result' && event.data.turn === activeTurn.turn) {
+      const entry = activeTurn.tools.find(tool => tool.callId === event.data.message.toolCallId);
+      if (!entry) return;
+      if (!event.data.message.isError) { entry.status = 'ok'; return; }
+      entry.status = 'error';
+      const text = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(' ').trim();
+      entry.detail = event.data.error?.reason || text || undefined;
+      return;
+    }
+    if (event.type === 'assistant/message' && event.data.turn === activeTurn.turn
+      && (event.data.interrupted || lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens')) {
+      activeTurn.hadMaxTokens = true;
+    }
+  }
+  function reflectBeforeClosing(agent: Agent, signal: AbortSignal): void {
+    const mode = deps.reflectionMode ?? 'off';
+    if (mode === 'off' || stopped || signal.aborted || agent.id !== state.homeSessionId || !includes(agent.session)) return;
+    if (!activeTurn || activeTurn.reflected || activeTurn.isReview || reviewCheckSession === agent.id || alarmTurn.askedInTurn() || activeTurn.hadMaxTokens || today().reminded) return;
+    const text = reflectionText(mode, {
+      alarm: state.alarm,
+      alarmChangedExternally: alarmSignature(state.alarm) !== activeTurn.expectedAlarmSig,
+      alarmFault: faults.list().find(item => item.includes('闹钟没能保存：')),
+      timeZone,
+      tools: activeTurn.tools,
+    });
+    const message = lifeMessage(text, { reflection: true });
+    activeTurn.reflected = true;
+    reflectionAsk = { agentId: agent.id, id: message.id };
+    try { steerIn(agent, message); faults.clear('reflection'); }
+    catch (error) { reflectionAsk = undefined; faults.set('reflection', `反思提醒没送到：${errorText(error)}`); ctx.logger.error(error); }
+  }
+
   /**
    * A closing reminder is taken back while it still waits: left queued by a turn that closed without its step (stopped, or failed),
    * it would start a turn of its own; and words of her partner arriving with it make the turn theirs.
@@ -569,11 +660,14 @@ export function createLifeRuntime(deps: LifeDeps) {
     const alarmAsk = alarmTurn.takeAsk(agent.id);
     const reviewAsk = reviewHint?.agentId === agent.id ? reviewHint.id : undefined;
     if (reviewAsk) reviewHint = undefined;
-    for (const id of [alarmAsk, reviewAsk]) {
+    const reflectAsk = reflectionAsk?.agentId === agent.id ? reflectionAsk.id : undefined;
+    if (reflectAsk) reflectionAsk = undefined;
+    for (const id of [alarmAsk, reviewAsk, reflectAsk]) {
       if (id === undefined || !queued(agent, id)) continue;
       try { agent.inbox.remove(id); }
       catch (error) {
         if (id === reviewAsk) faults.set('self-after-review', '回顾后的提醒没能收回：' + errorText(error));
+        else if (id === reflectAsk) faults.set('reflection', '反思提醒没能收回：' + errorText(error));
         else faults.set('unplanned', '没定闹钟的提醒没能收回：' + errorText(error));
         ctx.logger.error(error);
       }
@@ -614,7 +708,12 @@ export function createLifeRuntime(deps: LifeDeps) {
         ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId, wikiCatalogMaxChars()) : undefined);
     },
     tools: agent => [
-      ...lifeTools({ planNext, checkAlarm, cancelAlarm, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),
+      ...lifeTools({
+        planNext: (input, note) => planNext(input, note, agent.id === state.homeSessionId),
+        checkAlarm,
+        cancelAlarm: () => cancelAlarm(agent.id === state.homeSessionId),
+        descriptions: alarmDescriptions(alarmMessages(), templateValues()),
+      }),
       ...deps.photos ? photoTools({ agent, store: deps.photos, attachments: () => ctx.get('attachments') as AttachmentStore | undefined, inside: () => !stopped && agent.id === state.homeSessionId && includes(agent.session) }) : [],
     ],
   });
@@ -627,6 +726,8 @@ export function createLifeRuntime(deps: LifeDeps) {
       state.homeSessionId = sessionId;
       // The old home's turn ends outside her home now, so its alarm mark is dropped here.
       alarmTurn.turnEnded();
+      activeTurn = undefined;
+      reflectionAsk = undefined;
       delete state.roomSilence;
       state.greeting = { at: clock().toISOString(), kind: 'arrival' };
       tools.releaseOldHomes();
@@ -663,6 +764,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       ctx.on('agent/turn-stopping', ({ agent, signal }) => {
         askBeforeClosing(agent, signal);
         checkSelfAfterReview(agent, signal);
+        reflectBeforeClosing(agent, signal);
       }),
       // Not at turn/end: the session takes no write from inside its own event, and the host checks the inbox right after.
       ctx.on('agent/status', ({ agent, status }) => { if (status === 'idle') takeBackAsk(agent); }),
@@ -677,7 +779,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       ctx.on('session/event', (session, event) => {
         // Also when her home left her world during the turn, so its marks never carry into a later one.
         if (event.type === 'turn/end') {
-          if (session.id === state.homeSessionId) alarmTurn.turnEnded();
+          if (session.id === state.homeSessionId) { alarmTurn.turnEnded(); activeTurn = undefined; }
           if (session.id === reviewCheckSession) reviewCheckSession = undefined;
         }
         if (!includes(session)) return;
@@ -685,6 +787,7 @@ export function createLifeRuntime(deps: LifeDeps) {
         if (session.id !== state.homeSessionId) return;
         journal.home(session, event);
         turnEvent(event);
+        trackReflectionTurn(event);
         if (event.type === 'assistant/message' && event.data.usage) spent(event.data.usage, event.data.message.source.model, event.data.message.content.flatMap(block => block.type === 'tool-call' ? [block.name] : []));
         if (event.type === 'user/message' && event.data.source.kind === 'user') {
           alarmTurn.partnerSpoke();
@@ -734,7 +837,11 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools.clear();
   }
   return {
-    start, stop, planNext, checkAlarm, cancelAlarm, deliver, reschedule, tell, notice, contact, partnerAlarmHint,
+    start, stop,
+    planNext: (input: { at?: string; after_minutes?: number }, note: string) => planNext(input, note),
+    checkAlarm,
+    cancelAlarm: () => cancelAlarm(),
+    deliver, reschedule, tell, notice, contact, partnerAlarmHint,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },

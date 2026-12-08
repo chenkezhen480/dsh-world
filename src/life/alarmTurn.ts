@@ -17,6 +17,8 @@ export function createAlarmTurnWatch() {
     partnerSpoke(): void { spoken = true; },
     /** Whether this turn is still to be asked: an alarm's, nobody spoke in it, not asked yet. */
     due(): boolean { return rang && !spoken && !told; },
+    /** Whether `askBeforeClosing` already fired in the turn under way. */
+    askedInTurn(): boolean { return told; },
     /** She was asked with this word; not again in this turn. */
     asked(agentId: string, id: MessageId): void { told = true; waiting = { agentId, id }; },
     /** The ask sent to this home, if any, now in the caller's hands. */
