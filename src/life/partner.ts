@@ -7,7 +7,18 @@ import { ago } from '../elsewhere.ts';
 import { formatLocalTime } from '../timeContext.ts';
 
 export type PartnerChannel = '屋子里' | '微信' | 'QQ';
-export interface PartnerWords { at: number; text: string; channel?: PartnerChannel }
+export interface PartnerMessageSource {
+  kind: 'room' | 'private' | 'group';
+  label?: string;
+  direct?: boolean;
+}
+export interface PartnerWords {
+  at: number;
+  text: string;
+  channel?: PartnerChannel;
+  kind?: 'room' | 'private' | 'group';
+  label?: string;
+}
 interface PartnerState {
   incoming: Record<string, PartnerWords>;
   outgoing?: PartnerWords;
@@ -37,7 +48,7 @@ const HOUR = 2 * HALF_HOUR;
 const PAGE_SIZE = 128;
 
 function wakeLine(partner: string, words: PartnerWords | undefined, pending: PartnerWords | undefined, pings: number, now: number, timeZone: string): string | undefined {
-  const channel = words?.channel ?? '屋子里';
+  const channel = words?.label ?? words?.channel ?? '屋子里';
   const sinceInput = words ? now - words.at : undefined;
   const received = sinceInput === undefined ? '' : `上次在${channel}收到${partner}的话是 ${ago(sinceInput)}`;
   if (!pending) {
@@ -154,19 +165,25 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
 
   return {
     latest,
-    receive(speakerId: string | undefined, text: string, at: number): void {
+    receive(speakerId: string | undefined, text: string, at: number, source?: PartnerMessageSource): void {
       if (!allows(speakerId) || !Number.isFinite(at)) return;
       const key = speakerId ?? NATIVE;
       const previous = state.incoming[key], last = latest(Infinity);
       const quote = excerpt(text);
       if (previous && (previous.at > at || previous.at === at && previous.text === quote)) return;
       const incoming = Object.fromEntries(Object.entries(state.incoming).filter(([key]) => knownIncoming(key)));
-      const received = !last || at >= last.at;
+      const direct = source?.direct ?? true;
+      const entry: PartnerWords = {
+        at,
+        text: quote,
+        ...(source ? { kind: source.kind, ...(source.label ? { label: source.label } : {}) } : {}),
+      };
+      const received = direct && (!last || at >= last.at);
       if (received) {
         progress.unansweredPings = 0;
         delete incoming[key];
       }
-      save({ ...state, incoming: { ...incoming, [key]: { at, text: quote } } }, true);
+      save({ ...state, incoming: { ...incoming, [key]: entry } }, received);
     },
     roomActivity(client: string, sequence: number, active: boolean, now: number): void {
       for (const [id, activity] of roomActivity) if (now - activity.at >= ROOM_ACTIVE_MS) roomActivity.delete(id);
@@ -198,8 +215,8 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
       const words = latest(now, archived);
       const outgoing = state.outgoing;
       const pings = progress.unansweredPings ?? 0;
-      const pending = pings > 0 && outgoing && outgoing.at <= now && (!words || outgoing.at > words.at) ? outgoing : undefined;
-      const lastContact = pending ?? words;
+      const pending = pings > 0 && outgoing && outgoing.at <= now ? outgoing : undefined;
+      const lastContact = pending && (!words || pending.at >= words.at) ? pending : words;
       if (lastContact && now - lastContact.at < HALF_HOUR) return;
       const line = wakeLine(partner, words, pending, pings, now, deps.timeZone)
         ?? (roomActive ? `${partner}刚才在小屋里有过操作。` : undefined);

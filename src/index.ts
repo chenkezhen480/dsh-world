@@ -281,7 +281,7 @@ export function apply(ctx: Context, config: Config): void {
     lifeCtx.effect(() => lifeCtx.on('agent/inbox/inserted', ({ agent, message }) => {
       if (!life || !power.running() || !directPartnerInput(message.source) || !inWorldSession(agent.session)) return;
       const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      life.contact?.receive(undefined, text, Date.now());
+      life.contact?.receive(undefined, text, Date.now(), { kind: 'room', label: '屋子里', direct: true });
     }), 'dsh-world partner input');
     lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
@@ -462,7 +462,14 @@ export function apply(ctx: Context, config: Config): void {
           return current.partnerAlarmHint();
         },
         partnerMessage(identity, text, sentAt) {
-          if (life === current) current.contact?.receive(identity.speakerId, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
+          if (life === current) {
+            const isGroup = identity.conversationType === 'group';
+            current.contact?.receive(identity.speakerId, text, sentAt === undefined ? Date.now() : Date.parse(sentAt), {
+              kind: isGroup ? 'group' : 'private',
+              label: isGroup ? '微信群' : '微信私聊',
+              direct: !isGroup,
+            });
+          }
         },
         async receipt(receipt) {
           await recorder.receipt(receipt);
@@ -499,7 +506,7 @@ export function apply(ctx: Context, config: Config): void {
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
           sessionKey: id => store.channelKey(id),
-          partnerMessage(identity, text, at) { if (life === current) current.contact?.receive(identity.speakerId, text, at); },
+          partnerMessage(identity, text, at, source) { if (life === current) current.contact?.receive(identity.speakerId, text, at, source); },
           partnerSent(text, at, proactive) { if (life === current) current.contact?.sent('QQ', text, at, proactive); },
           partnerAlarmHint: current.partnerAlarmHint,
           // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.

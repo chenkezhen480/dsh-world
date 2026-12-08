@@ -152,3 +152,32 @@ test('partner contact survives reopening, while corrupt input reports a fault', 
   assert.match(restored.fact('小伙伴', 2_000 + 30 * 60_000)!, /前面发的话还没回音/);
   assert.deepEqual(restored.latest(3_000), { at: 1_000, text: '我来啦', channel: '屋子里' });
 });
+
+test('group chatter labels its source without clearing unanswered outreach, while @ mentions and private chats do (#116)', () => {
+  const progress: PartnerProgress = {};
+  const changedCalls: boolean[] = [];
+  const t0 = Date.parse('2026-12-08T10:00:00+08:00');
+  const contacts = createPartnerContact({
+    progress,
+    timeZone: 'Asia/Taipei',
+    accounts: () => new Set(['qq:42']),
+    changed: (received = false) => changedCalls.push(received),
+  });
+  contacts.receive('qq:42', '早安', t0, { kind: 'private', label: 'QQ私聊', direct: true });
+  contacts.sent('QQ', '在忙吗', t0 + 10_000);
+  assert.equal(progress.unansweredPings, 1);
+
+  // 群里闲聊（没有叫她）：显示具体群名，但不清零未回计数，也不丢掉待回提醒
+  contacts.receive('qq:42', '不如换模型', t0 + 20_000, { kind: 'group', label: 'QQ群「欧拉鲸喵」', direct: false });
+  assert.equal(progress.unansweredPings, 1);
+  assert.equal(changedCalls.at(-1), false);
+  const wakeAfterGroup = contacts.fact('小伙伴', t0 + 40 * 60_000);
+  assert.match(wakeAfterGroup!, /在QQ群「欧拉鲸喵」收到小伙伴的话/);
+  assert.match(wakeAfterGroup!, /还没回/);
+
+  // 群里 @ 她：算回信并清零未回计数
+  contacts.receive('qq:42', '刚才说错了', t0 + 45 * 60_000, { kind: 'group', label: 'QQ群「欧拉鲸喵」', direct: true });
+  assert.equal(progress.unansweredPings, 0);
+  assert.equal(changedCalls.at(-1), true);
+  assert.match(contacts.fact('小伙伴', t0 + 80 * 60_000)!, /^【小伙伴这边】\n上次在QQ群「欧拉鲸喵」收到小伙伴的话/);
+});

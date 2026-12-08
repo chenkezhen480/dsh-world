@@ -23,6 +23,7 @@ import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
 import { createQqTools, type QqHistoryRow } from './tools.ts';
+import type { PartnerMessageSource } from '../../life/partner.ts';
 
 export type { QqPart } from './replies.ts';
 
@@ -327,7 +328,7 @@ export function createQqNativeModule(deps: {
   isHome?(sessionId: string): boolean;
   /** Conversation bound to the current session, used to omit its own QQ news. */
   sessionKey?(sessionId: string): string | undefined;
-  partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number): void;
+  partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number, source?: PartnerMessageSource): void;
   partnerSent?(text: string, sentAt: number, proactive: boolean): void;
   partnerAlarmHint?(): string | undefined;
   config(): QqNativeConfig;
@@ -808,10 +809,20 @@ export function createQqNativeModule(deps: {
     const sentAt = new Date((message.time ?? 0) * 1000).getTime();
     const occurredAt = sentAt > 0 ? sentAt : Date.now();
     if (isGroup) lastGroupInput = Math.max(lastGroupInput, occurredAt);
-    deps.partnerMessage?.(identity, text, occurredAt);
     // 群里没叫她的话、静默中的话、自动回复关着时的话，都只进上下文：不开口、也不花一轮（关掉自动回复就是
     // 「别理它」，连问都不问；静默到点自己醒）。等她真被叫到，就知道刚才在说什么。私聊不看叫没叫她。
     const directed = !isGroup || directedAtHer(message, config);
+    const groupLabel = isGroup ? (() => {
+      const raw = config.aliases?.[conversationId] || directory.cachedGroupName(conversationId) || conversationId;
+      const chars = [...raw.trim()];
+      const short = chars.slice(0, 12).join('') + (chars.length > 12 ? '…' : '');
+      return `QQ群「${short || conversationId}」`;
+    })() : 'QQ私聊';
+    deps.partnerMessage?.(identity, text, occurredAt, {
+      kind: isGroup ? 'group' : 'private',
+      label: groupLabel,
+      direct: directed,
+    });
     if (!directed || mutedUntil(config) || !config.autoReply) {
       rememberWithoutTurn(key, { text, identity, who: speakerName, messageId, sentAt }, config, directed);
       return;
