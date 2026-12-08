@@ -186,7 +186,7 @@ export function normalizeNoticeType(event: Loose): string {
   if (noticeType === 'notify' && subType === 'poke') return 'poke';
   if (noticeType === 'group_increase' || noticeType === 'group_decrease'
     || noticeType === 'group_admin' || noticeType === 'group_recall'
-    || noticeType === 'friend_recall') return noticeType;
+    || noticeType === 'friend_recall' || noticeType === 'group_upload') return noticeType;
   return 'other';
 }
 
@@ -205,6 +205,7 @@ export function normalizeNoticeEvent(event: Loose) {
     messageId: event?.message_id != null ? String(event.message_id) : null,
     selfId: String(event?.self_id ?? ''),
     time: Number(event?.time ?? 0),
+    ...(event?.file && typeof event.file === 'object' ? { file: event.file } : {}),
     raw: event,
   };
 }
@@ -224,6 +225,7 @@ export function normalizeRequestEvent(event: Loose) {
     flag: String(event?.flag ?? ''),
     selfId: String(event?.self_id ?? ''),
     time: Number(event?.time ?? 0),
+    ...(event?.file && typeof event.file === 'object' ? { file: event.file } : {}),
     raw: event,
   };
 }

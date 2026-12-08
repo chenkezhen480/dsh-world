@@ -474,15 +474,22 @@ export function createBridge(options: Loose) {
       return String(data?.file ?? data?.base64 ?? data?.url ?? '');
     },
 
-    async getGroupFileUrl(groupId: string, fileId: string): Promise<string> {
+    async getGroupFileUrl(groupId: string, fileId: string, busid?: number | string): Promise<string> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取群文件链接');
-      const data = await withTimeout(client.call('get_group_file_url', { group_id: Number(groupId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取群文件链接') as Loose;
+      const params: Loose = { group_id: Number(groupId), file_id: String(fileId) };
+      if (busid !== undefined && busid !== '') {
+        const numeric = Number(busid);
+        params.busid = Number.isFinite(numeric) ? numeric : String(busid);
+      }
+      const data = await withTimeout(client.call('get_group_file_url', params), SEND_TIMEOUT_MS, '取群文件链接') as Loose;
       return String(data?.url ?? '');
     },
 
-    async getPrivateFileUrl(userId: string, fileId: string): Promise<string> {
+    async getPrivateFileUrl(userId: string, fileId: string, fileHash?: string): Promise<string> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取私聊文件链接');
-      const data = await withTimeout(client.call('get_private_file_url', { user_id: Number(userId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取私聊文件链接') as Loose;
+      const params: Loose = { user_id: Number(userId), file_id: String(fileId) };
+      if (fileHash) params.file_hash = String(fileHash);
+      const data = await withTimeout(client.call('get_private_file_url', params), SEND_TIMEOUT_MS, '取私聊文件链接') as Loose;
       return String(data?.url ?? '');
     },
 

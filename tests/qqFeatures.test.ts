@@ -971,3 +971,70 @@ test('switching off automatic replies during a turn also cancels stickers and Qz
   assert.deepEqual(qq.transport.stickers, []);
   assert.deepEqual(qq.transport.posts, []);
 });
+
+test('private file_hash and group_upload notice with busid & dedupe (#104)', async t => {
+  const seenPrivate: Array<{ uid: string; fileId: string; hash?: string }> = [];
+  const seenGroup: Array<{ gid: string; fileId: string; busid?: number | string }> = [];
+  const qq = await channel(t, '收到', {}, 0, {
+    transport: {
+      async getPrivateFileUrl(uid, fileId, hash) {
+        seenPrivate.push({ uid, fileId, hash });
+        return hash === 'hash-123' ? 'https://priv.example.com/secret.txt' : '';
+      },
+      async getGroupFileUrl(gid, fileId, busid) {
+        seenGroup.push({ gid, fileId, busid });
+        return busid === 102 ? 'https://grp.example.com/notice.pdf' : '';
+      },
+    },
+  });
+
+  // 1. 私聊文件透传 file_hash
+  qq.transport.private(incoming({
+    messageId: 'm-hash-1',
+    text: '[文件 secret.txt]',
+    segments: [{ type: 'file', data: { name: 'secret.txt', file_id: 'f-hash', file_hash: 'hash-123' } }],
+  }));
+  await until(() => qq.asked.length === 1, 'private file with hash resolved');
+  assert.deepEqual(seenPrivate, [{ uid: '100', fileId: 'f-hash', hash: 'hash-123' }]);
+  assert.match(qq.asked[0]!, /\[文件 secret\.txt\]（直链：https:\/\/priv\.example\.com\/secret\.txt）/);
+
+  // 2. group_upload 通知携带 busid 接入，mention 群下仅记入上下文不主动插话
+  qq.transport.notice('group_upload', {
+    groupId: '200',
+    userId: '101',
+    selfId: '9',
+    time: 1700000000,
+    file: { id: 'f-up-1', name: 'notice.pdf', busid: 102 },
+  });
+  await until(() => seenGroup.length === 1, 'group_upload resolved with busid');
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(seenGroup, [{ gid: '200', fileId: 'f-up-1', busid: 102 }]);
+  assert.equal(qq.asked.length, 1);
+
+  // 被 @ 后能从群上下文看到刚才上传的文件直链/记录
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', userId: '101', messageId: 'm-ask-upload',
+    text: '看看我刚才发的文件',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'text', data: { text: '看看我刚才发的文件' } }],
+  }));
+  await until(() => qq.asked.length === 2, 'group turn sees upload notice context');
+  assert.match(qq.notes[1]!, /上传了群文件：\[文件 notice\.pdf\]（直链：https:\/\/grp\.example\.com\/notice\.pdf）/);
+
+  // 3. 普通群消息已包含同一 file_id 后，再来的 group_upload 通知应去重跳过
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', userId: '101', messageId: 'm-dup-msg',
+    text: '[文件 dup.pdf]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: 'dup.pdf', file_id: 'f-up-dup', busid: 102 } }],
+  }));
+  await until(() => qq.asked.length === 3, 'normal group file message handled');
+  assert.equal(seenGroup.length, 2);
+  qq.transport.notice('group_upload', {
+    groupId: '200',
+    userId: '101',
+    selfId: '9',
+    time: 1700000001,
+    file: { id: 'f-up-dup', name: 'dup.pdf', busid: 102 },
+  });
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(seenGroup.length, 2);
+});

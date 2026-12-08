@@ -261,8 +261,8 @@ export interface QqTransport {
   sendGroupForward?(groupId: string, nodes: Array<{ userId?: string; nickname?: string; content: unknown }>): Promise<{ messageId: string }>;
   /** 取收到的文件本机路径或链接；测试替身可以不实现。 */
   getFile?(fileId: string): Promise<string>;
-  getGroupFileUrl?(groupId: string, fileId: string): Promise<string>;
-  getPrivateFileUrl?(userId: string, fileId: string): Promise<string>;
+  getGroupFileUrl?(groupId: string, fileId: string, busid?: number | string): Promise<string>;
+  getPrivateFileUrl?(userId: string, fileId: string, fileHash?: string): Promise<string>;
   getLoginInfo?(): Promise<{ userId: string; nickname: string }>;
   /** 获取群资料（群名）；测试替身可以不实现。 */
   getGroupInfo?(groupId: string): Promise<{ name: string }>;
@@ -492,6 +492,22 @@ export function createQqNativeModule(deps: {
     ] : []),
   );
   // 面板要的那几个数自己记：传输层只交出一个 getState()，不带计数。
+  const seenGroupFiles = new Map<string, number>();
+  function markGroupFileSeen(groupId: string, fileId: string): boolean {
+    if (!groupId || !fileId) return true;
+    const now = Date.now();
+    for (const [k, ts] of seenGroupFiles) {
+      if (now - ts > 60_000) seenGroupFiles.delete(k);
+    }
+    const key = `${groupId}:${fileId}`;
+    if (seenGroupFiles.has(key)) return false;
+    seenGroupFiles.set(key, now);
+    if (seenGroupFiles.size > 200) {
+      const oldest = seenGroupFiles.keys().next().value;
+      if (oldest) seenGroupFiles.delete(oldest);
+    }
+    return true;
+  }
   const stats: {
     sent: number; failed: number; rejected: number; dropped: number; blocked: number;
     lastEventAt: string | null; lastBlockedAt: string | null; lastError: string | null;
@@ -824,6 +840,11 @@ export function createQqNativeModule(deps: {
         fileId: String(segment.data?.file_id ?? segment.data?.file ?? ''),
         ...(segment.data ? { data: segment.data } : {}),
       }));
+    if (isGroup) {
+      for (const f of files) {
+        if (f.fileId) markGroupFileSeen(conversationId, f.fileId);
+      }
+    }
     batches.add(key, {
       text, identity, who: speakerName, images, messageId,
       ...(files.length ? { files } : {}),
@@ -972,6 +993,11 @@ export function createQqNativeModule(deps: {
       let note: string;
       const segment = (item.files ?? []).find(file => file.name.trim() === name || basename(file.fileId) === name);
       const fileId = segment?.fileId ?? '';
+      const fileHash = typeof segment?.data?.file_hash === 'string'
+        ? segment.data.file_hash
+        : (typeof segment?.data?.hash === 'string' ? segment.data.hash : '');
+      const rawBusid = segment?.data?.busid ?? segment?.data?.bus_id;
+      const busid = (typeof rawBusid === 'number' || typeof rawBusid === 'string') ? rawBusid : undefined;
       const inlineUrl = typeof segment?.data?.url === 'string' && /^https?:\/\//i.test(segment.data.url) ? segment.data.url : '';
       const group = item.identity.conversationType === 'group' ? item.identity.conversationId : '';
       const from = item.identity.speakerId.slice('qq:'.length);
@@ -987,8 +1013,8 @@ export function createQqNativeModule(deps: {
             returned = '';
           }
           if (!returned) {
-            if (group && client?.getGroupFileUrl) returned = String((await client.getGroupFileUrl(group, fileId)) || '');
-            else if (!group && client?.getPrivateFileUrl) returned = String((await client.getPrivateFileUrl(from, fileId)) || '');
+            if (group && client?.getGroupFileUrl) returned = String((await client.getGroupFileUrl(group, fileId, busid)) || '');
+            else if (!group && client?.getPrivateFileUrl) returned = String((await client.getPrivateFileUrl(from, fileId, fileHash || undefined)) || '');
           }
           if (returned && LOCAL_FILE_PATH.test(returned)) localPath = returned;
           else if (returned && /^https?:\/\//i.test(returned)) fileUrl = returned;
@@ -1411,6 +1437,61 @@ export function createQqNativeModule(deps: {
         text: `【通知】QQ ${userId || '有人'} 撤回了一条消息（id=${messageId || '未知'}${opNote}）`,
         identity,
       }, config.contextMessages);
+      return;
+    }
+
+    if (type === 'group_upload') {
+      if (!isGroup) return;
+      const rawObj = (notice.raw && typeof notice.raw === 'object') ? notice.raw as Record<string, unknown> : {};
+      const fileObj = (notice.file && typeof notice.file === 'object')
+        ? notice.file as Record<string, unknown>
+        : (rawObj.file && typeof rawObj.file === 'object' ? rawObj.file as Record<string, unknown> : undefined);
+      if (!fileObj) return;
+      const fileId = String(fileObj.id ?? fileObj.file_id ?? '').trim();
+      const name = String(fileObj.name ?? fileId ?? '未命名文件').trim() || '未命名文件';
+      const busid = fileObj.busid ?? fileObj.bus_id;
+      const url = typeof fileObj.url === 'string' ? fileObj.url : undefined;
+      if (!fileId && !url) return;
+      if (fileId && !markGroupFileSeen(groupId, fileId)) return;
+      const msgId = messageId || `upload:${time || Date.now()}:${fileId || name}`;
+      const segData: Record<string, unknown> = {
+        file_id: fileId,
+        name,
+        ...(busid != null ? { busid } : {}),
+        ...(url ? { url } : {}),
+      };
+      if (triggerForGroup(groupId, config) === 'all' && config.autoReply && !mutedUntil(config)) {
+        deliver({
+          kind: 'group',
+          groupId,
+          userId: actorId,
+          messageId: msgId,
+          selfId,
+          time,
+          text: `[文件 ${name}]`,
+          segments: [{ type: 'file', data: segData }],
+        });
+        return;
+      }
+      const uploadItem: Gathered = {
+        text: `[文件 ${name}]`,
+        identity,
+        who: `QQ ${actorId}`,
+        images: [],
+        messageId: msgId,
+        files: [{ name, fileId, data: segData }],
+      };
+      void admitIncomingFiles(uploadItem).then(() => {
+        if (stopped) return;
+        pushContext(key, {
+          id: msgId,
+          occurredAt,
+          text: `【通知】QQ ${actorId} 上传了群文件：${uploadItem.text}`,
+          identity,
+        }, config.contextMessages);
+      }).catch((error: unknown) => {
+        deps.logger.warn(`QQ 群文件通知落盘失败: ${errorText(error)}`);
+      });
       return;
     }
 
