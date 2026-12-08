@@ -51,7 +51,7 @@ test('the example time carries the configured zone\'s offset in errors and custo
   messages.sections['plan_next 说明'] = '例如 {{example}}';
   const descriptions = alarmDescriptions(messages, { example: exampleTime('Europe/Berlin'), fallbackWakeTime: '07:30' });
   assert.match(descriptions.plan, /例如 2026-10-23T21:00:00\+02:00/);
-  assert.match(descriptions.cancel, /早上 07:30/);
+  assert.match(descriptions.cancel, /morning fallback \(07:30\)/);
 });
 test('check_alarm and cancel_alarm are offered when the host can answer them, with the template\'s descriptions', async () => {
   assert.deepEqual(lifeTools({ planNext: () => '' }).map(tool => tool.name), ['plan_next']);
@@ -62,8 +62,8 @@ test('check_alarm and cancel_alarm are offered when the host can answer them, wi
 });
 test('the alarm tools describe a short personal reminder', () => {
   assert.deepEqual(alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' }), {
-    plan: '给自己留个下次醒来的时间和一句随手念头——不管是准备做点事、歇会儿、晚点看看群里，还是刚聊完想过会儿回头瞄一眼回信，都可以用它定个点。`at` 填带时区的时间，`after_minutes` 填多少分钟后，二选一（至少 1 分钟）；新定的会替换旧的。',
-    check: '看看现在留了什么提醒、还有多久。',
-    cancel: '改主意了就取消当前的提醒；不另定的话，歇到早上 07:30。',
+    plan: 'Schedule your next wake time with a brief note—whether starting a task, resting, checking groups later, or checking back for a reply. Provide either `at` (ISO timestamp with timezone offset) or `after_minutes` (minutes from now, at least 1); a new reminder replaces the existing one.',
+    check: 'Check the currently scheduled reminder and remaining time.',
+    cancel: 'Cancel the current reminder; if none is set afterward, wake at the morning fallback (07:30).',
   });
 });

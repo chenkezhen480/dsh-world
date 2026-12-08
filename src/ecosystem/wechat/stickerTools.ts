@@ -24,7 +24,7 @@ export function createStickerTools(deps: {
   return [
     defineTool({
       name: 'sticker_search',
-      description: '按关键词查表情库（匹配名称、标签），返回 id｜名称｜标签；不带词看最近收的，limit 默认 8、最多 20。发送用 wechat_send 的 {type:"sticker", stickerId}。',
+      description: 'Search stickers by name/tag returning id | name | tags; omit query for recent (limit default 8, max 20). Send with wechat_send {type:"sticker", stickerId}.',
       parameters: { query: { type: 'string' }, limit: { type: 'integer' } },
       output: wechatTextOutput,
       execute: async ({ query, limit }) => {
@@ -36,7 +36,7 @@ export function createStickerTools(deps: {
     }),
     defineTool({
       name: 'sticker_save',
-      description: '把聊天里别人发来的表情包收进库。chatId、messageId 取自那条消息；tags 1–8 个短词（每个≤16 字）概括情绪和用法；name 可省。同一张图不重复收。',
+      description: 'Save a chat sticker by chatId and messageId, with 1-8 short tags (<=16 chars each) and optional name. Skips duplicates.',
       parameters: { chatId: { type: 'string', required: true }, messageId: { type: 'string', required: true }, tags: { type: 'array', items: { type: 'string' }, required: true }, name: { type: 'string' } },
       output: wechatTextOutput,
       execute: async ({ chatId, messageId, tags, name }, context) => {
@@ -53,7 +53,7 @@ export function createStickerTools(deps: {
     }),
     defineTool({
       name: 'sticker_edit',
-      description: '改表情的名称或标签（tags 整个替换）。',
+      description: 'Rename a sticker or replace its tags.',
       parameters: { id: { type: 'string', required: true }, name: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } },
       output: wechatTextOutput,
       execute: async ({ id, name, tags }) => {
@@ -64,7 +64,7 @@ export function createStickerTools(deps: {
     }),
     defineTool({
       name: 'sticker_remove',
-      description: '删除表情及其图片文件。',
+      description: 'Delete a sticker and its image file.',
       parameters: { id: { type: 'string', required: true } },
       output: wechatTextOutput,
       execute: async ({ id }) => { await library.remove(id); return `已移出 ${id}。`; },

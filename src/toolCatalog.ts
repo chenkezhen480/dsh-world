@@ -6,10 +6,10 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { registerScopedTool } from './worldScope.ts';
 
 const labels = {
-  qq: 'QQ 聊天、群成员和文件',
-  wechat: '微信聊天、图片和表情包',
-  computer: '浏览器、电脑和已学会的操作',
-  photos: '相册里的照片',
+  qq: 'QQ chats, group members, and files',
+  wechat: 'WeChat chats, images, and stickers',
+  computer: 'Browser, computer, and saved procedures',
+  photos: 'Album photos',
 };
 type GroupName = keyof typeof labels;
 type Dispose = () => void;
@@ -69,7 +69,7 @@ export function createToolCatalog(ctx: Context) {
     const names = [...entry.groups.keys()].sort();
     const tool = defineTool({
       name: 'open_tool_group',
-      description: `需要使用某个模块且对应工具尚未可用时，先打开它的目录，下一步就能调用该组工具。${names.map(name => `${name}：${labels[name]}`).join('；')}。`,
+      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labels[name]}`).join('; ')}.`,
       parameters: { group: { type: 'string', enum: names, required: true } },
       output: { schema: { type: 'string' }, render: (_args, text: string) => [{ type: 'text', text }] },
       execute: async ({ group: name }) => {

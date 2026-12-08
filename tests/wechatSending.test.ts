@@ -147,7 +147,7 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   module.start(); cleanup.push(() => module.stop());
   const send = agent.ctx.tools.get('wechat_send', agent);
   assert.ok(send, 'sending is available before any WeChat inbound message');
-  assert.equal(send.description, '回微信来信时用消息开头的 chatId；想在群里说话，先用 wechat_chats 找到那个群。短句、图片和表情可以一次排好；发不出去时会另行通知。');
+  assert.equal(send.description, 'Send WeChat messages. Use the chatId from an inbound message header, or call wechat_chats first to find a group. Text, images, and stickers can be queued in one batch; delivery failures are reported separately.');
   assert.ok(agent.ctx.tools.get('wechat_chats', agent));
   assert.equal(agent.ctx.tools.get('wechat_delivery', agent), undefined);
   assert.ok(agent.ctx.tools.get('wechat_history', agent));

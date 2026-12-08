@@ -170,7 +170,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     return speakerIdentity({ channel: 'wechat', accountId, speakerId: `wechat:${accountId}`, conversationId: chat.id, conversationName: chat.name, conversationType: chat.id.endsWith('@chatroom') ? 'group' : 'private' });
   }
   const chatsTool = defineTool({
-    name: 'wechat_chats', description: '看看微信能联系哪些人和群，取这里的 chatId。',
+    name: 'wechat_chats', description: 'List reachable WeChat contacts and groups to obtain their chatId.',
     parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output: wechatTextOutput,
     execute: async ({ limit = 20, offset = 0 }) => {
       if (stopped || !accountId) throw new Error('微信适配器尚未连接');

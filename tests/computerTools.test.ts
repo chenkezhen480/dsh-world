@@ -71,7 +71,7 @@ test('page_open refuses anything but web addresses before the browser is touched
 });
 
 test('page_type says the box content is replaced', t => {
-  assert.match(setup(t).tools().find(tool => tool.name === 'page_type')!.description, /替换/);
+  assert.match(setup(t).tools().find(tool => tool.name === 'page_type')!.description, /replacing/i);
 });
 
 const dm = (extra: object = {}) => JSON.stringify({
@@ -164,8 +164,8 @@ test('the desktop tool is there only when her switch is on; its screenshot goes 
 test('desktop describes and operates only the selected mode', async t => {
   const s = setup(t);
   const [back, front] = [s.tools('back'), s.tools('front')];
-  assert.equal(back.find(tool => tool.name === 'desktop')!.description, '看当前窗口截图，按图上位置操作。都先看清画面再动手。');
-  assert.deepEqual(front.filter(tool => tool.name === 'desktop').map(tool => tool.description), ['看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。']);
+  assert.equal(back.find(tool => tool.name === 'desktop')!.description, 'Inspect the current window screenshot and interact by pixel coordinates. Always inspect the screen before acting.');
+  assert.deepEqual(front.filter(tool => tool.name === 'desktop').map(tool => tool.description), ['Inspect the full screen and control the real mouse and keyboard; double-pressing Esc or clicking Stop halts access. Always inspect the screen before acting.']);
   assert.match(await s.run(back, 'desktop'), /open.*shot/);
   assert.match(await s.run(front, 'desktop'), /shot/);
   assert.equal(await s.run(front, 'desktop', { action: 'shot' }), '前台');

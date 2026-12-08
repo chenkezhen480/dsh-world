@@ -110,7 +110,11 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
   return [
     defineTool({
       name: 'memory_find',
-      description: '翻找以前的聊天、日记和认识页。`query` 填 1 到 5 个空格隔开的词；想按时间或种类翻看，可以不填词。要看整段原话时用 memory_read。',
+      description: [
+        'Search past conversations, diary entries, and wiki pages. ',
+        'When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. ',
+        'Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text.',
+      ].join(''),
       parameters: {
         query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
         linkedTo: { type: 'string' }, order: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' },
@@ -125,7 +129,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     }),
     defineTool({
       name: 'memory_read',
-      description: '按 memory_find 给的 ref 读原话；后面还有内容时，结果里会提示怎么接着读。',
+      description: 'Read original text by a ref returned from memory_find; if more text remains, the result indicates how to continue reading.',
       parameters: { ref: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
@@ -136,7 +140,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     // Her own pages by the name she gave them: the catalog she sees names them, and a name needs no ref first.
     ...service.wiki.dir ? [defineTool({
       name: 'wiki_open',
-      description: '按页名打开一页认识，看看当时写了什么、连着哪些页。',
+      description: 'Open a wiki page by title to read its content and linked pages.',
       parameters: { title: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
@@ -147,7 +151,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     // A picture in memory is one line naming the stored object; the line itself is what brings it back, so nothing is looked up.
     defineTool({
       name: 'memory_image',
-      description: '再看一眼记忆里的一张图片。记忆里的图片是一整段 [图片 sha256:… image/jpeg 宽×高 多少字节]，把那一整段从 [ 到 ] 原样填进 image。图片会附在下一条消息里。',
+      description: 'View an image from memory again. Pass the full "[图片 sha256:… image/jpeg W×H N bytes]" marker verbatim from [ through ] as image; the image is attached to the next message.',
       parameters: { image: { type: 'string', required: true } },
       output,
       execute: async ({ image }, context) => {
@@ -163,7 +167,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: '记下次开口前想先知道的事。一条只写一件，不超过 200 字；事情变了就补一条新的，写明以新的为准。',
+    description: 'Record facts to remember before the next conversation. Write one item per entry (up to 200 chars); when something changes, add a new entry stating it supersedes the previous one.',
     parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {
