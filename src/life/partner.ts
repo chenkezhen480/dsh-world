@@ -194,11 +194,9 @@ export function createPartnerContact(deps: {
       const quote = excerpt(text);
       if (previous && (previous.at > at || previous.at === at && previous.text === quote)) return;
       const incoming = Object.fromEntries(Object.entries(state.incoming).filter(([key]) => knownIncoming(key)));
-      const received = !last || at >= last.at;
-      if (received) {
-        progress.unansweredPings = 0;
-        delete incoming[key];
-      }
+      // Replacing the sender's own entry keeps its place, so a same-millisecond tie is settled by the order the words
+      // first arrived rather than by whoever wrote last — the write must not move whose word `latest` picks.
+      if (!last || at >= last.at) progress.unansweredPings = 0;
       save({ ...state, incoming: { ...incoming, [key]: { at, text: quote } } }, true);
     },
     roomActivity(client: string, sequence: number, active: boolean, now: number): void {
