@@ -150,6 +150,23 @@ test('an unreadable archive is a fault, never a reason the line fails to start',
   assert.equal(faults.length, 1, 'and the same account set is not asked again');
 });
 
+test('lines that land on the same millisecond keep both speakers, and a replace never moves whose word wins', () => {
+  const progress: PartnerProgress = {};
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']) });
+  const keys = () => Object.keys(progress.partnerContact!.incoming);
+  contacts.receive(privateChat('wechat:friend'), '微信这句', 1_000);
+  contacts.receive(privateChat('qq:42'), 'QQ 这句', 1_000);
+  assert.deepEqual(keys(), ['wechat:friend', 'qq:42'], 'a tie keeps every speaker, in the order they first wrote');
+  assert.deepEqual(contacts.latest(2_000), { at: 1_000, text: 'QQ 这句', channel: 'QQ' });
+
+  contacts.receive(privateChat('wechat:friend'), '微信又一句', 1_000);
+  assert.deepEqual(keys(), ['wechat:friend', 'qq:42'], 'an update stays where it was instead of jumping the queue');
+  assert.deepEqual(contacts.latest(2_000), { at: 1_000, text: 'QQ 这句', channel: 'QQ' }, 'so the tie still follows arrival order, not the last write');
+
+  contacts.receive(privateChat('qq:42'), 'QQ 更晚', 1_001);
+  assert.equal(contacts.latest(2_000)?.text, 'QQ 更晚', 'a later word still wins outright');
+});
+
 test('a legacy partner.json is cleaned the same way', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-partner-legacy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
