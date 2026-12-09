@@ -51,7 +51,7 @@ export interface LifeDeps {
   selfMaxChars?: () => number;
   wikiCatalogMaxChars?: () => number;
   alarmJitter?: () => number;
-  partner?: Pick<Parameters<typeof createPartnerContact>[0], 'accounts' | 'legacyFile' | 'fault'>;
+  partner?: Pick<Parameters<typeof createPartnerContact>[0], 'accounts' | 'legacyFile' | 'archived' | 'fault'>;
   /** Called once each evening look back has been handed to her home (not for alarms or greetings, and not when delivery failed). */
   afterReview?: () => void;
   /** Facts gathered from the last alarm or when this reminder was set, whichever was earlier. */
