@@ -90,9 +90,9 @@ test('timing decisions start from the archived private line, so migration never 
   let reads = 0;
   const archived = () => { reads += 1; return { at: 5_000, text: '归档里的私聊', channel: '微信' as const }; };
   const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']), archived });
-  assert.equal(reads, 1, 'the archive is read once at start, not on every decision');
   assert.deepEqual(progress.partnerContact, { incoming: { dsh: { at: 1_000, text: '屋里说的' } }, version: 2 });
   assert.deepEqual(contacts.latest(9_000), { at: 5_000, text: '归档里的私聊', channel: '微信' }, 'what the alarm sees is what the rest of her reads');
+  assert.equal(reads, 1, 'the archive is read once for this account set, not on every decision');
   assert.equal(progress.unansweredPings, 2, 'an unknown history never invents a count');
 
   contacts.receive(privateChat('wechat:friend'), '晚到的旧话', 4_000);
@@ -109,6 +109,31 @@ test('timing decisions start from the archived private line, so migration never 
   contacts.receive(privateChat('wechat:friend'), '真的回了', 7_000);
   assert.equal(progress.unansweredPings, 0);
   assert.deepEqual(contacts.latest(9_000), { at: 7_000, text: '真的回了', channel: '微信' }, 'a live private line still wins');
+  assert.equal(reads, 1, 'a whole conversation never asks the archive again');
+});
+
+test('the archive floor is reread when the partner accounts change, so an unbound account stops counting', () => {
+  let accounts = new Set(['wechat:friend']);
+  const asked: string[][] = [];
+  const archived = () => {
+    asked.push([...accounts].sort());
+    return accounts.has('wechat:friend') ? { at: 5_000, text: '他的私聊', channel: '微信' as const } : undefined;
+  };
+  const progress: PartnerProgress = { partnerContact: { incoming: { dsh: { at: 1_000, text: '屋里说的' } }, version: 2 } };
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => accounts, archived });
+  assert.deepEqual(contacts.latest(9_000), { at: 5_000, text: '他的私聊', channel: '微信' });
+  assert.equal(asked.length, 1);
+
+  accounts = new Set(['wechat:friend']);
+  assert.deepEqual(contacts.latest(9_000), { at: 5_000, text: '他的私聊', channel: '微信' });
+  assert.equal(asked.length, 1, 'the same accounts are never asked twice');
+
+  accounts = new Set(['wechat:someone']);
+  assert.deepEqual(contacts.latest(9_000), { at: 1_000, text: '屋里说的', channel: '屋子里' }, 'the old account’s line stops being her last contact');
+  assert.equal(asked.length, 2);
+  accounts = new Set(['wechat:someone', 'qq:7']);
+  assert.equal(contacts.latest(9_000)?.at, 1_000);
+  assert.equal(asked.length, 3, 'adding an account rereads too');
 });
 
 test('an unreadable archive is a fault, never a reason the line fails to start', () => {
@@ -118,9 +143,11 @@ test('an unreadable archive is a fault, never a reason the line fails to start',
     progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']),
     archived: () => { throw new Error('归档读不了'); }, fault: error => faults.push(error),
   });
-  assert.equal(faults.length, 1);
+  assert.equal(contacts.latest(500), undefined);
+  assert.equal(faults.length, 1, 'the first read reports the fault once');
   contacts.receive(privateChat('wechat:friend'), '照常', 1_000);
   assert.deepEqual(contacts.latest(2_000), { at: 1_000, text: '照常', channel: '微信' });
+  assert.equal(faults.length, 1, 'and the same account set is not asked again');
 });
 
 test('a legacy partner.json is cleaned the same way', t => {
