@@ -154,6 +154,111 @@ test('the diary card replaces each date page and still opens an older entry by d
   assert.ok(render().some(el => el.children.includes('还没有日记')));
 });
 
+test('the activity table pages ten rows at a time, holds its page on refresh and resets on a filter change', async () => {
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  type Row = { callId: string; time: string; tool: string; summary: string; status: string };
+  const slots: unknown[] = [], effects: (() => void)[] = [], requests: string[] = [];
+  let at = 0, rows: Row[] = [], fail = false;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const index = at++;
+      if (!(index in slots)) slots[index] = init;
+      return [slots[index], (value: unknown) => { slots[index] = typeof value === 'function' ? (value as (current: unknown) => unknown)(slots[index]) : value; }];
+    },
+    useRef(current: unknown) { const index = at++; return slots[index] ??= { current }; },
+    useEffect(effect: () => void, deps: unknown[]) {
+      const index = at++, previous = slots[index] as unknown[] | undefined;
+      if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+      slots[index] = deps;
+    },
+  };
+  let loaded: { factory: (require: () => unknown) => { __test(id: string): { Activity(props: { days: string[]; zone: string; tick: number }): unknown } } } | undefined;
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string) => {
+      requests.push(url.split('/console/')[1]!);
+      return fail ? { ok: false, status: 500, json: async () => ({ error: '读取坏了' }) } : { ok: true, json: async () => rows };
+    },
+  });
+  const { Activity } = loaded!.factory(() => react).__test('fish');
+  const makeRows = (count: number) => Array.from({ length: count }, (_, i) => ({ callId: `c${i}`, time: '2026-12-09T10:00:00Z', tool: `tool-${i}`, summary: `摘要 ${i}`, status: 'ok' }));
+  const days = ['2026-12-09', '2026-12-08'];
+  const nodes = (node: unknown): Element[] => {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== 'object') return [];
+    const el = node as Element;
+    return [el, ...el.children.flatMap(nodes)];
+  };
+  const render = (tick = 0) => { at = 0; return nodes(Activity({ days, zone: 'UTC', tick })); };
+  const button = (label: string) => render().find(el => el.type === 'button' && el.children[0] === label);
+  const click = (label: string) => (button(label)!.props!.onClick as () => void)();
+  const flush = async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); };
+  const trs = (tree: Element[]) => tree.filter(el => el.type === 'tr');
+  const summaryCells = (tree: Element[]) => tree.filter(el => el.type === 'td' && typeof el.props?.title === 'string').map(el => el.props!.title);
+  const pageLine = (tree: Element[]) => String(tree.find(el => el.type === 'span' && String(el.children[0] ?? '').startsWith('共 '))?.children[0] ?? '');
+
+  rows = makeRows(25);
+  render(); await flush();
+  let tree = render();
+  assert.equal(trs(tree).length, 10, 'one page is ten rows');
+  assert.match(pageLine(tree), /共 25 条 · 第 1 \/ 3 页/);
+  assert.deepEqual(summaryCells(tree), rows.slice(0, 10).map(row => row.summary), 'newest first, as the route returns them');
+  assert.equal(button('上一页')!.props!.disabled, true, 'the first page has no previous page');
+  assert.equal(button('下一页')!.props!.disabled, false);
+
+  click('下一页');
+  tree = render();
+  assert.equal(trs(tree).length, 10);
+  assert.deepEqual(summaryCells(tree), rows.slice(10, 20).map(row => row.summary), 'the next page replaces the table, never appends');
+  assert.match(pageLine(tree), /第 2 \/ 3 页/);
+  click('下一页');
+  tree = render();
+  assert.equal(trs(tree).length, 5, 'a last page shorter than ten still shows what is left');
+  assert.deepEqual(summaryCells(tree), rows.slice(20).map(row => row.summary));
+  assert.match(pageLine(tree), /第 3 \/ 3 页/);
+  assert.equal(button('下一页')!.props!.disabled, true, 'the last page has no next page');
+
+  render(1); await flush();
+  tree = render(1);
+  assert.match(pageLine(tree), /第 3 \/ 3 页/, 'an automatic refresh keeps the page being read');
+
+  rows = makeRows(15);
+  render(2); await flush();
+  tree = render(2);
+  assert.equal(trs(tree).length, 5);
+  assert.match(pageLine(tree), /共 15 条 · 第 2 \/ 2 页/, 'when the page falls past the data, it lands on the last valid page');
+
+  (tree.find(el => el.type === 'select')!.props!.onChange as (e: unknown) => void)({ target: { value: '2026-12-08' } });
+  render(2); await flush();
+  tree = render(2);
+  assert.match(pageLine(tree), /第 1 \/ 2 页/, 'a new day starts at the first page');
+  assert.match(requests.at(-1)!, /activity\?day=2026-12-08/);
+
+  click('下一页');
+  tree = render(2);
+  assert.match(pageLine(tree), /第 2 \/ 2 页/);
+  (tree.find(el => el.type === 'input')!.props!.onChange as (e: unknown) => void)({ target: { checked: true } });
+  render(2); await flush();
+  tree = render(2);
+  assert.match(pageLine(tree), /第 1 \/ 2 页/, 'the outside-only filter starts at the first page');
+  assert.match(requests.at(-1)!, /activity\?day=2026-12-08&outside=1/);
+
+  rows = [];
+  render(3); await flush();
+  tree = render(3);
+  assert.equal(trs(tree).length, 0);
+  assert.match(pageLine(tree), /共 0 条 · 第 1 \/ 1 页/);
+  assert.equal(button('上一页')!.props!.disabled, true);
+  assert.equal(button('下一页')!.props!.disabled, true);
+
+  fail = true;
+  render(4); await flush();
+  tree = render(4);
+  assert.ok(tree.some(el => String(el.children[0] ?? '').includes('读取失败：读取坏了')));
+  assert.match(pageLine(tree), /共 0 条 · 第 1 \/ 1 页/);
+});
+
 test('WeChat and QQ controls open on separate pages and stay out of the overview', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: unknown[] = [];
