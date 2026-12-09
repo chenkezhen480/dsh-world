@@ -546,7 +546,7 @@ test('works as installed: with no config the standard preset gets the world prom
   const plugin = ctx.plugin(worldPlugin, {}); cleanup.push(() => plugin.dispose()); await plugin.await();
   const standard = await ctx.agents.create({ sessionId: SessionId('installed'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   standard.agent.followup(user('第一次见面')); await standard.agent.whenIdle();
-  assert.match(systemOf(requests[0]!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。[\s\S]*## 我\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
+  assert.match(systemOf(requests[0]!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。[\s\S]*## 我\n\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
   await plugin.dispose();
   const archive = createArchiveStore({ worldId: 'default', agentPreset: 'standard', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, root });
   const records = await archive.readPage({ limit: 10 }).then(page => page.records).finally(() => archive.close());
@@ -603,6 +603,28 @@ test('opening an existing home preserves its manual permission instead of granti
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(logged, []);
   assert.equal(permission, 'workspace-write');
+});
+
+test('her pending alarm, not a reminder to look things up, opens each turn of her world sessions', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
+  isolateHome(t, root);
+  const room = join(root, 'worlds/fish/room'); await mkdir(room, { recursive: true });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('alarm-home'), meta: { agentPreset: config.agentPreset, cwd: room }, agentOptions: { provider: 'test', model: 'test' } });
+  await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: true }));
+  const at = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await writeFile(join(root, 'worlds/fish/life.json'), JSON.stringify({ version: 1, homeSessionId: agent.id, alarm: { at, note: '回来看看有没有回信。', setAt: new Date().toISOString(), source: 'plan' } }));
+  provideLifeHost(ctx);
+  captureErrors(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => (ctx.get('workspaceRegistry') as { list(): { sessionIds: string[] }[] }).list().some(workspace => workspace.sessionIds.includes(agent.id)), 'the existing home to finish opening');
+
+  agent.followup(user('在吗')); await agent.whenIdle();
+  const last = requests.at(-1)!;
+  const snapshots = last.messages.filter(message => message.source?.kind === 'dsh-world-alarm-state');
+  assert.equal(snapshots.length, 1, 'the alarm as the life line has it, read live');
+  assert.match(snapshots[0]!.content.filter(block => block.type === 'text').map(block => block.text).join(''), /^【我的闹钟】\n下次提醒：\d{4}-\d{2}-\d{2} \d{2}:\d{2}\n留下的念头：回来看看有没有回信。$/);
+  assert.ok(!last.messages.some(message => message.source?.kind === 'dsh-world-look-back'), 'the old reminder is no longer written');
 });
 
 test('a memory line that cannot start leaves the plugin up: the console opens and says why', async t => {

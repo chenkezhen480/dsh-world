@@ -291,55 +291,6 @@
           h('button', { className: 'dw-btn primary', disabled: !dirty || busy, onClick: save }, busy ? '保存中…' : '保存人设'),
           h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg || (dirty ? '有改动还没保存' : ''))))
     }
-    /** 她自己的模板和插件自带的差在哪：只提醒，不往她读到的东西里加；每条附上自带那一段的原文，想要就自己贴过去。 */
-    function TemplateGaps(props) {
-      var gaps = list(props.gaps)
-      return h(Card, { title: props.title, delay: 60 },
-        props.error ? h('div', { className: 'dw-bad' }, props.error)
-          : !gaps.length ? h('div', { className: 'dw-muted' }, '和插件自带的没有差距。')
-            : [h('div', { key: 'note', className: 'dw-muted' }, props.note)].concat(gaps.map(function (gap) {
-              var id = props.kind + ':' + gap.heading
-              return h('div', { key: gap.heading, style: { marginTop: 10 } },
-                props.onPick ? h('input', { type: 'checkbox', 'aria-label': '交给我融「' + gap.heading + '」', checked: props.picked(id), onChange: function (e) { props.onPick(id, e.target.checked) } }) : null,
-                h('b', null, '「' + gap.heading + '」'),
-                h('span', { className: 'dw-muted' }, gap.missing ? ' 自带的用到了 ' + gap.missing.map(function (name) { return '{{' + name + '}}' }).join('、') + '，你的没有'
-                  : gap.renamed ? ' 改了名，你的还叫「' + gap.renamed.from + '」：' + gap.renamed.note : ' 自带有这一段，你的没有'),
-                h('pre', { className: 'dw-diary' }, gap.text))
-            })))
-    }
-    var MERGE_STATUS = { waiting: '等我手上这一轮做完就开始融合…', merging: '我在融…' }
-    var CHANGE_KIND = { added: '新加', changed: '改了', removed: '删了' }
-    /**
-     * 交给她融：勾上的差距发到家里，她按你的写法融进模板；插件事先留底稿，事后只查格式，读不通就换回去。
-     * 融完列出她改了哪几处，可以一键撤销（换回底稿）。
-     */
-    function PromptMerge(props) {
-      var m = props.merge || { status: 'idle' }, ids = props.ids, chosen = ids.filter(props.picked)
-      var busy = m.status === 'waiting' || m.status === 'merging'
-      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      function ask() {
-        setMsg('')
-        post('prompt-merge', { items: chosen }).then(function () { if (props.onSent) props.onSent() }, failedTo(setMsg))
-      }
-      function undo() {
-        if (!window.confirm('把两份模板和我的「我」文件换回融合前的样子？融合之后的改动也会一起撤掉。')) return
-        post('prompt-merge/undo', {}).then(function () { if (props.onSent) props.onSent() }, failedTo(setMsg))
-      }
-      return h(Card, { title: '交给我融', delay: 90 },
-        h('div', { className: 'dw-muted' }, '把上面勾上的几处交给我。我会读你的模板，按你的写法融进去，然后自动压缩家会话。插件会先备份两份模板和我的「我」文件。改完只检查模板格式，读不通就都换回去。「大事先问」这类规矩我也能改到，改完请看一眼下面列出的改动。'),
-        h('div', { className: 'dw-bar' },
-          h('button', { className: 'dw-btn primary', disabled: busy || !chosen.length || !props.running, onClick: ask }, '交给我融进去（' + chosen.length + ' 处）'),
-          m.undoable && !busy ? h('button', { className: 'dw-btn', onClick: undo }, '撤销这次融合') : null,
-          h('span', { className: m.status === 'failed' || msg ? 'dw-bad' : 'dw-muted' }, msg || (!props.running ? '世界开始后才能交给我。' : MERGE_STATUS[m.status] || m.message || ''))),
-        list(m.changes).map(function (file) {
-          return h('div', { key: file.file, style: { marginTop: 8 } }, h('b', null, file.file),
-            list(file.sections).map(function (change, i) {
-              return h('details', { key: i }, h('summary', null, (CHANGE_KIND[change.kind] || change.kind) + '「' + change.heading + '」'),
-                change.before != null ? h('pre', { className: 'dw-diary' }, '原来：\n' + change.before) : null,
-                change.after != null ? h('pre', { className: 'dw-diary' }, '现在：\n' + change.after) : null)
-            }))
-        }))
-    }
     function usePromptLimit(value, field, route, label, onSaved) {
       var state = useState({ draft: null, busy: false, message: '' }), limit = state[0], setLimit = state[1]
       var id = 'dw-' + route + '-' + worldId
@@ -363,46 +314,28 @@
       ]
     }
 
-    /** 世界提示词模板：自己的一份，或插件自带的；自己的那份和 alarm.md 各和自带的对照一下，差的可以交给她融。 */
-    function PromptEditor(props) {
+    /** 世界提示词模板：自己的一份，或插件自带的。升级不会改你自己的一份。 */
+    function PromptEditor() {
       var state = useState(null), prompt = state[0], setPrompt = state[1]
-      var alarmState = useState(null), alarm = alarmState[0], setAlarm = alarmState[1]
       var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      // 没勾掉的都算勾上：默认把差的都交给她，故意删掉的那段自己去掉勾。
-      var offState = useState({}), off = offState[0], setOff = offState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })); setAlarm(b.alarm || null); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
       function savedLimit(field, value) {
         setPrompt(function (current) { return Object.assign({}, current, { [field]: value }) })
       }
       var selfLimit = usePromptLimit(prompt && prompt.selfMaxChars, 'selfMaxChars', 'self-limit', '「我」注入上限（字）', savedLimit)
       var wikiLimit = usePromptLimit(prompt && prompt.wikiCatalogMaxChars, 'wikiCatalogMaxChars', 'wiki-catalog-limit', '「认识目录」注入上限（字）', savedLimit)
       useEffect(load, [])
-      // 她融完、撤销完，模板变了，对照要重新算。
-      var mergeStatus = props.merge && props.merge.status, seenStatus = useRef(mergeStatus)
-      useEffect(function () {
-        if (seenStatus.current === mergeStatus) return
-        seenStatus.current = mergeStatus
-        if (mergeStatus === 'done' || mergeStatus === 'idle' || mergeStatus === 'failed') load()
-      }, [mergeStatus])
       if (!prompt) return h('div', { className: 'dw-muted' }, msg || '读取中…')
       function save(value, done) {
         post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
       }
-      var picked = function (id) { return !off[id] }
-      var pick = function (id, on) { var next = Object.assign({}, off); next[id] = !on; setOff(next) }
-      var ids = (prompt.custom ? list(prompt.gaps).map(function (gap) { return 'world:' + gap.heading }) : [])
-        .concat(alarm && alarm.custom ? list(alarm.gaps).map(function (gap) { return 'alarm:' + gap.heading }) : [])
-      var merge = props.merge || {}
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
           selfLimit, wikiLimit,
           h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
             h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} 和 {{#home}}…{{/home}} 等，见 README')),
           h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
-        prompt.custom ? h(TemplateGaps, { title: '和插件自带的世界提示词对照', kind: 'world', gaps: prompt.gaps, picked: picked, onPick: pick, note: '按标题找出自带模板有、你的这份没有的段落，改过标题的也会列在这里。我读不到这些段落，工具照样能用。你可以自己贴进去，也可以勾上交给我融。' }) : null,
-        alarm && alarm.custom ? h(TemplateGaps, { title: '你的 alarm.md 和自带的对照', kind: 'alarm', gaps: alarm.gaps, error: alarm.error, picked: picked, onPick: pick, note: '这些自定义段落少了自带模板中的变量。没写的段落会沿用自带的版本。你可以照着自带模板改，也可以勾上交给我融。' }) : null,
-        ids.length || list(merge.changes).length || merge.undoable ? h(PromptMerge, { merge: props.merge, running: props.running, ids: ids, picked: picked, onSent: props.refresh }) : null,
         h('div', { className: 'dw-bar' },
           h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。') } }, '保存'),
           prompt.custom ? h('button', { className: 'dw-btn', onClick: function () { if (window.confirm('删掉你自己的这份，换回插件自带的模板？')) save('', '已换回插件自带的模板。') } }, '恢复默认') : null,
@@ -1658,7 +1591,7 @@
         h('nav', { className: 'dw-tabs' }, TABS.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (tab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
         tab === 'persona' || tab === 'prompt' ? h('div', { className: 'dw-pane' },
           h(HomeApply, { snap: snap, refresh: props.refresh }),
-          tab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, { merge: snap.promptMerge, running: running, refresh: props.refresh })) : null,
+          tab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
         tab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh }) : null,
         tab === 'room' ? h(Room, { name: name, room: snap.room, refresh: props.refresh }) : null,
         tab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
@@ -1710,7 +1643,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, TemplateGaps: TemplateGaps, PromptMerge: PromptMerge, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   var SELECTED_WORLD_KEY = 'dsh-world.selected'

@@ -417,11 +417,12 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
-  assert.match(text, /\n3\. 认识。对照今天的对话和刚记完的日记[^\n]*再看 [^ ]*room[\\/]认识[^\n]*目录\.md 简要说明各页讲什么，全篇 3000 字以内/);
-  assert.match(text, /每页占一行（50 字以内），顺手带上外号\/别称、关键地点或没了结的小事当线索/);
-  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[^\n]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[^\n]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
+  assert.match(text, /\n\*\*认识\*\*\n对照今天的对话和刚记完的日记，再看看 [^ ]*room[\\/]认识 下的目录和相关页/);
+  assert.match(text, /目录\.md 是帮我想起各页内容的索引，全篇 3000 字以内/);
+  assert.match(text, /每页占一行（50 字以内），顺手带上外号、别称、关键地点、物件、没了结的小事或学到的关键技能当线索/);
+  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[\s\S]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[\s\S]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
   assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
-  assert.match(text, /\n4\. 笔记。下次开口前该记得的事实用 note_add 补到 [^ ]*room[\\/]note\.md[^\n]*有变化再记一条并写明以新的为准/);
+  assert.match(text, /\n\*\*笔记\*\*\n下次开口前该记得的事实用 note_add 补到 [^ ]*room[\\/]note\.md[^\n]*有变化再记一条并写明以新的为准/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
   wikiCatalogMaxChars = 2500;
@@ -540,11 +541,11 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   s.timers.advance(11 * 3_600_000); await s.idle();
   assert.equal(s.requests.length, 1, 'the look back, and nothing after it although her alarm is hours away');
   const text = textOf(s.requests[0]!);
-  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*不用再用 memory_find 翻今天的记录/);
+  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*不必用 memory_find 重查今天的记录/);
   assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
-  assert.match(text, /\n1\. 日记。把 2026-10-23 想记住的片段[^\n]*第一人称[^\n]*\n2\. 我。[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
+  assert.match(text, /\n\*\*日记\*\*\n把 2026-10-23 想记住的片段[^\n]*第一人称[^\n]*\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
   assert.doesNotMatch(text, /固定六段|每段 800 字|每页一行/);
   assert.match(text, /改之前的那份在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');
@@ -662,7 +663,7 @@ test('a quiet day with no chat and no activity gets a light note without self, w
   s.timers.advance(11 * 3_600_000); await s.idle();
   const text = textOf(s.requests[0]!);
   assert.match(text, /【我的时间】2026-10-23 今天挺清静，有想记的就往 [^\n]*diary 随手写两句，没有就睡。/);
-  assert.doesNotMatch(text, /自定义完整回顾|1\. 日记|2\. 我|3\. 认识|4\. 笔记|认识页的情况|今日对话摘录/);
+  assert.doesNotMatch(text, /自定义完整回顾|\*\*日记\*\*|\*\*我\*\*|\*\*认识\*\*|\*\*笔记\*\*|认识页的情况|今日对话摘录/);
   assert.equal(afterCalls, 0);
   assert.equal(digestCalls, 0);
   assert.equal(existsSync(join(s.worldDir, 'room', 'self.history', '2026-10-23.md')), false);
@@ -1115,7 +1116,7 @@ test('an occasional memory flash is appended to quiet planned wakes and its cool
   assert.equal(samples, 1, 'the review and morning fallback do not sample');
 });
 
-test('partner outreach persists, and the alarm reflects the latest contact without changing its schedule', async t => {
+test('partner outreach persists, and the alarm state reads the live alarm without changing its schedule', async t => {
   let contact: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
   const s = await setup(t, () => textResponse('嗯'), {
     partner: { accounts: () => new Set(['wechat:friend', 'qq:42']) },
@@ -1126,12 +1127,10 @@ test('partner outreach persists, and the alarm reflects the latest contact witho
   contact.receive('wechat:friend', '这道题还没讲完', s.clock.now.getTime() - 1_000);
   contact.sent('微信', '你想从哪儿接着讲？', s.clock.now.getTime());
   const fallback = s.store.read().alarm;
-  assert.match(s.life.partnerAlarmHint()!, /下一次提醒要到 09:00/);
+  assert.equal(s.life.alarmState(), '【我的闹钟】\n下次提醒：2026-10-24 09:00（默认早晨提醒）');
   assert.deepEqual(s.store.read().alarm, fallback);
   s.life.planNext({ after_minutes: 91 }, '待会儿看看');
-  assert.match(s.life.partnerAlarmHint()!, /下一次提醒要到 13:31/);
-  s.life.planNext({ after_minutes: 90 }, '待会儿看看');
-  assert.equal(s.life.partnerAlarmHint(), undefined);
+  assert.equal(s.life.alarmState(), '【我的闹钟】\n下次提醒：2026-10-23 13:31\n留下的念头：待会儿看看');
   s.life.planNext({ at: new Date(s.clock.now.getTime() + 30 * 60_000).toISOString() }, '回来看看');
   s.timers.advance(30 * 60_000); await s.idle();
   const wake = s.requests.flatMap(request => request.messages).find(message => message.source?.kind === 'dsh-world-life' && message.source.alarmWake)!;
@@ -1141,6 +1140,21 @@ test('partner outreach persists, and the alarm reflects the latest contact witho
   assert.equal(s.store.read().unansweredPings, 1);
   contact.receive('qq:42', '从头讲吧', s.clock.now.getTime());
   assert.equal(s.store.read().unansweredPings, 0);
+});
+test('the alarm state says what is set and what for; nothing set, no thought, already due, and a stopped life line', async t => {
+  const now = new Date('2026-12-09T11:00:00.000Z'), at = '2026-12-09T12:00:00.000Z';
+  const set = (source: 'plan' | 'fallback', note = '') => ({ at, note, setAt: now.toISOString(), source });
+  assert.equal(alarm.alarmStateText(set('plan'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00', 'no thought, no line for one');
+  assert.equal(alarm.alarmStateText(set('plan', '回来看看有没有回信。'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00\n留下的念头：回来看看有没有回信。');
+  assert.equal(alarm.alarmStateText(set('fallback'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（默认早晨提醒）');
+  assert.equal(alarm.alarmStateText(set('plan'), new Date('2026-12-09T12:01:00.000Z'), config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（已经到点）');
+  assert.equal(alarm.alarmStateText(undefined, now, config.timeZone), '【我的闹钟】\n现在没有闹钟。');
+
+  const s = await setup(t, () => textResponse('嗯'));
+  await s.start();
+  assert.match(s.life.alarmState()!, /^【我的闹钟】\n下次提醒：/);
+  s.life.stop();
+  assert.equal(s.life.alarmState(), undefined, 'a stopped life line has no state to tell');
 });
 test('an alarm set from a chat session rings at home, not in the chat', async t => {
   const sessionOf = (request: GenerateOptions) => (request as { sessionId?: string }).sessionId;

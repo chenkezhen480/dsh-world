@@ -18,7 +18,7 @@ import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
 import type { ToolCatalog } from '../toolCatalog.ts';
-import { budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, silenceText, unplannedText, wakeText } from './alarm.ts';
+import { alarmStateText, budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, silenceText, unplannedText, wakeText } from './alarm.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
 import { selfWriteRefusal, wikiRefusal } from './diary.ts';
@@ -250,13 +250,11 @@ export function createLifeRuntime(deps: LifeDeps) {
     return planReply(at, replaced, timeZone);
   }
   const checkAlarm = () => checkReply(state.alarm, clock(), timeZone);
-  function partnerAlarmHint(): string | undefined {
-    const now = clock(), alarm = state.alarm;
-    const at = alarm ? new Date(alarm.at) : nextLocalTime(now, wake(), timeZone);
-    if (alarm?.source === 'plan' && at.getTime() - now.getTime() <= 90 * 60_000) return undefined;
-    const time = formatLocalTime(at, timeZone).slice(11, 16);
-    return `（下一次提醒要到 ${time}，如果想过一会儿回来瞄一眼有没有回信，可以顺手用 plan_next 把时间定近点。）`;
-  }
+  /**
+   * Her alarm as it is now, for every world session's first step, so what she said about her time and what is actually
+   * scheduled cannot drift apart. Read from the live state, never from a model or the check_alarm tool.
+   */
+  const alarmState = (): string | undefined => stopped ? undefined : alarmStateText(state.alarm, clock(), timeZone);
   /** Back to the morning fallback, exactly as if she had set nothing. */
   function cancelAlarm(): string {
     if (stopped) throw new Error('生活线已停止');
@@ -734,7 +732,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools.clear();
   }
   return {
-    start, stop, planNext, checkAlarm, cancelAlarm, deliver, reschedule, tell, notice, contact, partnerAlarmHint,
+    start, stop, planNext, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },

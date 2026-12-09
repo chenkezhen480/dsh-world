@@ -143,7 +143,7 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   await createStickerLibrary(join(root, 'stickers')).add(Buffer.concat([Buffer.from('GIF89a'), Buffer.from('hello sticker....')]), { id: 'st_hello', tags: ['你好'] });
   const queued: [string, string][] = [];
   const module = createWechatModule({ ctx, file, worldId: 'test', inWorld: candidate => candidate.id === agent.id, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], ...createWechatRecorder(store, 'test'),
-    queuedMessage(_id, chatId, text) { queued.push([chatId, text]); return chatId === 'owner' ? '（可以用 plan_next 定近点。）' : undefined; } });
+    queuedMessage(_id, chatId, text) { queued.push([chatId, text]); } });
   module.start(); cleanup.push(() => module.stop());
   const send = agent.ctx.tools.get('wechat_send', agent);
   assert.ok(send, 'sending is available before any WeChat inbound message');
@@ -201,13 +201,11 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.equal((await (await post({ outbox: registration })).json()).job, undefined);
   const confirmed = (await store.readPage({ limit: 10 })).records.find(item => item.recordId === result.job.id)!;
   assert.equal(confirmed.wechatDelivery?.status, 'sent');
-  assert.doesNotMatch(response.note, /plan_next/);
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '问问阿明' }] }));
   await agent.whenIdle();
   const privateSend = agent.session.snapshotEvents().findLast(event => event.type === 'tool/result');
   assert.ok(privateSend?.type === 'tool/result');
   const privateResult = JSON.parse(privateSend.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
-  assert.match(privateResult.note, /plan_next/);
   assert.deepEqual(queued, [['owner', '吃了吗']]);
   const identity = { channel: 'wechat', accountId: 'wxid_bot', conversationId: 'owner', speakerId: 'wechat:owner', conversationType: 'private' as const };
   agent.followup(createUserMessage({ source: { kind: 'user', identity }, content: [{ type: 'text', text: '我刚吃完' }] }));
@@ -216,7 +214,6 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.ok(reply?.type === 'tool/result');
   const replyResult = JSON.parse(reply.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
   assert.equal(replyResult.status, 'queued');
-  assert.doesNotMatch(replyResult.note, /plan_next/);
   assert.deepEqual(queued, [['owner', '吃了吗']], 'a reply in the same chat does not start pending outreach');
   assert.equal((await post({ outbox: { ...registration, accountId: 'other_bot' } })).status, 400);
 });

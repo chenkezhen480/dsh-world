@@ -329,7 +329,6 @@ export function createQqNativeModule(deps: {
   sessionKey?(sessionId: string): string | undefined;
   partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number): void;
   partnerSent?(text: string, sentAt: number, proactive: boolean): void;
-  partnerAlarmHint?(): string | undefined;
   config(): QqNativeConfig;
   /** 她的房间：语音、视频、文件只从这里发。不给就一个都不发。 */
   roomDir?: string;
@@ -455,7 +454,6 @@ export function createQqNativeModule(deps: {
         presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
         return true;
       },
-      partnerAlarmHint: deps.partnerAlarmHint,
       sendPoke: target => {
         if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
         return client.sendPoke(target);

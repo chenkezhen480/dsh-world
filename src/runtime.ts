@@ -31,8 +31,10 @@ const moodSource = 'dsh-world-mood';
 const MOOD_GONE = '【我的心情值】心情值不再记了：上面最后那条不会再更新，set_mood 也没有了。';
 const elsewhereSource = 'dsh-world-elsewhere';
 const turnPromptSource = 'dsh-world-turn-prompt';
+/** Reminders she was once given to look older words up in her memory; the world prompt says it now, and old ones stay retired with a stopped world. */
 const lookBackSource = 'dsh-world-look-back';
-const lookBackText = '对话里的关键词不清楚的话，一定要通过memory_find去更早的记忆里找找，别凭印象回答';
+/** Her alarm as it is at this turn's first step: the facts that keep what she says about her time and what is scheduled together. */
+const alarmStateSource = 'dsh-world-alarm-state';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
@@ -88,7 +90,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === turnPromptSource || isChannelSource(event.data.source);
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === alarmStateSource || kind === turnPromptSource || isChannelSource(event.data.source);
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -119,7 +121,7 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
+    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === alarmStateSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
     if (isChannelSource(source)) {
       // An old context without an owner stays in the log, but cannot be replayed into any world.
       return !session || !source.worldId || !authorize(session, source.worldId);
@@ -333,8 +335,28 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const text = news && inGroup(session) ? `${news}\n${GROUP_PRIVACY}` : news;
     return text === undefined ? undefined : createUserMessage({ content: [{ type: 'text', text }], source: { kind: elsewhereSource, form: 'notice', worldId: config.worldId } });
   }
-  const turnNotice = (kind: typeof turnPromptSource | typeof lookBackSource, text: string) =>
+  const turnNotice = (kind: typeof turnPromptSource | typeof lookBackSource | typeof alarmStateSource, text: string) =>
     createUserMessage({ content: [{ type: 'text', text }], source: { kind, form: 'notice', worldId: config.worldId } });
+  /** What a snapshot already on the surface says, so one that still reads the same is not written again. */
+  function noticeWords(session: Session, seq: SessionSeq): string {
+    const event = session.eventAt(seq);
+    if (event?.type !== 'user/message') return '';
+    return event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
+  }
+  /**
+   * Her alarm at a turn's first step. Only the newest snapshot is live: an older one is retired when a new one arrives,
+   * with the same empty-node retirement the memory block uses, and an unchanged one is left where it is, so a turn costs
+   * nothing until the alarm actually moves. Nothing is said while the life line is not running, and a snapshot left from
+   * a stopped life line is retired rather than shown again.
+   */
+  function alarmSnapshot(session: Session, state: MemoryState, head: UserMessage[]): void {
+    const text = world?.alarmState?.();
+    const shown = recallNodes(session, source => source?.kind === alarmStateSource);
+    // Still the truth she already has: say nothing, write nothing.
+    if (text !== undefined && shown.length && noticeWords(session, shown.at(-1)!) === text) return;
+    if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
+    if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
+  }
   function flushRetired(session: Session, state: MemoryState, position: RequestPosition): void {
     const retiring = state.retiring; state.retiring = [];
     retireContext(session, retiring, position);
@@ -491,7 +513,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const head: UserMessage[] = [];
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
-        if (step === 1 && service && world?.notes) head.push(turnNotice(lookBackSource, lookBackText));
+        if (step === 1) alarmSnapshot(agent.session, state, head);
         const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return decision;

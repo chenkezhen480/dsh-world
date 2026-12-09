@@ -149,6 +149,16 @@ export function checkReply(alarm: Alarm | undefined, now: Date, timeZone: string
   if (alarm.source === 'plan') return `下次提醒在 ${when}${alarm.note ? `，留的念头是「${alarm.note}」` : ''}。`;
   return `我现在没有自己定的闹钟。下一次会在 ${when}按平常的时间叫我。`;
 }
+/**
+ * Her alarm as it actually is, told to every world session at its turn's first step: what is set, when, and the thought
+ * it carries — or that nothing is set. Only the facts, so nothing here talks her into setting or changing one.
+ */
+export function alarmStateText(alarm: Alarm | undefined, now: Date, timeZone: string): string {
+  if (!alarm) return '【我的闹钟】\n现在没有闹钟。';
+  const marks = [alarm.source === 'fallback' ? '默认早晨提醒' : '', Date.parse(alarm.at) <= now.getTime() ? '已经到点' : ''].filter(Boolean).join('，');
+  const when = `${local(alarm.at, timeZone).slice(0, 16).replace('T', ' ')}${marks ? `（${marks}）` : ''}`;
+  return ['【我的闹钟】', `下次提醒：${when}`, ...(alarm.note ? [`留下的念头：${alarm.note}`] : [])].join('\n');
+}
 export function cancelReply(cancelled: Alarm | undefined, next: Alarm | undefined, timeZone: string): string {
   if (cancelled?.source !== 'plan') return `现在没有我自己定的闹钟，不用取消。${next ? `下一次会在 ${local(next.at, timeZone)} 按平常的时间叫我。` : ''}`;
   return `取消了 ${local(cancelled.at, timeZone)} 的提醒${cancelled.note ? `：「${cancelled.note}」` : ''}。不另定的话，我就休息到 ${next ? local(next.at, timeZone) : '明早'}。`;
