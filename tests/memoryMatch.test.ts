@@ -108,8 +108,8 @@ test('what did not change: the turn under way is left out, a turn reads in the o
   assert.deepEqual(turn.items.map(item => item.excerpt), ['老周说', '火锅好吃', '老周和火锅'], 'a turn is read in the order it was said, not by score');
   const page = await s.memory.find({ query: '老周 火锅' }, 'now:1');
   assert.deepEqual(page.items.map(item => item.excerpt), ['老周和火锅', '火锅好吃', '老周说']);
-  const first = await s.memory.findText({ query: '老周 火锅', limit: 1 }, 'now:1');
-  assert.equal(first.remaining, 2, 'neither the active turn nor the hidden session contributes to the count');
+  const scoped = await s.memory.findText({ query: '老周 火锅' }, 'now:1');
+  assert.deepEqual([scoped.items.length, scoped.remaining], [3, 0], 'neither the active turn nor the hidden session contributes to the count');
   await assert.rejects(s.memory.find({ query: '一 二 三 四 五 六' }), code('invalidQuery'));
   await assert.rejects(s.memory.find({ query: '　 ' }), code('invalidQuery'));
 });
@@ -145,13 +145,9 @@ test('archive-local days do not change paging order after a time zone change', a
   try {
     await store.commitRecords([put(3, '2026-11-01T20:00:00.000-07:00'), put(4, '2026-11-01T21:00:00.000-07:00')]);
     const memory = createMemory({ store: store.memory, timeZone: 'America/Los_Angeles', sources: {}, visible: () => true });
-    let cursor: string | undefined;
-    for (const [i, n] of [4, 3, 2, 1].entries()) {
-      const page = await memory.findText({ query: '老周 火锅', limit: 1, cursor });
-      assert.deepEqual(page.items.map(item => item.content), [`老周 火锅 ${n}`]);
-      assert.equal(page.remaining, 3 - i); cursor = page.nextCursor;
-    }
-    assert.equal(cursor, undefined);
+    const page = await memory.findText({ query: '老周 火锅' });
+    assert.deepEqual(page.items.map(item => item.content), ['老周 火锅 4', '老周 火锅 3', '老周 火锅 2', '老周 火锅 1']);
+    assert.equal(page.remaining, 0); assert.equal(page.nextCursor, undefined);
     assert.equal(memory.hasConversations(Date.parse('2026-11-02T03:00:00Z'), Date.parse('2026-11-02T03:30:00Z')), true);
     assert.equal(memory.hasConversations(Date.parse('2026-11-02T03:00:00Z'), Date.parse('2026-11-02T04:00:00Z')), true);
     assert.equal(memory.hasConversations(Date.parse('2026-11-02T04:00:01Z'), Date.parse('2026-11-02T05:00:00Z')), false);

@@ -259,10 +259,9 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     input: Record<string, unknown>,
     exceptTurnId: string | undefined,
     project: (candidate: Candidate, params: FindParams) => Item,
-    maxLimit = MAX_FIND_LIMIT,
   ): Promise<MemoryPage<Item>> {
     const started = performance.now();
-    const params = { ...normalizeFind(input, timeZone, maxLimit), ...(exceptTurnId ? { exceptTurnId } : {}) };
+    const params = { ...normalizeFind(input, timeZone), ...(exceptTurnId ? { exceptTurnId } : {}) };
     const all = await docs();
     const sessions = sessionsInScope();
     if (params.linkedTo) {
@@ -320,7 +319,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   }
   return {
     find: (input, exceptTurnId) => findPage(input, exceptTurnId, ({ item, content, at }) => ({ ...item, excerpt: excerptOf(content, at) })),
-    findText: (input, exceptTurnId) => findPage(input, exceptTurnId, toolItem, TOOL_FIND_LIMIT),
+    // The tool's page size belongs to the program, not the caller: an old limit is overwritten, never obeyed or refused.
+    findText: (input, exceptTurnId) => findPage({ ...input, limit: TOOL_FIND_LIMIT }, exceptTurnId, toolItem),
     hasConversations: (fromMs, toMs) => store.has({ fromMs, toMs, order: 'newest', limit: 1 }, sessionsInScope()),
     conversationsBetween: (fromMs, toMs) => store.between(fromMs, toMs, sessionsInScope()),
     async catalogs() {
