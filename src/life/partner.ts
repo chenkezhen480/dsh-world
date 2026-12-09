@@ -119,16 +119,25 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
 
 export function createPartnerContact(deps: {
   accounts(): ReadonlySet<string>; timeZone: string; progress?: PartnerProgress; legacyFile?: string;
-  /** The newest trusted private line the archive holds, read once at start: migration drops state the archive keeps. */
+  /** The newest trusted private line the archive holds for the current accounts: migration drops state the archive keeps. */
   archived?(): PartnerWords | undefined;
   changed?(received?: boolean): void; fault?(error: unknown): void;
 }) {
   const progress = deps.progress ?? {};
-  // Every timing decision starts from the same last word the alarm reads. Migration only keeps native input,
-  // so without this the state could trail the archive until the next live private line arrives.
-  let archivedWord: PartnerWords | undefined;
-  try { archivedWord = deps.archived?.(); }
-  catch (error) { deps.fault?.(error); }
+  // Every timing decision starts from the same last word the alarm reads. Migration only keeps native input, and the
+  // partner's accounts move at run time (QQ owner, the WeChat chat chosen in the console), so the floor is read again
+  // whenever that set changes — once per change, never per message.
+  let archivedWord: PartnerWords | undefined, archivedFor: string | undefined;
+  function archivedFloor(): PartnerWords | undefined {
+    if (!deps.archived) return undefined;
+    const accounts = deps.accounts();
+    const key = [...accounts].sort().join('\n');
+    if (key === archivedFor) return archivedWord;
+    archivedFor = key;
+    try { archivedWord = deps.archived(); }
+    catch (error) { archivedWord = undefined; deps.fault?.(error); }
+    return archivedWord;
+  }
   let state: PartnerState = progress.partnerContact ?? { incoming: {}, version: CONTACT_VERSION };
   if (!progress.partnerContact && deps.legacyFile && existsSync(deps.legacyFile)) {
     try {
@@ -156,7 +165,7 @@ export function createPartnerContact(deps: {
   const speaksToPartner = (identity?: PartnerMessageInput) => identity === undefined || (identity.conversationType === 'private' && deps.accounts().has(identity.speakerId));
 
   /** Newest trusted word: the archive's line is the floor, so `latest(Infinity)` never falls behind what she was told. */
-  function latest(now: number, archived = archivedWord): PartnerWords | undefined {
+  function latest(now: number, archived = archivedFloor()): PartnerWords | undefined {
     let newest = archived && archived.at <= now ? archived : undefined;
     for (const [speakerId, words] of Object.entries(state.incoming)) {
       if (knownIncoming(speakerId) && words.at <= now && (!newest || words.at >= newest.at)) {
