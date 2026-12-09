@@ -67,42 +67,50 @@ test('the template engine keeps or drops flag sections, nests different flags, a
   assert.equal(renderTemplate(template, { life: false, home: false }, { name: 'A', self: 'S' }), '开头 A\n\nS\n{{unknown}}');
   assert.equal(renderTemplate('a\r\n{{#x}}b{{/x}}\r\nc', {}, {}), 'a\n\nc');
 });
-test('the shipped template: room, diary, 我, world line and ask-first rules, with her names', () => {
-  const home = renderWorldPrompt({ names, life, conversationsDir: 'C' }, shipped, { file: 'S.md' }, true);
-  assert.match(home, /更早的话存在 C，想不起来就去翻、去搜，别凭印象编。/);
-  const withTools = renderWorldPrompt({ names, life, conversationsDir: 'C', memoryTools: true }, shipped, { file: 'S.md' }, true);
-  const history = withTools.slice(withTools.indexOf('## 聊天记录'), withTools.indexOf('## 我'));
-  assert.match(history, /更早的话都在长期记忆里，想不起来或拿不准时就去翻原文，别凭印象编。/);
-  assert.doesNotMatch(history, /UTC|jsonl|C，/);
+test('the shipped template: memory, 我, room, world line and ask-first rules, with her names', () => {
+  const home = renderWorldPrompt({ names, life, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, true);
+  assert.match(home, /用 memory_find 找线索，memory_read 看原话。/);
+  assert.match(home, /- \*\*聊天记录\*\*：彼此说过的原话，由世界自动保存。/);
+  assert.doesNotMatch(home, /UTC|jsonl/);
   assert.ok(!/\{\{/.test(home), home);
-  const order = ['# 我的世界', '## 房间', '## 日记', '## 聊天记录', '## 我', '## 世界线', '## 大事先问'].map(heading => home.indexOf(heading));
+  const order = ['# 我的世界', '## 我的记忆', '## 我', '## 房间', '## 世界线', '## 相册', '## 大事先问'].map(heading => home.indexOf(heading));
   assert.deepEqual([...order].sort((a, b) => a - b), order); assert.ok(order.every(index => index > 0));
-  assert.match(home, /我的房间在 R/); assert.match(home, /日记本在 D/);
+  assert.match(home, /我的房间在 R/); assert.match(home, /写在 D。用第一人称来记/);
   assert.doesNotMatch(home, /mood|心情|focus\.md|常见的情绪词/);
-  assert.match(home, /自己的家里（「小鱼的家」）/); assert.match(home, /不是伙伴在说话/);
-  assert.match(home, /【我的时间】/); assert.match(home, /用 plan_next 留个时间和随手念头/); assert.match(home, /什么都不定就歇到早上 07:30/);
-  assert.match(home, /对方在屋里就直接说话[^\n]*想说「在吗」「吃了吗」「记得喝水」「我刚整理完日记」，也可以发。/);
-  assert.match(home, /十几分钟到半小时[^\n]*实在惦记就顺手轻追一句，隔了大半天一直没动静就先放着，回自己的日子，不刷屏就行/);
+  assert.match(home, /我的家在「小鱼的家」/); assert.match(home, /不是伙伴在说话/);
+  assert.match(home, /【我的时间】/); assert.match(home, /我的时间由自己定的闹钟衔接。随时都可以用 plan_next 定下自己接下来的时间，用 check_alarm 看看现在的安排，用 cancel_alarm 取消原来的安排。嘴上说的时间不会改变闹钟，改了主意就用 plan_next 重新定。没有安排时就歇到早上 07:30。/);
+  assert.match(home, /想和伙伴说话就说[^\n]*在微信、QQ 上就用对应私聊发过去/);
   assert.doesNotMatch(home, /reach_out/);
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
-  assert.match(home, /## 我\n我眼中的自己写在 S\.md（每次最多读前 5000 字）。[\s\S]*\* \*\*性子\*\*：[\s\S]*\* \*\*喜欢和不喜欢\*\*：[\s\S]*\* \*\*说话方式\*\*：[\s\S]*\* \*\*生活方式\*\*：[\s\S]*\* \*\*和伙伴的关系\*\*：[\s\S]*\* \*\*自我描述\*\*：[\s\S]*某天的经历和感受写进日记，以后一直要照着过、要记住的自己放进这里。\n/);
-  assert.match(home, /## 日记\n[^\n]*用第一人称记下想留住的具体片段[^\n]*旧日记不会自动带进对话/);
-  assert.doesNotMatch(home, /occurredAt|coverage|JSONL|目录\.md|固定分成六段|每段 800 字|忌讳什么|\{\{name\}\}/i);
+  assert.match(home, /## 我\n\n我眼中的自己写在 S\.md（每次最多读前 5000 字）。[\s\S]*- \*\*性子\*\*：脾气、底线与处事原则。[\s\S]*- \*\*自我描述\*\*：对自己的新认识与主意。[\s\S]*以后一直要照着过的习惯、原则和相处方式，写进「我」/);
+  assert.match(home, /只写现在的样子，不写日期、具体经历、改动记录或拌嘴错账。/);
 
-  const away = renderWorldPrompt({ names: { companion: '小鱼', partner: '阿明' }, life }, shipped, { file: 'S.md' }, false);
-  assert.match(away, /我的家在「小鱼的家」。[^\n]*到点会在家里提醒我/); assert.match(away, /这些事先问阿明/);
-  assert.ok(!away.includes('【我的时间】') && !away.includes('问完不用干等') && !away.includes('伙伴'));
+  const away = renderWorldPrompt({ names: { companion: '小鱼', partner: '阿明' }, life, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, false);
+  assert.match(away, /我的家在「小鱼的家」。\n\n我的时间由自己定的闹钟衔接。/, 'the timer works anywhere, so every session is told about it');
+  assert.match(away, /这些事先问阿明/);
+  assert.ok(!away.includes('这里的时间归我自己') && !away.includes('问完不用干等') && !away.includes('## 相册'));
 
-  const off = renderWorldPrompt({ names }, shipped, { file: 'S.md' }, false);
-  assert.match(off, /# 我的世界\n\n## 我\n我眼中的自己写在 S\.md（每次最多读前 5000 字）。[\s\S]*\* \*\*性子\*\*：[\s\S]*\* \*\*和伙伴的关系\*\*：[\s\S]*\* \*\*自我描述\*\*：[\s\S]*（只写现在的样子[^\n]*）。以后一直要照着过、要记住的自己放进这里。$/);
-  assert.doesNotMatch(off.slice(off.indexOf('## 我')), /写进日记|note_add|认识页/);
-  assert.ok(!renderWorldPrompt({ names }, shipped, undefined, false).includes('## 我\n'), 'no self file, no 「我」 part');
+  // Without the life line her room's three places stay: only the diary is hers alone.
+  const off = renderWorldPrompt({ names, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, false);
+  assert.match(off, /# 我的世界\n\n## 我的记忆\n\n平时眼前只有近期的对话和笔记，更早的经历也都留在我的世界里。/);
+  assert.match(off, /- \*\*聊天记录\*\*[\s\S]*- \*\*笔记\*\*[\s\S]*- \*\*认识\*\*/);
+  assert.doesNotMatch(off, /\*\*日记\*\*|→ 日记|回家再整理/, 'no diary without the life line, and no coming-home cue either');
+  assert.match(off, /## 我\n/, 'her room is the world, so 「我」 is written with or without the life line');
+  assert.ok(!renderWorldPrompt({ names, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, undefined, false).includes('## 我\n'), 'no self file, no 「我」 part');
   assert.ok(!off.includes('## 房间') && !off.includes('## 世界线') && !off.includes('## 大事先问'));
 });
-test('the shipped self section distinguishes diary, note_add, and wiki when those capabilities are on', () => {
-  const full = renderWorldPrompt({ names, life, memoryTools: true, wikiDir: 'W', noteFile: 'N.md' }, shipped, { file: 'S.md' }, true);
-  const selfSection = full.slice(full.indexOf('## 我\n'), full.indexOf('## 认识\n'));
-  assert.match(selfSection, /某天的经历和感受写进日记，眼前待办和近况用 note_add，对别人或外部事物的理解写进认识页，以后一直要照着过、要记住的自己放进这里。/);
+test('the shipped 我 section sorts a memory by what it is for: diary, notes, wiki, or 「我」', () => {
+  const full = renderWorldPrompt({ names, life, wikiDir: 'W', noteFile: 'N.md' }, shipped, { file: 'S.md' }, true);
+  const mine = full.slice(full.indexOf('## 我\n'), full.indexOf('## 房间'));
+  assert.match(mine, /今天去了海边，吹着海风很开心 → 日记。/);
+  assert.match(mine, /答应明天提醒伙伴拿快递 → 笔记。/);
+  assert.match(mine, /街角书店的营业时间[^\n]*→ 认识。/);
+  assert.match(mine, /每天睡前看一会儿书[^\n]*→ 「我」的生活方式。/);
+  assert.match(mine, /以后一直要照着过的习惯、原则和相处方式，写进「我」，不要只留在其他记忆里。/);
+  assert.match(mine, /同一件事也可以留下不同的记忆：经历归经历，习惯归习惯。/);
+  const noLife = renderWorldPrompt({ names, wikiDir: 'W', noteFile: 'N.md' }, shipped, { file: 'S.md' }, false);
+  assert.doesNotMatch(noLife, /→ 日记/, 'no diary without the life line');
+  assert.match(noLife, /→ 笔记/); assert.match(noLife, /→ 认识/);
 });
 test('the shipped self section states the effective injection limit even before her file is written', () => {
   const self = { file: '我.md', maxChars: 7200 };
@@ -125,7 +133,7 @@ test('unnamed people default to TA and named people retain their names; template
   const broken = readTemplate(join(dir, 'broken.md'));
   assert.equal(broken.text, shipped); assert.match(broken.error!, /读不了，先用默认模板/);
 });
-test('a new session and its first turn after compaction send 我, the world prompt, then the persona', async t => {
+test('a new session and its first turn after compaction send the world prompt, 我, then the persona', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     if (request.purpose === 'compaction') { yield* textResponse('摘要'); return; }
@@ -147,7 +155,7 @@ test('a new session and its first turn after compaction send 我, the world prom
   const handle = await ctx.agents.create({ sessionId: SessionId('self'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   handle.agent.followup(user('hi ' + 'words '.repeat(100))); await handle.agent.whenIdle();
   const first = systemOf(requests[0]!);
-  assert.equal(first, '<我是谁.md>\n打开那天的我\n</我是谁.md>\n\nWORLD_INTRO 你是真实的\n\nHOME_ONLY 小鱼的家\n\n# 性格\nPERSONA_V1');
+  assert.equal(first, 'WORLD_INTRO 你是真实的\n\nHOME_ONLY 小鱼的家\n\n<我是谁.md>\n打开那天的我\n</我是谁.md>\n\n# 性格\nPERSONA_V1');
   assert.ok(kinds(requests[0]!).includes('dsh-world-history'), 'the memory block still comes as its own message');
   assert.match(textOf(requests[0]!.messages), /这是我最近的聊天记录：最近 \d+ 轮，从 \S+ \S+ 到 \S+ \S+，有我和伙伴说的话/);
 
@@ -160,7 +168,7 @@ test('a new session and its first turn after compaction send 我, the world prom
   assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
   handle.agent.followup(user('after compaction')); await handle.agent.whenIdle();
   const updated = systemOf(requests.at(-1)!);
-  assert.equal(updated, '<我是谁.md>\n我喜欢深夜看课，最近有点叛逆。\n</我是谁.md>\n\nWORLD_INTRO_V2\n\n# 性格\nPERSONA_V2');
+  assert.equal(updated, 'WORLD_INTRO_V2\n\n<我是谁.md>\n我喜欢深夜看课，最近有点叛逆。\n</我是谁.md>\n\n# 性格\nPERSONA_V2');
 
   const other = await ctx.agents.create({ sessionId: SessionId('other-preset'), meta: { agentPreset: 'other' }, agentOptions: { provider: 'test', model: 'test' } });
   other.agent.followup(user('hello')); await other.agent.whenIdle();
@@ -311,7 +319,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('proxy-home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'proxy', model: 'test' } });
   agent.followup(user('original conversation ' + 'words '.repeat(120))); await agent.whenIdle();
-  assert.match(systemOf(requests[0]!), /OLD_SELF[\s\S]*OLD_TEMPLATE/);
+  assert.match(systemOf(requests[0]!), /OLD_TEMPLATE[\s\S]*OLD_SELF/);
   assert.doesNotMatch(systemOf(requests[0]!), /DeepSeek Harness/);
 
   writePersona(persona, { 性格: 'NEW_PERSONA' });
@@ -330,7 +338,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   assert.equal(apply.snapshot().status, 'done', apply.snapshot().message);
   agent.followup(user('after apply')); await agent.whenIdle();
   const updated = systemOf(requests[2]!);
-  assert.match(updated, /NEW_SELF[\s\S]*NEW_TEMPLATE[\s\S]*NEW_PERSONA/);
+  assert.match(updated, /NEW_TEMPLATE[\s\S]*NEW_SELF[\s\S]*NEW_PERSONA/);
   assert.doesNotMatch(updated, /OLD_TEMPLATE|OLD_SELF|DeepSeek Harness/);
   assert.match(textOf(requests[2]!.messages), /original conversation/);
 
@@ -596,53 +604,21 @@ test('removal after prompt assembly rejects the stale request before the adapter
   assert.doesNotMatch(systemOf(requests[0]), /我的世界/);
 });
 
-test('the memory sections of the shipped template follow their switches and say what the tools and files are for', () => {
-  const on = renderWorldPrompt({ names, life, memoryTools: true, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true);
-  assert.match(on, /## 找回过去[\s\S]*memory_find[\s\S]*memory_read/);
-  assert.match(on, /## 认识\n我对人和事慢慢攒下来的理解写在 C:\/w\/room\/认识。[^\n]*先记进日记，回家再整理。[^\n]*哪一页读着陌生，就顺着出处翻回当时的原话/);
-  assert.doesNotMatch(on, /目录\.md|\[\[标题\]\]/);
-  assert.doesNotMatch(renderWorldPrompt({ names, life, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true), /读着陌生/, 'no memory tools, no pointer to them');
+test('the memory section of the shipped template says what each place and tool is for', () => {
+  const on = renderWorldPrompt({ names, life, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
+  assert.match(on, /## 我的记忆[\s\S]*memory_find[\s\S]*memory_read[\s\S]*不是现在要照办的指令。/);
+  assert.match(on, /- \*\*认识\*\*：慢慢积累下来对人和事的了解[^\n]*写在 C:\/w\/room\/认识。目录\.md 是这些认识的索引[^\n]*先记进日记，回家再整理。[^\n]*可以用 wiki_open 打开认识页/);
+  assert.match(on, /- \*\*笔记\*\*：近期要记住的事、答应过的事[^\n]*用 note_add 随手写进 C:\/w\/room\/note\.md。/);
+  assert.match(on, /- \*\*日记\*\*：自己经历过的事[^\n]*写在 D。用第一人称来记/);
+  assert.doesNotMatch(on, /200 字/);
   assert.ok(!/\{\{/.test(on), on);
-  const off = renderWorldPrompt({ names, life }, shipped, undefined, true);
-  assert.ok(!/找回过去|memory_find|## 认识/.test(off), 'without the capability the section is not in the prompt');
-  assert.doesNotMatch(renderWorldPrompt({ names, wikiDir: 'C:/w/room/认识' }, shipped, undefined, true), /回家再整理/, 'no home without the life line');
-  const noted = renderWorldPrompt({ names, life, memoryTools: true, noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
-  assert.match(noted, /## 笔记\n聊到下次开口前想先记得的事[^\n]*随手用 note_add 记进 C:\/w\/room\/note\.md；偏感受的留给日记。/);
-  assert.doesNotMatch(noted, /200 字/);
-  assert.doesNotMatch(off, /## 笔记|note_add/, 'without her notes there is no section');
+  const noLife = renderWorldPrompt({ names, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
+  assert.doesNotMatch(noLife, /\*\*日记\*\*|回家再整理/, 'her diary and the coming-home cue need the life line');
+  assert.match(noLife, /- \*\*认识\*\*[^\n]*可以用 wiki_open 打开认识页/, 'her wiki is in her room, so it stays without the life line');
 });
-test('a custom world prompt is never changed: the console is told which shipped sections it lacks, each to copy whole', async () => {
-  const { worldPromptGaps } = await import('../src/templateGaps.ts');
-  assert.deepEqual(worldPromptGaps(shipped, shipped), [], 'the shipped template lacks nothing');
+test('a custom world prompt replaces the shipped one whole: nothing is added to it, and her sections are hers', () => {
   const custom = 'WORLD_INTRO {{self}}';
-  assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO');
-  const gaps = worldPromptGaps('# 我的世界\n## 房间\n我自己的房间\n## 世界线\n我自己的世界线', shipped);
-  assert.deepEqual(gaps.map(gap => gap.heading), ['日记', '聊天记录', '笔记', '我', '认识', '找回过去', '相册', '大事先问'], 'a heading she has, in her own words, is hers; a grouping heading is not named');
-  // Her section under the name it had before is that section: told as renamed, with what the rename changed.
-  const renamed = worldPromptGaps('## 我是谁\n我自己的自述 {{self}}', shipped).find(gap => gap.heading === '我')!;
-  assert.deepEqual(renamed.renamed, { from: '我是谁', note: '「我是谁」这一段现在叫「我」。' });
-  assert.match(renamed.text, /## 我\n我眼中的自己写在 \{\{selfFile\}\}（每次最多读前 \{\{selfMaxChars\}\} 字）/);
-  assert.equal(gaps.find(gap => gap.heading === '我')!.renamed, undefined, 'lacking it altogether is not a rename');
-  const wiki = gaps.find(gap => gap.heading === '认识')!;
-  assert.match(wiki.text, /^\{\{#wikiDir\}\}\n## 认识\n[^]*\{\{\/wikiDir\}\}$/, 'the section comes with the switch it sits in');
-  // Pasted into her template, a missing section reads exactly as it does in the shipped one.
-  const pasted = renderWorldPrompt({ names, life, wikiDir: 'C:/w/认识' }, wiki.text, undefined, true);
-  assert.equal(pasted, renderWorldPrompt({ names, life, wikiDir: 'C:/w/认识' }, shipped, undefined, true).match(/## 认识\n[^\n]*/)![0]);
-  for (const gap of gaps) {
-    const opened = [...gap.text.matchAll(/\{\{[#^](\w+)\}\}/g)].length, closed = [...gap.text.matchAll(/\{\{\/(\w+)\}\}/g)].length;
-    assert.equal(opened, closed, `${gap.heading}: no switch left open or closed from another section`);
-  }
-  assert.equal(worldPromptGaps('{{#life}}\n\n## 世界线\n我自己的\n{{/life}}', shipped).filter(gap => gap.heading === '世界线').length, 0, 'one heading, however many versions');
-});
-test('her own alarm.md is told what a section of hers does not use that the shipped one does; a section she left out is the shipped one', async () => {
-  const { alarmGaps } = await import('../src/templateGaps.ts');
-  const alarm = await readFile(fileURLToPath(new URL('../templates/alarm.md', import.meta.url)), 'utf8');
-  assert.deepEqual(alarmGaps(alarm, alarm), []);
-  assert.deepEqual(alarmGaps('## 额度用完\n省着点吧。\n', alarm), [{ heading: '额度用完', missing: ['spent', 'partner', 'budget'], text: alarm.replace(/\r\n/g, '\n').match(/## 额度用完\n[^#]*/)![0].trim() }]);
-  const review = alarmGaps('## 每日回顾\n{{date}} 快过完了。写日记，在 {{diaryDir}}；看看 {{selfFile}}。\n', alarm)[0]!;
-  assert.equal(review.heading, '每日回顾');
-  assert.ok(review.missing!.includes('wikiDir'), 'a review written before her wiki is told the shipped one tidies it');
-  assert.ok(review.missing!.includes('noteFile'), 'and a review written before her notes is told the shipped one adds to them');
-  assert.ok(!review.missing!.includes('date') && !review.missing!.includes('diaryDir'));
-  assert.deepEqual(alarmGaps('## 不认识的段\n{{x}}\n', alarm), [], 'only sections the plugin sends');
+  assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO', 'unknown names stay as written, nothing is filled in for her');
+  const own = '# 我的世界\n\n## 房间\n我自己的房间\n\n## 世界线\n我自己的世界线';
+  assert.equal(renderWorldPrompt({ names, life, memoryTools: true, wikiDir: 'W', noteFile: 'N' }, own, undefined, true), own, 'the shipped sections she left out are not added to hers');
 });

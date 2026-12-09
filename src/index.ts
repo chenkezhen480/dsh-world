@@ -17,7 +17,6 @@ import { installedRoom, ROOM_PACKAGE, roomRoute, roomStatus } from './console/ro
 import { createCottageModule, loadLayout, type CottageModule } from './cottage/index.ts';
 import { consoleSources } from './console/snapshot.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
-import { createPromptMerge } from './console/promptMerge.ts';
 import { errorText, Faults } from './faults.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
 import { hostLife } from './life/host.ts';
@@ -45,7 +44,6 @@ import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
-import { alarmTemplate, worldPromptGaps } from './templateGaps.ts';
 import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
 import { CLOCK_TIME, DEFAULT_REVIEW_TIME } from './life/alarm.ts';
@@ -218,6 +216,8 @@ export function apply(ctx: Context, config: Config): void {
   })();
   const storedHome = () => lifeStore?.read().homeSessionId;
   let isHome: (sessionId: string) => boolean = id => id === storedHome();
+  /** Her alarm right now, told to every world session's first step; nothing while her life line is not running. */
+  let alarmState: () => string | undefined = () => undefined;
   /** Where her world reaches: her room's workspace, and in it the sessions of her preset. */
   const inWorkspace = createWorkspaceMembership(ctx, roomDir, () => Array.from(worlds.rooms.values(), room => room.path));
   const archiveSession = createArchiveSelection(power.archiveScope(), id => isHome(id), inWorkspace);
@@ -240,7 +240,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, memory: memoryService, notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -321,16 +321,6 @@ export function apply(ctx: Context, config: Config): void {
         const key = action === 'apply' ? 'home-apply' : 'home-compact';
         if (message) faults.set(key, message); else faults.clear(key);
       },
-    });
-    // The partner's request to have her merge the shipped prompts into their own templates; applied like the button above.
-    const promptMerge = createPromptMerge({
-      ctx: lifeCtx, worldPromptFile, alarmFile: options.alarmFile, selfFile, historyDir: join(worldDir, 'prompt-history'),
-      home: async () => { if (!life) throw new Error('请先启动世界生活线'); return life.home(); },
-      inWorld: inWorldSession,
-      partner: () => names().partner,
-      apply: () => homeApply.request('apply'),
-      changed: () => sources.invalidate(),
-      fault: message => { if (message) faults.set('prompt-merge', message); else faults.clear('prompt-merge'); },
     });
     let bridge: Bridge | undefined;
     let wechat: WechatModule | undefined;
@@ -459,7 +449,6 @@ export function apply(ctx: Context, config: Config): void {
         queuedMessage(id, chatId, text) {
           if (life !== current || chatId !== power.wechatPartner()) return;
           current.contact?.queuedWechat(id, text, Date.now());
-          return current.partnerAlarmHint();
         },
         partnerMessage(identity, text, sentAt) {
           if (life === current) current.contact?.receive(identity.speakerId, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
@@ -501,7 +490,6 @@ export function apply(ctx: Context, config: Config): void {
           sessionKey: id => store.channelKey(id),
           partnerMessage(identity, text, at) { if (life === current) current.contact?.receive(identity.speakerId, text, at); },
           partnerSent(text, at, proactive) { if (life === current) current.contact?.sent('QQ', text, at, proactive); },
-          partnerAlarmHint: current.partnerAlarmHint,
           // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.
           home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner())
             ? current.home() : groupSessions.open(identity),
@@ -564,7 +552,7 @@ export function apply(ctx: Context, config: Config): void {
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
           }),
           toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: () => { if (power.compactAfterReview()) homeApply.request('compact'); } });
-        life = current = runtime; isHome = runtime.isHome;
+        life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState;
         if (config.bridge) {
           const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
           bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
@@ -584,6 +572,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     function stopLife(): Promise<void> {
       isHome = id => id === storedHome();
+      alarmState = () => undefined;
       stopWorldInbox();
       bridge?.stop(); life?.stop();
       const closingWechat = stopWechat();
@@ -591,7 +580,7 @@ export function apply(ctx: Context, config: Config): void {
       stopComputer();
       stopCottage();
       bridge = undefined; life = undefined;
-      return lifeStop = Promise.all([lifeStop, closingWechat, homeApply.cancel(), promptMerge.cancel()]).then(() => {});
+      return lifeStop = Promise.all([lifeStop, closingWechat, homeApply.cancel()]).then(() => {});
     }
     stopLifeLine = stopLife;
     lifeCtx.effect(() => () => {
@@ -603,7 +592,7 @@ export function apply(ctx: Context, config: Config): void {
     if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, promptMerge: promptMerge.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
@@ -621,8 +610,6 @@ export function apply(ctx: Context, config: Config): void {
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
       applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
-      mergePrompts: items => !power.running() || !life ? '请先启动世界生活线' : promptMerge.request(items),
-      undoPromptMerge: () => promptMerge.undo(),
       restoreCompactionPreset: () => editProfile(async () => {
         const dir = profileDir();
         if (!configEditor || !dir) throw new Error('宿主配置编辑服务不可用');
@@ -632,8 +619,7 @@ export function apply(ctx: Context, config: Config): void {
         persona: readPersona(personaFile),
         selfMaxChars: power.selfMaxChars(),
         wikiCatalogMaxChars: power.wikiCatalogMaxChars(),
-        worldPrompt: existsSync(worldPromptFile) ? (text => ({ text, custom: true, gaps: worldPromptGaps(text) }))(readFileSync(worldPromptFile, 'utf8')) : { text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'), custom: false },
-        alarm: alarmTemplate(options.alarmFile),
+        worldPrompt: existsSync(worldPromptFile) ? { text: readFileSync(worldPromptFile, 'utf8'), custom: true } : { text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'), custom: false },
       }),
       savePersona: persona => { writePersona(personaFile, { ...readPersona(personaFile), ...persona }); sources.invalidate(); },
       setSelfMaxChars: power.setSelfMaxChars,

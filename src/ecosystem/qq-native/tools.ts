@@ -34,7 +34,6 @@ export interface QqToolsDeps {
   getGroupHistory?(groupId: string, count: number, beforeSeq?: string): Promise<QqHistoryRow[]>;
   getContext(kind: 'group' | 'private', id: string): ChannelContextMessage[];
   sendMessage(kind: 'group' | 'private', targetId: string, text: string): Promise<boolean>;
-  partnerAlarmHint?(): string | undefined;
   sendPoke?(target: { groupId?: string; userId: string }): Promise<void>;
   publishQzone?(content: string): Promise<{ tid: string }>;
   resolveAtText?(groupId: string, text: string): Promise<string>;
@@ -220,8 +219,7 @@ export function createQqTools(deps: QqToolsDeps) {
         }
         if (!await deps.sendMessage(kind, targetId, text)) return '部分或全部内容尚未确认送达，请查看 QQ 通道状态。';
         deps.markRead(kind, targetId);
-        const hint = kind === 'private' && targetId === deps.chats().ownerQQ ? deps.partnerAlarmHint?.() : undefined;
-        return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。${hint ? `\n${hint}` : ''}`;
+        return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。`;
       },
     }),
 

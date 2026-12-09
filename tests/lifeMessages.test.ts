@@ -62,7 +62,7 @@ test('check_alarm and cancel_alarm are offered when the host can answer them, wi
 });
 test('the alarm tools describe a short personal reminder', () => {
   assert.deepEqual(alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' }), {
-    plan: 'Schedule your next wake time with a brief note—whether starting a task, resting, checking groups later, or checking back for a reply. Provide either `at` (ISO timestamp with timezone offset) or `after_minutes` (minutes from now, at least 1); a new reminder replaces the existing one.',
+    plan: 'Schedule or reschedule your next wake time at any time, with a brief note. A new reminder replaces the existing one. Speaking about a time or changing your mind does not change the actual alarm; use this tool to update it.\n\nProvide either at (ISO timestamp with timezone offset) or after_minutes (minutes from now, at least 1).',
     check: 'Check the currently scheduled reminder and remaining time.',
     cancel: 'Cancel the current reminder; if none is set afterward, wake at the morning fallback (07:30).',
   });

@@ -60,8 +60,6 @@ export interface SnapshotDeps {
   archiveSession?(id: string): boolean;
   /** Faults outside the life line: the memory line, the bridge, starting and stopping. */
   faults(): string[];
-  /** Her merge of the shipped prompts into the partner's own templates, while it runs and once it is done. */
-  promptMerge?(): unknown;
   /** Whether a newer dsh-world is on npm; absent when the config turned the check off. */
   update?(): unknown;
   /** Which modules the config allows, whether their console switch is on, and whether they are running now. */
@@ -104,7 +102,6 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       life: life ? { homeSessionId: life.homeSessionId, status: home ? home.status : 'cold', alarm: life.alarm, review: life.review, recentWakes: lifeStore?.wakes().slice(-5).reverse() ?? [] } : null,
       homeApply: deps.homeApply?.() ?? null,
       homeCompaction: home ? compactsWhole(engine) ? 'world' : engine ? 'host' : 'unavailable' : null,
-      promptMerge: deps.promptMerge?.() ?? null,
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],

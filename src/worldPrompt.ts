@@ -75,7 +75,9 @@ export function renderWorldPrompt(prompt: WorldPrompt, template: string, self: W
   template = template
     .replace(/^[ \t]*[-*] 想找\{\{partner\}\}(?:（[^）\r\n]*）)?，就在这里(?:把话说出来|直接说)，再用 reach\\?_out (?:把这句话送到|送到)\{\{partner\}\}面前。\r?\n/gm, '')
     .replace(/；找\{\{partner\}\}（reach\\?_out）只有家里能用。/g, '。');
-  // Clear the legacy {{self}} slot because the assembly prepends her self-description.
+  // Clear the legacy {{self}} slot: the assembly places her self-description as its own part.
+  // The switches below mirror what the shipped template used to branch on. A world's own template may still carry
+  // them, so they stay supplied even where the shipped one no longer asks.
   return renderTemplate(template, { life: Boolean(life), home, selfFile: Boolean(self), conversationsDir: Boolean(prompt.conversationsDir), memoryTools: Boolean(prompt.memoryTools), wikiDir: Boolean(prompt.wikiDir), noteFile: Boolean(prompt.noteFile) }, {
     name: names.companion, partner: names.partner, homeTitle: homeTitle(names), selfFile: self?.file ?? '', self: '', selfMaxChars: String(selfMaxChars), conversationsDir: prompt.conversationsDir ?? '', wikiDir: prompt.wikiDir ?? '', noteFile: prompt.noteFile ?? '',
     ...(life ? { roomDir: life.roomDir, diaryDir: life.diaryDir, fallbackWakeTime: life.schedule().wake } : {}),

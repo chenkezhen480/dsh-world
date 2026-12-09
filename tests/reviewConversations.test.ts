@@ -328,7 +328,7 @@ test('end-to-end review attaches compacted home, group snippets, omits live cont
 
   const reviewMsg = requests.at(-1)!.messages.filter(m => m.source?.kind === 'dsh-world-life').at(-1)!;
   const reviewText = reviewMsg.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
-  assert.match(reviewText, /不用再用 memory_find 翻今天的记录/);
+  assert.match(reviewText, /不必用 memory_find 重查今天的记录/);
   assert.match(reviewText, /【今日对话摘录】/);
   assert.match(reviewText, /\[\d{2}:\d{2} 家里\] 科臻：白天第一句：晚上买草莓吗/);
   assert.match(reviewText, /\[16:03 QQ群「周末群」\] 小张：@bot 周末来吗/);

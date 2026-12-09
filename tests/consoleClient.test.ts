@@ -817,57 +817,6 @@ test('the world prompt editor displays and saves the current world self injectio
   assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
 });
 
-test('her own templates are compared with the shipped ones: a section she lacks, a variable hers does not use, and the shipped words to copy', async () => {
-  const source = await readFile('client/index.js', 'utf8');
-  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { TemplateGaps: unknown } } } | undefined;
-  const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
-  runInNewContext(source, { fetch: () => Promise.reject(new Error('no fetch')), window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
-  const { TemplateGaps } = loaded!.factory(() => react).__test('fish');
-  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
-  const text = (node: unknown): string => {
-    if (node == null || typeof node === 'boolean') return '';
-    if (Array.isArray(node)) return node.map(text).join('');
-    if (typeof node !== 'object') return String(node);
-    const el = node as El;
-    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
-    return text(el.children);
-  };
-  const render = (props: object) => text(react.createElement(TemplateGaps, { title: '对照', note: '只是提醒', ...props }));
-  assert.match(render({ gaps: [{ heading: '认识', text: '{{#wikiDir}}\n## 认识\n…\n{{/wikiDir}}' }] }), /^对照只是提醒「认识」 自带有这一段，你的没有\{\{#wikiDir\}\}\n## 认识/);
-  assert.match(render({ gaps: [{ heading: '每日回顾', missing: ['wikiDir', 'activity'], text: '## 每日回顾\n…' }] }), /「每日回顾」 自带的用到了 \{\{wikiDir\}\}、\{\{activity\}\}，你的没有## 每日回顾/);
-  assert.match(render({ gaps: [{ heading: '我', renamed: { from: '我是谁', note: '「我是谁」这一段现在叫「我」。' }, text: '## 我\n…' }] }), /「我」 改了名，你的还叫「我是谁」：「我是谁」这一段现在叫「我」。## 我/);
-  assert.equal(render({ gaps: [] }), '对照和插件自带的没有差距。');
-  assert.equal(render({ error: '读不了 alarm.md：坏了' }), '对照读不了 alarm.md：坏了', 'an unreadable file says so, never "no gaps"');
-});
-
-test('handing the gaps to her: a button for what is ticked, nothing while she is away, and what she changed with a way back', async () => {
-  const source = await readFile('client/index.js', 'utf8');
-  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { PromptMerge: unknown } } } | undefined;
-  const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
-  runInNewContext(source, { fetch: () => Promise.reject(new Error('no fetch')), window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
-  const { PromptMerge } = loaded!.factory(() => react).__test('fish');
-  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
-  const expand = (value: unknown): El[] => {
-    if (Array.isArray(value)) return value.flatMap(expand);
-    if (!value || typeof value !== 'object') return [];
-    const el = value as El;
-    return typeof el.type === 'function' ? expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
-  };
-  const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  const render = (props: object) => expand(react.createElement(PromptMerge, { ids: ['world:认识', 'alarm:每日回顾'], picked: (id: string) => id !== 'alarm:每日回顾', running: true, ...props }));
-  const ask = (tree: El[]) => tree.find(el => el.type === 'button' && /交给我融进去/.test(text(el)))!;
-  const idle = render({ merge: { status: 'idle' } });
-  assert.equal(text(ask(idle)), '交给我融进去（1 处）'); assert.equal(ask(idle).props!.disabled, false);
-  assert.match(text(idle), /「大事先问」这类规矩我也能改到/, 'the risk of the choice made is said where it is pressed');
-  const away = render({ merge: { status: 'idle' }, running: false });
-  assert.equal(ask(away).props!.disabled, true); assert.match(text(away), /世界开始后才能交给我/);
-  assert.equal(ask(render({ merge: { status: 'merging' } })).props!.disabled, true);
-  const done = render({ merge: { status: 'done', message: '我改了 1 处', undoable: true, changes: [{ file: 'W/world-prompt.md', sections: [{ heading: '认识', kind: 'added', after: '## 认识\n…' }] }] } });
-  assert.match(text(done), /我改了 1 处[^]*W\/world-prompt\.md新加「认识」现在：\n## 认识/);
-  assert.ok(done.some(el => el.type === 'button' && text(el) === '撤销这次融合'));
-  assert.ok(!render({ merge: { status: 'failed', message: '读不通' } }).some(el => el.type === 'button' && text(el) === '撤销这次融合'), 'a failed merge was put back already');
-});
-
 test('the world switcher stays visible beside add-world inside the header and remembers the last selected world', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const slots = new Map<string, { states: unknown[]; effects: unknown[][] }>();

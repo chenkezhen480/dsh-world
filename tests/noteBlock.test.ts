@@ -31,7 +31,7 @@ async function* toolCall(name: string, args: unknown, id: string): AsyncIterable
   yield { type: 'finish', reason: { kind: 'tool-calls' } };
 }
 
-async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = []) {
+async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = [], alarmState?: () => string | undefined) {
   const requests: { session: string; request: GenerateOptions }[] = [];
   const fixture = await hostFixture(t, async function* (request) {
     const session = String((request as { sessionId?: string }).sessionId ?? '');
@@ -45,7 +45,7 @@ async function world(t: test.TestContext, places: number | { notes: number; turn
   const file = join(fixture.root, 'note.md');
   const notes = createNotes({ file, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
   const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: {}, visible: () => true });
-  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes }, () => places);
+  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes, ...(alarmState ? { alarmState } : {}) }, () => places);
   await runtime.start(); fixture.cleanup.push(() => runtime.stop().finally(() => store.close()));
   const open = async (id: string) => (await fixture.ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
   const say = async (agent: Awaited<ReturnType<typeof open>>, message: UserMessage) => {
@@ -87,23 +87,36 @@ test('a rebuilt memory block uses the two limits independently, including zero',
   assert.doesNotMatch(notesOnly, /这是我最近的聊天记录/);
 });
 
-test('the reminder opens each request, including her alarm turns, and is never archived', async t => {
-  const { open, say, store, errors } = await world(t, 100);
+test('her alarm opens each turn as it actually is, replaced when it moves, and never archived', async t => {
+  let snapshot: string | undefined = '【我的闹钟】\n下次提醒：2026-12-09 21:00\n留下的念头：回来看看有没有回信。';
+  const { open, say, store, errors } = await world(t, 100, [], () => snapshot);
+  const snapshots = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-alarm-state');
   const home = await open('home');
   const first = await say(home, user('在吗'));
-  assert.deepEqual(kinds(first).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
-  const reminder = '对话里的关键词不清楚的话，一定要通过memory_find去更早的记忆里找找，别凭印象回答';
-  assert.equal(textOf(first.messages.at(-3)!), reminder);
-  const second = await say(home, user('还在'));
-  assert.deepEqual(second.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
-  assert.deepEqual(kinds(second).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
-  assert.equal(textOf(second.messages.at(-3)!), reminder);
-  const own = await say(home, createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '【我的时间】到点了' }] }));
-  assert.deepEqual(kinds(own).slice(-3), ['dsh-world-look-back', 'dsh-world-life', 'time-context']);
-  assert.equal(textOf(own.messages.at(-3)!), reminder);
+  assert.deepEqual(kinds(first).slice(-3), ['dsh-world-alarm-state', 'user', 'time-context']);
+  assert.equal(textOf(first.messages.at(-3)!), snapshot);
+
+  const same = await say(home, user('还在'));
+  assert.deepEqual(same.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
+  assert.equal(snapshots(same).length, 1, 'what has not moved is not written a second time');
+
+  snapshot = '【我的闹钟】\n下次提醒：2026-12-09 22:30\n留下的念头：回来看看有没有回信。';
+  const moved = await say(home, user('那我晚点再回来'));
+  assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
+  assert.equal(textOf(snapshots(moved)[0]!), snapshot);
+  assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+
+  const elsewhere = await say(await open('qq'), user('在群里说了句'));
+  assert.equal(textOf(snapshots(elsewhere)[0]!), snapshot, 'every world session reads the same state');
+
+  snapshot = undefined;
+  const gone = await say(home, user('生活线停了'));
+  assert.equal(snapshots(gone).length, 0, 'a stopped life line leaves no stale state behind');
+  assert.doesNotMatch(JSON.stringify(gone.messages), /22:30/);
+
   const archived = (await store.readPage({ limit: 50 })).records.map(record => record.content).join('\n');
   assert.match(archived, /在吗/);
-  assert.ok(!archived.includes(reminder));
+  assert.ok(!archived.includes('下次提醒'), 'the snapshot is the plugin telling her the state, not something said');
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
 
