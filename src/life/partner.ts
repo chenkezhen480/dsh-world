@@ -9,11 +9,15 @@ import { formatLocalTime } from '../timeContext.ts';
 export type PartnerChannel = '屋子里' | '微信' | 'QQ';
 export interface PartnerWords { at: number; text: string; channel?: PartnerChannel }
 interface PartnerState {
+  /** 2: incoming keys were written after the conversation type was checked; older state kept a speakerId alone. */
+  version?: number;
   incoming: Record<string, PartnerWords>;
   outgoing?: PartnerWords;
   queuedWechat?: Record<string, number | PartnerWords>;
 }
 export interface PartnerProgress { partnerContact?: PartnerState; unansweredPings?: number }
+/** A channel message must say it came from a private chat; native DSH input has no identity at all. */
+export type PartnerMessageInput = Pick<SpeakerIdentity, 'speakerId' | 'conversationType'>;
 
 export function partnerChannel(channel?: string): PartnerChannel {
   return channel === 'wechat' ? '微信' : channel === 'qq' ? 'QQ' : '屋子里';
@@ -31,6 +35,8 @@ const excerpt = (text: string) => {
 };
 
 const NATIVE = 'dsh';
+/** Bumped when the shape or trust rules of `partnerContact` change; 1 had incoming keyed by speakerId alone. */
+const CONTACT_VERSION = 2;
 const ROOM_ACTIVE_MS = 2 * 60_000;
 const HALF_HOUR = 30 * 60_000;
 const HOUR = 2 * HALF_HOUR;
@@ -113,7 +119,7 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
 
 export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; timeZone: string; progress?: PartnerProgress; legacyFile?: string; changed?(received?: boolean): void; fault?(error: unknown): void }) {
   const progress = deps.progress ?? {};
-  let state: PartnerState = progress.partnerContact ?? { incoming: {} };
+  let state: PartnerState = progress.partnerContact ?? { incoming: {}, version: CONTACT_VERSION };
   if (!progress.partnerContact && deps.legacyFile && existsSync(deps.legacyFile)) {
     try {
       const restored: unknown = JSON.parse(readFileSync(deps.legacyFile, 'utf8'));
@@ -122,8 +128,13 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
     }
     catch (error) { deps.fault?.(error); }
   }
-  progress.partnerContact = state;
+  // The old incoming was keyed by speakerId alone, so a group line by the partner looked just like a private one.
+  // Keep only native DSH input here; trusted private lines come back through `latest(now, archived)`.
+  const trusted = trustedIncoming(state);
+  const migrated = trusted !== state;
+  progress.partnerContact = state = trusted;
   progress.unansweredPings ??= 0;
+  if (migrated) deps.changed?.(false);
   function save(next: PartnerState, received = false): void {
     progress.partnerContact = state = next;
     deps.changed?.(received);
@@ -131,6 +142,8 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
   const roomActivity = new Map<string, { at: number; sequence: number; active: boolean }>();
   const allows = (speakerId?: string) => speakerId === undefined || deps.accounts().has(speakerId);
   const knownIncoming = (speakerId: string) => speakerId === NATIVE || allows(speakerId);
+  /** Private chat and a configured partner account; anything else never reaches the contact state. */
+  const speaksToPartner = (identity?: PartnerMessageInput) => identity === undefined || (identity.conversationType === 'private' && deps.accounts().has(identity.speakerId));
 
   function latest(now: number, archived?: PartnerWords): PartnerWords | undefined {
     let newest = archived && archived.at <= now ? archived : undefined;
@@ -154,9 +167,9 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
 
   return {
     latest,
-    receive(speakerId: string | undefined, text: string, at: number): void {
-      if (!allows(speakerId) || !Number.isFinite(at)) return;
-      const key = speakerId ?? NATIVE;
+    receive(identity: PartnerMessageInput | undefined, text: string, at: number): void {
+      if (!speaksToPartner(identity) || !Number.isFinite(at)) return;
+      const key = identity?.speakerId ?? NATIVE;
       const previous = state.incoming[key], last = latest(Infinity);
       const quote = excerpt(text);
       if (previous && (previous.at > at || previous.at === at && previous.text === quote)) return;
@@ -208,11 +221,18 @@ export function createPartnerContact(deps: { accounts(): ReadonlySet<string>; ti
   };
 }
 
+/** Old state kept an external speaker's words without saying whether they were said in a private chat. Only native input survives; archived private lines are read again as needed. */
+function trustedIncoming(state: PartnerState): PartnerState {
+  if ((state.version ?? 0) >= CONTACT_VERSION) return state;
+  return { ...state, incoming: Object.fromEntries(Object.entries(state.incoming).filter(([key]) => key === NATIVE)), version: CONTACT_VERSION };
+}
+
 function isPartnerState(value: unknown): value is PartnerState {
   const object = (candidate: unknown): candidate is Record<string, unknown> => candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate);
   const words = (candidate: unknown): candidate is PartnerWords => object(candidate)
     && typeof candidate.at === 'number' && Number.isFinite(candidate.at) && typeof candidate.text === 'string';
-  return object(value) && object(value.incoming) && Object.values(value.incoming).every(words)
+  return object(value) && (value.version === undefined || typeof value.version === 'number' && Number.isFinite(value.version))
+    && object(value.incoming) && Object.values(value.incoming).every(words)
     && (value.outgoing === undefined || words(value.outgoing))
     && (value.queuedWechat === undefined || object(value.queuedWechat) && Object.values(value.queuedWechat).every(item => typeof item === 'number' && Number.isFinite(item) || words(item)));
 }

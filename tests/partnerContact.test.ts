@@ -5,23 +5,25 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId, type Session } from '@deepseek-ai/dsh-session';
-import { createPartnerContact, directPartnerInput, roomTurnMessage, type PartnerProgress } from '../src/life/partner.ts';
+import { createPartnerContact, directPartnerInput, roomTurnMessage, type PartnerMessageInput, type PartnerProgress } from '../src/life/partner.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
+
+const privateChat = (speakerId: string): PartnerMessageInput => ({ speakerId, conversationType: 'private' });
 
 test('a new message from the partner in any channel clears pending outreach', () => {
   const progress: PartnerProgress = {};
   const contacts = createPartnerContact({ progress, timeZone: 'Asia/Taipei', accounts: () => new Set(['qq:42', 'wechat:friend']) });
-  contacts.receive('wechat:friend', '早一点', 1_000);
-  contacts.receive('qq:42', '最新一条', 3_000);
-  contacts.receive('qq:99', '另一个群成员', 4_000);
-  contacts.receive('qq:42', '延迟到达的旧消息', 2_000);
+  contacts.receive(privateChat('wechat:friend'), '早一点', 1_000);
+  contacts.receive(privateChat('qq:42'), '最新一条', 3_000);
+  contacts.receive(privateChat('qq:99'), '另一个群成员', 4_000);
+  contacts.receive(privateChat('qq:42'), '延迟到达的旧消息', 2_000);
   assert.deepEqual(contacts.latest(7_000), { at: 3_000, text: '最新一条', channel: 'QQ' });
   contacts.sent('微信', '那你晚上想吃什么', 3_500);
   assert.equal(progress.unansweredPings, 1);
-  contacts.receive('qq:99', '旁人刚发的消息', 4_000);
-  contacts.receive('qq:42', '延迟到达的旧消息', 2_000);
+  contacts.receive(privateChat('qq:99'), '旁人刚发的消息', 4_000);
+  contacts.receive(privateChat('qq:42'), '延迟到达的旧消息', 2_000);
   assert.equal(progress.unansweredPings, 1);
-  for (const [i, speakerId] of [undefined, 'wechat:friend', 'qq:42'].entries()) {
+  for (const [i, speakerId] of [undefined, privateChat('wechat:friend'), privateChat('qq:42')].entries()) {
     const at = 6_000 + 2_000 * i;
     contacts.sent('QQ', '还在吗', at - 500);
     contacts.receive(speakerId, '我又说了一句', at);
@@ -31,10 +33,69 @@ test('a new message from the partner in any channel clears pending outreach', ()
   }
 });
 
+test('only a private chat with the partner updates the contact state; a group never does, even when it calls her', () => {
+  const progress: PartnerProgress = {};
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']) });
+  contacts.receive(privateChat('wechat:friend'), '私聊一句', 1_000);
+  contacts.sent('微信', '回你', 1_500);
+  assert.equal(progress.unansweredPings, 1);
+
+  const groupLines = [
+    { speakerId: 'wechat:friend', conversationType: 'group' as const },
+    { speakerId: 'qq:42', conversationType: 'group' as const, mentionIds: ['qq:bot'] },
+  ];
+  for (const identity of groupLines) contacts.receive(identity, '群里说的', 3_000);
+  assert.deepEqual(contacts.latest(7_000), { at: 1_000, text: '私聊一句', channel: '微信' });
+  assert.equal(progress.unansweredPings, 1, 'a group line never answers her outreach');
+
+  contacts.receive(privateChat('wechat:friend'), '私聊回了', 4_000);
+  assert.equal(progress.unansweredPings, 0);
+  contacts.receive(privateChat('wechat:stranger'), '陌生人的私聊', 5_000);
+  assert.deepEqual(contacts.latest(7_000), { at: 4_000, text: '私聊回了', channel: '微信' });
+});
+
+test('old contact state is cleaned once: only native input stays, and a clean state is never cleared again', t => {
+  const progress: PartnerProgress = {
+    unansweredPings: 2,
+    partnerContact: {
+      incoming: { dsh: { at: 1_000, text: '屋里说的' }, 'wechat:friend': { at: 3_000, text: '群里被当成私聊的一句' } },
+      outgoing: { at: 2_000, text: '我发的一句', channel: '微信' },
+    },
+  };
+  const writes: boolean[] = [];
+  const noteChanged = (received?: boolean) => { writes.push(received === true); };
+  const accounts = () => new Set(['wechat:friend']);
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts, changed: noteChanged });
+  assert.deepEqual(progress.partnerContact, {
+    incoming: { dsh: { at: 1_000, text: '屋里说的' } }, outgoing: { at: 2_000, text: '我发的一句', channel: '微信' }, version: 2,
+  }, 'the untrusted external line is dropped, DSH and her own words stay');
+  assert.deepEqual(writes, [false], 'the cleanup reaches life.json once');
+  assert.equal(progress.unansweredPings, 2, 'an unknown history never invents a new count');
+  assert.deepEqual(contacts.latest(7_000, { at: 5_000, text: '归档里的私聊', channel: '微信' }), { at: 5_000, text: '归档里的私聊', channel: '微信' }, 'a trusted private line comes back from the archive');
+
+  contacts.receive(privateChat('wechat:friend'), '真私聊', 4_000);
+  assert.deepEqual(contacts.latest(7_000), { at: 4_000, text: '真私聊', channel: '微信' });
+  assert.deepEqual(writes, [false, true], 'a real private line still updates as usual');
+
+  const reopened = createPartnerContact({ progress: JSON.parse(JSON.stringify(progress)) as PartnerProgress, timeZone: 'UTC', accounts, changed: noteChanged });
+  assert.equal(writes.length, 2, 'a clean state is left alone on every later start');
+  assert.deepEqual(reopened.latest(7_000), { at: 4_000, text: '真私聊', channel: '微信' });
+});
+
+test('a legacy partner.json is cleaned the same way', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-partner-legacy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'partner.json');
+  writeFileSync(file, JSON.stringify({ incoming: { dsh: { at: 1_000, text: '屋里说的' }, 'qq:42': { at: 2_000, text: '群里说的' } } }));
+  const progress: PartnerProgress = {};
+  createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['qq:42']), legacyFile: file });
+  assert.deepEqual(progress.partnerContact, { incoming: { dsh: { at: 1_000, text: '屋里说的' } }, version: 2 });
+});
+
 test('wake wording follows elapsed time and the world’s local clock, without repeating outreach', () => {
   const at = (clock: string) => Date.parse(`2026-12-06T${clock}:00+08:00`);
   const contacts = createPartnerContact({ timeZone: 'Asia/Taipei', accounts: () => new Set(['wechat:friend']) });
-  contacts.receive('wechat:friend', '**刚进门**。\n这一段别摘。', at('08:00'));
+  contacts.receive(privateChat('wechat:friend'), '**刚进门**。\n这一段别摘。', at('08:00'));
   const wake = (clock: string) => contacts.fact('TA', at(clock));
   assert.equal(wake('08:10'), undefined);
   assert.equal(wake('08:30'), '【TA这边】\n上次在微信收到TA的话是 30 分钟前：「刚进门。」');
@@ -48,12 +109,12 @@ test('wake wording follows elapsed time and the world’s local clock, without r
   assert.equal(wake('14:00'), '【TA这边】\n离TA上次说话已经过了 6 小时，前面发的话一直空着没回音，屋里静悄悄的。');
   assert.match(wake('20:00')!, /12 小时，前面发的话一直空着没回音/);
   assert.equal(wake('20:01'), '【TA这边】\n距上次收到TA的话过了 12 小时，前面发的话还没回音，屋里挺安静的。');
-  contacts.receive('wechat:friend', '晚一点再聊', at('22:00'));
+  contacts.receive(privateChat('wechat:friend'), '晚一点再聊', at('22:00'));
   contacts.sent('QQ', '你忙完了吗', at('22:30'));
   assert.match(wake('23:29')!, /要不再问问？$/);
   assert.match(wake('23:30')!, /屋里挺安静的。$/);
   assert.match(wake('23:29')!, /^【TA这边】\n[^\n]+$/);
-  contacts.receive('wechat:friend', '早呀', at('22:00') + 9 * 3_600_000);
+  contacts.receive(privateChat('wechat:friend'), '早呀', at('22:00') + 9 * 3_600_000);
   contacts.sent('QQ', '早', at('22:00') + 9.5 * 3_600_000 - 60_000);
   assert.match(contacts.fact('TA', at('22:00') + 10 * 3_600_000 - 1)!, /屋里挺安静的。$/);
   assert.match(contacts.fact('TA', at('22:00') + 10 * 3_600_000)!, /要不再问问？$/);

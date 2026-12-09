@@ -317,7 +317,7 @@ test('the independent WeChat endpoint authenticates and validates before enterin
   const { ctx, root, cleanup } = await hostFixture(t, () => { calls++; return textResponse('已收到'); });
   const agent = (await ctx.agents.create({ sessionId: SessionId('home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
   const file = join(root, 'wechat.json');
-  const channel = createWechatModule({ ctx, file, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], receipt: async receipt => { receipts.push(receipt); }, partnerMessage: (who, text, sentAt) => { partnerMessages.push([who.speakerId, text, sentAt]); } });
+  const channel = createWechatModule({ ctx, file, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], receipt: async receipt => { receipts.push(receipt); }, partnerMessage: (who, text, sentAt) => { partnerMessages.push([who, text, sentAt]); } });
   channel.start(); cleanup.push(channel.stop);
   assert.equal(agent.ctx.tools.get('wechat_send', agent), undefined, 'without inWorld only the explicitly requested home receives tools');
   const other = (await ctx.agents.create({ sessionId: SessionId('other'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -346,7 +346,7 @@ test('the independent WeChat endpoint authenticates and validates before enterin
   const response = await request({ text: 'hello', identity, sentAt });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).text, '');
-  assert.deepEqual(partnerMessages, [[identity.speakerId, 'hello', sentAt]]);
+  assert.deepEqual(partnerMessages, [[identity, 'hello', sentAt]], 'the observer gets the whole identity, so a group can be told apart from a private chat');
   const lastUser = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.source.kind === 'user');
   assert.ok(lastUser?.type === 'user/message' && 'sentAt' in lastUser.data.source);
   assert.equal(lastUser.data.source.sentAt, sentAt);
