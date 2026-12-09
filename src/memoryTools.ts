@@ -113,11 +113,12 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       description: [
         'Search past conversations, diary entries, and wiki pages. ',
         'When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. ',
-        'Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text.',
+        'Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text. ',
+        'Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
       ].join(''),
       parameters: {
         query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
-        linkedTo: { type: 'string' }, order: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' },
+        linkedTo: { type: 'string' }, order: { type: 'string' }, cursor: { type: 'string' },
       },
       output,
       execute: async input => {

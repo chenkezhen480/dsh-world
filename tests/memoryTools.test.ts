@@ -45,10 +45,13 @@ test('the memory tools reach every world session with no life line at all, not o
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests[0]!), ['memory_find', 'memory_image', 'memory_read']);
+  const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
   assert.equal(
-    s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!.description,
-    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text.',
+    find.description,
+    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
   );
+  const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
+  assert.ok(!('limit' in properties), 'the page size belongs to the program, so the schema never offers limit');
   const found = JSON.parse(lastToolResult(s.requests[1]!));
   assert.equal(found.items[0].kind, 'conversation'); assert.equal(found.coverage, undefined, 'a ready index adds nothing to the result'); assert.equal(found.items[0].text, '我们聊过潮汐');
   const read = JSON.parse(lastToolResult(s.requests[2]!));
@@ -74,29 +77,32 @@ test('her memory block names the partner’s own WeChat as the partner and, with
 });
 
 test('invalid arguments and unreadable refs come back as tool errors, not as empty results', async t => {
-  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { limit: 1000 }) : index === 1 ? call('memory_read', { ref: 'nonsense' }) : textResponse('好'));
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { kinds: ['nowhere'] }) : index === 1 ? call('memory_read', { ref: 'nonsense' }) : textResponse('好'));
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
-  assert.match(lastToolResult(s.requests[1]!), /limit 必须是 1 到 8 的整数/);
+  assert.match(lastToolResult(s.requests[1]!), /kinds 只能是/);
   assert.match(lastToolResult(s.requests[2]!), /引用无效/);
 });
 
 test('after a source changes, both pagination and the old reference tell how to start again', async t => {
   let ref: string;
   const s = await setup(t, (request, index) => {
-    if (index === 0) return call('memory_find', { limit: 1 });
+    if (index === 0) return call('memory_find', {});
     if (index === 1) {
       const page = JSON.parse(lastToolResult(request));
       ref = page.items[0].ref;
       return (async function* () {
         await s.store.updateRecord('second', () => ({ content: '改过了' }));
-        yield* call('memory_find', { limit: 1, cursor: page.nextCursor }, 'older');
+        yield* call('memory_find', { cursor: page.nextCursor }, 'older');
       })();
     }
     if (index === 2) return call('memory_read', { ref });
     return textResponse('好');
   });
-  await s.store.commitRecords([record('first', { occurredAt: '2026-11-25T12:00:00Z' }), record('second', { occurredAt: '2026-11-26T12:00:00Z' })]);
+  await s.store.commitRecords([
+    record('first', { occurredAt: '2026-11-25T12:00:00Z' }), record('second', { occurredAt: '2026-11-26T12:00:00Z' }),
+    ...Array.from({ length: 8 }, (_, i) => record(`older${i}`, { occurredAt: `2026-11-0${i + 1}T12:00:00Z` })),
+  ]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.match(lastToolResult(s.requests[2]!), /去掉 cursor.*重新/);
@@ -140,10 +146,10 @@ test('stopping the world takes the tools away and starting again registers them 
   await again.stop();
 });
 
-test('a lookup returns complete items, caps each page at eight, and says exactly how many are left', async t => {
+test('a lookup returns complete items, always eight per page whatever limit the caller sends, and says exactly how many are left', async t => {
   const s = await setup(t, (request, index) => {
     if (index === 0) return call('memory_find', { query: '潮汐' });
-    if (index <= 2) return call('memory_find', { query: '潮汐', limit: 3, cursor: JSON.parse(lastToolResult(request)).nextCursor }, `find-${index}`);
+    if (index === 1) return call('memory_find', { query: '潮汐', limit: 3, cursor: JSON.parse(lastToolResult(request)).nextCursor }, 'find-1');
     return textResponse('好');
   });
   const content = `潮汐${'很长'.repeat(300)}。最后一句。`;
@@ -151,14 +157,17 @@ test('a lookup returns complete items, caps each page at eight, and says exactly
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   const found = JSON.parse(lastToolResult(s.requests[1]!));
-  const second = JSON.parse(lastToolResult(s.requests[2]!));
-  const last = JSON.parse(lastToolResult(s.requests[3]!));
-  assert.deepEqual([found, second, last].map(page => [page.items.length, page.remaining]), [[8, 4], [3, 1], [1, 0]]);
+  const rest = JSON.parse(lastToolResult(s.requests[2]!));
+  assert.deepEqual([found, rest].map(page => [page.items.length, page.remaining]), [[8, 4], [4, 0]]);
   assert.ok(found.nextCursor);
   assert.match(found.note, /还有 4 条.*cursor/);
-  assert.equal(last.nextCursor, undefined);
-  assert.equal(last.note, undefined);
+  assert.equal(rest.nextCursor, undefined);
+  assert.equal(rest.note, undefined);
   assert.equal(found.items[0].text, content);
+  const all = await s.memory.find({ query: '潮汐' });
+  assert.deepEqual([...found.items, ...rest.items].map((item: { ref: string }) => item.ref), all.items.map(item => item.ref), 'page by page, nothing repeated or skipped');
+  const legacy = await s.memory.findText({ query: '潮汐', limit: 3 });
+  assert.deepEqual([legacy.items.length, legacy.remaining], [8, 4], 'a limit from an older caller changes nothing');
   for (const key of ['sourceId', 'timeBasis', 'current', 'search']) assert.ok(!(key in found.items[0]) && !(key in found), key);
 });
 
