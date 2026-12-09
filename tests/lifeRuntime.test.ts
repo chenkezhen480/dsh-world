@@ -1124,7 +1124,7 @@ test('partner outreach persists, and the alarm state reads the live alarm withou
   });
   contact = s.life.contact!;
   await s.start();
-  contact.receive('wechat:friend', '这道题还没讲完', s.clock.now.getTime() - 1_000);
+  contact.receive({ speakerId: 'wechat:friend', conversationType: 'private' }, '这道题还没讲完', s.clock.now.getTime() - 1_000);
   contact.sent('微信', '你想从哪儿接着讲？', s.clock.now.getTime());
   const fallback = s.store.read().alarm;
   assert.equal(s.life.alarmState(), '【我的闹钟】\n下次提醒：2026-10-24 09:00（默认早晨提醒）');
@@ -1138,7 +1138,7 @@ test('partner outreach persists, and the alarm state reads the live alarm withou
   assert.match(text, /【阿明这边】\n上次在微信收到阿明的话是 30 分钟前；30 分钟前发过一句，还没回。要不再问问？/);
   assert.doesNotMatch(text, /这道题还没讲完|你想从哪儿接着讲|第 \d+ 次/);
   assert.equal(s.store.read().unansweredPings, 1);
-  contact.receive('qq:42', '从头讲吧', s.clock.now.getTime());
+  contact.receive({ speakerId: 'qq:42', conversationType: 'private' }, '从头讲吧', s.clock.now.getTime());
   assert.equal(s.store.read().unansweredPings, 0);
 });
 test('the alarm state says what is set and what for; nothing set, no thought, already due, and a stopped life line', async t => {
@@ -1363,7 +1363,7 @@ test('room silence is cleared by partner input or plan_next and stays silent at 
   home.followup(userMessage('等会儿聊')); await s.idle();
   assert.ok(s.store.read().roomSilence);
   s.timers.advance(15 * 60_000); await s.idle();
-  contact.receive('wechat:friend', '我转微信了', s.clock.now.getTime());
+  contact.receive({ speakerId: 'wechat:friend', conversationType: 'private' }, '我转微信了', s.clock.now.getTime());
   assert.equal(s.store.read().roomSilence, undefined);
   const afterWechat = s.requests.length;
   s.timers.advance(20 * 60_000); await s.idle();

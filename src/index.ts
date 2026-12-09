@@ -451,7 +451,7 @@ export function apply(ctx: Context, config: Config): void {
           current.contact?.queuedWechat(id, text, Date.now());
         },
         partnerMessage(identity, text, sentAt) {
-          if (life === current) current.contact?.receive(identity.speakerId, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
+          if (life === current) current.contact?.receive(identity, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
         },
         async receipt(receipt) {
           await recorder.receipt(receipt);
@@ -488,7 +488,7 @@ export function apply(ctx: Context, config: Config): void {
           roomDir: options.roomDir,
           isHome: id => current.isHome(id),
           sessionKey: id => store.channelKey(id),
-          partnerMessage(identity, text, at) { if (life === current) current.contact?.receive(identity.speakerId, text, at); },
+          partnerMessage(identity, text, at) { if (life === current) current.contact?.receive(identity, text, at); },
           partnerSent(text, at, proactive) { if (life === current) current.contact?.sent('QQ', text, at, proactive); },
           // `none` keeps private test traffic out of her real home; `owner` only binds the owner's private QQ chat.
           home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner())

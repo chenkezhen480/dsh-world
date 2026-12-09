@@ -187,13 +187,13 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   function lastSequence(): number {
     return Number(db.prepare('SELECT COALESCE(MAX(sequence),0) AS n FROM records').get()?.n);
   }
-  /** Backfill archived DSH/bridge input and recognized external speakers. Legacy QQ group batches mix speakers. */
+  /** Backfill archived DSH/bridge input and recognized external speakers, private chats only. Legacy QQ group batches mix speakers. */
   function latestPartnerMessage(accounts: ReadonlySet<string>, now: Date): PartnerWords | undefined {
     const row = db.prepare(`SELECT body, COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime
       FROM records WHERE messageTime<=? AND json_extract(body,'$.role')='user'
       AND ((json_extract(body,'$.channel') IS NULL AND json_extract(body,'$.speakerId') IS NULL)
-        OR (json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))
-          AND NOT (json_extract(body,'$.channel') IS 'qq' AND json_extract(body,'$.conversationType') IS 'group')))
+        OR (json_extract(body,'$.channel') IN ('qq','wechat') AND json_extract(body,'$.conversationType')='private'
+          AND json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))))
       ORDER BY messageTime DESC, recordId DESC LIMIT 1`).get(now.toISOString(), JSON.stringify([...accounts]));
     if (!row) return;
     const record = JSON.parse(String(row.body)) as ConversationRecord;

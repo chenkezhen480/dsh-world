@@ -26,14 +26,15 @@ test('the archived latest private partner message is sorted by sender time when 
   const s = await setup(t); const store = s.open();
   await store.commitRecords([
     record('late', { speakerId: 'qq:42', role: 'user', occurredAt: '2026-10-23T15:10:00.000Z', sentAt: '2026-10-23T15:00:00.000Z', content: '晚到的旧话' }),
-    record('latest', { channel: 'wechat', speakerId: 'wechat:friend', role: 'user', occurredAt: '2026-10-23T15:03:00.000Z', sentAt: '2026-10-23T15:02:00.000Z', content: '最新原话' }),
+    record('latest', { channel: 'wechat', conversationType: 'private', speakerId: 'wechat:friend', role: 'user', occurredAt: '2026-10-23T15:03:00.000Z', sentAt: '2026-10-23T15:02:00.000Z', content: '最新原话' }),
     record('unknown', { speakerId: 'qq:99', role: 'user', occurredAt: '2026-10-23T15:11:00.000Z' }),
     record('outbound', { speakerId: 'qq:42', role: 'assistant', occurredAt: '2026-10-23T15:12:00.000Z' }),
     record('legacyGroup', { channel: 'qq', speakerId: 'qq:42', role: 'user', conversationType: 'group', occurredAt: '2026-10-23T15:13:00.000Z' }),
+    record('wechatGroup', { channel: 'wechat', speakerId: 'wechat:friend', role: 'user', conversationType: 'group', occurredAt: '2026-10-23T15:13:30.000Z', content: '群里说的' }),
     record('native', { role: 'user', occurredAt: '2026-10-23T15:01:00.000Z', content: '以前在家说的话' }),
   ]);
   assert.deepEqual(store.latestPartnerMessage(new Set(['qq:42', 'wechat:friend']), new Date('2026-10-23T15:14:00.000Z')),
-    { text: '最新原话', at: Date.parse('2026-10-23T15:02:00.000Z'), channel: '微信' });
+    { text: '最新原话', at: Date.parse('2026-10-23T15:02:00.000Z'), channel: '微信' }, 'a newer group line never becomes her last words, and an untyped legacy line stays unknown');
   assert.deepEqual(store.latestPartnerMessage(new Set(), new Date('2026-10-23T15:14:00.000Z')),
     { text: '以前在家说的话', at: Date.parse('2026-10-23T15:01:00.000Z'), channel: '屋子里' });
 });
