@@ -168,30 +168,47 @@
       return h('dl', { className: 'dw-kv' }, rows.filter(Boolean).map(function (row, i) { return [h('dt', { key: 'k' + i }, row[0]), h('dd', { key: 'v' + i }, row[1])] }))
     }
 
+    /** 活动记录一页固定 10 条，只影响控制台显示，接口仍给整天的记录。 */
+    var ACTIVITY_PAGE = 10
     function Activity(props) {
       var days = props.days, zone = props.zone
       var dayState = useState(days[0] || ''), day = dayState[0], setDay = dayState[1]
       var outsideState = useState(false), outside = outsideState[0], setOutside = outsideState[1]
       var rowsState = useState([]), rows = rowsState[0], setRows = rowsState[1]
+      var pageState = useState(0), page = pageState[0], setPage = pageState[1]
       var errState = useState(null), err = errState[0], setErr = errState[1]
       useEffect(function () {
         if (!day) return
         var alive = true
         api('activity?day=' + encodeURIComponent(day) + (outside ? '&outside=1' : '')).then(
-          function (r) { if (alive) { setRows(r); setErr(null) } },
-          function (e) { if (alive) { setRows([]); setErr(String(e.message || e)) } })
+          function (r) {
+            if (!alive) return
+            setRows(r); setErr(null)
+            // 刷新后数据可能变少：页码不动，只把它收回最后一页。
+            setPage(function (current) { return Math.min(current, Math.max(0, Math.ceil(r.length / ACTIVITY_PAGE) - 1)) })
+          },
+          function (e) { if (alive) { setRows([]); setErr(String(e.message || e)); setPage(0) } })
         return function () { alive = false }
       }, [day, outside, props.tick])
+      var pages = Math.max(1, Math.ceil(rows.length / ACTIVITY_PAGE))
+      var at = Math.min(page, pages - 1)
+      var shown = rows.slice(at * ACTIVITY_PAGE, (at + 1) * ACTIVITY_PAGE)
+      function chooseDay(value) { setDay(value); setPage(0) }
+      function chooseOutside(checked) { setOutside(checked); setPage(0) }
       return h(Card, { title: '活动记录' },
         days.length === 0 ? h('div', { className: 'dw-muted' }, '还没有活动记录') : h('div', null,
-          h('select', { value: day, onChange: function (e) { setDay(e.target.value) } }, days.map(function (d) { return h('option', { key: d, value: d }, d) })),
-          ' ', h('label', { className: 'dw-muted' }, h('input', { type: 'checkbox', checked: outside, onChange: function (e) { setOutside(e.target.checked) } }), ' 只看房间外'),
+          h('select', { value: day, onChange: function (e) { chooseDay(e.target.value) } }, days.map(function (d) { return h('option', { key: d, value: d }, d) })),
+          ' ', h('label', { className: 'dw-muted' }, h('input', { type: 'checkbox', checked: outside, onChange: function (e) { chooseOutside(e.target.checked) } }), ' 只看房间外'),
           err ? h('div', { className: 'dw-bad' }, '读取失败：' + err) : null,
           h('table', { className: 'dw-activity' },
             h('colgroup', null, h('col', { style: { width: 48 } }), h('col', { style: { width: '22%' } }), h('col'), h('col', { style: { width: 40 } }), h('col', { style: { width: 64 } })),
-            h('tbody', null, rows.map(function (r) {
+            h('tbody', null, shown.map(function (r) {
             return h('tr', { key: r.callId + r.time }, h('td', { className: 'dw-muted' }, clock(r.time, zone)), h('td', null, r.tool), h('td', { title: r.summary }, h('div', { className: 'dw-clamp' }, r.summary)), h('td', { className: 'dw-bad' }, r.status === 'error' ? '失败' : ''), h('td', { className: r.outside ? 'dw-bad' : 'dw-muted' }, (r.gapBefore ? '（此前有缺口）' : '') + (r.outside ? '房间外' : '')))
-          })))))
+          }))),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', disabled: at === 0, onClick: function () { setPage(at - 1) } }, '上一页'),
+            h('span', { className: 'dw-muted' }, '共 ' + rows.length + ' 条 · 第 ' + (at + 1) + ' / ' + pages + ' 页'),
+            h('button', { className: 'dw-btn', disabled: at >= pages - 1, onClick: function () { setPage(at + 1) } }, '下一页'))))
     }
     function Diary(props) {
       var pageState = useState(null), page = pageState[0], setPage = pageState[1]
