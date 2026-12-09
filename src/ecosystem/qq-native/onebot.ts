@@ -2,7 +2,7 @@
 // 不再依赖外部 @snowluma/sdk，编解码见 ./onebot-codec.ts，WebSocket 客户端见 ./onebot-ws.ts。
 
 import { openAsBlob } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
@@ -125,6 +125,44 @@ async function sendLocalFile(bot: OneBotWsClient, kind: 'group' | 'private', tar
       });
     }
   }
+}
+
+const MAX_INLINE_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_INLINE_RECORD_BYTES = 10 * 1024 * 1024;
+const REMOTE_OR_DATA_URI = /^(?:https?|base64|file):/i;
+const NON_ASCII_OR_SPACE = /[^\x20-\x7e]|\s/;
+
+/**
+ * Converts local image/voice paths into `base64://` data URIs so non-ASCII paths
+ * (e.g. `room\画\xxx.png`), spaces, or long Windows paths work reliably over OneBot WS.
+ * Falls back to the original value if the file cannot be read or exceeds size limits.
+ */
+async function prepareSegments(parts: Loose, log: (level: string, message: string) => void): Promise<OneBotSegment[]> {
+  const segments = buildSegments(parts);
+  for (const seg of segments) {
+    if (seg.type !== 'image' && seg.type !== 'record') continue;
+    const rawFile = String(seg.data?.file ?? '').trim();
+    if (!rawFile || REMOTE_OR_DATA_URI.test(rawFile)) continue;
+    if (seg.type === 'record' && !NON_ASCII_OR_SPACE.test(rawFile)) {
+      // Still convert local regular record files within limit so remote servers can read them too,
+      // while missing/virtual test paths fall through cleanly in catch.
+    }
+    const limit = seg.type === 'image' ? MAX_INLINE_IMAGE_BYTES : MAX_INLINE_RECORD_BYTES;
+    try {
+      const abs = resolve(rawFile);
+      const info = await stat(abs);
+      if (!info.isFile()) continue;
+      if (info.size > limit) {
+        log('warn', `本地${seg.type === 'image' ? '图片' : '语音'}超过 ${Math.round(limit / (1024 * 1024))}MB，保持原路径发送：${abs}`);
+        continue;
+      }
+      const buf = await readFile(abs);
+      seg.data = { ...seg.data, file: `base64://${buf.toString('base64')}` };
+    } catch {
+      // Virtual paths in unit tests or remote file IDs keep original string.
+    }
+  }
+  return segments;
 }
 
 function splitFiles(parts: Loose): { rest: Loose; files: Loose[] } {
@@ -261,7 +299,7 @@ export function createBridge(options: Loose) {
       let messageId = '';
       const hasText = Array.isArray(rest) ? rest.length > 0 : Boolean(rest);
       if (hasText) {
-        const segments = buildSegments(rest);
+        const segments = await prepareSegments(rest, log);
         const result = kind === 'group'
           ? await bot.call('send_group_msg', { group_id: targetId, message: segments }, SEND_TIMEOUT_MS)
           : await bot.call('send_private_msg', { user_id: targetId, message: segments }, SEND_TIMEOUT_MS);

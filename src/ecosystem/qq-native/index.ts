@@ -32,6 +32,10 @@ const MAX_INCOMING = 2_000;
 const SEEN_LIMIT = 500;
 /** The pause between the messages one answer is split into. */
 const SPLIT_PAUSE_MS = 600;
+/** Extra pause around media parts (images/voice/video/files) to avoid QQ rate-limiting or dropped second images. */
+const MEDIA_SPLIT_PAUSE_MS = 1_200;
+const hasMediaPart = (parts: string | QqPart[]): boolean => Array.isArray(parts)
+  && parts.some(part => part.type === 'image' || part.type === 'record' || part.type === 'video' || part.type === 'file');
 /** How `segmentsToText` writes a voice clip and a quote; QQ ids can be negative. */
 const VOICE_MARK = /\[语音(?: file=[^\]]*)?\]/;
 const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
@@ -565,10 +569,14 @@ export function createQqNativeModule(deps: {
     return until && Date.now() < Date.parse(until) ? until : null;
   };
 
+  let lastSendMessageId = '';
+  let deliverySeq = 0;
+
   async function sendNow({ kind, target, parts }: Outgoing): Promise<void> {
     if (!client) throw new Error('QQ 通道没连上');
     const sent = await (kind === 'group' ? client.sendGroup(target, parts) : client.sendPrivate(target, parts));
-    if (sent?.messageId) sentIds.add(String(sent.messageId));
+    lastSendMessageId = sent?.messageId ? String(sent.messageId) : '';
+    if (lastSendMessageId) sentIds.add(lastSendMessageId);
     stats.sent += 1;
   }
 
@@ -669,20 +677,43 @@ export function createQqNativeModule(deps: {
         deps.logger.warn(`QQ 合并转发没能确认：${errorText(error)}`);
       }
     }
+    const deliveryId = `dlv-${++deliverySeq}`;
+    const deliveredIds: string[] = [];
+    let queuedCount = 0;
+    let failedCount = 0;
+    let prevHasMedia = false;
     for (const [index, planned] of messages.entries()) {
       const { parts, refused } = roomFilesOnly(planned, deps.roomDir);
       if (refused.length) {
         confirmed = false;
+        failedCount += 1;
         stats.lastError = `只能发她房间里的文件，这些没发：${refused.join('、')}`;
         deps.logger.warn(`QQ ${stats.lastError}`);
       }
       if (!parts.length) continue;
       attempted = true;
-      if (index) await pause(SPLIT_PAUSE_MS);
+      const currentHasMedia = hasMediaPart(parts);
+      if (index) await pause((prevHasMedia || currentHasMedia) ? MEDIA_SPLIT_PAUSE_MS : SPLIT_PAUSE_MS);
+      prevHasMedia = currentHasMedia;
       const queuedBefore = outbox.size;
-      if (!await outbox.send({ ...destination, parts })) {
+      lastSendMessageId = '';
+      if (await outbox.send({ ...destination, parts })) {
+        deliveredIds.push(lastSendMessageId || '(ok)');
+      } else {
         confirmed = false;
-        if (outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+        if (outbox.size > queuedBefore) {
+          queuedCount += 1;
+          deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+        } else {
+          failedCount += 1;
+        }
+      }
+    }
+    if (messages.length > 1 || !confirmed || messages.some(hasMediaPart)) {
+      if (confirmed) {
+        deps.logger.info(`QQ 出站确认 [${deliveryId}] ${kind}:${target} 共 ${messages.length} 段全部送达（messageIds=[${deliveredIds.join(', ')}]）`);
+      } else if (attempted) {
+        deps.logger.warn(`QQ 出站未完全送达 [${deliveryId}] ${kind}:${target} 成功 ${deliveredIds.length}/${messages.length} 段（排队 ${queuedCount}，失败/跳过 ${failedCount}，lastError=${stats.lastError ?? '无'}）`);
       }
     }
     for (const sticker of plan.stickers) {
@@ -1147,8 +1178,18 @@ export function createQqNativeModule(deps: {
     }
   }
 
+  function isForwardableOwnSource(source: unknown): boolean {
+    if (!source || typeof source !== 'object') return false;
+    const record = source as Record<string, unknown>;
+    const kind = typeof record.kind === 'string' ? record.kind : '';
+    if (kind === 'schedule' || kind === 'subagent' || kind === 'tool-jobs') return true;
+    if (kind.includes('subagent')) return true;
+    if (kind !== 'user' && !kind.startsWith('dsh-world-') && (record.subagentId != null || record.subagent != null)) return true;
+    return false;
+  }
+
   /**
-   * DSH 的排程执行结果可按设置推给 QQ 主人。生活线里的随口话留在家里，QQ 来信原路回复。
+   * DSH 的排程、子代理与后台任务完成结果可按设置推给 QQ 主人。生活线里的随口话留在家里，QQ 来信原路回复。
    */
   function forwardOwnTurns(): () => void {
     const turns = new Map<string, { own: boolean; said: string }>();
@@ -1158,10 +1199,13 @@ export function createQqNativeModule(deps: {
       const turn = turns.get(session.id);
       if (!turn) return;
       if (event.type === 'user/message') {
-        // A plain string: `schedule` is only in the types of newer hosts.
+        // A plain string: `schedule` / `subagent` / `tool-jobs` are host source kinds outside core types.
         const kind: string = event.data.source.kind;
-        if (kind === 'schedule') turn.own = true;
-        else if (kind === 'user' || kind === 'dsh-world-life') { turns.delete(session.id); return; }
+        if (isForwardableOwnSource(event.data.source)) turn.own = true;
+        else if (kind === 'user' || kind === 'dsh-world-life' || kind === 'dsh-world-reply-nudge' || kind === 'dsh-world-outside') {
+          turns.delete(session.id);
+          return;
+        }
       }
       if (event.type === 'assistant/message') {
         const { content } = event.data.message;

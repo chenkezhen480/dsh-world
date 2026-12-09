@@ -11,11 +11,12 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
+import { isSilentReply, MAX_MESSAGE_CHARS, planReply, splitLongText, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
 import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
-import { OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
+import { createBridge, OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
+import { WebSocketServer } from 'ws';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 const settle = (ms = 300) => new Promise(resolve => setTimeout(resolve, ms));
@@ -970,4 +971,91 @@ test('switching off automatic replies during a turn also cancels stickers and Qz
   assert.deepEqual(qq.transport.sent, []);
   assert.deepEqual(qq.transport.stickers, []);
   assert.deepEqual(qq.transport.posts, []);
+});
+
+test('planReply splits overlong single-newline text within MAX_MESSAGE_CHARS without losing content', () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `第${i + 1}段：这是一条用于验证超长文本自动拆条的测试句子，包含完整标点。`);
+  const longText = lines.join('\n');
+  assert.ok(Array.from(longText).length > MAX_MESSAGE_CHARS);
+  const plan = planReply(longText);
+  assert.ok(plan.messages.length >= 2);
+  for (const msg of plan.messages) {
+    assert.equal(typeof msg, 'string');
+    assert.ok(Array.from(msg as string).length <= MAX_MESSAGE_CHARS);
+  }
+  assert.equal(plan.messages.join('\n'), longText);
+  assert.deepEqual(splitLongText('短句不变'), ['短句不变']);
+});
+
+test('subagent and tool-jobs completion turns forward to ownerQQ when forwardOwn is enabled', async t => {
+  let seq = 0;
+  const qq = await channel(t, () => `后台任务第 ${++seq} 次完成汇报`, { ownerQQ: '100', forwardOwn: true });
+  qq.agent.followup(createUserMessage({ source: { kind: 'subagent' } as never, content: [{ type: 'text', text: '资料整理完啦' }] }));
+  await qq.agent.whenIdle();
+  qq.agent.followup(createUserMessage({ source: { kind: 'tool-jobs' } as never, content: [{ type: 'text', text: '后台构建完成' }] }));
+  await qq.agent.whenIdle();
+  await until(() => qq.transport.sent.length === 2, 'subagent and tool-jobs replies forwarded');
+  assert.deepEqual(qq.transport.sent, [
+    { to: '100', parts: '后台任务第 1 次完成汇报' },
+    { to: '100', parts: '后台任务第 2 次完成汇报' },
+  ]);
+
+  const qqOff = await channel(t, '静默留家', { ownerQQ: '100', forwardOwn: false });
+  qqOff.agent.followup(createUserMessage({ source: { kind: 'subagent' } as never, content: [{ type: 'text', text: '后台完成' }] }));
+  await qqOff.agent.whenIdle();
+  await settle(300);
+  assert.deepEqual(qqOff.transport.sent, []);
+});
+
+test('consecutive image chunks in a reply deliver both images in order without dropping the second', async t => {
+  const roomDir = mkdtempSync(join(tmpdir(), 'dsh-multi-img-'));
+  t.after(() => rmSync(roomDir, { recursive: true, force: true }));
+  mkdirSync(join(roomDir, '画'), { recursive: true });
+  const img1 = join(roomDir, '画', '第一张.png');
+  const img2 = join(roomDir, '画', '第二张.png');
+  writeFileSync(img1, 'png1');
+  writeFileSync(img2, 'png2');
+  const qq = await channel(t, `[[img:画/第一张.png]]\n\n[[img:画/第二张.png]]`, {}, 0, { roomDir });
+  qq.transport.private(incoming());
+  await until(() => qq.transport.sent.length === 2, 'both images delivered');
+  assert.deepEqual(qq.transport.sent[0]!.parts, [{ type: 'image', file: realpathSync(img1) }]);
+  assert.deepEqual(qq.transport.sent[1]!.parts, [{ type: 'image', file: realpathSync(img2) }]);
+});
+
+test('createBridge encodes local images under Chinese subdirectories to base64:// over OneBot WS', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cn-img-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, '画'), { recursive: true });
+  const imgPath = join(dir, '画', '测试图.png');
+  const payloadBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  writeFileSync(imgPath, payloadBytes);
+
+  const calls: Array<{ action: string; params: Record<string, unknown> }> = [];
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  if (!wss.address()) await new Promise<void>(resolve => wss.once('listening', () => resolve()));
+  wss.on('connection', ws => {
+    ws.on('message', raw => {
+      const msg = JSON.parse(String(raw)) as { action: string; params: Record<string, unknown>; echo: string };
+      calls.push({ action: msg.action, params: msg.params });
+      ws.send(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 9001 }, echo: msg.echo }));
+    });
+  });
+  const addr = wss.address() as { port: number };
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${addr.port}`, sendDelayMs: 0 });
+  t.after(async () => {
+    await bridge.stop();
+    for (const client of wss.clients) client.terminate();
+    await new Promise<void>(resolve => wss.close(() => resolve()));
+  });
+  await bridge.start();
+  await until(() => bridge.getState() === 'online', 'bridge connected');
+
+  const res = await bridge.sendPrivate('100', [{ type: 'image', file: imgPath }]);
+  assert.equal(res.messageId, '9001');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.action, 'send_private_msg');
+  assert.deepEqual(calls[0]!.params.message, [
+    { type: 'image', data: { file: `base64://${payloadBytes.toString('base64')}` } },
+  ]);
+  await bridge.stop();
 });

@@ -146,6 +146,65 @@ function shieldFencedCode(input: string) {
  * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
+export const MAX_MESSAGE_CHARS = 1_500;
+
+/**
+ * Splits an overlong plain-text reply into chunks within `limit` Unicode code points,
+ * preferring newline boundaries, then sentence punctuation/whitespace.
+ */
+export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS): string[] {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return [text];
+  const chunks: string[] = [];
+  let current = '';
+  let currentLen = 0;
+  const pushCurrent = () => {
+    const trimmed = current.trim();
+    if (trimmed) chunks.push(trimmed);
+    current = '';
+    currentLen = 0;
+  };
+  for (const line of text.split('\n')) {
+    const lineChars = Array.from(line);
+    const sepLen = current ? 1 : 0;
+    if (currentLen + sepLen + lineChars.length <= limit) {
+      current = current ? `${current}\n${line}` : line;
+      currentLen += sepLen + lineChars.length;
+      continue;
+    }
+    if (current) pushCurrent();
+    if (lineChars.length <= limit) {
+      current = line;
+      currentLen = lineChars.length;
+      continue;
+    }
+    let pos = 0;
+    while (pos < lineChars.length) {
+      const remaining = lineChars.length - pos;
+      if (remaining <= limit) {
+        current = lineChars.slice(pos).join('');
+        currentLen = remaining;
+        break;
+      }
+      const floor = pos + Math.floor(limit * 0.6);
+      let cut = pos + limit;
+      for (let i = pos + limit; i >= floor; i--) {
+        const ch = lineChars[i - 1]!;
+        if ('。！？!?；;\n '.includes(ch)) {
+          cut = i;
+          break;
+        }
+      }
+      const piece = lineChars.slice(pos, cut).join('').trim();
+      if (piece) chunks.push(piece);
+      pos = cut;
+      while (pos < lineChars.length && lineChars[pos] === ' ') pos += 1;
+    }
+  }
+  pushCurrent();
+  return chunks.length ? chunks : [text];
+}
+
 export function planReply(raw: string): ReplyPlan {
   const code = shieldFencedCode(raw);
   const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
@@ -220,9 +279,17 @@ export function planReply(raw: string): ReplyPlan {
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
   }
+  const restoredMessages: ReplyPlan['messages'] = [];
+  for (const message of messages) {
+    if (typeof message === 'string') {
+      const restored = code.restore(message);
+      for (const piece of splitLongText(restored)) restoredMessages.push(piece);
+    } else {
+      restoredMessages.push(message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part));
+    }
+  }
   return {
-    messages: messages.map(message => typeof message === 'string' ? code.restore(message)
-      : message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part)),
+    messages: restoredMessages,
     stickers, qzone,
     forwards: forwards.map(forward => ({ ...forward, content: code.restore(forward.content) })),
   };
