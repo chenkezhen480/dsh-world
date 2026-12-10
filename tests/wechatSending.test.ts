@@ -48,6 +48,24 @@ test('a second adapter can claim eligible queued jobs without taking the first a
   assert.equal((await sending.poll(other))?.id, 'group');
 });
 
+test('a job whose receipt says uncertain leaves the queue for good, so it is never handed out twice', async t => {
+  // The adapter settles an uncertain reply from WeChat's own store before reporting it, exactly because of this.
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const file = join(root, 'outbox.sqlite');
+  const sending = createWechatSending({ ctx, file, worldId: 'test' });
+  cleanup.push(() => sending.stop());
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES ('only','home','only','queued',?)")
+      .run(JSON.stringify({ id: 'only', accountId: registration.accountId, chatId: 'owner', messages: words }));
+  } finally { db.close(); }
+  assert.equal((await sending.poll(registration))?.id, 'only');
+  assert.equal((await sending.poll(registration))?.id, 'only', 'a claim is still handed back to its own adapter');
+  await sending.receipt({ id: 'only', confirmed: 1, status: 'uncertain' }, registration.adapterId);
+  assert.equal(await sending.poll(registration), undefined, 'an uncertain job is never offered again');
+  assert.equal(await sending.poll({ ...registration, adapterId: '3'.repeat(32) }), undefined, 'nor to another adapter');
+});
+
 test('a cancellation awaiting an archive retry cannot be claimed by another adapter', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
   const file = join(root, 'outbox.sqlite');

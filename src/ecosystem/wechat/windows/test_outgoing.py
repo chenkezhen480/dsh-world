@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from snapshot import NotSent
-from outgoing import RecordError, deliverMessages, mediaDigestMatches, prepareMessages, serverConfirmed, stillSticker
+from outgoing import RecordError, confirmedPrefix, deliverMessages, mediaDigestMatches, prepareMessages, serverConfirmed, stillSticker
 
 
 class OutgoingTest(unittest.TestCase):
@@ -112,14 +112,43 @@ class OutgoingTest(unittest.TestCase):
                         self.assertEqual(still.convert('RGBA').getpixel((7, 7)), corner)
 
 
-    def test_a_receipt_that_cannot_be_written_is_not_reported_as_an_unknown_send(self):
-        sent = []
+    def test_a_receipt_that_cannot_be_written_still_sends_the_rest_and_says_so(self):
+        sent, counts = [], []
+        def confirm(count):
+            counts.append(count)
+            if count == 2: raise RuntimeError('disk full')
         with self.assertRaises(RecordError) as caught:
-            deliverMessages([dict(type='text', text='一'), dict(type='text', text='二')],
-                            lambda item: sent.append(item), lambda count: (_ for _ in ()).throw(RuntimeError('disk full')))
-        self.assertEqual(sent, [dict(type='text', text='一')], 'a missing record stops the batch after the message that did go out')
-        self.assertIn('已发出', str(caught.exception))
+            deliverMessages([dict(type='text', text='一'), dict(type='text', text='二'), dict(type='text', text='三')],
+                            lambda item: sent.append(item), confirm)
+        self.assertEqual(len(sent), 3, 'a missing record never drops the rest of her reply')
+        self.assertEqual(counts, [1, 2, 3], 'every message still reports its own progress')
+        self.assertIn('全部 3 条已发出', str(caught.exception))
         self.assertNotIn('未确认', str(caught.exception), 'a bookkeeping failure is not an unknown send')
+
+    def test_a_send_that_cannot_be_confirmed_says_how_much_did_go_out(self):
+        sent = []
+        def send(message):
+            if message['text'] == '三': raise RuntimeError('目标聊天尚未确认')
+            sent.append(message)
+        with self.assertRaisesRegex(RuntimeError, '前 2 条已发出') as caught:
+            deliverMessages([dict(type='text', text=n) for n in '一二三'], send, lambda _count: None)
+        self.assertRegex(str(caught.exception), '第 3/3 条发送未确认')
+        self.assertEqual(len(sent), 2)
+
+    def test_one_database_row_never_settles_two_identical_messages(self):
+        row = dict(kind=1, text='好', values=['好'])
+        same = dict(kind=1, text='好', digest=None)
+        self.assertEqual(confirmedPrefix([row], [same, same]), 1, 'one row, one message')
+        # 已记下的第一条不能被再算一次，用来证明第二条也发出去了。
+        self.assertEqual(confirmedPrefix([dict(row)], [same, same], skip=1), 0)
+        self.assertEqual(confirmedPrefix([dict(row), dict(row)], [same, same], skip=1), 1)
+        # 前缀里的那一条找不到时，整批都不认：否则后面的会把它的行当成自己的。
+        self.assertEqual(confirmedPrefix([dict(row)], [same, same], skip=1), 0)
+        self.assertEqual(confirmedPrefix([dict(row)], [same], skip=1), 0, 'skip 超出待核对范围时不猜')
+        # 图片按 MD5 认，同样一条记录只认一条消息。
+        image = dict(kind=2, text='', digest='ab' * 16)
+        png = dict(kind=2, text='', values=[f'<msg><img md5="{image["digest"]}"/></msg>'])
+        self.assertEqual(confirmedPrefix([png], [image, image]), 1)
 
 
 if __name__ == '__main__':

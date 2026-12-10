@@ -298,27 +298,32 @@ class SendingTest(unittest.TestCase):
             finally:store.close()
 
 
-    def test_an_uncertain_receipt_settles_from_wechats_own_store_without_sending_again(self):
+    def test_an_uncertain_receipt_settles_in_the_same_poll_because_the_host_never_redelivers_it(self):
+        """sending.ts hands a job out once: `nextJob` reads only `claimed` and `queued`, so an `uncertain` receipt
+        takes it out of the queue for good. Waiting for the same job to come round again would mean never checking;
+        the store is read before the receipt is reported instead."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
             store.baseline('private', 20)
             replyId = 'c' * 64
-            store.beginReply(replyId, 2, 'private', 20)
-            store.confirmReply(replyId, 1)  # the second message's confirmation timed out
-            self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='uncertain'))
             config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
-            job = dict(id=replyId, accountId='wxid_bot', chatId='private',
-                       messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')])
-            work = iter((dict(job=job), dict(job=job), {}))
-            send, receipts = Mock(), []
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')]))
+            sent = []
+            def send(_chat, item):
+                sent.append(item['text'])
+                if item['text'] == '第二句': raise RuntimeError('目标聊天尚未确认')
             send.verify = Mock(return_value=1)  # WeChat's own store already holds the second message
             try:
-                with patch('sys.stderr'):
-                    flushOutgoing(config, None, store, send, poll=lambda _config: next(work), report=lambda _file, r: receipts.append(r))
+                with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '发送未确认'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(host.dispatched, 1, 'the host never hands the same reply out again')
+                self.assertEqual(host.job['status'], 'sent', 'and it is told the truth the first time')
                 self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
-                self.assertEqual([(r['confirmed'], r['status']) for r in receipts], [(2, 'sent'), (2, 'sent')])
-                self.assertEqual(send.verify.call_count, 1, 'a settled receipt is not checked again')
-                send.assert_not_called()
+                self.assertEqual(host.receipts, [(2, 'sent')])
+                self.assertEqual(send.verify.call_count, 1, 'checked once, from the store, before the receipt went out')
+                self.assertEqual(send.verify.call_args.args[3], 1, 'only the messages after the recorded one are counted')
+                self.assertEqual(sent, ['第一句', '第二句'], 'nothing is sent twice')
             finally:
                 store.close()
 
@@ -327,23 +332,98 @@ class SendingTest(unittest.TestCase):
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
             store.baseline('private', 20)
             replyId = 'd' * 64
-            store.beginReply(replyId, 2, 'private', 20)
-            store.confirmReply(replyId, 1)
             config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
-            job = dict(id=replyId, accountId='wxid_bot', chatId='private',
-                       messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')])
-            work = iter((dict(job=job), dict(job=job), {}))
-            send, receipts = Mock(), []
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')]))
+            def send(_chat, item):
+                if item['text'] == '第二句': raise RuntimeError('目标聊天尚未确认')
             send.verify = Mock(return_value=0)  # nothing carries a server_id yet
             try:
-                with patch('sys.stderr'):
-                    flushOutgoing(config, None, store, send, poll=lambda _config: next(work), report=lambda _file, r: receipts.append(r))
+                with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '发送未确认'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(host.dispatched, 1)
+                self.assertEqual(host.job['status'], 'uncertain', 'no evidence, no claim')
                 self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='uncertain'))
-                self.assertEqual([r['status'] for r in receipts], ['uncertain', 'uncertain'])
-                self.assertEqual(send.verify.call_count, 1, 'no polling loop: checked once per reply')
-                send.assert_not_called()
+                self.assertEqual(host.receipts, [(1, 'uncertain')], 'reported once, not polled over and over')
+                self.assertEqual(send.verify.call_count, 1)
+                # 之后再轮询也不会有这个任务了：宿主的队列里没有它。
+                self.assertEqual(host.poll(config), {})
             finally:
                 store.close()
+
+    def test_a_restart_reposts_an_uncertain_receipt_settled_by_the_store(self):
+        """The only way the same job is seen twice: the adapter died after sending and before reporting."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'e' * 64
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='只发这一条')]), claimed=True)
+            store.beginReply(replyId, 1, 'private', 20, 20)
+            send = Mock()
+            send.verify = Mock(return_value=1)
+            try:
+                with patch('sys.stderr'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                send.assert_not_called()
+                self.assertEqual(host.job['status'], 'sent')
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='sent'))
+                self.assertEqual(send.verify.call_count, 1)
+            finally:
+                store.close()
+
+
+    def test_a_receipt_that_cannot_be_written_never_drops_the_rest_of_the_reply(self):
+        """一条回执写不进去，只是账没记上；剩下的消息照样要发出去，发完再如实报「全部已发出」。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'f' * 64
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='一'), dict(type='text', text='二')]))
+            real, calls = store.confirmReply, {'n': 0}
+            def flaky(rid, count):
+                calls['n'] += 1
+                if calls['n'] <= 2: raise RuntimeError('disk full')  # 每条都写不进去，收尾补记那一次才成功
+                return real(rid, count)
+            sent, logs = [], io.StringIO()
+            try:
+                with patch.object(store, 'confirmReply', side_effect=flaky), patch('sys.stderr', logs):
+                    flushOutgoing(config, None, store, lambda _chat, item: sent.append(item['text']),
+                                  poll=host.poll, report=host.report)
+                self.assertEqual(sent, ['一', '二'], '账没记上不是丢消息的理由')
+                self.assertEqual(host.job['status'], 'sent')
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
+                self.assertIn('回执没能记下', logs.getvalue())
+            finally:
+                store.close()
+
+
+class HostQueue:
+    """The host's real state machine (sending.ts): `nextJob` reads only `claimed` and `queued`, a receipt moves the
+    job to its final status, and nothing is handed out twice."""
+
+    def __init__(self, job, claimed=False):
+        self.job = dict(job, status='claimed' if claimed else 'queued', confirmed=0)
+        self.dispatched = 0
+        self.receipts = []
+
+    def poll(self, _config):
+        # `claimed` is handed out again (that is how a crashed adapter picks its claim back up); anything else is not.
+        if self.job['status'] not in ('queued', 'claimed'):
+            return {}
+        self.job['status'] = 'claimed'
+        self.dispatched += 1
+        return dict(job={key: self.job[key] for key in ('id', 'accountId', 'chatId', 'messages')})
+
+    def report(self, _moduleFile, receipt):
+        if receipt['id'] != self.job['id']:
+            return
+        self.job['status'] = receipt['status']
+        self.job['confirmed'] = receipt['confirmed']
+        self.receipts.append((receipt['confirmed'], receipt['status']))
 
 
 if __name__=='__main__':unittest.main()

@@ -174,20 +174,33 @@ def connect(config, stateDir):
             time.sleep(0.5)
         raise RuntimeError('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
 
-    typeNames = {1: '文本', 2: '图片', 3: '动画表情'}
+    def verify(chat, items, since=0, skip=0):
+        """How many of `items` after the already recorded `skip` are provably in WeChat's own store, in order.
 
-    def verify(chat, items, since=0):
-        """Which of `items` are already in WeChat's own store with a server_id, starting from the first one that may
-        have gone out; they were sent in order, so the answer is a prefix. Read-only: nothing is ever sent here."""
+        Read-only: nothing is sent here. Only rows this account sent with a server_id *after* the reply started are
+        considered, and each row settles at most one message, so a confirmed message can never stand in for an
+        identical later one. `0` means the answer could not be anchored reliably and the receipt must stay uncertain.
+        """
         import hashlib
-        from outgoing import mediaDigestMatches, serverConfirmed, stillSticker
+        from outgoing import confirmedPrefix, serverConfirmed, stillSticker
         from sender import sendsStickers
+        if int(since or 0) < 0:
+            return 0
         try:
             rows = [row for row in database.get_messages(chat['id'], limit=50)
                     if row.get('sender_username') == config['selfId'] and int(row.get('sort_seq') or 0) > int(since or 0)]
         except (SnapshotBusy, SnapshotTimeout) as error:
             raise RuntimeError('微信库快照还不稳定，稍后再核对') from error
-        matched = 0
+        confirmed = []
+        for row in sorted(rows, key=lambda row: int(row.get('sort_seq') or 0)):
+            kind = {'文本': 1, '图片': 2, '动画表情': 3}.get(row.get('type'))
+            if kind is None:
+                continue
+            raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
+            if raw is None or not serverConfirmed(raw):
+                continue
+            confirmed.append(dict(kind=kind, text=str(row.get('content')), values=[row.get('content'), *raw.values()]))
+        sent = []
         for original in items:
             item = dict(type='image', path=stillSticker(original['path'])) \
                 if original['type'] == 'sticker' and not sendsStickers(getSender().profile) else original
@@ -197,21 +210,8 @@ def connect(config, stateDir):
             if kind != 1:
                 with open(value, 'rb') as stream:
                     digest = hashlib.file_digest(stream, 'md5').hexdigest()
-            hit = None
-            for row in rows:
-                if row['type'] != typeNames[kind]:
-                    continue
-                raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
-                if raw is None or not serverConfirmed(raw):
-                    continue
-                if (kind == 1 and str(row['content']) == value.strip()) or (kind != 1 and mediaDigestMatches(row, digest, raw)):
-                    hit = row
-                    break
-            if hit is None:
-                break
-            rows.remove(hit)
-            matched += 1
-        return matched
+            sent.append(dict(kind=kind, text=value, digest=digest))
+        return confirmedPrefix(confirmed, sent, skip)
 
     def probe():
         nativeSender = getSender()
