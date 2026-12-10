@@ -46,6 +46,17 @@ test('self writes and edits count the whole file and accept existing Markdown he
   assert.match(edit('鲸'.repeat(5000))!, /5000 字/);
 });
 
+test('an existing 「我」 above the limit can be kept or shortened, and only growth is refused (#110)', async t => {
+  const dir = await diaryDir(t);
+  const file = join(dir, '我是谁.md');
+  const body = '鲸'.repeat(5000);
+  await writeFile(file, `# 我\n\n## 性子\n${body}`);
+  const edit = (newString: string) => selfWriteRefusal('edit', { file_path: file, old_string: body, new_string: newString }, file, dir, 5000);
+  assert.equal(edit(body), undefined, '维持原长度可以');
+  assert.equal(edit('鲸'.repeat(4000)), undefined, '缩短可以，而且允许分几次改到合规');
+  assert.match(edit(`${body}鲸`)!, /维持原长度或缩短/, '只有让它更长时才拒绝');
+});
+
 test('the wiki catalog accepts groups and notes within the total character limit', async t => {
   const dir = join(await diaryDir(t), '认识');
   await mkdir(dir);
