@@ -13,7 +13,7 @@ test('the client registers the world console settings section under the bundle i
   runInNewContext(source, { fetch: (url: string) => { fetched.push(url); return reply(); }, window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
   assert.equal(loaded?.id, 'dsh-world');
   const plugin = loaded!.factory(name => { assert.equal(name, 'react'); return react; });
-  assert.deepEqual([...plugin.inject], ['slots']); // spread: the array comes from the vm realm
+  assert.deepEqual([...plugin.inject], ['slots', 'sessions']); // spread: the array comes from the vm realm
   const registered: { meta: Record<string, unknown>; render: () => { type: unknown } }[] = [];
   plugin.apply({ slots: { inject: (_name: string, register: () => unknown) => register(), register: (meta: Record<string, unknown>, render: () => { type: unknown }) => { registered.push({ meta, render }); return () => {}; } } });
   assert.deepEqual({ ...registered[0].meta }, { name: 'settings.section', id: 'world-console', order: 28, label: '世界控制台' });
@@ -982,7 +982,7 @@ test('the world switcher stays visible beside add-world inside the header and re
 
   const plugin = loaded!.factory(() => react);
   let settingsRender: (() => unknown) | undefined;
-  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (_m: unknown, r: () => unknown) => { settingsRender = r; return () => {}; } } });
+  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (meta: { name: string }, r: () => unknown) => { if (meta.name === 'settings.section') settingsRender = r; return () => {}; } } });
 
   const expand = (node: unknown, path = 'root'): El[] => {
     if (node == null || typeof node !== 'object' || typeof node === 'boolean') return [];
@@ -1053,4 +1053,62 @@ test('the world switcher stays visible beside add-world inside the header and re
   storage.set('dsh-world.selected', 'deleted-world');
   const tree4 = await renderRoot();
   assert.equal(tree4.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!.props!.value, 'fish');
+});
+
+test('cottage entry uses native mode-adjacent slots and sends exclusively to a matching fresh home', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  type TestHooks = { sendCottagePrompt(binding: unknown, worldId: string, text: string, canSend: () => boolean): Promise<void>; cottageTranscript(entries: unknown[]): unknown[] };
+  const react = { createElement: (type: unknown, props: Element['props'], ...children: unknown[]): Element => ({ type, props, children }), useState: (x: unknown) => [x, () => {}] };
+  let plugin!: { apply(ctx: unknown): void; __test(worldId: string): TestHooks };
+  let currentHome: string | null = 'home-b', allow = true;
+  const requests: string[] = [];
+  runInNewContext(source, { fetch: async (url: string) => {
+    requests.push(url);
+    return { ok: true, json: async () => ({ running: true, homeSessionId: currentHome }) };
+  }, window: { __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } } } });
+  const registered: Record<string, { meta: Record<string, unknown>; render: () => Element }> = {};
+  plugin.apply({ slots: { inject: (_: string, load: () => void) => load(), register: (meta: Record<string, unknown>, render: () => Element) => { registered[String(meta.name)] = { meta, render }; return () => {}; } } });
+  for (const slot of ['conversation.hero.options', 'conversation.session.header.actions']) {
+    assert.ok(registered[slot], `slot ${slot} must be registered`);
+    const node = registered[slot].render();
+    const buttons = (node.type as (props: unknown) => Element)(node.props).children.filter(Boolean) as Element[];
+    assert.equal(buttons[0].children.at(-1), '小屋');
+    assert.equal(buttons[1].children.at(-1), '记忆');
+    for (const button of buttons.slice(0, 2)) {
+      const icon = button.children[0] as Element;
+      assert.equal(icon.type, 'svg');
+      assert.equal(icon.props?.['aria-hidden'], 'true');
+      assert.equal(icon.props?.focusable, 'false');
+    }
+    assert.equal(buttons[1].props?.disabled, undefined);
+    assert.equal(buttons[1].props?.['aria-haspopup'], 'dialog');
+  }
+  assert.equal(registered['shell.overlay']?.meta.id, 'dsh-world-cottage-unbound');
+  const { sendCottagePrompt, cottageTranscript } = plugin.__test('world-b');
+  const sent: unknown[] = [];
+  const binding = { sessionId: 'home-b', session: { prompt: async (parts: unknown, mode: string) => {
+    sent.push(JSON.stringify({ parts, mode }));
+    return allow ? { ok: true } : { ok: false, error: { message: 'Permission denied' } };
+  } } };
+  await sendCottagePrompt(binding, 'world-b', '你好', () => true);
+  assert.equal(requests[0], '/dsh-world/worlds/world-b/console/cottage-view');
+  assert.deepEqual(sent.map(x => JSON.parse(String(x))), [{ parts: [{ type: 'text', text: '你好' }], mode: 'queue' }]);
+  currentHome = 'another-home';
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '不要发串', () => true), /家会话已变更/);
+  currentHome = null;
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '也不能发', () => true), /家会话/);
+  currentHome = 'home-b';
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '已离开小屋', () => false), /已切换|已关闭/);
+  assert.equal(sent.length, 1);
+  allow = false;
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '被宿主拒绝', () => true), /Permission denied/);
+  const text = (value: string) => [{ type: 'text', text: value }];
+  const entry = (type: string, data: unknown, seq: number) => ({ type: 'event', event: { type, seq, data } });
+  const result = cottageTranscript([
+    entry('user/message', { source: { kind: 'prompt' }, content: text('内部提示勿显示') }, 1),
+    entry('user/message', { source: { kind: 'user' }, content: text('你好') }, 2),
+    entry('assistant/message', { message: { content: [...text('你好呀'), { type: 'reasoning', text: '思考勿显示' }] } }, 3),
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ seq: 2, role: 'user', text: '你好' }, { seq: 3, role: 'assistant', text: '你好呀' }]);
 });
