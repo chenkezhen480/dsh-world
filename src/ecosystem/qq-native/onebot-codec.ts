@@ -186,7 +186,7 @@ export function normalizeNoticeType(event: Loose): string {
   if (noticeType === 'notify' && subType === 'poke') return 'poke';
   if (noticeType === 'group_increase' || noticeType === 'group_decrease'
     || noticeType === 'group_admin' || noticeType === 'group_recall'
-    || noticeType === 'friend_recall') return noticeType;
+    || noticeType === 'friend_recall' || noticeType === 'group_upload') return noticeType;
   return 'other';
 }
 

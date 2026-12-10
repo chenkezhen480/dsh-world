@@ -142,6 +142,49 @@ function shieldFencedCode(input: string) {
 }
 
 /**
+ * 一条 QQ 文本消息的字数上限。中文按 UTF-8 三字节算，1500 字约 4.5KB，落在 QQ 单条文本常见的那条线上；
+ * 表情这类四字节字符按字数算会低估，所以它是个保守值，不是精确的字节预算。
+ */
+export const MAX_MESSAGE_CHARS = 1_500;
+/** 一条回复最多拆成几条：再长就不一条条排队发下去了，最后一条兜住剩下的全部内容。 */
+export const MAX_MESSAGE_CHUNKS = 12;
+
+const CUT_PUNCTUATION = new Set([...'。！？!?；;，,、）)」』】']);
+const CUT_FLOOR_RATIO = 0.6;
+
+/**
+ * 把一段过长的纯文本拆成几条，按字数（码点）算。优先在换行处断，其次句末标点，再次空格，最后硬切。
+ * 拆出来的段按顺序接回去必须逐字等于原句：不 trim、不吞空格和缩进、不吞空行，拆条只改变分几次发，
+ * 不改变她说了什么。超过 `maxChunks` 时最后一条带着剩下的全部内容（宁可让 QQ 拒一条，也不截掉话）。
+ */
+export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks = MAX_MESSAGE_CHUNKS): string[] {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return [text];
+  const floor = Math.floor(limit * CUT_FLOOR_RATIO);
+  const chunks: string[] = [];
+  let start = 0;
+  while (chars.length - start > limit && chunks.length < maxChunks - 1) {
+    const window = chars.slice(start, start + limit);
+    let cut = window.lastIndexOf('\n');
+    if (cut < floor) {
+      for (let i = window.length - 1; i >= floor; i--) {
+        if (CUT_PUNCTUATION.has(window[i]!)) { cut = i + 1; break; }
+      }
+    }
+    if (cut < floor) {
+      for (let i = window.length - 1; i >= 0; i--) {
+        if (window[i] === ' ') { cut = i + 1; break; }
+      }
+    }
+    if (cut <= 0) cut = limit;
+    chunks.push(window.slice(0, cut).join(''));
+    start += cut;
+  }
+  chunks.push(chars.slice(start).join(''));
+  return chunks;
+}
+
+/**
  * 读她的回答。先摘出单独发送的 `[[sticker:…]]` 与 `[[qzone:…]]`，再按空行拆段；
  * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
@@ -220,9 +263,18 @@ export function planReply(raw: string): ReplyPlan {
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
   }
+  // 拆条放在还原代码块之后：读者看到的是最终文本，长度也按最终文本算。纯文本段才拆，
+  // 带图片/语音的段本来就不长，拆开只会把一条消息里的图和字分家。
+  const delivered: ReplyPlan['messages'] = [];
+  for (const message of messages) {
+    if (typeof message === 'string') {
+      delivered.push(...splitLongText(code.restore(message)));
+    } else {
+      delivered.push(message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part));
+    }
+  }
   return {
-    messages: messages.map(message => typeof message === 'string' ? code.restore(message)
-      : message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part)),
+    messages: delivered,
     stickers, qzone,
     forwards: forwards.map(forward => ({ ...forward, content: code.restore(forward.content) })),
   };
