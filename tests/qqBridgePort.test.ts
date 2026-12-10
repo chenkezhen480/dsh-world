@@ -167,6 +167,33 @@ test('切到一半关门：listen 已经飞出去了，也不能把门重新打�
   assert.equal(JSON.parse(readFileSync(join(root, 'qq-bridge.json'), 'utf8')).port, 0);
 });
 
+test('换端口后，旧端口上已经连着的线必须被断开', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const from = await freePort();
+  const to = await freePort();
+  const bridge = await bridgeAt(ctx, root, from);
+  cleanup.push(bridge.stop);
+  await bridge.start();
+  await untilListening(from, true, '起始');
+
+  // 先老老实实连一条进来（模拟外面那个程序已经接上了）。
+  const old = new WebSocket(`ws://127.0.0.1:${from}/`);
+  await new Promise<void>((resolve, reject) => {
+    old.once('open', () => resolve());
+    old.once('error', reject);
+  });
+  let disconnected = false;
+  old.on('close', () => { disconnected = true; });
+  cleanup.push(() => { try { old.close(); } catch { /* 已断 */ } });
+
+  await bridge.switchTo(to);
+
+  // 只断言「新连接连不上旧端口」是不够的——http.Server.close() 本来就会拒绝新连接，
+  // 而已经建立的 WebSocket 会一直活着。必须证明这条老的确实被断开了。
+  for (let i = 0; i < 100 && !disconnected; i++) await new Promise(r => setTimeout(r, 20));
+  assert.ok(disconnected, '换端口后旧连接必须被断开，否则对面永远不知道要重连，还继续占着线数');
+});
+
 test('切换还在飞的时候关门：最终两个端口都不留监听', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
   const from = await freePort();

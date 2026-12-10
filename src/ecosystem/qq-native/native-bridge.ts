@@ -10,7 +10,7 @@ import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared
 import { CONTEXT_END_NOTE } from '../shared/context.ts';
 import { askTurn } from '../shared/turn.ts';
 import { stripHostNoise } from './replies.ts';
-import { writeJsonState } from './jsonFile.ts';
+import { writePrivateJsonState } from './jsonFile.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
 import '../../hostContract.ts';
 
@@ -115,8 +115,8 @@ export function createNativeBridge(deps: {
    *
    * 对面读它就够了，不必再从自己的配置里猜端口——端口和口令本来是一回事，
    * 分两个地方存就得靠人手工对齐，对不上就是「门开着却连不上」。
-   * 用仓库已有的 writeJsonState（临时文件 + fsync + rename），
-   * 写到一半断电也不会留下半截 JSON。
+   * 用仓库已有的 writePrivateJsonState（临时文件 + fsync + rename，权限 0600），
+   * 写到一半断电也不会留下半截 JSON，同机别的账号也读不到口令。
    */
   function bridgeFile(): string {
     return join(deps.worldDir, 'qq-bridge.json');
@@ -124,9 +124,12 @@ export function createNativeBridge(deps: {
 
   function publish(port: number): void {
     try {
-      writeJsonState(bridgeFile(), { token, port }, true);
+      writePrivateJsonState(bridgeFile(), { token, port }, true);
     } catch (error) {
-      deps.log(`阳台的地址没能写进 qq-bridge.json（对面得自己配端口）：${String(error)}`);
+      // 写不进去要让调用方看得见：门开着、文件却指着一个错的地方，
+      // 对面按文件连必失败，而这里只打日志的话谁也不知道。
+      lastError = `阳台的地址没能写进 qq-bridge.json：${String(error)}`;
+      deps.log(lastError);
     }
   }
 
@@ -140,7 +143,7 @@ export function createNativeBridge(deps: {
     const fresh = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '');
     try {
       // 先只写口令，端口等真的听上了再由 publish 补上。
-      writeJsonState(file, { token: fresh, port: 0 }, true);
+      writePrivateJsonState(file, { token: fresh, port: 0 }, true);
     } catch (error) {
       deps.log(`阳台的口令没能存下来（每次启动都会换一条）：${String(error)}`);
     }
@@ -280,9 +283,13 @@ export function createNativeBridge(deps: {
     if (token) publish(0);
   }
 
+  /** 每条线挂在哪个 server 上：换端口要按归属断，不能只关 server。 */
+  const owners = new WeakMap<WebSocket, WebSocketServer>();
+
   /** 一条线听上之后，把连接处理挂上去。切换端口时新旧两个 server 用同一份逻辑。 */
   function attach(target: WebSocketServer): void {
     target.on('connection', (ws, request) => {
+      owners.set(ws, target);
         // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
         if (lines.size >= MAX_LINES) {
           refused += 1;
@@ -404,7 +411,12 @@ export function createNativeBridge(deps: {
         if (!token) token = deps.config().token || readToken();
         if (!port) { stopNow(); return; }
         const current = server?.address();
-        if (current && typeof current === 'object' && current.port === port) return;
+        if (current && typeof current === 'object' && current.port === port) {
+          // 已经在这个端口上。但文件可能被删了、被改坏了、或被别人改成了别的值，
+          // 而对面就是按这个文件找门的——顺手把它补回来。
+          publish(port);
+          return;
+        }
 
         const previous = server;
         const fresh = await listen(port);
@@ -416,8 +428,17 @@ export function createNativeBridge(deps: {
         lastError = null;
         publish(port);
         attach(fresh);
-        // 旧的那个放掉：close() 会把挂在它上面的连接一起断掉（不管是什么时候连上来的）。
-        if (previous && previous !== fresh) previous.close();
+        // 旧的那个放掉。注意：server.close() 只停「接受新连接」，已经建立起来的
+        // WebSocket 不会被它切断（ws 内部走的是 http.Server.close）。所以旧端口上的线
+        // 要自己断，否则它们会继续在旧端口收发、继续占 MAX_LINES，而对面根本不知道该重连。
+        // 按归属断，不按快照：等监听这段时间里可能又有线连到了旧端口上。
+        if (previous && previous !== fresh) {
+          for (const ws of lines) {
+            if (owners.get(ws) !== previous) continue;
+            try { ws.close(); } catch { /* 已经断了 */ }
+          }
+          previous.close();
+        }
         deps.log(`阳台挪到 ws://127.0.0.1:${port}`);
       });
     },
@@ -443,7 +464,10 @@ export function createNativeBridge(deps: {
       };
     },
     commandLine(): string {
-      const port = deps.config().port;
+      // 用实际在听的端口，不是配置里那个：换过端口之后两者会不一样，
+      // 按配置拼出来的命令会把对面指到一个没人听的地方。
+      const address = server?.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
       const secret = token || deps.config().token || readToken();
       return port ? bridgeLine(port, secret, deps.script) : '';
     },

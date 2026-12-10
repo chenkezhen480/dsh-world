@@ -404,6 +404,19 @@ export function createQqNativeModule(deps: {
   const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
   let nativeBridge: NativeBridge | undefined;
+  /**
+   * 端口操作排队。
+   *
+   * `native-bridge` 内部也有一个队列，但它只管 listen 那一段；这里的编排（改 overrides、
+   * 销毁或重建实例、失败回滚）横跨好几个 await，两个请求交错时会互相覆盖：一个已经关门
+   * 写好了 0，另一个的失败回滚又把它改回旧端口，重启后阳台就自己开了。
+   */
+  let bridgeOps: Promise<unknown> = Promise.resolve();
+  function serialBridge<T>(run: () => Promise<T>): Promise<T> {
+    const next = bridgeOps.then(run, run);
+    bridgeOps = next.catch(() => undefined);
+    return next;
+  }
   let started = false;
   let stopped = false;
   /** 每次 `say` 一个号，只用来把同一条回复的几段日志串起来。 */
@@ -1587,40 +1600,47 @@ export function createQqNativeModule(deps: {
      * `port` 为 0 就是关门。覆盖值只在成功之后才写，失败不会改掉下次启动读到的端口。
      */
     async setBridgePort(port: number): Promise<void> {
-      if (stopped) throw new Error('原生 QQ 通道没有运行');
-      if (!port) {
-        nativeBridge?.stop();
-        nativeBridge = undefined;
-        overrides.bridge = { port: 0 };
-        writeOverrides();
-        return;
-      }
-      if (nativeBridge) {
-        await nativeBridge.switchTo(port);
+      // 排队：改覆盖值、销毁/重建实例、失败回滚这几步跨好几个 await，
+      // 两个请求交错时后一个的关闭会被前一个的失败回滚覆盖。
+      return serialBridge(async () => {
+        if (stopped) throw new Error('原生 QQ 通道没有运行');
+        if (!port) {
+          nativeBridge?.stop();
+          nativeBridge = undefined;
+          overrides.bridge = { port: 0 };
+          writeOverrides();
+          return;
+        }
+        if (nativeBridge) {
+          await nativeBridge.switchTo(port);
+          overrides.bridge = { port };
+          writeOverrides();
+          return;
+        }
+        // 门还开着但没跑起来：先把端口记进覆盖值，startBridge 才会按它开。
+        const before = overrides.bridge;
         overrides.bridge = { port };
         writeOverrides();
-        return;
-      }
-      // 门还开着但没跑起来：先把端口记进覆盖值，startBridge 才会按它开。
-      const before = overrides.bridge;
-      overrides.bridge = { port };
-      writeOverrides();
-      const made = startBridge(settings());
-      if (!made) {
-        overrides.bridge = before;
-        writeOverrides();
-        throw new Error('阳台没能开起来');
-      }
-      await made.ready();
-      if (!made.status().serving) {
-        const why = made.status().lastError ?? '未知原因';
-        made.stop();
-        nativeBridge = undefined;
-        // 失败就把覆盖值还原：不能让重启后去抢一个空不出来的端口。
-        overrides.bridge = before;
-        writeOverrides();
-        throw new Error(why);
-      }
+        const made = startBridge(settings());
+        if (!made) {
+          overrides.bridge = before;
+          writeOverrides();
+          throw new Error('阳台没能开起来');
+        }
+        await made.ready();
+        if (!made.status().serving) {
+          // 失败要还原覆盖值，但不能把别人在这段时间里写下的结果盖掉。
+          // 只有还停在我写的那个端口上时才回滚——否则说明有人已经关了或换了端口。
+          const why = made.status().lastError ?? '阳台没能开在指定端口上';
+          made.stop();
+          if (nativeBridge === made) nativeBridge = undefined;
+          if (overrides.bridge?.port === port) {
+            overrides.bridge = before;
+            writeOverrides();
+          }
+          throw new Error(why);
+        }
+      });
     },
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、

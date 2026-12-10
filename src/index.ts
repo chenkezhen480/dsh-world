@@ -682,15 +682,18 @@ export function apply(ctx: Context, config: Config): void {
         if (!config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
         if (!power.running() || !life) return '请先启动世界生活线，再调整阳台端口';
         if (!qqNative) return '请先打开原生 QQ 通道，再调整阳台端口';
+        let failure: string | undefined;
         try {
           await qqNative.setBridgePort(target?.port ?? 0);
         } catch (error) {
-          faults.set('bridge', `阳台端口没换成：${errorText(error)}`);
-          return `端口 ${target?.port ?? 0} 没换成：${errorText(error)}`;
+          failure = `端口 ${target?.port ?? 0} 没换成：${errorText(error)}`;
+          faults.set('bridge', failure);
+        } finally {
+          // 成功要清掉这条故障、失败要让它出现在健康面板上，两条路都得刷新快照。
+          if (!failure) faults.clear('bridge');
+          sources.invalidate();
         }
-        faults.clear('bridge');
-        sources.invalidate();
-        return undefined;
+        return failure;
       },
       installRoom: async () => {
         try { await roomPackage.ensure(); faults.clear('room-install'); if (life) await startCottage(); return undefined; }

@@ -21,6 +21,7 @@ import { createElsewhere } from '../src/elsewhere.ts';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
 import { createNativeBridge } from '../src/ecosystem/qq-native/native-bridge.ts';
+import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
 
@@ -1041,4 +1042,70 @@ test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进�
   assert.doesNotMatch(recallText, /第二句独立话/);
 
   ws.close();
+});
+
+// ---- 编排层并发：setBridgePort 排队之后才成立的保证 ----
+// 这两条守的是「改覆盖值 / 销毁实例 / 失败回滚」跨 await 交错的场景，
+// native-bridge 内部的队列管不到这一层。
+
+const freePortOf = async () => {
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(probe, 'listening');
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  return port;
+};
+
+test('并发开端口和关门：关门的 0 不能被另一个请求的失败回滚覆盖', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const occupied = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(occupied, 'listening');
+  const takenPort = (occupied.address() as AddressInfo).port;
+  cleanup.push(() => { if (occupied.address()) occupied.close(); });
+
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    // 配置端口 0：启动时不建 bridge，改端口才会走「没有实例」那条路。
+    config: () => configOf({ bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile, logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+
+  const failing = channel.setBridgePort(takenPort).catch(e => e);
+  const closing = channel.setBridgePort(0).catch(e => e);
+  await Promise.all([failing, closing]);
+
+  // 用户看到的是「关成功」，重启后也必须是关着的。
+  const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
+  assert.equal(saved.bridge?.port, 0, '关门的 0 不能被另一个请求的失败回滚覆盖');
+});
+
+test('并发：一个请求失败，不该把另一个请求一起弄失败', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const occupied = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(occupied, 'listening');
+  const takenPort = (occupied.address() as AddressInfo).port;
+  cleanup.push(() => { if (occupied.address()) occupied.close(); });
+  const goodPort = await freePortOf();
+
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    config: () => configOf({ bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile, logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+
+  const bad = channel.setBridgePort(takenPort).catch(e => e);
+  const good = channel.setBridgePort(goodPort).catch(e => e);
+  const [rBad, rGood] = await Promise.all([bad, good]);
+
+  assert.ok(rBad instanceof Error, '被占用端口那个请求应当失败');
+  assert.ok(!(rGood instanceof Error), `空闲端口那个请求不该被牵连，实际：${rGood instanceof Error ? rGood.message : '成功'}`);
+  // 而且它是真的开在 goodPort 上，不是嘴上说成功。
+  assert.equal(channel.status().bridge?.port, goodPort);
+  assert.equal(channel.status().bridge?.serving, true);
 });
