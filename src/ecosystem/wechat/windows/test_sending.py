@@ -298,4 +298,52 @@ class SendingTest(unittest.TestCase):
             finally:store.close()
 
 
+    def test_an_uncertain_receipt_settles_from_wechats_own_store_without_sending_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'c' * 64
+            store.beginReply(replyId, 2, 'private', 20)
+            store.confirmReply(replyId, 1)  # the second message's confirmation timed out
+            self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='uncertain'))
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            job = dict(id=replyId, accountId='wxid_bot', chatId='private',
+                       messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')])
+            work = iter((dict(job=job), dict(job=job), {}))
+            send, receipts = Mock(), []
+            send.verify = Mock(return_value=1)  # WeChat's own store already holds the second message
+            try:
+                with patch('sys.stderr'):
+                    flushOutgoing(config, None, store, send, poll=lambda _config: next(work), report=lambda _file, r: receipts.append(r))
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
+                self.assertEqual([(r['confirmed'], r['status']) for r in receipts], [(2, 'sent'), (2, 'sent')])
+                self.assertEqual(send.verify.call_count, 1, 'a settled receipt is not checked again')
+                send.assert_not_called()
+            finally:
+                store.close()
+
+    def test_without_proof_an_uncertain_receipt_stays_uncertain_and_is_checked_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'd' * 64
+            store.beginReply(replyId, 2, 'private', 20)
+            store.confirmReply(replyId, 1)
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            job = dict(id=replyId, accountId='wxid_bot', chatId='private',
+                       messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')])
+            work = iter((dict(job=job), dict(job=job), {}))
+            send, receipts = Mock(), []
+            send.verify = Mock(return_value=0)  # nothing carries a server_id yet
+            try:
+                with patch('sys.stderr'):
+                    flushOutgoing(config, None, store, send, poll=lambda _config: next(work), report=lambda _file, r: receipts.append(r))
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='uncertain'))
+                self.assertEqual([r['status'] for r in receipts], ['uncertain', 'uncertain'])
+                self.assertEqual(send.verify.call_count, 1, 'no polling loop: checked once per reply')
+                send.assert_not_called()
+            finally:
+                store.close()
+
+
 if __name__=='__main__':unittest.main()

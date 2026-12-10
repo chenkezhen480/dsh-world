@@ -104,6 +104,10 @@ def stillSticker(path):
     return str(still)
 
 
+class RecordError(RuntimeError):
+    """Every message went out, but its receipt could not be written down. Sending is done; only the record is missing."""
+
+
 def deliverMessages(messages, send, confirmed=None):
     for index, message in enumerate(messages):
         try:
@@ -116,4 +120,9 @@ def deliverMessages(messages, send, confirmed=None):
         except Exception as error:
             raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未确认；停止整批，不重发已处理消息：{error}') from error
         if confirmed:
-            confirmed(index + 1)
+            # `send` already proved the message is in WeChat (its own store carries a server_id); a receipt that cannot
+            # be written afterwards is a bookkeeping failure, not an unknown send, and must never be retried as one.
+            try:
+                confirmed(index + 1)
+            except Exception as error:
+                raise RecordError(f'第 {index+1}/{len(messages)} 条已发出，回执没能记下：{error}') from error

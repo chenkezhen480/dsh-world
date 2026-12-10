@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from snapshot import NotSent
-from outgoing import deliverMessages, mediaDigestMatches, prepareMessages, serverConfirmed, stillSticker
+from outgoing import RecordError, deliverMessages, mediaDigestMatches, prepareMessages, serverConfirmed, stillSticker
 
 
 class OutgoingTest(unittest.TestCase):
@@ -110,6 +110,16 @@ class OutgoingTest(unittest.TestCase):
                     first.save(gif, format='GIF', save_all=True, append_images=[last], duration=100, loop=0)
                     with Image.open(stillSticker(gif)) as still:
                         self.assertEqual(still.convert('RGBA').getpixel((7, 7)), corner)
+
+
+    def test_a_receipt_that_cannot_be_written_is_not_reported_as_an_unknown_send(self):
+        sent = []
+        with self.assertRaises(RecordError) as caught:
+            deliverMessages([dict(type='text', text='一'), dict(type='text', text='二')],
+                            lambda item: sent.append(item), lambda count: (_ for _ in ()).throw(RuntimeError('disk full')))
+        self.assertEqual(sent, [dict(type='text', text='一')], 'a missing record stops the batch after the message that did go out')
+        self.assertIn('已发出', str(caught.exception))
+        self.assertNotIn('未确认', str(caught.exception), 'a bookkeeping failure is not an unknown send')
 
 
 if __name__ == '__main__':
