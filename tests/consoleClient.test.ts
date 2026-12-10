@@ -1055,11 +1055,21 @@ test('the world switcher stays visible beside add-world inside the header and re
   assert.equal(tree4.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!.props!.value, 'fish');
 });
 
-test('cottage entry uses native mode-adjacent slots and sends exclusively to a matching fresh home', async () => {
+test('cottage and memory use native mode-adjacent slots and send only to a matching fresh home', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   type TestHooks = { sendCottagePrompt(binding: unknown, worldId: string, text: string, canSend: () => boolean): Promise<void>; cottageTranscript(entries: unknown[]): unknown[] };
-  const react = { createElement: (type: unknown, props: Element['props'], ...children: unknown[]): Element => ({ type, props, children }), useState: (x: unknown) => [x, () => {}] };
+  let renderStates: unknown[] = [];
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]): Element => ({ type, props, children }),
+    useState: (x: unknown) => [renderStates.length ? renderStates.shift() : x, () => {}],
+    useRef: (current: unknown) => ({ current }), useEffect: () => {},
+  };
+  const render = (node: Element, ...states: unknown[]) => {
+    renderStates = states;
+    try { return (node.type as (props: unknown) => Element)(node.props); }
+    finally { renderStates = []; }
+  };
   let plugin!: { apply(ctx: unknown): void; __test(worldId: string): TestHooks };
   let currentHome: string | null = 'home-b', allow = true;
   const requests: string[] = [];
@@ -1085,6 +1095,19 @@ test('cottage entry uses native mode-adjacent slots and sends exclusively to a m
     assert.equal(buttons[1].props?.['aria-haspopup'], 'dialog');
   }
   assert.equal(registered['shell.overlay']?.meta.id, 'dsh-world-cottage-unbound');
+  const header = registered['conversation.session.header.actions'].render();
+  const memory = render(header, 'memory').children.at(-1) as Element;
+  const selected = { id: 'world-b', ids: ['world-a', 'world-b'] };
+  const memoryPage = render(memory, selected);
+  assert.match(String((memoryPage.children[1] as Element).props?.src), /\/world-b\/memory-starmap\/$/);
+  const memoryFooter = memoryPage.children.at(-1) as Element;
+  assert.equal(memoryFooter.props?.key, 'chat-world-b', 'world switches reset the previous chat and draft');
+  assert.notEqual(memoryFooter.props?.key, (memoryPage.children[1] as Element).props?.key, 'distinct keys remove both old world panes');
+  const homeView = { name: '小鱼', running: true, homeSessionId: 'home-b' };
+  const chat = render(memoryFooter, homeView).children[0] as Element;
+  assert.deepEqual({ world: chat.props?.worldId, home: chat.props?.homeId, compact: chat.props?.compact }, { world: 'world-b', home: 'home-b', compact: true });
+  const offline = render(memoryFooter, { ...homeView, running: false }).children[0] as Element;
+  assert.equal(offline.props?.homeId, null);
   const { sendCottagePrompt, cottageTranscript } = plugin.__test('world-b');
   const sent: unknown[] = [];
   const binding = { sessionId: 'home-b', session: { prompt: async (parts: unknown, mode: string) => {
