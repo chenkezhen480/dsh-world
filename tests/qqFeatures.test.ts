@@ -268,6 +268,17 @@ test('forwardOwn: false keeps DSH schedule results from reaching the owner', asy
   assert.equal(qq.transport.sent.length, 0, 'config off: nothing forwarded, the answering path is unchanged');
 });
 
+test('插件自己的独处闹钟轮不外发 QQ，只有 DSH 排程结果才推给主人 (#110)', async t => {
+  const qq = await channel(t, '（钟定在九点）', { ownerQQ: '100', forwardOwn: true });
+  qq.agent.followup(createUserMessage({ source: { kind: 'dsh-world-life' } as never, content: [{ type: 'text', text: '【我的时间】闹钟响了。' }] }));
+  await qq.agent.whenIdle(); await settle(600);
+  assert.deepEqual(qq.transport.sent, [], '她自己的独处轮留在家里，不推 QQ');
+  qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: '早上的简报' }] }));
+  await qq.agent.whenIdle();
+  await until(() => qq.transport.sent.length === 1, 'schedule forwarded');
+  assert.deepEqual(qq.transport.sent, [{ to: '100', parts: '（钟定在九点）' }], '正常写成括号的正文仍然照发');
+});
+
 test('voice, video and file marks become their own parts', () => {
   assert.deepEqual(planReply('[[voice:a.mp3]][[video:b.mp4]][[file:c.txt]]').messages, [[{ type: 'record', file: 'a.mp3' }, { type: 'video', file: 'b.mp4' }, { type: 'file', path: 'c.txt' }]]);
 });
