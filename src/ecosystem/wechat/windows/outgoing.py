@@ -10,12 +10,17 @@ def serverConfirmed(row):
     return int(row.get('server_id') or 0) > 0
 
 
-def mediaDigestMatches(row, digest, raw=None):
+def digestInValues(values, digest):
     # get_messages already decodes WeChat's compressed XML; raw content may be Zstandard bytes.
-    values = [row.get('content'), *(raw or {}).values()]
+    if not digest:
+        return False
     data = b' '.join(value if isinstance(value, bytes) else value.encode('utf-8')
                      for value in values if isinstance(value, (str, bytes)))
     return digest.encode('ascii') in data.lower() or bytes.fromhex(digest) in data
+
+
+def mediaDigestMatches(row, digest, raw=None):
+    return digestInValues([row.get('content'), *(raw or {}).values()], digest)
 
 
 def prepareMessages(messages, config, stateDir):
@@ -105,10 +110,12 @@ def stillSticker(path):
 
 
 class RecordError(RuntimeError):
-    """Every message went out, but its receipt could not be written down. Sending is done; only the record is missing."""
+    """Every message went out, but a receipt could not be written down. Sending is done; only the record is missing."""
 
 
 def deliverMessages(messages, send, confirmed=None):
+    missing = 0
+    firstError = None
     for index, message in enumerate(messages):
         try:
             send(message)
@@ -116,13 +123,50 @@ def deliverMessages(messages, send, confirmed=None):
             # Nothing of this reply has reached WeChat yet, so the whole job may be tried again; once an earlier
             # message went out, a later one that did not start is part of a half-sent reply and stays uncertain.
             if index == 0: raise
-            raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未开始；停止整批，不重发已处理消息')
+            raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未开始；前 {index} 条已发出，停止整批，不重发已处理消息')
         except Exception as error:
-            raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未确认；停止整批，不重发已处理消息：{error}') from error
+            raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未确认；前 {index} 条已发出，停止整批，不重发已处理消息：{error}') from error
         if confirmed:
             # `send` already proved the message is in WeChat (its own store carries a server_id); a receipt that cannot
-            # be written afterwards is a bookkeeping failure, not an unknown send, and must never be retried as one.
+            # be written afterwards is a bookkeeping failure, not an unknown send. The rest of her reply still goes out:
+            # stopping would leave a half-sent answer that no one asked for, and nothing here is ever sent twice.
             try:
                 confirmed(index + 1)
             except Exception as error:
-                raise RecordError(f'第 {index+1}/{len(messages)} 条已发出，回执没能记下：{error}') from error
+                missing += 1
+                firstError = firstError or error
+    if firstError is not None:
+        raise RecordError(f'全部 {len(messages)} 条已发出，其中 {missing} 条回执没能记下：{firstError}') from firstError
+
+
+def confirmedPrefix(rows, items, skip=0):
+    """How many of `items` after the already recorded `skip` are provably in `rows`, in order.
+
+    `rows` are this chat's own messages WeChat confirmed (a server_id of its own) after the reply started, oldest
+    first, each `dict(kind=1|2|3, text=str, values=[...])`. `items` are what was sent, each
+    `dict(kind=1|2|3, text=str, digest=str|None)`. One database row proves at most one item, so two identical
+    messages never settle each other, and the recorded prefix is consumed first instead of being counted again.
+    `0` means the prefix cannot be anchored (a row is missing, or one was reused); the receipt then stays
+    uncertain instead of guessing.
+    """
+    if skip < 0 or skip > len(items):
+        return 0
+    remaining = list(rows)
+    matched = 0
+    for index, item in enumerate(items):
+        hit = None
+        for row in remaining:
+            if row['kind'] != item['kind']:
+                continue
+            same = row['text'] == str(item['text']).strip() if item['kind'] == 1 else digestInValues(row['values'], item['digest'])
+            if same:
+                hit = row
+                break
+        if hit is None:
+            if index < skip:
+                return 0
+            break
+        remaining.remove(hit)
+        if index >= skip:
+            matched += 1
+    return matched
