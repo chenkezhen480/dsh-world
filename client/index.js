@@ -1665,13 +1665,13 @@
 
   function loadCottageView(worldId) {
     return fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' }).then(function (response) {
-      if (!response.ok) throw new Error('读取小屋失败（HTTP ' + response.status + '）')
+      if (!response.ok) throw new Error('读取世界状态失败（HTTP ' + response.status + '）')
       return response.json()
     })
   }
   async function sendCottagePrompt(binding, worldId, text, canSend) {
     var view = await loadCottageView(worldId)
-    if (!canSend()) throw new Error('小屋已切换或关闭，消息未发送')
+    if (!canSend()) throw new Error('页面已切换或关闭，消息未发送')
     if (!view.running || !view.homeSessionId || view.homeSessionId !== binding.sessionId) throw new Error('家会话已变更或未就绪，消息未发送')
     var result = await binding.session.prompt([{ type: 'text', text: text }], 'queue')
     if (!result.ok) throw new Error(result.error && result.error.message || '宿主未确认收到消息')
@@ -1701,8 +1701,12 @@
       '.dw-cottage-launch>button:active{background:var(--dsw-alias-interactive-bg-active,color-mix(in srgb,currentColor 12%,transparent))}',
       '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
       '@media(prefers-reduced-motion:reduce){.dw-cottage-launch>button{transition:none}}',
-      '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
-      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;border:0}.dw-memory>p{margin:1em}',
+      '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
+      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;min-height:0;border:0}.dw-memory>p{margin:1em}',
+      '.dw-memory-chat{display:grid;justify-items:center;padding:8px 12px max(8px,env(safe-area-inset-bottom));border-top:1px solid #aaa8ff36;background:#141423;color:#f0edff}',
+      '.dw-memory-chat .dw-cottage-chat{width:min(640px,100%);gap:6px;background:#1c1b30;border-color:#aaa8ff46;box-shadow:none}',
+      '.dw-memory-chat .dw-cottage-transcript{max-height:min(12vh,100px)}.dw-memory-chat .dw-cottage-transcript .user{background:#373153}',
+      '.dw-memory-chat .dw-cottage-compose textarea{background:#131326}.dw-memory-chat .dw-cottage-compose button:not(:disabled){background:#c4b9fa;color:#24203f}.dw-memory-chat .dw-cottage-compose button:not(:disabled):hover{background:#dbd2ff}',
       '.dw-cottage button,.dw-cottage select{font:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer}',
       '.dw-cottage button:disabled{opacity:.48;cursor:default}',
       '.dw-cottage{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;overflow:auto;',
@@ -1770,16 +1774,16 @@
         h('label', { htmlFor: 'dw-cottage-message' }, '和家里说话', current && current.running ? ' · 正在回复' : ''),
         messages.length ? h('div', { className: 'dw-cottage-transcript', ref: transcript, role: 'log', 'aria-label': '家会话近期消息' }, messages.map(function (m) {
           return h('p', { className: m.role, key: m.seq }, h('b', null, m.role === 'user' ? '你：' : (props.name || '她') + '：'), m.text)
-        })) : h('p', { className: 'dw-cottage-empty' }, !homeId ? '家会话还没就绪。' : current && !current.error ? '还没有可以显示的消息。' : current ? '家会话不可用。' : '正在打开家会话…'),
+        })) : h('p', { className: 'dw-cottage-empty' }, props.waiting || (!homeId ? '家会话还没就绪。' : current && !current.error ? '还没有可以显示的消息。' : current ? '家会话不可用。' : '正在打开家会话…')),
         h('div', { className: 'dw-cottage-compose' },
-          h('textarea', { id: 'dw-cottage-message', rows: 2, maxLength: 12000, value: draft, readOnly: busy, placeholder: '只发送到这个世界的「家」', onChange: function (e) { setDraft(e.target.value) },
+          h('textarea', { id: 'dw-cottage-message', rows: props.compact ? 1 : 2, maxLength: 12000, value: draft, readOnly: busy, placeholder: '只发送到这个世界的「家」', onChange: function (e) { setDraft(e.target.value) },
             onKeyDown: function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !(e.nativeEvent || e).isComposing) send(e) } }),
           h('button', { type: 'submit', disabled: !ready || !draft.trim() || busy }, busy ? '发送中…' : '发送')),
         current && current.error ? h('p', { className: 'dw-cottage-alert', role: 'alert' }, current.error) : null,
         sendStatus ? h('p', { role: 'status', className: sendStatus === '已送到家' ? 'dw-cottage-empty' : 'dw-cottage-alert' }, sendStatus) : null)
     }
 
-    function CottageWorld(props) {
+    function useCottageView(worldId) {
       var viewState = useState(null), view = viewState[0], setView = viewState[1]
       var errorState = useState(''), error = errorState[0], setError = errorState[1]
       var reload = useRef(null)
@@ -1788,20 +1792,25 @@
         function load() {
           if (inFlight) return
           inFlight = true
-          loadCottageView(props.worldId).then(function (next) { if (alive) { setView(next); setError('') } }, function (e) {
+          loadCottageView(worldId).then(function (next) { if (alive) { setView(next); setError('') } }, function (e) {
             if (alive) { setView(null); setError(String(e.message || e)) }
           }).finally(function () { inFlight = false })
         }
         reload.current = load; load()
         var timer = setInterval(function () { if (document.visibilityState === 'visible') load() }, 8000)
         return function () { alive = false; clearInterval(timer); reload.current = null }
-      }, [])
+      }, [worldId])
+      return { view: view, error: error, reload: function () { if (reload.current) reload.current() } }
+    }
+
+    function CottageWorld(props) {
+      var state = useCottageView(props.worldId), view = state.view, error = state.error
       var name = (view && view.name) || '', status = view && view.status
       var statusText = error || (!view ? '正在读取小屋…' : !view.running ? '世界未运行' : !view.homeSessionId ? '正在等待家会话' : status === 'running' ? '正在做事' : status === 'idle' ? '在家 · 空闲' : '在家 · 休息')
       return h('div', { className: 'dw-cottage-frame' },
         view && view.roomReady ? h('iframe', { className: 'dw-cottage-scene', src: worldsPath + '/' + encodeURIComponent(props.worldId) + '/room/', title: '小屋场景' }) : null,
         h('div', { className: 'dw-cottage-ui' },
-          props.top(name, statusText, function () { if (reload.current) reload.current() }),
+          props.top(name, statusText, state.reload),
           h(HomeChat, { worldId: props.worldId, homeId: !error && view && view.running ? view.homeSessionId : null, name: name })))
     }
 
@@ -1831,6 +1840,13 @@
         selected ? h(CottageWorld, { key: selected, worldId: selected, top: top }) : h('div', { className: 'dw-cottage-ui' }, top('', error || (ids ? '没有已加载的世界' : '正在加载世界…'))))
     }
 
+    function MemoryChat(props) {
+      var state = useCottageView(props.worldId), view = state.view
+      return h('footer', { className: 'dw-memory-chat' },
+        h(HomeChat, { worldId: props.worldId, homeId: !state.error && view && view.running ? view.homeSessionId : null,
+          name: view && view.name, compact: true, waiting: state.error || (view && !view.running ? '世界未运行，启动后可发送到家。' : '') }))
+    }
+
     function MemoryWindow(props) {
       var dialog = useRef(null), frame = useRef(null), detach = useRef(null)
       var world = useState(null), selection = world[0], setWorld = world[1]
@@ -1855,7 +1871,8 @@
           selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '记忆所属世界', onChange: function (e) { setWorld({ ids: selection.ids, id: e.target.value }) } }, selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
           h('button', { type: 'button', onClick: close, autoFocus: true }, '返回标准模式')),
         selection && selection.id ? h('iframe', { ref: frame, onLoad: watchFrame, key: selection.id, title: '世界记忆星图', sandbox: 'allow-scripts allow-same-origin', src: worldsPath + '/' + encodeURIComponent(selection.id) + '/memory-starmap/' })
-          : h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')))
+          : h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')),
+        selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
     }
 
     return function CottageLaunch() {
