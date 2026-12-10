@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from pathlib import Path
 from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, watch
 from outgoing import SendUnconfirmed
+from snapshot import NotSent
 
 
 class SendingTest(unittest.TestCase):
@@ -302,7 +303,7 @@ class SendingTest(unittest.TestCase):
     def test_an_uncertain_receipt_settles_in_the_same_poll_because_the_host_never_redelivers_it(self):
         """sending.ts hands a job out once: `nextJob` reads only `claimed` and `queued`, so an `uncertain` receipt
         takes it out of the queue for good. Waiting for the same job to come round again would mean never checking;
-        the store is read before the receipt is reported instead."""
+        the store is read before the receipt is reported instead. Only a send this run really submitted is checked."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
             store.baseline('private', 20)
@@ -313,10 +314,10 @@ class SendingTest(unittest.TestCase):
             sent = []
             def send(_chat, item):
                 sent.append(item['text'])
-                if item['text'] == '第二句': raise RuntimeError('目标聊天尚未确认')
+                if item['text'] == '第二句': raise SendUnconfirmed('目标聊天尚未确认')
             send.verify = Mock(return_value=1)  # WeChat's own store already holds the second message
             try:
-                with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '发送未确认'):
+                with patch('sys.stderr'):
                     flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
                 self.assertEqual(host.dispatched, 1, 'the host never hands the same reply out again')
                 self.assertEqual(host.job['status'], 'sent', 'and it is told the truth the first time')
@@ -324,6 +325,7 @@ class SendingTest(unittest.TestCase):
                 self.assertEqual(host.receipts, [(2, 'sent')])
                 self.assertEqual(send.verify.call_count, 1, 'checked once, from the store, before the receipt went out')
                 self.assertEqual(send.verify.call_args.args[3], 1, 'only the messages after the recorded one are counted')
+                self.assertEqual(len(send.verify.call_args.args[1]), 2, '复核窗口止于真正提交过的第二条')
                 self.assertEqual(sent, ['第一句', '第二句'], 'nothing is sent twice')
             finally:
                 store.close()
@@ -337,10 +339,10 @@ class SendingTest(unittest.TestCase):
             host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
                                   messages=[dict(type='text', text='第一句'), dict(type='text', text='第二句')]))
             def send(_chat, item):
-                if item['text'] == '第二句': raise RuntimeError('目标聊天尚未确认')
+                if item['text'] == '第二句': raise SendUnconfirmed('目标聊天尚未确认')
             send.verify = Mock(return_value=0)  # nothing carries a server_id yet
             try:
-                with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '发送未确认'):
+                with patch('sys.stderr'):
                     flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
                 self.assertEqual(host.dispatched, 1)
                 self.assertEqual(host.job['status'], 'uncertain', 'no evidence, no claim')
@@ -352,8 +354,12 @@ class SendingTest(unittest.TestCase):
             finally:
                 store.close()
 
-    def test_a_restart_reposts_an_uncertain_receipt_settled_by_the_store(self):
-        """The only way the same job is seen twice: the adapter died after sending and before reporting."""
+    def test_a_restart_only_reposts_what_was_recorded_and_never_matches_content(self):
+        """The only way the same job is seen twice: the adapter died after sending and before reporting.
+
+        重启后不做内容推断：这条回复到底发到哪一步，本进程没有提交过任何一次发送，聊天里出现同样一句话也可能是
+        别的设备发的。所以只补报已记下的状态，保持待核对。
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
             store.baseline('private', 20)
@@ -362,15 +368,38 @@ class SendingTest(unittest.TestCase):
             host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
                                   messages=[dict(type='text', text='只发这一条')]), claimed=True)
             store.beginReply(replyId, 1, 'private', 20, 20)
+            send = Mock(); send.verify = Mock(return_value=1)  # 就算聊天里真有一行同样的字也不认
+            try:
+                with patch('sys.stderr'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                send.assert_not_called()
+                send.verify.assert_not_called()
+                self.assertEqual(host.job['status'], 'uncertain')
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=0, status='uncertain'))
+                self.assertEqual(host.receipts, [(0, 'uncertain')])
+                with self.assertRaisesRegex(RuntimeError, '尚未确认'): store.checkPending()
+            finally:
+                store.close()
+
+    def test_a_restart_reposts_a_finished_receipt_and_ends_the_local_check(self):
+        """回执已经记账为 sent、上报却丢失：重启补报后，本地 outgoing 待核对记录也要结束。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'e2' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='只发这一条')]), claimed=True)
+            store.beginReply(replyId, 1, 'private', 20, 20)
+            store.confirmReply(replyId, 1)  # 发出并记下了，上报没来得及
             send = Mock()
-            send.verify = Mock(return_value=1)
             try:
                 with patch('sys.stderr'):
                     flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
                 send.assert_not_called()
                 self.assertEqual(host.job['status'], 'sent')
-                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='sent'))
-                self.assertEqual(send.verify.call_count, 1)
+                self.assertEqual(host.receipts, [(1, 'sent')])
+                store.checkPending()
             finally:
                 store.close()
 
@@ -390,11 +419,13 @@ class SendingTest(unittest.TestCase):
                 if calls['n'] <= 2: raise RuntimeError('disk full')  # 每条都写不进去，收尾补记那一次才成功
                 return real(rid, count)
             sent, logs = [], io.StringIO()
+            def send(_chat, item): sent.append(item['text'])
+            send.verify = Mock(return_value=1)
             try:
                 with patch.object(store, 'confirmReply', side_effect=flaky), patch('sys.stderr', logs):
-                    flushOutgoing(config, None, store, lambda _chat, item: sent.append(item['text']),
-                                  poll=host.poll, report=host.report)
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
                 self.assertEqual(sent, ['一', '二'], '账没记上不是丢消息的理由')
+                send.verify.assert_not_called()  # 回执没记上不等于结果不明：不拿聊天内容去补认
                 self.assertEqual(host.job['status'], 'sent')
                 self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
                 self.assertIn('回执没能记下', logs.getvalue())
@@ -402,10 +433,11 @@ class SendingTest(unittest.TestCase):
                 store.close()
 
 
-    def test_an_adapter_that_restarts_mid_send_settles_its_receipt_before_the_host_is_told(self):
-        """真正的启动顺序是 watch()：先发队列（含按微信库复核），再补报剩下的回执。
+    def test_an_adapter_that_restarts_mid_send_reports_its_receipt_only_after_the_queue_is_polled(self):
+        """真正的启动顺序是 watch()：先发队列，再补报剩下的回执。
 
-        回执先报就等于替宿主把这个任务关掉（sending.ts 只下发 claimed/queued），复核再也没有机会发生。
+        回执先报就等于替宿主把这个任务关掉（sending.ts 只下发 claimed/queued），重启后的适配器连自己这条回复
+        都看不到，也就没机会按规则收尾。这里不猜发送结果，但顺序必须是先队列、后回执。
         """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')
@@ -423,9 +455,9 @@ class SendingTest(unittest.TestCase):
             try:
                 with patch('sys.stderr'), self.assertRaises(StopIteration):
                     watch(config, database, store, send, report=host.report, poll=poll)
-                self.assertEqual(host.dispatched, 1, '任务仍在下发队列里，复核才有机会发生')
-                self.assertEqual(host.receipts, [(1, 'sent')], '上报的是核对后的结果，不是启动前那条 uncertain')
-                self.assertEqual(send.verify.call_count, 1)
+                self.assertEqual(host.dispatched, 1, '任务仍在下发队列里，适配器还能看到自己这条回复')
+                self.assertEqual(host.receipts, [(0, 'uncertain')], '上报的是已记下的状态，不是猜出来的结果')
+                send.verify.assert_not_called()
                 send.assert_not_called()
             finally:
                 store.close()
@@ -487,8 +519,56 @@ class SendingTest(unittest.TestCase):
                 with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '微信进程已退出'):
                     flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
                 self.assertEqual(sent, [1])
+                verify.assert_not_called()
                 self.assertEqual(host.receipts, [(0, 'uncertain')], '仍然如实上报，并把异常抛出去')
                 with self.assertRaisesRegex(RuntimeError, '尚未确认'): store.checkPending()
+            finally:
+                store.close()
+
+    def test_a_send_that_never_started_is_not_looked_for_in_the_chat(self):
+        """发送前就失败（NotSent）没有提交过任何东西：不进聊天去对内容。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a5' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='这一条')]))
+            def send(_chat, _item): raise NotSent('未能获取稳定的目标聊天快照')
+            send.verify = Mock(return_value=1)
+            try:
+                with patch('sys.stderr'), self.assertRaises(NotSent):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                send.verify.assert_not_called()
+                self.assertIsNone(store.reply(replyId), '没有发出就不留回执，等下一次重试')
+                self.assertEqual(host.job['status'], 'claimed', '任务回到队列，稍后同一 ID 重试')
+            finally:
+                store.close()
+
+    def test_a_settled_batch_ends_the_local_check_before_reporting_so_a_lost_receipt_only_needs_reposting(self):
+        """复核确认整批已发：本地 outgoing 待核对记录先结束，回执这次发不出去只剩补报，不再留人工核对障碍。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a6' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='这一条')]))
+            def send(_chat, _item): raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认')
+            send.verify = Mock(return_value=1)
+            calls = {'n': 0}
+            def report(moduleFile, receipt):
+                calls['n'] += 1
+                if calls['n'] == 1: raise HomeRequestError('回执暂时发不出去')
+                host.report(moduleFile, receipt)
+            try:
+                with patch('sys.stderr'), self.assertRaises(HomeRequestError):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=report)
+                self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=1, status='sent'))
+                store.checkPending()  # 本地待核对记录已经结束，不依赖回执那条网络请求
+                flushOutgoing(config, None, store, send, poll=host.poll, report=report)
+                self.assertEqual(host.receipts, [(1, 'sent')], '补报的是核对后的 sent')
+                store.checkPending()
             finally:
                 store.close()
 
