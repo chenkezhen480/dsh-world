@@ -1109,3 +1109,76 @@ test('并发：一个请求失败，不该把另一个请求一起弄失败', as
   assert.equal(channel.status().bridge?.port, goodPort);
   assert.equal(channel.status().bridge?.serving, true);
 });
+
+// ---- 阳台与 QQ 解耦：QQ 关着也能开，关 QQ 也不会把阳台带走 ----
+
+/** 等阳台真的听上（startBridge 是异步的，别立刻断言）。 */
+const untilServing = async (channel: { status: () => { bridge: { serving: boolean } | null } }, label = '阳台') => {
+  for (let i = 0; i < 150; i++) {
+    if (channel.status().bridge?.serving) return;
+    await new Promise(r => setTimeout(r, 20));
+  }
+  assert.fail(`${label}：没开起来`);
+};
+
+test('QQ 关着也能开阳台：只开那条线，不连 OneBot', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const goodPort = await freePortOf();
+
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    // enabled: false —— 用户没开 QQ，但配了阳台端口。
+    config: () => configOf({ enabled: false, bridge: { port: goodPort, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile, logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+
+  await untilServing(channel);
+  assert.equal(channel.status().connected, false, 'QQ 不该被连上');
+  assert.equal(channel.status().bridge?.serving, true, '阳台应当照开');
+  assert.equal(channel.status().bridge?.port, goodPort);
+});
+
+test('QQ 关着且没配端口：什么都不开', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    config: () => configOf({ enabled: false, bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile, logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+
+  assert.equal(channel.status().connected, false);
+  assert.equal(channel.status().bridge, null, '没配端口就不该有阳台');
+});
+
+test('运行时关掉 QQ，不该把阳台一起关掉', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const stateFile = join(root, 'qq-native.json');
+  const goodPort = await freePortOf();
+
+  const channel = createQqNativeModule({
+    ctx, home: async () => assert.fail('unused'),
+    config: () => configOf({ enabled: true, bridge: { port: goodPort, token: '', title: '阳台', contextMessages: 6 } }),
+    stateFile, logger: quiet, transport: fakeTransport().factory,
+  });
+  await channel.start();
+  cleanup.push(channel.stop);
+  await untilServing(channel, '起手');
+  assert.equal(channel.status().bridge?.serving, true, '起手阳台该开着');
+
+  // 面板上关掉 QQ：只收 QQ 那一侧。
+  channel.setQqEnabled(false);
+
+  assert.equal(channel.status().bridge?.serving, true, '阳台是独立的一条线，不该被 QQ 开关带走');
+  assert.equal(channel.status().bridge?.port, goodPort);
+
+  // 再打开 QQ，还是在同一条线上。
+  channel.setQqEnabled(true);
+  assert.equal(channel.status().bridge?.serving, true);
+  assert.equal(channel.status().bridge?.port, goodPort);
+});

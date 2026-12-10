@@ -2123,21 +2123,18 @@ test('/console/bridge：开、挪、关都落到真实监听上，且从不碰�
   await consolePost(routes, world + '/console/start');
   await firstWakeDone(ctx, root);
 
-  // 世界跑着、QQ 没开：说清楚要先开 QQ，不顺手替他开。
-  const qqOff = await bridge({ port: await freePort() });
-  assert.equal(qqOff.status, 400, JSON.stringify(qqOff.body));
-  assert.match(String(qqOff.body.error), /QQ/);
+  // 世界跑着、QQ 没开：阳台照样能开——它不依赖 QQ 那条通道。
+  const first = await freePort();
+  const openedWhileQqOff = await bridge({ port: first });
+  assert.equal(openedWhileQqOff.status, 200, JSON.stringify(openedWhileQqOff.body));
+  await until(() => listening(first), 'QQ 关着时阳台也能开');
+  // 而且 QQ 确实还是关着的，没有被顺手打开。
   assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: false, running: false });
 
-  // 开 QQ（走它自己的入口，不是端口这条路）。
+  // 之后再开 QQ（走它自己的入口），阳台不受影响。
   await modules({ qq: true });
   await until(async () => connections === 1, 'QQ connection');
-
-  // 开阳台。
-  const first = await freePort();
-  const opened = await bridge({ port: first });
-  assert.equal(opened.status, 200, JSON.stringify(opened.body));
-  await until(() => listening(first), '阳台开在 first 上');
+  await until(() => listening(first), '开 QQ 之后阳台还在');
   assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/qq-bridge.json'), 'utf8')).port, first);
 
   // 挪到第二个端口：新的听上，旧的真的放开。

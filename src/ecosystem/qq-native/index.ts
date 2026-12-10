@@ -226,6 +226,11 @@ export interface QqNativeStatus {
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
   bridge: BridgeStatus | null;
+  /**
+   * 阳台该开在哪个端口（配置与面板覆盖合并后的值），0 表示没配。
+   * 和「QQ 开没开」无关——阳台是独立的一条线。
+   */
+  bridgePort: number;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -1381,6 +1386,7 @@ export function createQqNativeModule(deps: {
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
       bridge: nativeBridge?.status() ?? null,
+      bridgePort: config.bridge.port,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],
@@ -1599,6 +1605,38 @@ export function createQqNativeModule(deps: {
      *
      * `port` 为 0 就是关门。覆盖值只在成功之后才写，失败不会改掉下次启动读到的端口。
      */
+    /**
+     * 只开关 QQ 那条 OneBot，不碰阳台。
+     *
+     * 阳台是独立的一条线（给本机程序用），关掉 QQ 不该把 Coo 那条线一起断掉。
+     * 面板上那个 QQ 开关走这里，而不是停掉整个模块。
+     */
+    setQqEnabled(on: boolean): void {
+      if (stopped) return;
+      if (on) {
+        if (client) return;
+        const config = settings();
+        startClient(config);
+        outbox.start();
+        disposers.push(forwardOwnTurns());
+        if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
+        return;
+      }
+      // 只收 QQ 这一侧；nativeBridge 原样留着。
+      for (const dispose of disposers.splice(0)) dispose();
+      directory.clear();
+      for (const agent of attached.keys()) detach(agent);
+      presence.clear();
+      batches.clear();
+      outbox.stop();
+      home.stop();
+      void client?.stop();
+      client = undefined;
+      writeContextsNow();
+      contexts.clear();
+      seen.clear(); sentIds.clear();
+      deferred.clear();
+    },
     async setBridgePort(port: number): Promise<void> {
       // 排队：改覆盖值、销毁/重建实例、失败回滚这几步跨好几个 await，
       // 两个请求交错时后一个的关闭会被前一个的失败回滚覆盖。
@@ -1684,7 +1722,14 @@ export function createQqNativeModule(deps: {
     start() {
       if (stopped || started) return;
       const config = settings();
-      if (!config.enabled) return;
+      // QQ 和阳台分开：QQ 关着（配置关掉、或面板上关掉）也不影响阳台开门。
+      // 阳台只看自己的端口，这样别人的 QQ 开关不会把 Coo 那条线一起关掉。
+      if (!config.enabled) {
+        if (!config.bridge.port) return;
+        started = true;
+        startBridge(config);
+        return;
+      }
       started = true;
       startClient(config);
       outbox.start();
