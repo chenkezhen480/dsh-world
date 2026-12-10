@@ -1270,9 +1270,10 @@ export function createQqNativeModule(deps: {
    * `qq-bridge`），所以它跟她别的会话互不打扰。口令落在世界目录（qq-bridge.json），
    * 重启 DSH 对面那份配置不用改。
    */
-  function startBridge(config: QqNativeConfig): void {
-    if (nativeBridge || !config.bridge.port) return;
-    nativeBridge = createNativeBridge({
+  /** 开阳台那条线；把实例交出去，好让调用方等它落定再判断成败。 */
+  function startBridge(config: QqNativeConfig): NativeBridge | undefined {
+    if (nativeBridge || !config.bridge.port) return nativeBridge;
+    const made = createNativeBridge({
       ctx: deps.ctx,
       worldId: deps.worldId,
       session: identity => deps.home(identity),
@@ -1285,7 +1286,9 @@ export function createQqNativeModule(deps: {
       script: join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'qq-line.js'),
       log: (message: string) => deps.logger.info(message),
     });
-    void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    nativeBridge = made;
+    void made.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    return made;
   }
 
   let launchedPid = 0;
@@ -1575,6 +1578,50 @@ export function createQqNativeModule(deps: {
       look: session => `${deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'qq') ? '先用 open_tool_group 打开 qq。' : ''}QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可`,
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
+    /**
+     * 只改阳台端口，并等它真的听上/真的失败之后再答复。
+     *
+     * 和 `update()` 分开：`update()` 是同步的、一次拨很多开关，端口被占用这种失败
+     * 没法在同一个返回值里说清楚。这条只做一件事，失败了就原样抛出来，调用端据此回 400。
+     *
+     * `port` 为 0 就是关门。覆盖值只在成功之后才写，失败不会改掉下次启动读到的端口。
+     */
+    async setBridgePort(port: number): Promise<void> {
+      if (stopped) throw new Error('原生 QQ 通道没有运行');
+      if (!port) {
+        nativeBridge?.stop();
+        nativeBridge = undefined;
+        overrides.bridge = { port: 0 };
+        writeOverrides();
+        return;
+      }
+      if (nativeBridge) {
+        await nativeBridge.switchTo(port);
+        overrides.bridge = { port };
+        writeOverrides();
+        return;
+      }
+      // 门还开着但没跑起来：先把端口记进覆盖值，startBridge 才会按它开。
+      const before = overrides.bridge;
+      overrides.bridge = { port };
+      writeOverrides();
+      const made = startBridge(settings());
+      if (!made) {
+        overrides.bridge = before;
+        writeOverrides();
+        throw new Error('阳台没能开起来');
+      }
+      await made.ready();
+      if (!made.status().serving) {
+        const why = made.status().lastError ?? '未知原因';
+        made.stop();
+        nativeBridge = undefined;
+        // 失败就把覆盖值还原：不能让重启后去抢一个空不出来的端口。
+        overrides.bridge = before;
+        writeOverrides();
+        throw new Error(why);
+      }
+    },
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
      * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。

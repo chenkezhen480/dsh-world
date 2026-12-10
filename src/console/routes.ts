@@ -72,6 +72,14 @@ export interface ConsoleActions {
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
   setInboxSettings(settings: InboxSettingsPatch): void;
+  /**
+   * Sets the balcony (qqNative.bridge) port. Separate from `setModules` on purpose: a port can be
+   * taken and a module switch cannot, so a request carrying both would leave the switches applied
+   * when the port failed. This touches only the balcony's own listening port.
+   *
+   * Returns why it could not, or nothing.
+   */
+  setBridge(port: { port: number } | null): Promise<string | undefined>;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
@@ -196,6 +204,20 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       const weather = body?.weather;
       if (!isWeather(weather)) return bad(`weather 只能是 ${Object.keys(WEATHERS).join('、')}`);
       const refused = actions.setCottageWeather(weather);
+      return refused ? bad(refused) : ok();
+    }
+    case '/console/bridge': {
+      // 阳台端口单独一条路，只管端口：不开关 QQ/微信等模块，也不写 world.json 的模块位。
+      // 不写成 `body?.bridge ?? body`：`bridge: null` 是「关掉」，会被 ?? 吃掉。
+      const wrapped = Object.hasOwn(body ?? {}, 'bridge');
+      const raw = wrapped ? (body as Record<string, unknown>).bridge : body;
+      if (raw === undefined) return bad('要给 { port }（打开或移动）或 { bridge: null }（关闭）');
+      if (raw === null) { const refused = await actions.setBridge(null); return refused ? bad(refused) : ok(); }
+      if (typeof raw !== 'object' || Array.isArray(raw)) return bad('bridge 必须是 { port }、null（关闭）');
+      const port = (raw as Record<string, unknown>).port;
+      // 缺 port 时这里是 undefined，一样落到下面的类型检查里。
+      if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 必须是 0 到 65535 的整数（0 关闭阳台）');
+      const refused = await actions.setBridge({ port });
       return refused ? bad(refused) : ok();
     }
     case '/console/wechat-adapter': return await actions.restartWechatAdapter() ? ok() : bad('适配器不是由插件管理的，请在配置里写 wechatAdapter');
