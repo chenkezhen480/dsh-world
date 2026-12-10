@@ -119,6 +119,30 @@ test('the home compacts with the engine in her session\'s preset, and the host-p
   assert.equal(compactionFor(ctx({ agentPresets: registry(undefined) }), home), undefined);
 });
 
+test('the nightly request is skipped without an engine instead of leaving a fault, while manual compaction still reports it (#91)', async () => {
+  const absent = fixture(); absent.unavailable();
+  await absent.job.auto();
+  assert.equal(absent.job.snapshot().status, 'idle', 'no request is started at all');
+  assert.equal(absent.fault(), undefined, 'and nothing lands in the console health');
+  assert.equal(absent.calls(), 0);
+  // 手动请求不受影响，仍然如实报「未加载压缩服务」。
+  absent.job.request('compact');
+  await until(() => absent.job.snapshot().status === 'failed');
+  assert.match(absent.fault()!, /未加载压缩服务/);
+
+  const stopped = createHomeApply({ ctx: new Context(), home: async () => { throw new Error('请先启动世界生活线'); }, isHome: () => true, compaction: () => undefined, refresh() {}, changed() {}, fault() {} });
+  await stopped.auto();
+  assert.equal(stopped.snapshot().status, 'idle', 'a stopped life line is not a compaction failure either');
+
+  const present = fixture();
+  await present.job.auto();
+  assert.equal(present.job.snapshot().status, 'waiting', 'with an engine the nightly request runs as before');
+  present.idle.resolve();
+  await until(() => present.calls() === 1);
+  present.summary.resolve(null);
+  await until(() => present.job.snapshot().status === 'done');
+});
+
 test('a later success clears the failure from the console health', async () => {
   const f = fixture(); f.job.request('compact'); f.idle.resolve();
   await until(() => f.calls() === 1);

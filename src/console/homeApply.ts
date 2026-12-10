@@ -111,21 +111,34 @@ export function createHomeApply(deps: HomeApplyDeps) {
       }
     }
   }
+  /** Failures, including a missing engine, arrive later as the `failed` state. */
+  function request(action: HomeAction): string | undefined {
+    if (pending) return state.action === action ? undefined : '家会话已有操作在排队或执行，请稍候';
+    controller = new AbortController();
+    const { signal } = controller;
+    update({ action, status: 'waiting' });
+    const description = action === 'apply' ? '应用设置' : '压缩家会话';
+    pending = run(action, controller).catch(error => {
+      const cancelled = signal.reason === stopped;
+      update({ ...state, action, status: cancelled ? 'cancelled' : 'failed', message: cancelled ? `已取消${description}。` : `${description}失败：${failureText(signal.aborted ? signal.reason : error)}` });
+    }).finally(() => { controller = undefined; pending = undefined; });
+    return undefined;
+  }
+  /**
+   * 夜间回顾之后的自动压缩没有人在看。家会话在这台机器上没有可用引擎时（Web 宿主把压缩组合进预设 realm，
+   * 预设里的引擎又被第三方插件接管），这条路本来就没开通，直接跳过：不请求、不写故障红字、不动用户保存的开关。
+   * 手动请求走 `request`，仍然如实报「未加载压缩服务」。
+   */
+  async function auto(): Promise<void> {
+    let agent: Agent;
+    try { agent = await deps.home(); } catch { return; }
+    if (!deps.compaction(agent)) return;
+    request('compact');
+  }
   return {
     snapshot: () => state,
-    /** Failures, including a missing engine, arrive later as the `failed` state. */
-    request(action: HomeAction): string | undefined {
-      if (pending) return state.action === action ? undefined : '家会话已有操作在排队或执行，请稍候';
-      controller = new AbortController();
-      const { signal } = controller;
-      update({ action, status: 'waiting' });
-      const description = action === 'apply' ? '应用设置' : '压缩家会话';
-      pending = run(action, controller).catch(error => {
-        const cancelled = signal.reason === stopped;
-        update({ ...state, action, status: cancelled ? 'cancelled' : 'failed', message: cancelled ? `已取消${description}。` : `${description}失败：${failureText(signal.aborted ? signal.reason : error)}` });
-      }).finally(() => { controller = undefined; pending = undefined; });
-      return undefined;
-    },
+    request,
+    auto,
     async cancel(): Promise<void> { controller?.abort(stopped); await pending; },
   };
 }
