@@ -14,11 +14,13 @@ import { validMaxChars } from '../self.ts';
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
+import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
+  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
   diaryDates(before?: string): DiaryDatePage;
@@ -235,6 +237,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
+    case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
     case '/console/activity': return ok(sources.activity(url.searchParams.get('day') ?? '', url.searchParams.get('outside') === '1'));
     case '/console/diary': {
       const date = url.searchParams.get('date') ?? '';
@@ -257,7 +260,8 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
-export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = []) {
+export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], starmap?: ReturnType<typeof createMemoryStarmap>) {
+  const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap);
   return {
     kind: 'prefix' as const, path: prefix,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
@@ -267,6 +271,7 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
         else {
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
+          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res);
           if (method === 'GET' && url.pathname === prefix + '/console/photo') {
             const image = sources.photo?.(url.searchParams.get('id') ?? '');
             if (!image) { sendJson(res, { status: 404, body: { error: '找不到这张照片' } }); return; }

@@ -125,6 +125,14 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       entry.value.catch(() => { if (cached === entry) cached = undefined; });
       return entry.value;
     },
+    // The composer needs the live home identity, not the cached settings/archives snapshot.
+    cottageView() {
+      const running = deps.running();
+      const homeSessionId = (running ? deps.life()?.snapshot().homeSessionId : undefined) ?? null;
+      const home = homeSessionId ? deps.ctx.agents.get(SessionId(homeSessionId)) : undefined;
+      const room = deps.room?.() as { current?: boolean } | undefined;
+      return { name: deps.names().companion, running, homeSessionId, status: home?.status ?? 'cold', roomReady: room?.current === true };
+    },
     invalidate() { cached = undefined; },
     activity: (day, outsideOnly) => lifeStore?.activity(day).filter(record => !outsideOnly || record.outside).reverse() ?? [],
     diary: date => diary.read(date),

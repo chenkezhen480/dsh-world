@@ -718,3 +718,27 @@ test('turning on desktop use in a new world leaves the independent inbox off aft
   assert.equal(restarted.desktopEnabled(), true);
   assert.equal(restarted.inboxEnabled(), false);
 });
+
+test('the cottage view reads only the running world and never reuses a cached home target', async () => {
+  let home = 'old-home', running = true;
+  const src = consoleSources({
+    ctx: { agents: new Map([['new-home', { status: 'idle' }]]) },
+    config: { worldId: 'fish' },
+    names: () => ({ companion: '鱼' }),
+    archive: {},
+    life: () => ({ snapshot: () => ({ homeSessionId: home }) }),
+    diaryDir: '/not-needed', running: () => running,
+    room: () => ({ current: true, life: { privateDetails: 'not needed' } }),
+  } as unknown as Parameters<typeof consoleSources>[0]);
+  const prefix = '/dsh-world/worlds/fish';
+  const { actions, calls } = fakeActions();
+  const getView = (url = prefix + '/console/cottage-view', method = 'GET') => handleConsole(prefix, src, actions, { url, method, write: true });
+  assert.equal(((await getView()).body as { homeSessionId: unknown }).homeSessionId, 'old-home');
+  home = 'new-home';
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: true, homeSessionId: 'new-home', status: 'idle', roomReady: true } });
+  running = false;
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: false, homeSessionId: null, status: 'cold', roomReady: true } });
+  assert.equal((await getView(prefix + '/console/cottage-view', 'POST')).status, 404);
+  assert.equal((await getView('/dsh-world/worlds/another/console/cottage-view')).status, 404);
+  assert.deepEqual(calls, []);
+});

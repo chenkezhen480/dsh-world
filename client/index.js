@@ -1663,6 +1663,216 @@
     return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
+  function loadCottageView(worldId) {
+    return fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' }).then(function (response) {
+      if (!response.ok) throw new Error('读取小屋失败（HTTP ' + response.status + '）')
+      return response.json()
+    })
+  }
+  async function sendCottagePrompt(binding, worldId, text, canSend) {
+    var view = await loadCottageView(worldId)
+    if (!canSend()) throw new Error('小屋已切换或关闭，消息未发送')
+    if (!view.running || !view.homeSessionId || view.homeSessionId !== binding.sessionId) throw new Error('家会话已变更或未就绪，消息未发送')
+    var result = await binding.session.prompt([{ type: 'text', text: text }], 'queue')
+    if (!result.ok) throw new Error(result.error && result.error.message || '宿主未确认收到消息')
+  }
+  function cottageTranscript(entries) {
+    var messages = []
+    for (var i = entries.length - 1; i >= 0 && messages.length < 8; i--) {
+      var entry = entries[i]
+      if (entry.type !== 'event') continue
+      var e = entry.event, data = e.data, text, role
+      if (e.type === 'user/message' && data.source.kind === 'user') { role = 'user'; text = data.content }
+      else if (e.type === 'assistant/message') { role = 'assistant'; text = data.message.content }
+      else continue
+      text = text.filter(function (part) { return part.type === 'text' }).map(function (part) { return part.text }).join('')
+      if (text.trim()) messages.push({ seq: e.seq, role: role, text: text })
+    }
+    return messages.reverse()
+  }
+
+  function cottageUI(react, sessions) {
+    var h = react.createElement, useState = react.useState, useRef = react.useRef, useEffect = react.useEffect
+    var CSS = [
+      '.dw-cottage-launch{display:inline-flex;flex:none;gap:5px;align-items:center;white-space:nowrap}',
+      '.dw-cottage-launch>button{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,currentColor);border-radius:999px;background:var(--dsw-alias-border-l1,transparent);color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;transition:background-color .15s ease,color .15s ease}',
+      '.dw-cottage-launch>button svg{width:13px;height:13px;flex:none}',
+      '@media(hover:hover){.dw-cottage-launch>button:hover{background:var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 8%,transparent));color:var(--dsw-alias-label-primary,inherit)}}',
+      '.dw-cottage-launch>button:active{background:var(--dsw-alias-interactive-bg-active,color-mix(in srgb,currentColor 12%,transparent))}',
+      '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
+      '@media(prefers-reduced-motion:reduce){.dw-cottage-launch>button{transition:none}}',
+      '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
+      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;border:0}.dw-memory>p{margin:1em}',
+      '.dw-cottage button,.dw-cottage select{font:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer}',
+      '.dw-cottage button:disabled{opacity:.48;cursor:default}',
+      '.dw-cottage{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;overflow:auto;',
+      'color:#f5ede3;background:radial-gradient(ellipse at 70% 20%,#4e4142,#282433 58%,#171b28);font:14px/1.5 system-ui,sans-serif}',
+      '.dw-cottage *, .dw-cottage-launch *{box-sizing:border-box}.dw-cottage::backdrop{background:#171b28}',
+      '.dw-cottage-scene{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}.dw-cottage-frame{position:relative;min-height:100%;isolation:isolate}',
+      '.dw-cottage-frame:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,#0d102548,transparent 30%,transparent 56%,#0d102582)}',
+      '.dw-cottage-ui{z-index:2;position:relative;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;min-height:100dvh;gap:16px;padding:clamp(10px,2.4vw,28px)}',
+      '.dw-cottage-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.dw-cottage-controls,.dw-cottage-back,.dw-cottage-chat{pointer-events:auto;background:#171924ef;border:1px solid #e7cef63b;border-radius:12px;box-shadow:0 5px 20px #16132260}',
+      '.dw-cottage-controls{padding:10px 12px;max-width: min(320px, 72vw)}.dw-cottage-controls h2{font:600 17px/1.2 system-ui;margin:0 0 6px}.dw-cottage-controls p,.dw-cottage-chat p{margin:0}',
+      '.dw-cottage-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.dw-cottage-controls select{max-width:150px;color-scheme:dark}.dw-cottage button:not(:disabled):hover{background:#3d3549}',
+      '.dw-cottage button:focus-visible,.dw-cottage select:focus-visible,.dw-cottage textarea:focus-visible{outline:2px solid #f3bb93;outline-offset:3px}',
+      '.dw-cottage-chat{align-self:center;width:min(620px,100%);padding:10px 12px;display:grid;gap:8px}.dw-cottage-chat label{font-weight:600}',
+      '.dw-cottage-transcript{display:flex;flex-direction:column;gap:6px;max-height:min(23vh,200px);overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.dw-cottage-transcript p{padding:6px 9px;background:#211f32;border-radius:8px;max-width:90%}.dw-cottage-transcript .user{align-self:flex-end;background:#42334f}',
+      '.dw-cottage-empty{color:#dcccd9}.dw-cottage-alert{color:#ffc4b8;white-space:pre-wrap;overflow-wrap:anywhere}.dw-cottage-compose{display:flex;align-items:flex-end;gap:8px}',
+      '.dw-cottage-compose textarea{min-width:0;flex:1;resize:vertical;max-height:25vh;border:1px solid #e7cef646;border-radius:8px;background:#10203366;color:inherit;padding:7px 9px;font:inherit}',
+      '.dw-cottage-compose button:not(:disabled){background:#e8c19f;color:#332134}.dw-cottage-compose button:not(:disabled):hover{background:#ffe0c5}',
+      '@media(max-width:480px){.dw-cottage-ui{gap:12px}.dw-cottage-top{align-items:flex-start}.dw-cottage-controls{max-width:66vw}.dw-cottage-back{white-space:normal}}',
+    ].join('')
+
+    function HomeChat(props) {
+      var homeId = props.homeId, bindingRef = useRef(null), sending = useRef(false), transcript = useRef(null)
+      var dataState = useState(null), data = dataState[0], setData = dataState[1]
+      var draftState = useState(''), draft = draftState[0], setDraft = draftState[1]
+      var sendState = useState(''), sendStatus = sendState[0], setSendStatus = sendState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      useEffect(function () {
+        if (!homeId) return
+        var alive = true, ref, offEvents, offSession
+        function failure(e) { if (alive) setData({ id: homeId, error: String(e.message || e) }) }
+        try { ref = sessions.retain(homeId, { source: 'dshWorldCottage' }) } catch (e) { failure(e); return }
+        ref.ready.then(function (binding) {
+          if (!alive) return
+          if (binding.sessionId !== homeId) throw new Error('无法打开当前世界的家会话')
+          bindingRef.current = binding
+          function refresh() {
+            var state = binding.session.getSnapshot()
+            setData({ id: homeId, running: state.running, error: state.openState === 'error' ? String(state.openError || '无法读取家会话') : '',
+              removed: state.removed, messages: cottageTranscript(binding.eventSource.getSnapshot().entries) })
+          }
+          offEvents = binding.eventSource.subscribe(refresh)
+          offSession = binding.session.subscribe(refresh)
+          refresh()
+        }).catch(failure)
+        return function () { alive = false; bindingRef.current = null; if (offEvents) offEvents(); if (offSession) offSession(); ref.release() }
+      }, [homeId])
+      var current = data && data.id === homeId ? data : null
+      var messages = current && current.messages || []
+      var last = messages.length ? messages[messages.length - 1].seq : 0
+      useEffect(function () { if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight }, [homeId, last])
+      var ready = !!(homeId && current && !current.removed && !current.error && bindingRef.current && bindingRef.current.sessionId === homeId)
+      async function send(event) {
+        event.preventDefault()
+        var text = draft.trim(), binding = bindingRef.current, dialog = event.currentTarget.closest('dialog')
+        if (!text || !ready || sending.current || !binding || binding.sessionId !== homeId) return
+        sending.current = true; setBusy(true); setSendStatus('')
+        try {
+          await sendCottagePrompt(binding, props.worldId, text, function () { return !!dialog && dialog.open && bindingRef.current === binding })
+          if (bindingRef.current === binding) { setDraft(''); setSendStatus('已送到家') }
+        } catch (e) { setSendStatus('发送未确认：' + (e.message || e)) }
+        finally { sending.current = false; setBusy(false) }
+      }
+      return h('form', { className: 'dw-cottage-chat', onSubmit: send },
+        h('label', { htmlFor: 'dw-cottage-message' }, '和家里说话', current && current.running ? ' · 正在回复' : ''),
+        messages.length ? h('div', { className: 'dw-cottage-transcript', ref: transcript, role: 'log', 'aria-label': '家会话近期消息' }, messages.map(function (m) {
+          return h('p', { className: m.role, key: m.seq }, h('b', null, m.role === 'user' ? '你：' : (props.name || '她') + '：'), m.text)
+        })) : h('p', { className: 'dw-cottage-empty' }, !homeId ? '家会话还没就绪。' : current && !current.error ? '还没有可以显示的消息。' : current ? '家会话不可用。' : '正在打开家会话…'),
+        h('div', { className: 'dw-cottage-compose' },
+          h('textarea', { id: 'dw-cottage-message', rows: 2, maxLength: 12000, value: draft, readOnly: busy, placeholder: '只发送到这个世界的「家」', onChange: function (e) { setDraft(e.target.value) },
+            onKeyDown: function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !(e.nativeEvent || e).isComposing) send(e) } }),
+          h('button', { type: 'submit', disabled: !ready || !draft.trim() || busy }, busy ? '发送中…' : '发送')),
+        current && current.error ? h('p', { className: 'dw-cottage-alert', role: 'alert' }, current.error) : null,
+        sendStatus ? h('p', { role: 'status', className: sendStatus === '已送到家' ? 'dw-cottage-empty' : 'dw-cottage-alert' }, sendStatus) : null)
+    }
+
+    function CottageWorld(props) {
+      var viewState = useState(null), view = viewState[0], setView = viewState[1]
+      var errorState = useState(''), error = errorState[0], setError = errorState[1]
+      var reload = useRef(null)
+      useEffect(function () {
+        var alive = true, inFlight = false
+        function load() {
+          if (inFlight) return
+          inFlight = true
+          loadCottageView(props.worldId).then(function (next) { if (alive) { setView(next); setError('') } }, function (e) {
+            if (alive) { setView(null); setError(String(e.message || e)) }
+          }).finally(function () { inFlight = false })
+        }
+        reload.current = load; load()
+        var timer = setInterval(function () { if (document.visibilityState === 'visible') load() }, 8000)
+        return function () { alive = false; clearInterval(timer); reload.current = null }
+      }, [])
+      var name = (view && view.name) || '', status = view && view.status
+      var statusText = error || (!view ? '正在读取小屋…' : !view.running ? '世界未运行' : !view.homeSessionId ? '正在等待家会话' : status === 'running' ? '正在做事' : status === 'idle' ? '在家 · 空闲' : '在家 · 休息')
+      return h('div', { className: 'dw-cottage-frame' },
+        view && view.roomReady ? h('iframe', { className: 'dw-cottage-scene', src: worldsPath + '/' + encodeURIComponent(props.worldId) + '/room/', title: '小屋场景' }) : null,
+        h('div', { className: 'dw-cottage-ui' },
+          props.top(name, statusText, function () { if (reload.current) reload.current() }),
+          h(HomeChat, { worldId: props.worldId, homeId: !error && view && view.running ? view.homeSessionId : null, name: name })))
+    }
+
+    function CottageWindow(props) {
+      var self = useRef(null)
+      var selectedState = useState(''), selected = selectedState[0], select = selectedState[1]
+      var listState = useState(null), ids = listState[0], setIds = listState[1]
+      var errorState = useState(''), error = errorState[0], setError = errorState[1]
+      useEffect(function () {
+        var alive = true
+        self.current.showModal()
+        loadWorldSelection().then(function (worlds) { if (alive) { setIds(worlds.ids); select(initialWorld(worlds)) } }, function (e) {
+          if (alive) setError(String(e.message || e))
+        })
+        return function () { alive = false }
+      }, [])
+      function top(name, status, refresh) {
+        return h('div', { className: 'dw-cottage-top' },
+          h('section', { className: 'dw-cottage-controls', 'aria-label': '小控制台' },
+            h('h2', { id: 'dw-cottage-title' }, name ? name + '的小屋' : '小屋'),
+            h('div', { className: 'dw-cottage-status' }, h('p', { role: 'status' }, status),
+              ids && ids.length > 1 ? h('select', { 'aria-label': '小屋所属世界', value: selected, onChange: function (e) { select(e.target.value) } }, ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
+              refresh ? h('button', { type: 'button', onClick: refresh }, '刷新') : null)),
+          h('button', { type: 'button', className: 'dw-cottage-back', autoFocus: true, onClick: function () { self.current.close() } }, '返回标准模式'))
+      }
+      return h('dialog', { className: 'dw-cottage', ref: self, 'aria-labelledby': 'dw-cottage-title', onClose: props.close },
+        selected ? h(CottageWorld, { key: selected, worldId: selected, top: top }) : h('div', { className: 'dw-cottage-ui' }, top('', error || (ids ? '没有已加载的世界' : '正在加载世界…'))))
+    }
+
+    function MemoryWindow(props) {
+      var dialog = useRef(null), frame = useRef(null), detach = useRef(null)
+      var world = useState(null), selection = world[0], setWorld = world[1]
+      var failure = useState(''), error = failure[0], setError = failure[1]
+      function close() { if (dialog.current) dialog.current.close() }
+      function watchFrame() {
+        if (detach.current) detach.current()
+        var doc = frame.current && frame.current.contentDocument
+        if (!doc) return
+        function esc(e) { if (e.key === 'Escape') { e.preventDefault(); close() } }
+        doc.addEventListener('keydown', esc)
+        detach.current = function () { doc.removeEventListener('keydown', esc) }
+      }
+      useEffect(function () {
+        var alive = true
+        if (!dialog.current.open) dialog.current.showModal()
+        loadWorldSelection().then(function (result) { if (alive) setWorld({ ids: result.ids, id: initialWorld(result) }) }, function (e) { if (alive) setError(String(e.message || e)) })
+        return function () { alive = false; if (detach.current) detach.current() }
+      }, [])
+      return h('dialog', { className: 'dw-cottage dw-memory', ref: dialog, 'aria-label': '记忆星图', onClose: props.close },
+        h('header', { className: 'dw-memory-head' }, h('strong', null, '记忆星图'),
+          selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '记忆所属世界', onChange: function (e) { setWorld({ ids: selection.ids, id: e.target.value }) } }, selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
+          h('button', { type: 'button', onClick: close, autoFocus: true }, '返回标准模式')),
+        selection && selection.id ? h('iframe', { ref: frame, onLoad: watchFrame, key: selection.id, title: '世界记忆星图', sandbox: 'allow-scripts allow-same-origin', src: worldsPath + '/' + encodeURIComponent(selection.id) + '/memory-starmap/' })
+          : h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')))
+    }
+
+    return function CottageLaunch() {
+      var opened = useState(null), open = opened[0], setOpen = opened[1]
+      function close() { setOpen(null) }
+      function entry(id, label, path) {
+        return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
+          h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
+            h('path', { d: path })), label)
+      }
+      return h('span', { className: 'dw-cottage-launch' },
+        entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4'),
+        entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4'),
+        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
+    }
+  }
+
   var SELECTED_WORLD_KEY = 'dsh-world.selected'
   function readSavedWorld() {
     try { return (window.localStorage && window.localStorage.getItem(SELECTED_WORLD_KEY)) || '' } catch (e) { return '' }
@@ -1681,6 +1891,10 @@
       offset = page.nextOffset
     } while (offset !== null)
     return { ids: ids, defaultWorldId: defaultWorldId }
+  }
+  function initialWorld(result) {
+    var saved = readSavedWorld()
+    return result.ids.indexOf(result.defaultWorldId) !== -1 ? result.defaultWorldId : result.ids.indexOf(saved) !== -1 ? saved : (result.ids[0] || '')
   }
   /** 记住上次选择的世界，关闭重开设置或重启 DSH 后默认打开它。 */
   async function saveWorldSelection(worldId) {
@@ -1714,12 +1928,7 @@
           var alive = true
           loadWorldSelection().then(function (result) {
             if (!alive) return
-            var saved = readSavedWorld()
-            var initial = result.defaultWorldId && result.ids.indexOf(result.defaultWorldId) !== -1
-              ? result.defaultWorldId
-              : saved && result.ids.indexOf(saved) !== -1
-                ? saved
-                : (result.ids[0] || '')
+            var initial = initialWorld(result)
             if (initial) writeSavedWorld(initial)
             setIds(result.ids); select(initial)
           }, function (e) { if (alive) setError(String(e.message || e)) })
@@ -1736,14 +1945,37 @@
         return h('div', null, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
       }
 
-      var exports = { inject: ['slots'] }
+      var exports = { inject: ['slots', 'sessions'] }
       Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
       exports.apply = function (ctx) {
         ctx.slots.inject('settings.section', function () {
           return ctx.slots.register({ name: 'settings.section', id: 'world-console', order: 28, label: '世界控制台' }, function () { return h(WorldSettings) })
         })
+        var CottageLaunch = cottageUI(react, ctx.sessions)
+        ;['conversation.hero.options', 'conversation.session.header.actions'].forEach(function (name) {
+          ctx.slots.inject(name, function () {
+            return ctx.slots.register({ name: name, id: 'dsh-world-cottage', order: -9 }, function () { return h(CottageLaunch) })
+          })
+        })
+        // On first launch the native hero options do not render until a workspace binds a Session.
+        // Keep just this empty-screen fallback beside the preset; if the shell changes, leave it alone.
+        ctx.slots.inject('shell.overlay', function () {
+          return ctx.slots.register({ name: 'shell.overlay', id: 'dsh-world-cottage-unbound' }, function ColdCottage() {
+            var anchorState = react.useState(null), anchor = anchorState[0], setAnchor = anchorState[1]
+            react.useEffect(function () {
+              function locate() {
+                setAnchor(document.querySelector('[data-conversation-content]:not([data-conversation-session]) [class$="_heroWorkspaceRow"]'))
+              }
+              locate()
+              var observer = new MutationObserver(locate)
+              observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-session'] })
+              return function () { observer.disconnect() }
+            }, [])
+            return anchor ? require('react-dom').createPortal(h(CottageLaunch), anchor) : null
+          })
+        })
       }
-      Object.defineProperty(exports, '__test', { value: function (worldId) { return worldConsole(react, worldId).test } })
+      Object.defineProperty(exports, '__test', { value: function (worldId) { return Object.assign(worldConsole(react, worldId).test, { sendCottagePrompt: sendCottagePrompt, cottageTranscript: cottageTranscript }) } })
       return exports
     }
   })
