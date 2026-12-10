@@ -2,7 +2,7 @@
 // 不再依赖外部 @snowluma/sdk，编解码见 ./onebot-codec.ts，WebSocket 客户端见 ./onebot-ws.ts。
 
 import { openAsBlob } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
@@ -125,6 +125,51 @@ async function sendLocalFile(bot: OneBotWsClient, kind: 'group' | 'private', tar
       });
     }
   }
+}
+
+const MAX_INLINE_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_INLINE_RECORD_BYTES = 10 * 1024 * 1024;
+/** 一条消息里所有内联媒体的合计上限：base64 还会再涨三分之一，几张图一起转很容易把内存顶穿。 */
+const MAX_INLINE_TOTAL_BYTES = 32 * 1024 * 1024;
+/** 已经是地址（远程、base64、file://）的不动；虚拟文件 ID 也没有本地路径可读。 */
+const REMOTE_OR_DATA_URI = /^(?:https?|base64|file):/i;
+/** 看着像本机路径的（盘符或根目录开头）：读不了要说一声，虚拟 ID 读不了是正常的。 */
+const LOOKS_LOCAL = /^(?:[a-zA-Z]:[\\/]|\/)/;
+
+/**
+ * 本地图片/语音改成 `base64://` 发出去：中文目录（`room\画\xxx.png`）、空格、长路径在 OneBot 客户端那边
+ * 常常读不到，整条消息就悄悄丢了。超限、读不了、或者不是普通文件时保持原值，跟改动前一样发。
+ */
+async function prepareSegments(parts: Loose, log: (level: string, message: string) => void): Promise<OneBotSegment[]> {
+  const segments = buildSegments(parts);
+  let budget = MAX_INLINE_TOTAL_BYTES;
+  for (const seg of segments) {
+    if (seg.type !== 'image' && seg.type !== 'record') continue;
+    const what = seg.type === 'image' ? '图片' : '语音';
+    const rawFile = String(seg.data?.file ?? '').trim();
+    if (!rawFile || REMOTE_OR_DATA_URI.test(rawFile)) continue;
+    const limit = Math.min(seg.type === 'image' ? MAX_INLINE_IMAGE_BYTES : MAX_INLINE_RECORD_BYTES, budget);
+    const abs = resolve(rawFile);
+    try {
+      const info = await stat(abs);
+      if (!info.isFile()) continue;
+      if (info.size > limit) {
+        log('warn', `本地${what}超过 ${Math.round(limit / (1024 * 1024))}MB 的内联上限，保持原路径发送：${abs}`);
+        continue;
+      }
+      const buf = await readFile(abs);
+      // 看过大小和真正读出来之间文件可能长大；按实际字节再拦一次，别把超限内容编码进去。
+      if (buf.byteLength > limit) {
+        log('warn', `本地${what}读出来超过 ${Math.round(limit / (1024 * 1024))}MB 的内联上限，保持原路径发送：${abs}`);
+        continue;
+      }
+      budget -= buf.byteLength;
+      seg.data = { ...seg.data, file: `base64://${buf.toString('base64')}` };
+    } catch (error) {
+      if (LOOKS_LOCAL.test(rawFile)) log('warn', `本地${what}读不了，按原路径发送：${abs}（${(error as Loose)?.message ?? error}）`);
+    }
+  }
+  return segments;
 }
 
 function splitFiles(parts: Loose): { rest: Loose; files: Loose[] } {
@@ -261,7 +306,7 @@ export function createBridge(options: Loose) {
       let messageId = '';
       const hasText = Array.isArray(rest) ? rest.length > 0 : Boolean(rest);
       if (hasText) {
-        const segments = buildSegments(rest);
+        const segments = await prepareSegments(rest, log);
         const result = kind === 'group'
           ? await bot.call('send_group_msg', { group_id: targetId, message: segments }, SEND_TIMEOUT_MS)
           : await bot.call('send_private_msg', { user_id: targetId, message: segments }, SEND_TIMEOUT_MS);
@@ -474,15 +519,24 @@ export function createBridge(options: Loose) {
       return String(data?.file ?? data?.base64 ?? data?.url ?? '');
     },
 
-    async getGroupFileUrl(groupId: string, fileId: string): Promise<string> {
+    async getGroupFileUrl(groupId: string, fileId: string, busid?: number | string): Promise<string> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取群文件链接');
-      const data = await withTimeout(client.call('get_group_file_url', { group_id: Number(groupId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取群文件链接') as Loose;
+      const params: Loose = { group_id: Number(groupId), file_id: String(fileId) };
+      // OneBot v11 的群文件按文件夹分组，`busid` 就是那层的编号；缺了它，非根目录的文件取不到链接。
+      if (busid !== undefined && busid !== '') {
+        const numeric = Number(busid);
+        params.busid = Number.isFinite(numeric) ? numeric : String(busid);
+      }
+      const data = await withTimeout(client.call('get_group_file_url', params), SEND_TIMEOUT_MS, '取群文件链接') as Loose;
       return String(data?.url ?? '');
     },
 
-    async getPrivateFileUrl(userId: string, fileId: string): Promise<string> {
+    async getPrivateFileUrl(userId: string, fileId: string, fileHash?: string): Promise<string> {
       if (!client) throw new Error('QQ 桥未启动或已停止，无法取私聊文件链接');
-      const data = await withTimeout(client.call('get_private_file_url', { user_id: Number(userId), file_id: String(fileId) }), SEND_TIMEOUT_MS, '取私聊文件链接') as Loose;
+      const params: Loose = { user_id: Number(userId), file_id: String(fileId) };
+      // 离线文件接口在部分实现里还要 `file_hash`；带了就传，不带就按原样问。
+      if (fileHash) params.file_hash = String(fileHash);
+      const data = await withTimeout(client.call('get_private_file_url', params), SEND_TIMEOUT_MS, '取私聊文件链接') as Loose;
       return String(data?.url ?? '');
     },
 
