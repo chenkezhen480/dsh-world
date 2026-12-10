@@ -18,7 +18,7 @@ function deferred<T>() {
 function fixture() {
   const idle = deferred<void>();
   let summary = deferred<CompactionResult | null>();
-  let calls = 0, refreshed = 0, current = true, busy = false, unavailable = false;
+  let calls = 0, refreshed = 0, current = true, busy = false, unavailable = false, homeLookups = 0;
   const home = {
     id: 'home', session: { id: 'home' }, options: {}, whenIdle: () => idle.promise,
     runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>) {
@@ -37,8 +37,8 @@ function fixture() {
     },
   } satisfies Pick<CompactionEngine, 'compactNow'>;
   const faults = new Map<HomeAction, string | undefined>();
-  const job = createHomeApply({ ctx: new Context(), home: async () => home, isHome: () => current, compaction: agent => unavailable || agent !== home ? undefined : engine, refresh: () => { refreshed++; }, changed() {}, fault: (action, message) => { faults.set(action, message); } });
-  return { job, idle, get summary() { return summary; }, nextSummary: () => { summary = deferred(); }, calls: () => calls, refreshed: () => refreshed, fault: (action: HomeAction = 'compact') => faults.get(action), moveHome: () => { current = false; }, race: () => { busy = true; }, unavailable: () => { unavailable = true; } };
+  const job = createHomeApply({ ctx: new Context(), home: async () => { homeLookups++; return home; }, isHome: agent => current && agent === home, compaction: agent => unavailable || agent !== home ? undefined : engine, refresh: () => { refreshed++; }, changed() {}, fault: (action, message) => { faults.set(action, message); } });
+  return { job, home, idle, homeLookups: () => homeLookups, get summary() { return summary; }, nextSummary: () => { summary = deferred(); }, calls: () => calls, refreshed: () => refreshed, fault: (action: HomeAction = 'compact') => faults.get(action), moveHome: () => { current = false; }, race: () => { busy = true; }, unavailable: () => { unavailable = true; } };
 }
 async function until(check: () => boolean) {
   for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
@@ -101,7 +101,7 @@ test('a replaced home is never compacted and failures remain visible without a m
   assert.match(failed.job.snapshot().message!, /smaller summary：system update without a preceding user/, 'the real reason is shown, not only the stage');
   assert.equal(failed.fault(), failed.job.snapshot().message, 'the failure stays in the console health');
   assert.equal(failed.calls(), 1); assert.equal(failed.refreshed(), 0);
-  // Nobody watches the nightly request after the review, so a missing engine is a recorded failure, not a dropped return value.
+  // An explicit request without an engine is a recorded failure.
   const absent = fixture(); absent.unavailable();
   assert.equal(absent.job.request('compact'), undefined);
   await until(() => absent.job.snapshot().status === 'failed');
@@ -121,7 +121,7 @@ test('the home compacts with the engine in her session\'s preset, and the host-p
 
 test('the nightly request is skipped without an engine instead of leaving a fault, while manual compaction still reports it (#91)', async () => {
   const absent = fixture(); absent.unavailable();
-  await absent.job.auto();
+  absent.job.auto(absent.home);
   assert.equal(absent.job.snapshot().status, 'idle', 'no request is started at all');
   assert.equal(absent.fault(), undefined, 'and nothing lands in the console health');
   assert.equal(absent.calls(), 0);
@@ -130,32 +130,61 @@ test('the nightly request is skipped without an engine instead of leaving a faul
   await until(() => absent.job.snapshot().status === 'failed');
   assert.match(absent.fault()!, /未加载压缩服务/);
 
-  const stopped = createHomeApply({ ctx: new Context(), home: async () => { throw new Error('请先启动世界生活线'); }, isHome: () => true, compaction: () => undefined, refresh() {}, changed() {}, fault() {} });
-  await stopped.auto();
-  assert.equal(stopped.snapshot().status, 'idle', 'a stopped life line is not a compaction failure either');
-
   const present = fixture();
-  await present.job.auto();
+  present.job.auto(present.home);
   assert.equal(present.job.snapshot().status, 'waiting', 'with an engine the nightly request runs as before');
+  assert.equal(present.homeLookups(), 0, 'the reviewed home is reused even when it is still current');
   present.idle.resolve();
   await until(() => present.calls() === 1);
   present.summary.resolve(null);
   await until(() => present.job.snapshot().status === 'done');
 });
 
-test('an automatic compaction still waiting for the home is dropped when the world stops first (#91)', async () => {
-  const home = deferred<Agent>();
-  let calls = 0, faults = 0;
-  const job = createHomeApply({ ctx: new Context(), home: () => home.promise, isHome: () => true,
-    compaction: () => ({ compactNow: async () => { calls++; return null; } }), refresh() {}, changed() {}, fault() { faults++; } });
-  const running = job.auto();
-  await job.cancel();
-  // 家会话在停止之后才回来：不能补发一次自动压缩，也不能在控制台留下故障。
-  home.resolve({ id: 'home', session: { id: 'home' }, options: {}, whenIdle: async () => {} } as unknown as Agent);
-  await running;
-  assert.equal(job.snapshot().status, 'idle');
-  assert.equal(calls, 0);
-  assert.equal(faults, 0);
+test('stopping the world drops a queued nightly request without running compaction', async () => {
+  const f = fixture();
+  f.job.auto(f.home);
+  assert.equal(f.job.snapshot().status, 'waiting');
+  await f.job.cancel();
+  f.idle.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.job.snapshot().status, 'cancelled');
+  assert.equal(f.calls(), 0);
+  assert.equal(f.fault(), undefined);
+});
+
+test('the nightly request uses the review agent instead of opening the new home', async () => {
+  const reviewed = { id: 'old' } as unknown as Agent;
+  const f = fixture();
+  f.job.auto(reviewed);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.homeLookups(), 0);
+  assert.equal(f.job.snapshot().status, 'idle');
+  assert.equal(f.fault(), undefined);
+});
+
+for (const [change, invalidate] of [['home', (f: ReturnType<typeof fixture>) => f.moveHome()], ['engine', (f: ReturnType<typeof fixture>) => f.unavailable()]] as const) {
+  test(`a queued nightly request quietly skips when its ${change} changes before maintenance`, async () => {
+    const f = fixture();
+    f.job.auto(f.home);
+    assert.equal(f.job.snapshot().status, 'waiting');
+    invalidate(f);
+    f.idle.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.calls(), 0);
+    assert.equal(f.fault(), undefined);
+    assert.equal(f.job.snapshot().status, 'cancelled');
+    assert.equal(f.job.snapshot().message, undefined);
+  });
+}
+
+test('a model failure in nightly compaction still reaches console health', async () => {
+  const f = fixture();
+  f.job.auto(f.home);
+  f.idle.resolve();
+  await until(() => f.calls() === 1);
+  f.summary.reject(new Error('model timeout'));
+  await until(() => f.job.snapshot().status === 'failed');
+  assert.match(f.fault()!, /model timeout/);
 });
 
 test('a later success clears the failure from the console health', async () => {
@@ -171,7 +200,7 @@ test('a later success clears the failure from the console health', async () => {
   assert.equal(f.fault(), undefined);
 });
 
-for (const backend of ['tool-free', 'stock']) test(`${backend}: a home changed during summarization is cancelled before replacement`, async t => {
+for (const backend of ['tool-free', 'stock']) for (const automatic of [false, true]) test(`${backend}: moving home during ${automatic ? 'nightly' : 'manual'} summarization prevents replacement`, async t => {
   const summary = deferred<void>(); let summaries = 0, current = true;
   const { ctx, cleanup } = await hostFixture(t, async function* (request) {
     if (request.purpose === 'compaction') { summaries++; await summary.promise; yield* textResponse('summary'); }
@@ -184,12 +213,19 @@ for (const backend of ['tool-free', 'stock']) test(`${backend}: a home changed d
   await agent.whenIdle();
   const before = agent.session.surface.replaceGeneration;
   let refreshed = 0;
-  const job = createHomeApply({ ctx, home: async () => agent, isHome: () => current, compaction: () => ctx.compaction, refresh: () => { refreshed++; }, changed() {}, fault() {} });
-  cleanup.push(() => { summary.resolve(); return job.cancel(); }); job.request('compact');
+  const faults: (string | undefined)[] = [];
+  const job = createHomeApply({ ctx, home: async () => agent, isHome: () => current, compaction: selected => compactionFor(ctx, selected), refresh: () => { refreshed++; }, changed() {}, fault(_action, message) { faults.push(message); } });
+  cleanup.push(() => { summary.resolve(); return job.cancel(); });
+  if (automatic) job.auto(agent); else job.request('compact');
   await until(() => summaries === 1);
   current = false; summary.resolve();
-  await until(() => job.snapshot().status === 'failed');
-  assert.match(job.snapshot().message!, /家会话已变化/);
+  await until(() => job.snapshot().status === (automatic ? 'cancelled' : 'failed'));
+  if (automatic) {
+    assert.equal(job.snapshot().message, undefined);
+    assert.deepEqual(faults, []);
+  } else {
+    assert.match(job.snapshot().message!, /家会话已变化/);
+  }
   assert.equal(agent.session.surface.replaceGeneration, before, 'the old home must not be rewritten');
   assert.equal(refreshed, 0); assert.equal(summaries, 1);
 });

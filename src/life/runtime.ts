@@ -53,7 +53,7 @@ export interface LifeDeps {
   alarmJitter?: () => number;
   partner?: Pick<Parameters<typeof createPartnerContact>[0], 'accounts' | 'legacyFile' | 'archived' | 'fault'>;
   /** Called once each evening look back has been handed to her home (not for alarms or greetings, and not when delivery failed). */
-  afterReview?: () => void;
+  afterReview?: (agent: Agent) => void;
   /** Facts gathered from the last alarm or when this reminder was set, whichever was earlier. */
   alarmContext?: (now: Date, agent: Agent, sinceISO: string) => AlarmContextResult | string | undefined | Promise<AlarmContextResult | string | undefined>;
   memoryFlash?: (now: Date, agent: Agent, random: () => number) => MemoryFlashSource | undefined | Promise<MemoryFlashSource | undefined>;
@@ -298,9 +298,10 @@ export function createLifeRuntime(deps: LifeDeps) {
    * A message of the plugin's own, taken off the schedule while it is sent and put back if it fails: it backs
    * off like an alarm. It counts once its turn starts a step.
    */
-  async function sayOwn(what: string, source: WakeRecord['source'], scheduledAt: string, job: PendingWake['job'], take: () => void, putBack: () => void, text: (now: Date, agent: Agent) => string, delivered?: () => void, flags?: { reviewWake?: true }): Promise<void> {
+  async function sayOwn(what: string, source: WakeRecord['source'], scheduledAt: string, job: PendingWake['job'], take: () => void, putBack: () => void, text: (now: Date, agent: Agent) => string, delivered?: (agent: Agent) => void, flags?: { reviewWake?: true }): Promise<void> {
+    let agent: Agent;
     try {
-      const agent = await home.open();
+      agent = await home.open();
       if (stopped) return;
       take();
       const now = clock();
@@ -316,7 +317,7 @@ export function createLifeRuntime(deps: LifeDeps) {
       return;
     }
     if (stopped) return;
-    try { delivered?.(); } catch (error) { ctx.logger.error(error); }
+    try { delivered?.(agent); } catch (error) { ctx.logger.error(error); }
     faults.clear('home');
     timer.arm();
   }
@@ -366,7 +367,7 @@ export function createLifeRuntime(deps: LifeDeps) {
         }
       }
       return [text, wiki, digest].filter(Boolean).join('\n\n');
-    }, quiet ? undefined : () => deps.afterReview?.(), { reviewWake: true });
+    }, quiet ? undefined : deps.afterReview, { reviewWake: true });
   }
   /** An optional facts line never holds up what it follows: a failure or a wait past the limit is a fault and the message goes without it. */
   async function optionalFacts<T>(get: (() => T | Promise<T>) | undefined, key: string, what: string): Promise<T | undefined> {
