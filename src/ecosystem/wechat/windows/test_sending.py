@@ -2,10 +2,13 @@ import tempfile
 import unittest
 import threading
 import io
+import json
+import sqlite3
+from contextlib import closing, nullcontext
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 from pathlib import Path
-from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, watch
+from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, main, watch
 from outgoing import SendUnconfirmed
 from snapshot import NotSent
 
@@ -429,6 +432,7 @@ class SendingTest(unittest.TestCase):
                 self.assertEqual(host.job['status'], 'sent')
                 self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
                 self.assertIn('回执没能记下', logs.getvalue())
+                store.checkPending()
             finally:
                 store.close()
 
@@ -459,6 +463,83 @@ class SendingTest(unittest.TestCase):
                 self.assertEqual(host.receipts, [(0, 'uncertain')], '上报的是已记下的状态，不是猜出来的结果')
                 send.verify.assert_not_called()
                 send.assert_not_called()
+            finally:
+                store.close()
+
+    def test_terminal_receipt_and_pending_marker_roll_back_together(self):
+        for outcome in ('sent', 'settled', 'failed'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                with closing(MessageStore(root / 'state.sqlite')) as store:
+                    store.baseline('private', 20)
+                    replyId = 'c' * 64
+                    config = dict(selfId='bot', moduleFile=str(root / 'wechat.json'),
+                                  chats=[dict(id='private', name='伙伴')])
+                    host = HostQueue(dict(id=replyId, accountId='bot', chatId='private', messages=[
+                        dict(type='invalid' if outcome == 'failed' else 'text', text='只发一次'),
+                    ]))
+                    send = Mock(side_effect=SendUnconfirmed('未确认') if outcome == 'settled' else None)
+                    send.verify = Mock(return_value=1)
+                    store.db.executescript("""
+                        CREATE TRIGGER fail_marker_update BEFORE UPDATE ON messages
+                        WHEN OLD.messageId LIKE 'outgoing:%' AND NEW.status='done'
+                        BEGIN SELECT RAISE(ABORT, 'cannot update pending marker'); END;
+                    """)
+                    expected = self.assertRaisesRegex(sqlite3.IntegrityError, 'cannot update pending marker') if outcome == 'failed' else nullcontext()
+                    with patch('sys.stderr'), expected:
+                        flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                    self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=0, status='uncertain'))
+                    self.assertNotIn(host.job['status'], ('sent', 'failed'))
+                    with self.assertRaisesRegex(RuntimeError, 'outgoing:'):
+                        store.checkPending()
+                    if outcome == 'failed':
+                        send.assert_not_called()
+                    else:
+                        send.assert_called_once()
+                        if outcome == 'settled':
+                            send.verify.assert_called_once()
+
+    def test_manual_send_recovers_old_terminal_markers_without_access_to_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stateDir = root / 'account'
+            stateDir.mkdir()
+            configPath = root / 'wechat.json'
+            chat = dict(id='private', name='伙伴')
+            configPath.write_text(json.dumps(dict(account='account', selfId='bot', moduleFile='missing.json',
+                                                  dbDir='unused', chats=[chat])), encoding='utf-8')
+            path = stateDir / 'state.sqlite'
+            store = MessageStore(path)
+            try:
+                store.baseline('private', 20)
+                # The old version could commit a posted terminal receipt, then leave the marker pending.
+                for rid, confirmed, status in [('a' * 64, 1, 'sent'), ('b' * 64, 0, 'failed')]:
+                    store.beginReply(rid, 1, 'private', 30)
+                    with store.db:
+                        store.db.execute('UPDATE receipts SET confirmed=?,status=?,posted=1 WHERE replyId=?',
+                                         (confirmed, status, rid))
+            finally:
+                store.close()
+            database, send = Mock(), Mock()
+            argv = ['adapter.py', 'send', '--config', str(configPath), '--chat', 'private', '--text', '手动发送', '--allow-send']
+            with patch('sys.argv', argv), patch('adapter.exclusiveRun', return_value=nullcontext()), \
+                 patch('native.connect', return_value=(database, send)), patch('adapter.postHome') as post, patch('sys.stdout'):
+                main()
+            send.assert_called_once_with(chat, '手动发送')
+            post.assert_not_called()
+            store = MessageStore(path)
+            try:
+                store.checkPending()
+                self.assertEqual(store.cursor('private'), 20, '清理不能推进接收游标')
+                store.beginReply('c' * 64, 2, 'private', 30)
+                store.confirmReply('c' * 64, 1)
+                store.begin('private', 'm.db:21', 21)
+            finally:
+                store.close()
+            store = MessageStore(path)
+            try:
+                self.assertEqual(store.db.execute("SELECT messageId FROM messages WHERE status='pending' ORDER BY rowid").fetchall(),
+                                 [('outgoing:' + 'c' * 64,), ('m.db:21',)])
             finally:
                 store.close()
 
