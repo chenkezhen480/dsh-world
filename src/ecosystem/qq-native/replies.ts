@@ -16,7 +16,7 @@ export interface ReplyPlan {
   forwards: { groupId: string; content: string }[];
 }
 
-const MARK = /\[\[(img|face|at|reply|voice|video|file):([^[\]]+)\]\]/g;
+const MARK = /\[\[(img|face|at|reply|voice|video|file):([^[\]]+)\]\]|\[\[quote(?::([^[\]]*))?\]\]/g;
 const ACTION_MARK = /\[\[(sticker|qzone):([^[\]]+)\]\]/g;
 const FORWARD_MARK = /\[\[forward:([^[\]]*)\]\]/g;
 const SILENT_MARK = /\[\[(?:silent|noreply|不回|留空)\]\]/gi;
@@ -149,7 +149,7 @@ function shieldFencedCode(input: string) {
 export function planReply(raw: string): ReplyPlan {
   const code = shieldFencedCode(raw);
   const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
-  const stickers: string[] = [], qzone: string[] = [];
+  const stickers: string[] = [], qzone: string[] = [], quotes: string[] = [];
   const body = masked.replace(ACTION_MARK, (_full, kind: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed) {
@@ -196,8 +196,14 @@ export function planReply(raw: string): ReplyPlan {
     for (const match of chunk.matchAll(MARK)) {
       if (match.index > last) parts.push({ type: 'text', text: chunk.slice(last, match.index) });
       last = match.index + match[0].length;
-      const [, kind, rawVal = ''] = match, value = rawVal.trim();
+      const [, kind, rawVal = '', quoteRaw = ''] = match, value = rawVal.trim();
       marked = true;
+      // [[quote]] / [[quote:id]]：引用她正在回的那一条。不带 id 时留给发送时补（见 index.ts 的 say），
+      // 所以这里只记下标记，最后挂到第一条消息头上。
+      if (!kind) {
+        quotes.push(String(quoteRaw).trim());
+        continue;
+      }
       if (kind === 'reply') {
         if (!hasReply && value) {
           hasReply = true;
@@ -219,6 +225,13 @@ export function planReply(raw: string): ReplyPlan {
     if (last < chunk.length) parts.push({ type: 'text', text: chunk.slice(last) });
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
+  }
+  // [[quote]] 只挂第一条：一条消息只能引用一次。不带 id 的空串在这里占位，发送时由 say() 补成
+  // 她正在回的那一条的消息 id；那一轮没有来源消息就把这一段去掉，不会发出一张空消息。
+  if (quotes.length && messages.length) {
+    const id = quotes[0]!;
+    const head: QqPart[] = Array.isArray(messages[0]) ? messages[0]! : [{ type: 'text', text: messages[0]! }];
+    messages[0] = [{ type: 'reply', id }, ...head];
   }
   return {
     messages: messages.map(message => typeof message === 'string' ? code.restore(message)

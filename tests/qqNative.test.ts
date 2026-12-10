@@ -20,6 +20,7 @@ import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTra
 import { createElsewhere } from '../src/elsewhere.ts';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
+import { planReply } from '../src/ecosystem/qq-native/replies.ts';
 import { createNativeBridge } from '../src/ecosystem/qq-native/native-bridge.ts';
 import { WebSocket, WebSocketServer } from 'ws';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
@@ -1040,4 +1041,47 @@ test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进�
   assert.doesNotMatch(recallText, /第二句独立话/);
 
   ws.close();
+});
+
+test('[[quote]] 把引用挂到第一条消息头上；不带 id 时留空串，等发送时再补', () => {
+  const plan = planReply('好的，我看一下\n\n[[quote]]\n\n收到啦');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '好的，我看一下' }]);
+  assert.equal(plan.messages[1], '收到啦');
+});
+
+test('[[quote:id]] 直接用给定的 id，不再等到发送时才补', () => {
+  const plan = planReply('[[quote:123456]]我回你这条');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '123456' }, { type: 'text', text: '我回你这条' }]);
+});
+
+test('只有 [[quote]] 没有正文时不凑出一条只有引用的空消息', () => {
+  const plan = planReply('[[quote]]');
+  assert.deepEqual(plan.messages, []);
+});
+
+test('一句里写两次 [[quote]] 也只引用一次', () => {
+  const plan = planReply('[[quote]]\n\n[[quote]]两遍');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '两遍' }]);
+});
+
+test('代码块里的 [[quote]] 原样留着，不当标记解析', () => {
+  const plan = planReply('看这段：\n\n```\n[[quote]] 不该被解析\n```\n\n[[quote]]真的引用');
+  const flat = JSON.stringify(plan.messages);
+  assert.match(flat, /不该被解析/, '代码块内容保留');
+  const quoted = plan.messages.filter(m => Array.isArray(m) && m.some(p => p.type === 'reply'));
+  assert.equal(quoted.length, 1, '只有真正那条带引用');
+});
+
+test('[[quote]] 和图片标记能同段共存，引用排在段首', () => {
+  const plan = planReply('[[quote]][[img:C:\\a\\b.jpg]]看图');
+  assert.deepEqual(plan.messages[0], [
+    { type: 'reply', id: '' },
+    { type: 'image', file: 'C:\\a\\b.jpg' },
+    { type: 'text', text: '看图' },
+  ]);
+});
+
+test('没写 [[quote]] 的回复完全不受影响', () => {
+  const plan = planReply('没有标记的回复\n\n第二段');
+  assert.deepEqual(plan.messages, ['没有标记的回复', '第二段']);
 });
