@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from outgoing import deliverMessages, prepareMessages
+from outgoing import RecordError, deliverMessages, prepareMessages
 from snapshot import NotSent, SnapshotBusy
 from groups import DEFAULT_CONTEXT_MESSAGES, mentionedIds, recentContext
 from incoming import ImageUnavailable, admitReference
@@ -418,6 +418,11 @@ class MessageStore:
         row = self.db.execute('SELECT confirmed,status FROM receipts WHERE replyId=? LIMIT 1', (replyId,)).fetchone()
         return dict(id=replyId, confirmed=row[0], status=row[1]) if row else None
 
+    def replySeq(self, replyId):
+        """Where the chat stood when this reply started: only messages at or after it can belong to a re-check."""
+        row = self.db.execute('SELECT seq FROM messages WHERE messageId=? LIMIT 1', ('outgoing:' + replyId,)).fetchone()
+        return int(row[0] or 0) if row else 0
+
     def confirmReply(self, replyId, confirmed):
         with self.db:
             result = self.db.execute('UPDATE receipts SET confirmed=?, status=CASE WHEN total=? THEN ? ELSE ? END, posted=0 '
@@ -564,6 +569,28 @@ def flushReading(config, database, request, store=None):
                                 [messageKey(row) for row in boundaryRows])
 
 
+def confirmFromMessages(config, store, send, chat, items, replyId, previous):
+    """An uncertain send stays uncertain unless WeChat's own store proves it: every message that landed carries a
+    server_id. Checked once per reply, so a receipt that missed its window settles without a person and without a
+    second send."""
+    verify = getattr(send, 'verify', None)
+    checked = config.setdefault('_verified', set())
+    if verify is None or replyId in checked:
+        return False
+    checked.add(replyId)
+    try:
+        prepared = prepareMessages(items, config, Path(config['moduleFile']).parent / 'wechat-outgoing')
+        matched = verify(chat, prepared[previous['confirmed']:], store.replySeq(replyId))
+    except Exception as error:
+        logLine(f'微信回执复核没做成，保持待核对：{replyId[:12]}：{error}', file=sys.stderr)
+        return False
+    if not isinstance(matched, int) or matched <= 0:
+        return False
+    store.confirmReply(replyId, previous['confirmed'] + matched)
+    logLine(f'微信回执按微信库核对补上 {previous["confirmed"] + matched}/{len(prepared)} 条：{replyId[:12]}', file=sys.stderr)
+    return True
+
+
 def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=reportReceipt):
     for _ in range(config.get('pageSize', 50)):
         if config.get('_presence') is not None:
@@ -586,6 +613,11 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             raise ValueError('无效的发送任务')
         previous = store.reply(replyId)
         if previous:
+            # A receipt that timed out says nothing about whether the message went out. WeChat's own store does: a
+            # message she sent carries a server_id once it landed. Checked once, from a fresh snapshot, so a receipt
+            # that missed its window settles by itself instead of waiting for a person.
+            if previous['status'] == 'uncertain' and confirmFromMessages(config, store, send, chat, items, replyId, previous):
+                previous = store.reply(replyId)
             report(config['moduleFile'], previous)
             store.receiptPosted(previous)
             continue
@@ -611,6 +643,12 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
         try:
             deliverMessages(prepared, sendItem, lambda count: store.confirmReply(replyId, count))
             store.finish(chat['id'], key, seq)
+        except RecordError as error:
+            # Everything is in WeChat; only its receipt is missing. Close the placeholder and let the next poll report
+            # what the receipts table holds. A missing record is never a reason to send again.
+            store.finish(chat['id'], key, seq)
+            logLine(f'微信回执没能记下（消息已发出，不重发）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
+            continue
         except NotSent as error:
             # Nothing was sent: forget this attempt and let the next poll hand the same job out again (#23),
             # but only so many times; after that it stays as an unconfirmed send for a person to check.

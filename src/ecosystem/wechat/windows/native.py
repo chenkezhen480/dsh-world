@@ -174,11 +174,51 @@ def connect(config, stateDir):
             time.sleep(0.5)
         raise RuntimeError('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
 
+    typeNames = {1: '文本', 2: '图片', 3: '动画表情'}
+
+    def verify(chat, items, since=0):
+        """Which of `items` are already in WeChat's own store with a server_id, starting from the first one that may
+        have gone out; they were sent in order, so the answer is a prefix. Read-only: nothing is ever sent here."""
+        import hashlib
+        from outgoing import mediaDigestMatches, serverConfirmed, stillSticker
+        from sender import sendsStickers
+        try:
+            rows = [row for row in database.get_messages(chat['id'], limit=50)
+                    if row.get('sender_username') == config['selfId'] and int(row.get('sort_seq') or 0) > int(since or 0)]
+        except (SnapshotBusy, SnapshotTimeout) as error:
+            raise RuntimeError('微信库快照还不稳定，稍后再核对') from error
+        matched = 0
+        for original in items:
+            item = dict(type='image', path=stillSticker(original['path'])) \
+                if original['type'] == 'sticker' and not sendsStickers(getSender().profile) else original
+            kind = {'text': 1, 'image': 2, 'sticker': 3}[item['type']]
+            value = item['text'] if kind == 1 else item['path']
+            digest = None
+            if kind != 1:
+                with open(value, 'rb') as stream:
+                    digest = hashlib.file_digest(stream, 'md5').hexdigest()
+            hit = None
+            for row in rows:
+                if row['type'] != typeNames[kind]:
+                    continue
+                raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
+                if raw is None or not serverConfirmed(raw):
+                    continue
+                if (kind == 1 and str(row['content']) == value.strip()) or (kind != 1 and mediaDigestMatches(row, digest, raw)):
+                    hit = row
+                    break
+            if hit is None:
+                break
+            rows.remove(hit)
+            matched += 1
+        return matched
+
     def probe():
         nativeSender = getSender()
         return dict(version=nativeSender.profile['version'], **nativeSender.send(config['chats'][0]['id'], 0))
 
     send.probe = probe
+    send.verify = verify
     send.close = close
     send.processId = config['processId']
     return database, send
