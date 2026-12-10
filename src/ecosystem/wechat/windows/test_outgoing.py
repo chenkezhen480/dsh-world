@@ -150,6 +150,32 @@ class OutgoingTest(unittest.TestCase):
         png = dict(kind=2, text='', values=[f'<msg><img md5="{image["digest"]}"/></msg>'])
         self.assertEqual(confirmedPrefix([png], [image, image]), 1)
 
+    def test_the_scan_moves_forward_only_so_wechat_order_has_to_match(self):
+        first = dict(kind=1, text='先', digest=None)
+        second = dict(kind=1, text='后', digest=None)
+        rowFirst = dict(kind=1, text='先', values=['先'])
+        rowSecond = dict(kind=1, text='后', values=['后'])
+        self.assertEqual(confirmedPrefix([rowFirst, rowSecond], [first, second]), 2)
+        self.assertEqual(confirmedPrefix([rowSecond, rowFirst], [first, second]), 1,
+                         '先发的记录在后面：只认它自己，别把前面那条挪去当第二条的证据')
+        self.assertEqual(confirmedPrefix([rowSecond], [first, second]), 0, '一条都没对上就不认前缀')
+        # 聊天里的其它行（比如她自己在手机上说的）被跳过，但不留给后面的消息复用。
+        other = dict(kind=1, text='别的话', values=['别的话'])
+        self.assertEqual(confirmedPrefix([other, rowFirst, rowSecond], [first, second]), 2)
+        self.assertEqual(confirmedPrefix([other, rowFirst], [first, second]), 1)
+
+    def test_an_unconfirmed_send_keeps_its_own_kind_through_the_batch(self):
+        from outgoing import SendUnconfirmed
+        calls = []
+        def send(message):
+            calls.append(message['text'])
+            if message['text'] == '二': raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认')
+        with self.assertRaises(SendUnconfirmed) as caught:
+            deliverMessages([dict(type='text', text=n) for n in '一二三'], send, lambda _count: None)
+        self.assertEqual(calls, ['一', '二'], '第 3 条不再尝试')
+        self.assertRegex(str(caught.exception), '第 2/3 条发送未确认')
+        self.assertRegex(str(caught.exception), '前 1 条已发出')
+
 
 if __name__ == '__main__':
     unittest.main()

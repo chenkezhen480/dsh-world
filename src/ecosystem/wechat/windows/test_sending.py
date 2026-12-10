@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 from pathlib import Path
 from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, watch
+from outgoing import SendUnconfirmed
 
 
 class SendingTest(unittest.TestCase):
@@ -397,6 +398,118 @@ class SendingTest(unittest.TestCase):
                 self.assertEqual(host.job['status'], 'sent')
                 self.assertEqual(store.reply(replyId), dict(id=replyId, confirmed=2, status='sent'))
                 self.assertIn('回执没能记下', logs.getvalue())
+            finally:
+                store.close()
+
+
+    def test_an_adapter_that_restarts_mid_send_settles_its_receipt_before_the_host_is_told(self):
+        """真正的启动顺序是 watch()：先发队列（含按微信库复核），再补报剩下的回执。
+
+        回执先报就等于替宿主把这个任务关掉（sending.ts 只下发 claimed/queued），复核再也没有机会发生。
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'c3' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='只发这一条')]), claimed=True)
+            store.beginReply(replyId, 1, 'private', 20, 20)  # 重启前已经记下回执，还没上报
+            database = Mock(); database.get_messages.side_effect = lambda _chat, limit, offset=0: []
+            send = Mock(); send.verify = Mock(return_value=1)
+            def poll(config):
+                if host.job['status'] not in ('queued', 'claimed'): raise StopIteration('done')
+                return host.poll(config)
+            try:
+                with patch('sys.stderr'), self.assertRaises(StopIteration):
+                    watch(config, database, store, send, report=host.report, poll=poll)
+                self.assertEqual(host.dispatched, 1, '任务仍在下发队列里，复核才有机会发生')
+                self.assertEqual(host.receipts, [(1, 'sent')], '上报的是核对后的结果，不是启动前那条 uncertain')
+                self.assertEqual(send.verify.call_count, 1)
+                send.assert_not_called()
+            finally:
+                store.close()
+
+    def test_a_confirmation_timeout_that_the_store_settles_keeps_the_adapter_running(self):
+        """结果不明不是客户端故障：库里有证据就确认，然后照常继续收发，不让整只适配器退出重来。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a1' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='这一条')]))
+            def send(_chat, _item): raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认')
+            send.verify = Mock(return_value=1)
+            try:
+                with patch('sys.stderr') as stderr:
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(host.job['status'], 'sent')
+                self.assertEqual(host.receipts, [(1, 'sent')])
+                store.checkPending()  # 复合成功：不再留「需人工核对」的障碍
+                self.assertIn('确认已发出', ''.join(call.args[0] for call in stderr.write.call_args_list))
+            finally:
+                store.close()
+
+    def test_a_confirmation_timeout_without_evidence_stays_uncertain_and_does_not_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a2' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='这一条')]))
+            def send(_chat, _item): raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认')
+            send.verify = Mock(return_value=0)
+            try:
+                with patch('sys.stderr') as stderr:
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(host.job['status'], 'uncertain', '没有证据就不认')
+                self.assertEqual(host.receipts, [(0, 'uncertain')])
+                with self.assertRaisesRegex(RuntimeError, '尚未确认'): store.checkPending()
+                self.assertIn('结果不明', ''.join(call.args[0] for call in stderr.write.call_args_list))
+            finally:
+                store.close()
+
+    def test_a_client_fault_is_still_thrown_out_of_the_sending_loop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a3' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text='这一条')]))
+            verify, sent = Mock(return_value=0), []
+            def send(_chat, _item):
+                sent.append(1); raise RuntimeError('微信进程已退出')
+            send.verify = verify
+            try:
+                with patch('sys.stderr'), self.assertRaisesRegex(RuntimeError, '微信进程已退出'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(sent, [1])
+                self.assertEqual(host.receipts, [(0, 'uncertain')], '仍然如实上报，并把异常抛出去')
+                with self.assertRaisesRegex(RuntimeError, '尚未确认'): store.checkPending()
+            finally:
+                store.close()
+
+    def test_a_recheck_never_counts_a_message_that_was_not_even_attempted(self):
+        """第 3 条结果不明时，第 4 条根本没尝试过：复核窗口只到紧接已记下前缀的那一条。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = MessageStore(root / 'state.sqlite')
+            store.baseline('private', 20)
+            replyId = 'a4' * 32
+            config = dict(selfId='wxid_bot', moduleFile=str(root / 'wechat.json'), chats=[dict(id='private', name='伙伴')])
+            host = HostQueue(dict(id=replyId, accountId='wxid_bot', chatId='private',
+                                  messages=[dict(type='text', text=n) for n in '一二三四']))
+            def send(_chat, item):
+                if item['text'] == '三': raise SendUnconfirmed('未确认')
+            send.verify = Mock(return_value=1)
+            try:
+                with patch('sys.stderr'):
+                    flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+                self.assertEqual(send.verify.call_args.args[3], 2, '已记下两条，只复核第三条')
+                self.assertEqual(len(send.verify.call_args.args[1]), 3, '第四条没有尝试过，不进复核窗口')
+                self.assertEqual(host.receipts, [(3, 'uncertain')], '3/4 已发出：不虚报整批')
             finally:
                 store.close()
 

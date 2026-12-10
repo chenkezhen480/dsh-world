@@ -134,7 +134,7 @@ def connect(config, stateDir):
 
     def send(chat, item):
         import hashlib
-        from outgoing import mediaDigestMatches, serverConfirmed, stillSticker
+        from outgoing import SendUnconfirmed, mediaDigestMatches, serverConfirmed, stillSticker
         from sender import sendsStickers
         checkProcess()
         item = dict(type='text', text=item) if isinstance(item, str) else item
@@ -159,7 +159,9 @@ def connect(config, stateDir):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             checkProcess()
-            rows = stableRows(deadline)
+            try: rows = stableRows(deadline)
+            except SnapshotTimeout as error:
+                raise SendUnconfirmed(str(error)) from error
             for row in rows:
                 if (row['shard'], row['local_id']) in before or row.get('sender_username') != config['selfId']:
                     continue
@@ -172,7 +174,7 @@ def connect(config, stateDir):
                 if (kind == 1 and str(row['content']) == value.strip()) or (kind != 1 and mediaDigestMatches(row, digest, raw)):
                     return
             time.sleep(0.5)
-        raise RuntimeError('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
+        raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
 
     def verify(chat, items, since=0, skip=0):
         """How many of `items` after the already recorded `skip` are provably in WeChat's own store, in order.
