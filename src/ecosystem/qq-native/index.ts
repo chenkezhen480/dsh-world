@@ -32,6 +32,15 @@ const MAX_INCOMING = 2_000;
 const SEEN_LIMIT = 500;
 /** The pause between the messages one answer is split into. */
 const SPLIT_PAUSE_MS = 600;
+/** OneBot 串行发送在每次调用后的固定延时（onebot.ts 的 DEFAULT_SEND_DELAY_MS）。 */
+const TRANSPORT_SEND_DELAY_MS = 500;
+/**
+ * 带图片/语音/视频/文件的那几段之间多等一会儿，降低连发被限频或吞图的概率。传输层自己已经串行等了
+ * TRANSPORT_SEND_DELAY_MS，这里只补差额，「相邻两条媒体消息」实际仍是约 1.2 秒，不会叠成 1.7 秒。
+ */
+const MEDIA_SPLIT_PAUSE_MS = 1_200 - TRANSPORT_SEND_DELAY_MS;
+/** 一条群文件只落一次盘：group_upload 通知和普通 file 消息段说的是同一次上传。 */
+const GROUP_FILE_TTL_MS = 60_000;
 /** How `segmentsToText` writes a voice clip and a quote; QQ ids can be negative. */
 const VOICE_MARK = /\[语音(?: file=[^\]]*)?\]/;
 const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
@@ -92,6 +101,9 @@ function recentIds(limit: number) {
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** 一条消息里有没有图片/语音/视频/文件：有的那几条之间要隔久一点，连发容易被吞。 */
+const hasMediaPart = (parts: string | QqPart[]): boolean => Array.isArray(parts)
+  && parts.some(part => part.type === 'image' || part.type === 'record' || part.type === 'video' || part.type === 'file');
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Truncates incoming QQ text by Unicode code points, leaving an explicit remainder count when cut. */
@@ -261,8 +273,10 @@ export interface QqTransport {
   sendGroupForward?(groupId: string, nodes: Array<{ userId?: string; nickname?: string; content: unknown }>): Promise<{ messageId: string }>;
   /** 取收到的文件本机路径或链接；测试替身可以不实现。 */
   getFile?(fileId: string): Promise<string>;
-  getGroupFileUrl?(groupId: string, fileId: string): Promise<string>;
-  getPrivateFileUrl?(userId: string, fileId: string): Promise<string>;
+  /** 取群文件链接；`busid` 是群文件所属的文件夹（OneBot v11 的 `get_group_file_url` 认这个参数）。 */
+  getGroupFileUrl?(groupId: string, fileId: string, busid?: number | string): Promise<string>;
+  /** 取私聊离线文件链接；`fileHash` 是 QQ 侧给的 `file_hash`，有的实现认它。 */
+  getPrivateFileUrl?(userId: string, fileId: string, fileHash?: string): Promise<string>;
   getLoginInfo?(): Promise<{ userId: string; nickname: string }>;
   /** 获取群资料（群名）；测试替身可以不实现。 */
   getGroupInfo?(groupId: string): Promise<{ name: string }>;
@@ -392,6 +406,8 @@ export function createQqNativeModule(deps: {
   let nativeBridge: NativeBridge | undefined;
   let started = false;
   let stopped = false;
+  /** 每次 `say` 一个号，只用来把同一条回复的几段日志串起来。 */
+  let deliverySeq = 0;
   const disposers: (() => void)[] = [];
 
   function resolveIncomingFile(given: string): string {
@@ -499,6 +515,38 @@ export function createQqNativeModule(deps: {
     lastEventAt: null, lastBlockedAt: null, lastError: null, lastDroppedReason: null,
   };
 
+  /**
+   * 群文件只接一次：`group_upload` 通知和普通 `file` 消息段说的是同一次上传。这里记的是「这次上传取回来的结果」——
+   * 已经取到的直接复用那句说明，正在取的就等同一次 Promise 落地。两个事件同时到达也只落一次盘、取一次链接。
+   */
+  type GroupFileResult = { note: string; obtained: boolean };
+  const groupFiles = new Map<string, { at: number; note?: string; pending?: Promise<GroupFileResult> }>();
+  const groupFileKey = (groupId: string, fileId: string): string => groupId && fileId ? `${groupId}\u0000${fileId}` : '';
+  function pruneGroupFiles(now: number): void {
+    for (const [key, entry] of groupFiles) if (now - entry.at > GROUP_FILE_TTL_MS) groupFiles.delete(key);
+    // 正常流量攒不到 200 条；真超了就先丢最旧的，别让一个刷文件的群把内存撑住。
+    while (groupFiles.size > 200) groupFiles.delete(groupFiles.keys().next().value!);
+  }
+  /** 同一次上传只取一次；后到的那个事件复用前一个的结果。 */
+  function groupFileNote(groupId: string, fileId: string, load: () => Promise<GroupFileResult>): Promise<string> {
+    const key = groupFileKey(groupId, fileId);
+    if (!key) return load().then(result => result.note);
+    const now = Date.now();
+    pruneGroupFiles(now);
+    const entry = groupFiles.get(key);
+    if (entry?.note) return Promise.resolve(entry.note);
+    if (entry?.pending) return entry.pending.then(result => result.note);
+    const at = entry?.at ?? now;
+    const pending = load().then(result => {
+      // 没取到的（超时、链接失效）不留记录：同一份文件之后再出现还能再试一次。
+      if (result.obtained) groupFiles.set(key, { at, note: result.note });
+      else groupFiles.delete(key);
+      return result;
+    }, error => { groupFiles.delete(key); throw error; });
+    groupFiles.set(key, { at, pending });
+    return pending.then(result => result.note);
+  }
+
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
   type Overrides = {
     autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
@@ -565,11 +613,13 @@ export function createQqNativeModule(deps: {
     return until && Date.now() < Date.parse(until) ? until : null;
   };
 
-  async function sendNow({ kind, target, parts }: Outgoing): Promise<void> {
+  async function sendNow({ kind, target, parts }: Outgoing): Promise<string> {
     if (!client) throw new Error('QQ 通道没连上');
     const sent = await (kind === 'group' ? client.sendGroup(target, parts) : client.sendPrivate(target, parts));
-    if (sent?.messageId) sentIds.add(String(sent.messageId));
+    const messageId = sent?.messageId ? String(sent.messageId) : '';
+    if (messageId) sentIds.add(messageId);
     stats.sent += 1;
+    return messageId;
   }
 
   const ownRecipient = (config: QqNativeConfig) => config.ownerQQ || config.allowPrivate[0];
@@ -669,20 +719,45 @@ export function createQqNativeModule(deps: {
         deps.logger.warn(`QQ 合并转发没能确认：${errorText(error)}`);
       }
     }
+    const deliveryId = `dlv-${++deliverySeq}`;
+    const deliveredIds: string[] = [];
+    let queuedCount = 0;
+    let failedCount = 0;
+    let prevHasMedia = false;
     for (const [index, planned] of messages.entries()) {
       const { parts, refused } = roomFilesOnly(planned, deps.roomDir);
       if (refused.length) {
         confirmed = false;
+        failedCount += 1;
         stats.lastError = `只能发她房间里的文件，这些没发：${refused.join('、')}`;
         deps.logger.warn(`QQ ${stats.lastError}`);
       }
       if (!parts.length) continue;
       attempted = true;
-      if (index) await pause(SPLIT_PAUSE_MS);
+      const currentHasMedia = hasMediaPart(parts);
+      if (index) await pause((prevHasMedia || currentHasMedia) ? MEDIA_SPLIT_PAUSE_MS : SPLIT_PAUSE_MS);
+      prevHasMedia = currentHasMedia;
       const queuedBefore = outbox.size;
-      if (!await outbox.send({ ...destination, parts })) {
+      // 这一条的结果只认这一次调用：排队重发、她的主动发言都会另起一次发送，不能再拿一个共享变量对账。
+      let messageId = '';
+      if (await outbox.send({ ...destination, parts }, result => { messageId = String(result ?? ''); })) {
+        deliveredIds.push(messageId || '(接口没给 messageId)');
+      } else {
         confirmed = false;
-        if (outbox.size > queuedBefore) deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+        if (outbox.size > queuedBefore) {
+          queuedCount += 1;
+          deps.logger.warn(`QQ 这条没发出去，先排队（${outbox.size} 条待发）`);
+        } else {
+          failedCount += 1;
+        }
+      }
+    }
+    if (messages.length > 1 || !confirmed || messages.some(hasMediaPart)) {
+      if (confirmed) {
+        // OneBot 说成功只代表接口收下了、QQ 侧已投递，不代表对方已经读到。
+        deps.logger.info(`QQ 出站 [${deliveryId}] ${kind}:${target} 共 ${messages.length} 段，接口均已确认（messageIds=[${deliveredIds.join(', ')}]）`);
+      } else if (attempted) {
+        deps.logger.warn(`QQ 出站未完全确认 [${deliveryId}] ${kind}:${target} 接口确认 ${deliveredIds.length}/${messages.length} 段（排队 ${queuedCount}，失败或跳过 ${failedCount}，lastError=${stats.lastError ?? '无'}）`);
       }
     }
     for (const sticker of plan.stickers) {
@@ -963,60 +1038,69 @@ export function createQqNativeModule(deps: {
     if (!matches.length) return;
     let position = 0;
     let replaced = '';
+    const taken = new Set<number>();
     for (const match of matches) {
       replaced += item.text.slice(position, match.index);
       position = match.index + match[0].length;
       const name = match[1]!.trim();
-      let note: string;
-      const segment = (item.files ?? []).find(file => file.name.trim() === name || basename(file.fileId) === name);
+      // 一段话里两份同名文件（不同 id）要各认各的：认过的段不再参与后面的匹配。
+      const at = (item.files ?? []).findIndex((file, index) => !taken.has(index)
+        && (file.name.trim() === name || basename(file.fileId) === name));
+      if (at >= 0) taken.add(at);
+      const segment = at >= 0 ? item.files![at] : undefined;
       const fileId = segment?.fileId ?? '';
+      // QQ 的离线文件要 `file_hash`，群文件要 `busid`；两个字段各家的叫法不一样，认到的就往下传，认不到就不传。
+      const fileHash = typeof segment?.data?.file_hash === 'string'
+        ? segment.data.file_hash
+        : (typeof segment?.data?.hash === 'string' ? segment.data.hash : '');
+      const rawBusid = segment?.data?.busid ?? segment?.data?.bus_id;
+      const busid = (typeof rawBusid === 'number' || typeof rawBusid === 'string') ? rawBusid : undefined;
       const inlineUrl = typeof segment?.data?.url === 'string' && /^https?:\/\//i.test(segment.data.url) ? segment.data.url : '';
       const group = item.identity.conversationType === 'group' ? item.identity.conversationId : '';
       const from = item.identity.speakerId.slice('qq:'.length);
-      let localPath = '';
-      let fileUrl = '';
-      let fetchError = '';
-      if (fileId) {
-        try {
-          let returned = '';
+      const load = async (): Promise<GroupFileResult> => {
+        let localPath = '';
+        let fileUrl = '';
+        let fetchError = '';
+        if (fileId) {
           try {
-            if (client?.getFile) returned = String((await client.getFile(fileId)) || '');
-          } catch {
-            returned = '';
+            let returned = '';
+            try {
+              if (client?.getFile) returned = String((await client.getFile(fileId)) || '');
+            } catch {
+              returned = '';
+            }
+            if (!returned) {
+              if (group && client?.getGroupFileUrl) returned = String((await client.getGroupFileUrl(group, fileId, busid)) || '');
+              else if (!group && client?.getPrivateFileUrl) returned = String((await client.getPrivateFileUrl(from, fileId, fileHash || undefined)) || '');
+            }
+            if (returned && LOCAL_FILE_PATH.test(returned)) localPath = returned;
+            else if (returned && /^https?:\/\//i.test(returned)) fileUrl = returned;
+            else if (inlineUrl) fileUrl = inlineUrl;
+          } catch (error) {
+            if (inlineUrl) fileUrl = inlineUrl;
+            else fetchError = errorText(error);
           }
-          if (!returned) {
-            if (group && client?.getGroupFileUrl) returned = String((await client.getGroupFileUrl(group, fileId)) || '');
-            else if (!group && client?.getPrivateFileUrl) returned = String((await client.getPrivateFileUrl(from, fileId)) || '');
-          }
-          if (returned && LOCAL_FILE_PATH.test(returned)) localPath = returned;
-          else if (returned && /^https?:\/\//i.test(returned)) fileUrl = returned;
-          else if (inlineUrl) fileUrl = inlineUrl;
-        } catch (error) {
-          if (inlineUrl) fileUrl = inlineUrl;
-          else fetchError = errorText(error);
+        } else if (inlineUrl) {
+          fileUrl = inlineUrl;
         }
-      } else if (inlineUrl) {
-        fileUrl = inlineUrl;
-      }
 
-      if (localPath) {
-        note = `[文件 ${name}]（已存到 ${localPath}，可用文件工具或脚本读）`;
-      } else if (fileUrl) {
-        if (deps.roomDir) {
+        if (localPath) return { note: `[文件 ${name}]（已存到 ${localPath}，可用文件工具或脚本读）`, obtained: true };
+        if (fileUrl) {
+          if (!deps.roomDir) return { note: `[文件 ${name}]（直链：${fileUrl}）`, obtained: true };
           try {
             const savedPath = await downloadInboundFile(fileUrl, name, item.messageId);
-            note = `[文件 ${name}]（已存到 ${savedPath}，可用文件工具或脚本读）`;
+            return { note: `[文件 ${name}]（已存到 ${savedPath}，可用文件工具或脚本读）`, obtained: true };
           } catch (error) {
-            note = `[文件 ${name}]（直链：${fileUrl}；落盘失败：${errorText(error)}）`;
+            return { note: `[文件 ${name}]（直链：${fileUrl}；落盘失败：${errorText(error)}）`, obtained: false };
           }
-        } else {
-          note = `[文件 ${name}]（直链：${fileUrl}）`;
         }
-      } else if (fileId) {
-        note = fetchError ? `[文件 ${name}]（取文件失败：${fetchError}）` : `[文件 ${name}]（QQ 侧没给出文件）`;
-      } else {
-        note = `[文件 ${name}]（这条通道取不了文件）`;
-      }
+        if (fileId) {
+          return { note: fetchError ? `[文件 ${name}]（取文件失败：${fetchError}）` : `[文件 ${name}]（QQ 侧没给出文件）`, obtained: false };
+        }
+        return { note: `[文件 ${name}]（这条通道取不了文件）`, obtained: false };
+      };
+      const note = await groupFileNote(group, fileId, load);
       deps.logger.info(`QQ 附件 ${name}: ${note}`);
       replaced += note;
     }
@@ -1409,6 +1493,60 @@ export function createQqNativeModule(deps: {
         text: `【通知】QQ ${userId || '有人'} 撤回了一条消息（id=${messageId || '未知'}${opNote}）`,
         identity,
       }, config.contextMessages);
+      return;
+    }
+
+    // 群文件上传：`group_upload` 是通知，不是有人对她说话。文件照样接进来（记进这个群的上下文），但不额外
+    // 开一轮——同一次上传通常还会作为一条带 file 段的普通群消息到达，那一句才是她该回的话。取文件那一步按
+    // groupId:fileId 合并（见 groupFileNote）：先到的去取，后到的复用结果，不重复下载、不覆盖同名文件。
+    if (type === 'group_upload') {
+      if (!isGroup) return;
+      const rawObj = (notice.raw && typeof notice.raw === 'object') ? notice.raw as Record<string, unknown> : {};
+      const fileObj = (rawObj.file && typeof rawObj.file === 'object') ? rawObj.file as Record<string, unknown> : undefined;
+      if (!fileObj) return;
+      const fileId = String(fileObj.id ?? fileObj.file_id ?? '').trim();
+      const name = String(fileObj.name ?? fileId ?? '未命名文件').trim() || '未命名文件';
+      const busid = fileObj.busid ?? fileObj.bus_id;
+      const url = typeof fileObj.url === 'string' ? fileObj.url : undefined;
+      if (!fileId && !url) return;
+      const msgId = messageId || `upload:${time || Date.now()}:${fileId || name}`;
+      // 同一条通知重投（或者客户端连发两次）不再往上下文里插第二句。
+      if (contexts.get(key)?.some(entry => entry.id === msgId)) return;
+      const segData: Record<string, unknown> = {
+        file_id: fileId,
+        name,
+        ...(busid != null ? { busid } : {}),
+        ...(url ? { url } : {}),
+      };
+      const uploadItem: Gathered = {
+        text: `[文件 ${name}]`,
+        identity,
+        who: `QQ ${actorId}`,
+        images: [],
+        messageId: msgId,
+        files: [{ name, fileId, data: segData }],
+      };
+      // 静默或者关掉自动回复时，这条通道的规矩是「别理它」：只留一句上下文，不去拉文件、不落盘。
+      if (!config.autoReply || mutedUntil(config)) {
+        pushContext(key, {
+          id: msgId,
+          occurredAt,
+          text: `【通知】QQ ${actorId} 上传了群文件：${uploadItem.text}`,
+          identity,
+        }, config.contextMessages);
+        return;
+      }
+      void admitIncomingFiles(uploadItem).then(() => {
+        if (stopped) return;
+        pushContext(key, {
+          id: msgId,
+          occurredAt,
+          text: `【通知】QQ ${actorId} 上传了群文件：${uploadItem.text}`,
+          identity,
+        }, config.contextMessages);
+      }).catch((error: unknown) => {
+        deps.logger.warn(`QQ 群文件通知落盘失败: ${errorText(error)}`);
+      });
       return;
     }
 
