@@ -1233,3 +1233,42 @@ test('一条消息里两份同名文件各认各的，不互相顶替', async t 
   assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), '内容 /id-1');
   assert.equal(readFileSync(join(dir, 'a-2.txt'), 'utf8'), '内容 /id-2');
 });
+
+test('群文件第一次没取到不留缓存：同一份文件再来一次会重试并落盘', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-file-retry-'));
+  const roomDir = join(root, 'room');
+  mkdirSync(roomDir, { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let attempts = 0;
+  const server = createServer((req, res) => {
+    attempts += 1;
+    if (attempts === 1) { res.writeHead(500); res.end('boom'); return; }
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('第二次才取到');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+  const port = (server.address() as { port: number }).port;
+
+  const qq = await channel(t, '收到', {}, 0, {
+    roomDir,
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getGroupFileUrl() { return `http://127.0.0.1:${port}/retry.txt`; },
+    },
+  });
+  const fileMessage = (messageId: string) => incoming({
+    kind: 'group', groupId: '200', messageId, text: '[文件 重试.txt]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: '重试.txt', file_id: 'f-retry' } }],
+  });
+
+  qq.transport.group(fileMessage('retry-1'));
+  await until(() => qq.asked.length === 1, 'first attempt');
+  assert.match(qq.asked[0]!, /落盘失败/);
+  assert.equal(existsSync(join(roomDir, 'qq收到的文件')), false, '没取到就不该建目录、更不该有文件');
+
+  qq.transport.group(fileMessage('retry-2'));
+  await until(() => qq.asked.length === 2, 'retry attempt');
+  assert.match(qq.asked[1]!, /已存到 .*重试\.txt/);
+  assert.deepEqual(readdirSync(join(roomDir, 'qq收到的文件')), ['重试.txt']);
+});
