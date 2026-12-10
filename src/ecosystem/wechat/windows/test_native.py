@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from native import connect
+from outgoing import SendUnconfirmed
 from sender import STICKER_CALLS
 
 
@@ -84,7 +85,8 @@ class ConfirmationTest(unittest.TestCase):
             dict(row=row, baseline=[row]),
         ]
         for case in cases:
-            with self.subTest(case=case), self.assertRaisesRegex(RuntimeError, '尚未确认'):
+            # 结果不明有自己的一类：它不代表客户端坏了，调用方据此去查微信库而不是让整只适配器退出。
+            with self.subTest(case=case), self.assertRaisesRegex(SendUnconfirmed, '尚未确认'):
                 self.deliver('第一行\n第二行 ', **case)
 
 

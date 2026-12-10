@@ -113,6 +113,14 @@ class RecordError(RuntimeError):
     """Every message went out, but a receipt could not be written down. Sending is done; only the record is missing."""
 
 
+class SendUnconfirmed(RuntimeError):
+    """WeChat took the message, but the chat did not show it in time: the result is unknown, not failed.
+
+    It is not a client fault either — the client may be fine and simply slow. Nothing may be sent again, and what is
+    still owed is a look into WeChat's own store, which `flushOutgoing` takes before the receipt is reported.
+    """
+
+
 def deliverMessages(messages, send, confirmed=None):
     missing = 0
     firstError = None
@@ -124,6 +132,10 @@ def deliverMessages(messages, send, confirmed=None):
             # message went out, a later one that did not start is part of a half-sent reply and stays uncertain.
             if index == 0: raise
             raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未开始；前 {index} 条已发出，停止整批，不重发已处理消息')
+        except SendUnconfirmed as error:
+            # The message may well be in WeChat. Whoever settles this reply must know that much: it is not a client
+            # failure, so it travels as its own kind rather than as the generic "stopped mid-batch" error.
+            raise SendUnconfirmed(f'第 {index+1}/{len(messages)} 条发送未确认；前 {index} 条已发出，停止整批，不重发已处理消息：{error}') from error
         except Exception as error:
             raise RuntimeError(f'第 {index+1}/{len(messages)} 条发送未确认；前 {index} 条已发出，停止整批，不重发已处理消息：{error}') from error
         if confirmed:
@@ -139,6 +151,13 @@ def deliverMessages(messages, send, confirmed=None):
         raise RecordError(f'全部 {len(messages)} 条已发出，其中 {missing} 条回执没能记下：{firstError}') from firstError
 
 
+def rowProves(row, item):
+    """Whether this one database row can be the message `item`, on its own."""
+    if row['kind'] != item['kind']:
+        return False
+    return row['text'] == str(item['text']).strip() if item['kind'] == 1 else digestInValues(row['values'], item['digest'])
+
+
 def confirmedPrefix(rows, items, skip=0):
     """How many of `items` after the already recorded `skip` are provably in `rows`, in order.
 
@@ -146,27 +165,22 @@ def confirmedPrefix(rows, items, skip=0):
     first, each `dict(kind=1|2|3, text=str, values=[...])`. `items` are what was sent, each
     `dict(kind=1|2|3, text=str, digest=str|None)`. One database row proves at most one item, so two identical
     messages never settle each other, and the recorded prefix is consumed first instead of being counted again.
-    `0` means the prefix cannot be anchored (a row is missing, or one was reused); the receipt then stays
-    uncertain instead of guessing.
+    Rows are read strictly forwards: a row that is not the current message's is left behind for good, so the order in
+    WeChat has to be the order they were sent. `0` means the prefix cannot be anchored (a row is missing, or one was
+    reused); the receipt then stays uncertain instead of guessing.
     """
     if skip < 0 or skip > len(items):
         return 0
-    remaining = list(rows)
-    matched = 0
+    cursor = matched = 0
     for index, item in enumerate(items):
-        hit = None
-        for row in remaining:
-            if row['kind'] != item['kind']:
-                continue
-            same = row['text'] == str(item['text']).strip() if item['kind'] == 1 else digestInValues(row['values'], item['digest'])
-            if same:
-                hit = row
-                break
-        if hit is None:
-            if index < skip:
-                return 0
-            break
-        remaining.remove(hit)
+        position = cursor
+        while position < len(rows) and not rowProves(rows[position], item):
+            position += 1
+        if position == len(rows):
+            # Nothing left in the chat can be this message: the prefix ends here, and no later row may stand for a
+            # later message either.
+            return 0 if index < skip else matched
+        cursor = position + 1
         if index >= skip:
             matched += 1
     return matched
