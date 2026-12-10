@@ -47,6 +47,8 @@ export function createHomeApply(deps: HomeApplyDeps) {
   let state: HomeApplyState = { status: 'idle' };
   let controller: AbortController | undefined;
   let pending: Promise<void> | undefined;
+  /** Bumped on every stop: work that was still waiting for the home when the world stopped must not start after it. */
+  let stops = 0;
   const stopped = new Error('世界已停止');
   function update(next: HomeApplyState & { action: HomeAction }): void {
     state = next; deps.changed();
@@ -130,15 +132,18 @@ export function createHomeApply(deps: HomeApplyDeps) {
    * 手动请求走 `request`，仍然如实报「未加载压缩服务」。
    */
   async function auto(): Promise<void> {
+    const seen = stops;
     let agent: Agent;
     try { agent = await deps.home(); } catch { return; }
-    if (!deps.compaction(agent)) return;
+    // 停在这句 await 上时 `cancel()` 还看不到任何待执行的操作；家会话回来后若中间停过世界（或要压缩的已经不是
+    // 当前那个家会话），这一轮就不再补发请求。切换家会话由 `run` 里的 `isHome` 判定处理，不会压缩到旧的。
+    if (stops !== seen || !deps.compaction(agent)) return;
     request('compact');
   }
   return {
     snapshot: () => state,
     request,
     auto,
-    async cancel(): Promise<void> { controller?.abort(stopped); await pending; },
+    async cancel(): Promise<void> { stops += 1; controller?.abort(stopped); await pending; },
   };
 }

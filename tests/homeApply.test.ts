@@ -143,6 +143,21 @@ test('the nightly request is skipped without an engine instead of leaving a faul
   await until(() => present.job.snapshot().status === 'done');
 });
 
+test('an automatic compaction still waiting for the home is dropped when the world stops first (#91)', async () => {
+  const home = deferred<Agent>();
+  let calls = 0, faults = 0;
+  const job = createHomeApply({ ctx: new Context(), home: () => home.promise, isHome: () => true,
+    compaction: () => ({ compactNow: async () => { calls++; return null; } }), refresh() {}, changed() {}, fault() { faults++; } });
+  const running = job.auto();
+  await job.cancel();
+  // 家会话在停止之后才回来：不能补发一次自动压缩，也不能在控制台留下故障。
+  home.resolve({ id: 'home', session: { id: 'home' }, options: {}, whenIdle: async () => {} } as unknown as Agent);
+  await running;
+  assert.equal(job.snapshot().status, 'idle');
+  assert.equal(calls, 0);
+  assert.equal(faults, 0);
+});
+
 test('a later success clears the failure from the console health', async () => {
   const f = fixture(); f.job.request('compact'); f.idle.resolve();
   await until(() => f.calls() === 1);
