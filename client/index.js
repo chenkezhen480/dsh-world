@@ -1374,7 +1374,8 @@
       var q = []
       function add(k, v) { q.push(k + '=' + encodeURIComponent(v)) }
       if (f.query) add('query', f.query)
-      if (f.kinds && f.kinds.length) add('kinds', f.kinds.join(','))
+      if (f.role) add('role', f.role)
+      else if (f.kinds && f.kinds.length) add('kinds', f.kinds.join(','))
       if (f.from) add('from', dayStartIso(f.from, zone))
       if (f.to) add('to', dayStartIso(f.to, zone, 1))
       if (f.sourceId) add('sourceId', f.sourceId)
@@ -1387,18 +1388,21 @@
     }
     function MemorySearch(props) {
       var zone = props.zone
-      var formState = useState({ query: '', kinds: [], from: '', to: '', sourceId: '', turnId: '', linkedTo: '', order: 'newest' }), form = formState[0], setForm = formState[1]
+      var formState = useState({ query: '', kinds: [], role: '', from: '', to: '', sourceId: '', turnId: '', linkedTo: '', order: 'newest' }), form = formState[0], setForm = formState[1]
       var resultState = useState(null), result = resultState[0], setResult = resultState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var errState = useState(''), err = errState[0], setErr = errState[1]
       var openState = useState(null), open = openState[0], setOpen = openState[1]
       var guards = useRef(null)
       if (!guards.current) guards.current = { find: latest(), read: latest() }
-      function change(patch) { setForm(Object.assign({}, form, patch)); setResult(null); setErr(''); guards.current.find.next() }
+      function change(patch) {
+        setForm(Object.assign({}, form, patch)); setResult(null); setErr(''); setBusy(false); setOpen(null)
+        guards.current.find.next(); guards.current.read.next()
+      }
       function run(next, cursor) {
         setBusy(true); setErr('')
         searchMemory(guards.current.find, 'memory/find', memoryQuery(next, zone, cursor), function (b) {
-          setBusy(false); setResult(cursor && result ? { items: result.items.concat(b.items), nextCursor: b.nextCursor, coverage: b.coverage, search: b.search } : b)
+          setBusy(false); setResult(cursor && result ? { items: result.items.concat(b.items), remaining: b.remaining, nextCursor: b.nextCursor, coverage: b.coverage, search: b.search } : b)
         }, function (e) {
           setBusy(false)
           if (e && e.code === 'cursorExpired') { setResult(null); setErr('资料或范围有变化，请重新查询。') } else setErr('查找失败：' + (e.message || e))
@@ -1420,9 +1424,12 @@
           h('form', { className: 'dw-setting', onSubmit: function (e) { if (e && e.preventDefault) e.preventDefault(); run(form) } },
             h('input', { type: 'text', 'aria-label': '关键词', placeholder: '关键词（可留空，按时间翻）', value: form.query, style: { maxWidth: 'none' }, onChange: function (e) { change({ query: e.target.value }) } }),
             h('button', { className: 'dw-btn primary', type: 'submit', disabled: busy }, busy ? '查找中…' : '查找')),
-          h('div', { className: 'dw-setting' }, KINDS.map(function (k) {
-            return h('label', { key: k[0], className: 'dw-muted' }, h('input', { type: 'checkbox', checked: form.kinds.indexOf(k[0]) >= 0, onChange: function () { kindsToggle(k[0]) } }), ' ' + k[1])
-          })),
+          h('div', { className: 'dw-setting' },
+            h('select', { value: form.role, 'aria-label': '发言方', onChange: function (e) { change({ role: e.target.value }) } },
+              h('option', { value: '' }, '不限发言方'), h('option', { value: 'user' }, '用户发言'), h('option', { value: 'assistant' }, '助手发言')),
+            form.role ? h('span', { className: 'dw-muted' }, form.role === 'user' ? '只查聊天，含群聊中其他成员。' : '只查聊天。') : KINDS.map(function (k) {
+              return h('label', { key: k[0], className: 'dw-muted' }, h('input', { type: 'checkbox', checked: form.kinds.indexOf(k[0]) >= 0, onChange: function () { kindsToggle(k[0]) } }), ' ' + k[1])
+            })),
           h('div', { className: 'dw-setting' },
             h('label', { className: 'dw-muted' }, '从 ', h('input', { type: 'date', value: form.from, onChange: function (e) { change({ from: e.target.value }) } })),
             h('label', { className: 'dw-muted' }, '到 ', h('input', { type: 'date', value: form.to, onChange: function (e) { change({ to: e.target.value }) } })),
@@ -1433,7 +1440,7 @@
             form.linkedTo ? h('button', { className: 'dw-btn', onClick: function () { change({ linkedTo: '' }) } }, '只看关联的内容 ×') : null) : null,
           err ? h('div', { className: 'dw-bad', role: 'alert' }, err) : null,
           cov && cov.state !== 'ready' ? h('div', { className: 'dw-muted', role: 'status' }, '有来源没能读到，零结果不代表没发生过：', list(cov.failures).map(function (f) { return ' ' + f.sourceId + '：' + f.message }).join('；')) : null,
-          result ? h('div', { className: 'dw-muted' }, result.items.length ? '已显示 ' + result.items.length + ' 条' : '没有找到。' + (cov && cov.state === 'ready' ? '（范围内完整查过了）' : '')) : null,
+          result ? h('div', { className: 'dw-muted' }, result.items.length ? '已显示 ' + result.items.length + ' 条' + (result.remaining ? '，还有 ' + result.remaining + ' 条' : '') : '没有找到。' + (cov && cov.state === 'ready' ? '（范围内完整查过了）' : '')) : null,
           result ? result.items.map(function (item) {
             return h('div', { className: 'dw-hit', key: item.ref },
               h('div', { className: 'dw-muted' }, [(KINDS.filter(function (k) { return k[0] === item.kind })[0] || [0, item.kind])[1], item.title, item.time + '（' + (basisLabel[item.timeBasis] || item.timeBasis) + '）', item.current ? '' : '旧版本'].filter(Boolean).join(' · ')),

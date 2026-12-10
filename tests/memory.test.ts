@@ -150,6 +150,11 @@ test('paging, same-turn reading, direct links and back references, invalid and c
   const [page] = (await s.memory.find({ kinds: ['diary'] })).items;
   assert.deepEqual((await s.memory.find({ linkedTo: line!.ref })).items.map(item => item.sourceId), ['diary:线索.md']);
   assert.deepEqual((await s.memory.find({ linkedTo: page!.ref })).items.map(item => item.ref), [line!.ref]);
+  assert.deepEqual((await s.memory.find({ linkedTo: page!.ref, role: 'user' })).items, []);
+  assert.deepEqual((await s.memory.find({ linkedTo: page!.ref, role: 'assistant' })).items.map(item => item.ref), [line!.ref]);
+  assert.deepEqual((await s.memory.find({ linkedTo: line!.ref, role: 'assistant' })).items, [], 'a diary is not an assistant chat line');
+  assert.deepEqual((await s.memory.find({ kinds: ['diary'], role: 'assistant' })).items, [], 'the role and kind filters intersect');
+
   const chunk = await s.memory.read({ ref: line!.ref });
   assert.equal(chunk.turnId, 'a:1'); assert.equal(chunk.content, '第3句');
   await assert.rejects(s.memory.read({ ref: 'garbage' }), code('invalidRef'));

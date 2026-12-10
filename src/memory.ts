@@ -98,6 +98,8 @@ export function normalizeFind(input: Record<string, unknown>, timeZone: string, 
   const kindsInput = input.kinds;
   if (kindsInput !== undefined && kindsInput !== null && (!Array.isArray(kindsInput) || kindsInput.some(kind => !(MEMORY_KINDS as readonly unknown[]).includes(kind)))) throw new MemoryError('invalidQuery', `kinds 只能是 ${MEMORY_KINDS.join('、')}`);
   const order = findOrder(input.order);
+  const role = text(input, 'role', 9);
+  if (role !== undefined && role !== 'user' && role !== 'assistant') throw new MemoryError('invalidQuery', 'role 只能是 user 或 assistant');
   const fromMs = time(input, 'from', timeZone), toMs = time(input, 'to', timeZone);
   if (fromMs !== undefined && toMs !== undefined && fromMs >= toMs) throw new MemoryError('invalidQuery', 'from 必须早于 to（区间左闭右开）');
   const kinds = kindsInput?.length ? [...new Set(kindsInput as MemoryKind[])] : undefined;
@@ -105,7 +107,7 @@ export function normalizeFind(input: Record<string, unknown>, timeZone: string, 
   return {
     order, limit: whole(input, 'limit', Math.min(DEFAULT_FIND_LIMIT, maxLimit), 1, maxLimit),
     ...(query === undefined ? {} : { query, terms: queryTerms(query) }), ...(kinds ? { kinds } : {}), ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }),
-    ...(sourceId ? { sourceId } : {}), ...(turnId ? { turnId } : {}), ...(linkedTo ? { linkedTo } : {}), ...(cursor ? { cursor } : {}),
+    ...(sourceId ? { sourceId } : {}), ...(turnId ? { turnId } : {}), ...(linkedTo ? { linkedTo } : {}), ...(cursor ? { cursor } : {}), ...(role ? { role } : {}),
   };
 }
 export function normalizeRead(input: Record<string, unknown>): { ref: string; offset: number; limit: number } {
@@ -127,6 +129,7 @@ const asksForChat = (params: FindParams) => chatKind(params) && (!params.sourceI
 function accepts(candidate: Candidate, params: FindParams): boolean {
   const { item } = candidate;
   return (!params.kinds || params.kinds.includes(item.kind)) && (!params.sourceId || item.sourceId === params.sourceId)
+    && (!params.role || item.origin?.role === params.role)
     && (!params.exceptTurnId || item.turnId !== params.exceptTurnId)
     && (params.fromMs === undefined || candidate.timeMs >= params.fromMs) && (params.toMs === undefined || candidate.timeMs < params.toMs)
     && (!params.terms || candidate.hits > 0);
@@ -268,7 +271,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       const session = store.refSession(params.linkedTo);
       if (session !== undefined && !canSee(session)) throw new MemoryError('outOfScope', 'linkedTo 指向的聊天不在当前可读范围内');
     }
-    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort()]));
+    const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort(), ...(params.role ? [params.role] : [])]));
     const files = sha(all.map(doc => doc.sourceId + doc.ref).sort().join('\n'));
     const { head, revisions } = store.snapshot();
     const resumed = params.cursor ? readCursor(params.cursor, hash, files, revisions) : undefined;
@@ -281,7 +284,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       total = candidates.length;
     } else {
       const chat = asksForChat(params) ? store.find(params, sessions, upTo, want).map(record => chatCandidate(store, record, params.terms)) : [];
-      const written = params.turnId ? [] : all.map(doc => authorCandidate(doc, params.terms)).filter(candidate => accepts(candidate, params));
+      const written = params.turnId || params.role ? [] : all.map(doc => authorCandidate(doc, params.terms)).filter(candidate => accepts(candidate, params));
       candidates = [...chat, ...written];
       // A full SQL batch may have left more chat lines on disk. Count those under the same filters and snapshot.
       total = (chat.length === want ? store.count(params, sessions, upTo) : chat.length) + written.length;

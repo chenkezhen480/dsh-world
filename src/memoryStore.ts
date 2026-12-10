@@ -35,6 +35,8 @@ export interface MemoryItem extends MemoryItemMeta { excerpt: string }
 export interface FindParams {
   /** `terms`: the query's words (`queryTerms`), given whenever `query` is; the query itself is kept for page cursors. */
   query?: string; terms?: readonly string[]; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
+  /** Filter archived chat lines only; group participants can also have role=user. */
+  role?: ConversationRecord['role'];
   order: 'newest' | 'oldest'; limit: number; cursor?: string;
   /** The turn under way in the session that asks: its lines are already in front of her, so finding them again only takes a slot. */
   exceptTurnId?: string;
@@ -140,6 +142,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
   function findFilter(params: FindParams, sessions: readonly string[], upTo: number) {
     const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?'];
     const values: (string | number)[] = [JSON.stringify(sessions), upTo];
+    if (params.role) { where.push("json_extract(body, '$.role')=?"); values.push(params.role); }
     if (params.sourceId) { where.push(`${SESSION}=?`); values.push(params.sourceId.slice('chat:'.length)); }
     if (params.fromMs !== undefined) { where.push(`${SQL_INSTANT}>=?`); values.push(instant(params.fromMs)); }
     if (params.toMs !== undefined) { where.push(`${SQL_INSTANT}<?`); values.push(instant(params.toMs)); }

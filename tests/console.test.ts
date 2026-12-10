@@ -600,6 +600,28 @@ test('memory lookups reach the console through the same service as the tools: pa
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/read?ref=' + encodeURIComponent('m1.' + Buffer.from('["a","diary:nope.md","abc"]').toString('base64url')), write: false })).status, 404);
   assert.equal((await handleConsole('/dsh-world/worlds/fish', sources, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/find', write: false })).status, 404, 'a console without long-term memory says so');
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/memory/find', write: true, body: {} })).status, 404, 'lookups are reads only');
+  const original = '原话'.repeat(330) + ' 潮汐';
+  await store.commitRecords(Array.from({ length: 23 }, (_, i) => record(`role${i}`, {
+    sourceSessionId: 'home', role: 'user', content: i === 0 ? original : `用户 ${i} 潮汐`,
+    occurredAt: new Date(Date.parse('2026-10-22T12:00Z') + i * 60000).toISOString(),
+  })).concat(record('secret-role', { sourceSessionId: 'group', role: 'user', content: '不在范围的潮汐' })));
+  const roleQuery = `query=${encodeURIComponent('潮汐')}&order=oldest&role=`;
+  const filtered = await find(roleQuery + 'user');
+  assert.equal(filtered.status, 200);
+  const { items, remaining, nextCursor } = filtered.body as typeof page & { remaining: number };
+  assert.equal(items.length, 20);
+  assert.equal(remaining, 3);
+  assert.match(items[0]!.excerpt, /潮汐$/, 'matching looks beyond the display excerpt');
+  assert.deepEqual(items.slice(1).map(item => item.excerpt), Array.from({ length: 19 }, (_, i) => `用户 ${i + 1} 潮汐`));
+  const part2 = (await find(roleQuery + 'user&cursor=' + encodeURIComponent(nextCursor))).body as typeof page & { remaining: number };
+  assert.deepEqual(part2.items.map(item => item.excerpt), ['用户 20 潮汐', '用户 21 潮汐', '用户 22 潮汐']);
+  assert.equal(part2.remaining, 0);
+  assert.equal((await find(roleQuery + 'assistant&cursor=' + encodeURIComponent(nextCursor))).status, 409);
+  assert.equal((await find(roleQuery + 'unknown')).status, 400);
+  const assistant = (await find(roleQuery + 'assistant')).body as typeof page;
+  assert.deepEqual(assistant.items.map(item => item.excerpt), ['第1句 潮汐', '第2句 潮汐', '第3句 潮汐']);
+  const exact = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: `/dsh-world/worlds/fish/console/memory/read?ref=${encodeURIComponent(items[0]!.ref)}`, write: false });
+  assert.equal((exact.body as { content: string }).content, original);
   const snapshot = await src.snapshot() as { memory: { index: { state: string; failures: unknown[] } } };
   assert.equal(snapshot.memory.index.state, 'ready'); assert.deepEqual(snapshot.memory.index.failures, []);
 });
