@@ -408,7 +408,8 @@ export function createNativeBridge(deps: {
 
         const previous = server;
         const fresh = await listen(port);
-        // 等监听期间被关掉了：关门优先，把刚听上的放掉。
+        // 等监听这段时间里可能有人关了门。入口那道检查挡不住这个窗口：
+        // run 已经过了检查、正挂在 listen 上。关门优先，把刚听上的放掉。
         if (stopped) { fresh.close(); throw new Error('阳台已经关了'); }
 
         server = fresh;

@@ -143,6 +143,30 @@ test('换端口途中被关掉：关门优先，端口全部释放', async t => 
   assert.equal(JSON.parse(readFileSync(join(root, 'qq-bridge.json'), 'utf8')).port, 0);
 });
 
+test('切到一半关门：listen 已经飞出去了，也不能把门重新打开', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const from = await freePort();
+  const to = await freePort();
+  const bridge = await bridgeAt(ctx, root, from);
+  cleanup.push(bridge.stop);
+  await bridge.start();
+  await untilListening(from, true, '起始');
+
+  // 这条守的是「listen 成功但门已关」那个窗口。
+  // serial 里 run 排在 queue.then 的微任务里：让出一个微任务周期，run 就开始执行
+  // 并挂到 listen 上；此时再 stop，才是真的「过了入口检查、listen 还在飞」。
+  // 去掉 switchTo 里 listen 之后那道 stopped 检查，这条会红（门会重新打开）。
+  const switching = bridge.switchTo(to);
+  await Promise.resolve();
+  bridge.stop();
+  await assert.rejects(switching, /阳台已经关了/);
+
+  await untilListening(from, false, '原端口释放');
+  // 关键断言：目标端口不能留下任何监听，门也不能被重新打开。
+  await untilListening(to, false, '目标端口不能留监听');
+  assert.equal(JSON.parse(readFileSync(join(root, 'qq-bridge.json'), 'utf8')).port, 0);
+});
+
 test('切换还在飞的时候关门：最终两个端口都不留监听', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
   const from = await freePort();
