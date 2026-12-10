@@ -616,12 +616,20 @@ export function createQqNativeModule(deps: {
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
-  async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource): Promise<boolean> {
+  async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource, quoteId = ''): Promise<boolean> {
     const destination = { kind, target, source };
     const plan = planReply(text);
     let confirmed = true;
     let attempted = false;
-    const messages = plan.messages.map(m => (Array.isArray(m) ? m.map(p => ({ ...p })) : m));
+    // [[quote]] 到这一步才知道要引用哪一条：她回的是这一批里最后那句。空 id 的 reply 段在这里补上，
+    // 那一轮没有来源消息（比如她自己开口）就把这个段去掉，不发一张只有引用的空消息。
+    const quote = String(quoteId ?? '');
+    const resolveQuotes = (parts: QqPart[]): QqPart[] => parts.flatMap(part => part.type !== 'reply' || part.id
+      ? [part]
+      : quote ? [{ type: 'reply' as const, id: quote }] : []);
+    const messages = plan.messages
+      .map(m => (Array.isArray(m) ? resolveQuotes(m.map(p => ({ ...p }))) : m))
+      .filter(m => typeof m === 'string' || m.length > 0);
     const replacePlaceholder = (needle: string, replacement: string): boolean => {
       for (let i = 0; i < messages.length; i++) {
         const m = messages[i]!;
@@ -1117,7 +1125,9 @@ export function createQqNativeModule(deps: {
       // 记过滤后的：复述的记录若回到上下文里，下一轮她更容易接着念。
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
-      if (await say(kind, identity.conversationId, words, 'reply') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
+      // 她这一轮在回的是这一批里最后那句：[[quote]] 引用的就是它。
+      const quoteSource = gathered.findLast(item => item?.messageId)?.messageId;
+      if (await say(kind, identity.conversationId, words, 'reply', quoteSource ? String(quoteSource) : '') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
         deps.partnerSent?.(words, Date.now(), false);
       }
       presence.record({
