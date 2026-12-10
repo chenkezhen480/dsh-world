@@ -297,6 +297,13 @@ class MessageStore:
         if 'since' not in {row[1] for row in self.db.execute('PRAGMA table_info(receipts)')}:
             with self.db:
                 self.db.execute('ALTER TABLE receipts ADD COLUMN since INTEGER NOT NULL DEFAULT -1')
+        # Older adapters wrote the receipt and marker separately. A terminal job may never be claimed again.
+        with self.db:
+            self.db.execute("""UPDATE messages SET status='done'
+                WHERE status='pending' AND messageId GLOB 'outgoing:*' AND EXISTS (
+                    SELECT 1 FROM receipts WHERE replyId=substr(messages.messageId, 10)
+                    AND status IN ('sent', 'failed')
+                )""")
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
 
@@ -435,6 +442,13 @@ class MessageStore:
                                     (confirmed, confirmed, 'sent', 'uncertain', replyId, confirmed, confirmed))
             if result.rowcount != 1:
                 raise ValueError('回执进度无效')
+            self._finishOutgoing(replyId)
+
+    def _finishOutgoing(self, replyId):
+        # Part of the receipt's transaction. The marker is not an inbound message and cannot advance its cursor.
+        self.db.execute("""UPDATE messages SET status='done' WHERE messageId=? AND status='pending' AND EXISTS (
+            SELECT 1 FROM receipts WHERE replyId=? AND status IN ('sent', 'failed')
+        )""", ('outgoing:' + replyId, replyId))
 
     def abandonReply(self, replyId, chatId):
         """Undo `beginReply` for a reply that never started sending; the home still holds the job as claimed."""
@@ -445,6 +459,7 @@ class MessageStore:
     def failReply(self, replyId):
         with self.db:
             self.db.execute("UPDATE receipts SET status='failed', posted=0 WHERE replyId=? AND confirmed=0", (replyId,))
+            self._finishOutgoing(replyId)
 
     def pendingReceipts(self, afterId='', limit=50):
         return [dict(id=row[0], confirmed=row[1], status=row[2]) for row in self.db.execute(
@@ -640,25 +655,19 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
         if previous:
             # A receipt written earlier but not reported — an adapter restart mid-send, or a report that failed. It is
             # re-posted exactly as it stands: this process submitted no send it could not see, so nothing is inferred
-            # from a chat that happens to hold the same text. A reply already recorded as finished (sent, or failed
-            # before anything went out) also stops holding the local "check this by hand" marker.
+            # from a chat that happens to hold the same text.
             report(config['moduleFile'], previous)
             store.receiptPosted(previous)
-            if previous['status'] in ('sent', 'failed'):
-                store.finish(chat['id'], 'outgoing:' + replyId, store.cursor(chat['id']) or 0)
             continue
         with restartIfOperationStalls():
             baselineChat(database, store, chat['id'], config.get('pageSize', 50))
             since = latestSeq(database, chat['id'])
-        seq, key = store.cursor(chat['id']), 'outgoing:' + replyId
-        store.beginReply(replyId, len(items), chat['id'], seq, since)
+        store.beginReply(replyId, len(items), chat['id'], store.cursor(chat['id']), since)
         try:
             prepared = prepareMessages(items, config, Path(config['moduleFile']).parent / 'wechat-outgoing')
         except Exception as error:
-            # Nothing was sent and she is told so; stopping here would leave the message she answered unconfirmed
-            # and hold its chat until a person checks it.
+            # Nothing was sent. Record that fact and release the manual-send check before reporting it.
             store.failReply(replyId)
-            store.finish(chat['id'], key, seq)
             flushReceipts(config['moduleFile'], store, report)
             logLine(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
             continue
@@ -671,13 +680,10 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
                 send(chat, item)
         try:
             deliverMessages(prepared, sendItem, lambda count: store.confirmReply(replyId, count))
-            store.finish(chat['id'], key, seq)
             store.notSent.pop(replyId, None)
         except RecordError as error:
-            # Every message is in WeChat; only some receipts were not written down. Record the whole batch once more,
-            # then let the receipts table (and WeChat's own store, in `finally`) say what is true. A missing record is
-            # never a reason to send again, and never a reason to call the batch unsent.
-            store.finish(chat['id'], key, seq)
+            # Every message is in WeChat. Retry the terminal write once; if it still fails, report only the
+            # durable progress and keep the local check. A bookkeeping failure is never a reason to resend.
             try: store.confirmReply(replyId, len(prepared))
             except Exception: pass
             logLine(f'微信回执没能记下（消息已发出，不重发）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
@@ -697,10 +703,6 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             # really submitted — is the only thing the store may be asked about; nothing is re-sent. Settled here, so
             # `finally` reports the answer rather than the guess.
             settled = settleReply(config, store, send, chat, items, replyId, store.reply(replyId), attempted - 1)
-            if settled and settled['status'] == 'sent':
-                # The reply is proved sent: end the local check now, before the receipt goes over the network. A
-                # report that fails afterwards only has to be re-sent, and it never leaves a check-by-hand behind.
-                store.finish(chat['id'], key, seq)
             unresolved = error
         finally:
             flushReceipts(config['moduleFile'], store, report)
