@@ -2,7 +2,7 @@
 // the panel's whitelist, @全体, and her own words reaching the owner.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,11 +11,13 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { isSilentReply, planReply, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
+import { isSilentReply, MAX_MESSAGE_CHARS, MAX_MESSAGE_CHUNKS, planReply, splitLongText, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
+import { createPartnerContact, type PartnerProgress } from '../src/life/partner.ts';
 import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
-import { OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
+import { createBridge, OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
+import { WebSocketServer } from 'ws';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 const settle = (ms = 300) => new Promise(resolve => setTimeout(resolve, ms));
@@ -58,7 +60,7 @@ function wire(failures = 0, extra: Partial<QqTransport> = {}) {
   };
 }
 
-async function channel(t: test.TestContext, reply: string | ((text: string) => string | AsyncIterable<StreamChunk>), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport>; inboundFileLimits?: { maxBytes?: number; timeoutMs?: number } } = {}) {
+async function channel(t: test.TestContext, reply: string | ((text: string) => string | AsyncIterable<StreamChunk>), over: Partial<QqNativeConfig> = {}, failures = 0, extra: { roomDir?: string; transport?: Partial<QqTransport>; inboundFileLimits?: { maxBytes?: number; timeoutMs?: number }; partnerMessage?: Parameters<typeof createQqNativeModule>[0]['partnerMessage'] } = {}) {
   const asked: string[] = [], notes: string[] = [];
   const { ctx, cleanup } = await hostFixture(t, request => {
     const words = request.messages.filter(message => message.role === 'user' && ['user', 'dsh-world-life', 'schedule'].includes(message.source?.kind ?? '')).at(-1);
@@ -75,6 +77,7 @@ async function channel(t: test.TestContext, reply: string | ((text: string) => s
     ctx, home: async () => agent, config: () => config, logger: quiet, transport: transport.factory, isHome: id => id === agent.id,
     ...(extra.roomDir ? { roomDir: extra.roomDir } : {}),
     ...(extra.inboundFileLimits ? { inboundFileLimits: extra.inboundFileLimits } : {}),
+    ...(extra.partnerMessage ? { partnerMessage: extra.partnerMessage } : {}),
   });
   module.start(); cleanup.push(module.stop);
   return { ctx, agent, transport, module, asked, notes, set: (next: Partial<QqNativeConfig>) => { config = { ...config, ...next }; } };
@@ -970,4 +973,302 @@ test('switching off automatic replies during a turn also cancels stickers and Qz
   assert.deepEqual(qq.transport.sent, []);
   assert.deepEqual(qq.transport.stickers, []);
   assert.deepEqual(qq.transport.posts, []);
+});
+
+test('群里的消息不进伙伴联系：@ 她也不算私聊回信，群里照常开自己那一轮 (#116)', async t => {
+  const progress: PartnerProgress = {};
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['qq:100']) });
+  const qq = await channel(t, '在', {}, 0, { partnerMessage: (identity, text, at) => contacts.receive(identity, text, at) });
+
+  qq.transport.private(incoming({ messageId: 'p-1', text: '私聊一句' }));
+  await until(() => qq.asked.length === 1, 'private turn');
+  const lastPrivate = contacts.latest(Date.now() + 5_000);
+  assert.equal(lastPrivate?.text, '私聊一句');
+  contacts.sent('QQ', '回你', Date.now() + 10_000);
+  assert.equal(progress.unansweredPings, 1);
+
+  // 群里 @ 她：照常递给她（群有群自己的上下文），但不算「回信」，也不改伙伴最后一句
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', messageId: 'g-1', text: '群里叫她',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'text', data: { text: '群里叫她' } }],
+  }));
+  await until(() => qq.asked.length === 2, 'group turn');
+  assert.match(qq.asked[1]!, /群里叫她/);
+  assert.equal(progress.unansweredPings, 1, '群里 @ 她也不清零未回计数');
+  assert.deepEqual(contacts.latest(Date.now() + 30_000), lastPrivate, '群消息不覆盖伙伴最后一句');
+});
+
+test('群文件通知与普通文件消息只落一次盘，谁先到都一样；通知本身不额外开一轮', async t => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    res.end(`内容 ${req.url}`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+  const port = (server.address() as { port: number }).port;
+  const transport = {
+    async getFile() { throw new Error('not cached locally'); },
+    async getGroupFileUrl(_gid: string, fileId: string) { return `http://127.0.0.1:${port}/${fileId}`; },
+  };
+  const upload = (fileId: string, name: string) => ({
+    groupId: '200', userId: '101', selfId: '9', time: 1_700_000_000, messageId: null,
+    raw: { post_type: 'notice', notice_type: 'group_upload', group_id: 200, user_id: 101, time: 1_700_000_000, file: { id: fileId, name, busid: 102 } },
+  });
+  const fileMessage = (fileId: string, name: string) => incoming({
+    kind: 'group', groupId: '200', messageId: `m-${fileId}`, text: `[文件 ${name}]`,
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name, file_id: fileId, busid: 102 } }],
+  });
+  const room = (name: string) => {
+    const root = mkdtempSync(join(tmpdir(), `qq-${name}-`));
+    const roomDir = join(root, 'room');
+    mkdirSync(roomDir, { recursive: true });
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    return { root, roomDir };
+  };
+  const saved = (roomDir: string) => readdirSync(join(roomDir, 'qq收到的文件'));
+
+  // 通知先到：文件落盘、只记进上下文，不额外花一轮；随后那条带文件的群消息照常开一轮，但不重复下载
+  const first = room('upload-first');
+  const qq = await channel(t, '看到文件了', { groupTrigger: 'all' }, 0, { roomDir: first.roomDir, transport });
+  qq.transport.notice('group_upload', upload('f-1', '说明.pdf'));
+  await until(() => existsSync(join(first.roomDir, 'qq收到的文件', '说明.pdf')), 'notice saved the file');
+  assert.equal(qq.asked.length, 0, '群文件通知不是有人跟她说话，不该单独开一轮');
+  qq.transport.group(fileMessage('f-1', '说明.pdf'));
+  await until(() => qq.asked.length === 1, 'file message turn');
+  assert.match(qq.asked[0]!, /已存到 .*说明\.pdf/);
+  assert.deepEqual(saved(first.roomDir), ['说明.pdf'], '同一次上传只落一份');
+
+  // 消息先到：一轮、一份；随后到的通知不再插一句、也不再落第二份
+  const second = room('message-first');
+  const qq2 = await channel(t, '收到', { groupTrigger: 'all' }, 0, { roomDir: second.roomDir, transport });
+  qq2.transport.group(fileMessage('f-2', '报表.xlsx'));
+  await until(() => qq2.asked.length === 1, 'message turn first');
+  qq2.transport.notice('group_upload', upload('f-2', '报表.xlsx'));
+  await settle(120);
+  assert.deepEqual(saved(second.roomDir), ['报表.xlsx']);
+  assert.equal(qq2.asked.length, 1, '后到的通知不再开第二轮');
+});
+
+test('同一 file_id 进了两个群各落一份，同名不同 id 按重名规则各自留一份', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-group-collide-'));
+  const roomDir = join(root, 'room');
+  mkdirSync(roomDir, { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    res.end(`内容 ${req.url}`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+  const port = (server.address() as { port: number }).port;
+
+  const qq = await channel(t, '收到', { allowGroups: ['200', '300'] }, 0, {
+    roomDir,
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getGroupFileUrl(gid: string, fileId: string) { return `http://127.0.0.1:${port}/${gid}/${fileId}`; },
+    },
+  });
+  const fileMessage = (groupId: string, fileId: string, name: string) => incoming({
+    kind: 'group', groupId, messageId: `${groupId}-${fileId}`, text: `[文件 ${name}]`,
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name, file_id: fileId } }],
+  });
+  const saved = () => readdirSync(join(roomDir, 'qq收到的文件')).sort();
+
+  qq.transport.group(fileMessage('200', 'f-1', '报告.pdf'));
+  await until(() => qq.asked.length === 1, 'group 200 f-1');
+  assert.deepEqual(saved(), ['报告.pdf']);
+
+  // 同一个 file_id、另一个群：不是同一份上传，各落各的
+  qq.transport.group(fileMessage('300', 'f-1', '报告.pdf'));
+  await until(() => qq.asked.length === 2, 'group 300 f-1');
+  assert.deepEqual(saved(), ['报告-2.pdf', '报告.pdf']);
+
+  // 同一个群、另一个 file_id、同名：不覆盖前一份
+  qq.transport.group(fileMessage('200', 'f-2', '报告.pdf'));
+  await until(() => qq.asked.length === 3, 'group 200 f-2');
+  assert.deepEqual(saved(), ['报告-2.pdf', '报告-3.pdf', '报告.pdf']);
+});
+
+test('私聊 file_hash 与群文件 busid 原样交给传输层 (#104)', async t => {
+  const seen: unknown[][] = [];
+  const qq = await channel(t, '收到', {}, 0, {
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getGroupFileUrl(gid: string, fileId: string, busid?: number | string) { seen.push(['group', gid, fileId, busid]); return ''; },
+      async getPrivateFileUrl(uid: string, fileId: string, hash?: string) { seen.push(['private', uid, fileId, hash]); return ''; },
+    },
+  });
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', messageId: 'g-hash', text: '[文件 a.zip]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: 'a.zip', file_id: 'f-a', busid: 102 } }],
+  }));
+  await until(() => qq.asked.length === 1, 'group file with busid');
+  qq.transport.private(incoming({
+    messageId: 'p-hash', text: '[文件 b.txt]',
+    segments: [{ type: 'file', data: { name: 'b.txt', file_id: 'f-b', file_hash: 'hash-1' } }],
+  }));
+  await until(() => qq.asked.length === 2, 'private file with hash');
+  assert.deepEqual(seen, [['group', '200', 'f-a', 102], ['private', '100', 'f-b', 'hash-1']]);
+});
+
+test('拆条不丢字：缩进、空格、空行原样接回去，条数有上限', () => {
+  assert.deepEqual(splitLongText('短句'), ['短句']);
+
+  const indented = Array.from({ length: 80 }, (_, i) => `  if (x === ${i}) {\n\tconsole.log("  第${i}行  ");\n  }`).join('\n');
+  const chunks = splitLongText(indented);
+  assert.ok(chunks.length > 1);
+  assert.equal(chunks.join(''), indented, '逐字接回去必须等于原句');
+  for (const chunk of chunks) assert.ok(Array.from(chunk).length <= MAX_MESSAGE_CHARS);
+
+  const spaced = `${'句。'.repeat(800)}\n\n\n下一段  后面`;
+  assert.equal(splitLongText(spaced).join(''), spaced, '空行和行尾空格都不许被吃掉');
+
+  const huge = 'x'.repeat(MAX_MESSAGE_CHARS * 30);
+  const capped = splitLongText(huge);
+  assert.equal(capped.length, MAX_MESSAGE_CHUNKS, '再长也只拆到上限，不无限排队');
+  assert.equal(capped.join(''), huge, '最后一条兜住剩下的全部内容');
+});
+
+test('超长纯文本在 planReply 里拆成几条，带媒体的段不拆', () => {
+  const long = Array.from({ length: 80 }, (_, i) => `第${i}段：这一句用来把长度顶上去，句末有标点。`).join('\n');
+  const plan = planReply(long);
+  assert.ok(plan.messages.length > 1);
+  assert.equal(plan.messages.join(''), long, '拆条不改变她说了什么');
+  for (const message of plan.messages) assert.ok(Array.from(message as string).length <= MAX_MESSAGE_CHARS);
+
+  const mixed = `[[img:C:/a.png]]\n\n${'很长的字'.repeat(800)}`;
+  const withMedia = planReply(mixed);
+  assert.equal(withMedia.messages.filter(message => Array.isArray(message)).length, 1, '图片那条原样保留，不拆开');
+});
+
+test('本地图片发成 base64://：中文目录可用，远程地址与读不到的路径保持原样', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cn-img-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, '画'), { recursive: true });
+  const imgPath = join(dir, '画', '测试图.png');
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  writeFileSync(imgPath, bytes);
+  const missing = join(dir, '不存在.png');
+
+  const calls: Array<{ action: string; params: Record<string, unknown> }> = [];
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  if (!wss.address()) await new Promise<void>(resolve => wss.once('listening', () => resolve()));
+  wss.on('connection', ws => {
+    ws.on('message', raw => {
+      const msg = JSON.parse(String(raw)) as { action: string; params: Record<string, unknown>; echo: string };
+      calls.push({ action: msg.action, params: msg.params });
+      ws.send(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 9001 }, echo: msg.echo }));
+    });
+  });
+  const addr = wss.address() as { port: number };
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${addr.port}`, sendDelayMs: 0 });
+  t.after(async () => {
+    await bridge.stop();
+    await new Promise<void>(resolve => wss.close(() => resolve()));
+  });
+  await bridge.start();
+  await until(() => bridge.getState() === 'online', 'bridge connected');
+
+  await bridge.sendPrivate('100', [{ type: 'image', file: imgPath }]);
+  await bridge.sendPrivate('100', [{ type: 'image', file: 'https://example.com/x.png' }]);
+  await bridge.sendPrivate('100', [{ type: 'image', file: missing }]);
+
+  assert.deepEqual(calls[0]!.params.message, [{ type: 'image', data: { file: `base64://${bytes.toString('base64')}` } }]);
+  assert.deepEqual(calls[1]!.params.message, [{ type: 'image', data: { file: 'https://example.com/x.png' } }], '远程地址不动');
+  assert.deepEqual(calls[2]!.params.message, [{ type: 'image', data: { file: missing } }], '读不到的路径照原样发，不吞消息');
+});
+
+test('出站对账只认这一次发送的结果：并发发送不会把别人的 messageId 算进来', async () => {
+  const release: (() => void)[] = [];
+  let seq = 0;
+  const box = createOutbox<string>({
+    send: async item => {
+      const id = `mid-${++seq}`;
+      if (item === 'slow') await new Promise<void>(resolve => release.push(resolve));
+      return id;
+    },
+    dropped: () => {},
+  });
+  const seen: string[] = [];
+  const slow = box.send('slow', result => seen.push(`slow:${String(result)}`));
+  const fast = box.send('fast', result => seen.push(`fast:${String(result)}`));
+  await fast;
+  release.pop()?.();
+  await slow;
+  assert.deepEqual(seen.sort(), ['fast:mid-2', 'slow:mid-1']);
+});
+
+test('一条消息里两份同名文件各认各的，不互相顶替', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-same-name-'));
+  const roomDir = join(root, 'room');
+  mkdirSync(roomDir, { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(`内容 ${req.url}`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+  const port = (server.address() as { port: number }).port;
+
+  const qq = await channel(t, '收到', {}, 0, {
+    roomDir,
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getGroupFileUrl(_gid: string, fileId: string) { return `http://127.0.0.1:${port}/${fileId}`; },
+    },
+  });
+  qq.transport.group(incoming({
+    kind: 'group', groupId: '200', messageId: 'two-files', text: '[文件 a.txt][文件 a.txt]',
+    segments: [
+      { type: 'at', data: { qq: '9' } },
+      { type: 'file', data: { name: 'a.txt', file_id: 'id-1' } },
+      { type: 'file', data: { name: 'a.txt', file_id: 'id-2' } },
+    ],
+  }));
+  await until(() => qq.asked.length === 1, 'two same-name files');
+  const dir = join(roomDir, 'qq收到的文件');
+  assert.deepEqual(readdirSync(dir).sort(), ['a-2.txt', 'a.txt']);
+  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), '内容 /id-1');
+  assert.equal(readFileSync(join(dir, 'a-2.txt'), 'utf8'), '内容 /id-2');
+});
+
+test('群文件第一次没取到不留缓存：同一份文件再来一次会重试并落盘', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'qq-file-retry-'));
+  const roomDir = join(root, 'room');
+  mkdirSync(roomDir, { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let attempts = 0;
+  const server = createServer((req, res) => {
+    attempts += 1;
+    if (attempts === 1) { res.writeHead(500); res.end('boom'); return; }
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('第二次才取到');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+  const port = (server.address() as { port: number }).port;
+
+  const qq = await channel(t, '收到', {}, 0, {
+    roomDir,
+    transport: {
+      async getFile() { throw new Error('not cached locally'); },
+      async getGroupFileUrl() { return `http://127.0.0.1:${port}/retry.txt`; },
+    },
+  });
+  const fileMessage = (messageId: string) => incoming({
+    kind: 'group', groupId: '200', messageId, text: '[文件 重试.txt]',
+    segments: [{ type: 'at', data: { qq: '9' } }, { type: 'file', data: { name: '重试.txt', file_id: 'f-retry' } }],
+  });
+
+  qq.transport.group(fileMessage('retry-1'));
+  await until(() => qq.asked.length === 1, 'first attempt');
+  assert.match(qq.asked[0]!, /落盘失败/);
+  assert.equal(existsSync(join(roomDir, 'qq收到的文件')), false, '没取到就不该建目录、更不该有文件');
+
+  qq.transport.group(fileMessage('retry-2'));
+  await until(() => qq.asked.length === 2, 'retry attempt');
+  assert.match(qq.asked[1]!, /已存到 .*重试\.txt/);
+  assert.deepEqual(readdirSync(join(roomDir, 'qq收到的文件')), ['重试.txt']);
 });
