@@ -118,13 +118,14 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       ].join(''),
       parameters: {
         query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
+        role: { type: 'string', enum: ['user', 'assistant'], description: 'Filter chat by role; user includes other group participants.' },
         linkedTo: { type: 'string' }, order: { type: 'string' }, cursor: { type: 'string' },
       },
       output,
       execute: async input => {
-        const { sourceId, query, cursor, order } = input as Record<string, unknown>;
+        const { sourceId, query, cursor, order, role } = input as Record<string, unknown>;
         const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, inGroup());
-        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && findOrder(order) === 'newest') session.looked?.(sourceId);
+        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && !role && findOrder(order) === 'newest') session.looked?.(sourceId);
         return JSON.stringify(found);
       },
     }),

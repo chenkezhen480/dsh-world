@@ -753,6 +753,10 @@ test('the archive tab builds its query in the configured zone, drops a late answ
   const query = new URLSearchParams(t.memoryQuery(filters, 'Asia/Seoul', 'CUR'));
   assert.deepEqual(Object.fromEntries(query), { query: '潮汐', kinds: 'diary,self', from: '2026-10-22T15:00:00.000Z', to: '2026-10-23T15:00:00.000Z', sourceId: 'self', order: 'oldest', limit: '20', cursor: 'CUR' });
   assert.equal(new URLSearchParams(t.memoryQuery({ query: '', kinds: [], order: 'newest' }, 'UTC')).toString(), 'limit=20');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(t.memoryQuery({ ...filters, role: 'assistant' }, 'Asia/Seoul', 'CUR'))), {
+    query: '潮汐', role: 'assistant', from: '2026-10-22T15:00:00.000Z', to: '2026-10-23T15:00:00.000Z', sourceId: 'self', order: 'oldest', limit: '20', cursor: 'CUR',
+  });
+
 
   const guard = t.latest(); const seen: string[] = [];
   const first = t.searchMemory(guard, 'memory/find', 'query=old', b => seen.push('old:' + JSON.stringify(b)), e => seen.push('old-error:' + e.message));

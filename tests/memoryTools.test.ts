@@ -52,6 +52,7 @@ test('the memory tools reach every world session with no life line at all, not o
   );
   const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
   assert.ok(!('limit' in properties), 'the page size belongs to the program, so the schema never offers limit');
+  assert.deepEqual((properties.role as { enum: string[] }).enum, ['user', 'assistant']);
   const found = JSON.parse(lastToolResult(s.requests[1]!));
   assert.equal(found.items[0].kind, 'conversation'); assert.equal(found.coverage, undefined, 'a ready index adds nothing to the result'); assert.equal(found.items[0].text, '我们聊过潮汐');
   const read = JSON.parse(lastToolResult(s.requests[2]!));
@@ -169,6 +170,19 @@ test('a lookup returns complete items, always eight per page whatever limit the 
   const legacy = await s.memory.findText({ query: '潮汐', limit: 3 });
   assert.deepEqual([legacy.items.length, legacy.remaining], [8, 4], 'a limit from an older caller changes nothing');
   for (const key of ['sourceId', 'timeBasis', 'current', 'search']) assert.ok(!(key in found.items[0]) && !(key in found), key);
+});
+
+test('memory_find isolates the requested chat role before its fixed eight-result limit', async t => {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '潮汐', role: 'user' }) : textResponse('好'));
+  await s.store.commitRecords(Array.from({ length: 24 }, (_, i) => record(`mixed${i}`, {
+    sourceSessionId: 'past', turnId: `past:${i}`, role: i < 11 ? 'user' : 'assistant',
+    occurredAt: new Date(Date.parse('2026-10-22T12:00Z') + i * 60000).toISOString(), content: `潮汐 ${i}`,
+  })));
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('想想')); await agent.whenIdle();
+  const found = JSON.parse(lastToolResult(s.requests[1]!));
+  assert.equal(found.remaining, 3);
+  assert.deepEqual(found.items.map((item: { text: string }) => item.text), Array.from({ length: 8 }, (_, i) => `潮汐 ${10 - i}`));
 });
 
 test('what was said in the turn under way is not found again while it lasts, and is found from the next turn on', async t => {
