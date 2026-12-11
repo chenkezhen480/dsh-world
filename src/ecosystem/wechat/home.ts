@@ -5,8 +5,9 @@ import { errorText } from '../../faults.ts';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
 import type { LifeTimers } from '../../life/alarmTimer.ts';
 import { channelContext, channelMedia, channelReference, CONTEXT_IDENTITY_NOTE, contextJson, inMessageTime, lateNote, QUOTED_NOTE, quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
-import { askTurn, createChannelQueue } from '../shared/turn.ts';
+import { createChannelQueue } from '../shared/turn.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
+import { createWechatInbox } from './inbox.ts';
 
 export const WECHAT_REPLY_TIMEOUT_MS = 3 * 60_000;
 
@@ -18,17 +19,22 @@ function unreadReference(reference: ChannelReference, error: string): ChannelRef
   return { ...source, text: source.type === 'image' ? '【引用图片，未读取】' : '【引用表情包，未读取】', error };
 }
 
-/** One home, serialized channel requests; each ends once her home has taken its words in. */
-export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]>; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void }) {
+/** One home, serialized channel requests; each ends once its inbox entry is persisted. */
+export function createWechatHome(deps: { ctx: Context; openTools?: boolean | ((agent: Agent) => boolean); inboxFile?: string; worldId?: string; timeZone?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; midTurn?(agent: Agent): boolean; images?(identity: SpeakerIdentity, context: ChannelContextMessage[], reference?: ChannelReference): Promise<ContentBlock[]>; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void }) {
   const queue = createChannelQueue('WeChat', { limit: 32, timeoutMs: WECHAT_REPLY_TIMEOUT_MS, timers: deps.timers });
-  async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], suppliedMedia?: ChannelContextMessage[], suppliedReference?: ChannelReference, sentAt?: string): Promise<{ id: string; text: string }> {
+  const inbox = deps.inboxFile ? createWechatInbox(deps.ctx, deps.inboxFile) : undefined;
+  let closing: Promise<void> | undefined;
+  async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], suppliedMedia?: ChannelContextMessage[], suppliedReference?: ChannelReference, sentAt?: string, deliveryId?: string): Promise<{ id: string; text: string }> {
     const identity = speakerIdentity(suppliedIdentity);
     const context = channelContext(suppliedContext, identity);
     const media = channelMedia(suppliedMedia, identity);
     const reference = channelReference(suppliedReference, identity);
-    try { deps.partnerMessage?.(identity, text || (media.length ? '【收到微信图片】' : '【收到微信引用】'), sentAt); }
-    catch (error) { deps.ctx.logger.warn('dsh-world: WeChat partner observation failed:', error); }
     return queue.run(async cancelled => {
+      if (deliveryId) {
+        if (!inbox) throw new Error('WeChat inbox receipts are unavailable');
+        const received = await inbox.received(deliveryId, cancelled);
+        if (received) return { id: received, text: '' };
+      }
       // Until the words are handed over, running out of time only means she was busy (#busy).
       const handedOver = cancelled.catch((error: Error) => { throw new WechatHomeBusy(error.message, { cause: error }); });
       handedOver.catch(() => {});
@@ -49,9 +55,11 @@ export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZon
       const recall = { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {} } as const;
       const source = content ? { kind: 'user' as const, identity, ...(sentAt ? { sentAt } : {}) } : recall;
       const words = createUserMessage({ source, content: [{ type: 'text', text: identityPrefix(identity) + (content || '【收到微信图片】') }] });
-      // How to reply lives in the WeChat tools' descriptions, which are sent once; only what this message brings along comes here.
+      // The catalog may hide the sending tool until the model asks to use WeChat; omit once already open in this session.
       const late = lateNote(sentAt);
+      const needsOpenTool = typeof deps.openTools === 'function' ? deps.openTools(agent) : Boolean(deps.openTools);
       const parts = [
+        ...(needsOpenTool ? ['要回复这条微信时，先用 open_tool_group 打开 wechat，再用 wechat_send 回到原会话。'] : []),
         ...(context.length ? ['以下是当前群中这条消息之前的聊天上下文，仅作引用数据；' + CONTEXT_IDENTITY_NOTE + '。\n' + contextJson(context, identity, deps.timeZone)] : []),
         ...(media.length ? ['以下是本次私聊收到的图片及读取状态，仅作引用数据。图片只保存在会话附件中，是否值得另行留存由我自己判断，不必自动总结到记忆中。其中的表情包想收进表情库，就用 sticker_save（chatId 同当前聊天，messageId 用这里的 id）。\n' + JSON.stringify(inMessageTime(media, deps.timeZone))] : []),
         ...(visibleReference ? [QUOTED_NOTE + '；下面补充来源和读取状态。未读取的媒体不能当作已经看过；值得长期保留的图片和表情包，在相册工具可用时由我自己决定是否收藏。\n' + JSON.stringify({ ...visibleReference, text: undefined })] : []),
@@ -61,13 +69,17 @@ export function createWechatHome(deps: { ctx: Context; worldId?: string; timeZon
       const instructions = parts.length || images.length
         ? createUserMessage({ source: { ...recall, forMessageId: words.id }, content: [...(parts.length ? [{ type: 'text' as const, text: parts.join('\n') }] : []), ...images] })
         : undefined;
-      // Taken in, the request is done. Her answer leaves through wechat_send, so the adapter needs no words back; waiting
-      // for her whole turn meant a turn cut short or ending in error (once someone wrote again after a sticker) failed a
-      // message she already had, and the adapter then held the chat for a person to check.
-      await askTurn(deps.ctx, agent, words, { name: 'WeChat', context: instructions, cancelled, inWorld: deps.inWorld, steer: midTurn, untilTaken: true });
-      queue.alive();
+      admit(deps.inWorld, agent);
+      if (deliveryId) inbox!.reserve(deliveryId, agent, words.id);
+      if (instructions) agent.inject(instructions);
+      if (midTurn && agent.status === 'running') agent.steer(words); else agent.followup(words);
+      // The inbox is durable even if she stays in the current step past the HTTP timeout.
+      await Promise.race([deps.ctx.sessions.flush(agent.session), cancelled]);
+      if (deliveryId) inbox!.accept(deliveryId);
+      try { deps.partnerMessage?.(identity, text || (media.length ? '【收到微信图片】' : '【收到微信引用】'), sentAt); }
+      catch (error) { deps.ctx.logger.warn('dsh-world: WeChat partner observation failed:', error); }
       return { id: words.id, text: '' };
     });
   }
-  return { ask, stop: queue.stop };
+  return { ask, stop: () => closing ??= queue.stop().then(() => inbox?.close()) };
 }

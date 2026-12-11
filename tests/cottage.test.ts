@@ -142,7 +142,7 @@ test('the module keeps her cottage in cottage.json, gives her one cottage tool, 
   assert.ok(Number.isSafeInteger(stored.seed) && stored.seed > 0, 'a new room gets a seed of its own');
   const [tool] = module.tools();
   assert.equal(tool!.name, 'cottage');
-  assert.match(tool!.description, /阿明在控制台的小屋里看得到我/);
+  assert.match(tool!.description, /阿明 can see/);
   const run = (input: Record<string, unknown>) => (tool as unknown as { execute(input: Record<string, unknown>): Promise<string> }).execute(input);
   assert.match(await run({ action: 'look' }), /^我在屋子中间，上午。/);
   assert.match(await run({ action: 'go', place: '厨房' }), /^到厨房了/);

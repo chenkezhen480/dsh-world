@@ -1,4 +1,5 @@
 import { formatLocalTime } from '../timeContext.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import type { Alarm, Review } from './types.ts';
 import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
 
@@ -73,16 +74,23 @@ export function formatDuration(ms: number): string {
   const parts = [days ? `${days} 天` : '', hours ? `${hours} 小时` : '', rest || (!days && !hours) ? `${rest} 分` : ''];
   return parts.filter(Boolean).join(' ');
 }
+function localClockLabel(now: Date, timeZone: string): string {
+  const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone, weekday: 'short' }).format(now);
+  return `${weekday} ${formatLocalTime(now, timeZone).slice(11, 16)}`;
+}
 /** The local clock when the alarm actually rings. Custom templates can still use the scheduled ISO time. */
 export function wakeText(alarm: Alarm, now: Date, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
-  const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone, weekday: 'short' }).format(now);
-  const clock = `${weekday} ${formatLocalTime(now, timeZone).slice(11, 16)}`;
+  const clock = localClockLabel(now, timeZone);
   const base = { ...extra, timeZone, fallbackWakeTime, did: '' };
   const lateText = lateNotice(now.getTime() - Date.parse(alarm.at), messages, base);
   const values = { ...base, clock, late: lateText };
   const body = alarm.source === 'fallback' ? fillMessage(messages, '早上兜底', values)
     : fillMessage(messages, '闹钟响了', { ...values, time: formatLocalTime(new Date(alarm.at), timeZone), note: alarm.note }, { note: Boolean(alarm.note) });
   return withTail(body, messages, base);
+}
+/** A quiet-room check-in carries only the current clock mark without inventing an alarm thought or morning greeting. */
+export function silenceText(now: Date, timeZone: string): string {
+  return `${ALARM_MARK}${localClockLabel(now, timeZone)}`;
 }
 /** What a new home says the moment it is built, or her home when her world starts again. */
 export function greetingText(kind: 'arrival' | 'return', timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
@@ -113,13 +121,13 @@ export function reviewWindow(day: string, timeZone: string): { from: number; to:
 /** Where her day is written down; a file that does not exist is left out. */
 export interface ReviewFiles {
   from: number; to: number; hasConversations: boolean; conversations?: string; activity?: string;
-  diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string;
+  diaryDir: string; selfFile: string; snapshot?: string; wikiDir?: string; noteFile?: string; quiet?: boolean;
 }
 /** The evening look back: the day, where to read it, and her 「我」 to rewrite if she has changed. */
 export function reviewText(review: Review, now: Date, files: ReviewFiles, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
-  const base = { ...extra, timeZone, fallbackWakeTime };
+  const base = { wikiCatalogMaxChars: String(DEFAULT_WIKI_CATALOG_MAX_CHARS), ...extra, timeZone, fallbackWakeTime };
   const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
-  return withTail(fillMessage(messages, '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
+  return withTail(fillMessage(messages, files.quiet ? '清静回顾' : '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
 }
 function lateNotice(late: number, messages: AlarmMessages, values: Record<string, string>): string {
   return late >= LATE_NOTICE_MS ? fillMessage(messages, '晚到说明', { ...values, lateBy: formatDuration(late) }) : '';
@@ -140,6 +148,16 @@ export function checkReply(alarm: Alarm | undefined, now: Date, timeZone: string
   const when = `${local(alarm.at, timeZone)}（${left > 0 ? `还有 ${formatDuration(left)}` : '已经到点，正在叫我'}）`;
   if (alarm.source === 'plan') return `下次提醒在 ${when}${alarm.note ? `，留的念头是「${alarm.note}」` : ''}。`;
   return `我现在没有自己定的闹钟。下一次会在 ${when}按平常的时间叫我。`;
+}
+/**
+ * Her alarm as it actually is, told to every world session at its turn's first step: what is set, when, and the thought
+ * it carries — or that nothing is set. Only the facts, so nothing here talks her into setting or changing one.
+ */
+export function alarmStateText(alarm: Alarm | undefined, now: Date, timeZone: string): string {
+  if (!alarm) return '【我的闹钟】\n现在没有闹钟。';
+  const marks = [alarm.source === 'fallback' ? '默认早晨提醒' : '', Date.parse(alarm.at) <= now.getTime() ? '已经到点' : ''].filter(Boolean).join('，');
+  const when = `${local(alarm.at, timeZone).slice(0, 16).replace('T', ' ')}${marks ? `（${marks}）` : ''}`;
+  return ['【我的闹钟】', `下次提醒：${when}`, ...(alarm.note ? [`留下的念头：${alarm.note}`] : [])].join('\n');
 }
 export function cancelReply(cancelled: Alarm | undefined, next: Alarm | undefined, timeZone: string): string {
   if (cancelled?.source !== 'plan') return `现在没有我自己定的闹钟，不用取消。${next ? `下一次会在 ${local(next.at, timeZone)} 按平常的时间叫我。` : ''}`;

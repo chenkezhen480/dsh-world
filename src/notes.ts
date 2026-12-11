@@ -11,8 +11,7 @@ import { formatLocalTime } from './timeContext.ts';
 export const NOTE_FILE = 'note.md', NOTE_LINES = 80, NOTE_CHARS = 200, MAX_NOTES_AT_ONCE = 20;
 /** Reserved turns when the block uses a shared capacity. */
 export const MIN_BLOCK_TURNS = 20;
-/** Said with her notes and before the partner's words each turn: with it she looked things up on 53 of 54 questions (2026-11-29 memory lab). */
-export const LOOK_BACK = '笔记中没有的，就通过 memory_find 去更早的记忆里找找。';
+const LOOK_BACK = '笔记中没有的，就通过 memory_find 去更早的记忆里找找。';
 
 export interface MemoryBlockLimits { notes: number; turns: number }
 export type MemoryBlockSetting = number | MemoryBlockLimits;
@@ -35,7 +34,7 @@ export function blockShares(setting: MemoryBlockSetting, notes: number): MemoryB
   const shown = Math.min(notes, Math.max(0, setting - MIN_BLOCK_TURNS));
   return { notes: shown, turns: setting - shown };
 }
-/** Her notes as her block shows them, ahead of the recent turns. */
+/** Her notes as their own part of the recent memory. */
 export function notesSection(lines: readonly string[], file: string): string {
   return `【我记着的事】这是我自己用 note_add 记下的笔记（${file}）最近的 ${lines.length} 条，每条前面是记下的时间。${LOOK_BACK}\n${lines.join('\n')}`;
 }

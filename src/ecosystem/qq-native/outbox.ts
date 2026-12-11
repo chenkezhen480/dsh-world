@@ -4,7 +4,8 @@ interface Pending<T> { item: T; tries: number; since: number }
 
 /** Retries work that was not sent, and optionally saves pending work for the next channel instance. */
 export function createOutbox<T>(options: {
-  send(item: T): Promise<void>;
+  /** 真正发出去的那一下；返回值（比如 messageId）会原样交给本次 `send` 的回调。 */
+  send(item: T): Promise<unknown>;
   retryable?(error: unknown): boolean;
   /** Check current policy before both initial sends and retries. */
   stillAllowed?(item: T): boolean;
@@ -63,16 +64,22 @@ export function createOutbox<T>(options: {
   }
 
   return {
-    /** Sends immediately. When the transport has not sent it and can retry, queues it. */
-    async send(item: T): Promise<boolean> {
+    /**
+     * Sends immediately. When the transport has not sent it and can retry, queues it.
+     * `onSent` fires only for this call's own result, so concurrent retries can never hand back someone else's id.
+     */
+    async send(item: T, onSent?: (result: unknown) => void): Promise<boolean> {
       if (stopped) return false;
       if (options.stillAllowed && !options.stillAllowed(item)) {
         options.dropped(item, 'cancelled');
         return false;
       }
       const current = epoch;
-      try { await options.send(item); return true; }
-      catch (error) {
+      try {
+        const result = await options.send(item);
+        onSent?.(result);
+        return true;
+      } catch (error) {
         if (current !== epoch) return false;
         if (!canRetry(error)) { options.dropped(item, 'error', error); return false; }
         waiting.push({ item, tries: 1, since: Date.now() });

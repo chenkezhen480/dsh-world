@@ -34,7 +34,6 @@ export interface QqToolsDeps {
   getGroupHistory?(groupId: string, count: number, beforeSeq?: string): Promise<QqHistoryRow[]>;
   getContext(kind: 'group' | 'private', id: string): ChannelContextMessage[];
   sendMessage(kind: 'group' | 'private', targetId: string, text: string): Promise<boolean>;
-  partnerAlarmHint?(): string | undefined;
   sendPoke?(target: { groupId?: string; userId: string }): Promise<void>;
   publishQzone?(content: string): Promise<{ tid: string }>;
   resolveAtText?(groupId: string, text: string): Promise<string>;
@@ -56,9 +55,9 @@ export function createQqTools(deps: QqToolsDeps) {
   return [
     defineTool({
       name: 'qq_chats',
-      description: '看看 QQ 能联系哪些人和群，取这里的 id。',
+      description: 'List reachable QQ private chats and groups to look up their targetId.',
       parameters: {
-        kind: { type: 'string', description: "可选：'all'（默认）、'private' 或 'group'" },
+        kind: { type: 'string', description: "Optional: 'all' (default), 'private', or 'group'" },
         limit: { type: 'integer' }, offset: { type: 'integer' },
       },
       output: qqTextOutput,
@@ -102,10 +101,10 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_history',
-      description: '看看一个 QQ 会话最近在聊什么，先用 qq_chats 找到它。',
+      description: 'Read recent messages from a QQ chat. Call qq_chats first to find the targetId.',
       parameters: {
-        targetId: { type: 'string', required: true, description: '目标群号或 QQ 号' },
-        kind: { type: 'string', description: "会话类型：'group'（默认）或 'private'" },
+        targetId: { type: 'string', required: true, description: 'Target QQ group ID or user QQ number' },
+        kind: { type: 'string', description: "Chat type: 'group' (default) or 'private'" },
         limit: { type: 'integer' },
         beforeSeq: { type: 'string' },
       },
@@ -181,13 +180,13 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_send',
-      description: '想在 QQ 群里说话，先用 qq_chats 找到那个群。正在回 QQ 来信时，直接把话写在这轮回复里就会送回原会话，不用再调它。',
+      description: 'Send a QQ message, poke, or Qzone post. Call qq_chats first to find the group or user ID. When replying to an inbound QQ turn, write your reply directly as the turn response instead of calling this tool.',
       parameters: {
-        action: { type: 'string', description: "动作类型：'message'（默认）、'poke' 或 'qzone'" },
-        kind: { type: 'string', description: "目标类型（message/poke 必填）：'group' 或 'private'" },
-        targetId: { type: 'string', description: '目标群号或 QQ 号（message/poke 必填）' },
-        text: { type: 'string', description: '要发送的文本或说说内容（message/qzone 必填）' },
-        userId: { type: 'string', description: '群戳一戳（action=poke, kind=group）时必填的对方 QQ 号' },
+        action: { type: 'string', description: "Action type: 'message' (default), 'poke', or 'qzone'" },
+        kind: { type: 'string', description: "Target type (required for message/poke): 'group' or 'private'" },
+        targetId: { type: 'string', description: 'Target group ID or user QQ number (required for message/poke)' },
+        text: { type: 'string', description: 'Message or Qzone post text (required for message/qzone)' },
+        userId: { type: 'string', description: 'Target QQ number (required for group poke: action=poke, kind=group)' },
       },
       output: qqTextOutput,
       execute: async ({ action = 'message', kind, targetId, text, userId }) => {
@@ -220,16 +219,15 @@ export function createQqTools(deps: QqToolsDeps) {
         }
         if (!await deps.sendMessage(kind, targetId, text)) return '部分或全部内容尚未确认送达，请查看 QQ 通道状态。';
         deps.markRead(kind, targetId);
-        const hint = kind === 'private' && targetId === deps.chats().ownerQQ ? deps.partnerAlarmHint?.() : undefined;
-        return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。${hint ? `\n${hint}` : ''}`;
+        return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。`;
       },
     }),
 
     defineTool({
       name: 'qq_recall',
-      description: '撤回一条 QQ 消息。messageId 用消息来源头里的 platformMessageId（群里那条说错的、自己发出去的都行，撤别人的需要群主或管理员权限，过了时限 QQ 会拒并如实报错）。',
+      description: 'Recall a QQ message using platformMessageId from the message header. Works for own messages or others in groups where you have owner/admin permissions; fails if past the recall time limit.',
       parameters: {
-        messageId: { type: 'string', required: true, description: '消息来源头里的 platformMessageId' },
+        messageId: { type: 'string', required: true, description: 'platformMessageId from the message source header' },
       },
       output: qqTextOutput,
       execute: async ({ messageId }) => {
@@ -244,10 +242,10 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_react',
-      description: '给一条 QQ 消息贴一个表情回应（有人说话想轻轻应一声、不想接话的时候用）。messageId 用那条消息来源头里的 platformMessageId；emoji 可以写意思（赞/鼓掌/亲亲/握手/惊讶/疑问/点头），或直接给 QQ 小黄脸数字 id（赞是 66）。',
+      description: "Add an emoji reaction to a QQ message using its platformMessageId. Pass a supported Chinese keyword ('赞', '鼓掌', '亲亲', '握手', '惊讶', '疑问', '点头') or a QQ emoji numeric ID (e.g., '66' for thumbs-up).",
       parameters: {
-        messageId: { type: 'string', required: true, description: '消息来源头里的 platformMessageId' },
-        emoji: { type: 'string', required: true, description: '表情意思或小黄脸数字 id' },
+        messageId: { type: 'string', required: true, description: 'platformMessageId from the message source header' },
+        emoji: { type: 'string', required: true, description: "Supported keyword ('赞', '鼓掌', etc.) or numeric QQ emoji ID" },
       },
       output: qqTextOutput,
       execute: async ({ messageId, emoji }) => {
@@ -265,10 +263,10 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_members',
-      description: '拉一个白名单 QQ 群的成员名册：QQ 号、昵称、群名片、角色（owner/admin/member）。找群里某个人、把昵称对回 QQ 号的时候用。',
+      description: 'List members of an allowlisted QQ group (QQ number, nickname, group card, and role: owner/admin/member) to resolve members or map nicknames to QQ IDs.',
       parameters: {
-        groupId: { type: 'string', required: true, description: '目标群号' },
-        search: { type: 'string', description: '可选：按昵称、群名片或 QQ 号过滤' },
+        groupId: { type: 'string', required: true, description: 'Target QQ group ID' },
+        search: { type: 'string', description: 'Optional filter by nickname, group card, or QQ number' },
       },
       output: qqTextOutput,
       execute: async ({ groupId, search }) => {
@@ -293,9 +291,9 @@ export function createQqTools(deps: QqToolsDeps) {
 
     defineTool({
       name: 'qq_file',
-      description: '读一个别人通过 QQ 发来的文件的内容：路径用收到的附件行里「已存到」后面的本机路径，或只给文件名（自动在 qq收到的文件 目录里找）。文本类直接返回内容，其他类型返回大小提示。',
+      description: 'Read an incoming QQ file using the local path after 「已存到」 in the attachment notice, or a filename (resolved under the qq收到的文件 directory). Returns text content directly, or size info for large/binary files.',
       parameters: {
-        path: { type: 'string', required: true, description: '收到的附件本机路径或文件名' },
+        path: { type: 'string', required: true, description: 'Local path or filename of the received attachment' },
       },
       output: qqTextOutput,
       execute: async ({ path: givenPath }, context: ToolRunContext) => {

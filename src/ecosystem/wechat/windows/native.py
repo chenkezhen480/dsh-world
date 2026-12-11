@@ -134,7 +134,7 @@ def connect(config, stateDir):
 
     def send(chat, item):
         import hashlib
-        from outgoing import mediaDigestMatches, serverConfirmed, stillSticker
+        from outgoing import SendUnconfirmed, mediaDigestMatches, serverConfirmed, stillSticker
         from sender import sendsStickers
         checkProcess()
         item = dict(type='text', text=item) if isinstance(item, str) else item
@@ -159,7 +159,9 @@ def connect(config, stateDir):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             checkProcess()
-            rows = stableRows(deadline)
+            try: rows = stableRows(deadline)
+            except SnapshotTimeout as error:
+                raise SendUnconfirmed(str(error)) from error
             for row in rows:
                 if (row['shard'], row['local_id']) in before or row.get('sender_username') != config['selfId']:
                     continue
@@ -172,13 +174,53 @@ def connect(config, stateDir):
                 if (kind == 1 and str(row['content']) == value.strip()) or (kind != 1 and mediaDigestMatches(row, digest, raw)):
                     return
             time.sleep(0.5)
-        raise RuntimeError('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
+        raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认，需人工核对；不自动重发')
+
+    def verify(chat, items, since=0, skip=0):
+        """How many of `items` after the already recorded `skip` are provably in WeChat's own store, in order.
+
+        Read-only: nothing is sent here. Only rows this account sent with a server_id *after* the reply started are
+        considered, and each row settles at most one message, so a confirmed message can never stand in for an
+        identical later one. `0` means the answer could not be anchored reliably and the receipt must stay uncertain.
+        """
+        import hashlib
+        from outgoing import confirmedPrefix, serverConfirmed, stillSticker
+        from sender import sendsStickers
+        if int(since or 0) < 0:
+            return 0
+        try:
+            rows = [row for row in database.get_messages(chat['id'], limit=50)
+                    if row.get('sender_username') == config['selfId'] and int(row.get('sort_seq') or 0) > int(since or 0)]
+        except (SnapshotBusy, SnapshotTimeout) as error:
+            raise RuntimeError('微信库快照还不稳定，稍后再核对') from error
+        confirmed = []
+        for row in sorted(rows, key=lambda row: int(row.get('sort_seq') or 0)):
+            kind = {'文本': 1, '图片': 2, '动画表情': 3}.get(row.get('type'))
+            if kind is None:
+                continue
+            raw = database.get_message_row(chat['id'], row['local_id'], shard=row['shard'])
+            if raw is None or not serverConfirmed(raw):
+                continue
+            confirmed.append(dict(kind=kind, text=str(row.get('content')), values=[row.get('content'), *raw.values()]))
+        sent = []
+        for original in items:
+            item = dict(type='image', path=stillSticker(original['path'])) \
+                if original['type'] == 'sticker' and not sendsStickers(getSender().profile) else original
+            kind = {'text': 1, 'image': 2, 'sticker': 3}[item['type']]
+            value = item['text'] if kind == 1 else item['path']
+            digest = None
+            if kind != 1:
+                with open(value, 'rb') as stream:
+                    digest = hashlib.file_digest(stream, 'md5').hexdigest()
+            sent.append(dict(kind=kind, text=value, digest=digest))
+        return confirmedPrefix(confirmed, sent, skip)
 
     def probe():
         nativeSender = getSender()
         return dict(version=nativeSender.profile['version'], **nativeSender.send(config['chats'][0]['id'], 0))
 
     send.probe = probe
+    send.verify = verify
     send.close = close
     send.processId = config['processId']
     return database, send

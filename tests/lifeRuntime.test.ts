@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -45,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { selfMaxChars?: () => number; afterReview?: () => void; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; schedule?: { review: string; wake: string } }
+interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: LifeDeps['afterReview']; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string } }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -72,7 +73,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -174,7 +175,7 @@ test('an existing home is not renamed after its turns', async t => {
   await createAgent(s.ctx, 'home-0');
   await s.start();
   await s.untilMorning();
-  assert.equal(s.requests.length, 3); assert.match(textOf(s.requests[2]!), /【我的时间】没留提醒的话/); assert.deepEqual(titles, []);
+  assert.equal(s.requests.length, 3); assert.match(textOf(s.requests[2]!), /【我的时间】还没留接下来的时间/); assert.deepEqual(titles, []);
 });
 test('the host reads archived sessions from an array or a Set', () => {
   const host = (archivedSessionIds: Iterable<string> | undefined) => hostLife({ get: () => archivedSessionIds && { archivedSessionIds } } as unknown as Context);
@@ -198,6 +199,15 @@ test('plan_next sets the alarm and the alarm wakes her with her own note', async
   assert.match(textOf(s.requests.at(-1)!), /【我的时间】周五 13:30\n上次留的念头：「去写日记」。/);
   assert.deepEqual(s.store.wakes().map(wake => wake.source), ['first', 'plan']);
 });
+test('alarm and silence wakes do not expose finish_turn and ask before closing if unplanned', async t => {
+  const s = await setup(t, () => textResponse('（等他回）'), { before: existingHome('回来看看') });
+  await createAgent(s.ctx, 'home-0');
+  await s.start();
+  assert.ok(!toolNames(s.requests[0]!).includes('finish_turn'));
+  assert.doesNotMatch(textOf(s.requests[0]!), /finish_turn|安静结束/);
+  assert.equal(s.requests.length, 2, 'asked before closing since nothing was planned');
+  assert.match(textOf(s.requests[1]!), /【我的时间】还没留接下来的时间/);
+});
 test('a turn of hers that plans the next stretch and stops is left alone, however far off the alarm; it rings on time', async t => {
   // 2026-11-23 15:01: she set "歇到 16:40" and stopped, and two seconds later was asked why she had stopped early (#63).
   const s = await setup(t, (_request, index) => index === 0 ? toolCall('plan_next', { after_minutes: 90, note: '歇着' }) : textResponse('嗯'), { before: existingHome('起来') });
@@ -214,7 +224,7 @@ test('an alarm turn about to close with nothing planned is asked once, inside th
   const home = await createAgent(s.ctx, 'home-0');
   await s.start();
   assert.equal(s.requests.length, 2, 'the ring, then one more step');
-  assert.match(textOf(s.requests[1]!), /【我的时间】没留提醒的话，就歇到明早 09:00。/);
+  assert.match(textOf(s.requests[1]!), /【我的时间】还没留接下来的时间——想过会儿回来看看或接着干点啥，就用 plan_next 留个点；想直接歇着就不用管，明早 09:00 自然醒。/);
   assert.equal(turnsOf(home), 1, 'asking spent a step, not a turn of its own');
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan'], 'asking is no wake');
@@ -230,7 +240,7 @@ test('asked, she can still plan, and that plan is hers', async t => {
   assert.match(textOf(s.requests[3]!), /上次留的念头：「接着看书」/);
 });
 test('not asked in an alarm turn someone spoke in, one that was stopped, a turn no alarm started, or with the wording emptied', async t => {
-  const wasAsked = (requests: GenerateOptions[]) => requests.some(request => /【我的时间】没留提醒的话/.test(textOf(request)));
+  const wasAsked = (requests: GenerateOptions[]) => requests.some(request => /【我的时间】还没留接下来的时间/.test(textOf(request)));
   // Her partner's words arrive while her alarm turn runs, so they are steered into it.
   let releaseChat!: () => void; const chatGate = new Promise<void>(resolve => { releaseChat = resolve; });
   let readingChat!: () => void; const chatReading = new Promise<void>(resolve => { readingChat = resolve; });
@@ -317,18 +327,18 @@ test('past the day\'s budget her alarm turn is not asked: she has just been told
   })(), { before: existingHome('起来'), dailyBudget: () => 0.001 });
   await createAgent(s.ctx, 'home-0');
   await s.start();
-  assert.ok(s.requests.some(request => /过了伙伴给我定的每天 0\.00 元/.test(textOf(request))), 'told the budget is used up');
-  assert.ok(!s.requests.some(request => /没留提醒的话/.test(textOf(request))));
+  assert.ok(s.requests.some(request => /过了TA给我定的每天 0\.00 元/.test(textOf(request))), 'told the budget is used up');
+  assert.ok(!s.requests.some(request => /还没留接下来的时间/.test(textOf(request))));
   assert.equal(s.alarm()?.source, 'fallback');
 });
 test('a home turn that ends without an alarm gets the fallback alarm quietly', async t => {
   const s = await setup(t, () => textResponse('发会儿呆'));
   await s.start();
-  assert.doesNotMatch(textOf(s.requests[0]!), /没留提醒的话/);
+  assert.doesNotMatch(textOf(s.requests[0]!), /还没留接下来的时间/);
   assert.equal(s.requests.length, 1, 'nothing follows the turn');
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   await s.untilMorning();
-  assert.match(textOf(s.requests[2]!), /我上次没说接下来做什么/); assert.match(textOf(s.requests[3]!), /【我的时间】没留提醒的话/);
+  assert.match(textOf(s.requests[2]!), /我上次没说接下来做什么/); assert.match(textOf(s.requests[3]!), /【我的时间】还没留接下来的时间/);
 });
 test('a partner turn in the home does not consume the pending alarm', async t => {
   const s = await setup(t, () => textResponse('嗯'));
@@ -338,7 +348,7 @@ test('a partner turn in the home does not consume the pending alarm', async t =>
   home.followup(userMessage('在吗')); await s.idle();
   assert.equal(s.requests.length, 2); assert.deepEqual(s.life.snapshot().alarm, pending);
   await s.untilMorning();
-  assert.equal(s.requests.length, 5); assert.match(textOf(s.requests[3]), /我上次没说接下来做什么/); assert.match(textOf(s.requests[4]!), /【我的时间】没留提醒的话/);
+  assert.equal(s.requests.length, 5); assert.match(textOf(s.requests[3]), /我上次没说接下来做什么/); assert.match(textOf(s.requests[4]!), /【我的时间】还没留接下来的时间/);
 });
 test('a channel\'s words that join a home turn already running get that turn\'s answer, not a ten-minute wait (#34)', async t => {
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
@@ -367,14 +377,13 @@ test('while she is busy, the alarm and her partner\'s message both enter the run
   assert.equal(s.requests.length, 2, 'both arrived inside the same turn, at the next step');
   assert.match(textOf(s.requests[1]), /上次留的念头：「收工」/); assert.match(textOf(s.requests[1]), /在玩什么/);
 });
-test('her file tools may write today\'s diary but not a closed day\'s; she is told to correct it today', async t => {
+test('her file tools can create an old diary and write today’s diary', async t => {
   const written: string[] = [];
   const diary = (day: string) => join(s.worldDir, 'diary', `${day}.md`);
   const s = await setup(t, (_request, index) => index === 0 ? toolCall('write', { file_path: diary('2026-10-22'), content: '改昨天' }, 'past') : index === 1 ? toolCall('write', { file_path: diary('2026-10-23'), content: '今天' }, 'today') : textResponse('好'));
   s.ctx.tools.register(defineTool({ name: 'write', description: 'test', parameters: { file_path: { type: 'string' }, content: { type: 'string' } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async args => { written.push(String((args as { file_path: string }).file_path)); return 'ok'; } }));
   await s.start();
-  assert.deepEqual(written, [diary('2026-10-23')], 'only today\'s diary was written');
-  assert.match(JSON.stringify(s.requests[1]!.messages), /2026-10-22 的日记已经合上了.*今天（2026-10-23）的日记/);
+  assert.deepEqual(written, [diary('2026-10-22'), diary('2026-10-23')]);
 });
 test('her wiki is written at home only; another of her sessions is told to note it in today\'s diary instead', async t => {
   const written: string[] = [];
@@ -389,37 +398,41 @@ test('her wiki is written at home only; another of her sessions is told to note 
   assert.deepEqual(written, [page()], 'the group session did not');
   assert.match(JSON.stringify(s.requests.at(-1)!.messages), /认识页只在家里整理（每晚回顾时）。现在想到的，先记进今天的日记/);
 });
-test('the home refuses an oversized section before handing off a self write', async t => {
+test('the home only checks the total character count before handing off a self write', async t => {
   const saved: string[] = [];
-  const titles = ['性子', '喜欢和不喜欢', '说话方式', '生活方式', '和伙伴的关系', '自我描述'];
-  const selfText = (first: string) => titles.map((title, i) => `## ${title}\n${i === 0 ? first : '慢慢想'}`).join('\n');
-  const valid = selfText('喜欢安静');
+  const valid = '# 我\n\n## 和伙伴的关系\n' + '静'.repeat(801);
   const s = await setup(t, (_request, index) => index < 2 ? toolCall('write', {
-    file_path: join(s.worldDir, 'room', 'self.md'), content: index === 0 ? selfText('静'.repeat(801)) : valid,
+    file_path: join(s.worldDir, 'room', 'self.md'), content: index === 0 ? '静'.repeat(5001) : valid,
   }, `self-${index}`) : textResponse('好'));
   s.ctx.tools.register(defineTool({ name: 'write', description: 'test', parameters: { file_path: { type: 'string' }, content: { type: 'string', required: true } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async ({ content }) => { saved.push(content); return 'ok'; } }));
   await s.start();
   assert.deepEqual(saved, [valid]);
-  assert.match(textOf(s.requests[1]!), /「性子」最多写 800 字/);
+  assert.match(textOf(s.requests[1]!), /「我」最多写 5000 字/);
 });
 test('her evening review asks her to tidy her wiki, and is followed by what it is missing, under her own wording too', async t => {
   const pending = (worldDir: string) => writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-25T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
   let gaps: string | undefined = '认识页的情况：1 处 [[链接]] 指向还没有的页：小林 → 林子（可以改指已有页、去掉无用链接，值得单独记的再建页）。整理认识时顺手处理。';
-  const shipped = await setup(t, () => textResponse('想想今天'), { before: pending, reviewContext: () => gaps });
+  let wikiCatalogMaxChars = 3000;
+  const shipped = await setup(t, () => textResponse('想想今天'), { before: pending, reviewHasConversations: () => true, reviewContext: () => gaps, wikiCatalogMaxChars: () => wikiCatalogMaxChars });
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
-  assert.match(text, /\n3\. 认识。用 memory_find 翻这一天的聊天和日记[^\n]*再看 [^ ]*room[\\/]认识[^\n]*目录\.md 合并重复条目，每页一行「\[\[标题\]\]：这一页讲什么」/);
-  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错，也有具体、值得记住的认识，才单独建页[^\n]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
-  assert.match(text, /\n4\. 笔记。下次开口前该记得的事实用 note_add 补到 [^ ]*room[\\/]note\.md[^\n]*有变化再记一条并写明以新的为准/);
+  assert.match(text, /\n\*\*认识\*\*\n对照今天的对话和刚记完的日记，再看看 [^ ]*room[\\/]认识 下的目录和相关页/);
+  assert.match(text, /目录\.md 是帮我想起各页内容的索引，全篇 3000 字以内/);
+  assert.match(text, /每页占一行（50 字以内），顺手带上外号、别称、关键地点、物件、没了结的小事或学到的关键技能当线索/);
+  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[\s\S]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[\s\S]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
+  assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
+  assert.match(text, /\n\*\*笔记\*\*\n[^\n]*给我自己看[^\n]*情绪[^\n]*note_add[^\n]*room[\\/]note\.md[^\n]*想法和感受[^\n]*记过的也不用重抄/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
+  wikiCatalogMaxChars = 2500;
   shipped.timers.advance(24 * 3_600_000); await shipped.idle();
   const latest = shipped.requests.at(-1)!.messages.filter(message => message.source?.kind === 'dsh-world-life').at(-1)!;
   assert.match(JSON.stringify(latest), /回头看看 2026-10-24 这一天吧/, 'the next evening brings its own review');
+  assert.match(JSON.stringify(latest), /全篇 2500 字以内/);
   assert.doesNotMatch(JSON.stringify(latest), /认识页的情况/, 'a whole wiki adds nothing');
   gaps = '认识页的情况：有 2 页，还没有目录.md。整理认识时顺手处理。';
-  const own = await setup(t, () => textResponse('想想今天'), { before: async worldDir => { await pending(worldDir); await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n我自己的回顾措辞。\n'); }, reviewContext: () => gaps });
+  const own = await setup(t, () => textResponse('想想今天'), { before: async worldDir => { await pending(worldDir); await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n我自己的回顾措辞。\n'); }, reviewHasConversations: () => true, reviewContext: () => gaps });
   await createAgent(own.ctx, 'home-0'); await own.start();
   own.timers.advance(11 * 3_600_000); await own.idle();
   assert.match(textOf(own.requests[0]!), /我自己的回顾措辞。[\s\S]*认识页的情况：有 2 页，还没有目录\.md/);
@@ -483,7 +496,7 @@ test('a restart with an idle home and no pending alarm sets the fallback alarm, 
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   assert.equal(s.store.read().alarm?.source, 'fallback');
   await s.untilMorning();
-  assert.equal(s.requests.length, 3); assert.match(textOf(s.requests[1]), /我上次没说接下来做什么/); assert.match(textOf(s.requests[2]!), /【我的时间】没留提醒的话/);
+  assert.equal(s.requests.length, 3); assert.match(textOf(s.requests[1]), /我上次没说接下来做什么/); assert.match(textOf(s.requests[2]!), /【我的时间】还没留接下来的时间/);
   assert.deepEqual(s.store.wakes().map(wake => wake.source), ['review', 'fallback']);
 });
 test('a rebuilt home with no pending alarm gets a first wake', async t => {
@@ -494,23 +507,25 @@ test('a rebuilt home with no pending alarm gets a first wake', async t => {
   assert.match(textOf(s.requests[0]), /这是我的家/);
 });
 test('the world is told when the evening look back has been handed to her, and for nothing else', async t => {
-  const told: string[] = [];
+  const told: Agent[] = [];
   let held: { ctx: Awaited<ReturnType<typeof setup>>['ctx']; requests: unknown[] } | undefined, requestsWhenIdle = -1;
   const s = await setup(t, () => textResponse('想想今天'), {
+    reviewHasConversations: () => true,
     // What the console's apply-and-compact relies on: asked for right now, whenIdle still holds until her look back has run.
-    afterReview: () => { told.push('review'); void held!.ctx.agents.get(SessionId('home-0'))!.whenIdle().then(() => { requestsWhenIdle = held!.requests.length; }); },
+    afterReview: agent => { told.push(agent); void (agent ?? held!.ctx.agents.get(SessionId('home-0'))!).whenIdle().then(() => { requestsWhenIdle = held!.requests.length; }); },
     before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-24T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
   } });
   held = s;
-  await createAgent(s.ctx, 'home-0');
+  const home = await createAgent(s.ctx, 'home-0');
   await s.start();
   assert.deepEqual(told, [], 'starting up and the first alarm are not a look back');
   s.timers.advance(11 * 3_600_000); await s.idle();
-  assert.deepEqual(told, ['review']);
+  assert.equal(told.length, 1);
+  assert.equal(told[0], home, 'the callback receives the exact agent that reviewed the day');
   assert.equal(requestsWhenIdle, 1, 'her look back had already run when the home reported idle');
   s.timers.advance(2 * 3_600_000); await s.idle();
-  assert.deepEqual(told, ['review'], 'her own alarm ringing afterwards is not a look back either');
+  assert.equal(told.length, 1, 'her own alarm ringing afterwards is not a look back either');
 });
 test('every evening at 23:00 she looks back on the day: its records, her diary, and a kept copy of her 「我」', async t => {
   const s = await setup(t, () => textResponse('想想今天'), { reviewHasConversations: (from, to) => {
@@ -527,11 +542,12 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   s.timers.advance(11 * 3_600_000); await s.idle();
   assert.equal(s.requests.length, 1, 'the look back, and nothing after it although her alarm is hours away');
   const text = textOf(s.requests[0]!);
-  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*聊天用 memory_find[^\n]*from 写 2026-10-23T00:00:00\+09:00，to 写 2026-10-24T00:00:00\+09:00/);
+  assert.match(text, /【我的时间】回头看看 2026-10-23[^\n]*不必用 memory_find 重查今天的记录/);
   assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
-  assert.match(text, /\n1\. 日记。把 2026-10-23 想记住的片段[^\n]*第一人称[^\n]*\n2\. 我。[^\n]*「性子」「喜欢和不喜欢」「说话方式」「生活方式」「和伙伴的关系」「自我描述」[^\n]*重写成一份更短的完整自述/);
+  assert.match(text, /\n\*\*日记\*\*\n回头想想今天[^\n]*流水账[^\n]*金句[^\n]*写检讨[^\n]*三五句也没关系。[^\n]*2026-10-23[^\n]*对应日期的文件。[^\n]*<!-- 感受：松了口气｜不用为自己辩解 -->[^\n]*不用每篇都标。\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
+  assert.doesNotMatch(text, /固定六段|每段 800 字|每页一行/);
   assert.match(text, /改之前的那份在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');
   assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
@@ -577,7 +593,7 @@ test('the reviewed day uses local midnight at both ends across a daylight saving
 });
 test('new review and morning times from the console move what is pending at once; an alarm of her own stays', async t => {
   const schedule = { review: '23:00', wake: '09:00' };
-  const s = await setup(t, () => textResponse('好'), { schedule });
+  const s = await setup(t, () => textResponse('好'), { schedule, reviewHasConversations: () => true });
   await s.start();
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   Object.assign(schedule, { review: '22:00', wake: '07:30' });
@@ -600,39 +616,68 @@ test('new review and morning times from the console move what is pending at once
 test('a look back missed while the app was closed comes late, for the day it belongs to', async t => {
   const s = await setup(t, () => textResponse('补上'), { before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', review: { at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' } }));
+    await mkdir(join(worldDir, 'activity'), { recursive: true });
+    await writeFile(join(worldDir, 'activity', '2026-10-22.jsonl'), '{"tool":"read"}\n');
   } });
   await createAgent(s.ctx, 'home-0');
   await s.start();
   const text = textOf(s.requests[0]!);
-  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有可翻的聊天记录[\s\S]*（晚了 13 小时/);
-  assert.match(text, /from 写 2026-10-22T00:00:00\+09:00，to 写 2026-10-23T00:00:00\+09:00/);
+  assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有聊天记录[\s\S]*做过的事在 [^\n]*2026-10-22\.jsonl[\s\S]*（晚了 13 小时/);
+  assert.match(text, /对照今天的对话和刚记完的日记/);
   assert.ok(!text.includes('改之前的那份'), 'no 「我」 yet, nothing kept');
   assert.deepEqual(s.store.read().review, { at: '2026-10-23T14:00:00.000Z', day: '2026-10-23' }, 'the next one is tonight');
 });
-test('a late look back keeps its day\'s diary open until that turn ends', async t => {
+test('she can edit an old diary after its late look back ends', async t => {
   const written: string[] = [];
   const s = await setup(t, request => {
     // Write yesterday's diary in answer to the look back and to the partner's later ask; anything else is a plain reply.
     const last = request.messages.at(-1)!, asked = last.role === 'user' ? JSON.stringify(last.content) : '';
     const call = asked.includes('回头看看 2026-10-22') ? 'during' : asked.includes('再改一下昨天的') ? 'after' : undefined;
-    return call ? toolCall('write', { file_path: join(s.worldDir, 'diary', '2026-10-22.md') }, call) : textResponse('好');
-  }, { before: async worldDir => {
+    return call ? toolCall(call === 'during' ? 'write' : 'edit', { file_path: join(s.worldDir, 'diary', '2026-10-22.md') }, call) : textResponse('好');
+  }, { reviewHasConversations: () => true, before: async worldDir => {
     await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', review: { at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' } }));
   } });
-  s.ctx.tools.register(defineTool({ name: 'write', description: 'test', parameters: { file_path: { type: 'string' } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async args => { written.push(String((args as { file_path: string }).file_path)); return 'ok'; } }));
+  for (const name of ['write', 'edit']) {
+    s.ctx.tools.register(defineTool({ name, description: 'test', parameters: { file_path: { type: 'string' } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => { written.push(name); return 'ok'; } }));
+  }
   const home = await createAgent(s.ctx, 'home-0');
   await s.start();
-  assert.equal(written.length, 1, 'written while the late look back runs');
+  assert.deepEqual(written, ['write']);
   home.followup(userMessage('再改一下昨天的')); await s.idle();
-  assert.equal(written.length, 1, 'closed once that turn ended');
-  assert.match(JSON.stringify(s.requests.at(-1)!.messages), /2026-10-22 的日记已经合上了/);
+  assert.deepEqual(written, ['write', 'edit']);
+});
+test('a quiet day with no chat and no activity gets a light note without self, wiki gaps, or compaction', async t => {
+  let afterCalls = 0;
+  let digestCalls = 0;
+  const s = await setup(t, () => textResponse('嗯，晚安'), {
+    afterReview: () => { afterCalls++; },
+    reviewContext: () => '认识页的情况：有 2 页，还没有目录.md。',
+    reviewConversations: () => { digestCalls++; return '【今日对话摘录】\n不应该出现'; },
+    before: async worldDir => {
+      await writeFile(join(worldDir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0', alarm: { at: '2026-10-24T00:30:00.000Z', note: '睡觉', setAt: '2026-10-23T02:00:00.000Z', source: 'plan' } }));
+      await mkdir(join(worldDir, 'room'), { recursive: true });
+      await writeFile(join(worldDir, 'room', 'self.md'), '我是早上的我');
+      await writeFile(join(worldDir, 'alarm.md'), '## 每日回顾\n自定义完整回顾。\n');
+    },
+  });
+  await createAgent(s.ctx, 'home-0'); await s.start();
+  s.timers.advance(11 * 3_600_000); await s.idle();
+  const text = textOf(s.requests[0]!);
+  assert.match(text, /【我的时间】2026-10-23 今天挺清静，有想记的就往 [^\n]*diary 随手写两句，没有就睡。/);
+  assert.doesNotMatch(text, /自定义完整回顾|\*\*日记\*\*|\*\*我\*\*|\*\*认识\*\*|\*\*笔记\*\*|认识页的情况|今日对话摘录/);
+  assert.equal(afterCalls, 0);
+  assert.equal(digestCalls, 0);
+  assert.equal(existsSync(join(s.worldDir, 'room', 'self.history', '2026-10-23.md')), false);
+  assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
+  const reviewMessage = s.requests[0]!.messages.find(message => message.source?.kind === 'dsh-world-life');
+  assert.equal((reviewMessage?.source as { reviewWake?: true } | undefined)?.reviewWake, true);
 });
 test('started again from the console, a home without an alarm of her own is told she is back; one with her alarm waits for it', async t => {
   const back = await setup(t, () => textResponse('回来了'), { before: existingHome() });
   await createAgent(back.ctx, 'home-0');
   await back.life.start({ resumed: true }); back.timers.advance(0); await back.idle();
   assert.equal(back.requests.length, 1);
-  assert.match(textOf(back.requests[0]!), /【我的时间】我回来了。伙伴把这个世界停了一阵/);
+  assert.match(textOf(back.requests[0]!), /【我的时间】我回来了。TA把这个世界停了一阵/);
   assert.deepEqual(back.store.wakes().map(wake => wake.source), ['return']);
 
   // Only the morning fallback pending (say, the first wake failed): she is woken all the same.
@@ -679,11 +724,11 @@ test('her home\'s spending is counted per local day, and past the daily budget s
   assert.ok(Math.abs(spend()!.yuan - step * s.requests.length) < 1e-9, String(spend()?.yuan));
   const home = s.ctx.agents.get(SessionId('home-0'))!;
   home.followup(userMessage('再聊一句')); await s.idle();
-  const told = s.requests.filter(request => /过了伙伴给我定的每天 0\.01 元/.test(textOf(request)));
+  const told = s.requests.filter(request => /过了TA给我定的每天 0\.01 元/.test(textOf(request)));
   assert.equal(told.length > 0, true, 'told once spending passed 0.01');
   assert.equal(spend()?.reminded, true);
   home.followup(userMessage('又一句')); await s.idle();
-  assert.equal(textOf(s.requests.at(-1)!).split('过了伙伴给我定的每天').length - 1, 1, 'not told again that day');
+  assert.equal(textOf(s.requests.at(-1)!).split('过了TA给我定的每天').length - 1, 1, 'not told again that day');
   // The console lists each turn, not each step: what started it, how many steps, what they cost in all.
   const asked = spend()!.turns!.find(each => each.trigger === 'DSH：再聊一句')!;
   assert.ok(asked && asked.ended && asked.steps >= 1, JSON.stringify(spend()!.turns));
@@ -993,7 +1038,7 @@ test('check_alarm tells her what is next; cancel_alarm puts her own alarm back t
 test('a world alarm.md shapes the wake messages and the tool descriptions; an unreadable one is a fault and the shipped wording is used', async t => {
   const s = await setup(t, () => textResponse('嗯'), { before: dir => writeFile(join(dir, 'alarm.md'), '## 第一次到家\n你好呀{{name}}，{{partner}}给你搭了个家。\n## plan_next 说明\n自己定的说明，例如 {{example}}\n') });
   await s.start();
-  assert.match(textOf(s.requests[0]!), /【我的时间】你好呀鲸鲸，伙伴给你搭了个家。$/);
+  assert.match(textOf(s.requests[0]!), /【我的时间】你好呀鲸鲸，TA给你搭了个家。$/);
   assert.equal(s.requests[0]!.tools?.find(tool => tool.name === 'plan_next')?.description, '自己定的说明，例如 2026-10-23T21:00:00+09:00');
   assert.ok(!s.faults().some(fault => fault.includes('闹钟模板')));
 
@@ -1014,7 +1059,7 @@ test('group facts follow a custom alarm section without rewriting the file or wa
   s.timers.advance(60_000); await s.idle();
   assert.equal(s.requests.length, before + 2, 'the ring, then the ask; the facts wake nothing');
   assert.match(textOf(s.requests[before]!), /我自己的闹钟措辞。[\s\S]*微信：「家人」37 条未读/);
-  assert.match(textOf(s.requests[before + 1]!), /【我的时间】没留提醒的话/, 'her own alarm.md has no such section, so the shipped one asks');
+  assert.match(textOf(s.requests[before + 1]!), /【我的时间】还没留接下来的时间/, 'her own alarm.md has no such section, so the shipped one asks');
   assert.equal(await readFile(join(s.worldDir, 'alarm.md'), 'utf8'), own);
   facts = undefined; s.life.planNext({ after_minutes: 1 }, '接着读');
   s.timers.advance(60_000); await s.idle();
@@ -1045,31 +1090,72 @@ test('quiet wake facts travel with the planned wake, while a morning wake stays 
   assert.deepEqual(morning.role === 'user' && morning.source, { kind: 'dsh-world-life', alarmWake: true });
 });
 
-test('partner counts persist with the alarm and a send hint does not change its time', async t => {
+test('an occasional memory flash is appended to quiet planned wakes and its cooldown survives a restart', async t => {
+  let quiet = false, draw = 0.8, samples = 0;
+  const s = await setup(t, () => textResponse('嗯'), {
+    alarmContext: () => ({ text: quiet ? '' : '【别处的动静】群里正在聊', quiet }),
+    flashRandom: () => draw,
+    memoryFlash: async () => { samples++; return { date: '2026-10-03', kind: 'conversation', text: '等发了工资想去看看那把机械键盘' }; },
+  });
+  await s.start();
+  const wake = async () => {
+    const before = s.requests.length;
+    s.life.planNext({ after_minutes: 1 }, '过一阵看看');
+    s.timers.advance(60_000); await s.idle();
+    return textOf({ messages: [s.requests[before]!.messages.at(-1)!] } as GenerateOptions);
+  };
+  assert.doesNotMatch(await wake(), /【脑海一闪】/);
+  quiet = true;
+  assert.doesNotMatch(await wake(), /【脑海一闪】/);
+  draw = 0.1;
+  assert.match(await wake(), /【脑海一闪】刚才发呆不知怎么顺嘴想起 10-03 聊过的一句：「等发了工资想去看看那把机械键盘」。（只是随手闪过的旧念头，不用硬接，也没必要为此专门发消息；真想起什么再去翻原话。）$/);
+  assert.equal(samples, 1);
+  assert.equal(s.store.read().lastFlashAt, s.clock.now.toISOString());
+  s.restart(); await s.start();
+  assert.doesNotMatch(await wake(), /【脑海一闪】/);
+  await s.untilMorning();
+  assert.equal(samples, 1, 'the review and morning fallback do not sample');
+});
+
+test('partner outreach persists, and the alarm state reads the live alarm without changing its schedule', async t => {
   let contact: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
   const s = await setup(t, () => textResponse('嗯'), {
     partner: { accounts: () => new Set(['wechat:friend', 'qq:42']) },
-    alarmContext: now => ({ text: contact.fact('阿明', now.getTime(), undefined, false, true)!, quiet: false, silentCheck: true }),
+    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
   });
   contact = s.life.contact!;
   await s.start();
-  contact.receive('wechat:friend', '这道题还没讲完', s.clock.now.getTime() - 1_000);
+  contact.receive({ speakerId: 'wechat:friend', conversationType: 'private' }, '这道题还没讲完', s.clock.now.getTime() - 1_000);
   contact.sent('微信', '你想从哪儿接着讲？', s.clock.now.getTime());
   const fallback = s.store.read().alarm;
-  assert.match(s.life.partnerAlarmHint()!, /下一次提醒要到 09:00/);
+  assert.equal(s.life.alarmState(), '【我的闹钟】\n下次提醒：2026-10-24 09:00（默认早晨提醒）');
   assert.deepEqual(s.store.read().alarm, fallback);
   s.life.planNext({ after_minutes: 91 }, '待会儿看看');
-  assert.match(s.life.partnerAlarmHint()!, /下一次提醒要到 13:31/);
-  s.life.planNext({ after_minutes: 90 }, '待会儿看看');
-  assert.equal(s.life.partnerAlarmHint(), undefined);
-  s.life.planNext({ after_minutes: 1 }, '回来看看');
-  s.timers.advance(60_000); await s.idle();
-  assert.ok(s.requests.some(request => /最后一句是我在微信发的「你想从哪儿接着讲？」。这期间我发过 1 次消息，还没等到回信。这是第 1 次回来看。/.test(textOf(request))));
+  assert.equal(s.life.alarmState(), '【我的闹钟】\n下次提醒：2026-10-23 13:31\n留下的念头：待会儿看看');
+  s.life.planNext({ at: new Date(s.clock.now.getTime() + 30 * 60_000).toISOString() }, '回来看看');
+  s.timers.advance(30 * 60_000); await s.idle();
+  const wake = s.requests.flatMap(request => request.messages).find(message => message.source?.kind === 'dsh-world-life' && message.source.alarmWake)!;
+  const text = wake.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
+  assert.match(text, /【阿明这边】\n上次在微信收到阿明的话是 30 分钟前；30 分钟前发过一句，还没回。要不再问问？/);
+  assert.doesNotMatch(text, /这道题还没讲完|你想从哪儿接着讲|第 \d+ 次/);
   assert.equal(s.store.read().unansweredPings, 1);
-  assert.equal(s.store.read().silentChecks, 1);
-  contact.receive('qq:42', '从头讲吧', s.clock.now.getTime());
+  contact.receive({ speakerId: 'qq:42', conversationType: 'private' }, '从头讲吧', s.clock.now.getTime());
   assert.equal(s.store.read().unansweredPings, 0);
-  assert.equal(s.store.read().silentChecks, 0);
+});
+test('the alarm state says what is set and what for; nothing set, no thought, already due, and a stopped life line', async t => {
+  const now = new Date('2026-12-09T11:00:00.000Z'), at = '2026-12-09T12:00:00.000Z';
+  const set = (source: 'plan' | 'fallback', note = '') => ({ at, note, setAt: now.toISOString(), source });
+  assert.equal(alarm.alarmStateText(set('plan'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00', 'no thought, no line for one');
+  assert.equal(alarm.alarmStateText(set('plan', '回来看看有没有回信。'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00\n留下的念头：回来看看有没有回信。');
+  assert.equal(alarm.alarmStateText(set('fallback'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（默认早晨提醒）');
+  assert.equal(alarm.alarmStateText(set('plan'), new Date('2026-12-09T12:01:00.000Z'), config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（已经到点）');
+  assert.equal(alarm.alarmStateText(undefined, now, config.timeZone), '【我的闹钟】\n现在没有闹钟。');
+
+  const s = await setup(t, () => textResponse('嗯'));
+  await s.start();
+  assert.match(s.life.alarmState()!, /^【我的闹钟】\n下次提醒：/);
+  s.life.stop();
+  assert.equal(s.life.alarmState(), undefined, 'a stopped life line has no state to tell');
 });
 test('an alarm set from a chat session rings at home, not in the chat', async t => {
   const sessionOf = (request: GenerateOptions) => (request as { sessionId?: string }).sessionId;
@@ -1087,7 +1173,7 @@ test('an alarm set from a chat session rings at home, not in the chat', async t 
   const home = s.life.snapshot().homeSessionId!;
   const rung = s.requests.slice(before).filter(request => sessionOf(request) === home);
   assert.equal(rung.length, 2, 'the ring, then the ask');
-  assert.match(textOf(rung[1]!), /【我的时间】没留提醒的话/);
+  assert.match(textOf(rung[1]!), /【我的时间】还没留接下来的时间/);
   assert.match(textOf(rung[0]!), /【我的时间】周五 12:30\n上次留的念头：「提醒伙伴喝水」/);
   assert.ok(!s.requests.slice(before).some(request => sessionOf(request) === 'chat'));
 });
@@ -1127,11 +1213,17 @@ test('an alarm whose turn takes it in but never starts a step goes back on the s
 
 test('a word stuck before its first step is reported, and after a restart it is sent again unless it ran', async t => {
   for (const ran of [false, true]) {
-    const s = await setup(t, () => textResponse('嗯'), { before: existingHome('看书') });
+    let samples = 0;
+    const s = await setup(t, () => textResponse('嗯'), { before: existingHome('看书'),
+      alarmContext: () => ({ text: '', quiet: true }), flashRandom: () => 0,
+      memoryFlash: () => { samples++; return { kind: 'diary', date: '2026-10-01', text: '那天夜市很热闹。' }; },
+    });
     const home = await createAgent(s.ctx, 'home-0');
     const hold = holdLifeStep(s.ctx); t.after(hold.dispose);
     await s.life.start(); s.timers.advance(0); await hold.reached;
     assert.equal((await lifeJson(s.worldDir)).delivering.what, '闹钟', 'written before the steer, so a crash still finds it');
+    assert.equal(s.store.read().delivering?.flash, true);
+    assert.equal(s.store.read().lastFlashAt, undefined, 'a pending wake has not used the cooldown');
     assert.deepEqual(s.store.wakes(), []);
     s.timers.advance(5 * 60_000);
     assert.ok(s.faults().some(fault => /^闹钟在 12:00 送进了家，5 分钟了这一轮还没开始$/.test(fault)), s.faults().join('|'));
@@ -1143,13 +1235,16 @@ test('a word stuck before its first step is reported, and after a restart it is 
     if (ran) {
       assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan'], 'counted once it is known to have run');
       assert.equal(s.requests.length, before, 'not sent twice');
+      assert.equal(samples, 1, 'a flash already seen in the session log is not sampled again');
     } else {
       assert.deepEqual(s.store.wakes(), []);
+      assert.equal(s.store.read().lastFlashAt, undefined);
       assert.ok(s.faults().some(fault => /^闹钟没开始，1 分钟后重新送：上次那一轮没开始就中断了/.test(fault)), s.faults().join('|'));
       s.timers.advance(60_000); await s.idle();
       assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan']);
       assert.match(textOf(s.requests.at(-1)!), /「看书」/);
     }
+    assert.equal(s.store.read().lastFlashAt, s.clock.now.toISOString());
     assert.ok(!s.faults().some(fault => /这一轮还没开始/.test(fault)));
   }
 });
@@ -1219,4 +1314,75 @@ test('stopping while alarm facts are gathered delivers nothing and keeps the ala
   s.life.stop(); g.release(); await tick(); await tick();
   assert.equal(s.requests.length, before);
   assert.equal(s.alarm()?.source, 'plan');
+});
+test('room silence wakes once after 30m in daytime with partner context when only fallback is pending, and asks if unplanned', async t => {
+  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
+  const s = await setup(t, () => textResponse('我接着看书'), {
+    partner: { accounts: () => new Set(['wechat:friend']) },
+    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
+  });
+  contact = s.life.contact!;
+  await s.start();
+  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+  const before = s.requests.length;
+  contact.receive(undefined, '嗯 那我去原喽', s.clock.now.getTime());
+  home.followup(userMessage('嗯 那我去原喽')); await s.idle();
+  assert.equal(s.alarm()?.source, 'fallback');
+  assert.ok(s.store.read().roomSilence, 'room silence wake is armed');
+
+  s.timers.advance(29 * 60_000); await s.idle();
+  assert.equal(s.requests.length, before + 1, 'not fired before 30 minutes');
+
+  s.timers.advance(60_000); await s.idle();
+  assert.equal(s.requests.length, before + 3, 'the silence wake, then the unplanned ask');
+  assert.ok(!toolNames(s.requests[before + 1]!).includes('finish_turn'));
+  assert.match(textOf(s.requests[before + 1]!), /【我的时间】周五 12:30[\s\S]*【阿明这边】\n上次在屋子里收到阿明的话是 30 分钟前：「嗯 那我去原喽」/);
+  assert.doesNotMatch(textOf(s.requests[before + 1]!), /finish_turn|安静结束/);
+  assert.match(textOf(s.requests[before + 2]!), /【我的时间】还没留接下来的时间/);
+  assert.deepEqual(s.store.wakes().map(wake => wake.source), ['first', 'silence']);
+  assert.equal(s.store.read().roomSilence, undefined);
+
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.requests.length, before + 3, 'wakes strictly once for the same silence');
+});
+test('room silence is cleared by partner input or plan_next and stays silent at night', async t => {
+  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
+  let replyWithPlan = false;
+  const s = await setup(t, () => {
+    if (replyWithPlan) { replyWithPlan = false; return toolCall('plan_next', { after_minutes: 45, note: '定好了' }); }
+    return textResponse('好');
+  }, {
+    partner: { accounts: () => new Set(['wechat:friend']) },
+    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
+  });
+  contact = s.life.contact!;
+  await s.start();
+  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+
+  // Partner speaks via WeChat before 30m: pending room silence is cancelled.
+  contact.receive(undefined, '等会儿聊', s.clock.now.getTime());
+  home.followup(userMessage('等会儿聊')); await s.idle();
+  assert.ok(s.store.read().roomSilence);
+  s.timers.advance(15 * 60_000); await s.idle();
+  contact.receive({ speakerId: 'wechat:friend', conversationType: 'private' }, '我转微信了', s.clock.now.getTime());
+  assert.equal(s.store.read().roomSilence, undefined);
+  const afterWechat = s.requests.length;
+  s.timers.advance(20 * 60_000); await s.idle();
+  assert.equal(s.requests.length, afterWechat);
+
+  // Plan set in the room does not arm room silence.
+  replyWithPlan = true;
+  contact.receive(undefined, '忙去啦', s.clock.now.getTime());
+  home.followup(userMessage('忙去啦')); await s.idle();
+  assert.equal(s.alarm()?.source, 'plan');
+  assert.equal(s.store.read().roomSilence, undefined);
+
+  // Clear plan back to fallback, advance to 23:10 Seoul (next +30m = 23:40 nighttime): does not arm.
+  s.life.cancelAlarm();
+  replyWithPlan = false;
+  const to2310 = Date.parse('2026-10-23T14:10:00.000Z') - s.clock.now.getTime();
+  s.timers.advance(to2310); await s.idle();
+  contact.receive(undefined, '晚安前一句', s.clock.now.getTime());
+  home.followup(userMessage('晚安前一句')); await s.idle();
+  assert.equal(s.store.read().roomSilence, undefined);
 });

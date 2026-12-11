@@ -7,10 +7,11 @@ import { DEFAULT_SELF_MAX_CHARS } from './self.ts';
 export const DEFAULT_TEMPLATE_FILE = fileURLToPath(new URL('../templates/world-prompt.md', import.meta.url));
 
 export interface WorldNames { companion: string; partner: string }
-export interface WorldSelfPrompt { file: string; text: string; maxChars?: number }
-/** No name is assumed for anyone's companion: an unnamed one is the neutral TA. */
+export interface WorldSelfPrompt { file: string; maxChars?: number }
+export const DEFAULT_PARTNER_NAME = 'TA';
+/** No name is assumed for either side. */
 export function worldNames(config: { companionName?: string; partnerName?: string }): WorldNames {
-  return { companion: config.companionName?.trim() || 'TA', partner: config.partnerName?.trim() || '伙伴' };
+  return { companion: config.companionName?.trim() || 'TA', partner: config.partnerName?.trim() || DEFAULT_PARTNER_NAME };
 }
 export const homeTitle = (names: WorldNames) => `${names.companion}的家`;
 /** Her room as a workspace in the host's sidebar. */
@@ -19,7 +20,7 @@ export const roomTitle = (names: WorldNames) => `${names.companion}的房间`;
 export interface WorldPrompt {
   /** Her template, when present; the shipped default otherwise. */
   file?: string;
-  /** Her layered persona (`persona.md`), placed above the world prompt when written. */
+  /** Her layered persona (`persona.md`), placed after the world prompt when written. */
   persona?: string;
   /** Where the daily exports of her archive are (`<world>/conversations`). */
   conversationsDir?: string;
@@ -66,16 +67,19 @@ export function renderTemplate(template: string, flags: Record<string, boolean>,
 export function renderWorldPrompt(prompt: WorldPrompt, template: string, self: WorldSelfPrompt | undefined, home: boolean): string {
   const { life, names } = prompt;
   const selfMaxChars = self?.maxChars ?? DEFAULT_SELF_MAX_CHARS;
-  if (self && selfMaxChars !== DEFAULT_SELF_MAX_CHARS) {
+  if (self) {
     // Older custom templates can still contain the exact shipped size rule.
-    template = template.replace('每段 800 字以内，全篇 5000 字以内', '每段 800 字以内，全篇 {{selfMaxChars}} 字以内（最多读前 {{selfMaxChars}} 字）');
+    template = template.replace('每段 800 字以内，全篇 5000 字以内', '全篇 {{selfMaxChars}} 字以内（最多读前 {{selfMaxChars}} 字）');
   }
   // Older copies of the world line can still name the retired notification tool.
   template = template
     .replace(/^[ \t]*[-*] 想找\{\{partner\}\}(?:（[^）\r\n]*）)?，就在这里(?:把话说出来|直接说)，再用 reach\\?_out (?:把这句话送到|送到)\{\{partner\}\}面前。\r?\n/gm, '')
     .replace(/；找\{\{partner\}\}（reach\\?_out）只有家里能用。/g, '。');
+  // Clear the legacy {{self}} slot: the assembly places her self-description as its own part.
+  // The switches below mirror what the shipped template used to branch on. A world's own template may still carry
+  // them, so they stay supplied even where the shipped one no longer asks.
   return renderTemplate(template, { life: Boolean(life), home, selfFile: Boolean(self), conversationsDir: Boolean(prompt.conversationsDir), memoryTools: Boolean(prompt.memoryTools), wikiDir: Boolean(prompt.wikiDir), noteFile: Boolean(prompt.noteFile) }, {
-    name: names.companion, partner: names.partner, homeTitle: homeTitle(names), selfFile: self?.file ?? '', self: self?.text ?? '', selfMaxChars: String(selfMaxChars), conversationsDir: prompt.conversationsDir ?? '', wikiDir: prompt.wikiDir ?? '', noteFile: prompt.noteFile ?? '',
+    name: names.companion, partner: names.partner, homeTitle: homeTitle(names), selfFile: self?.file ?? '', self: '', selfMaxChars: String(selfMaxChars), conversationsDir: prompt.conversationsDir ?? '', wikiDir: prompt.wikiDir ?? '', noteFile: prompt.noteFile ?? '',
     ...(life ? { roomDir: life.roomDir, diaryDir: life.diaryDir, fallbackWakeTime: life.schedule().wake } : {}),
   });
 }

@@ -21,11 +21,10 @@ function fakeActions() {
   const actions: ConsoleActions = {
     start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
     applyHome: action => { calls.push(action); return undefined; },
-    mergePrompts: items => { calls.push(`merge:${JSON.stringify(items)}`); return undefined; },
-    undoPromptMerge: () => { calls.push('merge-undo'); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
-    prompts: () => ({ persona, selfMaxChars: 5000, worldPrompt: { text: 'T', custom: false } }),
+    prompts: () => ({ persona, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false } }),
     setSelfMaxChars: maxChars => maxChars,
+    setWikiCatalogMaxChars: maxChars => maxChars,
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
     saveWorldPrompt: text => { calls.push(`world:${text}`); },
     setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
@@ -43,7 +42,7 @@ function fakeActions() {
     installRoom: async () => { calls.push('install-room'); return undefined; },
     restartWechatAdapter: async () => { calls.push('adapter-restart'); return true; },
     setWechatSettings: next => { calls.push(`wechat:${JSON.stringify(next)}`); },
-    setInboxIgnore: names => { calls.push(`inbox-ignore:${JSON.stringify(names)}`); },
+    setInboxSettings: settings => { calls.push(`inbox:${JSON.stringify(settings)}`); },
   };
   return { actions, calls };
 }
@@ -130,17 +129,6 @@ test('applying settings and compacting the home are separate protected console a
   assert.deepEqual(calls, ['apply', 'compact']);
   const refused = await run(sources, request, { ...actions, applyHome: () => '请先启动世界生活线' });
   assert.equal(refused.status, 400); assert.equal(JSON.parse(refused.body!).error, '请先启动世界生活线');
-});
-
-test('a merge of the shipped prompts is asked for with the sections chosen, and can be undone; a refusal is said', async () => {
-  const { actions, calls } = fakeActions();
-  const post = (url: string, body: unknown, with_ = actions) => handleConsole('/dsh-world/worlds/fish', sources, with_, { method: 'POST', url: '/dsh-world/worlds/fish/console/' + url, write: true, body: body as Record<string, unknown> });
-  assert.deepEqual(await post('prompt-merge', { items: ['world:认识', 'alarm:每日回顾'] }), { status: 200, body: { ok: true } });
-  for (const bad of [{}, { items: 'world:认识' }, { items: [1] }]) assert.equal((await post('prompt-merge', bad)).status, 400, JSON.stringify(bad));
-  assert.deepEqual(await post('prompt-merge/undo', {}), { status: 200, body: { ok: true } });
-  assert.deepEqual(calls, ['merge:["world:认识","alarm:每日回顾"]', 'merge-undo']);
-  const refused = await post('prompt-merge', { items: ['world:认识'] }, { ...actions, mergePrompts: () => '请先启动世界生活线' });
-  assert.equal(refused.status, 400); assert.deepEqual(refused.body, { error: '请先启动世界生活线' });
 });
 
 test('console reads are JSON views', async () => {
@@ -549,6 +537,22 @@ test('saving the self limit validates the input and overrides profile settings a
   assert.equal(createWorldSwitch(dir, 'workspace', '09:00', configured).selfMaxChars(), 3200);
 });
 
+test('the wiki catalog limit defaults to 3000 and can be saved independently of the self limit', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(createWorldSwitch(dir).wikiCatalogMaxChars(), 3000);
+  const configured = { selfMaxChars: 7200, wikiCatalogMaxChars: 4000 };
+  const power = createWorldSwitch(dir, 'workspace', '09:00', configured);
+  const actions = { ...fakeActions().actions, setWikiCatalogMaxChars: power.setWikiCatalogMaxChars };
+  const prefix = '/dsh-world/worlds/fish';
+  const save = (wikiCatalogMaxChars: unknown) => handleConsole(prefix, sources, actions, { method: 'POST', url: prefix + '/console/wiki-catalog-limit', body: { wikiCatalogMaxChars }, write: true });
+  assert.equal(power.wikiCatalogMaxChars(), 4000);
+  assert.deepEqual((await save(2500)).body, { ok: true, wikiCatalogMaxChars: 2500 });
+  for (const invalid of [0, -1, 1.5, '2500', null]) assert.equal((await save(invalid)).status, 400);
+  const reloaded = createWorldSwitch(dir, 'workspace', '09:00', configured);
+  assert.equal(reloaded.wikiCatalogMaxChars(), 2500);
+  assert.equal(reloaded.selfMaxChars(), 7200);
+});
+
 test('the cold-session hours are kept in world.json, default to 24 and survive a restart (#36)', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const power = createWorldSwitch(dir);
@@ -560,6 +564,34 @@ test('the cold-session hours are kept in world.json, default to 24 and survive a
   assert.equal('coldHours' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false, 'the default is not written out');
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, coldHours: 0 }));
   assert.equal(createWorldSwitch(dir).coldHours(), 24, 'a value out of range in a hand-edited world.json falls back to the default');
+});
+
+test('archived memory passes through the same owner gate as the star map before reading data', async t => {
+  const { createServer } = await import('node:http');
+  const prefix = '/dsh-world/worlds/fish';
+  let reads = 0;
+  const refuse = () => ({ status: 401, body: { error: 'owner required' } });
+  const route = consoleRoute(prefix, { ...sources,
+    memoryFind: async () => { reads++; throw new Error('unexpected archive read'); },
+    memoryRead: async () => { reads++; throw new Error('unexpected original read'); },
+  }, fakeActions().actions, [], async () => { reads++; throw new Error('unexpected star map read'); }, refuse);
+  const server = createServer((req, res) => { void route.handler(req, res); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); assert(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}${prefix}`;
+  for (const path of ['/console/memory/find', '/console/memory/read', '/memory-starmap/data.json']) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 401, path);
+    assert.deepEqual(await response.json(), { error: 'owner required' });
+  }
+  assert.equal(reads, 0);
+  const staticPage = await fetch(base + '/memory-starmap/');
+  assert.equal(staticPage.status, 200, 'public static shell is separate from protected data');
+  await staticPage.text();
+  const snapshot = await fetch(base + '/console/snapshot');
+  assert.equal(snapshot.status, 200, 'existing local/phone control flow is unchanged');
+  await snapshot.json();
 });
 
 test('memory lookups reach the console through the same service as the tools: parameters, paging, errors and the health of her files', async t => {
@@ -596,6 +628,28 @@ test('memory lookups reach the console through the same service as the tools: pa
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/read?ref=' + encodeURIComponent('m1.' + Buffer.from('["a","diary:nope.md","abc"]').toString('base64url')), write: false })).status, 404);
   assert.equal((await handleConsole('/dsh-world/worlds/fish', sources, fakeActions().actions, { method: 'GET', url: '/dsh-world/worlds/fish/console/memory/find', write: false })).status, 404, 'a console without long-term memory says so');
   assert.equal((await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/memory/find', write: true, body: {} })).status, 404, 'lookups are reads only');
+  const original = '原话'.repeat(330) + ' 潮汐';
+  await store.commitRecords(Array.from({ length: 23 }, (_, i) => record(`role${i}`, {
+    sourceSessionId: 'home', role: 'user', content: i === 0 ? original : `用户 ${i} 潮汐`,
+    occurredAt: new Date(Date.parse('2026-10-22T12:00Z') + i * 60000).toISOString(),
+  })).concat(record('secret-role', { sourceSessionId: 'group', role: 'user', content: '不在范围的潮汐' })));
+  const roleQuery = `query=${encodeURIComponent('潮汐')}&order=oldest&role=`;
+  const filtered = await find(roleQuery + 'user');
+  assert.equal(filtered.status, 200);
+  const { items, remaining, nextCursor } = filtered.body as typeof page & { remaining: number };
+  assert.equal(items.length, 20);
+  assert.equal(remaining, 3);
+  assert.match(items[0]!.excerpt, /潮汐$/, 'matching looks beyond the display excerpt');
+  assert.deepEqual(items.slice(1).map(item => item.excerpt), Array.from({ length: 19 }, (_, i) => `用户 ${i + 1} 潮汐`));
+  const part2 = (await find(roleQuery + 'user&cursor=' + encodeURIComponent(nextCursor))).body as typeof page & { remaining: number };
+  assert.deepEqual(part2.items.map(item => item.excerpt), ['用户 20 潮汐', '用户 21 潮汐', '用户 22 潮汐']);
+  assert.equal(part2.remaining, 0);
+  assert.equal((await find(roleQuery + 'assistant&cursor=' + encodeURIComponent(nextCursor))).status, 409);
+  assert.equal((await find(roleQuery + 'unknown')).status, 400);
+  const assistant = (await find(roleQuery + 'assistant')).body as typeof page;
+  assert.deepEqual(assistant.items.map(item => item.excerpt), ['第1句 潮汐', '第2句 潮汐', '第3句 潮汐']);
+  const exact = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { method: 'GET', url: `/dsh-world/worlds/fish/console/memory/read?ref=${encodeURIComponent(items[0]!.ref)}`, write: false });
+  assert.equal((exact.body as { content: string }).content, original);
   const snapshot = await src.snapshot() as { memory: { index: { state: string; failures: unknown[] } } };
   assert.equal(snapshot.memory.index.state, 'ready'); assert.deepEqual(snapshot.memory.index.failures, []);
 });
@@ -607,6 +661,20 @@ test('the computer switch and her browser window are reachable from the console'
   assert.equal((await post('modules', { computer: 'yes' })).status, 400);
   assert.equal((await post('computer/open')).status, 200);
   assert.deepEqual(calls.slice(-2), ['modules:{"computer":true}', 'show-computer']);
+});
+
+test('the console validates and forwards the inbox switch and filter together with the other module settings', async () => {
+  const { actions, calls } = fakeActions();
+  const post = (path: string, body: Record<string, unknown>) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: `/dsh-world/worlds/fish/console/${path}`, write: true, body });
+  assert.equal((await post('modules', { inbox: true })).status, 200);
+  assert.equal((await post('modules', { inbox: 'yes' })).status, 400);
+  assert.equal((await post('inbox', { mode: 'allowlist', allow: ['Outlook'], ignore: null })).status, 200);
+  for (const body of [{}, { mode: 'other' }, { allow: null }, { allow: [5] }, { ignore: 'Outlook' }]) {
+    assert.equal((await post('inbox', body)).status, 400);
+  }
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], 'modules:{"inbox":true}');
+  assert.deepEqual(JSON.parse(calls[1]!.slice('inbox:'.length)), { mode: 'allowlist', allow: ['Outlook'], ignore: null });
 });
 
 test('the room is installed only by a write from the console, and a failed install comes back in words', async () => {
@@ -652,7 +720,7 @@ test('the inbox list takes names or null and refuses anything else (#61)', async
   assert.equal((await post({ names: [] })).status, 200);
   assert.equal((await post({ names: null })).status, 200);
   for (const body of [{}, { names: '远程桌面' }, { names: [3] }, { names: ['x'.repeat(101)] }, { names: Array.from({ length: 51 }, (_, i) => `p${i}`) }]) assert.equal((await post(body)).status, 400, JSON.stringify(body).slice(0, 40));
-  assert.deepEqual(calls, ['inbox-ignore:["远程桌面","Mem Reduct"]', 'inbox-ignore:[]', 'inbox-ignore:null']);
+  assert.deepEqual(calls, ['inbox:{"ignore":["远程桌面","Mem Reduct"]}', 'inbox:{"ignore":[]}', 'inbox:{"ignore":null}']);
 });
 test('her inbox leaves out Windows\' own programs until the partner edits the list, which survives a restart (#61)', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -661,16 +729,66 @@ test('her inbox leaves out Windows\' own programs until the partner edits the li
   assert.deepEqual(power.inboxIgnore(), DEFAULT_INBOX_IGNORE, 'a new world, or one from before the list, starts with the default');
   assert.ok(power.inboxIgnore().includes('conhost') && power.inboxIgnore().includes('msrdc'), 'the two that called her each time DSH started');
   assert.equal(power.inboxIgnoreCustom(), false);
-  power.setInboxIgnore([' 远程桌面 ', 'conhost', 'CONHOST', '', 'Mem Reduct']);
+  power.setInboxSettings({ ignore: [' 远程桌面 ', 'conhost', 'CONHOST', '', 'Mem Reduct'] });
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), ['远程桌面', 'conhost', 'Mem Reduct'], 'trimmed, blanks dropped, each name once');
   assert.equal(createWorldSwitch(dir).inboxIgnoreCustom(), true);
-  power.setInboxIgnore([]);
+  power.setInboxSettings({ ignore: [] });
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), [], 'an empty list leaves nothing out');
-  power.setInboxIgnore([...DEFAULT_INBOX_IGNORE].reverse().map(name => name.toUpperCase()));
+  power.setInboxSettings({ ignore: [...DEFAULT_INBOX_IGNORE].reverse().map(name => name.toUpperCase()) });
   assert.equal('inboxIgnore' in stored(), false, 'the default in another order is the default, and is not written out');
-  power.setInboxIgnore(['Mem Reduct']);
-  power.setInboxIgnore(null);
+  power.setInboxSettings({ ignore: ['Mem Reduct'] });
+  power.setInboxSettings({ ignore: null });
   assert.equal('inboxIgnore' in stored(), false);
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, inboxIgnore: 'conhost' }));
   assert.deepEqual(createWorldSwitch(dir).inboxIgnore(), DEFAULT_INBOX_IGNORE, 'a list written wrong by hand is the default, not nothing');
+});
+
+test('the inbox retains an existing watcher once and then has an independent switch and filter', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, consoleSwitchesOnly: true, computerEnabled: true, desktopEnabled: true, inboxIgnore: ['Terminal'] }));
+  const power = createWorldSwitch(dir);
+  assert.equal(power.inboxEnabled(), true);
+  power.setModules({ computer: false, desktop: false });
+  assert.equal(power.inboxEnabled(), true);
+  power.setInboxSettings({ mode: 'allowlist', allow: [' 邮件 ', 'Mail', 'mail'] });
+  const restarted = createWorldSwitch(dir);
+  assert.equal(restarted.inboxEnabled(), true);
+  assert.deepEqual(restarted.inboxFilter(), { mode: 'allowlist', names: ['邮件', 'Mail'] });
+  restarted.setModules({ inbox: false, computer: true, desktop: true });
+  assert.equal(createWorldSwitch(dir).inboxEnabled(), false);
+  restarted.setInboxSettings({ mode: 'blocklist' });
+  assert.deepEqual(createWorldSwitch(dir).inboxFilter(), { mode: 'blocklist', names: ['Terminal'] });
+});
+
+test('turning on desktop use in a new world leaves the independent inbox off after a restart', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-inbox-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const power = createWorldSwitch(dir);
+  power.setModules({ computer: true, desktop: true });
+  const restarted = createWorldSwitch(dir);
+  assert.equal(restarted.desktopEnabled(), true);
+  assert.equal(restarted.inboxEnabled(), false);
+});
+
+test('the cottage view reads only the running world and never reuses a cached home target', async () => {
+  let home = 'old-home', running = true;
+  const src = consoleSources({
+    ctx: { agents: new Map([['new-home', { status: 'idle' }]]) },
+    config: { worldId: 'fish' },
+    names: () => ({ companion: '鱼' }),
+    archive: {},
+    life: () => ({ snapshot: () => ({ homeSessionId: home }) }),
+    diaryDir: '/not-needed', running: () => running,
+    room: () => ({ current: true, life: { privateDetails: 'not needed' } }),
+  } as unknown as Parameters<typeof consoleSources>[0]);
+  const prefix = '/dsh-world/worlds/fish';
+  const { actions, calls } = fakeActions();
+  const getView = (url = prefix + '/console/cottage-view', method = 'GET') => handleConsole(prefix, src, actions, { url, method, write: true });
+  assert.equal(((await getView()).body as { homeSessionId: unknown }).homeSessionId, 'old-home');
+  home = 'new-home';
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: true, homeSessionId: 'new-home', status: 'idle', roomReady: true } });
+  running = false;
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: false, homeSessionId: null, status: 'cold', roomReady: true } });
+  assert.equal((await getView(prefix + '/console/cottage-view', 'POST')).status, 404);
+  assert.equal((await getView('/dsh-world/worlds/another/console/cottage-view')).status, 404);
+  assert.deepEqual(calls, []);
 });

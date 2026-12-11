@@ -1,8 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
-import type { TemplateGap } from '../templateGaps.ts';
-import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxIgnore, MAX_INBOX_IGNORE, MAX_INBOX_NAME } from '../worldSwitch.ts';
+import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
@@ -10,16 +9,19 @@ import { isDiaryDate, type DiaryDatePage } from '../life/diary.ts';
 import { validClockTime } from '../life/alarm.ts';
 import { MemoryError, type MemoryContent, type MemoryErrorCode, type MemoryPage } from '../memory.ts';
 import { errorText } from '../faults.ts';
-import { validSelfMaxChars } from '../self.ts';
+import { validMaxChars } from '../self.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
+import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
+import { privateMemoryAccess, type MemoryAccess } from './memoryAccess.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
+  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
   diaryDates(before?: string): DiaryDatePage;
@@ -35,16 +37,13 @@ export interface ConsoleActions {
   stop(): Promise<void>;
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
-  /** Asks her to merge the chosen shipped sections (`world:<标题>`, `alarm:<标题>`) into the partner's own templates; returns a refusal, if any. */
-  mergePrompts(items: string[]): string | undefined;
-  /** Puts the templates back as they were before her last merge; returns a refusal, if any. */
-  undoPromptMerge(): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; selfMaxChars: number; worldPrompt: { text: string; custom: boolean; gaps?: TemplateGap[] }; alarm?: { custom: boolean; gaps?: TemplateGap[]; error?: string } };
+  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean } };
   savePersona(persona: Partial<Persona>): void;
   /** An empty text goes back to the shipped template. */
   saveWorldPrompt(text: string): void;
   setSelfMaxChars(maxChars: number): number;
+  setWikiCatalogMaxChars(maxChars: number): number;
   roomActivity?(client: string, sequence: number, active: boolean): void;
   setTurnPrompt(text: string): string;
   /** CNY a day for her home; undefined removes the limit. */
@@ -62,10 +61,10 @@ export interface ConsoleActions {
   setSchedule(schedule: { review?: string | null; wake?: string | null }): void;
   /** A field left out stays as it is; null goes back to its default. */
   /**
-   * Turns the WeChat, QQ, computer, desktop and cottage modules on or off now (their tools and routes come and go with the switch),
+   * Turns the WeChat, QQ, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -75,9 +74,9 @@ export interface ConsoleActions {
   /** Restarts the adapter the plugin manages; false when it does not manage one. */
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
-  /** Programs her inbox leaves out, matched by the name she is told or the executable; null goes back to Windows' own programs. */
-  setInboxIgnore(names: readonly string[] | null): void;
+  setInboxSettings(settings: InboxSettingsPatch): void;
 }
+const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
 const MEMORY_STATUS: Record<MemoryErrorCode, number> = { invalidQuery: 400, invalidRef: 400, invalidCursor: 400, notFound: 404, outOfScope: 403, cursorExpired: 409, sourceChanged: 409, scopeChanged: 409, readFailed: 500 };
@@ -118,12 +117,6 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       const refused = actions.applyHome(path === '/console/apply-home' ? 'apply' : 'compact');
       return refused ? bad(refused) : ok();
     }
-    case '/console/prompt-merge': {
-      const items = body?.items;
-      if (!Array.isArray(items) || !items.every(item => typeof item === 'string')) return bad('items 必须是要融的段的列表');
-      const refused = actions.mergePrompts(items); return refused ? bad(refused) : ok();
-    }
-    case '/console/prompt-merge/undo': { const refused = actions.undoPromptMerge(); return refused ? bad(refused) : ok(); }
     case '/console/restore-compaction-preset': {
       try { await actions.restoreCompactionPreset(); return ok(); }
       catch (error) { return bad(errorText(error)); }
@@ -137,8 +130,14 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/self-limit': {
       const maxChars = body?.selfMaxChars;
-      if (!validSelfMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
+      if (!validMaxChars(maxChars)) return bad('「我」注入上限必须是正整数');
       try { return ok({ ok: true, selfMaxChars: actions.setSelfMaxChars(maxChars) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
+    case '/console/wiki-catalog-limit': {
+      const maxChars = body?.wikiCatalogMaxChars;
+      if (!validMaxChars(maxChars)) return bad('「认识目录」注入上限必须是正整数');
+      try { return ok({ ok: true, wikiCatalogMaxChars: actions.setWikiCatalogMaxChars(maxChars) }); }
       catch (error) { return bad(errorText(error)); }
     }
     case '/console/turn-prompt': {
@@ -175,14 +174,23 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/inbox-ignore': {
       const names = body?.names;
-      if (names !== null && !validInboxIgnore(names)) return bad(`names 必须是名字列表（最多 ${MAX_INBOX_IGNORE} 个，每个不超过 ${MAX_INBOX_NAME} 字），或 null 恢复默认`);
-      actions.setInboxIgnore(names); return ok();
+      if (names !== null && !validInboxNames(names)) return bad(`names 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
+      actions.setInboxSettings({ ignore: names }); return ok();
+    }
+    case '/console/inbox': {
+      const { mode, ignore, allow } = body ?? {};
+      if (mode !== undefined && !validInboxMode(mode)) return bad('mode 必须是 blocklist 或 allowlist');
+      if (ignore !== undefined && ignore !== null && !validInboxNames(ignore)) return bad(`ignore 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
+      if (allow !== undefined && !validInboxNames(allow)) return bad(`allow 必须是名字列表。${inboxListHelp}`);
+      if (mode === undefined && ignore === undefined && allow === undefined) return bad('nothing to change');
+      actions.setInboxSettings({ ...(mode === undefined ? {} : { mode }), ...(ignore === undefined ? {} : { ignore }), ...(allow === undefined ? {} : { allow }) });
+      return ok();
     }
     case '/console/modules': {
-      const wechat = body?.wechat, qq = body?.qq, computer = body?.computer, desktop = body?.desktop, foreground = body?.foreground, cottage = body?.cottage;
-      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(cottage)) return bad('wechat、qq、computer、desktop、foreground 和 cottage 必须是 true 或 false');
-      if ([wechat, qq, computer, desktop, foreground, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(cottage === undefined ? {} : { cottage }) });
+      const { wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};
+      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
+      if ([wechat, qq, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
+      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
@@ -230,6 +238,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
+    case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
     case '/console/activity': return ok(sources.activity(url.searchParams.get('day') ?? '', url.searchParams.get('outside') === '1'));
     case '/console/diary': {
       const date = url.searchParams.get('date') ?? '';
@@ -252,7 +261,8 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
-export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = []) {
+export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], starmap?: ReturnType<typeof createMemoryStarmap>, memoryAccess: MemoryAccess = privateMemoryAccess()) {
+  const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap, undefined, memoryAccess);
   return {
     kind: 'prefix' as const, path: prefix,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
@@ -262,6 +272,11 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
         else {
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
+          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res);
+          if (method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) {
+            const refused = memoryAccess(req);
+            if (refused) return sendJson(res, refused);
+          }
           if (method === 'GET' && url.pathname === prefix + '/console/photo') {
             const image = sources.photo?.(url.searchParams.get('id') ?? '');
             if (!image) { sendJson(res, { status: 404, body: { error: '找不到这张照片' } }); return; }

@@ -42,7 +42,7 @@ export function replyMessages(value: unknown): WechatMessage[] {
 export function wechatSendTool(send: (chatId: string, messages: unknown, context: ToolRunContext) => Promise<string>) {
   return defineTool({
     name: 'wechat_send',
-    description: '回微信来信时用消息开头的 chatId；想在群里说话，先用 wechat_chats 找到那个群。短句、图片和表情可以一次排好；发不出去时会另行通知。',
+    description: 'Send WeChat messages. Use the chatId from an inbound message header, or call wechat_chats first to find a group. Text, images, and stickers can be queued in one batch; delivery failures are reported separately.',
     parameters: { chatId: { type: 'string', required: true }, messages: { type: 'array', required: true, items: { oneOf: [
       { type: 'object', additionalProperties: false, properties: { type: { type: 'string', const: 'text', required: true }, text: { type: 'string', required: true } } },
       { type: 'object', additionalProperties: false, properties: { type: { type: 'string', const: 'image', required: true }, path: { type: 'string', required: true } } },

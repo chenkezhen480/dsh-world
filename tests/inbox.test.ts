@@ -2,18 +2,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Faults } from '../src/faults.ts';
-import { createInbox, ELSEWHERE, senderName, UNNAMED } from '../src/ecosystem/computer/inbox/inbox.ts';
+import { startInbox } from '../src/ecosystem/inbox/index.ts';
+import { createInbox, ELSEWHERE, senderName, UNNAMED } from '../src/ecosystem/inbox/inbox.ts';
 import { DEFAULT_INBOX_IGNORE } from '../src/worldSwitch.ts';
 
 const posted = (id: number, app: string, texts: string[], at = '2026-11-16T10:20:00.000Z') => ({ id, app, appId: `${app}.App`, at, texts });
 const flash = (app: string, exe = app) => ({ app, exe, at: '2026-11-16T10:00:00.000Z' });
 
-function world(ignore: string[] = []) {
+function world(ignore: string[] = [], filter?: () => { mode: 'blocklist' | 'allowlist'; names: string[] }) {
   let now = Date.parse('2026-11-16T10:00:00.000Z');
   const faults = new Faults(), told: string[] = [];
   const state = { notifications: [] as ReturnType<typeof posted>[], flashes: [] as ReturnType<typeof flash>[], free: true, failing: undefined as string | undefined };
   const inbox = createInbox({
-    faults, timeZone: 'Asia/Shanghai', clock: () => new Date(now), timers: { set: () => 0, clear: () => {} }, ignore: () => ignore,
+    faults, timeZone: 'Asia/Shanghai', clock: () => new Date(now), timers: { set: () => 0, clear: () => {} }, ignore: () => ignore, ...(filter ? { filter } : {}),
     tell: async text => { if (state.free) told.push(text); return state.free; },
     helper: { call: async (op: string) => {
       if (state.failing) throw new Error(state.failing);
@@ -24,6 +25,40 @@ function world(ignore: string[] = []) {
   inbox.start();
   return { inbox, faults, told, state, pass: (ms: number) => { now += ms; } };
 }
+
+test('an allowlist filters both sources and takes effect for already queued programs', async () => {
+  let names: string[] = [];
+  const { inbox, state, told, pass } = world(['QQ'], () => ({ mode: 'allowlist', names }));
+  await inbox.look();
+  state.flashes = [flash('邮件', 'OUTLOOK')];
+  await inbox.look();
+  assert.deepEqual(inbox.status().waiting, [], 'an empty list admits nothing');
+
+  names = ['outlook.exe', 'Microsoft.WindowsTerminal', 'QQ', 'DeepSeek Harness'];
+  state.flashes = [flash('邮件', 'OUTLOOK'), flash('QQ'), flash('DeepSeek Harness')];
+  state.notifications = [{ ...posted(2, '', ['构建完毕']), appId: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App' }, posted(3, '编辑器', ['更新好了'])];
+  await inbox.look();
+  assert.deepEqual(inbox.status().waiting, ['Microsoft.WindowsTerminal', '邮件']);
+  names = ['outlook.exe'];
+  pass(10_000); await inbox.look();
+  assert.deepEqual(inbox.status().told, ['邮件']);
+  assert.doesNotMatch(told[0]!, /WindowsTerminal|构建完毕|编辑器/);
+});
+
+test('the independent inbox polls and releases its helper when disabled', async () => {
+  let tick: (() => void) | undefined;
+  const calls: string[] = [];
+  const module = startInbox({ faults: new Faults(), timeZone: 'UTC', tell: async () => true,
+    timers: { set: run => { tick = run; return 0; }, clear: () => { tick = undefined; } },
+  }, { call: async op => { calls.push(op); return {}; }, stop: () => { calls.push('stop'); } });
+  tick?.();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, ['notifications', 'flashes']);
+  assert.deepEqual(module.status(), { waiting: [], told: [] });
+  module.stop();
+  assert.equal(tick, undefined);
+  assert.deepEqual(calls, ['notifications', 'flashes', 'stop']);
+});
 
 test('what is already there when it starts is not news; what comes after is told once quiet has lasted ten seconds', async () => {
   const { inbox, told, state, pass } = world();

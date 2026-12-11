@@ -3,7 +3,8 @@ import test from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { closedDiaryRefusal, createDiaryReader, selfWriteRefusal, wikiRefusal } from '../src/life/diary.ts';
+import { createDiaryReader, selfWriteRefusal, wikiRefusal } from '../src/life/diary.ts';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../src/wiki.ts';
 
 async function diaryDir(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-diary-')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -31,43 +32,51 @@ test('the reader returns a file whole, including CRLF and a BOM, and skips non-d
   assert.equal(createDiaryReader(dir).read('2026-10-20'), raw);
   assert.equal(createDiaryReader(dir).read('2026-01-01'), undefined);
 });
-test('only the open days\' diaries can be written; a closed day, by any path spelling, is refused with where to correct it', () => {
-  const dir = join(tmpdir(), 'room', '日记'), cwd = join(tmpdir(), 'room');
-  const open = new Set(['2026-11-03']);
-  const refuse = (tool: string, args: unknown) => closedDiaryRefusal(tool, args, dir, cwd, open, '2026-11-03');
-  assert.equal(refuse('write', { file_path: join(dir, '2026-11-03.md') }), undefined);
-  for (const path of [join(dir, '2026-11-02.md'), '日记/2026-11-02.md', '../room/日记/2026-11-02.md']) {
-    assert.match(refuse('edit', { file_path: path }) ?? '', /2026-11-02 的日记已经合上了[\s\S]*今天（2026-11-03）的日记/, path);
-  }
-  assert.ok(refuse('write', { path: join(dir, '2026-11-02.md') }), 'whatever the path argument is called');
-  assert.equal(refuse('read', { file_path: join(dir, '2026-11-02.md') }), undefined, 'reading stays free');
-  assert.equal(refuse('write', { file_path: join(dir, 'notes.md') }), undefined, 'an undated file is not a dated diary');
-  assert.equal(refuse('write', { file_path: join(dir, 'old', '2026-11-02.md') }), undefined, 'only the diary directory itself');
-  assert.equal(refuse('write', { file_path: join(cwd, '2026-11-02.md') }), undefined, 'a same-named file elsewhere');
-});
-
-test('self writes and edits must fit the configured reading limit and keep the six sections', async t => {
+test('self writes and edits count the whole file and accept existing Markdown headings', async t => {
   const dir = await diaryDir(t);
   const file = join(dir, '我是谁.md');
-  const self = ['性子', '喜欢和不喜欢', '说话方式', '生活方式', '和阿明的关系', '自我描述']
-    .map(heading => `## ${heading}\r\n一点想法`).join('\r\n\r\n');
-  const write = (content: string, limit = 5000) => selfWriteRefusal('write', { file_path: '我是谁.md', content }, file, dir, '阿明', limit);
+  const self = '# 我\r\n\r\n## 性子\r\n' + '鲸'.repeat(801) + '\r\n\r\n## 和伙伴的关系\r\n相处';
+  const write = (content: string, limit = 5000) => selfWriteRefusal('write', { file_path: '我是谁.md', content }, file, dir, limit);
   assert.equal(write(self), undefined);
-  assert.match(write(self, 60)!, /60 字/);
-  assert.match(write(self.replace('## 性子', '## 新段落'))!, /性子/);
-  assert.match(write(self.replace('一点想法', '鲸'.repeat(801)))!, /性子.*800 字/);
+  assert.equal(write('🐋\r\n', 2), undefined);
+  assert.match(write('🐋\r\n ', 2)!, /2 字/);
   await writeFile(file, self);
-  assert.equal(selfWriteRefusal('edit', { file_path: file, old_string: '一点想法', new_string: '变了', replace_all: true }, file, dir, '阿明', 5000), undefined);
-  assert.match(selfWriteRefusal('edit', { file_path: file, old_string: '## 自我描述', new_string: '## 别的' }, file, dir, '阿明', 5000)!, /自我描述/);
+  const edit = (newString: string) => selfWriteRefusal('edit', { file_path: file, old_string: '相处', new_string: newString }, file, dir, 5000);
+  assert.equal(edit('常联系'), undefined);
+  assert.match(edit('鲸'.repeat(5000))!, /5000 字/);
 });
 
-test('the wiki catalog accepts one linked page per line and catches duplicate or malformed rows', async t => {
+test('an existing 「我」 above the limit can be kept or shortened, and only growth is refused (#110)', async t => {
+  const dir = await diaryDir(t);
+  const file = join(dir, '我是谁.md');
+  const body = '鲸'.repeat(5000);
+  await writeFile(file, `# 我\n\n## 性子\n${body}`);
+  const edit = (newString: string) => selfWriteRefusal('edit', { file_path: file, old_string: body, new_string: newString }, file, dir, 5000);
+  assert.equal(edit(body), undefined, '维持原长度可以');
+  assert.equal(edit('鲸'.repeat(4000)), undefined, '缩短可以，而且允许分几次改到合规');
+  assert.match(edit(`${body}鲸`)!, /维持原长度或缩短/, '只有让它更长时才拒绝');
+});
+
+test('the wiki catalog accepts groups and notes within the total character limit', async t => {
+  const dir = join(await diaryDir(t), '认识');
+  await mkdir(dir);
+  const file = join(dir, '目录.md');
+  const write = (content: string, maxChars?: number) => wikiRefusal('write', { file_path: file, content }, dir, dir, true, maxChars);
+  assert.equal(write('# 目录\n## 手艺\n- [[厨房]]：做过的菜\n补充备注\n[[厨房]]：练习'), undefined);
+  assert.equal(write('🐋'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS)), undefined);
+  assert.ok(write('字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 1))?.includes(`${DEFAULT_WIKI_CATALOG_MAX_CHARS} 字`));
+  assert.equal(write('🐋甲', 2), undefined);
+  assert.match(write('🐋甲乙', 2)!, /最多写 2 字/);
+  assert.equal(wikiRefusal('write', { file_path: '小林.md', content: '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 1) }, dir, dir, true), undefined);
+  assert.match(wikiRefusal('write', { file_path: '小林.md', content: '' }, dir, dir, false)!, /只在家里/);
+});
+
+test('an existing wiki catalog above the limit can be edited without making it longer', async t => {
   const dir = await diaryDir(t);
   const file = join(dir, '目录.md');
-  const write = (content: string) => wikiRefusal('write', { file_path: file, content }, dir, dir, true);
-  assert.equal(write('# 目录\n- [[小林]]｜几次相处\n[[厨房]]：做过的菜'), undefined);
-  assert.match(write('[[厨房]]：做过的菜\n[[厨房]]：重复')!, /厨房.*两次/);
-  assert.match(write('我认识的小林')!, /每页一行/);
-  assert.equal(wikiRefusal('write', { file_path: '小林.md', content: '刚聊过几次' }, dir, dir, true), undefined);
-  assert.match(wikiRefusal('write', { file_path: '小林.md', content: '' }, dir, dir, false)!, /只在家里/);
+  await writeFile(file, '## 手艺\n旧备注\n' + '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS));
+  const edit = (newString: string) => wikiRefusal('edit', { file_path: file, old_string: '旧备注', new_string: newString }, dir, dir, true);
+  assert.equal(edit('新备注'), undefined);
+  assert.equal(edit('备注'), undefined);
+  assert.match(edit('更多备注')!, /字/);
 });

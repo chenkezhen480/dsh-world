@@ -27,13 +27,15 @@ export interface WorldPromptSource {
   elsewhere?: import('./elsewhere.ts').Elsewhere;
   /** Optional console text, read at the first step of a conversation turn. */
   turnPrompt?(): string;
+  /** Her pending alarm as the plugin writes it, read at each turn's first step; absent or undefined, nothing is said. */
+  alarmState?(): string | undefined;
   /** Read with the self file whenever the prompt is refreshed. */
   selfMaxChars?(): number;
   /** Her partner's own accounts on other apps (`channel:id`), so her memory says it was them. */
   partnerAccounts?(): ReadonlySet<string>;
 }
 /** Her persona, template and 「我」 as last read for one session. */
-interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt }
+interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt & { text: string } }
 interface Entry { text?: string; sources?: Sources; reload: boolean; restart: boolean; disposeSync: () => void; disposePrompt?: () => void }
 
 /** Replace the system prompt only for this world's preset and workspace. */
@@ -60,7 +62,8 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
     if (!entry.sources || entry.reload) { entry.sources = readSources(); entry.reload = false; }
     const { persona, names, template, self } = entry.sources;
     const body = renderWorldPrompt({ ...world.prompt, names }, template, self, world.isHome(agent.id));
-    return [persona, body].filter(Boolean).join('\n\n');
+    // The world prompt leads: it is the most stable part, so it sits at the head of the cached prefix.
+    return [body, self?.text, persona].filter(Boolean).join('\n\n');
   }
 
   function sync(agent: Agent, entry: Entry): void {

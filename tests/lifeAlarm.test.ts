@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { greetingText, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
+import { greetingText, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, silenceText, wakeText } from '../src/life/alarm.ts';
 import { readAlarmMessages } from '../src/life/messages.ts';
 
 const now = new Date('2026-10-23T12:00:00.000Z');
@@ -89,7 +89,8 @@ test('nextLocalTime handles DST gaps and repeated times', () => {
   assert.equal(next('2026-11-01T06:30:00.000Z', '01:30', 'America/New_York'), '2026-11-02T06:30:00.000Z');
 });
 test('the word for an alarm turn closing with nothing planned carries the mark and her wake time; an emptied section says nothing', () => {
-  assert.equal(unplannedText('07:30'), '【我的时间】没留提醒的话，就歇到明早 07:30。');
+  assert.equal(unplannedText('07:30'), '【我的时间】还没留接下来的时间——想过会儿回来看看或接着干点啥，就用 plan_next 留个点；想直接歇着就不用管，明早 07:30 自然醒。');
+  assert.equal(silenceText(now, 'UTC'), '【我的时间】周五 12:00');
   const shipped = readAlarmMessages(undefined);
   assert.equal(unplannedText('09:00', { sections: { ...shipped.sections, 没定闹钟: '{{#never}}只在开着时说{{/never}}\n' } }), '');
 });

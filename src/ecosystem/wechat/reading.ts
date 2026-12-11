@@ -38,7 +38,7 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
   return {
     tool: defineTool({
       name: 'wechat_history',
-      description: '看一个微信群最近在聊什么。先用 wechat_chats 找到群，把 chatId 原样传进来；想继续往前翻，照结果里的提示接着读。',
+      description: 'Read recent messages in a WeChat group. Call wechat_chats first and pass the chatId verbatim; follow nextCursor in the result to page backward.',
       parameters: { chatId: { type: 'string', required: true }, limit: { type: 'integer' }, cursor: { type: 'string' } },
       output: wechatTextOutput,
       execute: async ({ chatId, limit = 10, cursor }, context) => {
@@ -52,7 +52,7 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
     }),
     imageTool: defineTool({
       name: 'wechat_image',
-      description: '看群里的一张图，传 wechat_history 返回的 chatId 和那张图的 id。',
+      description: 'View an image from a WeChat group using the chatId and messageId returned by wechat_history.',
       parameters: { chatId: { type: 'string', required: true }, messageId: { type: 'string', required: true } },
       output: wechatTextOutput,
       execute: async ({ chatId, messageId }, context) => {

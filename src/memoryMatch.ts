@@ -8,10 +8,10 @@ import { EXCERPT_CHARS, MemoryError, excerptOf } from './memoryStore.ts';
 export const MAX_TERMS = 5;
 
 /** The words of a query, each once. Full-width spaces, tabs and new lines part words too; commas do not, since they sit inside the sentences she copies. */
-export function queryTerms(query: string): string[] {
+export function queryTerms(query: string, field = 'query'): string[] {
   const terms = [...new Set(query.split(/\s+/u).filter(Boolean))];
-  if (!terms.length) throw new MemoryError('invalidQuery', 'query 里没有可找的词');
-  if (terms.length > MAX_TERMS) throw new MemoryError('invalidQuery', `query 最多 ${MAX_TERMS} 个词，用空格隔开`);
+  if (!terms.length) throw new MemoryError('invalidQuery', `${field} 里没有可找的词`);
+  if (terms.length > MAX_TERMS) throw new MemoryError('invalidQuery', `${field} 最多 ${MAX_TERMS} 个词，用空格隔开`);
   return terms;
 }
 

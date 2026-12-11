@@ -1,9 +1,9 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 
-/** Default number of characters of her self-description included in the world prompt. */
+/** Default number of characters of her self-description included in the system prompt. */
 export const DEFAULT_SELF_MAX_CHARS = 5000;
-export const validSelfMaxChars = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+export const validMaxChars = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 /**
  * Her 「我」 in her room: `我.md`. A world that has only the `我是谁.md` it was called before keeps that file, never
@@ -15,7 +15,7 @@ export function selfFileIn(roomDir: string): string {
 }
 
 /**
- * Her 「我」 as it goes into `{{self}}`: only what she wrote, tagged with its file name so her own headings do not read as
+ * Her 「我」 at the start of the system prompt: only what she wrote, tagged with its file name so her headings do not read as
  * sections of the world prompt. What the file is and that she may rewrite it is the template's to say.
  * Empty when she has not written it. Never throws: an unreadable file becomes a short note.
  */

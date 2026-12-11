@@ -7,7 +7,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
-import { formatTimeContext, isTimeContextSource, isTimeNotice, needsTimeRefresh, parseHostTimeSample } from '../src/timeContext.ts';
+import { formatTimeContext, isTimeContextSource, isTimeNotice, parseHostTimeSample } from '../src/timeContext.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 test('request time is exactly two lines in the configured zone', () => {
@@ -98,7 +98,7 @@ test('the sampled time is converted to config.timeZone and rewritten in place wi
   assert.match(JSON.stringify((await askSh('sh-session')).content), /今天还是个特殊的日子，是元宵节。/);
 });
 
-test('time helpers detect sources, parse host samples, match legacy and new notices, and detect refresh boundaries', () => {
+test('time helpers detect sources, parse host samples, and match legacy and new notices', () => {
   assert.equal(isTimeContextSource({ kind: 'time-context' }), true);
   assert.equal(isTimeContextSource({ kind: 'plugin', plugin: 'time-context' }), true);
   assert.equal(isTimeContextSource({ kind: 'plugin', plugin: 'other' }), false);
@@ -117,16 +117,9 @@ test('time helpers detect sources, parse host samples, match legacy and new noti
   assert.equal(parsedShort.zone, undefined);
   assert.equal(parseHostTimeSample('hello world'), undefined);
 
-  const t = (iso: string) => Date.parse(iso);
-  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:19:59+08:00'), 'Asia/Shanghai'), false);
-  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:20:00+08:00'), 'Asia/Shanghai'), true, '>= 10 min');
-  assert.equal(needsTimeRefresh(t('2026-11-30T10:10:00+08:00'), t('2026-11-30T10:09:59+08:00'), 'Asia/Shanghai'), true, 'clock backwards');
-  assert.equal(needsTimeRefresh(t('2026-11-30T10:58:00+08:00'), t('2026-11-30T11:02:00+08:00'), 'Asia/Shanghai'), true, 'hour boundary');
-  assert.equal(needsTimeRefresh(t('2026-11-30T23:58:00+08:00'), t('2026-12-01T00:02:00+08:00'), 'Asia/Shanghai'), true, 'midnight boundary');
-  assert.equal(needsTimeRefresh(t('2026-11-01T01:55:00-04:00'), t('2026-11-01T01:02:00-05:00'), 'America/New_York'), true, 'DST fall-back offset change');
 });
 
-test('runtime injects fallback time on new turns, skips fast steps, refreshes on boundaries/10m, and refreshes after compaction', async t => {
+test('runtime injects fallback time only at the start of a request, including alarms', async t => {
   const requests: GenerateOptions[] = [];
   let clockMs = Date.parse('2026-11-30T10:10:00+08:00');
   let emitTool = false;
@@ -171,6 +164,7 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   const modelSelection = { provider: 'test', model: 'test' };
   const agent = (await ctx.agents.create({ sessionId: SessionId('inside'), meta: { agentPreset: config.agentPreset }, agentOptions: modelSelection })).agent;
   workspace.add(agent.id);
+  const timeEvents = () => agent.session.snapshotEvents().filter(event => event.type === 'user/message' && isTimeContextSource(event.data.source));
 
   // Empty first step must not inject time-context or issue a request.
   const emptyStep = { agent, turn: 1, step: 1, messages: [], signal: new AbortController().signal, modelSelection };
@@ -178,7 +172,12 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   assert.equal(emptyDecision.kind, 'enter');
   assert.equal(emptyDecision.messages.length, 0);
 
-  // Turn 1: step 1 gets fallback time; fast step 2 (+5s, same hour) does not duplicate it.
+  agent.followup(createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '闹钟响了' }] }));
+  await agent.whenIdle();
+  assert.equal(requests[0]!.messages.at(-1)?.source?.kind, 'time-context');
+  requests.length = 0;
+
+  // The first user message gets fallback time.
   emitTool = true;
   toolAdvanceMs = 5_000;
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '开始干活' }] }));
@@ -187,9 +186,9 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   const tail1 = requests[0].messages.at(-1)!;
   assert.equal(tail1.source?.kind, 'time-context');
   assert.match(JSON.stringify(tail1.content), /2026-11-30T10:10:00\+08:00（Asia\/Shanghai）/);
-  assert.equal(requests[1].messages.at(-1)!.role, 'tool', 'step 2 (+5s) skips redundant time injection');
+  assert.equal(timeEvents().length, 2, 'the alarm and first chat request added one time block each');
 
-  // Turn 2: +10 min inside tool execution triggers fresh time on step 2.
+  // A tool can run ten minutes without adding another clock block.
   clockMs = Date.parse('2026-11-30T10:30:00+08:00');
   emitTool = true;
   toolAdvanceMs = 10 * 60_000;
@@ -197,9 +196,10 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '再等十分钟' }] }));
   await agent.whenIdle();
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T10:40:00\+08:00（Asia\/Shanghai）/);
+  assert.match(JSON.stringify(requests[0].messages.at(-1)!.content), /2026-11-30T10:30:00\+08:00/);
+  assert.equal(timeEvents().length, 3, 'waiting ten minutes added no continuation time block');
 
-  // Turn 3: crossing hour boundary (10:58 -> 11:02, only 4 min) refreshes time on step 2.
+  // Crossing an hour boundary follows the same rule.
   clockMs = Date.parse('2026-11-30T10:58:00+08:00');
   emitTool = true;
   toolAdvanceMs = 4 * 60_000;
@@ -207,9 +207,10 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '跨整点了' }] }));
   await agent.whenIdle();
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T11:02:00\+08:00（Asia\/Shanghai）/);
+  assert.match(JSON.stringify(requests[0].messages.at(-1)!.content), /2026-11-30T10:58:00\+08:00/);
+  assert.equal(timeEvents().length, 4, 'crossing the hour added no continuation time block');
 
-  // Turn 4: compaction mid-turn (+1s, same hour) clears prior time-context so step 2 injects it again.
+  // A compaction in the same request does not inject a new time block.
   clockMs = Date.parse('2026-11-30T11:15:00+08:00');
   emitTool = true;
   toolAdvanceMs = 1_000;
@@ -218,5 +219,6 @@ test('runtime injects fallback time on new turns, skips fast steps, refreshes on
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '压缩测试 ' + 'detail '.repeat(350) }] }));
   await agent.whenIdle();
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[1].messages.at(-1)!.content), /2026-11-30T11:15:01\+08:00（Asia\/Shanghai）/);
+  assert.ok(agent.session.snapshotEvents().some(event => event.type === 'compaction/end' && event.data.error === undefined));
+  assert.equal(timeEvents().length, 5, 'one per request even when a later step compacts');
 });

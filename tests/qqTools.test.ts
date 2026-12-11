@@ -102,7 +102,6 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
     home: async () => homeAgent,
     config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
     partnerSent: (text, _at, proactive) => partnerSends.push([text, proactive]),
-    partnerAlarmHint: () => '（可以用 plan_next 定近点。）',
     logger: quiet,
     transport: transportFactory,
   });
@@ -181,9 +180,9 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   await qqSend.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '101' }, toolCtx());
   await qqSend.execute({ action: 'qzone', text: '今天天气不错' }, toolCtx());
   assert.deepEqual(sent, [{ kind: 'group', to: '200', parts: '我来接话了' }, { kind: 'private', to: '100', parts: '吃了吗' }, { kind: 'private', to: '101', parts: '你好' }]);
-  assert.match(ownerSend as string, /plan_next/);
-  assert.doesNotMatch(groupSend as string, /plan_next/);
-  assert.doesNotMatch(otherSend as string, /plan_next/);
+  assert.equal(ownerSend, '已发送 QQ 私聊消息到 100。');
+  assert.equal(groupSend, '已发送 QQ 群消息到 200。');
+  assert.equal(otherSend, '已发送 QQ 私聊消息到 101。');
   assert.deepEqual(partnerSends, [['吃了吗', true]]);
   assert.deepEqual(pokes, [{ groupId: '200', userId: '101' }]);
   assert.deepEqual(qzones, ['今天天气不错']);

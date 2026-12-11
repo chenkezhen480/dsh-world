@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const command = promisify(execFile);
@@ -52,6 +53,93 @@ async function fixture(t, name = 'dsh-world', compiled = true) {
   };
   return { root, profile, oldPackage, options, runner, manifest };
 }
+
+const registry = 'https://registry.npmjs.org/dsh-world';
+const tarball = `${registry}/-/dsh-world-0.6.0.tgz`;
+function npmRelease(bytes, dist = {}, version = '0.6.0') {
+  return { name: 'dsh-world', version, dist: { tarball, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, ...dist } };
+}
+
+test('updater downloads from npm by default or by exact version, keeping the verified archive for rollback', async t => {
+  for (const version of [undefined, '0.6.0']) {
+    await t.test(version ?? 'latest', async t => {
+      const f = await fixture(t);
+      const bytes = await readFile(f.options.archive);
+      const { updateWorld } = await import('../scripts/update-world.mjs');
+      const { archive, ...options } = f.options;
+      const calls = [];
+      let downloaded;
+      const result = await updateWorld({ ...options, version }, {
+        processes: async () => [], log() {},
+        fetch: async (url, init) => {
+          calls.push(url);
+          assert.equal(init.redirect, 'error');
+          return url === tarball ? new Response(bytes) : Response.json(npmRelease(bytes));
+        },
+        run: async (file, args, settings) => {
+          if (file === 'tar' && args[0] === '-tzf') downloaded = join(settings.cwd, args[1]);
+          return f.runner(file, args, settings);
+        },
+      });
+      assert.deepEqual(calls, [`${registry}/${version ?? 'latest'}`, tarball]);
+      assert.equal(result.version, '0.6.0');
+      assert.deepEqual(await readFile(result.archive), bytes);
+      assert.notEqual(downloaded, result.archive);
+      await assert.rejects(lstat(downloaded), { code: 'ENOENT' });
+      assert.equal(await readFile(join(result.backup, 'profile', 'node_modules', 'dsh-world', 'index.js'), 'utf8'), 'old implementation');
+    });
+  }
+});
+
+test('npm failures leave the original profile untouched and do not leave a lock or backup', async t => {
+  const cases = [
+    ['unavailable', (_bytes) => new Response(null, { status: 503 }), /npm.*503/i, 1],
+    ['incorrect tarball location', bytes => Response.json(npmRelease(bytes, { tarball: 'https://registry.npmjs.org/other/-/other.tgz' })), /invalid.*npm|npm.*tarball/i, 1],
+    ['missing integrity', bytes => Response.json(npmRelease(bytes, { integrity: undefined })), /integrity/i, 1],
+    ['latest would downgrade', bytes => Response.json(npmRelease(bytes, { tarball: `${registry}/-/dsh-world-0.5.6.tgz` }, '0.5.6')), /older/i, 1],
+    ['corrupt download', bytes => Response.json(npmRelease(bytes)), /integrity/i, 2],
+    ['different package version', bytes => Response.json(npmRelease(bytes, { tarball: `${registry}/-/dsh-world-0.6.1.tgz` }, '0.6.1')), /version/i, 2],
+  ];
+  for (const [name, metadata, message, count] of cases) {
+    await t.test(name, async t => {
+      const f = await fixture(t);
+      const bytes = await readFile(f.options.archive);
+      const { updateWorld } = await import('../scripts/update-world.mjs');
+      const { archive, ...options } = f.options;
+      let calls = 0;
+      await assert.rejects(updateWorld(options, {
+        processes: async () => [], log() {},
+        fetch: async () => ++calls === 1 ? metadata(bytes) : new Response(name === 'corrupt download' ? 'truncated' : bytes),
+        run: async (file, args, settings) => {
+          assert.notEqual(args[0], options.pnpm, 'pnpm must not mutate the profile');
+          return f.runner(file, args, settings);
+        },
+      }), message);
+      assert.equal(calls, count);
+      assert.deepEqual(JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8')), f.manifest);
+      assert.equal(await readFile(join(f.oldPackage, 'index.js'), 'utf8'), 'old implementation');
+      assert.deepEqual(await readdir(join(f.root, 'profiles')), ['desktop']);
+      await assert.rejects(lstat(join(f.root, 'backups')), { code: 'ENOENT' });
+    });
+  }
+});
+
+test('the updater CLI rejects an invalid npm version or competing package sources without network access', async t => {
+  const f = await fixture(t);
+  const options = ['--profile', f.profile, '--pnpm', f.options.pnpm];
+  await assert.rejects(command(process.execPath, [script, ...options, '--version', '^0.6.0']), /exact.*version/i);
+  await assert.rejects(command(process.execPath, [script, ...options, '--package', f.options.archive, '--version', '0.6.0']), /--version.*--package|--package.*--version/);
+});
+
+test('the npm updater does not download while DSH is still running', async t => {
+  const f = await fixture(t);
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const { archive, ...options } = f.options;
+  await assert.rejects(updateWorld(options, {
+    processes: async () => ['DSH host pid 123'],
+    fetch: async () => assert.fail('must not fetch while DSH is running'),
+  }), /exit DSH/i);
+});
 
 test('updater backs up the profile and world data and preserves authored files and other registrations', async t => {
   const f = await fixture(t);
@@ -375,4 +463,155 @@ test('a link that was already broken before the update does not stop it', async 
   const { updateWorld } = await import('../scripts/update-world.mjs');
   const result = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
   assert.equal(result.version, '0.6.0');
+});
+
+test('backing up worlds skips disposable browser caches while preserving logins and non-browser folders', async t => {
+  const f = await fixture(t);
+  const world = join(f.root, 'worlds', 'one');
+  await mkdir(join(world, 'browser', 'Default', 'Cache'), { recursive: true });
+  await mkdir(join(world, 'browser', 'Default', 'Code Cache', 'js'), { recursive: true });
+  await mkdir(join(world, 'browser', 'Default', 'Service Worker', 'CacheStorage'), { recursive: true });
+  await mkdir(join(world, 'browser', 'Default', 'Service Worker', 'Database'), { recursive: true });
+  await mkdir(join(world, 'browser', 'component_crx_cache'), { recursive: true });
+  await mkdir(join(world, 'room', 'Cache'), { recursive: true });
+  await writeFile(join(world, 'browser', 'Default', 'Cache', 'data_0'), 'http cache');
+  await writeFile(join(world, 'browser', 'Default', 'Code Cache', 'js', 'chunk.bin'), 'js cache');
+  await writeFile(join(world, 'browser', 'Default', 'Service Worker', 'CacheStorage', 'entry'), 'sw cache');
+  await writeFile(join(world, 'browser', 'component_crx_cache', 'comp.crx'), 'crx cache');
+  await writeFile(join(world, 'browser', 'Default', 'Cookies'), 'her login cookie');
+  await writeFile(join(world, 'browser', 'Default', 'Service Worker', 'Database', 'db'), 'sw state');
+  await writeFile(join(world, 'room', 'Cache', 'note.txt'), 'not browser cache');
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const result = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
+  for (const skipped of [
+    join(result.backup, 'worlds', 'one', 'browser', 'Default', 'Cache'),
+    join(result.backup, 'worlds', 'one', 'browser', 'Default', 'Code Cache'),
+    join(result.backup, 'worlds', 'one', 'browser', 'Default', 'Service Worker', 'CacheStorage'),
+    join(result.backup, 'worlds', 'one', 'browser', 'component_crx_cache'),
+  ]) {
+    await assert.rejects(lstat(skipped), { code: 'ENOENT' });
+  }
+  assert.equal(await readFile(join(result.backup, 'worlds', 'one', 'browser', 'Default', 'Cookies'), 'utf8'), 'her login cookie');
+  assert.equal(await readFile(join(result.backup, 'worlds', 'one', 'browser', 'Default', 'Service Worker', 'Database', 'db'), 'utf8'), 'sw state');
+  assert.equal(await readFile(join(result.backup, 'worlds', 'one', 'room', 'Cache', 'note.txt'), 'utf8'), 'not browser cache');
+  assert.equal(await readFile(join(world, 'browser', 'Default', 'Cache', 'data_0'), 'utf8'), 'http cache');
+});
+
+test('a successful update removes unreferenced old backups of this profile without touching external links or other profiles', async t => {
+  const f = await fixture(t);
+  const external = join(f.root, 'plugins', 'linked-plugin');
+  await mkdir(external, { recursive: true });
+  await writeFile(join(external, 'index.js'), 'external plugin intact');
+  await symlink(external, join(f.profile, 'node_modules', 'linked-plugin'), process.platform === 'win32' ? 'junction' : 'dir');
+  f.manifest.dependencies['linked-plugin'] = 'link:../../plugins/linked-plugin';
+  await writeFile(join(f.profile, 'package.json'), JSON.stringify(f.manifest));
+
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const first = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
+  const backupsDir = join(f.root, 'backups');
+  const firstName = basename(first.backup);
+  const installed = JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8'));
+  installed.dependencies['dsh-world'] = 'file:' + relative(f.profile, first.archive).replaceAll('\\', '/');
+  await writeFile(join(f.profile, 'package.json'), JSON.stringify(installed));
+
+  // Seed: an aborted backup of this profile, a sibling profile with a prefix-sharing name, a manual folder,
+  // and a backup still referenced by another profile.
+  const crashed = join(backupsDir, 'dsh-world-desktop-crashed');
+  await mkdir(crashed, { recursive: true });
+  const otherProfile = join(f.root, 'profiles', 'desktop-2');
+  await mkdir(otherProfile, { recursive: true });
+  const otherBackup = join(backupsDir, 'dsh-world-desktop-2-keep');
+  await mkdir(otherBackup, { recursive: true });
+  await writeFile(join(otherBackup, 'manifest.json'), JSON.stringify({ profile: await realpath(otherProfile) }));
+  const otherCrashed = join(backupsDir, 'dsh-world-desktop-2-crashed');
+  await mkdir(otherCrashed, { recursive: true });
+  const manual = join(backupsDir, 'manual-snapshot');
+  await mkdir(manual, { recursive: true });
+  const shared = join(backupsDir, 'dsh-world-desktop-shared');
+  await mkdir(join(shared, 'packages'), { recursive: true });
+  await writeFile(join(shared, 'manifest.json'), JSON.stringify({ profile: f.profile }));
+  await writeFile(join(shared, 'packages', 'dsh-world-0.5.0.tgz'), 'shared archive');
+  await writeFile(join(otherProfile, 'package.json'), JSON.stringify({
+    name: 'other-profile',
+    dependencies: { 'dsh-world': 'file:../../backups/dsh-world-desktop-shared/packages/dsh-world-0.5.0.tgz' },
+  }));
+
+  const nextDir = join(f.root, 'input2', 'package');
+  await mkdir(join(nextDir, 'lib'), { recursive: true });
+  await writeFile(join(nextDir, 'package.json'), JSON.stringify({ name: 'dsh-world', version: '0.6.1', main: 'lib/index.js' }));
+  await writeFile(join(nextDir, 'lib', 'index.js'), 'export const version = "0.6.1";');
+  const nextArchive = join(f.root, 'next package.tgz');
+  await command('tar', ['-czf', 'next package.tgz', '-C', 'input2', 'package'], { cwd: f.root });
+
+  const upgrade = () => updateWorld({ ...f.options, archive: nextArchive }, {
+    processes: async () => [], log() {},
+    run: async (file, args, settings) => {
+      if (args[0] !== f.options.pnpm) return command(file, args, settings);
+      const current = JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8'));
+      const updated = { ...current, dependencies: { ...current.dependencies, 'dsh-world': 'file:' + args[2].replaceAll('\\', '/') } };
+      await writeFile(join(f.profile, 'package.json'), JSON.stringify(updated));
+      await rm(f.oldPackage, { recursive: true, force: true });
+      await cp(nextDir, f.oldPackage, { recursive: true });
+      return { stdout: '', stderr: '' };
+    },
+  });
+  const second = await upgrade();
+  const secondName = basename(second.backup);
+  const remaining = new Set(await readdir(backupsDir));
+  const previous = JSON.parse(await readFile(join(second.backup, 'profile', 'package.json'), 'utf8'));
+  const reference = resolve(f.profile, previous.dependencies['dsh-world'].slice(5));
+  assert.equal(reference, first.archive);
+  assert.deepEqual(await readFile(reference), await readFile(f.options.archive), 'the rollback snapshot can still read its archive');
+  assert.ok(remaining.has(firstName), 'previous backup is still needed by the latest rollback snapshot');
+  assert.equal(remaining.has('dsh-world-desktop-crashed'), false, 'incomplete old backup of this profile is cleaned up');
+  assert.deepEqual(
+    [...remaining].sort(),
+    ['dsh-world-desktop-2-crashed', 'dsh-world-desktop-2-keep', 'dsh-world-desktop-shared', 'manual-snapshot', firstName, secondName].sort(),
+  );
+  assert.equal(await readFile(join(external, 'index.js'), 'utf8'), 'external plugin intact', 'junction target in deleted backup is untouched');
+  assert.match(await readFile(join(second.backup, 'update.log'), 'utf8'), /Removed 1 old backup\(s\): dsh-world-desktop-crashed/);
+
+  const third = await upgrade();
+  await assert.rejects(lstat(first.backup), { code: 'ENOENT' }, 'the superseded archive is no longer needed');
+  assert.deepEqual(await readFile(second.archive), await readFile(nextArchive));
+  const previousAfterThird = JSON.parse(await readFile(join(third.backup, 'profile', 'package.json'), 'utf8'));
+  assert.equal(resolve(f.profile, previousAfterThird.dependencies['dsh-world'].slice(5)), second.archive);
+});
+
+test('a successful update skips cleanup if it cannot read the newest rollback manifest', async t => {
+  const f = await fixture(t);
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const first = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
+  const second = await updateWorld(f.options, {
+    processes: async () => [], log() {},
+    run: async (file, args, settings) => {
+      if (args[0] === f.options.pnpm) {
+        const backup = resolve(args[2], '..', '..');
+        await writeFile(join(backup, 'profile', 'package.json'), '{broken');
+      }
+      return f.runner(file, args, settings);
+    },
+  });
+  assert.deepEqual(await readFile(first.archive), await readFile(f.options.archive));
+  assert.match(await readFile(join(second.backup, 'update.log'), 'utf8'), /Warning: old backup cleanup failed/);
+});
+
+test('a failed update keeps all existing backups so the restored profile still resolves its archive', async t => {
+  const f = await fixture(t);
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const first = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
+  await assert.rejects(updateWorld(f.options, {
+    processes: async () => [], log() {},
+    run: async (file, args, settings) => {
+      const result = await f.runner(file, args, settings);
+      if (args[0] === f.options.pnpm) throw new Error('installation interrupted');
+      return result;
+    },
+  }), /installation interrupted.*restored/is);
+  const backups = await readdir(join(f.root, 'backups'));
+  assert.equal(backups.length, 2);
+  assert.ok(backups.includes(basename(first.backup)));
+  const installed = JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8'));
+  assert.equal(resolve(f.profile, installed.dependencies['dsh-world'].slice(5)), first.archive);
+  assert.deepEqual(await readFile(first.archive), await readFile(f.options.archive));
 });

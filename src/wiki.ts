@@ -6,7 +6,7 @@ export const WIKI_FOLDER = '认识';
 /** Her own catalog of the pages, `<room>/认识/目录.md`, the same name she gives the notes on her operations. */
 export const WIKI_INDEX = '目录';
 /** Characters of her catalog placed at the start of a session; the rest is in the file. */
-export const CATALOG_CAP = 2000;
+export const DEFAULT_WIKI_CATALOG_MAX_CHARS = 3000;
 /** Related pages listed with one page, each way; the counts say how many more. */
 const RELATED_SHOWN = 20;
 /** Gaps named in the review line, each kind; the counts say how many in all. */
@@ -58,10 +58,10 @@ const HEAD = (dir: string) => `【我写过的认识】页面在 ${dir}，一个
  * What she sees of her wiki when a session starts: her own `目录.md`, cut like her 「我」; before she has written one,
  * the page names, newest first, as many as fit. Nothing of a page's body. Undefined when she has no page.
  */
-export function wikiCatalog(pages: readonly AuthorDoc[], dir: string): string | undefined {
+export function wikiCatalog(pages: readonly AuthorDoc[], dir: string, maxChars = DEFAULT_WIKI_CATALOG_MAX_CHARS): string | undefined {
   const index = pages.find(isIndex)?.content.trim();
   if (index) {
-    const { text, rest } = capOwn(index, CATALOG_CAP);
+    const { text, rest } = capOwn(index, maxChars);
     return `${HEAD(dir)}下面是我自己整理的目录：\n<目录.md>\n${text}\n</目录.md>${rest ? `\n（目录后面还有 ${rest} 字没读进来，要看全就读 目录.md。）` : ''}`;
   }
   const others = pages.filter(page => !isIndex(page)).sort((a, b) => b.timeMs - a.timeMs);
@@ -70,8 +70,9 @@ export function wikiCatalog(pages: readonly AuthorDoc[], dir: string): string | 
   let used = 0;
   for (const page of others) {
     const line = `- [[${page.title}]]`;
-    if (used + line.length + 1 > CATALOG_CAP) break;
-    lines.push(line); used += line.length + 1;
+    const size = Array.from(line).length + (lines.length ? 1 : 0);
+    if (used + size > maxChars) break;
+    lines.push(line); used += size;
   }
   const cut = lines.length < others.length ? `\n（只列出最近改过的 ${lines.length} 页，共 ${others.length} 页，其余用 memory_find 翻。）` : '';
   return `${HEAD(dir)}还没有整理目录（每晚回顾时可以写 目录.md），这些是我写过的页，最近改过的在前：\n${lines.join('\n')}${cut}`;

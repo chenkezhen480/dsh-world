@@ -4,6 +4,7 @@ import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-ses
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { conversationRecordId } from '../../archive.ts';
+import { replyingToWechat } from '../../life/partner.ts';
 import { chatLabel, speakerIdentity } from '../shared/identity.ts';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
@@ -15,7 +16,7 @@ interface Row { id: string; sessionId: string; messageId: string; status: string
 const adapterIdentity = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
-export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): string | undefined; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): void; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const db = new DatabaseSync(deps.file);
   db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS binding (accountId TEXT PRIMARY KEY);
@@ -169,7 +170,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     return speakerIdentity({ channel: 'wechat', accountId, speakerId: `wechat:${accountId}`, conversationId: chat.id, conversationName: chat.name, conversationType: chat.id.endsWith('@chatroom') ? 'group' : 'private' });
   }
   const chatsTool = defineTool({
-    name: 'wechat_chats', description: '看看微信能联系哪些人和群，取这里的 chatId。',
+    name: 'wechat_chats', description: 'List reachable WeChat contacts and groups to obtain their chatId.',
     parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output: wechatTextOutput,
     execute: async ({ limit = 20, offset = 0 }) => {
       if (stopped || !accountId) throw new Error('微信适配器尚未连接');
@@ -196,9 +197,10 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     context.deferContext(message);
     const last = messages.at(-1)!;
     const preview = last.type === 'text' ? last.text : last.type === 'image' ? '【图片】' : '【表情】';
-    const hint = identity.conversationType === 'private' ? deps.queuedMessage?.(id, chatId, preview) : undefined;
+    // A private chat she is not already answering here went out of her own accord: her contact records it.
+    if (identity.conversationType === 'private' && !replyingToWechat(agent.session, chatId)) deps.queuedMessage?.(id, chatId, preview);
     const note = deps.isOffline?.() ? '微信离线，已保存到发送队列，等待重连后发送' : '已排队，由适配器发送';
-    return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '。没发出或结果不明时会另行通知，先别重发。' + (hint ? `\n${hint}` : '') });
+    return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '。没发出或结果不明时会另行通知，先别重发。' });
   }
   return {
     tools: [chatsTool, wechatSendTool(sendTo)],

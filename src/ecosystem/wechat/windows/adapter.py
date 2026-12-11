@@ -16,8 +16,8 @@ from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from outgoing import deliverMessages, prepareMessages
-from snapshot import NotSent, SnapshotBusy
+from outgoing import RecordError, SendUnconfirmed, deliverMessages, prepareMessages
+from snapshot import NotSent, SnapshotBusy, SnapshotTimeout
 from groups import DEFAULT_CONTEXT_MESSAGES, mentionedIds, recentContext
 from incoming import ImageUnavailable, admitReference
 from binding import WechatOffline
@@ -283,13 +283,27 @@ class MessageStore:
           CREATE TABLE IF NOT EXISTS cursors(chatId TEXT PRIMARY KEY, seq INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messages(chatId TEXT, messageId TEXT, seq INTEGER NOT NULL,
             status TEXT NOT NULL, PRIMARY KEY(chatId,messageId));
+          CREATE INDEX IF NOT EXISTS pendingMessages ON messages(chatId) WHERE status='pending';
           CREATE TABLE IF NOT EXISTS receipts(replyId TEXT PRIMARY KEY, total INTEGER NOT NULL,
             confirmed INTEGER NOT NULL, status TEXT NOT NULL, posted INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS messageFaults(chatId TEXT, messageId TEXT, error TEXT NOT NULL,
             PRIMARY KEY(chatId,messageId));
           CREATE TABLE IF NOT EXISTS inboundFailures(chatId TEXT NOT NULL, messageId TEXT NOT NULL, error TEXT NOT NULL,
             PRIMARY KEY(chatId,messageId));
+          CREATE TABLE IF NOT EXISTS inboundBatches(chatId TEXT PRIMARY KEY, payload TEXT NOT NULL);
         ''')
+        # Where the chat stood when a reply started: only rows newer than this can be that reply's own messages.
+        # A receipt written before this column existed gets -1: it has no anchor, so it is never settled from the store.
+        if 'since' not in {row[1] for row in self.db.execute('PRAGMA table_info(receipts)')}:
+            with self.db:
+                self.db.execute('ALTER TABLE receipts ADD COLUMN since INTEGER NOT NULL DEFAULT -1')
+        # Older adapters wrote the receipt and marker separately. A terminal job may never be claimed again.
+        with self.db:
+            self.db.execute("""UPDATE messages SET status='done'
+                WHERE status='pending' AND messageId GLOB 'outgoing:*' AND EXISTS (
+                    SELECT 1 FROM receipts WHERE replyId=substr(messages.messageId, 10)
+                    AND status IN ('sent', 'failed')
+                )""")
         self.presence = GroupPresence(self.db)
         self.notSent = {}  # replyId -> attempts that gave up before sending; in memory, a restart starts over
 
@@ -321,9 +335,21 @@ class MessageStore:
             self.db.execute('DELETE FROM inboundFailures WHERE chatId=? AND messageId=?', (chatId, key))
             self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (seq, chatId))
 
-    def beginBatch(self, chatId, rows):
+    def beginBatch(self, chatId, rows, message=None):
         with self.db:
             self.db.executemany("INSERT INTO messages VALUES (?,?,?,'pending')", [(chatId, messageKey(row), int(row['sort_seq'])) for row in rows])
+            if message is not None and 'deliveryId' in message:
+                self.db.execute('INSERT INTO inboundBatches VALUES (?,?)', (chatId, json.dumps(message, ensure_ascii=False)))
+
+    def activeBatch(self, chatId):
+        row = self.db.execute('SELECT payload FROM inboundBatches WHERE chatId=?', (chatId,)).fetchone()
+        if row:
+            entries = self.db.execute("SELECT messageId,seq FROM messages WHERE chatId=? AND status='pending' AND messageId NOT LIKE 'outgoing:%' ORDER BY seq,rowid LIMIT ?",
+                                      (chatId, MAX_BATCH_ROWS)).fetchall()
+            return json.loads(row[0]), entries
+
+    def hasBatch(self, chatId):
+        return self.db.execute('SELECT 1 FROM inboundBatches WHERE chatId=?', (chatId,)).fetchone() is not None
 
     def fault(self, chatId, row, error, *, rejected=False):
         key = messageKey(row)
@@ -346,10 +372,16 @@ class MessageStore:
                                 [(chatId, messageKey(row), failure) for row in rows])
 
     def finishBatch(self, chatId, rows):
+        self.completeBatch(chatId, [(messageKey(row), int(row['sort_seq'])) for row in rows])
+
+    def completeBatch(self, chatId, entries):
         with self.db:
-            result = self.db.executemany("UPDATE messages SET status='done' WHERE chatId=? AND messageId=? AND status='pending'", [(chatId, messageKey(row)) for row in rows])
-            if result.rowcount != len(rows): raise RuntimeError('接收批次状态不一致，停止且不推进位置')
-            self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (max(int(row['sort_seq']) for row in rows), chatId))
+            keys = [(chatId, key) for key, _seq in entries]
+            result = self.db.executemany("UPDATE messages SET status='done' WHERE chatId=? AND messageId=? AND status='pending'", keys)
+            if not entries or result.rowcount != len(entries): raise RuntimeError('接收批次状态不一致，停止且不推进位置')
+            self.db.execute('UPDATE cursors SET seq=MAX(seq,?) WHERE chatId=?', (max(seq for _key, seq in entries), chatId))
+            self.db.executemany('DELETE FROM inboundFailures WHERE chatId=? AND messageId=?', keys)
+            self.db.execute('DELETE FROM inboundBatches WHERE chatId=?', (chatId,))
 
     def checkPending(self):
         row = self.db.execute("SELECT chatId,messageId FROM messages WHERE status='pending' ORDER BY rowid LIMIT 1").fetchone()
@@ -357,25 +389,27 @@ class MessageStore:
             raise NeedsHuman(pendingText(row[0], row[1]))
 
     def pendingChats(self):
-        """The chats waiting for a person to check an unconfirmed message, each with its oldest such message."""
-        pending = {}
-        for chatId, key in self.db.execute("SELECT chatId,messageId FROM messages WHERE status='pending' ORDER BY rowid"):
-            pending.setdefault(chatId, key)
-        return pending
+        """The oldest unconfirmed inbound message in each chat. Outbound receipts have their own queue."""
+        return dict(self.db.execute("""SELECT chatId,messageId FROM messages WHERE rowid IN (
+            SELECT MIN(rowid) FROM messages WHERE status='pending' AND messageId NOT LIKE 'outgoing:%' GROUP BY chatId
+        ) ORDER BY rowid"""))
 
     def pendingInbound(self, pending, chats):
-        """A bounded snapshot from the same rows that hold back delivery, excluding sends and removed chats."""
+        """A bounded snapshot from the same rows that hold back delivery, excluding removed chats."""
         configured = {chat['id'] for chat in chats}
-        rows = [(chatId, key) for chatId, key in pending.items() if chatId in configured and not key.startswith('outgoing:')]
+        rows = [(chatId, key) for chatId, key in pending.items() if chatId in configured]
         result = []
         for chatId, key in rows[:PENDING_INBOUND_LIMIT]:
             entry = dict(chatId=chatId, messageId=key)
+            if self.hasBatch(chatId): entry['retrying'] = True
             cause = self.db.execute('SELECT error FROM inboundFailures WHERE chatId=? AND messageId=? LIMIT 1', (chatId, key)).fetchone()
             if cause and cause[0]: entry['error'] = cause[0]
             result.append(entry)
         return dict(items=result, total=len(rows))
 
     def acknowledge(self, chatId, key):
+        if not key.startswith('outgoing:') and self.hasBatch(chatId):
+            raise ValueError('此批消息支持自动确认，请恢复 DSH 连接后重试，不要逐条核对')
         row = self.db.execute("SELECT seq FROM messages WHERE chatId=? AND messageId=? AND status='pending' LIMIT 1", (chatId, key)).fetchone()
         if not row:
             raise ValueError('没有这条待核对消息')
@@ -384,17 +418,22 @@ class MessageStore:
     def close(self):
         self.db.close()
 
-    def beginReply(self, replyId, total, chatId=None, seq=None):
+    def beginReply(self, replyId, total, chatId=None, seq=None, since=0):
         if not isinstance(replyId, str) or len(replyId) != 64 or any(c not in '0123456789abcdef' for c in replyId) or not 1 <= total <= 16:
             raise ValueError('回复缺少有效归档 ID 或消息数量，停止发送')
         with self.db:
             if chatId is not None:
                 self.db.execute('INSERT INTO messages VALUES (?,?,?,?)', (chatId, 'outgoing:' + replyId, seq, 'pending'))
-            self.db.execute('INSERT INTO receipts VALUES (?,?,0,?,0)', (replyId, total, 'uncertain'))
+            self.db.execute('INSERT INTO receipts VALUES (?,?,0,?,0,?)', (replyId, total, 'uncertain', int(since or 0)))
 
     def reply(self, replyId):
         row = self.db.execute('SELECT confirmed,status FROM receipts WHERE replyId=? LIMIT 1', (replyId,)).fetchone()
         return dict(id=replyId, confirmed=row[0], status=row[1]) if row else None
+
+    def replySince(self, replyId):
+        """The chat position this reply started from: everything at or before it belongs to an earlier reply."""
+        row = self.db.execute('SELECT since FROM receipts WHERE replyId=? LIMIT 1', (replyId,)).fetchone()
+        return int(row[0] or 0) if row else 0
 
     def confirmReply(self, replyId, confirmed):
         with self.db:
@@ -403,6 +442,13 @@ class MessageStore:
                                     (confirmed, confirmed, 'sent', 'uncertain', replyId, confirmed, confirmed))
             if result.rowcount != 1:
                 raise ValueError('回执进度无效')
+            self._finishOutgoing(replyId)
+
+    def _finishOutgoing(self, replyId):
+        # Part of the receipt's transaction. The marker is not an inbound message and cannot advance its cursor.
+        self.db.execute("""UPDATE messages SET status='done' WHERE messageId=? AND status='pending' AND EXISTS (
+            SELECT 1 FROM receipts WHERE replyId=? AND status IN ('sent', 'failed')
+        )""", ('outgoing:' + replyId, replyId))
 
     def abandonReply(self, replyId, chatId):
         """Undo `beginReply` for a reply that never started sending; the home still holds the job as claimed."""
@@ -413,6 +459,7 @@ class MessageStore:
     def failReply(self, replyId):
         with self.db:
             self.db.execute("UPDATE receipts SET status='failed', posted=0 WHERE replyId=? AND confirmed=0", (replyId,))
+            self._finishOutgoing(replyId)
 
     def pendingReceipts(self, afterId='', limit=50):
         return [dict(id=row[0], confirmed=row[1], status=row[2]) for row in self.db.execute(
@@ -456,6 +503,8 @@ def postHome(moduleFile, message):
 
 def postHomeOnce(moduleFile, message, timeout):
     connection = json.loads(Path(moduleFile).read_text(encoding='utf-8-sig'))
+    if 'deliveryId' in message and connection.get('inboundReceipts') is not True:
+        raise HomeRequestError('当前 DSH 不支持恢复微信入站回执，请启动支持该协议的插件版本')
     if message.get('reference') and connection.get('references') is not True:
         raise RuntimeError('引用消息需要新版宿主支持，请更新并重载 DSH 的 dsh-world 插件')
     if message.get('media') and connection.get('protocol', 0) < 3:
@@ -503,6 +552,7 @@ def pollOutgoing(config):
     if config.get('_presence') is not None: binding['presence'] = config['_presence']
     if '_pendingInbound' in config: binding['pendingInbound'] = config['_pendingInbound']
     result = postHome(config['moduleFile'], dict(outbox=binding))
+    config['_inboundReceipts'] = result.get('inboundReceipts') is True
     syncSettings(config, result.get('settings'))
     return result
 
@@ -539,6 +589,46 @@ def flushReading(config, database, request, store=None):
                                 [messageKey(row) for row in boundaryRows])
 
 
+def settleReply(config, store, send, chat, prepared, replyId, previous, unknown=None):
+    """Settle the one message this process submitted without seeing its result — and nothing else.
+
+    `unknown` is that message's index, and it is known only when `send` itself raised `SendUnconfirmed` in this same
+    run: WeChat did take that message and only the answer was lost. A restart, a send that never started, or a reply
+    whose receipt could not be written down says nothing about what is in the chat, so no content is matched for them;
+    the receipt stays `uncertain` until a person looks. This runs before the receipt is reported, because the host
+    hands a job out once (sending.ts `nextJob` reads only `claimed` and `queued`).
+
+    Anything that cannot be anchored exactly — the record disagrees about where the reply stopped, the row is missing,
+    a row would be counted twice — leaves the receipt as it is. Nothing here raises the confirmation rate by guessing.
+    """
+    verify = getattr(send, 'verify', None)
+    checked = config.setdefault('_verified', set())
+    if verify is None or not previous or previous['status'] != 'uncertain' or replyId in checked:
+        return previous
+    if unknown is None or unknown != previous['confirmed'] or not 0 <= unknown < len(prepared):
+        # No submitted send in this run, or a record that disagrees about where it stopped: no anchor, no lookup.
+        return previous
+    checked.add(replyId)
+    # Reuse the exact snapshots handed to the sender; the original media may have changed or disappeared.
+    # Match the recorded prefix first, and stop at the last submitted item so later items cannot be confirmed.
+    window = prepared[:unknown + 1]
+    try:
+        matched = verify(chat, window, store.replySince(replyId), unknown)
+    except Exception as error:
+        logLine(f'微信回执复核没做成，保持待核对：{replyId[:12]}：{error}', file=sys.stderr)
+        return previous
+    if not isinstance(matched, int) or matched <= 0:
+        return previous
+    try:
+        store.confirmReply(replyId, unknown + matched)
+    except Exception as error:
+        # A record that cannot be corrected is not evidence of anything: keep what is written and stay uncertain.
+        logLine(f'微信回执按微信库核对后没能写回：{replyId[:12]}：{error}', file=sys.stderr)
+        return store.reply(replyId) or previous
+    logLine(f'微信回执按微信库核对补上 {unknown + matched}/{len(prepared)} 条：{replyId[:12]}', file=sys.stderr)
+    return store.reply(replyId)
+
+
 def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=reportReceipt):
     for _ in range(config.get('pageSize', 50)):
         if config.get('_presence') is not None:
@@ -561,31 +651,41 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             raise ValueError('无效的发送任务')
         previous = store.reply(replyId)
         if previous:
+            # A receipt written earlier but not reported — an adapter restart mid-send, or a report that failed. It is
+            # re-posted exactly as it stands: this process submitted no send it could not see, so nothing is inferred
+            # from a chat that happens to hold the same text.
             report(config['moduleFile'], previous)
             store.receiptPosted(previous)
             continue
         with restartIfOperationStalls():
             baselineChat(database, store, chat['id'], config.get('pageSize', 50))
-        seq, key = store.cursor(chat['id']), 'outgoing:' + replyId
-        store.beginReply(replyId, len(items), chat['id'], seq)
+            since = latestSeq(database, chat['id'])
+        store.beginReply(replyId, len(items), chat['id'], store.cursor(chat['id']), since)
         try:
             prepared = prepareMessages(items, config, Path(config['moduleFile']).parent / 'wechat-outgoing')
         except Exception as error:
-            # Nothing was sent and she is told so; stopping here would leave the message she answered unconfirmed
-            # and hold its chat until a person checks it.
+            # Nothing was sent. Record that fact and release the manual-send check before reporting it.
             store.failReply(replyId)
-            store.finish(chat['id'], key, seq)
             flushReceipts(config['moduleFile'], store, report)
             logLine(f'微信回复没有发出（整批未发送）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
             continue
 
+        attempted, unresolved, settled = 0, None, None
         def sendItem(item):
+            nonlocal attempted
+            attempted += 1
             with restartIfOperationStalls():
                 send(chat, item)
-
         try:
             deliverMessages(prepared, sendItem, lambda count: store.confirmReply(replyId, count))
-            store.finish(chat['id'], key, seq)
+            store.notSent.pop(replyId, None)
+        except RecordError as error:
+            # Every message is in WeChat. Retry the terminal write once; if it still fails, report only the
+            # durable progress and keep the local check. A bookkeeping failure is never a reason to resend.
+            try: store.confirmReply(replyId, len(prepared))
+            except Exception: pass
+            logLine(f'微信回执没能记下（消息已发出，不重发）：{chat["id"]} / {replyId[:12]}：{error}', file=sys.stderr)
+            continue
         except NotSent as error:
             # Nothing was sent: forget this attempt and let the next poll hand the same job out again (#23),
             # but only so many times; after that it stays as an unconfirmed send for a person to check.
@@ -596,10 +696,36 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             store.abandonReply(replyId, chat['id'])
             logLine(f'微信发送尚未开始（第 {attempts}/{SEND_ATTEMPTS} 次），稍后重试同一任务：{error}', file=sys.stderr)
             raise
-        else:
-            store.notSent.pop(replyId, None)
+        except SendUnconfirmed as error:
+            # WeChat took this message and the chat did not show it in time. That one message — the one this process
+            # really submitted — is the only thing the store may be asked about; nothing is re-sent. Settled here, so
+            # `finally` reports the answer rather than the guess.
+            settled = settleReply(config, store, send, chat, prepared, replyId, store.reply(replyId), attempted - 1)
+            unresolved = error
         finally:
             flushReceipts(config['moduleFile'], store, report)
+        if unresolved is not None:
+            if settled and settled['status'] == 'sent':
+                logLine(f'微信发送当时没在聊天里看到，按微信库核对后确认已发出：{chat["id"]} / {replyId[:12]}', file=sys.stderr)
+            else:
+                # Keep the manual barrier and the `uncertain` receipt: a person still has to look, and a restart of
+                # the adapter would change nothing but the log.
+                logLine(f'微信发送结果不明，如实上报待核对，不重发：{chat["id"]} / {replyId[:12]}：{unresolved}', file=sys.stderr)
+
+
+def latestSeq(database, chatId):
+    """Where the chat stands right now; rows at or before it belong to earlier replies.
+
+    `-1` means it could not be read: this reply then has no anchor, and no receipt of it may ever be settled from the
+    store (a wrong anchor would let an earlier reply's row speak for this one).
+    """
+    if database is None:
+        return 0
+    try:
+        latest = database.get_messages(chatId, limit=1)
+    except (SnapshotBusy, SnapshotTimeout):
+        return -1
+    return int(latest[0]['sort_seq']) if latest else 0
 
 
 def baselineChat(database, store, chatId, pageSize):
@@ -639,18 +765,30 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
     paused, held = None, {}
     while True:
         try:
-            flushReceipts(config['moduleFile'], store, report)
             # An unconfirmed message holds back only its own chat: a failed group request used to stop private chats too.
             pending = store.pendingChats()
             config['_pendingInbound'] = store.pendingInbound(pending, config['chats'])
+            # Send and settle first: the host hands a job out once, so a receipt reported before the send queue is
+            # polled would close that job for good — and an adapter restarted mid-send would never be able to check its
+            # own reply against WeChat's store. Only what no job can still explain is posted after.
             flushOutgoing(config, database, store, send, poll=poll, report=report)
+            flushReceipts(config['moduleFile'], store, report)
             for chatId, key in pending.items():
                 if held.get(chatId) != key:
-                    logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{pendingText(chatId, key)}', file=sys.stderr)
+                    detail = (f'{chatId} / {key}：将按原批次编号重试。' if store.hasBatch(chatId) else pendingText(chatId, key))
+                    logLine(f'微信入站处理暂缓（仅此聊天，其他聊天照常）：{detail}', file=sys.stderr)
             held = pending
             paused = None
             for chat in config['chats']:
                 if chat['id'] in pending:
+                    batch = store.activeBatch(chat['id']) if config.get('_inboundReceipts') else None
+                    if batch is not None:
+                        payload, entries = batch
+                        try:
+                            askWhileSending(config, payload, database, store, send, ask, report, poll, lambda _error: None)
+                        except (HomeBusy, HomeRequestError):
+                            continue
+                        store.completeBatch(chat['id'], entries)
                     continue
                 with restartIfOperationStalls():
                     baselineChat(database, store, chat['id'], pageSize)
@@ -685,12 +823,19 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     sentAt = next((item['create_time'] for item in reversed(rows) if item.get('create_time') is not None), None)
                     if sentAt is not None:
                         message['sentAt'] = datetime.fromtimestamp(int(sentAt), timezone.utc).isoformat()
-                    store.beginBatch(chat['id'], rows)
+                    if config.get('_inboundReceipts'):
+                        message['deliveryId'] = uuid4().hex
+                    store.beginBatch(chat['id'], rows, message)
                     try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
                     except HomeBusy as error:
                         # She is still busy and has not seen it: hand the same messages over on a later poll.
-                        store.abandonBatch(chat['id'], rows)
+                        if 'deliveryId' not in message:
+                            store.abandonBatch(chat['id'], rows)
                         logLine(f'她还在忙，这条稍后再交给她（不会重复）：{chat["id"]} / {messageKey(rows[0])}：{error}', file=sys.stderr)
+                        break
+                    except HomeRequestError:
+                        if 'deliveryId' not in message:
+                            raise
                         break
                     store.finishBatch(chat['id'], rows)
                     flushOutgoing(config, database, store, send, poll=poll, report=report)

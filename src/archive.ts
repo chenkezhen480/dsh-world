@@ -24,6 +24,7 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   if (!isOrdinarySession(header) || event.seq < scope.inheritedEventCount) return [];
   if (event.type !== 'user/message' && event.type !== 'assistant/message') return [];
   if (!isAppendSurfaceEvent(event)) return [];
+  if (event.type === 'assistant/message' && scope.reviewOnlyTurn) return [];
   const message = event.type === 'user/message' ? event.data : event.data.message;
   const outgoing = event.type === 'user/message' && event.data.source.kind === 'dsh-world-wechat-outgoing' ? event.data.source : undefined;
   if (outgoing && outgoing.worldId !== scope.worldId) return [];

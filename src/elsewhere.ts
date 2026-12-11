@@ -11,7 +11,7 @@ export interface ElsewhereNews {
 /** Where news comes from: a WeChat account's groups, her other sessions, later other platforms. */
 export interface ElsewhereSource {
   /** How she looks for herself, e.g. `微信群用 wechat_history 看`. */
-  look: string;
+  look: string | ((session: Session) => string);
   /** What is pending for this session now; a place with nothing she has not seen is left out. */
   news(now: Date, session: Session): ElsewhereNews[];
 }
@@ -41,7 +41,7 @@ export function createElsewhere() {
       const pending = source.news(now, session);
       for (const news of pending) marks.set(news.key, news.mark);
       const fresh = pending.filter(news => previous?.get(news.key) !== news.mark);
-      if (fresh.length) groups.push({ look: source.look, news: fresh });
+      if (fresh.length) groups.push({ look: typeof source.look === 'function' ? source.look(session) : source.look, news: fresh });
     }
     return {
       text: groups.length ? render(groups) : undefined,

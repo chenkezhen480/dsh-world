@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSH 世界记忆星图</title>
+<link rel="stylesheet" href="starmap.css">
+</head>
+<body>
+<div id="videoBg" hidden aria-hidden="true"><video id="backgroundVideo" src="starmap-background.webm" preload="auto" muted playsinline loop></video></div>
+<canvas id="stage"></canvas>
+
+<div class="tl">
+  <div class="tl-row"><span class="spark"></span><h1>世界记忆星图</h1><button class="gl-btn" id="btnLegend" type="button">图例</button></div>
+  <p>三层记忆 · 当前世界的归档</p>
+  <div class="state" id="state"><i></i><b id="stateName">星图</b><span id="stateText" role="status"></span></div>
+  <canvas id="eeg" width="480" height="92"></canvas>
+  <div class="eeg-cap"><span>装饰波形</span><span id="eegVal">--</span></div>
+  <div class="watch" id="watch"><span>观看层级</span><b id="lvName">全景</b></div>
+  <p class="starmap-credit">基础 HTML：jiaxusummer</p>
+</div>
+
+<div class="col col-r">
+  <aside class="card panel" id="panel"></aside>
+  <section class="card log">
+    <div class="log-head"><h2>显示选项</h2><label><input type="checkbox" id="tgLabels">标签</label><label><input type="checkbox" id="tgSpin" checked>旋转</label></div>
+  </section>
+</div>
+
+<aside class="card gl" id="gl">
+  <h3>图例 · 大白话版</h3>
+  <div class="gl-cols">
+    <div class="gl-sec">记忆结构</div>
+    <div class="gl-it"><b>核心</b><span>agent 的「大脑」</span></div>
+    <div class="gl-it"><b>内核</b><span>第 1 层「我是谁」+ 归档条</span></div>
+    <div class="gl-it"><b>中层</b><span>第 2 层：日记与 wiki</span></div>
+    <div class="gl-it"><b>工具卫星带</b><span>本页不采集实时工具轨迹</span></div>
+    <div class="gl-it"><b>外环</b><span>第 3 层：随手记的笔记</span></div>
+    <div class="gl-it"><b>星野</b><span>散落在三层之外的零散记忆（只在全景显示）</span></div>
+    <div class="gl-it"><b>图标光球</b><span>重点记忆（书 / 笔 / 卡片 / 钥匙）</span></div>
+    <div class="gl-sec">装饰</div>
+    <div class="gl-it"><b>旋臂光带</b><span>宇宙旋臂和缓慢转动的星尘</span></div>
+    <div class="gl-it"><b>角色背景</b><span>原片从 00:02 起静音循环（可关）</span></div>
+    <div class="gl-it"><b>柔光</b><span>发光体模糊后叠回，看着「晕开」</span></div>
+    <div class="gl-sec">界面</div>
+    <div class="gl-it"><b>左上角</b><span>标题、读取状态、装饰波形、观看层级</span></div>
+    <div class="gl-it"><b>右栏</b><span>概览、选中的记忆和阅读选项</span></div>
+    <div class="gl-it"><b>底部条</b><span>层级按钮、刷新和背景开关</span></div>
+  </div>
+</aside>
+
+<nav class="card dock" id="dock">
+  <div class="lv" id="lvBar">
+    <button data-lv="0" class="on" style="--c:#9fb0e6">全景</button>
+    <button data-lv="1" style="--c:var(--note)">外环</button>
+    <button data-lv="2" style="--c:var(--mid)">中层</button>
+    <button data-lv="3" style="--c:var(--memory)">内核</button>
+  </div>
+  <span class="sep"></span>
+  <button data-k="refresh" id="btnRefresh">刷新记忆</button>
+  <span class="sep"></span>
+  <button data-k="char" id="btnChar" class="on" aria-pressed="true">视频背景 · 开</button>
+  <button data-k="glow" id="btnGlow" class="on">柔光 · 开</button>
+  <button data-k="tour" id="btnTour">递进导览</button>
+  <button data-k="reset">复位视角</button>
+</nav>
+<div class="hint">滚轮放大逐层递进：全景 → 外环 → 中层 → 内核 · 拖拽旋转 · 点击节点 · 键盘 0-3 · 双击复位</div>
+<div class="hcard" id="hcard"></div>
+
+<script src="starmap.js"></script>
+</body>
+</html>

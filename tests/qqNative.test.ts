@@ -442,7 +442,8 @@ test('QQ replayed messages sent hours apart reach her in separate turns', async 
   const now = Math.floor(Date.now() / 1000);
   wire.emit(incoming({ messageId: 'old', time: now - 7200, text: '旧话' }));
   wire.emit(incoming({ messageId: 'new', time: now, text: '新话' }));
-  await settle();
+  // 全量并行时两轮真跑完不止 400ms；等它跑完再断言，别把机器忙当成少发了一条。
+  for (const end = Date.now() + 10_000; wire.sent.length < 2 && Date.now() < end;) await settle(20);
   assert.equal(wire.sent.length, 2);
   assert.match(requests[0]!, /2 小时前发的/);
   assert.doesNotMatch(requests[0]!, /新话/);

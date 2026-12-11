@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import type { ArchiveCursor, ConversationRecord, DeliveryState, PageQuery, RecordPage, WorldConfig } from './types.ts';
 import { formatLocalTime } from './timeContext.ts';
 import { partnerChannel, type PartnerWords } from './life/partner.ts';
+import type { MemoryFlashSource } from './life/memoryFlash.ts';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import { createMemoryStore } from './memoryStore.ts';
 import { validWorldId } from './worldRoutes.ts';
 import { errorText, type Faults } from './faults.ts';
 
-export interface ExportProgress { sessionId: string; nextSeq: number; turn: number }
+export interface ExportProgress { sessionId: string; nextSeq: number; turn: number; turnFlags?: number }
 interface StoredRow { sequence: number; day: string; body: string }
 const pageSize = 128;
 
@@ -38,6 +39,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     CREATE TABLE IF NOT EXISTS sourceAdmissions (sessionId TEXT PRIMARY KEY REFERENCES progress(sessionId) ON DELETE CASCADE, admittedAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS channelSessions (conversationKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS turnStates (sessionId TEXT PRIMARY KEY REFERENCES progress(sessionId) ON DELETE CASCADE, flags INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);`);
 
   function transaction<T>(work: () => T): T {
@@ -141,10 +143,11 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
           db.prepare('INSERT OR IGNORE INTO days(day) VALUES (?)').run(day);
         }
         if (progress) {
-          const { sessionId, nextSeq, turn } = progress;
+          const { sessionId, nextSeq, turn, turnFlags = 0 } = progress;
           const inserted = db.prepare('INSERT INTO progress VALUES (?,?,?) ON CONFLICT(sessionId) DO NOTHING').run(sessionId, nextSeq, turn);
+          const updated = inserted.changes ? { changes: 0 } : db.prepare('UPDATE progress SET nextSeq=?, turn=? WHERE sessionId=? AND nextSeq<=?').run(nextSeq, turn, sessionId, nextSeq);
           if (inserted.changes) db.prepare('INSERT INTO sourceAdmissions VALUES (?,?)').run(sessionId, Date.now());
-          else db.prepare('UPDATE progress SET nextSeq=?, turn=? WHERE sessionId=? AND nextSeq<=?').run(nextSeq, turn, sessionId, nextSeq);
+          if (inserted.changes || updated.changes) db.prepare('INSERT INTO turnStates VALUES (?,?) ON CONFLICT(sessionId) DO UPDATE SET flags=excluded.flags').run(sessionId, turnFlags);
         }
       });
       // Records and progress commit together; the JSONL export is retried on the next write or read.
@@ -184,17 +187,34 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   function lastSequence(): number {
     return Number(db.prepare('SELECT COALESCE(MAX(sequence),0) AS n FROM records').get()?.n);
   }
-  /** Backfill archived DSH/bridge input and recognized external speakers. Legacy QQ group batches mix speakers. */
+  /** Backfill archived DSH/bridge input and recognized external speakers, private chats only. Legacy QQ group batches mix speakers. */
   function latestPartnerMessage(accounts: ReadonlySet<string>, now: Date): PartnerWords | undefined {
     const row = db.prepare(`SELECT body, COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime
       FROM records WHERE messageTime<=? AND json_extract(body,'$.role')='user'
       AND ((json_extract(body,'$.channel') IS NULL AND json_extract(body,'$.speakerId') IS NULL)
-        OR (json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))
-          AND NOT (json_extract(body,'$.channel') IS 'qq' AND json_extract(body,'$.conversationType') IS 'group')))
+        OR (json_extract(body,'$.channel') IN ('qq','wechat') AND json_extract(body,'$.conversationType')='private'
+          AND json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))))
       ORDER BY messageTime DESC, recordId DESC LIMIT 1`).get(now.toISOString(), JSON.stringify([...accounts]));
     if (!row) return;
     const record = JSON.parse(String(row.body)) as ConversationRecord;
     return { at: Date.parse(String(row.messageTime)), text: record.content, channel: partnerChannel(record.channel ?? record.speakerId?.split(':')[0]) };
+  }
+  /** One eligible old message. The indexed day bounds keep the draw out of the rest of the archive. */
+  function samplePartnerMessage(homeId: string, accounts: ReadonlySet<string>, visible: ReadonlySet<string>, from: Date, to: Date, now: Date): MemoryFlashSource | undefined {
+    if (!visible.size) return undefined;
+    const day = (date: Date) => formatLocalTime(date, config.timeZone).slice(0, 10);
+    const row = db.prepare(`SELECT COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime,
+        json_extract(body,'$.content') AS content
+      FROM records WHERE day BETWEEN ? AND ? AND messageTime BETWEEN ? AND ?
+      AND json_extract(body,'$.role')='user' AND LENGTH(TRIM(content))>=15
+      AND json_extract(body,'$.sourceSessionId') IN (SELECT value FROM json_each(?))
+      AND ((json_extract(body,'$.sourceSessionId')=? AND json_extract(body,'$.channel') IS NULL
+          AND json_extract(body,'$.speakerId') IS NULL AND json_extract(body,'$.conversationType') IS NULL)
+        OR (json_extract(body,'$.channel') IN ('qq','wechat') AND json_extract(body,'$.conversationType')='private'
+          AND json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))))
+      ORDER BY RANDOM() LIMIT 1`).get(day(from), day(now), from.toISOString(), to.toISOString(), JSON.stringify([...visible]), homeId, JSON.stringify([...accounts]));
+    if (!row) return undefined;
+    return { kind: 'conversation', date: day(new Date(String(row.messageTime))), text: String(row.content) };
   }
   /** Records in the order they were archived, after a point: what is new since then. */
   function readSince(sequence: number, limit = pageSize): { sequence: number; record: ConversationRecord }[] {
@@ -207,8 +227,8 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   }
   function progress(sessionId: string): ExportProgress & { admittedAt?: number } {
     // Older databases already followed any source with progress, even without an admission time.
-    const row = db.prepare('SELECT nextSeq, turn, COALESCE(admittedAt, 0) AS admittedAt FROM progress LEFT JOIN sourceAdmissions USING (sessionId) WHERE sessionId=?').get(sessionId);
-    return row ? { sessionId, nextSeq: Number(row.nextSeq), turn: Number(row.turn), admittedAt: Number(row.admittedAt) } : { sessionId, nextSeq: 0, turn: 0 };
+    const row = db.prepare('SELECT nextSeq, turn, COALESCE(admittedAt, 0) AS admittedAt, COALESCE(flags, 0) AS turnFlags FROM progress LEFT JOIN sourceAdmissions USING (sessionId) LEFT JOIN turnStates USING (sessionId) WHERE sessionId=?').get(sessionId);
+    return row ? { sessionId, nextSeq: Number(row.nextSeq), turn: Number(row.turn), admittedAt: Number(row.admittedAt), ...(row.turnFlags ? { turnFlags: Number(row.turnFlags) } : {}) } : { sessionId, nextSeq: 0, turn: 0 };
   }
   /** The host no longer has this session; only the place to resume from goes, never what it archived. */
   function forgetProgress(sessionId: string): void {
@@ -266,7 +286,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, samplePartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelKey, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;

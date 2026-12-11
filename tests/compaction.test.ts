@@ -296,4 +296,5 @@ test('plugin-sourced time-context blocks are excluded from visible conversation 
   const timeMsg = (source: Record<string, unknown>) => createUserMessage({ source: source as never, content: [{ type: 'text', text: '现在是 2026-11-30T15:11:51+00:00（UTC）。' }] });
   assert.equal(hasConversation([timeMsg({ kind: 'time-context' }), timeMsg({ kind: 'plugin', plugin: 'time-context' })]), false);
   assert.equal(hasConversation([timeMsg({ kind: 'plugin', plugin: 'time-context' }), createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })]), true);
+  assert.equal(hasConversation([createUserMessage({ source: { kind: 'dsh-world-alarm-state', form: 'notice', worldId: 'fish' }, content: [{ type: 'text', text: '【我的闹钟】\n现在没有闹钟。' }] })]), false, 'her alarm state is the plugin telling her the facts, not a conversation');
 });

@@ -48,6 +48,24 @@ test('a second adapter can claim eligible queued jobs without taking the first a
   assert.equal((await sending.poll(other))?.id, 'group');
 });
 
+test('a job whose receipt says uncertain leaves the queue for good, so it is never handed out twice', async t => {
+  // The adapter settles an uncertain reply from WeChat's own store before reporting it, exactly because of this.
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const file = join(root, 'outbox.sqlite');
+  const sending = createWechatSending({ ctx, file, worldId: 'test' });
+  cleanup.push(() => sending.stop());
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES ('only','home','only','queued',?)")
+      .run(JSON.stringify({ id: 'only', accountId: registration.accountId, chatId: 'owner', messages: words }));
+  } finally { db.close(); }
+  assert.equal((await sending.poll(registration))?.id, 'only');
+  assert.equal((await sending.poll(registration))?.id, 'only', 'a claim is still handed back to its own adapter');
+  await sending.receipt({ id: 'only', confirmed: 1, status: 'uncertain' }, registration.adapterId);
+  assert.equal(await sending.poll(registration), undefined, 'an uncertain job is never offered again');
+  assert.equal(await sending.poll({ ...registration, adapterId: '3'.repeat(32) }), undefined, 'nor to another adapter');
+});
+
 test('a cancellation awaiting an archive retry cannot be claimed by another adapter', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('嗯'));
   const file = join(root, 'outbox.sqlite');
@@ -132,6 +150,7 @@ test('a desktop turn can send to either bound chat through persistent tools and 
     const step = calls++;
     if (step === 0) return call('wechat_send', { chatId: 'family@chatroom', messages: words });
     if (step === 2) return call('wechat_send', { chatId: 'owner', messages: [{ type: 'text', text: '吃了吗' }] });
+    if (step === 4) return call('wechat_send', { chatId: 'owner', messages: [{ type: 'text', text: '知道了' }] });
     return textResponse('这段留在家里');
   });
   const store = createArchiveStore({ root, worldId: 'test', agentPreset: 'test', timeZone: 'UTC' }); cleanup.push(() => store.close());
@@ -142,11 +161,11 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   await createStickerLibrary(join(root, 'stickers')).add(Buffer.concat([Buffer.from('GIF89a'), Buffer.from('hello sticker....')]), { id: 'st_hello', tags: ['你好'] });
   const queued: [string, string][] = [];
   const module = createWechatModule({ ctx, file, worldId: 'test', inWorld: candidate => candidate.id === agent.id, home: async () => agent, origin: () => 'http://127.0.0.1:1', allowedHosts: [], ...createWechatRecorder(store, 'test'),
-    queuedMessage(_id, chatId, text) { queued.push([chatId, text]); return chatId === 'owner' ? '（可以用 plan_next 定近点。）' : undefined; } });
+    queuedMessage(_id, chatId, text) { queued.push([chatId, text]); } });
   module.start(); cleanup.push(() => module.stop());
   const send = agent.ctx.tools.get('wechat_send', agent);
   assert.ok(send, 'sending is available before any WeChat inbound message');
-  assert.equal(send.description, '回微信来信时用消息开头的 chatId；想在群里说话，先用 wechat_chats 找到那个群。短句、图片和表情可以一次排好；发不出去时会另行通知。');
+  assert.equal(send.description, 'Send WeChat messages. Use the chatId from an inbound message header, or call wechat_chats first to find a group. Text, images, and stickers can be queued in one batch; delivery failures are reported separately.');
   assert.ok(agent.ctx.tools.get('wechat_chats', agent));
   assert.equal(agent.ctx.tools.get('wechat_delivery', agent), undefined);
   assert.ok(agent.ctx.tools.get('wechat_history', agent));
@@ -200,14 +219,20 @@ test('a desktop turn can send to either bound chat through persistent tools and 
   assert.equal((await (await post({ outbox: registration })).json()).job, undefined);
   const confirmed = (await store.readPage({ limit: 10 })).records.find(item => item.recordId === result.job.id)!;
   assert.equal(confirmed.wechatDelivery?.status, 'sent');
-  assert.doesNotMatch(response.note, /plan_next/);
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '问问阿明' }] }));
   await agent.whenIdle();
   const privateSend = agent.session.snapshotEvents().findLast(event => event.type === 'tool/result');
   assert.ok(privateSend?.type === 'tool/result');
   const privateResult = JSON.parse(privateSend.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
-  assert.match(privateResult.note, /plan_next/);
   assert.deepEqual(queued, [['owner', '吃了吗']]);
+  const identity = { channel: 'wechat', accountId: 'wxid_bot', conversationId: 'owner', speakerId: 'wechat:owner', conversationType: 'private' as const };
+  agent.followup(createUserMessage({ source: { kind: 'user', identity }, content: [{ type: 'text', text: '我刚吃完' }] }));
+  await agent.whenIdle();
+  const reply = agent.session.snapshotEvents().findLast(event => event.type === 'tool/result');
+  assert.ok(reply?.type === 'tool/result');
+  const replyResult = JSON.parse(reply.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''));
+  assert.equal(replyResult.status, 'queued');
+  assert.deepEqual(queued, [['owner', '吃了吗']], 'a reply in the same chat does not start pending outreach');
   assert.equal((await post({ outbox: { ...registration, accountId: 'other_bot' } })).status, 400);
 });
 

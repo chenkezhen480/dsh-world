@@ -1,0 +1,119 @@
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '@deepseek-ai/dsh-compaction';
+import type { Session } from '@deepseek-ai/dsh-session';
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
+import { registerScopedTool } from './worldScope.ts';
+
+const labels = {
+  qq: 'QQ chats, group members, and files',
+  wechat: 'WeChat chats, images, and stickers',
+  computer: 'Browser, computer, and saved procedures',
+  photos: 'Album photos',
+};
+type GroupName = keyof typeof labels;
+type Dispose = () => void;
+interface Group { tools: readonly ToolDefinition[]; allowed(): boolean; close?: Dispose; closeAtTurnEnd?: boolean }
+interface CatalogEntry { groups: Map<GroupName, Group>; directory?: Dispose }
+
+function registerTools(agent: Agent, tools: readonly ToolDefinition[], allowed: () => boolean, left?: Dispose): Dispose {
+  const registrations: Dispose[] = [];
+  const dispose = () => {
+    for (const stop of registrations.splice(0).reverse()) {
+      try { stop(); } catch { /* The host may already have disposed the agent scope. */ }
+    }
+  };
+  try { for (const tool of tools) registrations.push(registerScopedTool(agent, tool, allowed, left)); }
+  catch (error) { dispose(); throw error; }
+  return dispose;
+}
+
+function closeGroup(group: Group): void {
+  const close = group.close;
+  delete group.close;
+  delete group.closeAtTurnEnd;
+  close?.();
+}
+
+export function createToolCatalog(ctx: Context) {
+  const entries = new WeakMap<Session, CatalogEntry>();
+  const openTurns = new WeakSet<Session>();
+  ctx.on('agent/disposed', ({ agent }) => {
+    openTurns.delete(agent.session);
+    for (const group of entries.get(agent.session)?.groups.values() ?? []) closeGroup(group);
+    entries.delete(agent.session);
+  });
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') { openTurns.add(session); return; }
+    if (event.type === 'compaction/end' && event.data.error === undefined) {
+      const inTurn = openTurns.has(session) || event.data.turn !== null;
+      for (const group of entries.get(session)?.groups.values() ?? []) {
+        if (!group.close) continue;
+        // An in-turn compaction (cold or pressure) runs after this step's tool assembly; wait until turn/end so tools don't vanish mid-step.
+        if (inTurn) group.closeAtTurnEnd = true;
+        else closeGroup(group);
+      }
+      return;
+    }
+    if (event.type !== 'turn/end') return;
+    openTurns.delete(session);
+    for (const group of entries.get(session)?.groups.values() ?? []) {
+      if (group.closeAtTurnEnd) closeGroup(group);
+    }
+  });
+
+  function advertise(agent: Agent, entry: CatalogEntry): void {
+    entry.directory?.();
+    delete entry.directory;
+    if (!entry.groups.size) return;
+    const names = [...entry.groups.keys()].sort();
+    const tool = defineTool({
+      name: 'open_tool_group',
+      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labels[name]}`).join('; ')}.`,
+      parameters: { group: { type: 'string', enum: names, required: true } },
+      output: { schema: { type: 'string' }, render: (_args, text: string) => [{ type: 'text', text }] },
+      execute: async ({ group: name }) => {
+        const key = name as GroupName;
+        const group = entry.groups.get(key);
+        if (!group?.allowed()) throw new Error(`工具目录「${name}」当前不可用`);
+        const alreadyOpen = group.close !== undefined;
+        delete group.closeAtTurnEnd;
+        group.close ??= registerTools(agent, group.tools, () => group.close !== undefined && group.allowed());
+        const available = group.tools.map(tool => tool.name).join('、');
+        return alreadyOpen
+          ? `「${labels[key]}」目录已开启，可以直接使用：${available}。`
+          : `已打开「${labels[key]}」目录。下一步可用：${available}。`;
+      },
+    });
+    entry.directory = registerScopedTool(agent, tool, () => [...entry.groups.values()].some(group => group.allowed()));
+  }
+
+  return {
+    isOpen(session: Session, name: GroupName): boolean {
+      const group = entries.get(session)?.groups.get(name);
+      return group?.close !== undefined && group.allowed();
+    },
+    offer(agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean): Dispose {
+      const entry = entries.get(agent.session) ?? { groups: new Map<GroupName, Group>() };
+      entries.set(agent.session, entry);
+      if (entry.groups.has(name)) throw new Error(`工具目录重复注册：${name}`);
+      const group: Group = { tools, allowed };
+      entry.groups.set(name, group);
+      try { advertise(agent, entry); }
+      catch (error) { entry.groups.delete(name); advertise(agent, entry); throw error; }
+      return () => {
+        if (entry.groups.get(name) !== group) return;
+        closeGroup(group);
+        entry.groups.delete(name);
+        advertise(agent, entry);
+      };
+    },
+  };
+}
+
+export type ToolCatalog = ReturnType<typeof createToolCatalog>;
+
+/** A module can also be mounted directly by a host without the world's shared catalog. */
+export function offerToolGroup(catalog: ToolCatalog | undefined, agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean, left?: Dispose): Dispose {
+  return catalog ? catalog.offer(agent, name, tools, allowed) : registerTools(agent, tools, allowed, left);
+}

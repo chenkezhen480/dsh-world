@@ -28,6 +28,8 @@ export interface MemoryItemMeta {
   turnId?: string; origin?: MemoryOrigin; version?: number;
   /** Words of a query of several that its best place lacks; absent when it has them all, or the query was one word. */
   missing?: string[];
+  /** The matching diary cue, only on a query that explicitly asks for feelings. */
+  matchedFeeling?: string;
   /** A wiki page's links each way and what they miss. */
   related?: import('./wiki.ts').PageRelations;
 }
@@ -35,6 +37,10 @@ export interface MemoryItem extends MemoryItemMeta { excerpt: string }
 export interface FindParams {
   /** `terms`: the query's words (`queryTerms`), given whenever `query` is; the query itself is kept for page cursors. */
   query?: string; terms?: readonly string[]; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
+  /** Optional diary cue terms; ignored by the chat store. */
+  feeling?: string; feelingTerms?: readonly string[];
+  /** Filter archived chat lines only; group participants can also have role=user. */
+  role?: ConversationRecord['role'];
   order: 'newest' | 'oldest'; limit: number; cursor?: string;
   /** The turn under way in the session that asks: its lines are already in front of her, so finding them again only takes a slot. */
   exceptTurnId?: string;
@@ -140,6 +146,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
   function findFilter(params: FindParams, sessions: readonly string[], upTo: number) {
     const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?'];
     const values: (string | number)[] = [JSON.stringify(sessions), upTo];
+    if (params.role) { where.push("json_extract(body, '$.role')=?"); values.push(params.role); }
     if (params.sourceId) { where.push(`${SESSION}=?`); values.push(params.sourceId.slice('chat:'.length)); }
     if (params.fromMs !== undefined) { where.push(`${SQL_INSTANT}>=?`); values.push(instant(params.fromMs)); }
     if (params.toMs !== undefined) { where.push(`${SQL_INSTANT}<?`); values.push(instant(params.toMs)); }
@@ -158,6 +165,12 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     const ranked = terms.length > 1 && !params.turnId;
     const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `(${terms.map(() => `(${HAS_TERM})`).join('+')}) DESC, ` : ''}${SQL_INSTANT} ${way}, recordId ${way}`;
     const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? terms : []), take) as unknown as { body: string }[];
+    return rows.map(row => recordOf(row.body));
+  }
+  function between(fromMs: number, toMs: number, sessions: readonly string[]): ConversationRecord[] {
+    if (!sessions.length) return [];
+    const rows = db.prepare(`SELECT body FROM records WHERE ${SESSION} IN (SELECT value FROM json_each(?)) AND ${SQL_INSTANT}>=? AND ${SQL_INSTANT}<? ORDER BY ${SQL_INSTANT} ASC, sourceSeq ASC, recordId ASC`)
+      .all(JSON.stringify(sessions), instant(fromMs), instant(toMs)) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }
   function count(params: FindParams, sessions: readonly string[], upTo: number): number {
@@ -198,6 +211,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
+  return { find, between, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

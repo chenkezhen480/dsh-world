@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { hostFixture, textResponse } from './hostFixture.ts';
+import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createMemory } from '../src/memory.ts';
-import { createNotes, LOOK_BACK } from '../src/notes.ts';
+import { createNotes } from '../src/notes.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
+import { GROUP_PRIVACY } from '../src/history.ts';
+import { record } from './fixtures.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
 const user = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
 const kinds = (request: GenerateOptions) => request.messages.map(m => m.source?.kind as string | undefined);
 const textOf = (message: GenerateOptions['messages'][number]) => message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('');
-const block = (request: GenerateOptions) => request.messages.filter(m => m.source?.kind === 'dsh-world-history').map(textOf).join('\n');
+const recall = (request: GenerateOptions) => request.messages.filter(m => m.source?.kind === 'dsh-world-history');
+const block = (request: GenerateOptions) => recall(request).map(textOf).join('\n');
 function hostTime(ctx: Context) {
   ctx.on('agent/pre-step', async (_payload, next) => {
     const decision = await next();
@@ -31,7 +34,7 @@ async function* toolCall(name: string, args: unknown, id: string): AsyncIterable
   yield { type: 'finish', reason: { kind: 'tool-calls' } };
 }
 
-async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = []) {
+async function world(t: test.TestContext, places: number | { notes: number; turns: number }, calls: { name: string; args: unknown }[] = [], alarmState?: () => string | undefined) {
   const requests: { session: string; request: GenerateOptions }[] = [];
   const fixture = await hostFixture(t, async function* (request) {
     const session = String((request as { sessionId?: string }).sessionId ?? '');
@@ -44,18 +47,19 @@ async function world(t: test.TestContext, places: number | { notes: number; turn
   const store = createArchiveStore({ ...config, root: fixture.root });
   const file = join(fixture.root, 'note.md');
   const notes = createNotes({ file, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
-  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: {}, visible: () => true });
-  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes }, () => places);
+  const wikiDir = join(fixture.root, '认识'); await mkdir(wikiDir);
+  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir }, visible: () => true });
+  const runtime = createWorldRuntime(fixture.ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory, notes, ...(alarmState ? { alarmState } : {}) }, () => places);
   await runtime.start(); fixture.cleanup.push(() => runtime.stop().finally(() => store.close()));
   const open = async (id: string) => (await fixture.ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
   const say = async (agent: Awaited<ReturnType<typeof open>>, message: UserMessage) => {
     agent.followup(message); await agent.whenIdle(); await fixture.ctx.sessions.flush(agent.session); await runtime.flush();
     return requests.filter(entry => entry.session === agent.session.id).at(-1)!.request;
   };
-  return { ...fixture, store, file, open, say, requests };
+  return { ...fixture, store, file, wikiDir, open, say, requests };
 }
 
-test('her newest notes lead her block in the places its last 20 turns leave; with none, the block is the turns alone', async t => {
+test('her newest notes fill the places the last 20 turns leave; with none, the block is the turns alone', async t => {
   const { file, open, say, errors } = await world(t, 22);
   const before = await say(await open('home'), user('在吗'));
   assert.doesNotMatch(block(before), /【我记着的事】/, 'no notes, no notes part');
@@ -65,7 +69,7 @@ test('her newest notes lead her block in the places its last 20 turns leave; wit
   const text = block(first);
   assert.match(text, /【我记着的事】这是我自己用 note_add 记下的笔记（.*note\.md）最近的 2 条，每条前面是记下的时间。笔记中没有的，就通过 memory_find 去更早的记忆里找找。\n- 2026-11-04 21:00 第 4 条\n- 2026-11-05 21:00 第 5 条/);
   assert.doesNotMatch(text, /第 3 条/, '22 places keep 20 turns, so two notes');
-  assert.ok(text.indexOf('【我记着的事】') < text.indexOf('这是我最近的聊天记录'), 'notes come before the turns');
+  assert.ok(text.indexOf('这是我最近的聊天记录') < text.indexOf('【我记着的事】'), 'a bridge can drop the turns first');
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
 
@@ -87,20 +91,102 @@ test('a rebuilt memory block uses the two limits independently, including zero',
   assert.doesNotMatch(notesOnly, /这是我最近的聊天记录/);
 });
 
-test('the reminder comes before his words on every turn, not on her own turns, and is never archived', async t => {
-  const { open, say, store, errors } = await world(t, 100);
+async function seedThree(t: test.TestContext) {
+  const fixture = await world(t, { notes: 1, turns: 10 });
+  const { store, file, wikiDir } = fixture;
+  await store.commitRecords([record('past-seed', { sourceSessionId: 'past', content: 'RECALL_CHAT_SENTINEL' })]);
+  await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜RECALL_CATALOG_SENTINEL');
+  await writeFile(join(wikiDir, '小林.md'), '这段正文不注入');
+  await writeFile(file, '- 2026-11-05 RECALL_NOTE_SENTINEL\n');
+  return fixture;
+}
+const markers = (request: GenerateOptions) => recall(request).map(message => textOf(message).match(/RECALL_(CHAT|CATALOG|NOTE)_SENTINEL/g));
+
+test('three independent recall messages stand before the new turn, with group privacy in every part', async t => {
+  const { ctx, store, file, open, say, errors } = await seedThree(t);
+  const id = SessionId('three-parts');
+  store.bindChannelSession(JSON.stringify(['qq', 'synthetic', 'group']), id);
+  const agent = await open(id);
+  const first = await say(agent, user('合成新消息'));
+  const parts = recall(first);
+  assert.deepEqual(markers(first), [['RECALL_CHAT_SENTINEL'], ['RECALL_CATALOG_SENTINEL'], ['RECALL_NOTE_SENTINEL']]);
+  assert.ok(parts.every(m => textOf(m).includes(GROUP_PRIVACY)), 'one part can survive without the other two');
+  assert.ok(first.messages.indexOf(parts[2]!) < first.messages.findIndex(m => m.source?.kind === 'user'));
+  assert.equal(kinds(first).at(-1), 'time-context');
+  await writeFile(file, '- 2026-11-06 REBUILT_NOTE\n');
+  const same = await say(agent, user('普通续聊'));
+  assert.deepEqual(recall(same), parts, 'ordinary follow-up reuses the original batch');
+  assert.deepEqual(same.messages.slice(0, first.messages.length), first.messages, 'ordinary follow-up keeps the original prefix');
+
+  await mountCompaction(ctx);
+  assert.ok(await ctx.compaction.compactNow(agent, new AbortController().signal));
+  const compacted = await say(agent, user('压缩后'));
+  assert.equal(recall(compacted).length, 3, 'one complete rebuilt batch');
+  assert.match(textOf(recall(compacted)[2]!), /REBUILT_NOTE/);
+  assert.doesNotMatch(block(compacted), /RECALL_NOTE_SENTINEL/);
+  assert.ok(recall(compacted).every(m => !parts.some(old => old.id === m.id)));
+  assert.deepEqual(errors, []);
+});
+
+for (const scenario of ['partial-live', 'partial-restart', 'complete-restart', 'legacy-restart'] as const) test(`recall batch recovery: ${scenario}`, async t => {
+  const { ctx, say, errors } = await seedThree(t);
+  const id = SessionId('resume-three-parts');
+  let handle = await ctx.agents.create({ sessionId: id, meta: { agentPreset: config.agentPreset }, agentOptions: { provider: 'test', model: 'test' } });
+  const partial = scenario.startsWith('partial');
+  const dispose = ctx.on('agent/pre-step', async (_context, next) => {
+    const decision = await next();
+    if (decision.kind !== 'enter') return decision;
+    if (partial) return { ...decision, messages: decision.messages.filter(m => !(m.source.kind === 'dsh-world-history' && textOf(m).includes('RECALL_CATALOG_SENTINEL'))) };
+    if (scenario === 'legacy-restart') return { ...decision, messages: [
+      createUserMessage({ source: { kind: 'dsh-world-history', form: 'recall', worldId: config.worldId, scope: 'workspace' }, content: [{ type: 'text', text: 'LEGACY_BLOCK_SENTINEL' }] }),
+      ...decision.messages.filter(m => m.source.kind !== 'dsh-world-history'),
+    ] };
+    return decision;
+  }, { prepend: true });
+  const first = await say(handle.agent, user('刷新前')); dispose();
+  const old = recall(first);
+  assert.equal(old.length, partial ? 2 : scenario === 'legacy-restart' ? 1 : 3);
+  if (scenario.endsWith('restart')) {
+    await handle.dispose();
+    handle = await ctx.agents.resume({ resumeSessionId: id, agentOptions: { provider: 'test', model: 'test' } });
+  }
+  const next = await say(handle.agent, user('下一轮'));
+  assert.deepEqual(markers(next), [['RECALL_CHAT_SENTINEL'], ['RECALL_CATALOG_SENTINEL'], ['RECALL_NOTE_SENTINEL']]);
+  if (scenario === 'complete-restart') assert.deepEqual(recall(next), old, 'reuses all three after reload');
+  else assert.ok(recall(next).every(m => !old.some(p => p.id === m.id)), 'partial or old batch is fully replaced, not mixed');
+  assert.deepEqual(errors, []);
+});
+
+test('her alarm opens each turn as it actually is, replaced when it moves, and never archived', async t => {
+  let snapshot: string | undefined = '【我的闹钟】\n下次提醒：2026-12-09 21:00\n留下的念头：回来看看有没有回信。';
+  const { open, say, store, errors } = await world(t, 100, [], () => snapshot);
+  const snapshots = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-alarm-state');
   const home = await open('home');
   const first = await say(home, user('在吗'));
-  assert.deepEqual(kinds(first).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
-  assert.equal(textOf(first.messages.at(-3)!), LOOK_BACK);
-  const second = await say(home, user('还在'));
-  assert.deepEqual(second.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
-  assert.deepEqual(kinds(second).slice(-3), ['dsh-world-look-back', 'user', 'time-context']);
-  const own = await say(home, createUserMessage({ source: { kind: 'dsh-world-life' }, content: [{ type: 'text', text: '【我的时间】到点了' }] }));
-  assert.equal(kinds(own).filter(kind => kind === 'dsh-world-look-back').length, 2, 'her own alarm turn goes without it');
+  assert.deepEqual(kinds(first).slice(-3), ['dsh-world-alarm-state', 'user', 'time-context']);
+  assert.equal(textOf(first.messages.at(-3)!), snapshot);
+
+  const same = await say(home, user('还在'));
+  assert.deepEqual(same.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
+  assert.equal(snapshots(same).length, 1, 'what has not moved is not written a second time');
+
+  snapshot = '【我的闹钟】\n下次提醒：2026-12-09 22:30\n留下的念头：回来看看有没有回信。';
+  const moved = await say(home, user('那我晚点再回来'));
+  assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
+  assert.equal(textOf(snapshots(moved)[0]!), snapshot);
+  assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+
+  const elsewhere = await say(await open('qq'), user('在群里说了句'));
+  assert.equal(textOf(snapshots(elsewhere)[0]!), snapshot, 'every world session reads the same state');
+
+  snapshot = undefined;
+  const gone = await say(home, user('生活线停了'));
+  assert.equal(snapshots(gone).length, 0, 'a stopped life line leaves no stale state behind');
+  assert.doesNotMatch(JSON.stringify(gone.messages), /22:30/);
+
   const archived = (await store.readPage({ limit: 50 })).records.map(record => record.content).join('\n');
   assert.match(archived, /在吗/);
-  assert.doesNotMatch(archived, /笔记中没有的/);
+  assert.ok(!archived.includes('下次提醒'), 'the snapshot is the plugin telling her the state, not something said');
   assert.equal(errors.length, 0, errors.map(e => String((e as { error: Error }).error)).join('\n'));
 });
 

@@ -18,7 +18,6 @@ const HOST_SAMPLE = /^Time sampled(?: while preparing turn \d+, step \d+)?:\s*(\
 const HOLIDAY_REGIONS = new Map([['Asia/Shanghai', 'CN'], ['Asia/Taipei', 'TW']]);
 const NOTICE_NOTE = '这是当前时间，不是消息的发送时间。';
 const UNHURRIED = '我的时间没有限制，不用着急做什么。';
-const REFRESH_INTERVAL_MS = 10 * 60_000;
 const weekdayName = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', weekday: 'long' });
 let holidayCache: { key: string; names: string[] } | undefined;
 
@@ -37,14 +36,6 @@ export function parseHostTimeSample(text: string): { now: Date; zone?: string } 
   const now = new Date(timestamp);
   if (!Number.isFinite(now.getTime())) return undefined;
   return match[2] ? { now, zone: match[2] } : { now };
-}
-
-/** True when elapsed time, clock reversal, or a local hour/day/DST boundary warrants a fresh time block. */
-export function needsTimeRefresh(previousMs: number, currentMs: number, timeZone: string): boolean {
-  if (currentMs < previousMs || currentMs - previousMs >= REFRESH_INTERVAL_MS) return true;
-  const previous = formatLocalTime(new Date(previousMs), timeZone);
-  const current = formatLocalTime(new Date(currentMs), timeZone);
-  return previous.slice(0, 13) !== current.slice(0, 13) || previous.slice(19) !== current.slice(19);
 }
 
 function festivalNames(now: Date, zone: string): string[] {

@@ -51,7 +51,7 @@ function compactRelated(related: PageRelations | undefined) {
  * down (他说「房子」，日记里写的是「两居室」). Measured: with months of diary she took five misses for "never said".
  */
 export const NO_LITERAL_MATCH = '照字面没找到。可以换个词，或者去掉 query，用 kinds 和 from / to 翻那几天的日记和聊天。';
-function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: boolean) {
+function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: unknown, inGroup: boolean) {
   return {
     items: page.items.map(item => ({
       ref: item.ref, time: shownTime(item.time), kind: item.kind, ...(item.kind === 'conversation' ? {} : { title: item.title, timeBasis: item.timeBasis }),
@@ -62,13 +62,14 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: 
       ...(item.matches ? { matches: item.matches.map(({ line, text }) => ({ line, text: shortenArchivedImages(text) })) } : {}),
       ...(item.nextOffset === undefined ? {} : { nextOffset: item.nextOffset, totalChars: item.totalChars }),
       ...(item.missing ? { missing: item.missing } : {}),
+      ...(item.matchedFeeling ? { matchedFeeling: item.matchedFeeling } : {}),
       ...compactRelated(item.related),
     })),
     remaining: page.remaining,
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     ...(page.coverage.state === 'ready' ? {} : { coverage: page.coverage }),
     ...withNote(
-      !page.items.length && query ? NO_LITERAL_MATCH : undefined,
+      !page.items.length ? (feeling ? '没找到对应的日记感受索引，可以换个线索，不必硬找。' : query ? NO_LITERAL_MATCH : undefined) : undefined,
       page.coverage.state === 'partial' ? '有些来源没能读到，这次结果可能不全。' : undefined,
       page.nextCursor ? `还有 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找。` : undefined,
       page.items.some(item => item.nextOffset !== undefined) ? '想接着读截断的那条原话，用 memory_read，带上它的 ref，把 nextOffset 填进 offset。' : undefined,
@@ -110,22 +111,29 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
   return [
     defineTool({
       name: 'memory_find',
-      description: '翻找以前的聊天、日记和认识页。`query` 填 1 到 5 个空格隔开的词；想按时间或种类翻看，可以不填词。要看整段原话时用 memory_read。',
+      description: [
+        'Search past conversations, diary entries, and wiki pages. ',
+        'When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. ',
+        'Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. ',
+        'Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. ',
+        'Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
+      ].join(''),
       parameters: {
-        query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
-        linkedTo: { type: 'string' }, order: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' },
+        query: { type: 'string' }, feeling: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
+        role: { type: 'string', enum: ['user', 'assistant'], description: 'Filter chat by role; user includes other group participants.' },
+        linkedTo: { type: 'string' }, order: { type: 'string' }, cursor: { type: 'string' },
       },
       output,
       execute: async input => {
-        const { sourceId, query, cursor, order } = input as Record<string, unknown>;
-        const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, inGroup());
-        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && findOrder(order) === 'newest') session.looked?.(sourceId);
+        const { sourceId, query, feeling, cursor, order, role } = input as Record<string, unknown>;
+        const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, feeling, inGroup());
+        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !feeling && !cursor && !role && findOrder(order) === 'newest') session.looked?.(sourceId);
         return JSON.stringify(found);
       },
     }),
     defineTool({
       name: 'memory_read',
-      description: '按 memory_find 给的 ref 读原话；后面还有内容时，结果里会提示怎么接着读。',
+      description: 'Read original text by a ref returned from memory_find; if more text remains, the result indicates how to continue reading.',
       parameters: { ref: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
@@ -136,7 +144,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     // Her own pages by the name she gave them: the catalog she sees names them, and a name needs no ref first.
     ...service.wiki.dir ? [defineTool({
       name: 'wiki_open',
-      description: '按页名打开一页认识，看看当时写了什么、连着哪些页。',
+      description: 'Open a wiki page by title to read its content and linked pages.',
       parameters: { title: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
@@ -147,7 +155,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     // A picture in memory is one line naming the stored object; the line itself is what brings it back, so nothing is looked up.
     defineTool({
       name: 'memory_image',
-      description: '再看一眼记忆里的一张图片。记忆里的图片是一整段 [图片 sha256:… image/jpeg 宽×高 多少字节]，把那一整段从 [ 到 ] 原样填进 image。图片会附在下一条消息里。',
+      description: 'View an image from memory again. Pass the full "[图片 sha256:… image/jpeg W×H N bytes]" marker verbatim from [ through ] as image; the image is attached to the next message.',
       parameters: { image: { type: 'string', required: true } },
       output,
       execute: async ({ image }, context) => {
@@ -163,7 +171,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: '记下次开口前想先知道的事。一条只写一件，不超过 200 字；事情变了就补一条新的，写明以新的为准。',
+    description: 'Leave timestamped notes for yourself. Keep ideas you want to revisit, unfinished things, or your thoughts and feelings. Promises and updates about your partner are welcome too. Write one item per entry (up to 200 characters). When something changes, add a new entry stating it supersedes the old one.',
     parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {

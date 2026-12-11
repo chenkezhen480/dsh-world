@@ -13,7 +13,7 @@ test('the client registers the world console settings section under the bundle i
   runInNewContext(source, { fetch: (url: string) => { fetched.push(url); return reply(); }, window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
   assert.equal(loaded?.id, 'dsh-world');
   const plugin = loaded!.factory(name => { assert.equal(name, 'react'); return react; });
-  assert.deepEqual([...plugin.inject], ['slots']); // spread: the array comes from the vm realm
+  assert.deepEqual([...plugin.inject], ['slots', 'sessions']); // spread: the array comes from the vm realm
   const registered: { meta: Record<string, unknown>; render: () => { type: unknown } }[] = [];
   plugin.apply({ slots: { inject: (_name: string, register: () => unknown) => register(), register: (meta: Record<string, unknown>, render: () => { type: unknown }) => { registered.push({ meta, render }); return () => {}; } } });
   assert.deepEqual({ ...registered[0].meta }, { name: 'settings.section', id: 'world-console', order: 28, label: '世界控制台' });
@@ -154,6 +154,111 @@ test('the diary card replaces each date page and still opens an older entry by d
   assert.ok(render().some(el => el.children.includes('还没有日记')));
 });
 
+test('the activity table pages ten rows at a time, holds its page on refresh and resets on a filter change', async () => {
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  type Row = { callId: string; time: string; tool: string; summary: string; status: string };
+  const slots: unknown[] = [], effects: (() => void)[] = [], requests: string[] = [];
+  let at = 0, rows: Row[] = [], fail = false;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const index = at++;
+      if (!(index in slots)) slots[index] = init;
+      return [slots[index], (value: unknown) => { slots[index] = typeof value === 'function' ? (value as (current: unknown) => unknown)(slots[index]) : value; }];
+    },
+    useRef(current: unknown) { const index = at++; return slots[index] ??= { current }; },
+    useEffect(effect: () => void, deps: unknown[]) {
+      const index = at++, previous = slots[index] as unknown[] | undefined;
+      if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+      slots[index] = deps;
+    },
+  };
+  let loaded: { factory: (require: () => unknown) => { __test(id: string): { Activity(props: { days: string[]; zone: string; tick: number }): unknown } } } | undefined;
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string) => {
+      requests.push(url.split('/console/')[1]!);
+      return fail ? { ok: false, status: 500, json: async () => ({ error: '读取坏了' }) } : { ok: true, json: async () => rows };
+    },
+  });
+  const { Activity } = loaded!.factory(() => react).__test('fish');
+  const makeRows = (count: number) => Array.from({ length: count }, (_, i) => ({ callId: `c${i}`, time: '2026-12-09T10:00:00Z', tool: `tool-${i}`, summary: `摘要 ${i}`, status: 'ok' }));
+  const days = ['2026-12-09', '2026-12-08'];
+  const nodes = (node: unknown): Element[] => {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== 'object') return [];
+    const el = node as Element;
+    return [el, ...el.children.flatMap(nodes)];
+  };
+  const render = (tick = 0) => { at = 0; return nodes(Activity({ days, zone: 'UTC', tick })); };
+  const button = (label: string) => render().find(el => el.type === 'button' && el.children[0] === label);
+  const click = (label: string) => (button(label)!.props!.onClick as () => void)();
+  const flush = async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); };
+  const trs = (tree: Element[]) => tree.filter(el => el.type === 'tr');
+  const summaryCells = (tree: Element[]) => tree.filter(el => el.type === 'td' && typeof el.props?.title === 'string').map(el => el.props!.title);
+  const pageLine = (tree: Element[]) => String(tree.find(el => el.type === 'span' && String(el.children[0] ?? '').startsWith('共 '))?.children[0] ?? '');
+
+  rows = makeRows(25);
+  render(); await flush();
+  let tree = render();
+  assert.equal(trs(tree).length, 10, 'one page is ten rows');
+  assert.match(pageLine(tree), /共 25 条 · 第 1 \/ 3 页/);
+  assert.deepEqual(summaryCells(tree), rows.slice(0, 10).map(row => row.summary), 'newest first, as the route returns them');
+  assert.equal(button('上一页')!.props!.disabled, true, 'the first page has no previous page');
+  assert.equal(button('下一页')!.props!.disabled, false);
+
+  click('下一页');
+  tree = render();
+  assert.equal(trs(tree).length, 10);
+  assert.deepEqual(summaryCells(tree), rows.slice(10, 20).map(row => row.summary), 'the next page replaces the table, never appends');
+  assert.match(pageLine(tree), /第 2 \/ 3 页/);
+  click('下一页');
+  tree = render();
+  assert.equal(trs(tree).length, 5, 'a last page shorter than ten still shows what is left');
+  assert.deepEqual(summaryCells(tree), rows.slice(20).map(row => row.summary));
+  assert.match(pageLine(tree), /第 3 \/ 3 页/);
+  assert.equal(button('下一页')!.props!.disabled, true, 'the last page has no next page');
+
+  render(1); await flush();
+  tree = render(1);
+  assert.match(pageLine(tree), /第 3 \/ 3 页/, 'an automatic refresh keeps the page being read');
+
+  rows = makeRows(15);
+  render(2); await flush();
+  tree = render(2);
+  assert.equal(trs(tree).length, 5);
+  assert.match(pageLine(tree), /共 15 条 · 第 2 \/ 2 页/, 'when the page falls past the data, it lands on the last valid page');
+
+  (tree.find(el => el.type === 'select')!.props!.onChange as (e: unknown) => void)({ target: { value: '2026-12-08' } });
+  render(2); await flush();
+  tree = render(2);
+  assert.match(pageLine(tree), /第 1 \/ 2 页/, 'a new day starts at the first page');
+  assert.match(requests.at(-1)!, /activity\?day=2026-12-08/);
+
+  click('下一页');
+  tree = render(2);
+  assert.match(pageLine(tree), /第 2 \/ 2 页/);
+  (tree.find(el => el.type === 'input')!.props!.onChange as (e: unknown) => void)({ target: { checked: true } });
+  render(2); await flush();
+  tree = render(2);
+  assert.match(pageLine(tree), /第 1 \/ 2 页/, 'the outside-only filter starts at the first page');
+  assert.match(requests.at(-1)!, /activity\?day=2026-12-08&outside=1/);
+
+  rows = [];
+  render(3); await flush();
+  tree = render(3);
+  assert.equal(trs(tree).length, 0);
+  assert.match(pageLine(tree), /共 0 条 · 第 1 \/ 1 页/);
+  assert.equal(button('上一页')!.props!.disabled, true);
+  assert.equal(button('下一页')!.props!.disabled, true);
+
+  fail = true;
+  render(4); await flush();
+  tree = render(4);
+  assert.ok(tree.some(el => String(el.children[0] ?? '').includes('读取失败：读取坏了')));
+  assert.match(pageLine(tree), /共 0 条 · 第 1 \/ 1 页/);
+});
+
 test('WeChat and QQ controls open on separate pages and stay out of the overview', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: unknown[] = [];
@@ -208,18 +313,18 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   at = 0;
   states[0] = 'qq';
   assert.match(text(ui.View({ snap: stopped, refresh })), /QQ.*未开启/);
-  // Her computer page: the browser card, and below it the inbox settings, even before her use of the computer is on.
-  const inbox = { ignore: ['conhost'], custom: false, told: [] };
-  const modules = { wechat: nothing, qq: nothing, computer: nothing, desktop: { available: true, enabled: false, running: false, inbox }, cottage: nothing, foreground: nothing };
+  const inbox = { available: true, enabled: false, running: false, mode: 'blocklist', ignore: ['conhost'], allow: [], custom: false, told: [] };
+  const modules = { wechat: nothing, qq: nothing, computer: nothing, desktop: nothing, inbox, cottage: nothing, foreground: nothing };
   at = 0;
   states[0] = 'computer';
   const page = nodes(ui.View({ snap: { ...stopped, modules }, refresh }));
   assert.ok(page.some(node => node.type === 'button' && text(node) === '我的电脑'), 'the tab is named for the whole computer');
-  const card = page.find(node => node.type === ui.Inbox);
-  assert.ok(card, 'the inbox settings live on her computer page');
-  assert.deepEqual([card.props!.inbox, card.props!.listening, card.props!.onSaved], [inbox, false, refresh]);
+  assert.ok(!page.some(node => node.type === ui.Inbox), 'the computer page does not render the inbox');
   at = 0;
-  assert.ok(!nodes(ui.View({ snap: { ...stopped, modules: { ...modules, desktop: { ...modules.desktop, available: false, reason: '我用电脑目前只支持 Windows。' } } }, refresh })).some(node => node.type === ui.Inbox), 'no inbox where she cannot use the computer');
+  states[0] = 'inbox';
+  const card = nodes(ui.View({ snap: { ...stopped, modules }, refresh })).find(node => node.type === ui.Inbox);
+  assert.ok(card, 'the inbox settings have their own page even when the desktop is unavailable');
+  assert.deepEqual([card.props!.inbox, card.props!.onSaved], [inbox, refresh]);
 });
 
 test('workspace permissions render host options, preserve dirty drafts on polls and save the selected value with errors shown', async () => {
@@ -648,6 +753,10 @@ test('the archive tab builds its query in the configured zone, drops a late answ
   const query = new URLSearchParams(t.memoryQuery(filters, 'Asia/Seoul', 'CUR'));
   assert.deepEqual(Object.fromEntries(query), { query: '潮汐', kinds: 'diary,self', from: '2026-10-22T15:00:00.000Z', to: '2026-10-23T15:00:00.000Z', sourceId: 'self', order: 'oldest', limit: '20', cursor: 'CUR' });
   assert.equal(new URLSearchParams(t.memoryQuery({ query: '', kinds: [], order: 'newest' }, 'UTC')).toString(), 'limit=20');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(t.memoryQuery({ ...filters, role: 'assistant' }, 'Asia/Seoul', 'CUR'))), {
+    query: '潮汐', role: 'assistant', from: '2026-10-22T15:00:00.000Z', to: '2026-10-23T15:00:00.000Z', sourceId: 'self', order: 'oldest', limit: '20', cursor: 'CUR',
+  });
+
 
   const guard = t.latest(); const seen: string[] = [];
   const first = t.searchMemory(guard, 'memory/find', 'query=old', b => seen.push('old:' + JSON.stringify(b)), e => seen.push('old-error:' + e.message));
@@ -668,7 +777,7 @@ test('the archive tab builds its query in the configured zone, drops a late answ
   assert.ok(!seen.some(entry => entry.startsWith('read:')));
 });
 
-test('the inbox list on her computer page saves each change at once and offers the names she was told (#61)', async () => {
+test('the inbox console controls the switch, mode and both lists independently', async () => {
   type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
   const states: unknown[] = [];
   let at = 0, refreshed = 0, error = '';
@@ -692,39 +801,93 @@ test('the inbox list on her computer page saves each change at once and offers t
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
   const off = { available: false, enabled: false, running: false };
-  let inbox = { ignore: ['conhost', 'msrdc'], custom: false, told: ['远程桌面', 'MSRDC', 'Microsoft Edge'] }, enabled = true, tree: El[] = [];
-  const render = () => { at = 0; tree = expand(Inbox({ inbox, listening: enabled, onSaved: () => { refreshed++; } })); };
+  let inbox = { available: true, enabled: true, running: true, mode: 'blocklist', allow: [] as string[], ignore: ['conhost', 'msrdc'], custom: false, told: ['远程桌面', 'MSRDC', 'Microsoft Edge'] }, tree: El[] = [];
+  const render = () => { at = 0; tree = expand(Inbox({ inbox, onSaved: () => { refreshed++; } })); };
   const button = (label: string | RegExp) => tree.find(el => el.type === 'button' && (typeof label === 'string' ? text(el) === label : label.test(text(el))))!;
   const settle = async () => { await new Promise(setImmediate); render(); };
   at = 0;
-  const switches = text(expand(Modules({ running: true, modules: { wechat: off, qq: off, computer: { available: true, enabled: true, running: true }, desktop: { available: true, enabled: true, running: true, inbox }, foreground: off } })));
-  assert.match(switches, /我用电脑 · 后台模式[^]*不理会哪些程序在「我的电脑」页里改/);
+  const switches = text(expand(Modules({ running: true, modules: { wechat: off, qq: off, computer: off, desktop: off, inbox, foreground: off } })));
+  assert.match(switches, /我用电脑 · 这台电脑用不了[^]*信箱 · 运行中/);
   assert.doesNotMatch(switches, /信箱不理会这些程序/, 'the 接入 card keeps the switches only');
   render();
-  assert.match(text(tree), /^信箱我用电脑时，信箱替我看任务栏/);
-  assert.match(text(tree), /信箱不理会这些程序[^]*conhost×msrdc×[^]*最近报过：不再报「远程桌面」不再报「Microsoft Edge」[^]*默认的是 Windows 自己的程序/, 'a told name already left out, in any case, is not offered');
+  assert.match(text(tree), /^信箱监听中关闭信箱/);
+  assert.match(text(tree), /信箱不理会这些程序[^]*conhost×msrdc×[^]*最近报过：不再报「远程桌面」不再报「Microsoft Edge」/, 'a told name already left out, in any case, is not offered');
   assert.equal(tree.some(el => el.type === 'button' && text(el) === '恢复默认'), false, 'nothing to go back to while it is the default');
   button('不再报「远程桌面」').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/inbox-ignore', body: { names: ['conhost', 'msrdc', '远程桌面'] } });
-  assert.match(text(tree), /存好了：信箱不再报「远程桌面」/); assert.equal(refreshed, 1);
-  inbox = { ignore: ['conhost', 'msrdc', '远程桌面'], custom: true, told: ['远程桌面'] }; render();
+  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/inbox', body: { ignore: ['conhost', 'msrdc', '远程桌面'] } });
+  assert.match(text(tree), /信箱不再报「远程桌面」/); assert.equal(refreshed, 1);
+  inbox = { ...inbox, ignore: ['conhost', 'msrdc', '远程桌面'], custom: true, told: ['远程桌面'] }; render();
   assert.doesNotMatch(text(tree), /最近报过/);
   button('×').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: ['msrdc', '远程桌面'] }, '× takes out that one name');
+  assert.deepEqual(requests.at(-1)!.body, { ignore: ['msrdc', '远程桌面'] }, '× takes out that one name');
   tree.find(el => el.type === 'input')!.props!.onChange({ target: { value: ' Mem Reduct ' } }); render();
   tree.find(el => el.type === 'input')!.props!.onKeyDown({ key: 'Enter' }); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: ['conhost', 'msrdc', '远程桌面', 'Mem Reduct'] });
+  assert.deepEqual(requests.at(-1)!.body, { ignore: ['conhost', 'msrdc', '远程桌面', 'Mem Reduct'] });
   assert.equal(tree.find(el => el.type === 'input')!.props!.value, '', 'the box empties once added');
   const before = requests.length;
   tree.find(el => el.type === 'input')!.props!.onChange({ target: { value: 'MSRDC' } }); render();
   button('加上').props!.onClick(); render();
   assert.equal(requests.length, before, 'a name already there is not sent again'); assert.match(text(tree), /「MSRDC」已经在名单里/);
   button('恢复默认').props!.onClick(); await settle();
-  assert.deepEqual(requests.at(-1)!.body, { names: null });
+  assert.deepEqual(requests.at(-1)!.body, { ignore: null });
   error = 'names 必须是名字列表'; button('恢复默认').props!.onClick(); await settle();
   assert.match(text(tree), /保存失败：names 必须是名字列表/);
-  enabled = false; render();
-  assert.match(text(tree), /「我用电脑」关着，信箱现在没在听[^]*信箱不理会这些程序/, 'off: it says the inbox is not listening, and the list can still be set');
+  error = '';
+  button('白名单').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { mode: 'allowlist' });
+  button('关闭信箱').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1), { url: '/dsh-world/worlds/fish/console/modules', body: { inbox: false } });
+  inbox = { ...inbox, mode: 'allowlist', enabled: false, running: false }; render();
+  assert.match(text(tree), /已关闭开启信箱[^]*名单为空，信箱不会报告任何程序/);
+  button('允许「远程桌面」').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { allow: ['远程桌面'] });
+  button('开启信箱').props!.onClick(); await settle();
+  assert.deepEqual(requests.at(-1)!.body, { inbox: true });
+});
+
+test('the world prompt editor displays and saves each injection limit independently', async () => {
+  type Element = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: any[] = [], effects: (() => void)[] = [];
+  let at = 0, mounted = false, component!: (props: object) => unknown;
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]) => ({ type, props, children }),
+    useState(value: any) {
+      const index = at++;
+      if (!(index in states)) states[index] = value;
+      return [states[index], (next: any) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+    },
+    useEffect(effect: () => void) { if (!mounted) effects.push(effect); },
+    useRef: (value: unknown) => ({ current: value }),
+  };
+  const writes: { url: string; body: unknown }[] = [];
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    fetch: async (url: string, options: { method?: string; body?: string }) => {
+      if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, ...JSON.parse(options.body!) } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200, wikiCatalogMaxChars: 3000 } };
+    },
+    window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
+  });
+  const elements = (node: unknown): Element[] => Array.isArray(node) ? node.flatMap(elements) : node && typeof node === 'object' ? [node as Element, ...(node as Element).children.flatMap(elements)] : [];
+  const render = () => { at = 0; return elements(component({})); };
+  const flush = () => new Promise(setImmediate);
+  render(); mounted = true; for (const effect of effects) effect(); await flush();
+  const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
+  assert.equal(input.props!.value, '7200');
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  input.props!.onChange({ target: { value: '3200' } });
+  render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes, [{ url: '/dsh-world/worlds/fish/console/self-limit', body: { selfMaxChars: 3200 } }]);
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
+  const wikiForm = () => render().find(el => el.type === 'form' && elements(el).some(child => child.props?.['aria-label'] === '「认识目录」注入上限（字）'))!;
+  const wikiInput = () => elements(wikiForm()).find(el => el.type === 'input')!;
+  assert.equal(wikiInput().props!.value, '3000');
+  wikiInput().props!.onChange({ target: { value: '2400' } });
+  wikiForm().props!.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(writes.at(-1), { url: '/dsh-world/worlds/fish/console/wiki-catalog-limit', body: { wikiCatalogMaxChars: 2400 } });
+  assert.equal(wikiInput().props!.value, '2400');
+  assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
 });
 
 test('the world prompt editor displays and saves the current world self injection limit', async () => {
@@ -761,57 +924,6 @@ test('the world prompt editor displays and saves the current world self injectio
   await flush();
   assert.deepEqual(writes, [{ url: '/dsh-world/worlds/fish/console/self-limit', body: { selfMaxChars: 3200 } }]);
   assert.equal(render().find(el => el.type === 'input')!.props!.value, '3200');
-});
-
-test('her own templates are compared with the shipped ones: a section she lacks, a variable hers does not use, and the shipped words to copy', async () => {
-  const source = await readFile('client/index.js', 'utf8');
-  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { TemplateGaps: unknown } } } | undefined;
-  const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
-  runInNewContext(source, { fetch: () => Promise.reject(new Error('no fetch')), window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
-  const { TemplateGaps } = loaded!.factory(() => react).__test('fish');
-  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
-  const text = (node: unknown): string => {
-    if (node == null || typeof node === 'boolean') return '';
-    if (Array.isArray(node)) return node.map(text).join('');
-    if (typeof node !== 'object') return String(node);
-    const el = node as El;
-    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
-    return text(el.children);
-  };
-  const render = (props: object) => text(react.createElement(TemplateGaps, { title: '对照', note: '只是提醒', ...props }));
-  assert.match(render({ gaps: [{ heading: '认识', text: '{{#wikiDir}}\n## 认识\n…\n{{/wikiDir}}' }] }), /^对照只是提醒「认识」 自带有这一段，你的没有\{\{#wikiDir\}\}\n## 认识/);
-  assert.match(render({ gaps: [{ heading: '每日回顾', missing: ['wikiDir', 'activity'], text: '## 每日回顾\n…' }] }), /「每日回顾」 自带的用到了 \{\{wikiDir\}\}、\{\{activity\}\}，你的没有## 每日回顾/);
-  assert.match(render({ gaps: [{ heading: '我', renamed: { from: '我是谁', note: '「我是谁」这一段现在叫「我」。' }, text: '## 我\n…' }] }), /「我」 改了名，你的还叫「我是谁」：「我是谁」这一段现在叫「我」。## 我/);
-  assert.equal(render({ gaps: [] }), '对照和插件自带的没有差距。');
-  assert.equal(render({ error: '读不了 alarm.md：坏了' }), '对照读不了 alarm.md：坏了', 'an unreadable file says so, never "no gaps"');
-});
-
-test('handing the gaps to her: a button for what is ticked, nothing while she is away, and what she changed with a way back', async () => {
-  const source = await readFile('client/index.js', 'utf8');
-  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { PromptMerge: unknown } } } | undefined;
-  const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
-  runInNewContext(source, { fetch: () => Promise.reject(new Error('no fetch')), window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
-  const { PromptMerge } = loaded!.factory(() => react).__test('fish');
-  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
-  const expand = (value: unknown): El[] => {
-    if (Array.isArray(value)) return value.flatMap(expand);
-    if (!value || typeof value !== 'object') return [];
-    const el = value as El;
-    return typeof el.type === 'function' ? expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
-  };
-  const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  const render = (props: object) => expand(react.createElement(PromptMerge, { ids: ['world:认识', 'alarm:每日回顾'], picked: (id: string) => id !== 'alarm:每日回顾', running: true, ...props }));
-  const ask = (tree: El[]) => tree.find(el => el.type === 'button' && /交给我融进去/.test(text(el)))!;
-  const idle = render({ merge: { status: 'idle' } });
-  assert.equal(text(ask(idle)), '交给我融进去（1 处）'); assert.equal(ask(idle).props!.disabled, false);
-  assert.match(text(idle), /「大事先问」这类规矩我也能改到/, 'the risk of the choice made is said where it is pressed');
-  const away = render({ merge: { status: 'idle' }, running: false });
-  assert.equal(ask(away).props!.disabled, true); assert.match(text(away), /世界开始后才能交给我/);
-  assert.equal(ask(render({ merge: { status: 'merging' } })).props!.disabled, true);
-  const done = render({ merge: { status: 'done', message: '我改了 1 处', undoable: true, changes: [{ file: 'W/world-prompt.md', sections: [{ heading: '认识', kind: 'added', after: '## 认识\n…' }] }] } });
-  assert.match(text(done), /我改了 1 处[^]*W\/world-prompt\.md新加「认识」现在：\n## 认识/);
-  assert.ok(done.some(el => el.type === 'button' && text(el) === '撤销这次融合'));
-  assert.ok(!render({ merge: { status: 'failed', message: '读不通' } }).some(el => el.type === 'button' && text(el) === '撤销这次融合'), 'a failed merge was put back already');
 });
 
 test('the world switcher stays visible beside add-world inside the header and remembers the last selected world', async () => {
@@ -874,7 +986,7 @@ test('the world switcher stays visible beside add-world inside the header and re
 
   const plugin = loaded!.factory(() => react);
   let settingsRender: (() => unknown) | undefined;
-  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (_m: unknown, r: () => unknown) => { settingsRender = r; return () => {}; } } });
+  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (meta: { name: string }, r: () => unknown) => { if (meta.name === 'settings.section') settingsRender = r; return () => {}; } } });
 
   const expand = (node: unknown, path = 'root'): El[] => {
     if (node == null || typeof node !== 'object' || typeof node === 'boolean') return [];
@@ -945,4 +1057,85 @@ test('the world switcher stays visible beside add-world inside the header and re
   storage.set('dsh-world.selected', 'deleted-world');
   const tree4 = await renderRoot();
   assert.equal(tree4.find(el => el.type === 'select' && String(el.props?.className).includes('dw-world-select'))!.props!.value, 'fish');
+});
+
+test('cottage and memory use native mode-adjacent slots and send only to a matching fresh home', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  type TestHooks = { sendCottagePrompt(binding: unknown, worldId: string, text: string, canSend: () => boolean): Promise<void>; cottageTranscript(entries: unknown[]): unknown[] };
+  let renderStates: unknown[] = [];
+  const react = {
+    createElement: (type: unknown, props: Element['props'], ...children: unknown[]): Element => ({ type, props, children }),
+    useState: (x: unknown) => [renderStates.length ? renderStates.shift() : x, () => {}],
+    useRef: (current: unknown) => ({ current }), useEffect: () => {},
+  };
+  const render = (node: Element, ...states: unknown[]) => {
+    renderStates = states;
+    try { return (node.type as (props: unknown) => Element)(node.props); }
+    finally { renderStates = []; }
+  };
+  let plugin!: { apply(ctx: unknown): void; __test(worldId: string): TestHooks };
+  let currentHome: string | null = 'home-b', allow = true;
+  const requests: string[] = [];
+  runInNewContext(source, { fetch: async (url: string) => {
+    requests.push(url);
+    return { ok: true, json: async () => ({ running: true, homeSessionId: currentHome }) };
+  }, window: { __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } } } });
+  const registered: Record<string, { meta: Record<string, unknown>; render: () => Element }> = {};
+  plugin.apply({ slots: { inject: (_: string, load: () => void) => load(), register: (meta: Record<string, unknown>, render: () => Element) => { registered[String(meta.name)] = { meta, render }; return () => {}; } } });
+  for (const slot of ['conversation.hero.options', 'conversation.session.header.actions']) {
+    assert.ok(registered[slot], `slot ${slot} must be registered`);
+    const node = registered[slot].render();
+    const buttons = (node.type as (props: unknown) => Element)(node.props).children.filter(Boolean) as Element[];
+    assert.equal(buttons[0].children.at(-1), '小屋');
+    assert.equal(buttons[1].children.at(-1), '记忆');
+    for (const button of buttons.slice(0, 2)) {
+      const icon = button.children[0] as Element;
+      assert.equal(icon.type, 'svg');
+      assert.equal(icon.props?.['aria-hidden'], 'true');
+      assert.equal(icon.props?.focusable, 'false');
+    }
+    assert.equal(buttons[1].props?.disabled, undefined);
+    assert.equal(buttons[1].props?.['aria-haspopup'], 'dialog');
+  }
+  assert.equal(registered['shell.overlay']?.meta.id, 'dsh-world-cottage-unbound');
+  const header = registered['conversation.session.header.actions'].render();
+  const memory = render(header, 'memory').children.at(-1) as Element;
+  const selected = { id: 'world-b', ids: ['world-a', 'world-b'] };
+  const memoryPage = render(memory, selected);
+  assert.match(String((memoryPage.children[1] as Element).props?.src), /\/world-b\/memory-starmap\/$/);
+  const memoryFooter = memoryPage.children.at(-1) as Element;
+  assert.equal(memoryFooter.props?.key, 'chat-world-b', 'world switches reset the previous chat and draft');
+  assert.notEqual(memoryFooter.props?.key, (memoryPage.children[1] as Element).props?.key, 'distinct keys remove both old world panes');
+  const homeView = { name: '小鱼', running: true, homeSessionId: 'home-b' };
+  const chat = render(memoryFooter, homeView).children[0] as Element;
+  assert.deepEqual({ world: chat.props?.worldId, home: chat.props?.homeId, compact: chat.props?.compact }, { world: 'world-b', home: 'home-b', compact: true });
+  const offline = render(memoryFooter, { ...homeView, running: false }).children[0] as Element;
+  assert.equal(offline.props?.homeId, null);
+  const { sendCottagePrompt, cottageTranscript } = plugin.__test('world-b');
+  const sent: unknown[] = [];
+  const binding = { sessionId: 'home-b', session: { prompt: async (parts: unknown, mode: string) => {
+    sent.push(JSON.stringify({ parts, mode }));
+    return allow ? { ok: true } : { ok: false, error: { message: 'Permission denied' } };
+  } } };
+  await sendCottagePrompt(binding, 'world-b', '你好', () => true);
+  assert.equal(requests[0], '/dsh-world/worlds/world-b/console/cottage-view');
+  assert.deepEqual(sent.map(x => JSON.parse(String(x))), [{ parts: [{ type: 'text', text: '你好' }], mode: 'queue' }]);
+  currentHome = 'another-home';
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '不要发串', () => true), /家会话已变更/);
+  currentHome = null;
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '也不能发', () => true), /家会话/);
+  currentHome = 'home-b';
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '已离开小屋', () => false), /已切换|已关闭/);
+  assert.equal(sent.length, 1);
+  allow = false;
+  await assert.rejects(sendCottagePrompt(binding, 'world-b', '被宿主拒绝', () => true), /Permission denied/);
+  const text = (value: string) => [{ type: 'text', text: value }];
+  const entry = (type: string, data: unknown, seq: number) => ({ type: 'event', event: { type, seq, data } });
+  const result = cottageTranscript([
+    entry('user/message', { source: { kind: 'prompt' }, content: text('内部提示勿显示') }, 1),
+    entry('user/message', { source: { kind: 'user' }, content: text('你好') }, 2),
+    entry('assistant/message', { message: { content: [...text('你好呀'), { type: 'reasoning', text: '思考勿显示' }] } }, 3),
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ seq: 2, role: 'user', text: '你好' }, { seq: 3, role: 'assistant', text: '你好呀' }]);
 });

@@ -11,7 +11,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUserMessage, isAgentLoopRequest, LlmAdapter, LlmError, ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
-import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session';
+import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
@@ -234,16 +234,19 @@ for (const restart of ['same', 'other-scope', 'cold'] as const) test(`a DSH rest
   }
 });
 
-test('a session starts with her wiki catalog before the recent chat, never a page body, and keeps it until the next refresh', async t => {
+test('a session keeps its wiki and diary catalogs until the next memory refresh', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
   hostTime(ctx);
   const wikiDir = join(root, 'room', '认识'); await mkdir(wikiDir, { recursive: true });
+  const diaryDir = join(root, '日记'); await mkdir(diaryDir);
   await writeFile(join(wikiDir, '小林.md'), 'PAGE_BODY_SENTINEL 第一次见他觉得有点冷淡');
   await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜几次相处');
+  const diary = join(diaryDir, '2026-10-23.md');
+  await writeFile(diary, '# 2026-10-23\n## 夜航街机\nDIARY_BODY_SENTINEL 不注入正文\n### 夜市\n补记');
   const store = createArchiveStore({ ...config, root });
   const { createMemory } = await import('../src/memory.ts');
-  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir }, visible: () => true });
+  const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir, diaryDir }, visible: () => true });
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const open = async (id: string) => (await ctx.agents.create({ sessionId: SessionId(id), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -253,18 +256,20 @@ test('a session starts with her wiki catalog before the recent chat, never a pag
   first.followup(user('小林最近怎么样')); await first.whenIdle();
   const blocks = recall(requests.at(-1)!);
   assert.equal(blocks.length, 1, 'nothing archived yet: the catalog alone makes the block');
-  assert.match(textOf({ messages: blocks } as GenerateOptions), /^【我写过的认识】[\s\S]*<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>$/);
-  assert.doesNotMatch(textOf(requests.at(-1)!), /PAGE_BODY_SENTINEL/, 'a name in her message pulls in no page');
+  assert.match(textOf({ messages: blocks } as GenerateOptions), /^【我写过的认识】[\s\S]*<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>\n\n【最近的日记】[^\n]*\n- 2026-10-23：夜航街机 \/ 夜市$/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /PAGE_BODY_SENTINEL|DIARY_BODY_SENTINEL/);
   await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜改过的目录');
+  await writeFile(diary, '日期：2026-10-23\n修改后散文开头，记录这天的小事和市场。\n这一整段不需要标题。');
   first.followup(user('再说说小林')); await first.whenIdle();
   assert.deepEqual(recall(requests.at(-1)!).map(message => message.id), blocks.map(message => message.id), 'the same catalog until the next refresh');
-  assert.doesNotMatch(textOf(requests.at(-1)!), /改过的目录/);
+  assert.doesNotMatch(textOf(requests.at(-1)!), /改过的目录|修改后散文开头/);
 
   await store.commitRecords([record('wiki-seed', { content: 'CHAT_SEED_LINE' })]);
   const second = await open('wiki-second');
   second.followup(user('早')); await second.whenIdle();
   const both = textOf({ messages: recall(requests.at(-1)!) } as GenerateOptions);
-  assert.ok(both.indexOf('改过的目录') >= 0 && both.indexOf('改过的目录') < both.indexOf('CHAT_SEED_LINE'), 'a new session reads the catalog as it is now, ahead of the chat');
+  assert.ok(both.indexOf('CHAT_SEED_LINE') >= 0 && both.indexOf('CHAT_SEED_LINE') < both.indexOf('改过的目录'), 'a new session reads the current catalog after chat');
+  assert.match(both, /【最近的日记】[^\n]*\n- 2026-10-23：修改后散文开头，记录这天的小事和市场$/m, 'a headingless diary skips the date line and uses the first 18 characters');
   assert.deepEqual(world.faults(), []); assert.deepEqual(errors, []);
 });
 
@@ -275,13 +280,13 @@ test('a wiki that cannot be read is a fault and leaves the recent chat in the bl
   await store.commitRecords([record('wiki-fault-seed', { content: 'CHAT_STILL_HERE' })]);
   const { createMemory } = await import('../src/memory.ts');
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir: join(root, 'wiki') }, visible: () => true });
-  const memory = { ...real, wiki: { ...real.wiki, catalog: async () => { throw new Error('磁盘读不了'); } } };
+  const memory = { ...real, catalogs: async () => ({ wiki: { failure: '磁盘读不了' }, diary: {} }) };
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('wiki-fault'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   agent.followup(user('早')); await agent.whenIdle();
   assert.match(textOf(requests.at(-1)!), /CHAT_STILL_HERE/);
-  assert.ok(world.faults().some(fault => /认识页的目录没能读出来：磁盘读不了/.test(fault)), world.faults().join('|'));
+  assert.ok(world.faults().some(fault => /认识页没能全部读到：磁盘读不了/.test(fault)), world.faults().join('|'));
 });
 
 test('memory refresh in a long history lands the fresh block at the tail, not where the old block sat (#21)', async t => {
@@ -541,7 +546,7 @@ test('works as installed: with no config the standard preset gets the world prom
   const plugin = ctx.plugin(worldPlugin, {}); cleanup.push(() => plugin.dispose()); await plugin.await();
   const standard = await ctx.agents.create({ sessionId: SessionId('installed'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   standard.agent.followup(user('第一次见面')); await standard.agent.whenIdle();
-  assert.match(systemOf(requests[0]!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。[\s\S]*## 我\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
+  assert.match(systemOf(requests[0]!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。[\s\S]*## 我\n\n我眼中的自己写在 [^\n]*worlds[\\/]default[\\/]room[\\/]我\.md/);
   await plugin.dispose();
   const archive = createArchiveStore({ worldId: 'default', agentPreset: 'standard', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, root });
   const records = await archive.readPage({ limit: 10 }).then(page => page.records).finally(() => archive.close());
@@ -571,7 +576,7 @@ test('the configured self character limit caps the request and replaces the old 
   const system = textOf({ ...requests[0]!, messages: requests[0]!.messages.filter(message => message.role === 'system') });
   assert.match(system, /全篇 3 字以内/);
   assert.match(system, /<我\.md>\n鲸🐋潮\n<\/我\.md>\n（后面还有 4 字没读进来/);
-  assert.doesNotMatch(system, /5000 字以内|不该读到/);
+  assert.doesNotMatch(system, /800 字以内|5000 字以内|不该读到/);
 });
 test('the bundled patch inserts the row enabled', async () => {
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
@@ -598,6 +603,28 @@ test('opening an existing home preserves its manual permission instead of granti
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(logged, []);
   assert.equal(permission, 'workspace-write');
+});
+
+test('her pending alarm, not a reminder to look things up, opens each turn of her world sessions', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
+  isolateHome(t, root);
+  const room = join(root, 'worlds/fish/room'); await mkdir(room, { recursive: true });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('alarm-home'), meta: { agentPreset: config.agentPreset, cwd: room }, agentOptions: { provider: 'test', model: 'test' } });
+  await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: true }));
+  const at = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await writeFile(join(root, 'worlds/fish/life.json'), JSON.stringify({ version: 1, homeSessionId: agent.id, alarm: { at, note: '回来看看有没有回信。', setAt: new Date().toISOString(), source: 'plan' } }));
+  provideLifeHost(ctx);
+  captureErrors(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => (ctx.get('workspaceRegistry') as { list(): { sessionIds: string[] }[] }).list().some(workspace => workspace.sessionIds.includes(agent.id)), 'the existing home to finish opening');
+
+  agent.followup(user('在吗')); await agent.whenIdle();
+  const last = requests.at(-1)!;
+  const snapshots = last.messages.filter(message => message.source?.kind === 'dsh-world-alarm-state');
+  assert.equal(snapshots.length, 1, 'the alarm as the life line has it, read live');
+  assert.match(snapshots[0]!.content.filter(block => block.type === 'text').map(block => block.text).join(''), /^【我的闹钟】\n下次提醒：\d{4}-\d{2}-\d{2} \d{2}:\d{2}\n留下的念头：回来看看有没有回信。$/);
+  assert.ok(!last.messages.some(message => message.source?.kind === 'dsh-world-look-back'), 'the old reminder is no longer written');
 });
 
 test('a memory line that cannot start leaves the plugin up: the console opens and says why', async t => {
@@ -741,6 +768,32 @@ function provideLifeHost(ctx: Context) {
   });
   return { routes, unregistered, workspaces };
 }
+
+test('finished room outreach counts even when the partner is away from the room', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('想起来跟你说句话。'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const pings = async () => JSON.parse(await readFile(join(root, 'worlds/fish/life.json'), 'utf8')).unansweredPings;
+  home.followup(user('先聊一会儿'));
+  await home.whenIdle();
+  assert.equal(await pings(), 0);
+  for (const expected of [1, 2]) {
+    home.followup(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】闹钟响了。' }] }));
+    await home.whenIdle();
+    assert.equal(await pings(), expected);
+  }
+  home.followup(user('我看到了'));
+  await home.whenIdle();
+  assert.equal(await pings(), 0);
+});
+
 test('the console applies saved settings without compacting, and compacts only on a separate request', async t => {
   const requests: GenerateOptions[] = [];
   let summaries = 0, blockTurn = false, releaseTurn!: () => void, releaseSummary!: () => void;
@@ -758,7 +811,12 @@ test('the console applies saved settings without compacting, and compacts only o
   const { routes } = provideLifeHost(ctx);
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
-  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 5000);
+  const prompts = '/dsh-world/worlds/fish/console/prompts';
+  assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 5000);
+  assert.equal((await consoleGet(routes, prompts)).wikiCatalogMaxChars, 3000);
+  const wikiDir = join(root, 'worlds/fish/room/认识');
+  await mkdir(wikiDir, { recursive: true });
+  await writeFile(join(wikiDir, '目录.md'), '旧认识目录还保留全篇');
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '小鱼', 性格: 'OLD_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'OLD_WORLD {{name}} {{homeTitle}} {{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
@@ -770,13 +828,16 @@ test('the console applies saved settings without compacting, and compacts only o
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '鲸鲸', 性格: 'NEW_PERSONA' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} 最多 {{selfMaxChars}} 字。\n{{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/self-limit', { selfMaxChars: 8 });
-  assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/prompts')).selfMaxChars, 8);
+  await consolePost(routes, '/dsh-world/worlds/fish/console/wiki-catalog-limit', { wikiCatalogMaxChars: 5 });
+  assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 8);
+  assert.equal((await consoleGet(routes, prompts)).wikiCatalogMaxChars, 5);
   await writeFile(join(root, 'worlds/fish/room/我.md'), 'NEW_SELF_EXTRA');
   await writeFile(join(root, 'worlds/fish/room/note.md'), '- 2026-12-03 12:00 NEW_NOTE\n');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   await consolePost(routes, '/dsh-world/worlds/fish/console/apply-home');
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status, 'waiting');
   assert.equal(summaries, 0); assert.match(textOf(requests.at(-1)!), /OLD_PERSONA/);
+  assert.match(textOf(requests.at(-1)!), /<目录\.md>\n旧认识目录还保留全篇\n<\/目录\.md>/);
   releaseTurn();
   await until(async () => (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).homeApply.status === 'done', 'application result');
   home.followup(user('after applying settings')); await home.whenIdle();
@@ -786,6 +847,8 @@ test('the console applies saved settings without compacting, and compacts only o
   assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD|_EXTRA/);
   assert.match(textOf(after), /busy turn/, 'applying leaves the conversation in place');
   assert.match(textOf(after), /NEW_NOTE/, 'applying rebuilds the recent memory block');
+  assert.match(textOf(after), /<目录\.md>\n旧认识目录\n<\/目录\.md>/);
+  assert.doesNotMatch(textOf(after), /还保留全篇/);
   assert.equal(summaries, 0);
   const beforeCompaction = requests.length;
   await consolePost(routes, '/dsh-world/worlds/fish/console/compact-home');
@@ -823,7 +886,7 @@ async function consolePost(routes: { path: string }[], url: string, body: object
 async function consoleGet(routes: { path: string }[], url: string) {
   const route = routes.filter(entry => url === entry.path || url.startsWith(entry.path + '/') || url.startsWith(entry.path + '?')).sort((a, b) => b.path.length - a.path.length)[0] as unknown as { handler(req: unknown, res: unknown): Promise<void> };
   let status = 0; let body = '';
-  await route.handler({ method: 'GET', url, headers: { host: '127.0.0.1:0' } }, { writeHead: (code: number) => { status = code; }, end: (text: string) => { body = text; } });
+  await route.handler({ method: 'GET', url, headers: { host: '127.0.0.1:0' }, socket: { localAddress: '127.0.0.1', remoteAddress: '127.0.0.1' } }, { writeHead: (code: number) => { status = code; }, end: (text: string) => { body = text; } });
   assert.equal(status, 200, body);
   return JSON.parse(body);
 }
@@ -1457,6 +1520,61 @@ test('a configured WeChat module stays off until the console switch is turned on
   assert.ok(existsSync(file), 'turning it on starts it');
   assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules.wechat, { available: true, enabled: true, running: true });
 });
+test('the world keeps an opened tool group across turns and closes it on compaction', async t => {
+  const requests: GenerateOptions[] = [];
+  const calls = [
+    { name: 'open_tool_group', args: { group: 'photos' } },
+    { name: 'list_photos', args: {} },
+  ];
+  let capture = false;
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { yield* textResponse('summary'); return; }
+    if (!capture) { yield* textResponse('ready'); return; }
+    const call = calls[requests.length];
+    requests.push(request);
+    if (!call || !request.tools?.some(tool => tool.name === call.name)) { yield* textResponse('done'); return; }
+    const block = { type: 'tool-call' as const, id: ToolCallId(call.name), name: call.name, arguments: JSON.stringify(call.args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  });
+  isolateHome(t, root);
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, headroomTokens: 0, maxTokens: 128 }).await();
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true, updateCheck: false });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  await consolePost(routes, world + '/console/modules', { wechat: true });
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  capture = true;
+  home.followup(user('看看相册')); await home.whenIdle();
+  home.followup(user('早安')); await home.whenIdle();
+  assert.ok(await ctx.compaction.compactNow(home, new AbortController().signal));
+  home.followup(user('压缩后再聊聊')); await home.whenIdle();
+
+  const names = (index: number) => requests[index]?.tools?.map(tool => tool.name) ?? [];
+  assert.ok(names(0).includes('open_tool_group'), 'the first request exposes the directory');
+  assert.ok(names(0).includes('memory_find') && names(0).includes('memory_read'), 'recall is directly available');
+  assert.ok(!names(0).includes('list_photos') && !names(0).includes('wechat_history'), 'closed groups stay out of the request');
+  assert.ok(names(1).includes('list_photos') && !names(1).includes('wechat_history'), 'only the opened group is added on the next step');
+  const photoResult = requests[2]?.messages.find(message => message.role === 'tool' && message.toolCallId === 'list_photos')?.content[0];
+  assert.equal(photoResult?.type, 'text', 'the original photo tool runs within that turn');
+  assert.deepEqual(JSON.parse(photoResult.text), { photos: [], total: 0, hasMore: false, limit: 20, offset: 0 });
+  assert.ok(names(3).includes('open_tool_group') && names(3).includes('list_photos'), 'the opened group stays available across turns before compaction');
+  assert.ok(names(4).includes('open_tool_group') && !names(4).includes('list_photos'), 'compaction closes the group for the next fresh span');
+  const directory = (index: number) => requests[index]?.tools?.find(tool => tool.name === 'open_tool_group');
+  assert.match(directory(4)?.description ?? '', /wechat/);
+  await consolePost(routes, world + '/console/modules', { wechat: false });
+  home.followup(user('继续聊天')); await home.whenIdle();
+  assert.ok(directory(5) && !directory(5)?.description.includes('wechat'), 'disabled modules disappear from the directory');
+  assert.equal(errors.length, 0);
+});
+
 test('a module the config does not provide cannot be switched on from the console', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
@@ -1468,7 +1586,7 @@ test('a module the config does not provide cannot be switched on from the consol
   assert.equal(result.status, 400);
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: { ...row(limits.desktop), inbox: { ignore: [...DEFAULT_INBOX_IGNORE], custom: false, told: [] } }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
   assert.equal(desktopAlone.status, 400);
@@ -1476,6 +1594,29 @@ test('a module the config does not provide cannot be switched on from the consol
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
+});
+
+test('the console runs and configures the inbox independently of the desktop', { skip: process.platform !== 'win32' }, async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  await firstWakeDone(ctx, root);
+  await consolePost(routes, world + '/console/inbox', { mode: 'allowlist', allow: ['OUTLOOK.exe'] });
+  await consolePost(routes, world + '/console/modules', { inbox: true });
+  const modules = async () => (await consoleGet(routes, world + '/console/snapshot')).modules;
+  const on = await modules();
+  assert.deepEqual([on.inbox.enabled, on.inbox.running, on.inbox.allow, on.inbox.mode, on.computer.running, on.desktop.running],
+    [true, true, ['OUTLOOK.exe'], 'allowlist', false, false]);
+  await consolePost(routes, world + '/console/modules', { desktop: false, computer: false });
+  assert.equal((await modules()).inbox.running, true);
+  await consolePost(routes, world + '/console/modules', { inbox: false });
+  assert.equal((await modules()).inbox.running, false);
+  assert.deepEqual((await modules()).inbox.allow, ['OUTLOOK.exe']);
 });
 
 test('with the room installed in the profile, her cottage is switched on from the console: she gets one cottage tool and her room is kept', async t => {
@@ -1862,4 +2003,78 @@ test('a session only archived in the host keeps its resume point', async t => {
   assert.equal(errors.length, 0);
   const after = createArchiveStore({ ...config, root });
   try { assert.deepEqual(after.sourcePage(''), ['shelved']); } finally { after.close(); }
+});
+test('pure review turns skip archiving assistant text while alarm turns and partner-interrupted reviews keep theirs across replays', async t => {
+  let step = 0;
+  let reachedTool!: () => void;
+  const atTool = new Promise<void>(resolve => { reachedTool = resolve; });
+  let releaseTool!: () => void;
+  const holdTool = new Promise<void>(resolve => { releaseTool = resolve; });
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* () {
+    step++;
+    if (step === 3) {
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: '先翻一下' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '先翻一下' } };
+      const call = { type: 'tool-call' as const, id: ToolCallId('c1'), name: 'pause_review', arguments: '{}' };
+      yield { type: 'block-start', index: 1, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 1, id: call.id, name: call.name, argumentsDelta: call.arguments };
+      yield { type: 'block-end', index: 1, block: call };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse(`reply-${step}`);
+  });
+  ctx.tools.register(defineTool({ name: 'pause_review', description: 'pause', parameters: {}, output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: v }] }, execute: async () => { reachedTool(); await holdTool; return 'ok'; } }));
+  let store = createArchiveStore({ ...config, root });
+  let world = createWorldRuntime(ctx, config, store);
+  await world.start();
+  const closed = { done: false };
+  cleanup.push(async () => { if (!closed.done) { await world.stop(); store.close(); } });
+  const options = { provider: 'test', model: 'test' };
+  const homeHandle = await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: options });
+  const home = homeHandle.agent;
+
+  // 1. Normal alarm wake: proactive assistant reply is archived.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', alarmWake: true }, content: [{ type: 'text', text: '【我的时间】早上了' }] }));
+  await home.whenIdle(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), [['assistant', 'reply-1']]);
+
+  // 2. Pure review wake: closing monologue is skipped.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】回顾一下' }] }));
+  await home.whenIdle(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), [['assistant', 'reply-1']]);
+
+  // 3. Review wake interrupted mid-turn by partner: pre-partner step stays skipped; partner message + post-partner reply are archived.
+  home.followup(createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】再回顾' }] }));
+  await atTool;
+  home.steer(user('还没睡呀？'));
+  releaseTool();
+  await home.whenIdle(); await world.flush();
+  const live = (await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]);
+  assert.deepEqual(live, [['assistant', 'reply-4'], ['user', '还没睡呀？'], ['assistant', 'reply-1']]);
+
+  // 4. Restart mid-review: persisted turnFlags=1 survives across restart and still skips the subsequent assistant message.
+  const seq0 = home.session.seq;
+  await homeHandle.dispose();
+  await world.stop();
+  const log = await ctx.sessionPersistence.open(SessionId('home'), 'write');
+  const nextTurn = 4;
+  await log.append([
+    { type: 'turn/start', seq: SessionSeq(seq0), time: Date.now(), data: { turn: nextTurn } },
+    { type: 'user/message', seq: SessionSeq(seq0 + 1), time: Date.now(), surfaceOp: 'append', data: createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: '【我的时间】重启前回顾' }] }) },
+  ]);
+  await log.flush(); await log.close();
+  world = createWorldRuntime(ctx, config, store); await world.start(); await world.flush(); await world.stop();
+  assert.equal(store.progress('home').turnFlags, 1);
+  const log2 = await ctx.sessionPersistence.open(SessionId('home'), 'write');
+  await log2.append([
+    { type: 'assistant/message', seq: SessionSeq(seq0 + 2), time: Date.now(), surfaceOp: 'append', data: { turn: nextTurn, step: 1, message: { role: 'assistant', id: 'm-replay-skip' as never, source: { kind: 'model', provider: 'test', model: 'test' }, content: [{ type: 'text', text: '重启后回顾独白' }] }, stream: [] } },
+    { type: 'turn/end', seq: SessionSeq(seq0 + 3), time: Date.now(), data: { turn: nextTurn, reason: { kind: 'completed' } } },
+  ]);
+  await log2.flush(); await log2.close();
+  world = createWorldRuntime(ctx, config, store); await world.start(); await world.flush();
+  assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), live);
+  closed.done = true; await world.stop(); store.close();
+  assert.equal(errors.length, 0);
 });

@@ -42,7 +42,7 @@ export function createChannelQueue(name: string, options: { limit: number; timeo
     get stopped() { return stopped; },
     /** Throws once the channel has stopped, for work that resumes after a wait. */
     alive(): void { if (stopped) throw stoppedError(); },
-    stop(): void { stopped = true; for (const cancel of cancellations) cancel(); },
+    stop(): Promise<unknown> { stopped = true; for (const cancel of cancellations) cancel(); return pending; },
   };
 }
 
@@ -56,7 +56,7 @@ export function createChannelQueue(name: string, options: { limit: number; timeo
  * whoever cut in, and having said nothing yet is a failure. An interrupted, truncated or unfinished turn is a failure,
  * so the caller never sends half a message. The session's log is flushed before the answer is returned.
  */
-export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, options: { name: string; inWorld?: InWorld | undefined; context?: UserMessage | undefined; cancelled?: Promise<never> | undefined; steer?: boolean | undefined; untilTaken?: boolean | undefined }): Promise<string> {
+export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, options: { name: string; inWorld?: InWorld | undefined; context?: UserMessage | undefined; cancelled?: Promise<never> | undefined; steer?: boolean | undefined }): Promise<string> {
   const cancelled = options.cancelled ?? new Promise<never>(() => {});
   let admitted = false, failed = false, cut = false, reply = '';
   // Enough to tell, when it fails, which way it went.
@@ -70,8 +70,6 @@ export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, op
     if (event.type === 'user/message') {
       if (event.data.id === words.id) {
         admitted = true;
-        // The door only needed her to have the words; her answer leaves by its own tool, whenever she gives it.
-        if (options.untilTaken) { finish(); return; }
       }
       else {
         last = `inject/${event.data.source.kind}`;

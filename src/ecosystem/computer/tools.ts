@@ -18,8 +18,8 @@ const output = { schema: { type: 'string' as const }, render: (_args: unknown, v
 /** What a picture of the partner's computer shows: one window in the background, the whole screen in front. */
 const pictured = (screen: boolean) => screen ? '伙伴电脑整个屏幕' : '伙伴电脑上当前窗口';
 
-const DESKTOP_NOTE = '看当前窗口截图，按图上位置操作。都先看清画面再动手。';
-const SCREEN_NOTE = '看整个屏幕，用真实鼠标键盘操作；伙伴连按两次 Esc 或点『停下』我就停。都先看清画面再动手。';
+const DESKTOP_NOTE = 'Inspect the current window screenshot and interact by pixel coordinates. Always inspect the screen before acting.';
+const SCREEN_NOTE = 'Inspect the full screen and control the real mouse and keyboard; double-pressing Esc or clicking Stop halts access. Always inspect the screen before acting.';
 const DESKTOP_ACTIONS = '看清后再用 click 点、drag 拖、swipe 滑、type 输入、press 按键、scroll 滚动。小字用 zoom 放大后再认。record 录像，stop 停止录像，review 回看。';
 
 const FORMAT_NOTE = `格式不对时保存会被拒绝并说明哪里不对。文件是 JSON：name（操作名，中文也行，不含 / 和 .）、category（分类，比如 wechat、bilibili）、description、params（{名字:{type,required?}}）、steps。步骤各取一种：open｜click（可加 hold：按住的秒数，长按，最多 ${MAX_HOLD_SECONDS} 秒）｜type {into,text}｜press｜wait {text|anchor|url,seconds?}｜check｜extract {list,fields,limit?}｜script（可 return，as 存成值）。锚点 {role?,name?,text?,css?,nth?（从 0 数）}，role、name 用 page_read 里看到的；extract 的字段可以只写 attr，读列表项自己。文字里的 {{参数}} 会代入。会向外发出的步骤标 outward:true。extract 一条都没有、某个字段每条都空、带 as 的 script 结果为空，都算没跑通；本来就可能为空的（比如没有未读）在那一步加 allowEmpty:true。check 最多等 3 秒。在外发前失败时，可以试最近 2 个参数与运行模式相符的旧版本。闹钟回放只试标了 onAlarm:true 的旧版本。任何版本可能已外发时，先核对结果再决定是否重跑。onAlarm:true 表示闹钟前自动跑（不能有必填参数和 outward 步骤）；summary 可用 {{as 名}} 和 {{count}}。messages 把 extract 的字段写进归档：channel、conversationType 写死，其余是 {{字段}} 模板，outgoing 算出 true 表示是你自己说的。\n伙伴电脑上用 desktop 走通的：后台模式写 where:"desktop"，前台模式写 where:"screen"（只能在前台模式下跑）。步骤各取一种：open（程序名或窗口标题，比如「微信」「朋友圈」）｜click {x,y,double?,right?,hold?}｜drag {x,y,x2,y2,right?,hold?}｜swipe {path:[[x,y],…],seconds?}｜type {text,x?,y?}｜press（同 desktop 的按键，可加 hold）｜scroll {direction,x?,y?}｜wait {seconds}。x、y 是 desktop 截图上的像素（desktop 是窗口的截图，screen 是整个屏幕的截图），大小变了会按比例跟着变。回放时步与步之间不停，手动做时等过的地方（点完才弹出的窗口）要写 wait。不能用 onAlarm、summary、messages。跑完会给最后一张截图，自己看做成了没有。`;
@@ -41,29 +41,29 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
   const where = (page: Page) => page.brief().then(text => text.split('\n')[0]);
   const live = deps.screen ?? deps.desktop;
   const page: ToolDefinition[] = [
-    defineTool({ name: 'page_open', description: '在我自己的浏览器里打开一个地址（浏览器没开会先打开它，窗口在桌面上，不用伙伴的鼠标键盘），返回页面上的元素和文字，同 page_read。登录要扫码时在那个窗口里扫。', parameters: { url: { type: 'string', required: true } }, output,
+    defineTool({ name: 'page_open', description: 'Open an HTTP/HTTPS URL in the dedicated browser (launches it if closed, without using the host mouse or keyboard) and return elements and text like page_read. QR logins are scanned in that window.', parameters: { url: { type: 'string', required: true } }, output,
       execute: async ({ url }) => { if (!isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
-    defineTool({ name: 'page_read', description: '读当前页面：每个可操作元素一行，[编号] 角色 名称；编号在页面不跳转时一直有效。page 翻看更多元素，ref 只看某个元素里面。之后附可见文字（截断）。', parameters: { page: { type: 'integer' }, ref: { type: 'integer' } }, output,
+    defineTool({ name: 'page_read', description: 'Read the current page: one line per interactive element as [ref] role name (valid until navigation), followed by truncated visible text. Pass page to paginate elements or ref to scope into an element.', parameters: { page: { type: 'integer' }, ref: { type: 'integer' } }, output,
       execute: async ({ page: index, ref: scope }) => {
         const options = { ...(index === undefined ? {} : { page: whole(index, 'page 应该是 1 以上的整数') }), ...(scope === undefined ? {} : ref(scope)) };
         return run(p => p.read(options));
       } }),
-    defineTool({ name: 'page_click', description: `点 page_read 给出的编号；hold 是按住的秒数，长按（最多 ${MAX_HOLD_SECONDS} 秒）。`, parameters: { ref: { type: 'integer', required: true }, hold: { type: 'number' } }, output,
+    defineTool({ name: 'page_click', description: `Click an element by its ref from page_read; optionally set hold in seconds for a long press (up to ${MAX_HOLD_SECONDS}s).`, parameters: { ref: { type: 'integer', required: true }, hold: { type: 'number' } }, output,
       execute: async args => {
         const target = ref(args.ref), held = holdMs(args.hold);
         return run(async p => { await p.click(target, held); return `${pressed('点击', args.hold, ` [${args.ref}]`)}现在：${await where(p)}`; });
       } }),
-    defineTool({ name: 'page_type', description: '在编号对应的输入框里输入文字（整段输入，中文也行），框里原有的内容会被替换；submit 为 true 时再按回车。', parameters: { ref: { type: 'integer', required: true }, text: { type: 'string', required: true }, submit: { type: 'boolean' } }, output,
+    defineTool({ name: 'page_type', description: 'Type text into the input at ref, replacing any existing content (supports non-ASCII text). Set submit to true to press Enter afterward.', parameters: { ref: { type: 'integer', required: true }, text: { type: 'string', required: true }, submit: { type: 'boolean' } }, output,
       execute: async args => { const target = ref(args.ref); return run(async p => { await p.type(target, args.text); if (args.submit) await p.press('Enter'); return `已输入，现在：${await where(p)}`; }); } }),
-    defineTool({ name: 'page_press', description: `按一个键：${PAGE_KEYS.join('、')}。`, parameters: { key: { type: 'string', required: true } }, output,
+    defineTool({ name: 'page_press', description: `Press a key: ${PAGE_KEYS.join(', ')}.`, parameters: { key: { type: 'string', required: true } }, output,
       execute: async ({ key }) => run(async p => { await p.press(key); return `已按 ${key}，现在：${await where(p)}`; }) }),
-    defineTool({ name: 'page_scroll', description: '滚动一屏左右：direction 为 up 或 down；给 ref 就在那个元素上滚。', parameters: { direction: { type: 'string', required: true }, ref: { type: 'integer' } }, output,
+    defineTool({ name: 'page_scroll', description: 'Scroll roughly one viewport up or down (direction: "up" or "down"); pass ref to scroll inside that element.', parameters: { direction: { type: 'string', required: true }, ref: { type: 'integer' } }, output,
       execute: async args => {
         if (args.direction !== 'up' && args.direction !== 'down') throw new Error('direction 只能是 up 或 down');
         const target = args.ref === undefined ? undefined : ref(args.ref);
         return run(async p => { await p.scroll(args.direction as 'up' | 'down', target); return '已滚动。'; });
       } }),
-    defineTool({ name: 'page_wait', description: '等某段文字出现（text，最多等 seconds 秒，默认 10）；或检查某个编号的元素还在（ref，立即返回）。seconds 最多 60。', parameters: { text: { type: 'string' }, ref: { type: 'integer' }, seconds: { type: 'number' } }, output,
+    defineTool({ name: 'page_wait', description: 'Wait for text to appear (up to seconds, default 10, max 60) or immediately verify an element ref is still present.', parameters: { text: { type: 'string' }, ref: { type: 'integer' }, seconds: { type: 'number' } }, output,
       execute: async ({ text, ref: id, seconds = 10 }) => {
         if (text === undefined && id === undefined) throw new Error('要给 text 或 ref');
         if (text !== undefined && !text.trim()) throw new Error('text 不能是空的');
@@ -74,22 +74,22 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
           await p.wait({ text: text! }, seconds * 1000, signal); return `等到了「${text}」。`;
         });
       } }),
-    defineTool({ name: 'page_shot', description: '截当前页面一张图附在下一条消息里；只在读文字看不明白时用，图片很占地方。', parameters: {}, output,
+    defineTool({ name: 'page_shot', description: 'Capture a screenshot of the current page and attach it to the next message; use only when text output is unclear.', parameters: {}, output,
       execute: async (_args, context) => {
         const attachments = imageStore();
         await attach(attachments, { data: await run(p => p.shot()), mediaType: 'image/png' }, '我的浏览器.png', '这是我浏览器当前页面的截图。', context);
         return '截图附在下一条消息里。';
       } }),
-    defineTool({ name: 'page_eval', description: '在当前页面里执行一段 JS（可 return 一个能转成 JSON 的值），只在我的浏览器页面里，碰不到电脑上的文件。十秒超时，结果截到 2000 字。', parameters: { script: { type: 'string', required: true } }, output,
+    defineTool({ name: 'page_eval', description: 'Execute JavaScript in the current browser page (may return a JSON-serializable value; no filesystem access). 10s timeout; output truncated to 2000 chars.', parameters: { script: { type: 'string', required: true } }, output,
       execute: async ({ script }) => run(async p => cut(JSON.stringify(await p.evaluate(script, {})) ?? 'null', 2000)) }),
   ];
-  const use = defineTool({ name: 'computer_use', description: live ? '看看现在能怎么用电脑，或按程序和网站找学会的操作。' : '看看现在能用哪些浏览器工具。', parameters: { target: { type: 'string' } }, output,
+  const use = defineTool({ name: 'computer_use', description: live ? 'List available computer capabilities, or search saved procedures by app or website.' : 'List available browser tools.', parameters: { target: { type: 'string' } }, output,
     execute: async ({ target }) => !live ? modules() : target?.trim() ? catalogText(deps.library, target) : `${modules()}\n${catalogText(deps.library)}` });
   const procedures: ToolDefinition[] = !live ? [] : [
-    defineTool({ name: 'procedure_run', description: '跑一个学会的操作：path 写「分类/操作」，args 是它声明的参数。不调模型，直接回放；没跑通会说第几步、为什么。', parameters: { path: { type: 'string', required: true }, args: { type: 'object', additionalProperties: true } }, output,
+    defineTool({ name: 'procedure_run', description: 'Run a saved procedure by path ("category/name") with its declared args. Replays directly without calling the model and reports the failing step if any.', parameters: { path: { type: 'string', required: true }, args: { type: 'object', additionalProperties: true } }, output,
       execute: async ({ path, args }, context) => runStored(path, (args ?? {}) as Record<string, unknown>, context) }),
     // The format is long and only needed when she writes one, so it is handed over on asking rather than sent with every step.
-    defineTool({ name: 'procedure_save', description: `把用 page_* 或 desktop 走通的步骤存成一个操作，以后用 procedure_run 直接跑；同名覆盖、留下旧版本。文件在 ${deps.library.dir}，也可以直接改。json 是整份操作；第一次写或记不清格式，就不带 json 调一次，会给出完整的格式说明。`, parameters: { json: { type: 'string' } }, output,
+    defineTool({ name: 'procedure_save', description: `Save verified page_* or desktop steps as a reusable procedure for procedure_run (overwrites same path while keeping older versions; stored in ${deps.library.dir}). Pass the full spec in json, or omit json to retrieve the format specification.`, parameters: { json: { type: 'string' } }, output,
       execute: async ({ json }) => {
         if (typeof json !== 'string' || !json.trim()) return `操作文件的格式：\n${FORMAT_NOTE}`;
         try {
@@ -99,7 +99,7 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
         }
         catch (error) { throw new Error(`没有保存：${errorText(error)}（完整格式：不带 json 调一次 procedure_save）`); }
       } }),
-    defineTool({ name: 'procedure_note', description: '写某一类操作的说明：这一类对应哪个程序或网站（写上程序名、网址和别称，computer_use 靠它找到这一类）、要注意什么。整份替换，旧的留作版本，最多 1000 字。', parameters: { category: { type: 'string', required: true }, text: { type: 'string', required: true } }, output,
+    defineTool({ name: 'procedure_note', description: 'Write or replace the guide for a procedure category (app/site names, URLs, aliases used by computer_use, and caveats). Keeps prior versions; max 1000 chars.', parameters: { category: { type: 'string', required: true }, text: { type: 'string', required: true } }, output,
       execute: async ({ category, text }) => {
         try { return `已写好 ${category} 的说明（第 ${deps.library.saveGuide(category, text)} 版）。`; }
         catch (error) { throw new Error(`没有保存：${errorText(error)}`); }
