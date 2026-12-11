@@ -886,7 +886,7 @@ async function consolePost(routes: { path: string }[], url: string, body: object
 async function consoleGet(routes: { path: string }[], url: string) {
   const route = routes.filter(entry => url === entry.path || url.startsWith(entry.path + '/') || url.startsWith(entry.path + '?')).sort((a, b) => b.path.length - a.path.length)[0] as unknown as { handler(req: unknown, res: unknown): Promise<void> };
   let status = 0; let body = '';
-  await route.handler({ method: 'GET', url, headers: { host: '127.0.0.1:0' } }, { writeHead: (code: number) => { status = code; }, end: (text: string) => { body = text; } });
+  await route.handler({ method: 'GET', url, headers: { host: '127.0.0.1:0' }, socket: { localAddress: '127.0.0.1', remoteAddress: '127.0.0.1' } }, { writeHead: (code: number) => { status = code; }, end: (text: string) => { body = text; } });
   assert.equal(status, 200, body);
   return JSON.parse(body);
 }

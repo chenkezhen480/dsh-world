@@ -566,6 +566,34 @@ test('the cold-session hours are kept in world.json, default to 24 and survive a
   assert.equal(createWorldSwitch(dir).coldHours(), 24, 'a value out of range in a hand-edited world.json falls back to the default');
 });
 
+test('archived memory passes through the same owner gate as the star map before reading data', async t => {
+  const { createServer } = await import('node:http');
+  const prefix = '/dsh-world/worlds/fish';
+  let reads = 0;
+  const refuse = () => ({ status: 401, body: { error: 'owner required' } });
+  const route = consoleRoute(prefix, { ...sources,
+    memoryFind: async () => { reads++; throw new Error('unexpected archive read'); },
+    memoryRead: async () => { reads++; throw new Error('unexpected original read'); },
+  }, fakeActions().actions, [], async () => { reads++; throw new Error('unexpected star map read'); }, refuse);
+  const server = createServer((req, res) => { void route.handler(req, res); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); assert(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}${prefix}`;
+  for (const path of ['/console/memory/find', '/console/memory/read', '/memory-starmap/data.json']) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 401, path);
+    assert.deepEqual(await response.json(), { error: 'owner required' });
+  }
+  assert.equal(reads, 0);
+  const staticPage = await fetch(base + '/memory-starmap/');
+  assert.equal(staticPage.status, 200, 'public static shell is separate from protected data');
+  await staticPage.text();
+  const snapshot = await fetch(base + '/console/snapshot');
+  assert.equal(snapshot.status, 200, 'existing local/phone control flow is unchanged');
+  await snapshot.json();
+});
+
 test('memory lookups reach the console through the same service as the tools: parameters, paging, errors and the health of her files', async t => {
   const { createArchiveStore } = await import('../src/store.ts');
   const { createMemory } = await import('../src/memory.ts');

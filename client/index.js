@@ -1388,16 +1388,28 @@
     }
     function MemorySearch(props) {
       var zone = props.zone
-      var formState = useState({ query: '', kinds: [], role: '', from: '', to: '', sourceId: '', turnId: '', linkedTo: '', order: 'newest' }), form = formState[0], setForm = formState[1]
+      var formState = useState({ query: '', kinds: [], role: '', from: '', to: '', sourceId: '', order: 'newest' }), form = formState[0], setForm = formState[1]
+      var viewState = useState(null), view = viewState[0], setView = viewState[1]
       var resultState = useState(null), result = resultState[0], setResult = resultState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var errState = useState(''), err = errState[0], setErr = errState[1]
       var openState = useState(null), open = openState[0], setOpen = openState[1]
       var guards = useRef(null)
       if (!guards.current) guards.current = { find: latest(), read: latest() }
-      function change(patch) {
-        setForm(Object.assign({}, form, patch)); setResult(null); setErr(''); setBusy(false); setOpen(null)
+      function resetResults() {
+        setResult(null); setErr(''); setBusy(false); setOpen(null)
         guards.current.find.next(); guards.current.read.next()
+      }
+      function change(patch) {
+        setForm(Object.assign({}, form, patch)); resetResults()
+      }
+      // 同一轮和关联是直接打开，不叠加查找条件；退出时回到原来的查找。
+      function openView(next) {
+        setView(next); resetResults(); run(next || form)
+      }
+      function narrowSource(sourceId) {
+        if (view) return openView(Object.assign({}, view, { sourceId: sourceId }))
+        change({ sourceId: sourceId }); run(Object.assign({}, form, { sourceId: sourceId }))
       }
       function run(next, cursor) {
         setBusy(true); setErr('')
@@ -1421,23 +1433,24 @@
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '总归档查找' },
           h('div', { className: 'dw-muted' }, '查我的聊天原文和日记。关键词按原文字面匹配、区分大小写；这里只读。'),
-          h('form', { className: 'dw-setting', onSubmit: function (e) { if (e && e.preventDefault) e.preventDefault(); run(form) } },
-            h('input', { type: 'text', 'aria-label': '关键词', placeholder: '关键词（可留空，按时间翻）', value: form.query, style: { maxWidth: 'none' }, onChange: function (e) { change({ query: e.target.value }) } }),
-            h('button', { className: 'dw-btn primary', type: 'submit', disabled: busy }, busy ? '查找中…' : '查找')),
-          h('div', { className: 'dw-setting' },
-            h('select', { value: form.role, 'aria-label': '发言方', onChange: function (e) { change({ role: e.target.value }) } },
-              h('option', { value: '' }, '不限发言方'), h('option', { value: 'user' }, '用户发言'), h('option', { value: 'assistant' }, '助手发言')),
-            form.role ? h('span', { className: 'dw-muted' }, form.role === 'user' ? '只查聊天，含群聊中其他成员。' : '只查聊天。') : KINDS.map(function (k) {
-              return h('label', { key: k[0], className: 'dw-muted' }, h('input', { type: 'checkbox', checked: form.kinds.indexOf(k[0]) >= 0, onChange: function () { kindsToggle(k[0]) } }), ' ' + k[1])
-            })),
-          h('div', { className: 'dw-setting' },
-            h('label', { className: 'dw-muted' }, '从 ', h('input', { type: 'date', value: form.from, onChange: function (e) { change({ from: e.target.value }) } })),
-            h('label', { className: 'dw-muted' }, '到 ', h('input', { type: 'date', value: form.to, onChange: function (e) { change({ to: e.target.value }) } })),
-            h('select', { value: form.order, 'aria-label': '排序', onChange: function (e) { change({ order: e.target.value }) } }, h('option', { value: 'newest' }, '新的在前'), h('option', { value: 'oldest' }, '旧的在前'))),
-          form.sourceId || form.turnId || form.linkedTo ? h('div', { className: 'dw-setting' },
-            form.sourceId ? h('button', { className: 'dw-btn', onClick: function () { change({ sourceId: '' }) } }, '来源：' + form.sourceId + ' ×') : null,
-            form.turnId ? h('button', { className: 'dw-btn', onClick: function () { change({ turnId: '', order: 'oldest' }) } }, '同一轮：' + form.turnId + ' ×') : null,
-            form.linkedTo ? h('button', { className: 'dw-btn', onClick: function () { change({ linkedTo: '' }) } }, '只看关联的内容 ×') : null) : null,
+          view ? h('div', { className: 'dw-setting' },
+            h('span', { className: 'dw-muted' }, view.turnId ? '同一轮：' + view.turnId : '只看关联的内容'),
+            h('button', { className: 'dw-btn', onClick: function () { openView(null) } }, '返回查找结果')) : h('div', null,
+            h('form', { className: 'dw-setting', onSubmit: function (e) { if (e && e.preventDefault) e.preventDefault(); run(form) } },
+              h('input', { type: 'text', 'aria-label': '关键词', placeholder: '关键词（可留空，按时间翻）', value: form.query, style: { maxWidth: 'none' }, onChange: function (e) { change({ query: e.target.value }) } }),
+              h('button', { className: 'dw-btn primary', type: 'submit', disabled: busy }, busy ? '查找中…' : '查找')),
+            h('div', { className: 'dw-setting' },
+              h('select', { value: form.role, 'aria-label': '发言方', onChange: function (e) { change({ role: e.target.value }) } },
+                h('option', { value: '' }, '不限发言方'), h('option', { value: 'user' }, '用户发言'), h('option', { value: 'assistant' }, '助手发言')),
+              form.role ? h('span', { className: 'dw-muted' }, form.role === 'user' ? '只查聊天，含群聊中其他成员。' : '只查聊天。') : KINDS.map(function (k) {
+                return h('label', { key: k[0], className: 'dw-muted' }, h('input', { type: 'checkbox', checked: form.kinds.indexOf(k[0]) >= 0, onChange: function () { kindsToggle(k[0]) } }), ' ' + k[1])
+              })),
+            h('div', { className: 'dw-setting' },
+              h('label', { className: 'dw-muted' }, '从 ', h('input', { type: 'date', value: form.from, onChange: function (e) { change({ from: e.target.value }) } })),
+              h('label', { className: 'dw-muted' }, '到 ', h('input', { type: 'date', value: form.to, onChange: function (e) { change({ to: e.target.value }) } })),
+              h('select', { value: form.order, 'aria-label': '排序', onChange: function (e) { change({ order: e.target.value }) } }, h('option', { value: 'newest' }, '新的在前'), h('option', { value: 'oldest' }, '旧的在前')))),
+          (view || form).sourceId ? h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', onClick: function () { if (view) narrowSource(''); else change({ sourceId: '' }) } }, '来源：' + (view || form).sourceId + ' ×')) : null,
           err ? h('div', { className: 'dw-bad', role: 'alert' }, err) : null,
           cov && cov.state !== 'ready' ? h('div', { className: 'dw-muted', role: 'status' }, '有来源没能读到，零结果不代表没发生过：', list(cov.failures).map(function (f) { return ' ' + f.sourceId + '：' + f.message }).join('；')) : null,
           result ? h('div', { className: 'dw-muted' }, result.items.length ? '已显示 ' + result.items.length + ' 条' + (result.remaining ? '，还有 ' + result.remaining + ' 条' : '') : '没有找到。' + (cov && cov.state === 'ready' ? '（范围内完整查过了）' : '')) : null,
@@ -1448,16 +1461,16 @@
               item.missing ? h('div', { className: 'dw-muted' }, '缺：' + item.missing.join('、')) : null,
               h('div', { className: 'dw-setting' },
                 h('button', { className: 'dw-btn', onClick: function () { show(item, 0) } }, '读原文'),
-                h('button', { className: 'dw-btn', onClick: function () { change({ linkedTo: item.ref }); run(Object.assign({}, form, { linkedTo: item.ref })) } }, '看关联'),
-                item.turnId ? h('button', { className: 'dw-btn', onClick: function () { var next = Object.assign({}, form, { turnId: item.turnId, order: 'oldest' }); change({ turnId: item.turnId, order: 'oldest' }); run(next) } }, '同一轮') : null,
-                h('button', { className: 'dw-btn', onClick: function () { var next = Object.assign({}, form, { sourceId: item.sourceId }); change({ sourceId: item.sourceId }); run(next) } }, '只看这个来源')),
+                h('button', { className: 'dw-btn', onClick: function () { openView({ linkedTo: item.ref }) } }, '看关联'),
+                item.turnId ? h('button', { className: 'dw-btn', onClick: function () { openView({ turnId: item.turnId, order: 'oldest' }) } }, '同一轮') : null,
+                h('button', { className: 'dw-btn', onClick: function () { narrowSource(item.sourceId) } }, '只看这个来源')),
               open && open.ref === item.ref ? h('div', null,
                 open.loading ? h('div', { className: 'dw-muted' }, '读取中…') : null,
                 open.error ? h('div', { className: 'dw-bad', role: 'alert' }, open.error) : null,
                 open.content ? h('pre', { className: 'dw-diary' }, open.content) : null,
                 open.nextOffset ? h('button', { className: 'dw-btn', onClick: function () { show(item, open.nextOffset) } }, '继续读（共 ' + open.total + ' 字）') : null) : null)
           }) : null,
-          result && result.nextCursor ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { run(form, result.nextCursor) } }, '更多') : null))
+          result && result.nextCursor ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { run(view || form, result.nextCursor) } }, '更多') : null))
     }
 
     /**

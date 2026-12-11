@@ -803,18 +803,23 @@ async function refreshMemory() {
   fetchingMemory = true;
   var button = $('#btnRefresh'), status = $('#stateText');
   button.disabled = true; status.title = ''; status.textContent = '正在读取记忆…';
+  var failure = '读取记忆失败，请刷新';
   try {
     var response = await fetch('./data.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error(response.status === 409 ? '记忆范围或内容刚发生变化，请刷新。' : '读取记忆失败，请刷新');
+    if (!response.ok) {
+      if (response.status === 409) failure = '记忆范围或内容刚发生变化，请刷新。';
+      if (response.status === 401 || response.status === 403) failure = '请从已登录的 DSH 打开记忆';
+      throw new Error(failure);
+    }
     var data = await response.json();
     build(data);
     var count = data.memory.length + data.diary.length + data.wiki.length + data.notes.length;
     status.textContent = data.coverage === 'partial'
       ? '部分来源未读到 · 已载入 ' + count + ' 条'
       : count ? '已载入 ' + count + ' 条记忆' : '这个世界还没有记忆';
-  } catch (e) {
+  } catch (_) {
     build(EMPTY_WORLD);
-    status.textContent = status.title = e.message === '记忆范围或内容刚发生变化，请刷新。' ? e.message : '读取记忆失败，请刷新';
+    status.textContent = status.title = failure;
   }
   finally { fetchingMemory = false; button.disabled = false; }
 }

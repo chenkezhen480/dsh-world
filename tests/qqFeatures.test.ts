@@ -1283,3 +1283,50 @@ test('群文件第一次没取到不留缓存：同一份文件再来一次会�
   assert.match(qq.asked[1]!, /已存到 .*重试\.txt/);
   assert.deepEqual(readdirSync(join(roomDir, 'qq收到的文件')), ['重试.txt']);
 });
+
+
+for (const source of ['busid', 'url'] as const) {
+  test(`后到的群上传通知补齐 ${source} 后，普通消息和通知共享同一份文件`, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'qq-file-metadata-'));
+    const roomDir = join(root, 'room');
+    mkdirSync(roomDir, { recursive: true });
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    let downloads = 0;
+    const server = createServer((_req, res) => { downloads++; res.end('完整附件'); });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+    t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+    const address = server.address() as { port: number };
+    const url = `http://127.0.0.1:${address.port}/attachment.txt`;
+    const ids: (string | number | undefined)[] = [];
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    t.after(release);
+    const qq = await channel(t, '收到', { groupTrigger: 'all' }, 0, {
+      roomDir, transport: {
+        async getFile() { throw new Error('not cached locally'); },
+        async getGroupFileUrl(_group, _file, busid) {
+          ids.push(busid);
+          if (ids.length === 1) await pending;
+          return busid === 102 ? url : '';
+        },
+      },
+    });
+    const name = '附件.txt', fileId = 'file-review';
+    qq.transport.group(incoming({ kind: 'group', groupId: '200', userId: '101', text: `[文件 ${name}]`,
+      segments: [{ type: 'file', data: { name, file_id: fileId } }],
+    }));
+    await until(() => ids.length === 1, 'ordinary event waiting for the metadata');
+    qq.transport.notice('group_upload', { groupId: '200', userId: '101', selfId: '9', time: 1_700_000_000, messageId: null,
+      raw: { post_type: 'notice', notice_type: 'group_upload', file: { id: fileId, name, ...(source === 'busid' ? { busid: 102 } : { url }) } },
+    });
+    release();
+    await until(() => qq.asked.length === 1, 'ordinary file message sent to the world');
+    assert.match(qq.asked[0]!, /已存到 .*附件\.txt/);
+    assert.deepEqual(ids, [undefined, source === 'busid' ? 102 : undefined]);
+    assert.deepEqual(readdirSync(join(roomDir, 'qq收到的文件')), [name]);
+    assert.equal(readFileSync(join(roomDir, 'qq收到的文件', name), 'utf8'), '完整附件');
+    assert.equal(downloads, 1);
+    await settle(35);
+    assert.equal(qq.asked.length, 1, '上传通知只入上下文，不单独开一轮');
+  });
+}

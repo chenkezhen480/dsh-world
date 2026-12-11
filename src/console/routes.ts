@@ -15,6 +15,7 @@ import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
 import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
+import { privateMemoryAccess, type MemoryAccess } from './memoryAccess.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -260,8 +261,8 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
-export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], starmap?: ReturnType<typeof createMemoryStarmap>) {
-  const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap);
+export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], starmap?: ReturnType<typeof createMemoryStarmap>, memoryAccess: MemoryAccess = privateMemoryAccess()) {
+  const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap, undefined, memoryAccess);
   return {
     kind: 'prefix' as const, path: prefix,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
@@ -272,6 +273,10 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
           if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res);
+          if (method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) {
+            const refused = memoryAccess(req);
+            if (refused) return sendJson(res, refused);
+          }
           if (method === 'GET' && url.pathname === prefix + '/console/photo') {
             const image = sources.photo?.(url.searchParams.get('id') ?? '');
             if (!image) { sendJson(res, { status: 404, body: { error: '找不到这张照片' } }); return; }

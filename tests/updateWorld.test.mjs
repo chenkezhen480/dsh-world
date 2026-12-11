@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const command = promisify(execFile);
@@ -421,7 +421,10 @@ test('a successful update removes unreferenced old backups of this profile witho
   const { updateWorld } = await import('../scripts/update-world.mjs');
   const first = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
   const backupsDir = join(f.root, 'backups');
-  const firstName = first.backup.split(/[\\/]/).at(-1);
+  const firstName = basename(first.backup);
+  const installed = JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8'));
+  installed.dependencies['dsh-world'] = 'file:' + relative(f.profile, first.archive).replaceAll('\\', '/');
+  await writeFile(join(f.profile, 'package.json'), JSON.stringify(installed));
 
   // Seed: an aborted backup of this profile, a sibling profile with a prefix-sharing name, a manual folder,
   // and a backup still referenced by another profile.
@@ -452,7 +455,7 @@ test('a successful update removes unreferenced old backups of this profile witho
   const nextArchive = join(f.root, 'next package.tgz');
   await command('tar', ['-czf', 'next package.tgz', '-C', 'input2', 'package'], { cwd: f.root });
 
-  const second = await updateWorld({ ...f.options, archive: nextArchive }, {
+  const upgrade = () => updateWorld({ ...f.options, archive: nextArchive }, {
     processes: async () => [], log() {},
     run: async (file, args, settings) => {
       if (args[0] !== f.options.pnpm) return command(file, args, settings);
@@ -464,16 +467,45 @@ test('a successful update removes unreferenced old backups of this profile witho
       return { stdout: '', stderr: '' };
     },
   });
+  const second = await upgrade();
   const secondName = basename(second.backup);
   const remaining = new Set(await readdir(backupsDir));
-  assert.equal(remaining.has(firstName), false, 'previous backup of this profile is cleaned up');
+  const previous = JSON.parse(await readFile(join(second.backup, 'profile', 'package.json'), 'utf8'));
+  const reference = resolve(f.profile, previous.dependencies['dsh-world'].slice(5));
+  assert.equal(reference, first.archive);
+  assert.deepEqual(await readFile(reference), await readFile(f.options.archive), 'the rollback snapshot can still read its archive');
+  assert.ok(remaining.has(firstName), 'previous backup is still needed by the latest rollback snapshot');
   assert.equal(remaining.has('dsh-world-desktop-crashed'), false, 'incomplete old backup of this profile is cleaned up');
   assert.deepEqual(
     [...remaining].sort(),
-    ['dsh-world-desktop-2-crashed', 'dsh-world-desktop-2-keep', 'dsh-world-desktop-shared', 'manual-snapshot', secondName].sort(),
+    ['dsh-world-desktop-2-crashed', 'dsh-world-desktop-2-keep', 'dsh-world-desktop-shared', 'manual-snapshot', firstName, secondName].sort(),
   );
   assert.equal(await readFile(join(external, 'index.js'), 'utf8'), 'external plugin intact', 'junction target in deleted backup is untouched');
-  assert.match(await readFile(join(second.backup, 'update.log'), 'utf8'), new RegExp(`Removed 2 old backup\\(s\\): .*${firstName}`));
+  assert.match(await readFile(join(second.backup, 'update.log'), 'utf8'), /Removed 1 old backup\(s\): dsh-world-desktop-crashed/);
+
+  const third = await upgrade();
+  await assert.rejects(lstat(first.backup), { code: 'ENOENT' }, 'the superseded archive is no longer needed');
+  assert.deepEqual(await readFile(second.archive), await readFile(nextArchive));
+  const previousAfterThird = JSON.parse(await readFile(join(third.backup, 'profile', 'package.json'), 'utf8'));
+  assert.equal(resolve(f.profile, previousAfterThird.dependencies['dsh-world'].slice(5)), second.archive);
+});
+
+test('a successful update skips cleanup if it cannot read the newest rollback manifest', async t => {
+  const f = await fixture(t);
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const first = await updateWorld(f.options, { run: f.runner, processes: async () => [], log() {} });
+  const second = await updateWorld(f.options, {
+    processes: async () => [], log() {},
+    run: async (file, args, settings) => {
+      if (args[0] === f.options.pnpm) {
+        const backup = resolve(args[2], '..', '..');
+        await writeFile(join(backup, 'profile', 'package.json'), '{broken');
+      }
+      return f.runner(file, args, settings);
+    },
+  });
+  assert.deepEqual(await readFile(first.archive), await readFile(f.options.archive));
+  assert.match(await readFile(join(second.backup, 'update.log'), 'utf8'), /Warning: old backup cleanup failed/);
 });
 
 test('a failed update keeps all existing backups so the restored profile still resolves its archive', async t => {

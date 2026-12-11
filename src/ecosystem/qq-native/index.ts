@@ -516,35 +516,50 @@ export function createQqNativeModule(deps: {
   };
 
   /**
-   * 群文件只接一次：`group_upload` 通知和普通 `file` 消息段说的是同一次上传。这里记的是「这次上传取回来的结果」——
-   * 已经取到的直接复用那句说明，正在取的就等同一次 Promise 落地。两个事件同时到达也只落一次盘、取一次链接。
+   * 同一次上传的两种事件共享一次落盘。后到的事件可能补齐 busid 或直链；
+   * 若正在跑的旧查询失败，先用补齐后的数据重试，再把结果交给两个事件。
    */
   type GroupFileResult = { note: string; obtained: boolean };
-  const groupFiles = new Map<string, { at: number; note?: string; pending?: Promise<GroupFileResult> }>();
+  type GroupFileLookup = { busid?: string | number; inlineUrl: string };
+  type PendingGroupFile = { lookup: GroupFileLookup; pending: Promise<GroupFileResult> };
+  const groupFiles = new Map<string, { at: number; note: string }>();
+  const pendingGroupFiles = new Map<string, PendingGroupFile>();
   const groupFileKey = (groupId: string, fileId: string): string => groupId && fileId ? `${groupId}\u0000${fileId}` : '';
   function pruneGroupFiles(now: number): void {
     for (const [key, entry] of groupFiles) if (now - entry.at > GROUP_FILE_TTL_MS) groupFiles.delete(key);
-    // 正常流量攒不到 200 条；真超了就先丢最旧的，别让一个刷文件的群把内存撑住。
+    // 缓存只留最近 200 份成功结果；不淘汰仍在取的文件，避免并发重复下载。
     while (groupFiles.size > 200) groupFiles.delete(groupFiles.keys().next().value!);
   }
-  /** 同一次上传只取一次；后到的那个事件复用前一个的结果。 */
-  function groupFileNote(groupId: string, fileId: string, load: () => Promise<GroupFileResult>): Promise<string> {
+  function groupFileNote(groupId: string, fileId: string, lookup: GroupFileLookup, load: (lookup: GroupFileLookup) => Promise<GroupFileResult>): Promise<string> {
     const key = groupFileKey(groupId, fileId);
-    if (!key) return load().then(result => result.note);
+    if (!key) return load(lookup).then(result => result.note);
     const now = Date.now();
     pruneGroupFiles(now);
-    const entry = groupFiles.get(key);
-    if (entry?.note) return Promise.resolve(entry.note);
-    if (entry?.pending) return entry.pending.then(result => result.note);
-    const at = entry?.at ?? now;
-    const pending = load().then(result => {
-      // 没取到的（超时、链接失效）不留记录：同一份文件之后再出现还能再试一次。
-      if (result.obtained) groupFiles.set(key, { at, note: result.note });
-      else groupFiles.delete(key);
-      return result;
-    }, error => { groupFiles.delete(key); throw error; });
-    groupFiles.set(key, { at, pending });
-    return pending.then(result => result.note);
+    const done = groupFiles.get(key);
+    if (done) return Promise.resolve(done.note);
+    const active = pendingGroupFiles.get(key);
+    if (active) {
+      const busid = active.lookup.busid ?? lookup.busid;
+      const inlineUrl = active.lookup.inlineUrl || lookup.inlineUrl;
+      if (busid !== active.lookup.busid || inlineUrl !== active.lookup.inlineUrl) active.lookup = { busid, inlineUrl };
+      return active.pending.then(result => result.note);
+    }
+    const entry: PendingGroupFile = {
+      lookup,
+      pending: Promise.resolve().then(async () => {
+        try {
+          let attempted: GroupFileLookup, result: GroupFileResult;
+          do {
+            attempted = entry.lookup;
+            result = await load(attempted);
+          } while (!result.obtained && attempted !== entry.lookup);
+          if (result.obtained) groupFiles.set(key, { at: Date.now(), note: result.note });
+          return result;
+        } finally { pendingGroupFiles.delete(key); }
+      }),
+    };
+    pendingGroupFiles.set(key, entry);
+    return entry.pending.then(result => result.note);
   }
 
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
@@ -1054,11 +1069,11 @@ export function createQqNativeModule(deps: {
         ? segment.data.file_hash
         : (typeof segment?.data?.hash === 'string' ? segment.data.hash : '');
       const rawBusid = segment?.data?.busid ?? segment?.data?.bus_id;
-      const busid = (typeof rawBusid === 'number' || typeof rawBusid === 'string') ? rawBusid : undefined;
+      const busid = (typeof rawBusid === 'number' || (typeof rawBusid === 'string' && rawBusid.trim())) ? rawBusid : undefined;
       const inlineUrl = typeof segment?.data?.url === 'string' && /^https?:\/\//i.test(segment.data.url) ? segment.data.url : '';
       const group = item.identity.conversationType === 'group' ? item.identity.conversationId : '';
       const from = item.identity.speakerId.slice('qq:'.length);
-      const load = async (): Promise<GroupFileResult> => {
+      const load = async ({ busid, inlineUrl }: GroupFileLookup): Promise<GroupFileResult> => {
         let localPath = '';
         let fileUrl = '';
         let fetchError = '';
@@ -1100,7 +1115,7 @@ export function createQqNativeModule(deps: {
         }
         return { note: `[文件 ${name}]（这条通道取不了文件）`, obtained: false };
       };
-      const note = await groupFileNote(group, fileId, load);
+      const note = await groupFileNote(group, fileId, { busid, inlineUrl }, load);
       deps.logger.info(`QQ 附件 ${name}: ${note}`);
       replaced += note;
     }
@@ -1498,7 +1513,7 @@ export function createQqNativeModule(deps: {
 
     // 群文件上传：`group_upload` 是通知，不是有人对她说话。文件照样接进来（记进这个群的上下文），但不额外
     // 开一轮——同一次上传通常还会作为一条带 file 段的普通群消息到达，那一句才是她该回的话。取文件那一步按
-    // groupId:fileId 合并（见 groupFileNote）：先到的去取，后到的复用结果，不重复下载、不覆盖同名文件。
+    // groupId:fileId 合并（见 groupFileNote）：后到的可补齐信息，但两边共享结果，不重复下载。
     if (type === 'group_upload') {
       if (!isGroup) return;
       const rawObj = (notice.raw && typeof notice.raw === 'object') ? notice.raw as Record<string, unknown> : {};
