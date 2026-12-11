@@ -568,6 +568,110 @@
         selected && selected.description ? h('div', { className: 'dw-muted' }, selected.description) : null,
         h(Status, { msg: msg }))
     }
+    /** 家会话日志瘦身（概览卡片）：展示当前体积与自动瘦身策略，可快速跳到「瘦身」页或直接触发。 */
+    function SessionSlim(props) {
+      var info = props.info, zone = props.zone, last = info.lastRun
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function mb(bytes) { return typeof bytes === 'number' ? (bytes / 1048576).toFixed(1) + ' MB' : '—' }
+      function run(cancel) {
+        if (busy) return
+        setBusy(true); setMsg('')
+        post('slim-home', cancel ? { cancel: true } : {}).then(function (res) {
+          if (res.mode === 'cancelled') setMsg('已取消预约。')
+          else if (res.mode === 'scheduled') setMsg(res.message || '已预约下次重启 DSH 时在加载前自动瘦身。')
+          else if (res.mode === 'skipped') setMsg('家会话当前已经是最瘦状态，无需处理。')
+          else setMsg('瘦身完成：' + mb(res.beforeBytes) + ' → ' + mb(res.afterBytes) + '（掏空 ' + (res.hollowedRequestHeaders || 0) + ' 条旧请求头，' + (res.hollowedSystemMessages || 0) + ' 条旧系统消息）。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      var over = typeof info.sizeMB === 'number' && info.sizeMB >= info.thresholdMB
+      return h(Card, { title: '家会话瘦身' },
+        h('div', { className: 'dw-muted' }, '只掏空旧工具定义与已被替换的系统提示词，保留全部对话，不重开新会话。'),
+        KV([
+          ['当前体积', info.sizeMB !== null ? h('span', { className: over ? 'dw-bad' : undefined }, info.sizeMB.toFixed(1) + ' MB') : '—'],
+          ['自动瘦身', info.enabled ? ('启动时 ≥ ' + info.thresholdMB + ' MB 自动执行') : '已关闭'],
+          ['上次瘦身', last ? (local(last.at, zone) + ' · ' + mb(last.beforeBytes) + ' → ' + mb(last.afterBytes)) : '还没有记录'],
+        ]),
+        info.lastError ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, info.lastError) : null,
+        h('div', { className: 'dw-setting' },
+          h('button', { className: 'dw-btn primary', disabled: busy || !info.sessionId, onClick: function () { run(false) } }, info.live ? (info.pending ? '已预约重启瘦身' : '立即瘦身（重启时执行）') : '立即瘦身'),
+          props.onOpenSlimTab ? h('button', { className: 'dw-btn', style: { marginLeft: 8 }, onClick: props.onOpenSlimTab }, '查看可瘦身体积') : null,
+          info.pending ? h('button', { className: 'dw-btn', disabled: busy, style: { marginLeft: 8 }, onClick: function () { run(true) } }, '取消预约') : null),
+        h(Status, { msg: msg }))
+    }
+    /** 独立「瘦身」标签页：每次打开自动扫描当前会话总体积与可瘦身体积，并提供主动瘦身按钮。 */
+    function SessionSlimTab(props) {
+      var snap = props.snap, zone = snap.timeZone
+      var selState = useState(''), selectedId = selState[0], setSelectedId = selState[1]
+      var dataState = useState(null), data = dataState[0], setData = dataState[1]
+      var loadingState = useState(true), loading = loadingState[0], setLoading = loadingState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var errState = useState(''), err = errState[0], setErr = errState[1]
+      var reqGuard = useRef(latest())
+      function mb(bytes) { return typeof bytes === 'number' ? (bytes / 1048576).toFixed(2) + ' MB' : '—' }
+      function analyze(targetId) {
+        var gid = reqGuard.current.next()
+        setLoading(true); setErr('')
+        var q = targetId ? ('?sessionId=' + encodeURIComponent(targetId)) : ''
+        api('slim-analyze' + q).then(function (res) {
+          if (!reqGuard.current.current(gid)) return
+          setData(res)
+          if (!targetId && res && res.sessionId) setSelectedId(res.sessionId)
+        }, function (e) {
+          if (!reqGuard.current.current(gid)) return
+          setErr(String((e && e.message) || e))
+        }).then(function () {
+          if (reqGuard.current.current(gid)) setLoading(false)
+        })
+      }
+      useEffect(function () { analyze(selectedId) }, [selectedId])
+      function runSlim(cancel) {
+        if (busy || !data || !data.sessionId) return
+        setBusy(true); setMsg(''); setErr('')
+        post('slim-home', { sessionId: data.sessionId, cancel: Boolean(cancel) }).then(function (res) {
+          if (res.mode === 'cancelled') setMsg('已取消预约。')
+          else if (res.mode === 'scheduled') setMsg(res.message || '已预约下次重启 DSH 时在加载前自动瘦身。')
+          else if (res.mode === 'skipped') setMsg('当前会话已经是最瘦状态，无需处理。')
+          else setMsg('瘦身完成：' + mb(res.beforeBytes) + ' → ' + mb(res.afterBytes) + '（掏空 ' + (res.hollowedRequestHeaders || 0) + ' 条旧请求头，' + (res.hollowedSystemMessages || 0) + ' 条旧系统消息）。')
+          if (props.refresh) props.refresh()
+          analyze(data.sessionId)
+        }, function (e) { setErr(String((e && e.message) || e)) }).then(function () { setBusy(false) })
+      }
+      var sessions = (data && list(data.sessions)) || []
+      var pct = data && data.sizeBytes > 0 ? Math.round((data.estimatedReclaimableCompressedBytes || 0) * 100 / data.sizeBytes) : 0
+      return h('div', { className: 'dw-pane' },
+        h(Card, { title: '会话瘦身计算与执行' },
+          h('div', { className: 'dw-muted' }, '每次打开此页面都会实时扫描会话文件（只读不改），计算当前总体积与可安全释放的空间；所有对话、记忆和近期上下文都会完整保留。'),
+          sessions.length > 1 ? h('div', { className: 'dw-setting' },
+            h('label', null, '选择会话 ',
+              h('select', { value: selectedId || (data && data.sessionId) || '', disabled: loading || busy, onChange: function (e) { setMsg(''); setSelectedId(e.target.value) } },
+                sessions.map(function (s) {
+                  return h('option', { key: s.sessionId, value: s.sessionId }, (s.isHome ? '家会话 · ' : '') + s.sessionId.replace(/^session-/, '').slice(0, 8) + ' (' + s.sizeMB + ' MB' + (s.live ? ', 运行中' : '') + ')')
+                })))) : null,
+          loading ? h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '正在扫描会话体积与可瘦身空间…') : null,
+          err ? h('div', { className: 'dw-bad', style: { marginTop: 8 } }, '操作失败：' + err) : null,
+          !loading && data && !data.found ? h('div', { className: 'dw-muted', style: { marginTop: 8 } }, '未找到可读取的会话日志文件。') : null,
+          !loading && data && data.found ? h('div', { style: { marginTop: 10 } },
+            KV([
+              ['当前会话总体积', mb(data.sizeBytes) + '（解压 ' + mb(data.uncompressedBytes) + ' · ' + data.lines + ' 行 / ' + data.frames + ' 帧）'],
+              ['预计可瘦身体积', data.canSlim ? ('约可省 ' + mb(data.estimatedReclaimableCompressedBytes) + '（~' + pct + '%），精确释放解压 ' + mb(data.reclaimableUncompressedBytes)) : '0 MB（当前已是最瘦状态）'],
+              ['瘦身后预计体积', data.canSlim ? ('约 ' + mb(data.estimatedAfterCompressedBytes) + '（解压精确 ' + mb(data.afterUncompressedBytes) + '）') : mb(data.sizeBytes)],
+              ['旧工具定义 (request/header)', data.requestHeader ? (data.requestHeader.hollowableCount + ' / ' + data.requestHeader.totalCount + ' 条可掏空（释放解压 ' + mb(data.requestHeader.reclaimableUncompressedBytes) + '）') : '—'],
+              ['旧系统提示词 (system/message)', data.systemMessage ? (data.systemMessage.hollowableCount + ' / ' + data.systemMessage.totalCount + ' 条可清空（释放解压 ' + mb(data.systemMessage.reclaimableUncompressedBytes) + '）') : '—'],
+              ['自动识别路径', data.filePath],
+              ['运行状态', data.live ? '使用中（DSH 占用文件，点击瘦身将预约在下次重启加载前自动完成）' : '空闲（可直接原地瘦身）'],
+              ['上次瘦身记录', data.lastRun ? (local(data.lastRun.at, zone) + ' · ' + mb(data.lastRun.beforeBytes) + ' → ' + mb(data.lastRun.afterBytes)) : '还没有记录'],
+            ]),
+            data.lastError ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, data.lastError) : null,
+            h('div', { className: 'dw-setting' },
+              h('button', { className: 'dw-btn primary', disabled: busy || !data.canSlim, onClick: function () { runSlim(false) } },
+                busy ? '正在瘦身…' : data.live ? (data.pending ? '已预约重启瘦身' : '立即瘦身（重启时执行）') : '立即瘦身'),
+              h('button', { className: 'dw-btn', disabled: busy || loading, style: { marginLeft: 8 }, onClick: function () { analyze(data.sessionId) } }, '重新计算'),
+              data.pending ? h('button', { className: 'dw-btn', disabled: busy, style: { marginLeft: 8 }, onClick: function () { runSlim(true) } }, '取消预约') : null)) : null,
+          h(Status, { msg: msg })))
+    }
     /** 回顾之后是否自动应用她改过的「我」：开关即存，不需要再点保存。 */
     function CompactAfterReview(props) {
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
@@ -1332,6 +1436,8 @@
           h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, refresh: props.refresh }),
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
+          snap.sessionSlim ? h(SessionSlim, { info: snap.sessionSlim, zone: zone, onSaved: props.refresh, onOpenSlimTab: props.onOpenSlimTab }) : null,
+          snap.sessionSlim ? h(SessionSlim, { info: snap.sessionSlim, zone: zone, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           // Always listed, even with nothing allowed yet: a missing card leaves a new user nowhere to start.
           snap.modules ? h(Modules, { modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null))
@@ -1568,7 +1674,7 @@
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
     }
 
-    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑'], ['inbox', '信箱']]
+    var TABS = [['overview', '概览'], ['slim', '瘦身'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑'], ['inbox', '信箱']]
     /** 一份快照的画面；life 为 null（停着，或生活线没能启动）或缺了哪一块都不会崩。 */
     function View(props) {
       var snap = props.snap, error = props.error
@@ -1629,7 +1735,8 @@
         tab === 'persona' || tab === 'prompt' ? h('div', { className: 'dw-pane' },
           h(HomeApply, { snap: snap, refresh: props.refresh }),
           tab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
-        tab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh }) : null,
+        tab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh, onOpenSlimTab: function () { setTab('slim') } }) : null,
+        tab === 'slim' ? h(SessionSlimTab, { snap: snap, refresh: props.refresh }) : null,
         tab === 'room' ? h(Room, { name: name, room: snap.room, refresh: props.refresh }) : null,
         tab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
         tab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
@@ -1680,7 +1787,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, SessionSlim: SessionSlim, SessionSlimTab: SessionSlimTab, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   function loadCottageView(worldId) {
@@ -1728,6 +1835,13 @@
       '.dw-memory-chat .dw-cottage-transcript{max-height:min(10vh,80px)}.dw-memory-chat .dw-cottage-transcript .user{background:#373153}',
       '@media(max-width:1180px){.dw-memory-chat{bottom:104px}}@media(max-width:600px){.dw-memory-chat{left:12px;bottom:118px}}',
       '.dw-memory-chat .dw-cottage-compose textarea{background:#131326}.dw-memory-chat .dw-cottage-compose button:not(:disabled){background:#c4b9fa;color:#24203f}.dw-memory-chat .dw-cottage-compose button:not(:disabled):hover{background:#dbd2ff}',
+      '.dw-slim-dialog{margin:auto;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);border:1px solid #e7cef63b;border-radius:14px;background:#191b27;color:#f5ede3;padding:16px 18px;box-shadow:0 12px 36px #00000073;font:13.5px/1.55 system-ui,sans-serif}',
+      '.dw-slim-dialog::backdrop{background:#0b0d1799;backdrop-filter:blur(4px)}',
+      '.dw-slim-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}.dw-slim-head strong{margin-right:auto;font-size:15px}',
+      '.dw-slim-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0;font-size:13px}.dw-slim-kv dt{color:#b7b0c9}.dw-slim-kv dd{margin:0;word-break:break-all}',
+      '.dw-slim-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}',
+      '.dw-slim-dialog button,.dw-slim-dialog select{font:inherit;border:1px solid #e7cef63b;border-radius:8px;background:#232638;color:inherit;padding:6px 12px;cursor:pointer}',
+      '.dw-slim-dialog button.primary{background:#c4b9fa;color:#1e1b33;border-color:#c4b9fa;font-weight:600}.dw-slim-dialog button:disabled{opacity:.48;cursor:default}',
       '.dw-cottage button,.dw-cottage select{font:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer}',
       '.dw-cottage button:disabled{opacity:.48;cursor:default}',
       '.dw-cottage{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;overflow:auto;',
@@ -1896,6 +2010,90 @@
         selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
     }
 
+    function SlimWindow(props) {
+      var dialog = useRef(null)
+      var world = useState(null), selection = world[0], setWorld = world[1]
+      var dataState = useState(null), data = dataState[0], setData = dataState[1]
+      var loadingState = useState(true), loading = loadingState[0], setLoading = loadingState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var errState = useState(''), err = errState[0], setErr = errState[1]
+      function close() { if (dialog.current) dialog.current.close() }
+      function mb(bytes) { return typeof bytes === 'number' ? (bytes / 1048576).toFixed(2) + ' MB' : '—' }
+      function activeDomSession() {
+        var el = document.querySelector('[data-conversation-session]')
+        return el ? el.getAttribute('data-conversation-session') || '' : ''
+      }
+      function analyze(worldId, sessionId) {
+        if (!worldId) return
+        setLoading(true); setErr('')
+        var q = sessionId ? ('?sessionId=' + encodeURIComponent(sessionId)) : ''
+        fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/slim-analyze' + q, { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() })
+          .then(function (res) { setData(res); setLoading(false) })
+          .catch(function (e) { setErr(String((e && e.message) || e)); setLoading(false) })
+      }
+      useEffect(function () {
+        var alive = true
+        if (dialog.current && !dialog.current.open) dialog.current.showModal()
+        loadWorldSelection().then(function (result) {
+          if (!alive) return
+          var wid = initialWorld(result)
+          setWorld({ ids: result.ids, id: wid })
+          if (wid) analyze(wid, activeDomSession())
+          else setLoading(false)
+        }, function (e) { if (alive) { setErr(String((e && e.message) || e)); setLoading(false) } })
+        return function () { alive = false }
+      }, [])
+      function runSlim(cancel) {
+        if (busy || !selection || !selection.id || !data || !data.sessionId) return
+        setBusy(true); setMsg(''); setErr('')
+        fetch(worldsPath + '/' + encodeURIComponent(selection.id) + '/console/slim-home', {
+          method: 'POST', cache: 'no-store',
+          headers: { 'content-type': 'application/json', 'x-dsh-world': '1' },
+          body: JSON.stringify({ sessionId: data.sessionId, cancel: Boolean(cancel) }),
+        }).then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || 'HTTP ' + r.status); return b }) })
+          .then(function (res) {
+            if (res.mode === 'cancelled') setMsg('已取消预约。')
+            else if (res.mode === 'scheduled') setMsg(res.message || '已预约下次重启 DSH 时自动瘦身。')
+            else if (res.mode === 'skipped') setMsg('当前会话已经是最瘦状态，无需处理。')
+            else setMsg('瘦身完成：' + mb(res.beforeBytes) + ' → ' + mb(res.afterBytes))
+            analyze(selection.id, data.sessionId)
+          }, function (e) { setErr(String((e && e.message) || e)) })
+          .then(function () { setBusy(false) })
+      }
+      var sessions = (data && data.sessions) || []
+      var pct = data && data.sizeBytes > 0 ? Math.round((data.estimatedReclaimableCompressedBytes || 0) * 100 / data.sizeBytes) : 0
+      return h('dialog', { className: 'dw-slim-dialog', ref: dialog, 'aria-label': '会话瘦身', onClose: props.close },
+        h('header', { className: 'dw-slim-head' },
+          h('strong', null, '会话瘦身'),
+          selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '选择世界', onChange: function (e) { var w = e.target.value; setWorld({ ids: selection.ids, id: w }); analyze(w, '') } },
+            selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
+          h('button', { type: 'button', onClick: close }, '关闭')),
+        sessions.length > 1 && selection && selection.id ? h('div', { style: { marginBottom: 8 } },
+          h('select', { value: (data && data.sessionId) || '', disabled: loading || busy, onChange: function (e) { setMsg(''); analyze(selection.id, e.target.value) } },
+            sessions.map(function (s) {
+              return h('option', { key: s.sessionId, value: s.sessionId }, (s.isHome ? '家会话 · ' : '') + s.sessionId.replace(/^session-/, '').slice(0, 8) + ' (' + s.sizeMB + ' MB' + (s.live ? ', 运行中' : '') + ')')
+            }))) : null,
+        loading ? h('p', { role: 'status' }, '正在计算当前会话总体积与可瘦身体积…') : null,
+        err ? h('p', { role: 'alert', style: { color: '#ff9ca8' } }, '计算失败：' + err) : null,
+        !loading && data && !data.found ? h('p', null, '未找到当前会话的日志文件。') : null,
+        !loading && data && data.found ? h('dl', { className: 'dw-slim-kv' },
+          h('dt', null, '当前总体积'), h('dd', null, mb(data.sizeBytes) + '（解压 ' + mb(data.uncompressedBytes) + '）'),
+          h('dt', null, '可瘦身体积'), h('dd', null, data.canSlim ? ('约可省 ' + mb(data.estimatedReclaimableCompressedBytes) + '（~' + pct + '%），解压精确 ' + mb(data.reclaimableUncompressedBytes)) : '0 MB（已是最瘦状态）'),
+          h('dt', null, '瘦身后预计'), h('dd', null, data.canSlim ? ('约 ' + mb(data.estimatedAfterCompressedBytes)) : mb(data.sizeBytes)),
+          h('dt', null, '旧工具定义'), h('dd', null, data.requestHeader ? (data.requestHeader.hollowableCount + ' 条可掏空') : '—'),
+          h('dt', null, '旧系统提示词'), h('dd', null, data.systemMessage ? (data.systemMessage.hollowableCount + ' 条可清空') : '—'),
+          h('dt', null, '自动识别路径'), h('dd', { style: { fontSize: '12px', color: '#b7b0c9' } }, data.filePath)
+        ) : null,
+        msg ? h('p', { role: 'status', style: { color: '#b7f4c9', marginTop: 8 } }, msg) : null,
+        data && data.found ? h('div', { className: 'dw-slim-actions' },
+          h('button', { type: 'button', className: 'primary', disabled: busy || !data.canSlim, onClick: function () { runSlim(false) } },
+            busy ? '正在瘦身…' : data.live ? (data.pending ? '已预约重启瘦身' : '立即瘦身（重启时执行）') : '立即瘦身'),
+          h('button', { type: 'button', disabled: busy || loading, onClick: function () { if (selection && selection.id) analyze(selection.id, data.sessionId) } }, '重新计算'),
+          data.pending ? h('button', { type: 'button', disabled: busy, onClick: function () { runSlim(true) } }, '取消预约') : null) : null)
+    }
+
     return function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
       function close() { setOpen(null) }
@@ -1907,7 +2105,8 @@
       return h('span', { className: 'dw-cottage-launch' },
         entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4'),
         entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4'),
-        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
+        entry('slim', '瘦身', 'M3.5 4.5h9M5.5 4.5V3h5v1.5M5 6.5l.6 6.5h4.8l.6-6.5'),
+        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : open === 'slim' ? h(SlimWindow, { close: close }) : null)
     }
   }
 
