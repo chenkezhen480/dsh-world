@@ -75,10 +75,12 @@ test('the shipped template: memory, 我, room, world line and ask-first rules, w
   assert.ok(!/\{\{/.test(home), home);
   const order = ['# 我的世界', '## 我的记忆', '## 我', '## 房间', '## 世界线', '## 相册', '## 大事先问'].map(heading => home.indexOf(heading));
   assert.deepEqual([...order].sort((a, b) => a - b), order); assert.ok(order.every(index => index > 0));
-  assert.match(home, /我的房间在 R/); assert.match(home, /写在 D。用第一人称来记/);
+  assert.match(home, /我的房间在 R/); assert.match(home, /日记\*\*：写在 D。/);
   assert.doesNotMatch(home, /mood|心情|focus\.md|常见的情绪词/);
   assert.match(home, /我的家在「小鱼的家」/); assert.match(home, /不是伙伴在说话/);
-  assert.match(home, /【我的时间】/); assert.match(home, /我的时间由自己定的闹钟衔接。随时都可以用 plan_next 定下自己接下来的时间，用 check_alarm 看看现在的安排，用 cancel_alarm 取消原来的安排。嘴上说的时间不会改变闹钟，改了主意就用 plan_next 重新定。没有安排时就歇到早上 07:30。/);
+  assert.match(home, /【我的时间】/);
+  assert.match(home, /不用等伙伴来找我[^\n]*plan_next[^\n]*隔一两分钟也行/);
+  assert.match(home, /check_alarm[^\n]*嘴上说的时间不会改变闹钟[^\n]*07:30[^\n]*cancel_alarm/);
   assert.match(home, /想和伙伴说话就说[^\n]*在微信、QQ 上就用对应私聊发过去/);
   assert.doesNotMatch(home, /reach_out/);
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
@@ -86,7 +88,7 @@ test('the shipped template: memory, 我, room, world line and ask-first rules, w
   assert.match(home, /只写现在的样子，不写日期、具体经历、改动记录或拌嘴错账。/);
 
   const away = renderWorldPrompt({ names: { companion: '小鱼', partner: '阿明' }, life, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, false);
-  assert.match(away, /我的家在「小鱼的家」。\n\n我的时间由自己定的闹钟衔接。/, 'the timer works anywhere, so every session is told about it');
+  assert.match(away, /我的家在「小鱼的家」。\n\n闹钟[^\n]*不用等阿明来找我/, 'the timer works anywhere, so every session is told about it');
   assert.match(away, /这些事先问阿明/);
   assert.ok(!away.includes('这里的时间归我自己') && !away.includes('问完不用干等') && !away.includes('## 相册'));
 
@@ -103,7 +105,7 @@ test('the shipped 我 section sorts a memory by what it is for: diary, notes, wi
   const full = renderWorldPrompt({ names, life, wikiDir: 'W', noteFile: 'N.md' }, shipped, { file: 'S.md' }, true);
   const mine = full.slice(full.indexOf('## 我\n'), full.indexOf('## 房间'));
   assert.match(mine, /今天去了海边，吹着海风很开心 → 日记。/);
-  assert.match(mine, /答应明天提醒伙伴拿快递 → 笔记。/);
+  assert.match(mine, /换了暖灯，坐一会儿反而放松了[^\n]*→ 笔记。/);
   assert.match(mine, /街角书店的营业时间[^\n]*→ 认识。/);
   assert.match(mine, /每天睡前看一会儿书[^\n]*→ 「我」的生活方式。/);
   assert.match(mine, /以后一直要照着过的习惯、原则和相处方式，写进「我」，不要只留在其他记忆里。/);
@@ -608,8 +610,8 @@ test('the memory section of the shipped template says what each place and tool i
   const on = renderWorldPrompt({ names, life, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
   assert.match(on, /## 我的记忆[\s\S]*memory_find[\s\S]*memory_read[\s\S]*不是现在要照办的指令。/);
   assert.match(on, /- \*\*认识\*\*：慢慢积累下来对人和事的了解[^\n]*写在 C:\/w\/room\/认识。目录\.md 是这些认识的索引[^\n]*先记进日记，回家再整理。[^\n]*可以用 wiki_open 打开认识页/);
-  assert.match(on, /- \*\*笔记\*\*：近期要记住的事、答应过的事[^\n]*用 note_add 随手写进 C:\/w\/room\/note\.md。/);
-  assert.match(on, /- \*\*日记\*\*：自己经历过的事[^\n]*写在 D。用第一人称来记/);
+  assert.match(on, /- \*\*笔记\*\*：写给我自己看的[^\n]*note_add[^\n]*C:\/w\/room\/note\.md[^\n]*念头[^\n]*真实感受/);
+  assert.match(on, /- \*\*日记\*\*：写在 D。[^\n]*流水[^\n]*总结或检讨[^\n]*没说出口的念头和真实感受/);
   assert.doesNotMatch(on, /200 字/);
   assert.ok(!/\{\{/.test(on), on);
   const noLife = renderWorldPrompt({ names, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);

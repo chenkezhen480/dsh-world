@@ -422,7 +422,7 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   assert.match(text, /每页占一行（50 字以内），顺手带上外号、别称、关键地点、物件、没了结的小事或学到的关键技能当线索/);
   assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[\s\S]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[\s\S]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
   assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
-  assert.match(text, /\n\*\*笔记\*\*\n下次开口前该记得的事实用 note_add 补到 [^ ]*room[\\/]note\.md[^\n]*有变化再记一条并写明以新的为准/);
+  assert.match(text, /\n\*\*笔记\*\*\n[^\n]*给我自己看[^\n]*情绪[^\n]*note_add[^\n]*room[\\/]note\.md[^\n]*想法和感受[^\n]*记过的也不用重抄/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
   wikiCatalogMaxChars = 2500;
@@ -546,7 +546,7 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
-  assert.match(text, /\n\*\*日记\*\*\n把 2026-10-23 想记住的片段[^\n]*第一人称[^\n]*\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
+  assert.match(text, /\n\*\*日记\*\*\n回头想想今天[^\n]*流水账[^\n]*金句[^\n]*写检讨[^\n]*三五句也没关系。[^\n]*2026-10-23[^\n]*对应日期的文件。\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
   assert.doesNotMatch(text, /固定六段|每段 800 字|每页一行/);
   assert.match(text, /改之前的那份在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');

@@ -169,7 +169,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: 'Record facts to remember before the next conversation. Write one item per entry (up to 200 chars); when something changes, add a new entry stating it supersedes the previous one.',
+    description: 'Leave timestamped notes for yourself. Keep ideas you want to revisit, unfinished things, or your thoughts and feelings. Promises and updates about your partner are welcome too. Write one item per entry (up to 200 characters). When something changes, add a new entry stating it supersedes the old one.',
     parameters: { notes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], required: true } },
     output,
     execute: async input => {

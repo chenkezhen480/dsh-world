@@ -5,12 +5,21 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { noteRefusal } from '../src/life/diary.ts';
 import { blockShares, createNotes, NOTE_LINES } from '../src/notes.ts';
+import { noteTools } from '../src/memoryTools.ts';
 
 async function place(t: test.TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-world-note-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return join(dir, 'note.md');
 }
+
+test('note_add is described in English as a note to yourself, including thoughts and feelings', async t => {
+  const notes = createNotes({ file: await place(t), timeZone: 'UTC', retire() {} });
+  const { name, description } = noteTools(notes, () => true)[0]!;
+  assert.equal(name, 'note_add');
+  assert.doesNotMatch(description, /\p{Script=Han}/u);
+  assert.match(description, /notes for yourself[^\n]*thoughts and feelings[^\n]*200 characters[^\n]*supersedes/i);
+});
 
 test('a block keeps 20 turns and gives her notes the rest; places her notes do not fill go to older turns', () => {
   assert.deepEqual(blockShares(100, 0), { notes: 0, turns: 100 }, 'no notes: the block reads as before');
