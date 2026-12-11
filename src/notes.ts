@@ -34,7 +34,7 @@ export function blockShares(setting: MemoryBlockSetting, notes: number): MemoryB
   const shown = Math.min(notes, Math.max(0, setting - MIN_BLOCK_TURNS));
   return { notes: shown, turns: setting - shown };
 }
-/** Her notes as her block shows them, ahead of the recent turns. */
+/** Her notes as their own part of the recent memory. */
 export function notesSection(lines: readonly string[], file: string): string {
   return `【我记着的事】这是我自己用 note_add 记下的笔记（${file}）最近的 ${lines.length} 条，每条前面是记下的时间。${LOOK_BACK}\n${lines.join('\n')}`;
 }

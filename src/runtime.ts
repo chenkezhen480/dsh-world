@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type { Context } from '@deepseek-ai/cordis';
@@ -190,7 +190,7 @@ export function guardWorldContext(
  * Per session: whether the memory block must be (re)built at the next step, whether this turn opened cold, and the
  * position and time of the latest request.
  */
-interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingId?: string; retiring: SessionSeq[] }
+interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingIds?: Set<MessageId>; retiring: SessionSeq[] }
 
 /**
  * The memory line: her conversations are archived as they happen, and every world session gets a memory
@@ -259,16 +259,25 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     return event?.type === 'user/message' && ownMemory(event.data.source);
   });
 
-  /** Written on each block, so a restart can tell whether the block on the surface was read the way it would be now. */
   const blockScope = config.archiveScope ?? 'workspace';
-  /** One block of this world on the surface, from the session's own log and read under the archive scope in use. */
+  /** Reuse only a complete batch from this session, world and archive scope; legacy blocks are refreshed once. */
   function keepsBlock(session: Session): boolean {
     const blocks = recallNodes(session, source => source?.kind === memorySource);
-    if (blocks.length !== 1 || blocks[0]! < session.inheritedEventCount) return false;
-    const event = session.eventAt(blocks[0]!);
-    if (event?.type !== 'user/message') return false;
-    const { source } = event.data;
-    return source.kind === memorySource && source.worldId === config.worldId && source.scope === blockScope;
+    if (!blocks.length || blocks.length > 3) return false;
+    let id: string | undefined;
+    const parts = new Set<string>();
+    for (const seq of blocks) {
+      if (seq < session.inheritedEventCount) return false;
+      const event = session.eventAt(seq);
+      if (event?.type !== 'user/message') return false;
+      const { source } = event.data;
+      if (source.kind !== memorySource || source.worldId !== config.worldId || source.scope !== blockScope) return false;
+      const { batch } = source;
+      if (!batch?.id || batch.size !== blocks.length || (id !== undefined && id !== batch.id) || parts.has(batch.part)) return false;
+      id = batch.id;
+      parts.add(batch.part);
+    }
+    return true;
   }
   /** When the session last asked the model, from its log; undefined for one that never has. */
   function lastStepAt(session: Session): number | undefined {
@@ -302,7 +311,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const found = recallNodes(session, all ? source => isRecall(source) : ownMemory);
     state.retiring = [...new Set([...state.retiring, ...found])];
     if (found.length) state.restart = true;
-    state.reload = true; state.pendingId = undefined;
+    state.reload = true; state.pendingIds = undefined;
   }
   /** Where memory blocks sit on a session's surface, for the log: positions and event types only, never message text. */
   function memoryNodesOn(session: Session): string {
@@ -407,8 +416,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     try { const lines = await world.notes.lines(); faults.clear('note'); return lines; }
     catch (error) { faults.set('note', `笔记没能读出来：${errorText(error)}`); return []; }
   }
-  /** The recall a session starts with: both catalogs, then her notes and recent chat. */
-  async function freshBlock(session: Session, state: MemoryState): Promise<UserMessage | undefined> {
+  /** Older-first budget trimming can drop chat alone, then the catalog, without dropping notes with them. */
+  async function freshBlock(session: Session): Promise<UserMessage[]> {
     // The reads are independent, and the first step waits for all of them.
     const setting = memoryBlock();
     const [allTurns, catalogs, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
@@ -416,11 +425,18 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
-    const body = [...catalogs, shown.length && world?.notes ? notesSection(shown, world.notes.file) : undefined, rendered].filter(Boolean).join('\n\n');
-    const text = body && inGroup(session) ? `${body}\n\n${GROUP_PRIVACY}` : body;
-    // A session entering this workspace can still carry an inherited recall from another world.
-    retireMemory(session, state, included(session));
-    return text ? createUserMessage({ content: [{ type: 'text', text }], source: { kind: memorySource, form: 'recall', worldId: config.worldId, scope: blockScope } }) : undefined;
+    const sections = [
+      ['chat', rendered],
+      ['catalog', catalogs.join('\n\n')],
+      ['notes', shown.length && world?.notes ? notesSection(shown, world.notes.file) : ''],
+    ] as const;
+    const presentSections = sections.filter(([, text]) => text);
+    const id = randomUUID(), size = presentSections.length;
+    const privacy = inGroup(session) ? `\n\n${GROUP_PRIVACY}` : '';
+    return presentSections.map(([part, text]) => createUserMessage({
+      content: [{ type: 'text', text: text + privacy }],
+      source: { kind: memorySource, form: 'recall', worldId: config.worldId, scope: blockScope, batch: { id, size, part } },
+    }));
   }
   /** Reads what the first catch-up had to leave, once the host can say which sessions belong to her. */
   async function retryCatchUp(): Promise<void> {
@@ -463,7 +479,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         }
         const state = memory.get(session);
         const compacted = event.type === 'compaction/end' && event.data.error === undefined;
-        if (state && event.type === 'user/message' && event.data.id === state.pendingId) { state.reload = false; state.pendingId = undefined; }
+        if (state?.pendingIds && event.type === 'user/message' && state.pendingIds.delete(event.data.id) && !state.pendingIds.size) {
+          state.reload = false; state.pendingIds = undefined;
+        }
         if (state && compacted) world?.elsewhere?.retell(session);
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
@@ -517,15 +535,17 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return decision;
-        // A block that cannot be built leaves the old one in place; she talks on, the fault shows, and the next step tries again.
-        let block: UserMessage | undefined, built = true;
-        await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { block = await freshBlock(agent.session, state); }).catch(() => { built = false; });
+        // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.
+        let blocks: UserMessage[] | undefined;
+        await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { blocks = await freshBlock(agent.session); }).catch(() => {});
         if (!included(agent.session)) return leave();
         signal.throwIfAborted();
-        if (!built) return decision;
-        if (!block) { state.reload = false; return decision; }
-        state.pendingId = block.id;
-        return { ...decision, messages: [block, ...decision.messages] };
+        if (!blocks) return decision;
+        // An entering session may also carry an inherited batch from another world.
+        retireMemory(agent.session, state, true);
+        if (!blocks.length) { state.reload = false; return decision; }
+        state.pendingIds = new Set(blocks.map(block => block.id));
+        return { ...decision, messages: [...blocks, ...decision.messages] };
       }));
       // The step is open here and its request is not built yet: the one place retired blocks can be written validly.
       disposers.push(ctx.on('agent/request', async function (payload, next) {
