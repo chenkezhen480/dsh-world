@@ -1,0 +1,21 @@
+import fs from 'node:fs/promises';
+const root='C:/Users/msi/.dsh/plugins/dsh-listen';
+const edit=async(file,fn)=>{const p=root+'/'+file;await fs.writeFile(p,fn(await fs.readFile(p,'utf8')))};
+await edit('lib/index.js',s=>s
+.replace("const safe = fn => async (args={},exec={}) => execution.run({signal:exec?.signal},async()=>{\n    try{checkCancelled();const result=await fn(args);checkCancelled();return result;}", "const safe = fn => async (args={},exec={}) => execution.run({signal:exec?.signal},async()=>{\n    try{checkCancelled();return await fn(args);}")
+.replace("let data={schemaVersion:1,runId,kind,status:'running',createdAt:new Date().toISOString(),input,artifacts:[]};", "let data={schemaVersion:1,runId,kind,status:'running',createdAt:new Date().toISOString(),input,inputs:[input],artifacts:[]};")
+.replace("return {ok:false,text:e.message+'\\n诊断：'+join(dir,'report.json'),report:join(dir,'report.json')};", "return {ok:false,cancelled:data.status==='cancelled',text:e.message+'\\n诊断：'+join(dir,'report.json'),report:join(dir,'report.json')};")
+.replace("return {text:tail(r.out,8000),artifacts:await outputs([dest]),dependencies,notes:", "return {text:tail(r.out,8000),artifacts:await outputs([dest]),dependencies,inputs:[{kind:'mix',path,sha256:await fileHash(path)},...dependencies],notes:")
+);
+await edit('lib/library.js',s=>s
+.replace("          if(source?.sha256 && sha256 !== source.sha256) {", "          if(source?.sha256 && sha256 !== source.sha256) {")
+.replace("           variants.push({key,kind,label,size:a.size,file:a.path,sha256,source:source ? {origin:text(source.origin),evidence:text(source.evidence),sha256:source.sha256} : null});\n         }\n         if (bound?.source?.path) await addAudio('source','原音源',bound.source.path,bound.source,null);\n         else await addAudio('source','学习时保留的原音频',join(dir,'edit','orig.mp3'));", "           const variant={key,kind,label,size:a.size,file:a.path,sha256,source:source ? {origin:text(source.origin),evidence:text(source.evidence),sha256:source.sha256} : null};\n           variants.push(variant); return variant;\n         }\n         let sourceInfo={status:'unverified',origin:null,evidence:null};\n         if (bound?.source?.path) {\n           const sourceVariant=await addAudio('source','原音源',bound.source.path,bound.source,null);\n           sourceInfo=sourceVariant\n             ? {status:'verified',origin:text(bound.source.origin)||'来源未命名',evidence:text(bound.source.evidence),path:sourceVariant.file,sha256:sourceVariant.sha256}\n             : {status:'invalid',origin:null,evidence:text(bound.source.evidence),declaredPath:text(bound.source.path),declaredSha256:text(bound.source.sha256)};\n         } else await addAudio('source','学习时保留的原音频',join(dir,'edit','orig.mp3'));")
+.replace("           measurements:r.measurements || null, interval:r.interval || null, dependencies:r.dependencies || [], artifacts:[], stale:false", "           measurements:r.measurements || null, interval:r.interval || null, dependencies:r.dependencies || [], inputs:r.inputs || [], artifacts:[], stale:false")
+.replace("          for (const dep of report.dependencies) {", "          const dependencies = report.inputs?.slice(1)?.length ? report.inputs.slice(1) : report.dependencies;\n          for (const dep of dependencies || []) {")
+.replace("version, metadataHash, dir:canonicalDir, durationSec:finite(raw.durationSec), source:bound?.source ? {origin:text(bound.source.origin),evidence:text(bound.source.evidence)} : null,", "version, metadataHash, dir:canonicalDir, durationSec:finite(raw.durationSec), source:sourceInfo,")
+);
+await edit('lib/client.js',s=>s
+.replace('h(Field,{label:"实际来源",value:song.source?.origin||"未核实"}),', 'h(Field,{label:"实际来源",value:song.source?.status==="verified"?song.source.origin:song.source?.status==="invalid"?"历史来源声明已失效；实际文件未核实":"未核实"}),')
+.replace('song.source?.evidence?h("p",{className:"listen-meta"},song.source.evidence):null,', 'song.source?.evidence?h("p",{className:"listen-meta"},song.source.evidence):null,\n         song.source?.status==="invalid"?h("p",{className:"listen-note listen-warning"},"目录里的旧来源声明没有通过当前文件指纹校验；它不会被当作实际音源。",song.source.declaredPath?" 声明路径："+song.source.declaredPath:null):null,')
+);
+console.log('Applied cancellation result preservation, report input manifests, and source verification status.');

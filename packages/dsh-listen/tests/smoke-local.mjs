@@ -1,0 +1,15 @@
+import {createTools} from '../lib/index.js';
+import {readLibrary} from '../lib/library.js';
+import {writeFile} from 'node:fs/promises';
+const t=Object.fromEntries(createTools().map(t=>[t.name,t.execute]));
+const results={doctor:await t.listen_doctor({})};
+console.log('doctor',JSON.stringify(results.doctor));
+results.scan=await t.listen_scan({path:'E:/ojingjing/music/ncm-out/杨丞琳 - 雨爱.mp3',win:10});
+console.log('scan',JSON.stringify({ok:results.scan.ok,report:results.scan.report,text:results.scan.ok?results.scan.text.slice(0,150):results.scan.text}));
+results.view=await t.listen_view({path:'E:/ojingjing/music/ncm-out/杨丞琳 - 雨爱.mp3',start:20,end:23});
+console.log('view',JSON.stringify(results.view));
+const lib=await readLibrary();
+results.library=lib.songs.map(s=>({title:s.title,reports:s.reports.map(r=>({kind:r.kind,stale:r.stale,files:r.artifacts.length})),problems:s.problems}));
+await writeFile(new URL('./smoke-result.json',import.meta.url),JSON.stringify(results,null,2));
+console.log('library',JSON.stringify(results.library));
+if(!results.doctor.ok||!results.scan.ok||!results.view.ok)process.exitCode=1;

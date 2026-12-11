@@ -1,0 +1,38 @@
+{
+  "name": "dsh-listen",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "本地听歌分析与只读歌架：明确音源版本、歌词、机器测量和听感。",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./client": "./lib/client.js"
+  },
+  "files": [
+    "lib",
+    "scripts/*.py",
+    "cordis.patch.yml",
+    "README.md",
+    "requirements.txt",
+    "听歌流程手册.md",
+    "requirements-demucs.txt"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.2 <0.4.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check lib/index.js && node --check lib/library.js && node --check lib/client.js"
+  }
+}

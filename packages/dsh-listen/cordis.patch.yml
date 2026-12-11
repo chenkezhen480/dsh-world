@@ -1,0 +1,16 @@
+# dsh-listen 的 bundle patch
+#
+# 只做「听」：一首歌、一段人声、一个视频的音轨。
+# 不做唱，不做音乐。理由见 room\听歌插件-设计.md。
+
+- insert:
+    - id: listen
+      name: 'dsh-listen'
+      config:
+        # 换成你自己的路径。四个都能在设置页里改，这里只给初始值。
+        pythonPath: 'E:\ojingjing\tools\venv\Scripts\python.exe'
+        ffmpegPath: 'E:\ojingjing\tools\ffmpeg-full\bin\ffmpeg.exe'
+        demucsPython: 'E:\ojingjing\tools\rvc\venv310\Scripts\python.exe'
+        ytdlpPath: 'E:\ojingjing\tools\yt-dlp.exe'
+        # 留给以后：做音乐那块默认关，开之前先看说明
+        music: false
