@@ -546,7 +546,7 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   assert.ok(!/conversations[\\/]2026-10-23\.jsonl/.test(text), 'the exported file keeps UTC times, so she is not sent there');
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
-  assert.match(text, /\n\*\*日记\*\*\n回头想想今天[^\n]*流水账[^\n]*金句[^\n]*写检讨[^\n]*三五句也没关系。[^\n]*2026-10-23[^\n]*对应日期的文件。\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
+  assert.match(text, /\n\*\*日记\*\*\n回头想想今天[^\n]*流水账[^\n]*金句[^\n]*写检讨[^\n]*三五句也没关系。[^\n]*2026-10-23[^\n]*对应日期的文件。[^\n]*<!-- 感受：松了口气｜不用为自己辩解 -->[^\n]*不用每篇都标。\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
   assert.doesNotMatch(text, /固定六段|每段 800 字|每页一行/);
   assert.match(text, /改之前的那份在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');

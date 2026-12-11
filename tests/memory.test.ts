@@ -55,6 +55,70 @@ test('chat and diary are found, each with the time it really has', async t => {
   await assert.rejects(s.memory.find({ kinds: ['self'] }), code('invalidQuery'), 'her 「我」 is in the world prompt, not something to look up');
 });
 
+test('feeling cues join the shortlist before top eight, without changing literal-only results', async t => {
+  const s = await setup(t, id => id !== 'private');
+  const match = '2026-10-11.md', weaker = '2026-10-12.md';
+  await writeFile(join(s.paths.diaryDir, match), '上次把没布置完的小屋给她看。\n\n<!-- 感受：松了口气｜不用为自己辩解 -->\n');
+  await writeFile(join(s.paths.diaryDir, weaker), '总算交完作业。\n<!-- 感受：松了口气｜交完作业 -->');
+  await writeFile(join(s.paths.diaryDir, '2026-10-13.md'), '这篇只有正文提到松了口气。');
+  await s.store.commitRecords([
+    ...Array.from({ length: 10 }, (_, i) => record('chat-' + i, { content: '我们聊到迟到 ' + i, occurredAt: `2026-10-23T12:0${i}:00Z` })),
+    record('private', { content: '迟到 松了口气 不用为自己辩解', sourceSessionId: 'private', occurredAt: '2026-10-24T12:00:00Z' }),
+  ]);
+  const literal = await s.memory.findText({ query: '迟到' });
+  assert.equal(literal.items.length, 8);
+  assert(literal.items.every(item => item.kind === 'conversation'));
+  assert.equal(literal.items[0]!.content, '我们聊到迟到 9');
+  assert.equal(literal.remaining, 2);
+
+  const params = { query: '迟到', feeling: '松了口气 不用为自己辩解' };
+  const first = await s.memory.findText(params);
+  assert.equal(first.items.length, 8);
+  assert.deepEqual(first.items.slice(0, 2).map(item => item.title), [match, weaker]);
+  assert.equal(first.items[0]!.matchedFeeling, '松了口气｜不用为自己辩解');
+  assert.match(first.items[0]!.excerpt!, /小屋/);
+  assert.equal(first.items[1]!.matchedFeeling, '松了口气｜交完作业');
+  assert.equal(first.items[2]!.content, literal.items[0]!.content);
+  assert.equal(first.remaining, 4);
+  const second = await s.memory.findText({ ...params, cursor: first.nextCursor });
+  assert.equal(second.items.length, 4);
+  assert.equal(second.remaining, 0);
+  assert.equal(new Set([...first.items, ...second.items].map(item => item.ref)).size, 12);
+  assert(![...first.items, ...second.items].some(item => item.origin?.sessionId === 'private'));
+  await assert.rejects(s.memory.findText({ ...params, feeling: '轻松', cursor: first.nextCursor }), code('cursorExpired'));
+
+  const byFeeling = await s.memory.find({ feeling: params.feeling });
+  assert.equal(byFeeling.search.method, 'scan');
+  assert.deepEqual(byFeeling.items.map(item => item.title), [match, weaker], 'an untagged diary or a chat cannot match cue-only input');
+  assert.deepEqual((await s.memory.find({ feeling: params.feeling, kinds: ['conversation'] })).items, []);
+  assert.deepEqual((await s.memory.find({ feeling: params.feeling, from: '2026-10-12T00:00:00+09:00' })).items.map(item => item.title), [weaker]);
+  assert.deepEqual((await s.memory.find({ feeling: '难过' })).items, []);
+  for (const feeling of [42, ' '.repeat(4), '甲 乙 丙 丁 戊 己', '怕'.repeat(201)]) {
+    await assert.rejects(s.memory.find({ feeling }), code('invalidQuery'));
+  }
+});
+
+test('diary feeling metadata stays out of body matches, catalog and flashes, with original text still readable', async t => {
+  const s = await setup(t);
+  const file = join(s.paths.diaryDir, '2026-10-09.md');
+  const original = '# 2026-10-09\r\n\r\n暖灯下坐了一会儿。\r\n\r\n<!-- 感受：放松｜不用赶进度 -->\r\n<!-- 感受：好奇｜想看看暖光 -->\r\n';
+  await writeFile(file, original);
+  assert.deepEqual((await s.memory.find({ query: '不用赶进度' })).items, [], 'only explicit feeling lookup uses the metadata');
+  assert.match((await s.memory.catalogs()).diary.text!, /- 2026-10-09：暖灯下坐了一会儿。$/);
+  assert.deepEqual(await s.memory.diaryMemory('2026-10-09', '2026-10-09', () => 0.99), { date: '2026-10-09', text: '暖灯下坐了一会儿。' });
+  const secondCue = await s.memory.findText({ feeling: '想看看暖光' });
+  assert.equal(secondCue.items[0]!.matchedFeeling, '好奇｜想看看暖光');
+  const [result] = (await s.memory.findText({ feeling: '放松' })).items;
+  assert.equal(result!.matchedFeeling, '放松｜不用赶进度');
+  assert.equal((await s.memory.read({ ref: result!.ref })).content, original, 'reading does not rewrite or hide any original text');
+  const [literal] = (await s.memory.findText({ query: '暖灯' })).items;
+  assert.deepEqual(literal!.matches, [{ line: 3, text: '暖灯下坐了一会儿。' }]);
+  assert.equal(literal!.matchedFeeling, undefined);
+  await writeFile(file, '重写过的原文。');
+  assert.deepEqual((await s.memory.find({ feeling: '放松' })).items, []);
+  await assert.rejects(s.memory.read({ ref: result!.ref }), code('sourceChanged'));
+});
+
 test('only the diary directory itself is read: not the room beside it, not its subfolders, and links do not lead out', async t => {
   const s = await setup(t);
   await writeFile(join(s.paths.diaryDir, '正常.md'), '日记里的内容 引用了 [旁边的文件](../秘密.md)');

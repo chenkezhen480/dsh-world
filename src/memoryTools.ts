@@ -51,7 +51,7 @@ function compactRelated(related: PageRelations | undefined) {
  * down (他说「房子」，日记里写的是「两居室」). Measured: with months of diary she took five misses for "never said".
  */
 export const NO_LITERAL_MATCH = '照字面没找到。可以换个词，或者去掉 query，用 kinds 和 from / to 翻那几天的日记和聊天。';
-function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: boolean) {
+function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: unknown, inGroup: boolean) {
   return {
     items: page.items.map(item => ({
       ref: item.ref, time: shownTime(item.time), kind: item.kind, ...(item.kind === 'conversation' ? {} : { title: item.title, timeBasis: item.timeBasis }),
@@ -62,13 +62,14 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, inGroup: 
       ...(item.matches ? { matches: item.matches.map(({ line, text }) => ({ line, text: shortenArchivedImages(text) })) } : {}),
       ...(item.nextOffset === undefined ? {} : { nextOffset: item.nextOffset, totalChars: item.totalChars }),
       ...(item.missing ? { missing: item.missing } : {}),
+      ...(item.matchedFeeling ? { matchedFeeling: item.matchedFeeling } : {}),
       ...compactRelated(item.related),
     })),
     remaining: page.remaining,
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     ...(page.coverage.state === 'ready' ? {} : { coverage: page.coverage }),
     ...withNote(
-      !page.items.length && query ? NO_LITERAL_MATCH : undefined,
+      !page.items.length ? (feeling ? '没找到对应的日记感受索引，可以换个线索，不必硬找。' : query ? NO_LITERAL_MATCH : undefined) : undefined,
       page.coverage.state === 'partial' ? '有些来源没能读到，这次结果可能不全。' : undefined,
       page.nextCursor ? `还有 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找。` : undefined,
       page.items.some(item => item.nextOffset !== undefined) ? '想接着读截断的那条原话，用 memory_read，带上它的 ref，把 nextOffset 填进 offset。' : undefined,
@@ -113,19 +114,20 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       description: [
         'Search past conversations, diary entries, and wiki pages. ',
         'When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. ',
-        'Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text. ',
+        'Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. ',
+        'Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. ',
         'Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
       ].join(''),
       parameters: {
-        query: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
+        query: { type: 'string' }, feeling: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
         role: { type: 'string', enum: ['user', 'assistant'], description: 'Filter chat by role; user includes other group participants.' },
         linkedTo: { type: 'string' }, order: { type: 'string' }, cursor: { type: 'string' },
       },
       output,
       execute: async input => {
-        const { sourceId, query, cursor, order, role } = input as Record<string, unknown>;
-        const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, inGroup());
-        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !cursor && !role && findOrder(order) === 'newest') session.looked?.(sourceId);
+        const { sourceId, query, feeling, cursor, order, role } = input as Record<string, unknown>;
+        const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, feeling, inGroup());
+        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !feeling && !cursor && !role && findOrder(order) === 'newest') session.looked?.(sourceId);
         return JSON.stringify(found);
       },
     }),
