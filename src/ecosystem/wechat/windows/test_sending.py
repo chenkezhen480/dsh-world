@@ -564,6 +564,37 @@ class SendingTest(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_a_media_timeout_verifies_the_sent_snapshots_not_the_original_files(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as directory, closing(MessageStore(Path(directory) / 'state.sqlite')) as store:
+            root = Path(directory)
+            store.baseline('private', 20)
+            sources = [root / 'first.png', root / 'second.png']
+            for source, color in zip(sources, ['red', 'green']):
+                Image.new('RGB', (2, 2), color).save(source)
+            chat = dict(id='private', name='伙伴')
+            config = dict(selfId='bot', moduleFile=str(root / 'wechat.json'), mediaRoots=[str(root)], chats=[chat])
+            host = HostQueue(dict(id='a7' * 32, accountId='bot', chatId='private',
+                                  messages=[dict(type='image', path=str(source)) for source in sources]))
+            sent = []
+            def send(_chat, item):
+                snapshot = Path(item['path'])
+                sent.append((snapshot, snapshot.read_bytes()))
+                if len(sent) == 2:
+                    sources[0].unlink()
+                    Image.new('RGB', (2, 2), 'blue').save(sources[1])
+                    raise SendUnconfirmed('原生操作已提交但目标聊天尚未确认')
+            def verify(_chat, items, _since, skip):
+                snapshots = [(path, path.read_bytes()) for path in (Path(item['path']) for item in items)]
+                return 1 if skip == 1 and snapshots == sent else 0
+            send.verify = Mock(side_effect=verify)
+            with patch('sys.stderr'):
+                flushOutgoing(config, None, store, send, poll=host.poll, report=host.report)
+            send.verify.assert_called_once()
+            self.assertEqual(len(sent), 2, '不重发')
+            self.assertEqual(host.receipts, [(2, 'sent')])
+            store.checkPending()
+
     def test_a_confirmation_timeout_without_evidence_stays_uncertain_and_does_not_exit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = MessageStore(root / 'state.sqlite')

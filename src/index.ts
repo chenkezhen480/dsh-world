@@ -15,6 +15,7 @@ import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
 import { consoleRoute, type ConsoleActions } from './console/routes.ts';
 import { installedRoom, ROOM_PACKAGE, roomRoute, roomStatus } from './console/room.ts';
 import { createMemoryStarmap } from './console/memoryStarmap.ts';
+import { privateMemoryAccess } from './console/memoryAccess.ts';
 import { createCottageModule, loadLayout, type CottageModule } from './cottage/index.ts';
 import { consoleSources } from './console/snapshot.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
@@ -695,7 +696,8 @@ export function apply(ctx: Context, config: Config): void {
       saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
     };
     const starmap = createMemoryStarmap({ name: () => names().companion, readPersona: () => readPersona(personaFile), find: memoryService.find, notes: notes.lines });
-    lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts, starmap)), 'dsh-world console routes');
+    const memoryAccess = privateMemoryAccess(() => lifeCtx.get('connection'));
+    lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts, starmap, memoryAccess)), 'dsh-world console routes');
     lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
     lifeCtx.effect(() => {
       // Profile-wide like the list itself, so it hangs on the root: the world that registered it may be the first to go.

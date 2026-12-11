@@ -68,12 +68,13 @@ async function copyDirectory(from, to, excluded = () => false) {
   });
 }
 /** Readable package links in node_modules and one level into @scopes, as resolved by DSH at startup. */
-async function packageLinks(modules) {
+async function packageLinks(modules, unverified = () => {}) {
   const links = new Map();
   const check = async name => {
     const path = join(modules, name);
     if (!(await lstat(path)).isSymbolicLink()) return;
-    try { links.set(name, await realpath(path)); } catch { /* A link that was already broken cannot be verified. */ }
+    try { links.set(name, await realpath(path)); }
+    catch (error) { if (error.code !== 'ENOENT') unverified(error); }
   };
   if (!await exists(modules)) return links;
   for (const entry of await readdir(modules, { withFileTypes: true })) {
@@ -125,20 +126,35 @@ async function profileDirs(home) {
   return entries.filter(entry => entry.isDirectory()).map(entry => join(root, entry.name));
 }
 
+/** The snapshot's package file keeps the original paths, which take effect at its restore location. */
+async function manifestBackupTargets(manifestFile, profile) {
+  const manifest = await json(manifestFile);
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error(`Invalid profile manifest: ${manifestFile}`);
+  const targets = [];
+  for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    const specs = manifest[group];
+    if (specs === undefined) continue;
+    if (!specs || typeof specs !== 'object' || Array.isArray(specs)) throw new Error(`Invalid ${group} in ${manifestFile}`);
+    for (const spec of Object.values(specs)) {
+      if (typeof spec !== 'string') throw new Error(`Invalid ${group} in ${manifestFile}`);
+      if (!spec.startsWith('file:') && !spec.startsWith('link:')) continue;
+      const target = spec.startsWith('file://') ? fileURLToPath(spec) : resolve(profile, spec.slice(5));
+      targets.push(target, await realpath(target).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return target;
+      }));
+    }
+  }
+  return targets;
+}
+
 async function referencedBackupTargets(profiles) {
   const targets = [];
   for (const dir of profiles) {
-    const manifest = await json(join(dir, 'package.json')).catch(() => undefined);
-    for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
-      for (const spec of Object.values(manifest?.[group] ?? {})) {
-        if (typeof spec !== 'string' || !spec.startsWith('file:')) continue;
-        let target;
-        try { target = spec.startsWith('file://') ? fileURLToPath(spec) : resolve(dir, spec.slice(5)); }
-        catch { continue; }
-        targets.push(target, await realpath(target).catch(() => target));
-      }
-    }
-    for (const linkTarget of (await packageLinks(join(dir, 'node_modules'))).values()) targets.push(linkTarget);
+    const manifest = join(dir, 'package.json');
+    if (await exists(manifest)) targets.push(...await manifestBackupTargets(manifest, dir));
+    const links = await packageLinks(join(dir, 'node_modules'), error => { throw error; });
+    targets.push(...links.values());
   }
   return targets;
 }
@@ -160,12 +176,14 @@ async function ownsBackup(entryDir, entryName, profile, otherProfileNames) {
 }
 
 /** Removes superseded backups of this profile after a successful install; never deletes anything still referenced. */
-async function pruneOldBackups(home, profile, currentBackup, log) {
+async function pruneOldBackups(home, profile, currentBackup, linksBefore, log) {
   const backupParent = join(home, 'backups');
   if (!await exists(backupParent)) return [];
   const profiles = await profileDirs(home);
   const otherProfileNames = profiles.map(dir => basename(dir)).filter(name => name !== basename(profile));
   const referenced = await referencedBackupTargets(profiles);
+  const rollback = join(currentBackup, 'profile', 'package.json');
+  referenced.push(...await manifestBackupTargets(rollback, profile), ...linksBefore.values());
   const entries = await readdir(backupParent, { withFileTypes: true });
   const removed = [];
   for (const entry of entries) {
@@ -266,13 +284,13 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
   try { lock = await open(lockPath, 'wx', 0o600); }
   catch (error) { if (error.code === 'EEXIST') throw new Error(`Another updater owns the lock: ${lockPath}`); throw error; }
   let backup, installing = false;
-  let linksBefore;
+  let linksBefore, unverifiedLinks;
   try {
     await lock.writeFile(String(process.pid));
     const backupParent = join(home, 'backups');
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
-    linksBefore = await packageLinks(modules);
+    linksBefore = await packageLinks(modules, error => { unverifiedLinks ??= error; });
     log(`Backing up profile and world data to ${backup}; browser caches are skipped, and every other file is copied, which can take a few minutes`);
     await copyDirectory(profile, join(backup, 'profile'));
     if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
@@ -347,7 +365,8 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     }
     const result = { version: installed.version, profile, backup, archive: savedArchive, archiveSha256 };
     await writeFile(join(backup, 'result.json'), JSON.stringify(result, null, 2));
-    await pruneOldBackups(home, profile, backup, log).catch(error => log(`Warning: old backup cleanup failed: ${error.message}`));
+    if (unverifiedLinks) log(`Warning: old backup cleanup failed: ${unverifiedLinks.message}`);
+    else await pruneOldBackups(home, profile, backup, linksBefore, log).catch(error => log(`Warning: old backup cleanup failed: ${error.message}`));
     log(`Updated dsh-world to ${installed.version}. Restart DSH when ready. Backup: ${backup}`);
     return result;
   } catch (error) {

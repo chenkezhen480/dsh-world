@@ -589,7 +589,7 @@ def flushReading(config, database, request, store=None):
                                 [messageKey(row) for row in boundaryRows])
 
 
-def settleReply(config, store, send, chat, items, replyId, previous, unknown=None):
+def settleReply(config, store, send, chat, prepared, replyId, previous, unknown=None):
     """Settle the one message this process submitted without seeing its result — and nothing else.
 
     `unknown` is that message's index, and it is known only when `send` itself raised `SendUnconfirmed` in this same
@@ -605,17 +605,15 @@ def settleReply(config, store, send, chat, items, replyId, previous, unknown=Non
     checked = config.setdefault('_verified', set())
     if verify is None or not previous or previous['status'] != 'uncertain' or replyId in checked:
         return previous
-    if unknown is None or unknown != previous['confirmed'] or not 0 <= unknown < len(items):
+    if unknown is None or unknown != previous['confirmed'] or not 0 <= unknown < len(prepared):
         # No submitted send in this run, or a record that disagrees about where it stopped: no anchor, no lookup.
         return previous
     checked.add(replyId)
-    total = len(items)
-    # The rows of the messages already recorded are consumed first, so two identical texts never let the first one's
-    # row stand for the second; the window ends at the unknown message because nothing after it was submitted.
-    window = items[:unknown + 1]
+    # Reuse the exact snapshots handed to the sender; the original media may have changed or disappeared.
+    # Match the recorded prefix first, and stop at the last submitted item so later items cannot be confirmed.
+    window = prepared[:unknown + 1]
     try:
-        prepared = prepareMessages(window, config, Path(config['moduleFile']).parent / 'wechat-outgoing')
-        matched = verify(chat, prepared, store.replySince(replyId), unknown)
+        matched = verify(chat, window, store.replySince(replyId), unknown)
     except Exception as error:
         logLine(f'微信回执复核没做成，保持待核对：{replyId[:12]}：{error}', file=sys.stderr)
         return previous
@@ -627,7 +625,7 @@ def settleReply(config, store, send, chat, items, replyId, previous, unknown=Non
         # A record that cannot be corrected is not evidence of anything: keep what is written and stay uncertain.
         logLine(f'微信回执按微信库核对后没能写回：{replyId[:12]}：{error}', file=sys.stderr)
         return store.reply(replyId) or previous
-    logLine(f'微信回执按微信库核对补上 {unknown + matched}/{total} 条：{replyId[:12]}', file=sys.stderr)
+    logLine(f'微信回执按微信库核对补上 {unknown + matched}/{len(prepared)} 条：{replyId[:12]}', file=sys.stderr)
     return store.reply(replyId)
 
 
@@ -702,7 +700,7 @@ def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=re
             # WeChat took this message and the chat did not show it in time. That one message — the one this process
             # really submitted — is the only thing the store may be asked about; nothing is re-sent. Settled here, so
             # `finally` reports the answer rather than the guess.
-            settled = settleReply(config, store, send, chat, items, replyId, store.reply(replyId), attempted - 1)
+            settled = settleReply(config, store, send, chat, prepared, replyId, store.reply(replyId), attempted - 1)
             unresolved = error
         finally:
             flushReceipts(config['moduleFile'], store, report)
