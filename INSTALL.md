@@ -41,18 +41,18 @@
 
 ## 已有 world：用编译包更新
 
-已经装过 `dsh-world` 时，保留原 profile 和世界目录，不要另建 world。0.8.1 起，有新版本时世界控制台「概览」最上面会提示，卡片上的「更新」按钮会复制一段按这台电脑填好的升级命令，就是下面这些步骤，退出 DSH 后粘贴运行即可；下面是手动做的方法。先下载编译好的 `.tgz`：浏览器直接打开 npm 上的安装包地址即可，例如 <https://registry.npmjs.org/dsh-world/-/dsh-world-0.8.0.tgz>，其他版本把地址里的两处版本号一起换掉；也可以从 [CI 运行记录](https://github.com/chenkezhen480/dsh-world/actions) 的 Artifacts 下载（需登录 GitHub，产物会过期）。更新成品无需 Git、npm 或 TypeScript 编译器；需要 Node ≥ 22.16、系统 `tar` 和 DSH 自带 pnpm。
+已经装过 `dsh-world` 时，保留原 profile 和世界目录，不要另建 world。世界控制台「概览」有新版本时，点「更新」复制命令，退出 DSH 后粘贴运行即可。命令从 npm 下载对应的编译包，并运行包内新版更新脚本，不需要手动下载。也可以用新版的 [`update-world.mjs`](scripts/update-world.mjs) 在终端直接更新。两种方式都不需要 Git、npm 命令或 TypeScript 编译器，只需要 Node ≥ 22.16、系统 `tar` 和 DSH 自带 pnpm。
 
 1. 从应用菜单正常退出 DSH（包括 DSH Next），等待微信适配器一并退出；开过「她的浏览器」的，把她那个 Edge 窗口也关掉（DSH 退出后它还开着，占着世界目录里的文件，备份会读不了）。脚本会拒绝在 DSH、适配器或她的浏览器仍运行时更新，不强制结束进程。
-2. 用要装的那一版自带的更新脚本：从下载的 `.tgz` 里取出 `package/scripts/update-world.mjs`（`tar -xzf dsh-world-<版本>.tgz package/scripts/update-world.mjs`），或从仓库对应版本的标签下载这个文件，无需克隆或安装源码依赖。已安装包里的 `node_modules/dsh-world/scripts/update-world.mjs` 是旧版的，没有新版对更新脚本的修复。
-3. 执行以下命令，将三个路径替换为实际值。`--pnpm` 指向桌面版启动日志中显示的 `pnpm.cjs` 或 `pnpm.mjs`；常见位置是 `<DSH 安装目录>/resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs`，旧安装也可能多一层 `x64`。
+2. 用新版更新脚本运行以下命令，将路径替换为实际值。`--pnpm` 指向桌面版启动日志中的 `pnpm.cjs` 或 `pnpm.mjs`。路径常见于 `<DSH 安装目录>/resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs`，旧安装也可能多一层 `x64`。旧安装目录里的脚本不一定支持自动下载，也不包含新版修复。
 
 ```powershell
-node .\scripts\update-world.mjs `
+node .\update-world.mjs `
   --profile '<DSH_HOME>/profiles/desktop' `
-  --package '<下载目录>/dsh-world-0.8.0.tgz' `
   --pnpm '<DSH 自带 pnpm 的入口文件>'
 ```
+
+默认直接从官方 npm 下载 `dsh-world@latest`，校验包的 SHA-512 完整性，不会把较新的安装降级。要指定已发布版本（含预览版），加 `--version <准确版本号>`；手头有编译好的 `.tgz`、不想让脚本再去 npm 下载时，加 `--package '<本地 .tgz 路径>'`。两个参数不能同时使用。如果只有 `.tgz`，可以用 `tar -xzf dsh-world-<版本>.tgz package/scripts/update-world.mjs` 取出其中的脚本。
 
 `node` 可以使用本机 Node 或 DSH 提供的 Node 命令。DSH Next 用户可在退出前从桌面设置打开实际 profile 和独立终端，在该终端使用它提供的 `node`，并把 `--pnpm` 指向它自带的 `pnpm.mjs`。macOS / Linux 使用同一脚本和参数，将换行符换成相应 shell 的写法即可。
 
@@ -75,7 +75,7 @@ cd <DSH_HOME>/profiles/<你的 profile>
 node <pnpm.cjs 路径> add dsh-world@latest --ignore-scripts --registry=https://registry.npmjs.org/
 ```
 
-`--registry` 指定官方源，避免镜像还没同步到新版本。这条命令也可将旧的本地 `.tgz` 引用切换到 npm 版本，之后更新继续执行同一命令；但它不做备份，操作前退出 DSH 并备份原 profile 和世界数据，完成后重启，保留后文的 bundle 登记及个人配置。需要自动备份和失败恢复时，改用前文的 `scripts/update-world.mjs`。
+`--registry` 指定官方源，避免镜像还没同步到新版本。这条命令不做备份，用于首次安装。已经装过的 profile 请用前文的 [`update-world.mjs`](#已有-world用编译包更新)，它同样从 npm 下载，并能在更新失败时恢复旧 profile。
 
 想用仓库里的源码（例如尚未发布的改动），自己打包再装：
 

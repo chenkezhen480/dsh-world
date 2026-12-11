@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -52,6 +53,93 @@ async function fixture(t, name = 'dsh-world', compiled = true) {
   };
   return { root, profile, oldPackage, options, runner, manifest };
 }
+
+const registry = 'https://registry.npmjs.org/dsh-world';
+const tarball = `${registry}/-/dsh-world-0.6.0.tgz`;
+function npmRelease(bytes, dist = {}, version = '0.6.0') {
+  return { name: 'dsh-world', version, dist: { tarball, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, ...dist } };
+}
+
+test('updater downloads from npm by default or by exact version, keeping the verified archive for rollback', async t => {
+  for (const version of [undefined, '0.6.0']) {
+    await t.test(version ?? 'latest', async t => {
+      const f = await fixture(t);
+      const bytes = await readFile(f.options.archive);
+      const { updateWorld } = await import('../scripts/update-world.mjs');
+      const { archive, ...options } = f.options;
+      const calls = [];
+      let downloaded;
+      const result = await updateWorld({ ...options, version }, {
+        processes: async () => [], log() {},
+        fetch: async (url, init) => {
+          calls.push(url);
+          assert.equal(init.redirect, 'error');
+          return url === tarball ? new Response(bytes) : Response.json(npmRelease(bytes));
+        },
+        run: async (file, args, settings) => {
+          if (file === 'tar' && args[0] === '-tzf') downloaded = join(settings.cwd, args[1]);
+          return f.runner(file, args, settings);
+        },
+      });
+      assert.deepEqual(calls, [`${registry}/${version ?? 'latest'}`, tarball]);
+      assert.equal(result.version, '0.6.0');
+      assert.deepEqual(await readFile(result.archive), bytes);
+      assert.notEqual(downloaded, result.archive);
+      await assert.rejects(lstat(downloaded), { code: 'ENOENT' });
+      assert.equal(await readFile(join(result.backup, 'profile', 'node_modules', 'dsh-world', 'index.js'), 'utf8'), 'old implementation');
+    });
+  }
+});
+
+test('npm failures leave the original profile untouched and do not leave a lock or backup', async t => {
+  const cases = [
+    ['unavailable', (_bytes) => new Response(null, { status: 503 }), /npm.*503/i, 1],
+    ['incorrect tarball location', bytes => Response.json(npmRelease(bytes, { tarball: 'https://registry.npmjs.org/other/-/other.tgz' })), /invalid.*npm|npm.*tarball/i, 1],
+    ['missing integrity', bytes => Response.json(npmRelease(bytes, { integrity: undefined })), /integrity/i, 1],
+    ['latest would downgrade', bytes => Response.json(npmRelease(bytes, { tarball: `${registry}/-/dsh-world-0.5.6.tgz` }, '0.5.6')), /older/i, 1],
+    ['corrupt download', bytes => Response.json(npmRelease(bytes)), /integrity/i, 2],
+    ['different package version', bytes => Response.json(npmRelease(bytes, { tarball: `${registry}/-/dsh-world-0.6.1.tgz` }, '0.6.1')), /version/i, 2],
+  ];
+  for (const [name, metadata, message, count] of cases) {
+    await t.test(name, async t => {
+      const f = await fixture(t);
+      const bytes = await readFile(f.options.archive);
+      const { updateWorld } = await import('../scripts/update-world.mjs');
+      const { archive, ...options } = f.options;
+      let calls = 0;
+      await assert.rejects(updateWorld(options, {
+        processes: async () => [], log() {},
+        fetch: async () => ++calls === 1 ? metadata(bytes) : new Response(name === 'corrupt download' ? 'truncated' : bytes),
+        run: async (file, args, settings) => {
+          assert.notEqual(args[0], options.pnpm, 'pnpm must not mutate the profile');
+          return f.runner(file, args, settings);
+        },
+      }), message);
+      assert.equal(calls, count);
+      assert.deepEqual(JSON.parse(await readFile(join(f.profile, 'package.json'), 'utf8')), f.manifest);
+      assert.equal(await readFile(join(f.oldPackage, 'index.js'), 'utf8'), 'old implementation');
+      assert.deepEqual(await readdir(join(f.root, 'profiles')), ['desktop']);
+      await assert.rejects(lstat(join(f.root, 'backups')), { code: 'ENOENT' });
+    });
+  }
+});
+
+test('the updater CLI rejects an invalid npm version or competing package sources without network access', async t => {
+  const f = await fixture(t);
+  const options = ['--profile', f.profile, '--pnpm', f.options.pnpm];
+  await assert.rejects(command(process.execPath, [script, ...options, '--version', '^0.6.0']), /exact.*version/i);
+  await assert.rejects(command(process.execPath, [script, ...options, '--package', f.options.archive, '--version', '0.6.0']), /--version.*--package|--package.*--version/);
+});
+
+test('the npm updater does not download while DSH is still running', async t => {
+  const f = await fixture(t);
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const { archive, ...options } = f.options;
+  await assert.rejects(updateWorld(options, {
+    processes: async () => ['DSH host pid 123'],
+    fetch: async () => assert.fail('must not fetch while DSH is running'),
+  }), /exit DSH/i);
+});
 
 test('updater backs up the profile and world data and preserves authored files and other registrations', async t => {
   const f = await fixture(t);

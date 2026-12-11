@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs, promisify } from 'node:util';
 
@@ -23,10 +25,40 @@ async function exists(file) {
   try { await lstat(file); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
-async function digest(file) {
-  const hash = createHash('sha256');
+async function digest(file, algorithm = 'sha256', encoding = 'hex') {
+  const hash = createHash(algorithm);
   for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest('hex');
+  return hash.digest(encoding);
+}
+const registry = 'https://registry.npmjs.org/dsh-world';
+const isVersion = version => typeof version === 'string' && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version);
+
+async function downloadRelease(fetcher, version, current, dir, log) {
+  const request = async (url, timeout, headers) => {
+    const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(timeout), headers });
+    if (!response.ok) throw new Error(`npm returned HTTP ${response.status} for ${url}`);
+    return response;
+  };
+  const release = await (await request(`${registry}/${version}`, 15_000, { accept: 'application/json' })).json();
+  if (release?.name !== 'dsh-world' || !isVersion(release.version) || (version !== 'latest' && release.version !== version)) throw new Error('npm did not return the requested dsh-world version');
+  if (version === 'latest') {
+    if (release.version.includes('-')) throw new Error('npm latest is a prerelease; use --version to select it explicitly');
+    if (isVersion(current) && release.version.localeCompare(current.split('-')[0], 'en', { numeric: true }) < 0) {
+      throw new Error(`npm latest (${release.version}) is older than the installed version (${current}); use --version to select it explicitly`);
+    }
+  }
+  const filename = `dsh-world-${release.version}.tgz`;
+  const url = `${registry}/-/${filename}`;
+  if (release.dist?.tarball !== url) throw new Error('Invalid npm tarball address for dsh-world');
+  const integrity = release.dist.integrity;
+  if (typeof integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)) throw new Error('Missing or invalid npm SHA-512 integrity digest');
+  const archive = join(dir, filename);
+  log(`Downloading dsh-world ${release.version} from npm`);
+  const response = await request(url, 5 * 60_000);
+  if (!response.body) throw new Error('npm returned an empty download');
+  await pipeline(response.body, createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
+  if (`sha512-${await digest(archive, 'sha512', 'base64')}` !== integrity) throw new Error('npm download failed integrity verification');
+  return { archive, version: release.version };
 }
 const BROWSER_ROOT_CACHES = new Set([
   'GrShaderCache', 'GPUPersistentCache', 'ShaderCache',
@@ -239,7 +271,9 @@ export async function runningProcesses(home, run = command) {
   return stdout.split('\n').filter(line => Number(line.trim().split(/\s+/)[0]) !== process.pid && (/dsh-desktop-host[/\\]|deepseek[- ]harness|(?:[/\s])(?:dsh-desktop-next|DSH NEXT)(?=\s|$)|dsh-world[/\\].*adapter\.py/i.test(line) || herBrowser(line)));
 }
 
-export async function updateWorld({ profile: profilePath, archive: archivePath, pnpm: pnpmPath }, { run = command, processes = runningProcesses, log: print = console.log } = {}) {
+export async function updateWorld({ profile: profilePath, archive: archivePath, version, pnpm: pnpmPath }, { run = command, processes = runningProcesses, fetch: fetcher = fetch, log: print = console.log } = {}) {
+  if (archivePath !== undefined && version !== undefined) throw new Error('Use either --version or --package, not both');
+  if (version !== undefined && !isVersion(version)) throw new Error('--version must be an exact dsh-world version, such as 0.8.8');
   // Kept for update.log in the backup: what the updater said is evidence a closed window loses.
   const said = [];
   const log = message => { said.push(`${new Date().toISOString()} ${message}`); print(message); };
@@ -257,19 +291,14 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     if (!externalLink || !Array.isArray(bundles) || !bundles.includes('dsh-world')) throw new Error('Install dsh-world in this profile before updating');
     if ((await json(join(installedRoot, 'package.json'))).name !== 'dsh-world') throw new Error('The linked directory is not a dsh-world package');
   }
-  const archive = await realpath(resolve(archivePath)), pnpm = await realpath(resolve(pnpmPath));
+  const localArchive = archivePath === undefined ? undefined : await realpath(resolve(archivePath));
+  const pnpm = await realpath(resolve(pnpmPath));
   if (!/\.(?:c|m)?js$/i.test(pnpm)) throw new Error('--pnpm must point to the DSH pnpm.cjs or pnpm.mjs entry');
   const stopped = async () => {
     const active = await processes(home);
     if (active.length) throw new Error(`Please exit DSH, its WeChat adapter and her own browser window normally before updating: ${active.join(', ')}`);
   };
   await stopped();
-  const { stdout: listing } = await readArchive(run, archive, ['-tzf']);
-  const entries = listing.trim().split(/\r?\n/);
-  if (entries.filter(file => file === 'package/package.json').length !== 1 || !entries.includes('package/lib/index.js')) throw new Error('A compiled dsh-world archive with lib/index.js is required');
-  const { stdout: manifestText } = await readArchive(run, archive, ['-xOzf', 'package/package.json']);
-  const target = JSON.parse(manifestText.replace(/^\uFEFF/, ''));
-  if (target.name !== 'dsh-world' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(target.version) || target.main !== 'lib/index.js') throw new Error('The archive must be a compiled dsh-world package');
   // node_modules laid out by another pnpm major is linked from that major's store, and DSH's pnpm then refuses to add
   // anything (ERR_PNPM_UNEXPECTED_STORE): profiles first installed by an older DSH, or by a pnpm found on PATH.
   const laidOutBy = await layoutMajor(profile);
@@ -283,10 +312,26 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
   let lock;
   try { lock = await open(lockPath, 'wx', 0o600); }
   catch (error) { if (error.code === 'EEXIST') throw new Error(`Another updater owns the lock: ${lockPath}`); throw error; }
-  let backup, installing = false;
+  let backup, downloadDir, installing = false;
   let linksBefore, unverifiedLinks;
   try {
     await lock.writeFile(String(process.pid));
+    let downloaded;
+    if (localArchive === undefined) {
+      downloadDir = await mkdtemp(join(tmpdir(), 'dsh-world-download-'));
+      const manifest = join(installedRoot, 'package.json');
+      const current = version === undefined && await exists(manifest) ? (await json(manifest)).version : undefined;
+      downloaded = await downloadRelease(fetcher, version ?? 'latest', current, downloadDir, log);
+      await stopped();
+    }
+    const archive = downloaded?.archive ?? localArchive;
+    const { stdout: listing } = await readArchive(run, archive, ['-tzf']);
+    const entries = listing.trim().split(/\r?\n/);
+    if (entries.filter(file => file === 'package/package.json').length !== 1 || !entries.includes('package/lib/index.js')) throw new Error('A compiled dsh-world archive with lib/index.js is required');
+    const { stdout: manifestText } = await readArchive(run, archive, ['-xOzf', 'package/package.json']);
+    const target = JSON.parse(manifestText.replace(/^\uFEFF/, ''));
+    if (target.name !== 'dsh-world' || !isVersion(target.version) || target.main !== 'lib/index.js') throw new Error('The archive must be a compiled dsh-world package');
+    if (downloaded && target.version !== downloaded.version) throw new Error('The downloaded archive version does not match npm metadata');
     const backupParent = join(home, 'backups');
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
@@ -387,6 +432,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     throw failure;
   } finally {
     if (backup) await writeFile(join(backup, 'update.log'), said.join('\n') + '\n').catch(() => {});
+    if (downloadDir) await rm(downloadDir, { recursive: true, force: true }).catch(error => print(`Warning: temporary download cleanup failed: ${error.message}`));
     await lock.close();
     await unlink(lockPath);
   }
@@ -394,11 +440,11 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
 
 if (process.argv[1] && await realpath(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {
   try {
-    const { values } = parseArgs({ options: { profile: { type: 'string' }, package: { type: 'string' }, pnpm: { type: 'string' }, help: { type: 'boolean' } } });
-    if (values.help) console.log('Usage: node update-world.mjs --profile <DSH_HOME/profiles/name> --package <compiled.tgz> --pnpm <DSH pnpm.cjs or pnpm.mjs>\nExit DSH first. The updater backs up the profile, worlds (skipping browser caches) and sessions, restores the old profile on failure, and cleans up older unreferenced backups after a successful update. No Git, npm or TypeScript is needed.');
+    const { values } = parseArgs({ options: { profile: { type: 'string' }, package: { type: 'string' }, version: { type: 'string' }, pnpm: { type: 'string' }, help: { type: 'boolean' } } });
+    if (values.help) console.log('Usage: node update-world.mjs --profile <DSH_HOME/profiles/name> --pnpm <DSH pnpm.cjs or pnpm.mjs> [--version <exact version> | --package <compiled.tgz>]\nDownloads dsh-world@latest from the official npm registry by default. Use --package to supply a local archive instead.\nExit DSH first. The updater backs up the profile, worlds (skipping browser caches) and sessions, restores the old profile on failure, and cleans up older unreferenced backups after a successful update. No Git, npm CLI or TypeScript is needed.');
     else {
-      if (!values.profile || !values.package || !values.pnpm) throw new Error('--profile, --package and --pnpm are required; see --help');
-      const options = { profile: resolve(values.profile), archive: resolve(values.package), pnpm: resolve(values.pnpm) };
+      if (!values.profile || !values.pnpm) throw new Error('--profile and --pnpm are required; see --help');
+      const options = { profile: resolve(values.profile), archive: values.package === undefined ? undefined : resolve(values.package), version: values.version, pnpm: resolve(values.pnpm) };
       process.chdir(dirname(dirname(options.profile)));
       await updateWorld(options);
     }
