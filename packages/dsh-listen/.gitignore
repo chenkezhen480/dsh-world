@@ -1,0 +1,14 @@
+# 备份（改前留底，不进仓库）
+.bak-*/
+*.bak-*
+*.bak
+
+# 测试生成物
+tests/artifacts/
+tests/smoke-result.json
+__pycache__/
+*.pyc
+
+# 运行产物 / 日志
+*.log
+node_modules/
