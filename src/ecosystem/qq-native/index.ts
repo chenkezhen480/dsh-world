@@ -226,6 +226,11 @@ export interface QqNativeStatus {
   outbox: number;
   /** 阳台那条线现在什么样（没开就是 null）。 */
   bridge: BridgeStatus | null;
+  /**
+   * 阳台该开在哪个端口（配置与面板覆盖合并后的值），0 表示没配。
+   * 和「QQ 开没开」无关——阳台是独立的一条线。
+   */
+  bridgePort: number;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -404,6 +409,19 @@ export function createQqNativeModule(deps: {
   const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
   let nativeBridge: NativeBridge | undefined;
+  /**
+   * 端口操作排队。
+   *
+   * `native-bridge` 内部也有一个队列，但它只管 listen 那一段；这里的编排（改 overrides、
+   * 销毁或重建实例、失败回滚）横跨好几个 await，两个请求交错时会互相覆盖：一个已经关门
+   * 写好了 0，另一个的失败回滚又把它改回旧端口，重启后阳台就自己开了。
+   */
+  let bridgeOps: Promise<unknown> = Promise.resolve();
+  function serialBridge<T>(run: () => Promise<T>): Promise<T> {
+    const next = bridgeOps.then(run, run);
+    bridgeOps = next.catch(() => undefined);
+    return next;
+  }
   let started = false;
   let stopped = false;
   /** 每次 `say` 一个号，只用来把同一条回复的几段日志串起来。 */
@@ -1285,9 +1303,10 @@ export function createQqNativeModule(deps: {
    * `qq-bridge`），所以它跟她别的会话互不打扰。口令落在世界目录（qq-bridge.json），
    * 重启 DSH 对面那份配置不用改。
    */
-  function startBridge(config: QqNativeConfig): void {
-    if (nativeBridge || !config.bridge.port) return;
-    nativeBridge = createNativeBridge({
+  /** 开阳台那条线；把实例交出去，好让调用方等它落定再判断成败。 */
+  function startBridge(config: QqNativeConfig): NativeBridge | undefined {
+    if (nativeBridge || !config.bridge.port) return nativeBridge;
+    const made = createNativeBridge({
       ctx: deps.ctx,
       worldId: deps.worldId,
       session: identity => deps.home(identity),
@@ -1300,7 +1319,9 @@ export function createQqNativeModule(deps: {
       script: join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'qq-line.js'),
       log: (message: string) => deps.logger.info(message),
     });
-    void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    nativeBridge = made;
+    void made.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
+    return made;
   }
 
   let launchedPid = 0;
@@ -1380,6 +1401,7 @@ export function createQqNativeModule(deps: {
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
       bridge: nativeBridge?.status() ?? null,
+      bridgePort: config.bridge.port,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],
@@ -1591,6 +1613,89 @@ export function createQqNativeModule(deps: {
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
+     * 只改阳台端口，并等它真的听上/真的失败之后再答复。
+     *
+     * 和 `update()` 分开：`update()` 是同步的、一次拨很多开关，端口被占用这种失败
+     * 没法在同一个返回值里说清楚。这条只做一件事，失败了就原样抛出来，调用端据此回 400。
+     *
+     * `port` 为 0 就是关门。覆盖值只在成功之后才写，失败不会改掉下次启动读到的端口。
+     */
+    /**
+     * 只开关 QQ 那条 OneBot，不碰阳台。
+     *
+     * 阳台是独立的一条线（给本机程序用），关掉 QQ 不该把 Coo 那条线一起断掉。
+     * 面板上那个 QQ 开关走这里，而不是停掉整个模块。
+     */
+    setQqEnabled(on: boolean): void {
+      if (stopped) return;
+      if (on) {
+        if (client) return;
+        const config = settings();
+        startClient(config);
+        outbox.start();
+        disposers.push(forwardOwnTurns());
+        if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
+        return;
+      }
+      // 只收 QQ 这一侧；nativeBridge 原样留着。
+      for (const dispose of disposers.splice(0)) dispose();
+      directory.clear();
+      for (const agent of attached.keys()) detach(agent);
+      presence.clear();
+      batches.clear();
+      outbox.stop();
+      home.stop();
+      void client?.stop();
+      client = undefined;
+      writeContextsNow();
+      contexts.clear();
+      seen.clear(); sentIds.clear();
+      deferred.clear();
+    },
+    async setBridgePort(port: number): Promise<void> {
+      // 排队：改覆盖值、销毁/重建实例、失败回滚这几步跨好几个 await，
+      // 两个请求交错时后一个的关闭会被前一个的失败回滚覆盖。
+      return serialBridge(async () => {
+        if (stopped) throw new Error('原生 QQ 通道没有运行');
+        if (!port) {
+          nativeBridge?.stop();
+          nativeBridge = undefined;
+          overrides.bridge = { port: 0 };
+          writeOverrides();
+          return;
+        }
+        if (nativeBridge) {
+          await nativeBridge.switchTo(port);
+          overrides.bridge = { port };
+          writeOverrides();
+          return;
+        }
+        // 门还开着但没跑起来：先把端口记进覆盖值，startBridge 才会按它开。
+        const before = overrides.bridge;
+        overrides.bridge = { port };
+        writeOverrides();
+        const made = startBridge(settings());
+        if (!made) {
+          overrides.bridge = before;
+          writeOverrides();
+          throw new Error('阳台没能开起来');
+        }
+        await made.ready();
+        if (!made.status().serving) {
+          // 失败要还原覆盖值，但不能把别人在这段时间里写下的结果盖掉。
+          // 只有还停在我写的那个端口上时才回滚——否则说明有人已经关了或换了端口。
+          const why = made.status().lastError ?? '阳台没能开在指定端口上';
+          made.stop();
+          if (nativeBridge === made) nativeBridge = undefined;
+          if (overrides.bridge?.port === port) {
+            overrides.bridge = before;
+            writeOverrides();
+          }
+          throw new Error(why);
+        }
+      });
+    },
+    /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
      * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
      */
@@ -1632,7 +1737,14 @@ export function createQqNativeModule(deps: {
     start() {
       if (stopped || started) return;
       const config = settings();
-      if (!config.enabled) return;
+      // QQ 和阳台分开：QQ 关着（配置关掉、或面板上关掉）也不影响阳台开门。
+      // 阳台只看自己的端口，这样别人的 QQ 开关不会把 Coo 那条线一起关掉。
+      if (!config.enabled) {
+        if (!config.bridge.port) return;
+        started = true;
+        startBridge(config);
+        return;
+      }
       started = true;
       startClient(config);
       outbox.start();

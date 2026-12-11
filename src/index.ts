@@ -475,10 +475,11 @@ export function apply(ctx: Context, config: Config): void {
     /** QQ talks to her through the same home the WeChat channel uses; only the transport differs. */
     async function startQqNative(current: LifeRuntime): Promise<void> {
       const q = config.qqNative;
-      if (qqNative || !q?.enabled || !power.qqEnabled()) return;
+      // 只要有 qqNative 段就起模块：QQ 关着时它只会开阳台，不会连 OneBot。
+      if (qqNative || !q) return;
       try {
         const { createQqNativeModule } = await import('./ecosystem/qq-native/index.ts');
-        if (qqNative || life !== current || disposed || hostAbort.signal.aborted || !power.running() || !power.qqEnabled()) return;
+        if (qqNative || life !== current || disposed || hostAbort.signal.aborted || !power.running()) return;
         const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
         qqChannels = groupSessions;
         qqNative = createQqNativeModule({
@@ -498,7 +499,8 @@ export function apply(ctx: Context, config: Config): void {
           logger: lifeCtx.logger,
           stateFile: join(options.roomDir, '..', 'qq-native.json'),
           config: () => ({
-            enabled: q.enabled ?? false,
+            // 这里说的是「QQ 那条 OneBot 要不要连」，不含阳台——阳台看 bridge.port。
+            enabled: (q.enabled ?? false) && power.qqEnabled(),
             wsUrl: q.wsUrl ?? 'ws://127.0.0.1:3003',
             accessToken: q.accessToken ?? '',
             allowPrivate: q.allowPrivate ?? [],
@@ -561,7 +563,9 @@ export function apply(ctx: Context, config: Config): void {
           bridge.start();
         }
         if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
-        if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
+        // QQ 和阳台是两个开关：配了 qqNative 段就先起模块，由它自己决定开哪一部分。
+        // QQ 关着（配置里 enabled 为假，或面板上关掉）时，阳台照样能开。
+        if (config.qqNative) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
         startComputer();
         reconcileInbox();
@@ -598,7 +602,7 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...localModuleRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...localModuleRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined && qqNative.status().enabled }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -668,13 +672,43 @@ export function apply(ctx: Context, config: Config): void {
             const refused = await computer.setForeground(patch.foreground);
             if (refused) return refused;
           }
-          if (patch.qq === false) stopQqNative();
+          // 关 QQ 时如果阳台还配着端口，就只收 QQ 那一侧，别把阳台一起关掉——
+          // 那是本机程序（Coo）进出的一条独立通道，不该由 QQ 的开关决定。
+          if (patch.qq === false) {
+            const keepsBridge = (qqNative?.status().bridgePort ?? 0) > 0;
+            if (qqNative && keepsBridge) qqNative.setQqEnabled(false);
+            else stopQqNative();
+          }
           if (patch.qq === true && life) await startQqNative(life);
           if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
+          if (patch.qq === true && qqNative) qqNative.setQqEnabled(true);
         } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
         finally { sources.invalidate(); }
         faults.clear('wechat');
         return undefined;
+      },
+      /**
+       * 阳台端口单独一个入口。它不碰模块开关：端口会被占用、模块开关不会，
+       * 混在一条请求里失败时另一项已经写进去了。这里也不开关 QQ。
+       */
+      async setBridge(target) {
+        if (!config.qqNative) return '没有配置 qqNative 段（配置里 qqNative）';
+        if (!power.running() || !life) return '请先启动世界生活线，再调整阳台端口';
+        // QQ 关着也能开阳台：模块不在就按需起一个，它只会开阳台，不会去连 OneBot。
+        if (!qqNative) await startQqNative(life);
+        if (!qqNative) return '原生通道没能启动，请查看健康状态';
+        let failure: string | undefined;
+        try {
+          await qqNative.setBridgePort(target?.port ?? 0);
+        } catch (error) {
+          failure = `端口 ${target?.port ?? 0} 没换成：${errorText(error)}`;
+          faults.set('bridge', failure);
+        } finally {
+          // 成功要清掉这条故障、失败要让它出现在健康面板上，两条路都得刷新快照。
+          if (!failure) faults.clear('bridge');
+          sources.invalidate();
+        }
+        return failure;
       },
       installRoom: async () => {
         try { await roomPackage.ensure(); faults.clear('room-install'); if (life) await startCottage(); return undefined; }

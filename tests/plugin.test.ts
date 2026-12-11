@@ -23,7 +23,7 @@ import { extractConversationRecords } from '../src/archive.ts';
 import { record } from './fixtures.ts';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { type WebSocket, WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap { 'test-schedule': { kind: 'test-schedule' } } }
 
 // The plugin asks npm for a newer release when it starts; these tests never leave the machine, so npm is not there.
@@ -2077,4 +2077,95 @@ test('pure review turns skip archiving assistant text while alarm turns and part
   assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), live);
   closed.done = true; await world.stop(); store.close();
   assert.equal(errors.length, 0);
+});
+
+test('/console/bridge：开、挪、关都落到真实监听上，且从不碰模块开关', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const wire = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => wire.once('listening', resolve));
+  cleanup.push(() => new Promise<void>(resolve => wire.close(() => resolve())));
+  let connections = 0;
+  wire.on('connection', () => { connections++; });
+
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${(wire.address() as AddressInfo).port}` } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+
+  const world = '/dsh-world/worlds/fish';
+  const worldFile = join(root, 'worlds/fish/world.json');
+  const bridge = (body: object) => routeCall(routes, world, world + '/console/bridge', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify(body));
+  const modules = (body: object) => routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify(body));
+  const freePort = async () => {
+    const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>(resolve => probe.once('listening', resolve));
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+    return port;
+  };
+  const listening = async (port: number) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+    try {
+      await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
+      ws.close();
+      return true;
+    } catch { return false; }
+  };
+
+  // 世界没跑：拒绝，且不动任何东西。
+  const before = await readFile(worldFile, 'utf8').catch(() => undefined);
+  const stopped = await bridge({ port: await freePort() });
+  assert.equal(stopped.status, 400, JSON.stringify(stopped.body));
+  assert.equal(await readFile(worldFile, 'utf8').catch(() => undefined), before, '被拒的端口不该写任何东西');
+
+  await consolePost(routes, world + '/console/start');
+  await firstWakeDone(ctx, root);
+
+  // 世界跑着、QQ 没开：阳台照样能开——它不依赖 QQ 那条通道。
+  const first = await freePort();
+  const openedWhileQqOff = await bridge({ port: first });
+  assert.equal(openedWhileQqOff.status, 200, JSON.stringify(openedWhileQqOff.body));
+  await until(() => listening(first), 'QQ 关着时阳台也能开');
+  // 而且 QQ 确实还是关着的，没有被顺手打开。
+  assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: false, running: false });
+
+  // 之后再开 QQ（走它自己的入口），阳台不受影响。
+  await modules({ qq: true });
+  await until(async () => connections === 1, 'QQ connection');
+  await until(() => listening(first), '开 QQ 之后阳台还在');
+  assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/qq-bridge.json'), 'utf8')).port, first);
+
+  // 挪到第二个端口：新的听上，旧的真的放开。
+  const second = await freePort();
+  const moved = await bridge({ port: second });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  await until(() => listening(second), '阳台挪到 second');
+  await until(async () => !(await listening(first)), '旧端口放开');
+  assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/qq-bridge.json'), 'utf8')).port, second);
+
+  // 挪到被占用的端口：400，旧门还在，存档不动。
+  const occupied = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => occupied.once('listening', resolve));
+  const takenPort = (occupied.address() as AddressInfo).port;
+  const failed = await bridge({ port: takenPort });
+  assert.equal(failed.status, 400, JSON.stringify(failed.body));
+  assert.match(String(failed.body.error), /EADDRINUSE/);
+  assert.equal(await listening(second), true, '失败后旧门必须还在');
+  assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/qq-bridge.json'), 'utf8')).port, second);
+  // 重启后要读到的还是 second：失败不能把覆盖值改成那个没在用的端口。
+  const savedAfterFail = JSON.parse(await readFile(join(root, 'worlds/fish/qq-native.json'), 'utf8'));
+  assert.equal(savedAfterFail.bridge?.port, second, '失败后覆盖值必须仍指向真正在听的端口');
+  await new Promise<void>(resolve => occupied.close(() => resolve()));
+
+  // 关阳台：只关这条线，QQ 仍开着。
+  const closed = await bridge({ port: 0 });
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  await until(async () => !(await listening(second)), '关掉后端口释放');
+  assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.qq, { available: true, enabled: true, running: true });
+
+  // 模块开关的存档里不该出现端口。
+  const saved = await readFile(worldFile, 'utf8').catch(() => '{}');
+  assert.ok(!saved.includes('"bridge"'), 'world.json 里不该有端口');
 });

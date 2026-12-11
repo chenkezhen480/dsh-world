@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { durableWrite } from '../../life/lifeStore.ts';
+import { durableWrite, writePrivateFile } from '../../life/lifeStore.ts';
 
 export type JsonLoadResult<T> =
   | { ok: true; found: false }
@@ -38,4 +38,16 @@ export function writeJsonState(file: string, value: unknown, pretty = false): vo
   mkdirSync(dirname(file), { recursive: true });
   const text = `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`;
   durableWrite(file, text);
+}
+
+/**
+ * 同 writeJsonState，但文件权限收紧到 0600（Windows 上再加一条只给本人的 ACL）。
+ *
+ * 给放凭据的文件用。默认的 0666 会被 umask 放成 0644，同机别的账号就能读到
+ * 口令；而口令是接入阳台的唯一凭据。
+ */
+export function writePrivateJsonState(file: string, value: unknown, pretty = false): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const text = `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`;
+  writePrivateFile(file, text);
 }
