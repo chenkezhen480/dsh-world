@@ -98,7 +98,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 <summary><b>从源码安装、更新已有的世界</b></summary>
 
 - **用仓库源码**：执行 `npm ci`、`npm pack`，再用同一个 pnpm 把生成的 `dsh-world-*.tgz` 装进 profile；也可从 [CI](.github/workflows/ci.yml) 对应运行的 Artifacts 下载检查通过的安装包，Windows 和 Linux 分别提供。不要用 `link:` 指向项目目录，否则会加载项目自己的一份 Cordis。本机复现检查的命令见 [贡献协议](CONTRIBUTING.md#ci-与安装包验证)。
-- **已有 world 更新**：正常退出 DSH 后，用 [`scripts/update-world.mjs`](scripts/update-world.mjs) 指定原 profile、`.tgz` 和 DSH 自带 pnpm；`.tgz` 可以直接从 npm 下载。脚本先备份完整 profile、世界及会话，再更新并校验；失败恢复旧 profile，保留她已有的文件。安装成品不需要 Git、npm 或 TypeScript，完整命令与恢复说明见 [已有 world 升级](INSTALL.md#已有-world用编译包更新)。
+- **已有 world 更新**：正常退出 DSH 后，用 [`scripts/update-world.mjs`](scripts/update-world.mjs) 指定原 profile 和 DSH 自带的 pnpm。脚本默认直接从官方 npm 下载最新发布包并校验，不需要手动找 `.tgz`。安装前备份完整 profile、世界和会话，失败恢复旧 profile。支持 `--version` 指定版本或 `--package` 使用本地包，详见 [已有 world 升级](INSTALL.md#已有-world用编译包更新)。
 - **只留对话的压缩**：只有原版压缩直接写在 profile、且没有使用会话预设时，插件才会尝试换成 `dsh-world/compaction`。桌面版使用会话预设自己的压缩，已有的旧版副本可以在控制台「概览 → 会话预设」还原。详见 [注意事项 · 安装与升级](NOTES.md#安装与升级)。
 
 </details>
