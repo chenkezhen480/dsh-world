@@ -17,6 +17,22 @@ export type AuthorKind = Exclude<MemoryKind, 'conversation'>;
 export interface AuthorDoc {
   sourceId: string; kind: AuthorKind; path: string; title: string; content: string; ref: string; links: string[]; pages: string[];
   timeMs: number; time: string; timeBasis: TimeBasis;
+  /** Optional trailing cues are metadata, not part of keyword search or the diary preview. */
+  diaryIndex?: { body: string; feelings: string[] };
+}
+
+/** Optional single-line comments at the end of a diary. Keep its original bytes for refs and explicit reads. */
+function diaryIndex(content: string): AuthorDoc['diaryIndex'] {
+  let body = content.trimEnd();
+  const feelings: string[] = [];
+  while (body) {
+    const start = body.lastIndexOf('\n') + 1;
+    const feeling = /^[ \t]*<!--[ \t]*感受[：:][ \t]*([^<>\r\n]{1,120})-->$/.exec(body.slice(start))?.[1]?.trim();
+    if (!feeling) break;
+    feelings.push(feeling);
+    body = body.slice(0, start).trimEnd();
+  }
+  return feelings.length ? { body, feelings: feelings.reverse() } : undefined;
 }
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024, MAX_FILES_PER_DIR = 2000;
@@ -128,10 +144,12 @@ export function createAuthorFiles(sources: MemorySources, timeZone: string) {
     const date = entry.kind === 'diary' ? diaryDate(entry.path) : undefined;
     const day = date ? localDayStart(date, timeZone) : undefined;
     const name = entry.path.replace(/^.*[\\/]/, ''), wiki = entry.kind === 'wiki';
+    const index = entry.kind === 'diary' ? diaryIndex(entry.content) : undefined;
     entry.doc = {
       // A page is named by its file name without `.md`, which is what `[[标题]]` links to.
       sourceId, kind: entry.kind, path: entry.path, title: wiki ? name.replace(/\.(md|txt)$/i, '') : name, content: entry.content, ref: fileRef(sourceId, entry.content),
       links: extractLinks(entry.content), pages: wiki ? extractPageLinks(entry.content) : [],
+      ...(index ? { diaryIndex: index } : {}),
       timeMs: day?.ms ?? entry.mtimeMs, time: day?.time ?? formatLocalTime(new Date(entry.mtimeMs), timeZone), timeBasis: day ? 'diaryDate' : 'fileObserved',
     };
     return entry.doc;

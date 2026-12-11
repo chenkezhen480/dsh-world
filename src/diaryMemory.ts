@@ -27,7 +27,7 @@ export function recentDiaryCatalog(docs: readonly AuthorDoc[], dir: string): str
   const seen = new Set<string>();
   for (const { date, doc } of datedDiaries(docs)) {
     if (seen.has(date)) continue;
-    const lines = diaryLines(doc.content);
+    const lines = diaryLines(doc.diaryIndex?.body ?? doc.content);
     const titles = lines.flatMap(line => {
       const title = SECTION_TITLE.exec(line)?.[1]?.trim();
       return title && !DATE_LINE.test(title) ? [capOwn(title, TITLE_CHARS).text] : [];
@@ -52,7 +52,7 @@ export function sampleDiaryMemory(docs: readonly AuthorDoc[], fromDate: string, 
   const start = Math.floor(random() * days.length);
   for (let offset = 0; offset < days.length; offset++) {
     const { date, doc } = days[(start + offset) % days.length]!;
-    const paragraphs = diaryLines(doc.content).map(line => prose(line) ? line.trim() : '').join('\n')
+    const paragraphs = diaryLines(doc.diaryIndex?.body ?? doc.content).map(line => prose(line) ? line.trim() : '').join('\n')
       .split(/\n{2,}/).map(paragraph => paragraph.trim()).filter(Boolean);
     const text = paragraphs[Math.floor(random() * paragraphs.length)];
     if (text) return { date, text };

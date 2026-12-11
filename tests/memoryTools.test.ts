@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
@@ -48,7 +48,7 @@ test('the memory tools reach every world session with no life line at all, not o
   const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
   assert.equal(
     find.description,
-    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit query to browse by time or kind; use memory_read for full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
+    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
   );
   const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
   assert.ok(!('limit' in properties), 'the page size belongs to the program, so the schema never offers limit');
@@ -63,6 +63,30 @@ test('the memory tools reach every world session with no life line at all, not o
   other.followup(user('hi')); await other.whenIdle();
   assert.deepEqual(memoryToolNames(s.requests.at(-1)!), []);
   assert.equal(s.errors.length, 0);
+});
+
+test('memory_find accepts an optional diary feeling cue through the host tool and returns a readable ref', async t => {
+  const diary = '把没布置完的小屋给人看。\n<!-- 感受：松了口气｜不用辩解 -->';
+  const s = await setup(t, (request, index) => {
+    if (index === 0) return call('memory_find', { query: '今天的话题', feeling: '不用辩解' });
+    if (index === 1) return call('memory_read', { ref: JSON.parse(lastToolResult(request)).items[0]?.ref });
+    return textResponse('好');
+  });
+  const dir = join(s.room, '日记');
+  await mkdir(dir);
+  await writeFile(join(dir, '2026-10-09.md'), diary);
+  const agent = await create(s.ctx, 'chat');
+  agent.followup(user('想想')); await agent.whenIdle();
+  const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
+  const schema = find.parameters as { properties: Record<string, unknown>; required?: string[] };
+  assert.deepEqual(schema.properties.feeling, { type: 'string' });
+  assert(!schema.required?.includes('feeling'));
+  assert.match(find.description!, /Use feeling only when you want a diary by its optional feeling cues/);
+  const [matched] = JSON.parse(lastToolResult(s.requests[1]!)).items;
+  assert.equal(matched.matchedFeeling, '松了口气｜不用辩解');
+  assert.match(matched.excerpt, /没布置完的小屋/);
+  assert.equal(JSON.parse(lastToolResult(s.requests[2]!)).content, diary);
+  assert.deepEqual(s.errors, []);
 });
 
 test('her memory block names the partner’s own WeChat as the partner and, with her memory tools, says how to reach further back', async t => {

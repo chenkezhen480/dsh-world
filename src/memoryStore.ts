@@ -28,6 +28,8 @@ export interface MemoryItemMeta {
   turnId?: string; origin?: MemoryOrigin; version?: number;
   /** Words of a query of several that its best place lacks; absent when it has them all, or the query was one word. */
   missing?: string[];
+  /** The matching diary cue, only on a query that explicitly asks for feelings. */
+  matchedFeeling?: string;
   /** A wiki page's links each way and what they miss. */
   related?: import('./wiki.ts').PageRelations;
 }
@@ -35,6 +37,8 @@ export interface MemoryItem extends MemoryItemMeta { excerpt: string }
 export interface FindParams {
   /** `terms`: the query's words (`queryTerms`), given whenever `query` is; the query itself is kept for page cursors. */
   query?: string; terms?: readonly string[]; kinds?: readonly MemoryKind[]; fromMs?: number; toMs?: number; sourceId?: string; turnId?: string; linkedTo?: string;
+  /** Optional diary cue terms; ignored by the chat store. */
+  feeling?: string; feelingTerms?: readonly string[];
   /** Filter archived chat lines only; group participants can also have role=user. */
   role?: ConversationRecord['role'];
   order: 'newest' | 'oldest'; limit: number; cursor?: string;
