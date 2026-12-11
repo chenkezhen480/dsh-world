@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import 'ws';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { Session } from '@deepseek-ai/dsh-session';
+import { SessionId, type Session } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
@@ -61,6 +61,16 @@ import { createWorkspacePermissions } from './workspacePermissions.ts';
 import { createPhotoStore, type PhotoStore } from './life/photos.ts';
 import { createPackageInstaller, ownPackage, type ProfileContext } from './packageInstall.ts';
 import { createUpdateCheck, upgradeTools } from './console/updates.ts';
+import {
+  analyzeSessionFile,
+  createSessionSlimStore,
+  discoverSessionLog,
+  isSessionInWorld,
+  listWorldSessions,
+  resolveDshHomeDir,
+  slimSessionFile,
+  slimSessionFileAsync,
+} from './sessionSlim.ts';
 
 export { createWorldRuntime } from './runtime.ts';
 export type { WorldConfig, ConversationRecord, ConversationTurn, ArchiveCursor } from './types.ts';
@@ -120,6 +130,11 @@ export const Config = z.object({
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
   wechat: z.boolean().default(false),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
+  sessionSlim: z.object({
+    enabled: z.boolean().default(true).description('启动时若家会话日志超过阈值，在加载前自动备份并瘦身（防止 V8 堆内存溢出）'),
+    thresholdMB: z.number().min(20).max(2048).default(80).description('自动瘦身触发阈值（压缩后体积，单位 MB）'),
+    maxBackups: z.number().step(1).min(1).max(10).default(2).description('最多保留几份瘦身前备份'),
+  }).default({ enabled: true, thresholdMB: 80, maxBackups: 2 }),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
   // The console and the bridge answer only this machine by name, plus these (a LAN address or domain behind a proxy).
   allowedHosts: z.array(z.string()).default([]),
@@ -163,7 +178,7 @@ export function apply(ctx: Context, config: Config): void {
   const { worldId } = config;
   if (!validWorldId(worldId)) throw new TypeError('dsh-world: invalid worldId');
   const worlds = profileWorlds(root);
-  const dshHome = resolveDshHome();
+  const dshHome = resolveDshHomeDir({ explicitHome: resolveDshHome(), profileDir: root.get('profileContext')?.dir });
   const worldDir = join(dshHome, 'worlds', worldId);
   const roomDir = join(worldDir, 'room');
   const prefix = worldPath(worldId);
@@ -217,6 +232,51 @@ export function apply(ctx: Context, config: Config): void {
     catch (error) { faults.set('life', `生活线没能启动：${errorText(error)}`); ctx.logger.error(error); return undefined; }
   })();
   const storedHome = () => lifeStore?.read().homeSessionId;
+  const slimStore = createSessionSlimStore(worldDir);
+  const slimBackupDir = join(worldDir, 'session-backups');
+  const sessionSlimConfig = config.sessionSlim ?? { enabled: true, thresholdMB: 80, maxBackups: 2 };
+  const slimEnabled = sessionSlimConfig.enabled ?? true;
+  const slimThresholdMB = sessionSlimConfig.thresholdMB ?? 80;
+  const slimMaxBackups = sessionSlimConfig.maxBackups ?? 2;
+  // Run before startMemory() / life startup so oversized or scheduled sessions are slimmed before DSH loads them into V8 heap.
+  try {
+    const homeId = storedHome();
+    const state = slimStore.read();
+    const targets = new Set(state.pendingIds);
+    if (state.legacyPending && homeId) targets.add(homeId);
+    if (slimEnabled && homeId) targets.add(homeId);
+
+    for (const targetId of targets) {
+      if (!targetId || ctx.sessions.get(SessionId(targetId))) continue;
+      const found = discoverSessionLog(dshHome, targetId, { roomDir });
+      const isScheduled = state.pendingIds.includes(targetId) || (state.legacyPending && targetId === homeId);
+      if (!found || !isSessionInWorld(found.header, targetId, { roomDir, homeSessionId: homeId })) {
+        if (isScheduled) slimStore.removePending(targetId);
+        continue;
+      }
+      if (isScheduled || (slimEnabled && found.sizeBytes >= slimThresholdMB * 1048576)) {
+        const res = slimSessionFile(found.filePath, {
+          sessionId: targetId,
+          backupDir: slimBackupDir,
+          maxBackups: slimMaxBackups,
+          thresholdMB: slimThresholdMB,
+          force: isScheduled,
+        });
+        if (res.status === 'slimmed') {
+          slimStore.recordRun({ ...res, trigger: isScheduled ? 'scheduled' : 'auto' });
+          faults.clear('session-slim');
+          ctx.logger.info(`dsh-world: 会话 ${targetId} 启动前瘦身完成 (${(res.beforeBytes / 1048576).toFixed(1)} MB -> ${(res.afterBytes! / 1048576).toFixed(1)} MB)`);
+        } else if (isScheduled) {
+          slimStore.removePending(targetId);
+        }
+      }
+    }
+  } catch (error) {
+    const msg = `启动前会话瘦身失败：${errorText(error)}`;
+    slimStore.recordError(msg);
+    faults.set('session-slim', msg);
+    ctx.logger.error(error);
+  }
   let isHome: (sessionId: string) => boolean = id => id === storedHome();
   /** Her alarm right now, told to every world session's first step; nothing while her life line is not running. */
   let alarmState: () => string | undefined = () => undefined;
@@ -598,6 +658,24 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
+      sessionSlim: () => {
+        const homeId = storedHome();
+        const found = homeId ? discoverSessionLog(dshHome, homeId, { roomDir }) : null;
+        const sizeMB = found ? found.sizeBytes / 1048576 : null;
+        const state = slimStore.read();
+        return {
+          enabled: slimEnabled,
+          thresholdMB: slimThresholdMB,
+          maxBackups: slimMaxBackups,
+          pending: Boolean(homeId && state.pendingIds.includes(homeId)),
+          pendingIds: state.pendingIds,
+          sessionId: homeId ?? null,
+          sizeMB,
+          live: Boolean(homeId && lifeCtx.sessions.get(SessionId(homeId))),
+          lastRun: state.lastRun,
+          lastError: state.lastError,
+        };
+      },
       modules: () => ({ ...localModuleRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
@@ -612,6 +690,92 @@ export function apply(ctx: Context, config: Config): void {
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
       applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
+      analyzeSlim: async (requestedSessionId?: string) => {
+        const homeId = storedHome();
+        const runtimeDshHome = resolveDshHomeDir({ explicitHome: dshHome, profileDir: profileDir() });
+        const sessions = listWorldSessions(runtimeDshHome, { roomDir, homeSessionId: homeId }).map(s => ({
+          ...s,
+          live: Boolean(lifeCtx.sessions.get(SessionId(s.sessionId))),
+        }));
+        const requested = typeof requestedSessionId === 'string' && requestedSessionId.trim() ? requestedSessionId.trim() : undefined;
+        let targetId = requested || homeId || sessions[0]?.sessionId;
+        let found = targetId ? discoverSessionLog(runtimeDshHome, targetId, { roomDir }) : null;
+        if (requested && found && !isSessionInWorld(found.header, requested, { roomDir, homeSessionId: homeId })) {
+          return '只能查看或瘦身当前世界工作区内的会话';
+        }
+        if (!found && !requested && sessions.length) {
+          targetId = sessions[0]!.sessionId;
+          found = discoverSessionLog(runtimeDshHome, targetId, { roomDir });
+        }
+        const state = slimStore.read();
+        if (!found) {
+          return {
+            found: false,
+            sessionId: targetId ?? null,
+            sessions,
+            enabled: slimEnabled,
+            thresholdMB: slimThresholdMB,
+            lastRun: state.lastRun,
+            lastError: state.lastError,
+          };
+        }
+        const analysis = await analyzeSessionFile(found.filePath, { sessionId: targetId });
+        return {
+          found: true,
+          ...analysis,
+          live: Boolean(lifeCtx.sessions.get(SessionId(analysis.sessionId))),
+          pending: state.pendingIds.includes(analysis.sessionId),
+          enabled: slimEnabled,
+          thresholdMB: slimThresholdMB,
+          lastRun: state.lastRun,
+          lastError: state.lastError,
+          sessions,
+        };
+      },
+      slimHome: async ({ sessionId: requestedSessionId, cancel } = {}) => {
+        const homeId = storedHome();
+        const targetId = (typeof requestedSessionId === 'string' && requestedSessionId.trim()) ? requestedSessionId.trim() : homeId;
+        if (!targetId) return '找不到可瘦身的会话';
+        if (cancel) {
+          slimStore.removePending(targetId);
+          sources.invalidate();
+          return { mode: 'cancelled', sessionId: targetId };
+        }
+        const runtimeDshHome = resolveDshHomeDir({ explicitHome: dshHome, profileDir: profileDir() });
+        const found = discoverSessionLog(runtimeDshHome, targetId, { roomDir });
+        if (!found) return '找不到该会话的日志文件';
+        if (!isSessionInWorld(found.header, targetId, { roomDir, homeSessionId: homeId })) {
+          return '只能查看或瘦身当前世界工作区内的会话';
+        }
+        if (lifeCtx.sessions.get(SessionId(targetId))) {
+          slimStore.addPending(targetId);
+          sources.invalidate();
+          return { mode: 'scheduled', sessionId: targetId, message: '当前会话正在运行中（文件被 DSH 占用），已预约下次重启 DSH 时在加载前自动瘦身（保留全部对话）。' };
+        }
+        try {
+          const res = await slimSessionFileAsync(found.filePath, {
+            sessionId: targetId,
+            backupDir: slimBackupDir,
+            maxBackups: slimMaxBackups,
+            thresholdMB: slimThresholdMB,
+            force: true,
+          });
+          if (res.status === 'slimmed') {
+            slimStore.recordRun({ ...res, trigger: 'manual' });
+            faults.clear('session-slim');
+          } else {
+            slimStore.removePending(targetId);
+          }
+          sources.invalidate();
+          return { mode: res.status, ...res };
+        } catch (error) {
+          const msg = `会话瘦身失败：${errorText(error)}`;
+          slimStore.recordError(msg, targetId);
+          faults.set('session-slim', msg);
+          sources.invalidate();
+          return msg;
+        }
+      },
       restoreCompactionPreset: () => editProfile(async () => {
         const dir = profileDir();
         if (!configEditor || !dir) throw new Error('宿主配置编辑服务不可用');

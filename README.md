@@ -203,6 +203,10 @@ DSH 设置里的「世界控制台」：
     outlets: []                  # 接收她的话的本地程序，见「桥与推送协议」
     wechat: false                # 允许微信模块，需另行准备 Windows 适配器
     updateCheck: true            # 每天问一次 npm 有没有新版本，有就在控制台最上面提示；false 不联网
+    sessionSlim:                 # 启动前与控制台会话日志瘦身（仅掏空旧工具定义与已被覆盖的旧系统提示词，保留全部对话）
+      enabled: true              # 启动时若家会话压缩体积 ≥ thresholdMB，在加载进 V8 堆前自动备份并瘦身
+      thresholdMB: 80            # 自动瘦身触发阈值（MB）
+      maxBackups: 2              # 最多保留几份瘦身前备份（存放在 <worldDir>/session-backups/）
     allowedHosts: []             # 通过反向代理从局域网访问控制台时，放行的域名或 IP
     qqNative:                    # 插件自己连 OneBot；不写这一块就是不接 QQ
       enabled: false             # 打开通道：连上、控制台里出 QQ 卡

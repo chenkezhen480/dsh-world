@@ -62,6 +62,8 @@ export interface SnapshotDeps {
   faults(): string[];
   /** Whether a newer dsh-world is on npm; absent when the config turned the check off. */
   update?(): unknown;
+  /** Lightweight summary of the home session's log size and slimming status. */
+  sessionSlim?(): unknown;
   /** Which modules the config allows, whether their console switch is on, and whether they are running now. */
   modules?(): unknown;
   /** Whether her room page is installed, and whether that version fits this plugin. */
@@ -112,6 +114,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       activityDays: lifeStore?.activityDays() ?? [],
       native,
       update: deps.update?.() ?? null,
+      sessionSlim: deps.sessionSlim?.() ?? null,
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,
       computer: deps.computer?.() ?? null,

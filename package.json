@@ -46,7 +46,8 @@
     "scripts/enable-tool-free-compaction.ps1",
     "scripts/update-world.mjs",
     "scripts/import-stickers.mjs",
-    "scripts/compact-home.mjs"
+    "scripts/compact-home.mjs",
+    "scripts/slim-home.mjs"
   ],
   "engines": {
     "node": ">=22.16.0",

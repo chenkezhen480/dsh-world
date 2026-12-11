@@ -75,6 +75,8 @@ export interface ConsoleActions {
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
   setInboxSettings(settings: InboxSettingsPatch): void;
+  analyzeSlim?(sessionId?: string): Promise<unknown>;
+  slimHome?(options?: { sessionId?: string; cancel?: boolean }): Promise<Record<string, unknown> | string>;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
@@ -116,6 +118,14 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/compact-home': {
       const refused = actions.applyHome(path === '/console/apply-home' ? 'apply' : 'compact');
       return refused ? bad(refused) : ok();
+    }
+    case '/console/slim-home': {
+      if (!actions.slimHome) return { status: 404, body: { error: '会话瘦身不可用' } };
+      if (body?.cancel !== undefined && typeof body.cancel !== 'boolean') return bad('cancel 必须是 true 或 false');
+      if (body?.sessionId !== undefined && typeof body.sessionId !== 'string') return bad('sessionId 必须是字符串');
+      const res = await actions.slimHome({ sessionId: body?.sessionId, cancel: body?.cancel === true });
+      if (typeof res === 'string') return res.includes('当前世界工作区') ? { status: 403, body: { error: res } } : bad(res);
+      return ok({ ok: true, ...res });
     }
     case '/console/restore-compaction-preset': {
       try { await actions.restoreCompactionPreset(); return ok(); }
@@ -238,6 +248,13 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
+    case '/console/slim-analyze': {
+      if (!actions.analyzeSlim) return { status: 404, body: { error: '会话瘦身分析不可用' } };
+      const sessionId = url.searchParams.get('sessionId') ?? undefined;
+      const res = await actions.analyzeSlim(sessionId);
+      if (typeof res === 'string') return res.includes('当前世界工作区') ? { status: 403, body: { error: res } } : bad(res);
+      return ok(res);
+    }
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
     case '/console/activity': return ok(sources.activity(url.searchParams.get('day') ?? '', url.searchParams.get('outside') === '1'));
     case '/console/diary': {

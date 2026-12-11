@@ -2,6 +2,7 @@ import type { OutletConfig } from './ecosystem/shared/outlets.ts';
 import type { SessionHeader } from '@deepseek-ai/dsh-session';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import type { MemoryArchiveScope } from './archiveSelection.ts';
+import type { SessionSlimConfig } from './sessionSlim.ts';
 
 export interface WorldConfig {
   worldId: string;
@@ -40,6 +41,8 @@ export interface WorldConfig {
   wechat?: boolean;
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
+  /** Automatic & on-demand session log slimming before V8 heap load. */
+  sessionSlim?: SessionSlimConfig;
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */
   qqNative?: { enabled?: boolean; wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
     /** 群里什么时候接话：mention 只接被叫到的（被 @ / 被引用她的话 / 命中关键词），all 每句都接。 */
