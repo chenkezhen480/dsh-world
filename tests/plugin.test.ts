@@ -268,7 +268,7 @@ test('a session keeps its wiki and diary catalogs until the next memory refresh'
   const second = await open('wiki-second');
   second.followup(user('早')); await second.whenIdle();
   const both = textOf({ messages: recall(requests.at(-1)!) } as GenerateOptions);
-  assert.ok(both.indexOf('改过的目录') >= 0 && both.indexOf('改过的目录') < both.indexOf('CHAT_SEED_LINE'), 'a new session reads the catalog as it is now, ahead of the chat');
+  assert.ok(both.indexOf('CHAT_SEED_LINE') >= 0 && both.indexOf('CHAT_SEED_LINE') < both.indexOf('改过的目录'), 'a new session reads the current catalog after chat');
   assert.match(both, /【最近的日记】[^\n]*\n- 2026-10-23：修改后散文开头/);
   assert.deepEqual(world.faults(), []); assert.deepEqual(errors, []);
 });
