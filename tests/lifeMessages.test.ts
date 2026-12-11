@@ -60,10 +60,11 @@ test('check_alarm and cancel_alarm are offered when the host can answer them, wi
   const ctx = {} as never;
   assert.equal(await tools[1]!.execute({}, ctx), 'CHECK'); assert.equal(await tools[2]!.execute({}, ctx), 'CANCEL');
 });
-test('the alarm tools describe a short personal reminder', () => {
-  assert.deepEqual(alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' }), {
-    plan: 'Schedule or reschedule your next wake time at any time, with a brief note. A new reminder replaces the existing one. Speaking about a time or changing your mind does not change the actual alarm; use this tool to update it.\n\nProvide either at (ISO timestamp with timezone offset) or after_minutes (minutes from now, at least 1).',
-    check: 'Check the currently scheduled reminder and remaining time.',
-    cancel: 'Cancel the current reminder; if none is set afterward, wake at the morning fallback (07:30).',
-  });
+test('the alarm tools explain in English how to wake for yourself, even after a minute or two', () => {
+  const descriptions = alarmDescriptions(readAlarmMessages(undefined), { fallbackWakeTime: '07:30' });
+  assert.doesNotMatch(descriptions.plan, /\p{Script=Han}/u);
+  assert.match(descriptions.plan, /your own next wake time[^\n]*brief note[^\n]*replaces[^\n]*Speaking about a time/);
+  assert.match(descriptions.plan, /either at[^\n]*timezone offset[^\n]*after_minutes[^\n]*at least 1 minute[^\n]*one or two minutes/i);
+  assert.equal(descriptions.check, 'Check the currently scheduled reminder and remaining time.');
+  assert.equal(descriptions.cancel, 'Cancel the current reminder; if none is set afterward, wake at the morning fallback (07:30).');
 });

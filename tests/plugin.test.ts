@@ -259,7 +259,7 @@ test('a session keeps its wiki and diary catalogs until the next memory refresh'
   assert.match(textOf({ messages: blocks } as GenerateOptions), /^【我写过的认识】[\s\S]*<目录\.md>\n- \[\[小林\]\]｜几次相处\n<\/目录\.md>\n\n【最近的日记】[^\n]*\n- 2026-10-23：夜航街机 \/ 夜市$/);
   assert.doesNotMatch(textOf(requests.at(-1)!), /PAGE_BODY_SENTINEL|DIARY_BODY_SENTINEL/);
   await writeFile(join(wikiDir, '目录.md'), '- [[小林]]｜改过的目录');
-  await writeFile(diary, '# 2026-10-23\n修改后散文开头，记录这天的小事和市场');
+  await writeFile(diary, '日期：2026-10-23\n修改后散文开头，记录这天的小事和市场。\n这一整段不需要标题。');
   first.followup(user('再说说小林')); await first.whenIdle();
   assert.deepEqual(recall(requests.at(-1)!).map(message => message.id), blocks.map(message => message.id), 'the same catalog until the next refresh');
   assert.doesNotMatch(textOf(requests.at(-1)!), /改过的目录|修改后散文开头/);
@@ -269,7 +269,7 @@ test('a session keeps its wiki and diary catalogs until the next memory refresh'
   second.followup(user('早')); await second.whenIdle();
   const both = textOf({ messages: recall(requests.at(-1)!) } as GenerateOptions);
   assert.ok(both.indexOf('CHAT_SEED_LINE') >= 0 && both.indexOf('CHAT_SEED_LINE') < both.indexOf('改过的目录'), 'a new session reads the current catalog after chat');
-  assert.match(both, /【最近的日记】[^\n]*\n- 2026-10-23：修改后散文开头/);
+  assert.match(both, /【最近的日记】[^\n]*\n- 2026-10-23：修改后散文开头，记录这天的小事和市场$/m, 'a headingless diary skips the date line and uses the first 18 characters');
   assert.deepEqual(world.faults(), []); assert.deepEqual(errors, []);
 });
 
