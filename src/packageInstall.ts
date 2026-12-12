@@ -64,6 +64,14 @@ async function moveIfPresent(from: string, to: string): Promise<boolean> {
   catch (error) { if (missing(error)) return false; throw error; }
 }
 
+/** The version an installed package's own manifest declares; undefined when it is not there to read. */
+async function installedVersion(manifest: string): Promise<string | undefined> {
+  try {
+    const { version } = JSON.parse(await readFile(manifest, 'utf8')) as { version?: unknown };
+    return typeof version === 'string' ? version : undefined;
+  } catch { return undefined; }
+}
+
 /**
  * Installs one optional peer package into the current profile, and only when the partner asks for it from the console:
  * startup and ordinary turns never install packages. A failed or cancelled install restores the profile files and the
@@ -115,7 +123,13 @@ export function createPackageInstaller(deps: { name: string; label: string; avai
           deps.signal.throwIfAborted();
           const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
           deps.signal.throwIfAborted();
-          if (result.exitCode !== 0 || result.timedOut || result.incompatible?.length) throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+          if (result.exitCode !== 0 || result.timedOut || result.incompatible?.length) {
+            // pnpm also exits non-zero when another dependency's build script was not approved (ERR_PNPM_IGNORED_BUILDS),
+            // with the requested package already in place; trusting the exit code alone rolled that success back and the
+            // console kept asking to install. Believe what actually landed; a timeout or an incompatible host is fatal.
+            const present = await installedVersion(join(entry, 'package.json'));
+            if (present === undefined || !meetsRange(present, range)) throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+          }
           if (!deps.available()) throw new Error(`${deps.label}${tail}安装后未就绪，请重试`);
           installed = true; return true;
         } catch (error) {

@@ -97,7 +97,8 @@ for (const kind of ['new install', 'existing directory', 'existing link', 'missi
       await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '0.1.0' } }));
       await writeFile(lock, 'changed-lock');
       await mkdir(room, { recursive: true });
-      await writeFile(versionFile, '{"version":"0.1.0"}');
+      // A failed install leaves a version outside the requested range behind, or nothing in node_modules at all.
+      await writeFile(versionFile, attempts === 1 && kind !== 'missing page after pnpm success' ? '{"version":"0.0.9"}' : '{"version":"0.1.0"}');
       if (attempts === 1 && kind === 'missing page after pnpm success') return { exitCode: 0, output: '' };
       await writeFile(page, 'new room');
       return attempts === 1 ? { exitCode: 1, output: 'pnpm failed after updating node_modules' } : { exitCode: 0, output: '' };
@@ -117,6 +118,32 @@ for (const kind of ['new install', 'existing directory', 'existing link', 'missi
   assert.equal(status().version, '0.1.0');
   assert.equal(await readFile(page, 'utf8'), 'new room');
   if (kind === 'existing link') assert.equal(await readFile(join(linked, 'index.html'), 'utf8'), 'original room', 'the link target is untouched');
+});
+
+test('an unrelated ERR_PNPM_IGNORED_BUILDS exit does not roll back a room that already landed in range', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-ignored-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'package.json'), lock = join(root, 'pnpm-lock.yaml'), room = join(root, 'node_modules', PKG.name);
+  const original = '{"private":true}', installed = JSON.stringify({ dependencies: { [PKG.name]: '0.1.0' } });
+  await writeFile(file, original); await writeFile(lock, 'original-lock');
+  const host: HostInstaller = {
+    withFileLock: async (_path, work) => work(), writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
+    runProfilePnpm: async (_profile, args) => {
+      if (args[0] === '--version') return { exitCode: 0, output: '10' };
+      await writeFile(file, installed); await writeFile(lock, 'changed-lock');
+      await mkdir(room, { recursive: true });
+      await writeFile(join(room, 'package.json'), '{"version":"0.1.0"}');
+      await writeFile(join(room, 'index.html'), 'new room');
+      return { exitCode: 1, output: '[ERR_PNPM_IGNORED_BUILDS] Ignored build scripts: onnxruntime-node@1.31.1' };
+    },
+  };
+  const status = () => roomStatus(() => installedRoom(root));
+  const pkg = createPackageInstaller({ ...PKG, available: () => status().current, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
+  assert.equal(await pkg.ensure(), true, 'the package that landed counts, exited non-zero or not');
+  assert.equal(pkg.needsRestart(), true);
+  assert.equal(await readFile(file, 'utf8'), installed, 'package.json keeps the dependency pnpm added');
+  assert.equal(await readFile(lock, 'utf8'), 'changed-lock', 'the lockfile is not rolled back');
+  assert.equal(status().version, '0.1.0');
+  assert.equal(await readFile(join(room, 'index.html'), 'utf8'), 'new room');
 });
 
 test('cancellation after the package operation restores both manifest and existing lockfile', async t => {
