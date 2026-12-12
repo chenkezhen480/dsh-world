@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { lastAssistantStreamChunk, type ContentBlock } from '@deepseek-ai/dsh-llm';
+import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { isAppendSurfaceEvent, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
 import type { ArchiveScope, ConversationRecord } from './types.ts';
+import { lastAssistantStreamChunk } from './ecosystem/shared/assistantStream.ts';
 import { identityPrefix, legacyIdentityPrefix, speakerIdentity } from './ecosystem/shared/identity.ts';
 import { replyMessages, replyText } from './ecosystem/wechat/messages.ts';
 

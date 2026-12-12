@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionLogOffset, isAppendSurfaceEvent, type Session } from '@deepseek-ai/dsh-session';
+import { lastAssistantStreamChunk } from '../ecosystem/shared/assistantStream.ts';
 import type { SpeakerIdentity } from '../ecosystem/shared/identity.ts';
 import { plainMessage } from '../ecosystem/shared/outlets.ts';
 import { ago } from '../elsewhere.ts';

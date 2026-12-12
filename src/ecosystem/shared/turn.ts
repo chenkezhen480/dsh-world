@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { lastAssistantStreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
+import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
+import { lastAssistantStreamChunk } from './assistantStream.ts';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
 import '../../hostContract.ts';
