@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -362,38 +362,44 @@ test('the updater CLI also runs through a pnpm-style directory link', async t =>
   assert.match(stdout, /--profile/);
 });
 
-test('process detection catches standalone hosts and adapters with both path separators', async () => {
+test('process detection scopes desktop hosts, adapters and browsers to the data directory being updated', async () => {
   const { runningProcesses } = await import('../scripts/update-world.mjs');
+  const defaultHome = join(homedir(), '.dsh');
+  const home = join(tmpdir(), 'DSH [test] home');
+  const other = home + '-other';
+  const app = process.platform === 'win32' ? 'DeepSeek Harness.exe' : '/Applications/DeepSeek Harness';
+  const adapter = 'python "/opt/dsh-world/src/ecosystem/wechat/windows/adapter.py" watch --config';
+  const desktop = 'node "/opt/dsh-desktop-host/lib/index.js" "/opt/dsh"';
+  const browser = path => `chrome --user-data-dir="${join(path, 'worlds', 'house', 'browser')}" --remote-debugging-port=0`;
   const samples = [
-    { ProcessId: 12001, Name: 'python.exe', CommandLine: 'python C:\\Sandbox\\dsh-world\\src\\ecosystem\\wechat\\windows\\adapter.py watch' },
-    { ProcessId: 12002, Name: 'python.exe', CommandLine: 'python C:/Sandbox/dsh-world/src/ecosystem/wechat/windows/adapter.py watch' },
-    { ProcessId: 12003, Name: 'node.exe', CommandLine: 'node C:\\DSH\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\index.js' },
-    { ProcessId: 12004, Name: 'node.exe', CommandLine: 'node /opt/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js' },
-    { ProcessId: 12005, Name: 'node.exe', CommandLine: 'node unrelated-app.js' },
-    { ProcessId: process.pid, Name: 'node.exe', CommandLine: 'node /opt/dsh-desktop-host/lib/index.js' },
-    // Her own browser outlives DSH and holds files in her world: its main process is named, its helpers are not.
-    { ProcessId: 12006, Name: 'msedge.exe', CommandLine: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --user-data-dir=C:\\Users\\o\\.dsh\\worlds\\jingjing\\browser --remote-debugging-port=0' },
-    { ProcessId: 12007, Name: 'msedge.exe', CommandLine: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --type=renderer --user-data-dir="C:\\Users\\o\\.dsh\\worlds\\jingjing\\browser"' },
-    { ProcessId: 12008, Name: 'msedge.exe', CommandLine: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --profile-directory=Default' },
-    { ProcessId: 12009, Name: 'chrome', CommandLine: '/usr/bin/google-chrome --user-data-dir=/home/o/.dsh/worlds/w/browser --remote-debugging-port=0' },
-    { ProcessId: 12010, Name: 'DSH NEXT.exe', CommandLine: '"C:\\Apps\\DSH NEXT\\DSH NEXT.exe"' },
-    { ProcessId: 12011, Name: 'dsh-desktop-next', CommandLine: '/opt/dsh-desktop-next/dsh-desktop-next' },
+    [12001, 0, app, `"${app}"`],
+    [12002, 12001, 'node', `${desktop} "${join(other, 'profiles', 'desktop')}"`],
+    [12003, 12001, app, `"${app}" --type=renderer`],
+    [12004, 0, 'node', `${desktop} "${join(home, 'profiles', 'desktop')}"`],
+    [12005, 12004, 'python', `${adapter} "/outside/config.yaml"`],
+    [12006, 0, 'python', `${adapter} "${join(other, 'worlds', 'house', 'config.yaml')}"`],
+    [12007, 0, 'chrome', browser(home)],
+    [12008, 12007, 'chrome', browser(home) + ' --type=renderer'],
+    [12009, 0, 'chrome', browser(other)],
+    [12010, 0, 'node', `${desktop} "${join(defaultHome, 'profiles', 'desktop')}"`],
+    [12011, 0, 'node', `${desktop} "${join(home, 'profiles', 'test').replaceAll('\\', '/')}"`],
+    [12012, 0, 'python', `${adapter} "${join(home, 'worlds', 'house', 'config.yaml')}"`],
+    [12013, 0, app, `"${app}"`],
+    [process.pid, 0, 'node', `${desktop} "${join(home, 'profiles', 'desktop')}"`],
+    [12014, 0, 'node', `node unrelated-app.js "${join(home, 'profiles', 'web')}"`],
   ];
   const sampleProcesses = async (file, args, options) => {
-    if (process.platform !== 'win32') return { stdout: samples.map(row => `${row.ProcessId} ${row.CommandLine}`).join('\n') };
+    if (process.platform !== 'win32') return { stdout: samples.map(([pid, parent, , cmd]) => `${pid} ${parent} ${cmd}`).join('\n') };
+    const rows = samples.map(([ProcessId, ParentProcessId, Name, CommandLine]) => ({ ProcessId, ParentProcessId, Name, CommandLine }));
     const query = Buffer.from(args.at(-1), 'base64').toString('utf16le');
-    const data = Buffer.from(JSON.stringify(samples), 'utf8').toString('base64');
+    const data = Buffer.from(JSON.stringify(rows), 'utf8').toString('base64');
     const program = `function Get-CimInstance { foreach ($row in (ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${data}'))))) { $row } }\n` + query;
     return command(file, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')], options);
   };
-  const home = process.platform === 'win32' ? 'C:\\Users\\o\\.dsh' : '/home/o/.dsh';
-  const found = await runningProcesses(home, sampleProcesses);
-  const localBrowser = process.platform === 'win32' ? 12006 : 12009;
-  const otherBrowser = process.platform === 'win32' ? 12009 : 12006;
-  const desktopNext = process.platform === 'win32' ? 12010 : 12011;
-  assert.equal(found.length, 6, found.join('\n'));
-  for (const id of [12001, 12002, 12003, 12004, localBrowser, desktopNext]) assert.ok(found.some(line => line.includes(String(id))));
-  for (const id of [12007, 12008, otherBrowser]) assert.ok(!found.some(line => line.includes(String(id))), `${id}: a helper, the partner's browser or another data directory`);
+  const pids = async path => (await runningProcesses(path, sampleProcesses)).map(line => Number(line.match(/\bpid (\d+)$/)[1])).sort();
+  assert.deepEqual(await pids(home), [12004, 12005, 12007, 12011, 12012]);
+  assert.deepEqual(await pids(other), [12002, 12006, 12009]);
+  assert.deepEqual(await pids(defaultHome), [12010, 12013]);
 });
 
 test('profile backup and restore preserve internal dependency directory links without following them', async t => {

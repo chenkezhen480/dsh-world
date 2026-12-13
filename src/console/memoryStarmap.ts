@@ -9,7 +9,7 @@ import type { MemoryService } from '../memory.ts';
 import { MemoryError, sha, type MemoryItem, type MemoryKind } from '../memoryStore.ts';
 import { PERSONA_LAYERS, type Persona } from '../persona.ts';
 import { byteRange } from './room.ts';
-import { privateMemoryAccess, type MemoryAccess } from './memoryAccess.ts';
+import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from './memoryAccess.ts';
 
 type Node = { id: string; date: string; title: string; text: string; ref?: string };
 interface MemoryStarmapDeps {
@@ -60,7 +60,7 @@ const TYPES = new Map([
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 export function memoryStarmapRoute(worldPrefix: string, allowedHosts: readonly string[], data: ReturnType<typeof createMemoryStarmap>, assets = ASSETS, memoryAccess: MemoryAccess = privateMemoryAccess()) {
   const path = worldPrefix + '/memory-starmap';
-  return { kind: 'prefix' as const, path, async handler(req: IncomingMessage, res: ServerResponse) {
+  return { kind: 'prefix' as const, path, async handler(req: IncomingMessage, res: ServerResponse, peer?: MemoryPeer) {
     if (req.headers['sec-fetch-site'] === 'cross-site' || !knownHost(req.headers.host, allowedHosts)) {
       return sendJson(res, { status: 403, body: { error: 'forbidden' } });
     }
@@ -71,7 +71,7 @@ export function memoryStarmapRoute(worldPrefix: string, allowedHosts: readonly s
     const name = pathname.slice(path.length + 1) || 'starmap.html';
     if (name === 'data.json') {
       try {
-        const refused = memoryAccess(req);
+        const refused = memoryAccess(req, peer);
         if (refused) return sendJson(res, refused);
         return sendJson(res, { status: 200, body: await data() });
       }

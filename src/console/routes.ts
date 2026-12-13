@@ -15,7 +15,7 @@ import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
 import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
-import { privateMemoryAccess, type MemoryAccess } from './memoryAccess.ts';
+import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from './memoryAccess.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -265,16 +265,16 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
   const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap, undefined, memoryAccess);
   return {
     kind: 'prefix' as const, path: prefix,
-    handler: async (req: IncomingMessage, res: ServerResponse) => {
+    handler: async (req: IncomingMessage, res: ServerResponse, peer?: MemoryPeer) => {
       let result: JsonResult;
       try {
         if (req.headers['sec-fetch-site'] === 'cross-site' || !knownHost(req.headers.host, allowedHosts)) result = { status: 403, body: { error: 'cross-site requests are not allowed' } };
         else {
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
-          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res);
+          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res, peer);
           if (method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) {
-            const refused = memoryAccess(req);
+            const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);
           }
           if (method === 'GET' && url.pathname === prefix + '/console/photo') {
