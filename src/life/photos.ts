@@ -58,7 +58,7 @@ export function createPhotoStore(worldDir: string, clock = () => new Date()) {
   } catch (error) { db.close(); throw error; }
   return {
     list(limit = 20, offset = 0) {
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('相册分页参数无效');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('相册分页参数无效：limit 需为 1 到 100 的整数，offset 需为非负整数；使用默认值请省略相应字段');
       const rows = db.prepare('SELECT id,savedAt,ref,description,tags FROM photos ORDER BY rowid DESC LIMIT ? OFFSET ?').all(limit + 1, offset) as unknown as Row[];
       const total = Number(db.prepare('SELECT count(*) AS total FROM photos').get()!.total);
       return { photos: rows.slice(0, limit).map(summary), total, hasMore: rows.length > limit, limit, offset };

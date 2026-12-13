@@ -39,18 +39,9 @@ test('history reads a configured group without a mention and keeps the same chat
   assert.equal(reading.poll(), undefined);
 });
 
-test('history accepts zero/empty optional paging pads and rejects invalid pagination, private chats, another account and cross-group results', async t => {
+test('history rejects invalid pagination, private chats, another account and cross-group results', async t => {
   const { reading, run } = fixture(); t.after(reading.stop);
-  for (const args of [{ limit: -1 }, { limit: 21 }, { chatId: 'private' }, { cursor: 'x'.repeat(1025) }]) await assert.rejects(run(args));
-  await assert.rejects(run({ chatId: null as never }), /must be a string/);
-  await assert.rejects(run({ cursor: 123 as never }), /must be a string/);
-  for (const args of [{ limit: 0, cursor: '' }, { cursor: '   ' }]) {
-    const req = run(args);
-    const polled = reading.poll()!;
-    assert.deepEqual([polled.limit, polled.cursor], [10, undefined]);
-    reading.accept({ id: polled.id, accountId: 'bot', chatId: polled.chatId, messages: [] });
-    JSON.parse(await req as string);
-  }
+  for (const args of [{ limit: 0 }, { limit: 21 }, { chatId: 'private' }, { cursor: '' }]) await assert.rejects(run(args));
   const result = run(); const job = reading.poll()!;
   assert.throws(() => reading.accept({ id: job.id, accountId: 'other', chatId: job.chatId, messages: [] }));
   assert.throws(() => reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [{ ...entry, identity: { ...entry.identity, conversationId: 'other@chatroom' } }] }));
@@ -135,7 +126,7 @@ test('wechat_image reports a picture the adapter could not read instead of prete
   assert.equal(deferred.length, 0);
 });
 
-test('wechat_history normalizes limit: 0 and empty cursor through real DSH tool dispatch', async t => {
+test('wechat_history rejects zero limits and empty cursors via DSH dispatch', async t => {
   const { reading } = fixture(); t.after(reading.stop);
   const polledArgs: Array<{ limit: number; cursor?: string }> = [];
   const timer = setInterval(() => {
@@ -161,6 +152,8 @@ test('wechat_history normalizes limit: 0 and empty cursor through real DSH tool 
     if (idx === 0) return call('wechat_history', { chatId: identity.conversationId, limit: 0, cursor: '' });
     if (idx === 1) return call('wechat_history', { chatId: identity.conversationId, limit: -1 });
     if (idx === 2) return call('wechat_history', { chatId: identity.conversationId, limit: null });
+    if (idx === 3) return call('wechat_history', { chatId: identity.conversationId, cursor: '' });
+    if (idx === 4) return call('wechat_history', { chatId: identity.conversationId });
     return textResponse('好');
   });
   cleanup.push(ctx.tools.register(reading.tool));
@@ -171,12 +164,16 @@ test('wechat_history normalizes limit: 0 and empty cursor through real DSH tool 
   assert.equal(errors.length, 0);
   assert.deepEqual(polledArgs, [{ limit: 10 }]);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 3);
+  assert.equal(results.length, 5);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, false);
-  assert.equal(JSON.parse(msgText(0)).messages.length, 1);
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 limit/);
   assert.equal(results[1]!.data.message.isError, true);
   assert.match(msgText(1), /limit/);
   assert.equal(results[2]!.data.message.isError, true);
   assert.match(msgText(2), /must be an integer/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /省略 cursor/);
+  assert.equal(results[4]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(4)).messages.length, 1);
 });

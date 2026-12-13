@@ -52,11 +52,6 @@ export function createQqTools(deps: QqToolsDeps) {
     if (!ok) throw new Error(`只能访问 qq_chats 列出的白名单${kind === 'group' ? '群' : '私聊'}（${targetId} 不在白名单）`);
   }
 
-  const optionalText = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && !value.trim()) ? undefined : value;
-  const enumOrDefault = (value: unknown, fallback: string) => optionalText(value) ?? fallback;
-  const positiveOrDefault = (value: unknown, fallback: number) => value === undefined || value === null || value === 0 ? fallback : value;
-  const nonNegativeOrDefault = (value: unknown, fallback = 0) => value === undefined || value === null ? fallback : value;
-
   return [
     defineTool({
       name: 'qq_chats',
@@ -66,15 +61,12 @@ export function createQqTools(deps: QqToolsDeps) {
         limit: { type: 'integer' }, offset: { type: 'integer' },
       },
       output: qqTextOutput,
-      execute: async ({ kind: rawKind, limit: rawLimit, offset: rawOffset }) => {
+      execute: async ({ kind = 'all', limit = 20, offset = 0 }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
-        const kind = enumOrDefault(rawKind, 'all');
-        const limit = positiveOrDefault(rawLimit, 20) as number;
-        const offset = nonNegativeOrDefault(rawOffset, 0) as number;
         if (kind !== 'all' && kind !== 'private' && kind !== 'group') {
-          throw new Error("kind 只能是 'all'、'private' 或 'group'");
+          throw new Error("kind 只能是 'all'、'private' 或 'group'；默认 all 请省略 kind");
         }
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数。');
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数；默认数量请省略 limit。');
         const cfg = deps.chats();
         const owner = cfg.ownerQQ || cfg.allowPrivate[0] || '';
         const list: Array<Record<string, unknown>> = [];
@@ -117,16 +109,12 @@ export function createQqTools(deps: QqToolsDeps) {
         beforeSeq: { type: 'string' },
       },
       output: qqTextOutput,
-      execute: async ({ targetId, kind: rawKind, limit: rawLimit, beforeSeq: rawBeforeSeq }) => {
+      execute: async ({ targetId, kind = 'group', limit = 10, beforeSeq }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
-        const kind = enumOrDefault(rawKind, 'group');
-        const limit = positiveOrDefault(rawLimit, 10) as number;
-        const beforeSeqRaw = optionalText(rawBeforeSeq);
-        if (beforeSeqRaw !== undefined && typeof beforeSeqRaw !== 'string') throw new Error('无效的 QQ 历史游标');
-        const beforeSeq = beforeSeqRaw;
-        if (kind !== 'group' && kind !== 'private') throw new Error("kind 只能是 'group' 或 'private'");
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('limit 必须是 1 到 20 的整数');
+        if (kind !== 'group' && kind !== 'private') throw new Error("kind 只能是 'group' 或 'private'；默认 group 请省略 kind");
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('limit 必须是 1 到 20 的整数；默认数量请省略 limit');
         if (typeof targetId !== 'string' || !targetId) throw new Error('必须提供 targetId');
+        if (beforeSeq !== undefined && (typeof beforeSeq !== 'string' || !beforeSeq.trim())) throw new Error('无效的 QQ 历史游标；查第一页请省略 beforeSeq，翻页请使用上次返回的游标');
         assertAllowed(kind, targetId);
         const cfg = deps.chats();
         const alias = cfg.aliases[targetId];
@@ -136,7 +124,7 @@ export function createQqTools(deps: QqToolsDeps) {
 
         const cacheCursor = beforeSeq?.startsWith('cache:');
         if (kind === 'group' && deps.getGroupHistory && !cacheCursor) {
-          if (beforeSeq !== undefined && !/^\d+$/.test(beforeSeq)) throw new Error('无效的 QQ 历史游标');
+          if (beforeSeq !== undefined && !/^\d+$/.test(beforeSeq)) throw new Error('无效的 QQ 历史游标；查第一页请省略 beforeSeq，翻页请使用上次返回的游标');
           try {
             // Leave room for adapters that include the cursor message in the response.
             const count = beforeSeq === undefined ? limit : Math.min(limit + 1, 20);
@@ -203,11 +191,10 @@ export function createQqTools(deps: QqToolsDeps) {
         userId: { type: 'string', description: 'Target QQ number (required for group poke: action=poke, kind=group)' },
       },
       output: qqTextOutput,
-      execute: async ({ action: rawAction, kind, targetId, text, userId }) => {
+      execute: async ({ action = 'message', kind, targetId, text, userId }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
-        const action = enumOrDefault(rawAction, 'message');
         if (action !== 'message' && action !== 'poke' && action !== 'qzone') {
-          throw new Error("action 只能是 'message'、'poke' 或 'qzone'");
+          throw new Error("action 只能是 'message'、'poke' 或 'qzone'；普通消息可省略 action，不要传空字符串");
         }
         if (action === 'qzone') {
           if (typeof text !== 'string' || !text.trim()) throw new Error('发说说必须提供非空 text');

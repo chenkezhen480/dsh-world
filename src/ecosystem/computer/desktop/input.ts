@@ -41,7 +41,7 @@ export const MAX_HOLD_SECONDS = 10;
 /** `hold` (seconds) as milliseconds, 0 for a plain press; out of range is refused. */
 export function holdMs(hold: number | undefined): number {
   if (hold === undefined) return 0;
-  if (!(hold > 0 && hold <= MAX_HOLD_SECONDS)) throw new Error(`hold 是按住的秒数，大于 0、最多 ${MAX_HOLD_SECONDS}`);
+  if (!(hold > 0 && hold <= MAX_HOLD_SECONDS)) throw new Error(`hold 是按住的秒数，大于 0、最多 ${MAX_HOLD_SECONDS}；普通点击、拖动或按键请省略 hold`);
   return Math.round(hold * 1000);
 }
 /** A drag waits this long after the press unless held longer, then travels in this long: what programs that take drags saw. */
@@ -56,7 +56,7 @@ export const MAX_SWIPE_POINTS = 20;
  */
 export function swipeMs(seconds: number | undefined, length: number): number {
   if (seconds === undefined) return Math.min(3000, Math.max(200, Math.round(length)));
-  if (!(seconds > 0 && seconds <= MAX_HOLD_SECONDS)) throw new Error(`seconds 是整个滑动用的秒数，大于 0、最多 ${MAX_HOLD_SECONDS}`);
+  if (!(seconds > 0 && seconds <= MAX_HOLD_SECONDS)) throw new Error(`seconds 是整个滑动用的秒数，大于 0、最多 ${MAX_HOLD_SECONDS}；使用默认耗时请省略 seconds`);
   return Math.round(seconds * 1000);
 }
 /** What she is told after a drag: how long it was held first. */

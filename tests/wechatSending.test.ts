@@ -494,7 +494,7 @@ test('a send never becomes deliverable when its originating session cannot be fl
   } finally { off(); }
 });
 
-test('wechat_chats handles limit: 0 and offset: 0 defaults while rejecting null and invalid limits/offsets', async t => {
+test('wechat_chats rejects zero limit but preserves zero offset', async t => {
   let step = 0;
   async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
     const id = ToolCallId(`${name}-${step}`);
@@ -509,6 +509,7 @@ test('wechat_chats handles limit: 0 and offset: 0 defaults while rejecting null 
     if (idx === 0) return call('wechat_chats', { limit: 0, offset: 0 });
     if (idx === 1) return call('wechat_chats', { limit: -1 });
     if (idx === 2) return call('wechat_chats', { offset: null });
+    if (idx === 3) return call('wechat_chats', { offset: 0 });
     return textResponse('好');
   });
   const sending = createWechatSending({ ctx, file: join(root, 'outbox.sqlite'), worldId: 'test' });
@@ -518,8 +519,8 @@ test('wechat_chats handles limit: 0 and offset: 0 defaults while rejecting null 
   const exec = (args: object) => tool.execute(args as never, { signal: new AbortController().signal } as never) as Promise<string>;
 
   const base = JSON.parse(await exec({}));
-  assert.deepEqual(JSON.parse(await exec({ limit: 0, offset: 0 })), base);
-  assert.deepEqual(JSON.parse(await exec({ limit: 0 })), base);
+  await assert.rejects(exec({ limit: 0, offset: 0 }), /省略 limit/);
+  assert.deepEqual(JSON.parse(await exec({ offset: 0 })), base);
   const pageOne = JSON.parse(await exec({ limit: 1, offset: 0 }));
   assert.equal(pageOne.chats.length, 1);
   assert.equal(pageOne.hasMore, true);
@@ -536,12 +537,14 @@ test('wechat_chats handles limit: 0 and offset: 0 defaults while rejecting null 
 
   assert.equal(errors.length, 0);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 3);
+  assert.equal(results.length, 4);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, false);
-  assert.deepEqual(JSON.parse(msgText(0)), base);
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 limit/);
   assert.equal(results[1]!.data.message.isError, true);
   assert.match(msgText(1), /limit/);
   assert.equal(results[2]!.data.message.isError, true);
   assert.match(msgText(2), /must be an integer/);
+  assert.equal(results[3]!.data.message.isError, false);
+  assert.deepEqual(JSON.parse(msgText(3)), base);
 });

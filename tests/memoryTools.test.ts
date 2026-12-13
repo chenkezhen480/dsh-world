@@ -28,14 +28,12 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; wiki?: boolean } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
   const room = join(root, 'room'); await mkdir(room, { recursive: true });
-  const wikiDir = join(room, '认识');
-  if (options.wiki) await mkdir(wikiDir, { recursive: true });
-  const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
+  const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记') }, visible: () => true });
   const service = options.memory?.(real) ?? real;
   const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
@@ -314,11 +312,11 @@ test('recall cues are persistent, deduplicated, and never rewrite the original q
   assert.equal(recallExcerpt('鱼'.repeat(50)), '鱼'.repeat(50));
 });
 
-test('memory_find, memory_read, and wiki_open normalize empty order and zero limits while rejecting invalid bounds', async t => {
+test('memory tools keep fixed find pagination and reject invalid order or explicit zero read limits', async t => {
   const toolResults: string[] = [];
   let wikiPageContent = '认识页正文内容很长。';
   const s = await setup(t, (request, index) => {
-    if (index === 0) return call('memory_find', { limit: 0, order: '', query: '', feeling: '', kinds: [], from: '', to: '', cursor: '', sourceId: '', turnId: '', linkedTo: '' });
+    if (index === 0) return call('memory_find', { limit: 0, query: '', feeling: '', kinds: [], from: '', to: '', cursor: '', sourceId: '', turnId: '', linkedTo: '' });
     if (index >= 1 && index <= 5) toolResults.push(lastToolResult(request));
     if (index === 1) return call('memory_find', { order: '   ' });
     if (index === 2) return call('memory_read', { ref: JSON.parse(toolResults[0]!).items[0].ref, limit: 0, offset: 0 });
@@ -344,22 +342,18 @@ test('memory_find, memory_read, and wiki_open normalize empty order and zero lim
   assert.equal(findEmptyOrder.items[0].title, '老周');
   assert.equal(findEmptyOrder.items.length, 8, 'limit: 0 via memory_find still enforces fixed page size 8');
   assert.equal(findEmptyOrder.remaining, 2);
-  const findSpaceOrder = JSON.parse(toolResults[1]!);
-  assert.deepEqual(findSpaceOrder, findEmptyOrder);
-
-  const readZeroLimit = JSON.parse(toolResults[2]!);
-  assert.equal(readZeroLimit.offset, 0);
-  assert.match(readZeroLimit.content, /老周/);
-
-  const wikiZeroLimit = JSON.parse(toolResults[3]!);
-  assert.equal(wikiZeroLimit.offset, 0);
-  assert.match(wikiZeroLimit.content, /认识页正文内容很长/);
+  assert.match(toolResults[1]!, /order 只能是 newest 或 oldest/);
+  assert.match(toolResults[2]!, /limit 必须是 1 到 16000/);
+  assert.match(toolResults[3]!, /limit 必须是 1 到 16000/);
 
   const wikiPaged = JSON.parse(toolResults[4]!);
   assert.equal(wikiPaged.content, '# ');
   assert.equal(wikiPaged.nextOffset, 2);
 
   const events = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(events[0]!.data.message.isError, false);
+  assert.ok(events.slice(1, 4).every(e => e.data.message.isError));
+  assert.equal(events[4]!.data.message.isError, false);
   const lastFour = events.slice(-4);
   assert.ok(lastFour.every(e => e.type === 'tool/result' && e.data.message.isError));
   assert.match(JSON.stringify(lastFour[0]), /order 只能是 newest 或 oldest/);

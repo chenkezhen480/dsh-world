@@ -41,13 +41,11 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
       description: 'Read recent messages in a WeChat group. Call wechat_chats first and pass the chatId verbatim; follow nextCursor in the result to page backward.',
       parameters: { chatId: { type: 'string', required: true }, limit: { type: 'integer' }, cursor: { type: 'string' } },
       output: wechatTextOutput,
-      execute: async ({ chatId, limit: rawLimit, cursor: rawCursor }, context) => {
+      execute: async ({ chatId, limit = 10, cursor }, context) => {
         if (stopped) throw new Error('微信模块已停止');
         if (typeof chatId !== 'string' || !chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
-        const limit = (rawLimit === undefined || rawLimit === null || rawLimit === 0 ? 10 : rawLimit) as number;
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('每次可以看 1 到 20 条群消息，请改 limit。');
-        const cursor = rawCursor === undefined || rawCursor === null || (typeof rawCursor === 'string' && !rawCursor.trim()) ? undefined : rawCursor;
-        if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 1024)) throw new Error('想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('每次可以看 1 到 20 条群消息，请改 limit；默认 10 条请省略 limit。');
+        if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.trim() || cursor.length > 1024)) throw new Error('查第一页请省略 cursor；想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
         const identity = deps.target(chatId);
         return submit(identity, { chatId, limit, ...(cursor === undefined ? {} : { cursor }) }, context);
       },
