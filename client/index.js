@@ -1722,7 +1722,7 @@
       '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
       '@media(prefers-reduced-motion:reduce){.dw-cottage-launch>button{transition:none}}',
       '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
-      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;min-height:0;border:0}.dw-memory>p{margin:1em}',
+      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;min-height:0;border:0}.dw-memory-status{margin:1em}',
       '.dw-memory-chat{position:absolute;left:16px;bottom:84px;width:min(340px,calc(100% - 24px));color:#f0edff}',
       '.dw-memory-chat .dw-cottage-chat{width:100%;gap:6px;padding:9px 10px;background:#18182be3;border-color:#bbb1ff42;box-shadow:0 5px 20px #110b2540;backdrop-filter:blur(8px)}',
       '.dw-memory-chat .dw-cottage-transcript{max-height:min(10vh,80px)}.dw-memory-chat .dw-cottage-transcript .user{background:#373153}',
@@ -1736,7 +1736,8 @@
       '.dw-cottage-scene{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}.dw-cottage-frame{position:relative;min-height:100%;isolation:isolate}',
       '.dw-cottage-frame:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,#0d102548,transparent 30%,transparent 56%,#0d102582)}',
       '.dw-cottage-ui{z-index:2;position:relative;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;min-height:100dvh;gap:16px;padding:clamp(10px,2.4vw,28px)}',
-      '.dw-cottage-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.dw-cottage-controls,.dw-cottage-back,.dw-cottage-chat{pointer-events:auto;background:#171924ef;border:1px solid #e7cef63b;border-radius:12px;box-shadow:0 5px 20px #16132260}',
+      '.dw-cottage-top{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.dw-cottage-controls,.dw-cottage .dw-cottage-back,.dw-cottage-chat{pointer-events:auto;background:#171924ef;border:1px solid #e7cef63b;border-radius:12px;box-shadow:0 5px 20px #16132260}',
+      '.dw-cottage-back{min-height:34px}',
       '.dw-cottage-controls{padding:10px 12px;max-width: min(320px, 72vw)}.dw-cottage-controls h2{font:600 17px/1.2 system-ui;margin:0 0 6px}.dw-cottage-controls p,.dw-cottage-chat p{margin:0}',
       '.dw-cottage-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.dw-cottage-controls select{max-width:150px;color-scheme:dark}.dw-cottage button:not(:disabled):hover{background:#3d3549}',
       '.dw-cottage button:focus-visible,.dw-cottage select:focus-visible,.dw-cottage textarea:focus-visible{outline:2px solid #f3bb93;outline-offset:3px}',
@@ -1746,7 +1747,7 @@
       '.dw-cottage-empty{color:#dcccd9}.dw-cottage-alert{color:#ffc4b8;white-space:pre-wrap;overflow-wrap:anywhere}.dw-cottage-compose{display:flex;align-items:flex-end;gap:8px}',
       '.dw-cottage-compose textarea{min-width:0;flex:1;resize:vertical;max-height:25vh;border:1px solid #e7cef646;border-radius:8px;background:#10203366;color:inherit;padding:7px 9px;font:inherit}',
       '.dw-cottage-compose button:not(:disabled){background:#e8c19f;color:#332134}.dw-cottage-compose button:not(:disabled):hover{background:#ffe0c5}',
-      '@media(max-width:480px){.dw-cottage-ui{gap:12px}.dw-cottage-top{align-items:flex-start}.dw-cottage-controls{max-width:66vw}.dw-cottage-back{white-space:normal}}',
+      '@media(max-width:480px){.dw-cottage-ui{gap:12px}.dw-cottage-controls{max-width:66vw}.dw-cottage-back{white-space:normal}}',
     ].join('')
 
     function HomeChat(props) {
@@ -1877,9 +1878,15 @@
         if (detach.current) detach.current()
         var doc = frame.current && frame.current.contentDocument
         if (!doc) return
+        var back = doc.getElementById('starmapReturn')
         function esc(e) { if (e.key === 'Escape') { e.preventDefault(); close() } }
+        if (back) { back.addEventListener('click', close); back.hidden = false }
         doc.addEventListener('keydown', esc)
-        detach.current = function () { doc.removeEventListener('keydown', esc) }
+        detach.current = function () {
+          if (back) back.removeEventListener('click', close)
+          doc.removeEventListener('keydown', esc)
+          detach.current = null
+        }
       }
       useEffect(function () {
         var alive = true
@@ -1889,10 +1896,10 @@
       }, [])
       return h('dialog', { className: 'dw-cottage dw-memory', ref: dialog, 'aria-label': '记忆星图', onClose: props.close },
         h('header', { className: 'dw-memory-head' }, h('strong', null, '记忆星图'),
-          selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '记忆所属世界', onChange: function (e) { setWorld({ ids: selection.ids, id: e.target.value }) } }, selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
-          h('button', { type: 'button', onClick: close, autoFocus: true }, '返回标准模式')),
+          selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '记忆所属世界', onChange: function (e) { setWorld({ ids: selection.ids, id: e.target.value }) } }, selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null),
         selection && selection.id ? h('iframe', { ref: frame, onLoad: watchFrame, key: selection.id, title: '世界记忆星图', sandbox: 'allow-scripts allow-same-origin', src: worldsPath + '/' + encodeURIComponent(selection.id) + '/memory-starmap/' })
-          : h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')),
+          : h('div', { className: 'dw-memory-status' }, h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')),
+            h('button', { type: 'button', onClick: close }, '返回标准模式')),
         selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
     }
 
