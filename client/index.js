@@ -1275,9 +1275,22 @@
         operations.length ? operations.map(function (p) { return h('div', { key: p.name, className: p.last && !p.last.ok ? 'dw-bad' : 'dw-muted' }, p.name + ' · ' + p.description + (p.onAlarm ? '（闹钟前）' : '') + (p.last ? (p.last.ok ? ' · 最近成功' : ' · 最近失败：' + (p.last.detail || '')) : '')) }) : h('div', { className: 'dw-muted' }, '这一类还没有操作'))
     }
     function Health(props) {
-      var faults = list(props.faults)
+      var faults = list(props.faults), listen = props.listen
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      function flip(value) {
+        setBusy(true); setMsg('')
+        post('modules', { listen: value }).then(function () { setBusy(false); if (props.onSaved) props.onSaved() }, function (e) { setBusy(false); setMsg(e.message || String(e)); if (props.onSaved) props.onSaved() })
+      }
       return h(Card, { title: '健康', delay: 120 },
-        faults.length ? faults.map(function (f, i) { return h('div', { key: i, className: 'dw-bad' }, '● ' + f) }) : h('div', { className: 'dw-ok' }, '● 一切正常'))
+        faults.length ? faults.map(function (f, i) { return h('div', { key: i, className: 'dw-bad' }, '● ' + f) }) : h('div', { className: 'dw-ok' }, '● 一切正常'),
+        listen ? h('div', { style: { marginTop: 12 } },
+          h('div', { className: 'dw-muted' }, '感官与表达'),
+          h('div', { className: 'dw-setting' },
+            h('span', null, h('b', null, '听歌'), h('span', { className: 'dw-muted' }, ' · ' + (busy || listen.checking ? '检查中' : !listen.enabled ? '已关闭' : listen.running ? '可用' : props.running ? '未就绪' : '世界启动后生效'))),
+            h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(!listen.enabled) } }, listen.enabled ? '关闭' : '开启')),
+          listen.enabled && !listen.running && !listen.checking && props.running ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(true) } }, '重新检查') : null,
+          msg ? h('div', { className: 'dw-bad', role: 'status' }, msg) : null) : null)
     }
     /** 有新版本时最上面的一行：只提示，升级要先退出 DSH，按升级说明做。没查到就说没查到，不冒充「已是最新」。 */
     function UpdateNotice(props) {
@@ -1326,7 +1339,7 @@
             ['最近', wakes.length ? h('div', { className: 'dw-trail' }, wakes.map(function (w, i) { return h('span', { key: i }, local(w.deliveredAt, zone) + ' ' + (sourceLabel[w.source] || w.source) + (w.lateMs >= 120000 ? ' · 晚 ' + Math.round(w.lateMs / 60000) + ' 分' : '')) })) : '—'],
           ]))) : null,
         h('div', { className: 'dw-grid' },
-          h(Health, { faults: snap.health }),
+          h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
           h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, refresh: props.refresh }),

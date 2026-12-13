@@ -10,6 +10,7 @@ const labels = {
   wechat: 'WeChat chats, images, and stickers',
   computer: 'Browser, computer, and saved procedures',
   photos: 'Album photos',
+  listen_song: 'Listen to local music through audio measurements and spectral analysis',
 };
 type GroupName = keyof typeof labels;
 type Dispose = () => void;

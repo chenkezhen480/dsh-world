@@ -30,6 +30,7 @@
     "lib",
     "client",
     "src/ecosystem/wechat/windows",
+    "src/senses/listen_song/python",
     "src/ecosystem/README.md",
     "src/ecosystem/an/README.md",
     "src/ecosystem/computer/README.md",

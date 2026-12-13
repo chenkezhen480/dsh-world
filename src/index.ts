@@ -42,6 +42,7 @@ import { qqRoute } from './ecosystem/qq/route.ts';
 import { createMemory } from './memory.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import { createToolCatalog } from './toolCatalog.ts';
+import { createSenses } from './senses/index.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
@@ -118,6 +119,7 @@ export const Config = z.object({
       contextMessages: z.number().default(6),
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
+  listen: z.object({ python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string() }).description('听歌的本地分析环境和可选音乐目录'),
   wechat: z.boolean().default(false),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
@@ -277,6 +279,7 @@ export function apply(ctx: Context, config: Config): void {
   // The console and the life line need the desktop host.
   ctx.inject(['sessionController', 'permissionPresets', 'webServer'], lifeCtx => {
     const toolCatalog = createToolCatalog(lifeCtx);
+    const senses = createSenses({ worldDir, roomDir, config: config.listen, enabled: power.listenEnabled, faults });
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
     let life: LifeRuntime | undefined;
@@ -553,7 +556,7 @@ export function apply(ctx: Context, config: Config): void {
             presentMessageIds: present,
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
           }),
-          toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}` }, afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); } });
+          toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], listen: () => senses.tools(), revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}|${senses.revision()}` }, afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); } });
         life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState;
         if (config.bridge) {
           const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
@@ -566,6 +569,7 @@ export function apply(ctx: Context, config: Config): void {
         startComputer();
         reconcileInbox();
         await startCottage();
+        void senses.start().finally(() => sources.invalidate());
         faults.clear('life');
         const started = runtime.start({ resumed });
         if (resumed) await started;
@@ -581,6 +585,7 @@ export function apply(ctx: Context, config: Config): void {
       stopQqNative();
       stopComputer();
       stopCottage();
+      senses.stop();
       bridge = undefined; life = undefined;
       return lifeStop = Promise.all([lifeStop, closingWechat, homeApply.cancel()]).then(() => {});
     }
@@ -598,7 +603,7 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...localModuleRows(moduleLimits()), wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...localModuleRows(moduleLimits()), listen: config.life ? senses.status() : undefined, wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -646,7 +651,10 @@ export function apply(ctx: Context, config: Config): void {
         // Her use of the computer runs inside the browser module; switched on alone it would wait forever.
         if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「我的浏览器」才能启用「我用电脑」';
         if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
+        if (patch.listen !== undefined && !config.life) return '听歌需要世界生活线';
         power.setModules(patch);
+        if (patch.listen === false) senses.stop();
+        if (patch.listen === true && life) { await senses.start(); sources.invalidate(); if (!senses.status().running) return '听歌依赖未就绪，请查看健康状态'; }
         try {
           if (patch.inbox !== undefined) {
             reconcileInbox();
