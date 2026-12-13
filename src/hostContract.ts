@@ -36,6 +36,8 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-turn-prompt': { kind: 'dsh-world-turn-prompt'; form: 'notice'; worldId: string };
     /** 旧版的回看提醒（0.8.9 起不再生成）：旧会话里留着的不进归档、压缩时清掉，世界停了也不重放。 */
     'dsh-world-look-back': { kind: 'dsh-world-look-back'; form: 'notice'; worldId: string };
+    /** Automatic memory previews are context, never a person's words. */
+    'dsh-world-auto-recall': { kind: 'dsh-world-auto-recall'; form: 'notice'; worldId: string };
     /** 她现在的闹钟：设没设、定在什么时候、留了什么念头。每轮首步放一次当前状态，不是谁说的话，不进归档，压缩时清掉。 */
     'dsh-world-alarm-state': { kind: 'dsh-world-alarm-state'; form: 'notice'; worldId: string };
     'dsh-world-channel-context': { kind: 'dsh-world-channel-context'; form: 'recall'; worldId?: string; forMessageId?: import('@deepseek-ai/dsh-llm').MessageId };
