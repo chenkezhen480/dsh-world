@@ -172,11 +172,9 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
   const chatsTool = defineTool({
     name: 'wechat_chats', description: 'List reachable WeChat contacts and groups to obtain their chatId.',
     parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output: wechatTextOutput,
-    execute: async ({ limit: rawLimit, offset: rawOffset }) => {
+    execute: async ({ limit = 20, offset = 0 }) => {
       if (stopped || !accountId) throw new Error('微信适配器尚未连接');
-      const limit = (rawLimit === undefined || rawLimit === null || rawLimit === 0 ? 20 : rawLimit) as number;
-      const offset = (rawOffset === undefined || rawOffset === null ? 0 : rawOffset) as number;
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数。');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数；默认数量请省略 limit。');
       const next = offset + limit;
       const hasMore = next < chats.length;
       return JSON.stringify({ accountId, chats: chats.slice(offset, next).map(chat => ({ chatId: chat.id, name: chat.name, type: chat.id.endsWith('@chatroom') ? 'group' : 'private' })), hasMore, ...(hasMore ? { note: `还有聊天没列出来，接着找时把 offset 填成 ${next}。` } : {}) });

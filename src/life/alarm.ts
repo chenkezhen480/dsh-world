@@ -20,23 +20,23 @@ function randomJitter(): number {
   return draw < 1 ? -(0.08 + draw * 0.07) : 0.08 + (draw - 1) * 0.07;
 }
 export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC', { note = '', jitter = randomJitter }: { note?: string; jitter?: () => number } = {}): Date {
-  // Some model routes pad the omitted optional field with "" or 0 when calling plan_next.
-  const at = input.at == null ? undefined : typeof input.at === 'string' ? (input.at.trim() || undefined) : input.at;
-  const afterMinutes = input.after_minutes == null || (input.after_minutes === 0 && at !== undefined) ? undefined : input.after_minutes;
-  if ((at === undefined) === (afterMinutes === undefined)) throw new Error('请只给 at 或 after_minutes 其中一个');
+  if (input.at !== undefined && input.after_minutes !== undefined) {
+    throw new Error('请只给 at 或 after_minutes 其中一个：两个字段都已传入，空字符串、0 和 null 都不等于省略。相对时间请仅传 {"after_minutes":30}（移除 at）；绝对时间请仅传 {"at":"' + exampleTime(timeZone) + '"}（移除 after_minutes）。note 可照常传入。');
+  }
+  if (input.at === undefined && input.after_minutes === undefined) throw new Error('请只给 at 或 after_minutes 其中一个：相对时间填写 after_minutes（正数），绝对时间填写带时区的 ISO 8601 at；不要同时传入。');
   let target: Date;
-  if (at !== undefined) {
-    if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}`);
-    target = new Date(at);
+  if (input.at !== undefined) {
+    if (typeof input.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}；若使用相对时间，请省略 at 并填写 after_minutes`);
+    target = new Date(input.at);
   } else {
-    const minutes = afterMinutes!;
-    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数');
+    const minutes = input.after_minutes!;
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数，且至少为 1；若使用绝对时间，请省略 after_minutes 并填写 at');
     target = new Date(now.getTime() + minutes * 60_000);
   }
-  if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${at ?? afterMinutes}`);
+  if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${input.at ?? input.after_minutes}`);
   if (target.getTime() - now.getTime() < MIN_ALARM_MS) throw new Error('闹钟至少要定在 1 分钟之后');
-  if (afterMinutes !== undefined && afterMinutes >= 20 && ![clockInNote, durationInNote, timeSensitive, cookingCheck].some(pattern => pattern.test(note))) {
-    const adjusted = new Date(target.getTime() + Math.round(afterMinutes * MIN_ALARM_MS * jitter()));
+  if (input.after_minutes !== undefined && input.after_minutes >= 20 && ![clockInNote, durationInNote, timeSensitive, cookingCheck].some(pattern => pattern.test(note))) {
+    const adjusted = new Date(target.getTime() + Math.round(input.after_minutes * MIN_ALARM_MS * jitter()));
     if (Number.isFinite(adjusted.getTime())) return adjusted;
   }
   return target;

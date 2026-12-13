@@ -89,63 +89,7 @@ test('listen is off by default, persists per world, and can be turned off', asyn
   assert.equal(createWorldSwitch(f.worldDir).listenEnabled(), false);
 });
 
-test('listen tools normalize window: 0 and full-track end: 0 while preserving start: 0 and rejecting invalid ranges', async t => {
-  const f = await fixture(); t.after(f.close);
-  const invocations: string[][] = [];
-  const run: Run = async (_cmd, args) => {
-    invocations.push(args);
-    const jsonFlag = args.indexOf('--json');
-    if (jsonFlag >= 0) await writeFile(args[jsonFlag + 1]!, '{}');
-    const outFlag = args.indexOf('--out');
-    if (outFlag >= 0) {
-      for (const name of ['spectrogram.png', 'deviation.png', 'per_second.tsv', '摘要.md']) {
-        await writeFile(join(args[outFlag + 1]!, name), 'data');
-      }
-    }
-    return 'ok';
-  };
-  const mod = createListenModule({ ...f, run });
-  const tools = mod.tools();
-  const scan = tools.find(tool => tool.name === 'listen_scan')!;
-  const view = tools.find(tool => tool.name === 'listen_view')!;
-  const ctx = { signal: new AbortController().signal } as never;
-
-  // listen_scan: window: 0 -> default 10; normal 5 preserved; null blocked by dsh-tools schema; negative rejected before python
-  await scan.execute({ path: 'song.wav', window: 0 }, ctx);
-  await scan.execute({ path: 'song.wav', window: 5 }, ctx);
-  const blocksArgs = invocations.filter(args => args[0]!.endsWith('blocks.py')).map(args => args[2]);
-  assert.deepEqual(blocksArgs, ['10', '5']);
-  const countBeforeErr = invocations.length;
-  await assert.rejects(() => scan.execute({ path: 'song.wav', window: null as never }, ctx), /must be a number/);
-  await assert.rejects(() => scan.execute({ path: 'song.wav', window: -1 }, ctx), /window 必须大于零/);
-  await assert.rejects(() => scan.execute({ path: null as never }, ctx), /must be a string/);
-  assert.equal(invocations.length, countBeforeErr);
-
-  // listen_view: start: 0 preserved, start: 0 + end: 0 -> full track; start > 0 + end: 0 stays rejected!
-  invocations.length = 0;
-  await view.execute({ path: 'song.wav' }, ctx);
-  await view.execute({ path: 'song.wav', start: 0 }, ctx);
-  await view.execute({ path: 'song.wav', start: 0, end: 0 }, ctx);
-  await view.execute({ path: 'song.wav', end: 0 }, ctx);
-  await view.execute({ path: 'song.wav', start: 0, end: 15 }, ctx);
-  assert.deepEqual(
-    invocations.map(args => args.slice(4)),
-    [
-      ['--start', '0'],
-      ['--start', '0'],
-      ['--start', '0'],
-      ['--start', '0'],
-      ['--start', '0', '--end', '15'],
-    ],
-  );
-  const viewCount = invocations.length;
-  for (const bad of [{ start: 10, end: 0 }, { start: 10, end: 5 }, { start: 10, end: 10 }, { start: -1 }, { start: 0, end: -2 }]) {
-    await assert.rejects(() => view.execute({ path: 'song.wav', ...bad }, ctx), /0 <= start < end/);
-  }
-  assert.equal(invocations.length, viewCount, 'invalid intervals must reject without running python');
-});
-
-test('listen tools normalize window: 0 and full-track end: 0 through real DSH tool dispatch', async t => {
+test('listen tools reject zero window and end; omission and zero start stay valid', async t => {
   const f = await fixture(); t.after(f.close);
   const invocations: string[][] = [];
   const run: Run = async (_cmd, args) => {
@@ -176,6 +120,8 @@ test('listen tools normalize window: 0 and full-track end: 0 through real DSH to
     if (idx === 1) return call('listen_view', { path: 'song.wav', start: 0, end: 0 });
     if (idx === 2) return call('listen_view', { path: 'song.wav', start: 10, end: 0 });
     if (idx === 3) return call('listen_scan', { path: 'song.wav', window: null });
+    if (idx === 4) return call('listen_scan', { path: 'song.wav' });
+    if (idx === 5) return call('listen_view', { path: 'song.wav', start: 0 });
     return textResponse('听完了');
   });
   for (const tool of mod.tools()) cleanup.push(ctx.tools.register(tool));
@@ -185,10 +131,14 @@ test('listen tools normalize window: 0 and full-track end: 0 through real DSH to
 
   assert.equal(errors.length, 0);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 4);
+  assert.equal(results.length, 6);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, false);
-  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 window/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /省略 end/);
+  assert.equal(results[4]!.data.message.isError, false);
+  assert.equal(results[5]!.data.message.isError, false);
   assert.equal(invocations.filter(args => args[0]!.endsWith('blocks.py'))[0]![2], '10');
   assert.deepEqual(invocations.filter(args => !args[0]!.endsWith('blocks.py') && !args[0]!.endsWith('basic.py')).map(args => args.slice(4)), [['--start', '0']]);
   assert.equal(results[2]!.data.message.isError, true);

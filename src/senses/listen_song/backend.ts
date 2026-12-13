@@ -101,7 +101,7 @@ export function createAudioBackend(deps: { worldDir: string; roomDir: string; co
       await run(ffmpeg, ['-version'], signal, 10000, env);
     },
     scan(path: string, window: number, signal: AbortSignal) {
-      if (!Number.isFinite(window) || window <= 0) throw new Error('window 必须大于零');
+      if (!Number.isFinite(window) || window <= 0) throw new Error('window 必须大于零；默认 10 秒请省略 window');
       return report('scan', path, signal, async (source, dir) => {
         const basic = join(dir, 'basic.json'), blocks = join(dir, 'blocks.json');
         const a = await py('basic.py', [source, '4', '--json', basic], signal);
@@ -110,7 +110,7 @@ export function createAudioBackend(deps: { worldDir: string; roomDir: string; co
       });
     },
     view(path: string, start: number, end: number | undefined, signal: AbortSignal) {
-      if (!Number.isFinite(start) || start < 0 || (end !== undefined && (!Number.isFinite(end) || end <= start))) throw new Error('时间范围须满足 0 <= start < end');
+      if (!Number.isFinite(start) || start < 0 || (end !== undefined && (!Number.isFinite(end) || end <= start))) throw new Error('时间范围须满足 0 <= start < end；分析到歌曲结尾请省略 end');
       return report('view', path, signal, async (source, dir) => {
         const args = [source, '--out', dir, '--start', String(start)];
         if (end !== undefined) args.push('--end', String(end));

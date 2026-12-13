@@ -72,27 +72,7 @@ test('the album is hers only inside her world, checked again after a slow read; 
   s.stay();
 });
 
-test('photo tools keep valid index: 0 / offset: 0 and handle zero or empty-string optional fields safely', async t => {
-  const s = setup(t);
-  s.say('user/message', image('old'));
-  s.say('user/message', image('new'));
-  const kept = JSON.parse(await s.run('keep_photo', { index: 0, path: '', description: '', tags: [] }) as string);
-  assert.equal(kept.attachmentId, 'new');
-  assert.equal(kept.description, '');
-  assert.deepEqual(kept.tags, []);
-  await assert.rejects(s.run('keep_photo', { index: null, path: '', description: null }), /must be/);
-  await assert.rejects(s.run('keep_photo', { index: -1 }), /index 超出范围/);
-
-  const baseList = JSON.parse(await s.run('list_photos') as string);
-  assert.deepEqual(JSON.parse(await s.run('list_photos', { limit: 0, offset: 0 }) as string), baseList);
-  assert.deepEqual(JSON.parse(await s.run('list_photos', { limit: 0 }) as string), baseList);
-  await assert.rejects(s.run('list_photos', { limit: null }), /must be an integer/);
-  await assert.rejects(s.run('list_photos', { limit: -1 }), /分页参数无效/);
-  await assert.rejects(s.run('list_photos', { limit: 101 }), /分页参数无效/);
-  await assert.rejects(s.run('list_photos', { offset: -1 }), /分页参数无效/);
-});
-
-test('photo tools handle zero/empty pads via real DSH tool dispatch without masking invalid bounds', async t => {
+test('photo tools preserve legitimate index zero and reject zero pagination limit via DSH dispatch', async t => {
   const s = setup(t);
   s.say('user/message', image('dsh-pic'));
   let step = 0;
@@ -110,6 +90,7 @@ test('photo tools handle zero/empty pads via real DSH tool dispatch without mask
     if (idx === 1) return call('list_photos', { limit: 0, offset: 0 });
     if (idx === 2) return call('list_photos', { limit: -1 });
     if (idx === 3) return call('list_photos', { limit: null });
+    if (idx === 4) return call('list_photos', { offset: 0 });
     return textResponse('收好啦');
   });
   const hostTools = photoTools({
@@ -125,12 +106,14 @@ test('photo tools handle zero/empty pads via real DSH tool dispatch without mask
 
   assert.equal(errors.length, 0);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 4);
+  assert.equal(results.length, 5);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
   assert.equal(results[0]!.data.message.isError, false);
   assert.equal(JSON.parse(msgText(0)).attachmentId, 'dsh-pic');
-  assert.equal(results[1]!.data.message.isError, false);
-  assert.equal(JSON.parse(msgText(1)).photos.length, 1);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /分页参数无效/);
+  assert.equal(results[4]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(4)).photos.length, 1);
   assert.equal(results[2]!.data.message.isError, true);
   assert.match(msgText(2), /分页参数无效/);
   assert.equal(results[3]!.data.message.isError, true);

@@ -61,7 +61,7 @@ test('a bad number is refused before the browser is touched', async t => {
   const s = setup(t);
   const tools = s.tools();
   await assert.rejects(s.run(tools, 'page_click', { ref: 0 }), /编号/);
-  await assert.rejects(s.run(tools, 'page_read', { page: -1 }), /page/);
+  await assert.rejects(s.run(tools, 'page_read', { page: 0 }), /page/);
   await assert.rejects(s.run(tools, 'page_read', { ref: -1 }), /编号/);
   await assert.rejects(s.run(tools, 'page_wait', { text: '' }), /text/);
   assert.equal(s.runs(), 0);
@@ -175,132 +175,7 @@ test('desktop describes and operates only the selected mode', async t => {
   assert.equal(await s.run(front, 'desktop', { action: 'shot' }), '前台');
 });
 
-test('page_* and desktop tools ignore zero/empty/null optional pads without losing valid zero semantics or validation', async t => {
-  const readCalls: Array<{ page?: number; ref?: number }> = [];
-  const waitCalls: Array<{ condition: unknown; timeoutMs: number }> = [];
-  const scrollCalls: Array<{ direction: string; target?: unknown }> = [];
-  const s = setup(t, undefined, undefined, {
-    read: async (opts: { page?: number; ref?: number } = {}) => {
-      readCalls.push(opts);
-      return opts.ref !== undefined ? `[${opts.ref}] button 确定` : `页${opts.page ?? 1} · u`;
-    },
-    wait: async (condition: unknown, timeoutMs: number) => { waitCalls.push({ condition, timeoutMs }); },
-    scroll: async (direction: string, target?: unknown) => { scrollCalls.push({ direction, target }); },
-  });
-  const tools = s.tools('off');
-
-  // page_read: page: 0 -> default page 1; ref: 0 -> whole page; null blocked by dsh-tools schema
-  assert.equal(await s.run(tools, 'page_read', { page: 0, ref: 0 }), '页1 · u');
-  assert.equal(await s.run(tools, 'page_read', { page: 2, ref: 0 }), '页2 · u');
-  assert.equal(await s.run(tools, 'page_read', { page: 0, ref: 3 }), '[3] button 确定');
-  assert.deepEqual(readCalls.slice(0, 3), [{}, { page: 2 }, { ref: 3 }]);
-  await assert.rejects(s.run(tools, 'page_read', { page: null, ref: null }), /must be an integer/);
-  await assert.rejects(s.run(tools, 'page_read', { page: 1.5 }), /page|must be an integer/);
-
-  // page_click: hold: 0 -> plain click; ref: 0 or negative hold still rejected
-  assert.match(await s.run(tools, 'page_click', { ref: 1, hold: 0 }), /^已点击 \[1\]。现在：/);
-  assert.deepEqual(s.calls.slice(-1), ['click {"ref":1}']);
-  await assert.rejects(s.run(tools, 'page_click', { ref: 0, hold: 0 }), /编号/);
-  await assert.rejects(s.run(tools, 'page_click', { ref: 1, hold: -1 }), /hold 是按住的秒数/);
-
-  // page_scroll: ref: 0 -> viewport scroll; empty direction or negative ref rejected
-  await s.run(tools, 'page_scroll', { direction: 'down', ref: 0 });
-  assert.deepEqual(scrollCalls, [{ direction: 'down', target: undefined }]);
-  await assert.rejects(s.run(tools, 'page_scroll', { direction: '', ref: 0 }), /up 或 down/);
-  await assert.rejects(s.run(tools, 'page_scroll', { direction: 'down', ref: -1 }), /编号/);
-
-  // page_wait: empty text with valid ref verifies ref; seconds: 0 defaults to 10; invalid cases rejected before browser
-  readCalls.length = 0;
-  assert.equal(await s.run(tools, 'page_wait', { ref: 3, text: '', seconds: 0 }), '[3] 还在。');
-  assert.equal(await s.run(tools, 'page_wait', { ref: 3, text: '   ' }), '[3] 还在。');
-  assert.equal(await s.run(tools, 'page_wait', { text: '完成', ref: 0, seconds: 0 }), '等到了「完成」。');
-  assert.deepEqual(waitCalls, [{ condition: { text: '完成' }, timeoutMs: 10_000 }]);
-  const runsBeforeErr = s.runs();
-  await assert.rejects(s.run(tools, 'page_wait', { text: '', ref: 0 }), /text/);
-  await assert.rejects(s.run(tools, 'page_wait', { text: 'ok', seconds: -1 }), /seconds/);
-  await assert.rejects(s.run(tools, 'page_wait', { text: 'ok', seconds: 61 }), /seconds/);
-  await assert.rejects(s.run(tools, 'page_wait', { text: 'ok', ref: -1 }), /编号/);
-  assert.equal(s.runs(), runsBeforeErr);
-
-  // computer_use / procedure_save / page_open: empty string handled, null blocked by dsh-tools schema
-  assert.equal(await s.run(tools, 'computer_use', { target: '' }), await s.run(tools, 'computer_use', {}));
-  await assert.rejects(s.run(tools, 'computer_use', { target: null as never }), /must be a string/);
-  await assert.rejects(s.run(tools, 'page_open', { url: null as never }), /must be a string/);
-
-  // desktop tool wired to real createDesktop: blank action -> guide, zero coordinates preserved, optional hold/seconds/every normalized
-  const dir = mkdtempSync(join(tmpdir(), 'computer-desktop-pad-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const driverCalls: Array<[string, Record<string, unknown>]> = [];
-  const win = { hwnd: 101, pid: 1, exe: 'Weixin', title: '微信', minimized: false, width: 1280, height: 1024 };
-  const realDesktop = createDesktop({
-    settleMs: 0,
-    appearMs: 50,
-    secondMs: 4,
-    driver: {
-      call: async (op, args = {}) => {
-        driverCalls.push([op, args]);
-        if (op === 'windows') return { windows: [win], foreground: 101 };
-        if (op === 'shot') {
-          writeFileSync(String(args.file), 'png');
-          return { width: 1280, height: 1024, clientWidth: 1280, clientHeight: 1024 };
-        }
-        if (op === 'sheet') {
-          writeFileSync(String(args.file), 'jpg');
-          return {};
-        }
-        return {};
-      },
-    },
-  });
-  const dTools = computerTools({
-    agent: { id: 'home-pad' } as unknown as Agent,
-    browser: { run: async () => { throw new Error('unused'); } },
-    library: createProcedureLibrary(dir),
-    recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) },
-    attachments: () => undefined,
-    desktop: realDesktop,
-  });
-  assert.match(await s.run(dTools, 'procedure_save', { json: '' }), /^操作文件的格式/);
-
-  const guide = await s.run(dTools, 'desktop', {});
-  assert.equal(await s.run(dTools, 'desktop', { action: '' }), guide);
-  assert.equal(await s.run(dTools, 'desktop', { action: '   ', x: 0, y: 0, seconds: 0 }), guide);
-  assert.equal(driverCalls.length, 0, 'blank desktop action returns guide without calling driver');
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'bogus' }), /不认识的 action/);
-
-  // Open window (empty app lists windows), then click at valid (0, 0) with hold: 0 -> plain click
-  assert.match(await s.run(dTools, 'desktop', { action: 'open', app: '' }), /微信/);
-  await s.run(dTools, 'desktop', { action: 'open', app: '微信' });
-  const clickZero = await s.run(dTools, 'desktop', { action: 'click', x: 0, y: 0, hold: 0 });
-  assert.match(clickZero, /^已点击。/);
-  assert.deepEqual(driverCalls.filter(([op]) => op === 'click').at(-1)![1], { hwnd: 101, x: 0, y: 0, right: false, count: 1, hold: 0 });
-
-  const pressZero = await s.run(dTools, 'desktop', { action: 'press', key: 'w', hold: 0 });
-  assert.match(pressZero, /^已按 w。/);
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'click', x: 1, y: 1, hold: -1 }), /hold 是按住的秒数/);
-
-  // swipe with seconds: 0 uses length-based duration; seconds: -1 still rejects
-  await s.run(dTools, 'desktop', { action: 'swipe', path: [[0, 0], [300, 0]], seconds: 0 });
-  assert.equal(driverCalls.filter(([op]) => op === 'stroke').at(-1)![1].ms, 300);
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'swipe', path: [[0, 0], [300, 0]], seconds: -1 }), /seconds/);
-
-  // type: x: 0, y: 0 preserved as click-before-type; omitted x/y avoids click; empty text rejects
-  await s.run(dTools, 'desktop', { action: 'type', text: 'abc' });
-  const clicksAfterPlainType = driverCalls.filter(([op]) => op === 'click').length;
-  await s.run(dTools, 'desktop', { action: 'type', text: 'xyz', x: 0, y: 0 });
-  assert.equal(driverCalls.filter(([op]) => op === 'click').length, clicksAfterPlainType + 1, 'pixel (0, 0) is a real target coordinate');
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'type', text: '' }), /text 不能是空的/);
-
-  // record: every: 0 defaults to 1, seconds: 0 remains rejected; review: at: 0 & from: 0, to: 0 succeed while from > 0, to: 0 rejects
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'record', seconds: 0 }), /seconds 要在 1 到/);
-  const recOut = await s.run(dTools, 'desktop', { action: 'record', seconds: 1, every: 0 });
-  assert.match(recOut, /^录好了。/);
-  assert.match(await s.run(dTools, 'desktop', { action: 'review', at: 0 }), /^下一条消息里是第 0s 的那一帧。/);
-  assert.match(await s.run(dTools, 'desktop', { action: 'review', from: 0, to: 0 }), /2 帧/);
-  await assert.rejects(s.run(dTools, 'desktop', { action: 'review', from: 5, to: 0 }), /to 要比 from 大/);
-});
-
-test('representative computer tools normalize padding safely through real DSH tool dispatch', async t => {
+test('computer tools reject invalid placeholders and preserve valid zero coordinates via DSH dispatch', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'computer-dsh-dispatch-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const driverCalls: Array<[string, Record<string, unknown>]> = [];
@@ -345,7 +220,7 @@ test('representative computer tools normalize padding safely through real DSH to
     if (idx === 2) return call('desktop', { action: '   ', x: 0, y: 0, seconds: 0 });
     if (idx === 3) return call('desktop', { action: 'open', app: '' });
     if (idx === 4) return call('desktop', { action: 'open', app: '计算器' });
-    if (idx === 5) return call('desktop', { action: 'click', x: 0, y: 0, hold: 0 });
+    if (idx === 5) return call('desktop', { action: 'click', x: 0, y: 0 });
     if (idx === 6) return call('page_click', { ref: 0, hold: 0 });
     if (idx === 7) return call('desktop', { action: 'record', seconds: 0 });
     if (idx === 8) return call('page_read', { page: null });
@@ -369,12 +244,12 @@ test('representative computer tools normalize padding safely through real DSH to
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
   assert.equal(results.length, 9);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, false);
-  assert.equal(msgText(0), '页1');
-  assert.equal(results[1]!.data.message.isError, false);
-  assert.equal(msgText(1), '[3] 还在。');
-  assert.equal(results[2]!.data.message.isError, false);
-  assert.match(msgText(2), /先用 open 选窗口/);
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 page/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /省略 text/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /省略 action/);
   assert.equal(results[3]!.data.message.isError, false);
   assert.match(msgText(3), /计算器/);
   assert.equal(results[4]!.data.message.isError, false);

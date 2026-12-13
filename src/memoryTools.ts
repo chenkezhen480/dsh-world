@@ -18,12 +18,6 @@ const output = { schema: { type: 'string' as const }, render: (_args: unknown, v
  * lookup ran gets nothing back.
  */
 export const TOOL_READ_LIMIT = 2000;
-function readToolInput(input: Record<string, unknown>): Record<string, unknown> {
-  const next: Record<string, unknown> = { limit: TOOL_READ_LIMIT, ...input };
-  if (next.limit === undefined || next.limit === null || next.limit === 0) next.limit = TOOL_READ_LIMIT;
-  if (next.offset === undefined || next.offset === null) delete next.offset;
-  return next;
-}
 const who = (origin?: MemoryOrigin) => origin?.speakerName ?? (origin?.role === 'assistant' ? '我' : origin?.role === 'user' ? '对方' : undefined);
 const shownTime = (time: string) => time.replace('T', ' ');
 function withNote(...parts: (string | undefined)[]) {
@@ -143,7 +137,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       parameters: { ref: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
-        const found = await checked(() => service.read(readToolInput(input as Record<string, unknown>)));
+        const found = await checked(() => service.read({ limit: TOOL_READ_LIMIT, ...(input as Record<string, unknown>) }));
         return JSON.stringify({ ref: found.ref, kind: found.kind, title: found.title, time: shownTime(found.time), ...(who(found.origin) ? { who: who(found.origin) } : {}), ...(found.turnId ? { turnId: found.turnId } : {}), content: shortenArchivedImages(found.content), offset: found.offset, ...(found.nextOffset === undefined ? {} : { nextOffset: found.nextOffset }), totalChars: found.totalChars, ...compactRelated(found.related), ...withNote(found.nextOffset === undefined ? undefined : readMore(found.nextOffset), relatedNote(found.related), inGroup() ? GROUP_PRIVACY : undefined) });
       },
     }),
@@ -154,7 +148,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       parameters: { title: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
-        const found = await checked(() => service.wiki.open(readToolInput(input as Record<string, unknown>)));
+        const found = await checked(() => service.wiki.open({ limit: TOOL_READ_LIMIT, ...(input as Record<string, unknown>) }));
         return JSON.stringify({ title: found.title, time: shownTime(found.time), content: found.content, offset: found.offset, ...(found.nextOffset === undefined ? {} : { nextOffset: found.nextOffset }), totalChars: found.totalChars, ...compactRelated(found.related), ...withNote(found.nextOffset === undefined ? undefined : readMore(found.nextOffset), relatedNote(found.related), inGroup() ? GROUP_PRIVACY : undefined) });
       },
     })] : [],
