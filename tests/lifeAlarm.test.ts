@@ -118,7 +118,7 @@ test('legacy wake templates render did placeholders empty', () => {
   assert.equal(wakeText(plan, new Date(plan.at), 'UTC', '09:00', messages, { did: '不再显示' }), '【我的时间】记得「读两篇文章」。');
 });
 
-test('plan_next rejects supplied placeholders and accepts corrected calls via DSH dispatch', async t => {
+test('plan_next accepts only the reported alternate-selector padding via DSH dispatch', async t => {
   const fixedNow = new Date('2026-12-13T00:00:00.000Z');
   let step = 0;
   async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
@@ -138,6 +138,9 @@ test('plan_next rejects supplied placeholders and accepts corrected calls via DS
     if (idx === 4) return call('plan_next', { after_minutes: 0, at: null, note: 'null时间' });
     if (idx === 5) return call('plan_next', { after_minutes: 30, note: '读一篇口述。' });
     if (idx === 6) return call('plan_next', { at: '2026-12-13T08:30:00+08:00', note: '早上好' });
+    if (idx === 7) return call('plan_next', { after_minutes: -1, at: '2026-12-13T08:30:00+08:00', note: '负数' });
+    if (idx === 8) return call('plan_next', { after_minutes: 0, at: 'not-a-time', note: '非法时间' });
+    if (idx === 9) return call('plan_next', { after_minutes: 0, at: '', note: '均为空值' });
     return textResponse('好');
   });
   for (const tool of lifeTools({
@@ -151,20 +154,25 @@ test('plan_next rejects supplied placeholders and accepts corrected calls via DS
 
   assert.equal(errors.length, 0);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 7);
+  assert.equal(results.length, 10);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, true);
-  assert.match(msgText(0), /移除 at/);
-  assert.equal(results[1]!.data.message.isError, true);
-  assert.match(msgText(1), /移除 after_minutes/);
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(msgText(0), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(msgText(1), '2026-12-13T00:30:00.000Z');
   assert.equal(results[2]!.data.message.isError, true);
   assert.match(msgText(2), /正数/);
   assert.equal(results[3]!.data.message.isError, true);
-  assert.match(msgText(3), /只给/);
+  assert.match(msgText(3), /只给.*保留你原本想设置的时间和 note/);
   assert.equal(results[4]!.data.message.isError, true);
   assert.match(msgText(4), /must be a string/);
   assert.equal(results[5]!.data.message.isError, false);
   assert.equal(msgText(5), '2026-12-13T00:30:00.000Z');
   assert.equal(results[6]!.data.message.isError, false);
   assert.equal(msgText(6), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[7]!.data.message.isError, true);
+  assert.match(msgText(7), /只给/);
+  assert.equal(results[8]!.data.message.isError, true);
+  assert.match(msgText(8), /ISO 8601/);
+  assert.equal(results[9]!.data.message.isError, true);
 });

@@ -48,6 +48,20 @@ test('any image still in front of her can be kept: 0 is the newest, older ones b
   await assert.rejects(s.run('keep_photo', { index: 3 }), /一共有 3 张图片/, 'an image compacted off her surface is no longer hers to pick');
 });
 
+test('an explicitly empty photo path never falls back to a visible image', async t => {
+  const s = setup(t);
+  s.say('user/message', image('newest'));
+  for (const path of ['', '   ']) {
+    await assert.rejects(s.run('keep_photo', { path, index: 0 }), /省略 path/);
+    assert.equal(s.store.list().total, 0);
+    assert.deepEqual(s.read, []);
+    assert.deepEqual(s.saved, []);
+  }
+  await s.run('keep_photo', { index: 0, description: '', tags: [] });
+  assert.deepEqual(s.read, ['newest']);
+  assert.equal(s.store.list().total, 1);
+});
+
 test('a picture file on her computer can be kept by path, relative to her room; only real image bytes are taken', async t => {
   const s = setup(t);
   writeFileSync(join(s.room, '截图.png'), PNG);
@@ -90,7 +104,8 @@ test('photo tools preserve legitimate index zero and reject zero pagination limi
     if (idx === 1) return call('list_photos', { limit: 0, offset: 0 });
     if (idx === 2) return call('list_photos', { limit: -1 });
     if (idx === 3) return call('list_photos', { limit: null });
-    if (idx === 4) return call('list_photos', { offset: 0 });
+    if (idx === 4) { assert.equal(s.store.list().total, 0); return call('keep_photo', { index: 0, description: '', tags: [] }); }
+    if (idx === 5) return call('list_photos', { offset: 0 });
     return textResponse('收好啦');
   });
   const hostTools = photoTools({
@@ -106,14 +121,16 @@ test('photo tools preserve legitimate index zero and reject zero pagination limi
 
   assert.equal(errors.length, 0);
   const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 5);
+  assert.equal(results.length, 6);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.equal(results[0]!.data.message.isError, false);
-  assert.equal(JSON.parse(msgText(0)).attachmentId, 'dsh-pic');
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 path/);
   assert.equal(results[1]!.data.message.isError, true);
   assert.match(msgText(1), /分页参数无效/);
   assert.equal(results[4]!.data.message.isError, false);
-  assert.equal(JSON.parse(msgText(4)).photos.length, 1);
+  assert.equal(JSON.parse(msgText(4)).attachmentId, 'dsh-pic');
+  assert.equal(results[5]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(5)).photos.length, 1);
   assert.equal(results[2]!.data.message.isError, true);
   assert.match(msgText(2), /分页参数无效/);
   assert.equal(results[3]!.data.message.isError, true);

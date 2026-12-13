@@ -22,7 +22,18 @@ export function lifeTools(host: LifeToolHost) {
     description: descriptions.plan,
     parameters: { at: { type: 'string' }, after_minutes: { type: 'number' }, note: { type: 'string', required: true } },
     output: text,
-    execute: async ({ at, after_minutes, note }) => host.planNext({ ...(at === undefined ? {} : { at }), ...(after_minutes === undefined ? {} : { after_minutes }) }, note),
+    execute: async ({ at, after_minutes, note }) => {
+      // #146: some model routes supply an empty alternate selector instead of omitting it.
+      // This exception belongs to plan_next alone; the alarm service still validates the actual time.
+      const relative = typeof after_minutes === 'number' && Number.isFinite(after_minutes) && after_minutes > 0;
+      const absolute = typeof at === 'string' && at.trim() !== '';
+      const paddedAt = relative && typeof at === 'string' && !at.trim();
+      const paddedMinutes = absolute && after_minutes === 0;
+      return host.planNext({
+        ...(at === undefined || paddedAt ? {} : { at }),
+        ...(after_minutes === undefined || paddedMinutes ? {} : { after_minutes }),
+      }, note);
+    },
   });
   const { checkAlarm, cancelAlarm } = host;
   const controls = checkAlarm && cancelAlarm ? [
