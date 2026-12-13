@@ -569,7 +569,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           signal.throwIfAborted();
           if (stopped || !included(agent.session)) return leave();
         }
-        const withRecall = <T extends typeof decision>(value: T): T => recall && !stopped && included(agent.session)
+        const withRecall = (value: typeof decision): typeof decision => value.kind === 'enter' && recall && !stopped && included(agent.session)
           ? { ...value, messages: [...value.messages, recall] } : value;
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);

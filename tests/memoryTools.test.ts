@@ -283,7 +283,7 @@ test('automatic recall uses the original input once at the first step and retire
   assert.equal(searches.length, 1);
   assert.deepEqual(searches[0]!.input, { query, limit: 3 });
   assert.ok(searches[0]!.except?.startsWith('recall:'));
-  const previews = (request: GenerateOptions) => request.messages.filter(message => message.source.kind === 'dsh-world-auto-recall');
+  const previews = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-auto-recall');
   assert.equal(previews(s.requests[0]!).length, 1);
   const preview = previews(s.requests[0]!)[0]!.content.map(block => block.type === 'text' ? block.text : '').join('');
   assert.match(preview, /另有 2 条/);
