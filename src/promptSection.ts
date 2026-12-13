@@ -21,6 +21,8 @@ export interface WorldPromptSource {
   inWorkspace?(sessionId: string): boolean;
   /** Long-term memory; its two tools are registered on world sessions. */
   memory?: import('./memory.ts').MemoryService;
+  /** Her own cues for first-step automatic memory lookup. */
+  recallTriggers?: import('./memoryRecall.ts').RecallTriggers;
   /** Her notes (`note.md`): the newest lead her memory block, and note_add is registered beside the memory tools. */
   notes?: import('./notes.ts').Notes;
   /** News from where she is not, told to her world sessions. */
