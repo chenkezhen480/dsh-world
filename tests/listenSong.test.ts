@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Faults } from '../src/faults.ts';
@@ -70,7 +70,7 @@ test('audio reports use unique directories and refuse input outside the permitte
   assert.match(first, /report.json/);
   const reportPath = first.split('\n').find(line => line.startsWith('报告：'))!.slice(3);
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
-  assert.equal(report.input.path, join(f.roomDir, 'song.wav'));
+  assert.equal(report.input.path, await realpath(join(f.roomDir, 'song.wav')));
   assert.equal(report.input.sha256.length, 64);
   assert.equal(report.artifacts.length, 2);
   assert.equal(await readFile(join(f.roomDir, 'song.wav'), 'utf8'), 'audio fixture');

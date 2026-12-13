@@ -7,7 +7,7 @@ export function createListenModule(deps: { worldDir: string; roomDir: string; co
   const backend = createAudioBackend(deps);
   const lifetime = new AbortController();
   const active = (signal: AbortSignal) => AbortSignal.any([signal, lifetime.signal]);
-  const path = { type: 'string' as const, required: true, description: 'Local audio path in your room or the configured music directory' };
+  const path = { type: 'string' as const, required: true as const, description: 'Local audio path in your room or the configured music directory' };
   const tools: ToolDefinition[] = [
     defineTool({ name: 'listen_scan', description: 'Measure a local song: duration, tempo estimate, pitch classes and frequency-band energy. Measurements are not subjective listening impressions.', output,
       parameters: { path, window: { type: 'number', description: 'Seconds per block, default 10' } },
