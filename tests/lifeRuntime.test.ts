@@ -1211,6 +1211,27 @@ test('an alarm whose turn takes it in but never starts a step goes back on the s
   assert.match(textOf(s.requests.at(-1)!), /「写日记」/);
 });
 
+test('an alarm queued after an unrelated turn was cancelled runs in the next turn', async t => {
+  const gate = gated();
+  const reached = gated();
+  const s = await setup(t, async function* (request) {
+    if (textOf(request).includes('取消中的话')) { reached.release(); await gate.gate; }
+    yield* textResponse('嗯');
+  }, { before: existingHome('写日记') });
+  if (!('setRoot' in s.ctx.tools)) return t.skip('DSH 0.3 returns unstarted inputs to the next turn');
+  const home = await createAgent(s.ctx, 'home-0');
+  await s.life.start();
+  home.followup(userMessage('取消中的话'));
+  try {
+    await reached.gate;
+    home.cancel({ kind: 'user' });
+    s.timers.advance(0);
+    await s.life.settled();
+  } finally { gate.release(); }
+  await s.idle();
+  assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan']);
+});
+
 test('a word stuck before its first step is reported, and after a restart it is sent again unless it ran', async t => {
   for (const ran of [false, true]) {
     let samples = 0;

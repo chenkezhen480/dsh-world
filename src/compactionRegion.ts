@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { CompactionId, ManualCompactionError, compactCheckpointSource, toolPairingBalancedAfter, toolPairingBalancedBefore, type CompactionResult } from '@deepseek-ai/dsh-compaction';
-import type { CommandId } from '@deepseek-ai/dsh-commands/brand';
+import type { CommandId } from '@deepseek-ai/dsh-commands';
 import { createUserMessage, errorChain, type ContentBlock, type Message, type TokenUsage, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionSeq, type Session } from '@deepseek-ai/dsh-session';
 import type { TokenMeasurement, TokenSurfaceNode } from '@deepseek-ai/dsh-token-meter';

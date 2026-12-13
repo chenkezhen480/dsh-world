@@ -112,7 +112,7 @@ test('automatic overflow recovery can split one long message and retry the origi
   assert.equal(conversationAttempts, 3);
   assert.equal(summaryAttempts, 4);
   assert.deepEqual(errors, []);
-  assert.equal(agent.session.surface.replaceGeneration, 1);
+  assert.equal(agent.session.snapshotEvents().filter(event => event.type === 'compaction/summary').length, 1);
 });
 test('failed or truncated summaries leave the original model context intact', async t => {
   const { ctx } = await hostFixture(t, async function* (request) {

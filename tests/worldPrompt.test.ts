@@ -9,7 +9,9 @@ import { createUserMessage, LlmAdapter, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from '../src/runtime.ts';
+import type { WorldPromptAssemblies } from '../src/promptSection.ts';
+import { inWorld } from '../src/sourceArchive.ts';
 import { DEFAULT_COLD_HOURS } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from '../src/self.ts';
@@ -29,6 +31,22 @@ const user = (text: string) => createUserMessage({ source: { kind: 'user' }, con
 const kinds = (request: GenerateOptions) => request.messages.map(m => m.source?.kind as string | undefined);
 const textOf = (messages: GenerateOptions['messages']) => messages.map(m => m.content.filter(b => b.type === 'text').map(b => b.text).join('\n')).join('\n');
 const systemOf = (request: GenerateOptions) => textOf(request.messages.filter(m => m.role === 'system'));
+
+type RuntimeArgs = Parameters<typeof makeWorldRuntime>;
+type TestWorld = { assemblies: WorldPromptAssemblies; authorize: Parameters<typeof guardWorldContext>[2] };
+const profiles = new WeakMap<RuntimeArgs[0], TestWorld>();
+function createWorldRuntime(ctx: RuntimeArgs[0], settings: RuntimeArgs[1], store: RuntimeArgs[2], world?: RuntimeArgs[3], ...options: [RuntimeArgs[4]?, RuntimeArgs[5]?, RuntimeArgs[6]?]) {
+  if (!world) return makeWorldRuntime(ctx, settings, store, world, ...options);
+  let profile = profiles.get(ctx);
+  if (!profile) {
+    const guard: TestWorld = { assemblies: new WeakMap(), authorize: () => undefined };
+    guardWorldContext(ctx, guard.assemblies, (session, id) => guard.authorize(session, id), () => false);
+    profiles.set(ctx, profile = guard);
+  }
+  const runtime = makeWorldRuntime(ctx, settings, store, { ...world, promptAssemblies: profile.assemblies }, ...options);
+  profile.authorize = (session, id) => (!id || id === settings.worldId) && inWorld(session, settings, world.inWorkspace) ? runtime.scopeToken : undefined;
+  return runtime;
+}
 async function tempDir(t: { after(fn: () => unknown): void }) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-world-prompt-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir;
 }

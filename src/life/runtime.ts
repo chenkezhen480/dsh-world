@@ -127,6 +127,14 @@ export function createLifeRuntime(deps: LifeDeps) {
   // lost. The host logs the word as a `user/message` only after its step has started, so that event is the proof.
   /** Whether the word is still queued in her home, to be taken by a coming step. */
   const queued = (agent: Agent, id: string) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => message.id === id);
+  let pendingClaim: { messageId: string; turn: number } | undefined;
+  // DSH 0.3 returns an unopened step's input to nextTurn. Remove our own retained wake before scheduling a retry.
+  function retryReturnedWake(agent: Agent, pending: PendingWake, why: string): boolean {
+    const message = agent.inbox.nextTurn.find(candidate => candidate.id === pending.messageId);
+    if (!message || !agent.inbox.remove(message.id)) return false;
+    neverRan(why);
+    return true;
+  }
   let stallTimer: unknown;
   function watchStall(pending: PendingWake): void {
     if (stallTimer !== undefined) timers.clear(stallTimer);
@@ -138,6 +146,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   }
   function settle(): PendingWake | undefined {
     const pending = state.delivering;
+    pendingClaim = undefined;
     delete state.delivering;
     if (stallTimer !== undefined) { timers.clear(stallTimer); stallTimer = undefined; }
     faults.clear('stall');
@@ -174,10 +183,13 @@ export function createLifeRuntime(deps: LifeDeps) {
     if (!pending) return;
     if (pending.sessionId !== agent.id) return neverRan('家换过了');
     const { session } = agent;
+    let insertions = 0;
     for (let seq = session.seq - 1; seq >= 0; seq--) {
       const event = session.eventAt(SessionSeq(seq));
       if (event?.type === 'user/message' && event.data.id === pending.messageId) return confirmed();
+      if (event?.type === 'agent/inbox/spliced' && event.data.inserted.some(message => message.id === pending.messageId)) insertions++;
     }
+    if (insertions > 1 && agent.status === 'idle' && retryReturnedWake(agent, pending, '上次那一轮没开始就中断了')) return;
     if (queued(agent, pending.messageId) || agent.status === 'running') return watchStall(pending);
     neverRan('上次那一轮没开始就中断了');
   }
@@ -665,6 +677,9 @@ export function createLifeRuntime(deps: LifeDeps) {
       }),
       // Not at turn/end: the session takes no write from inside its own event, and the host checks the inbox right after.
       ctx.on('agent/status', ({ agent, status }) => { if (status === 'idle') takeBackAsk(agent); }),
+      ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+        if (state.delivering?.sessionId === agent.id && state.delivering.messageId === message.id) pendingClaim = { messageId: message.id, turn };
+      }),
       ctx.on('agent/inbox/inserted', ({ agent, message: inserted }) => {
         attach(agent);
         if (inserted.source.kind === 'user' && agent.id === state.homeSessionId) takeBackAsk(agent);
@@ -700,7 +715,17 @@ export function createLifeRuntime(deps: LifeDeps) {
           }
           else if (event.type === 'turn/end') {
             const agent = ctx.agents.get(session.id);
-            if (!agent || !queued(agent, pending.messageId)) neverRan(`那一轮没开始就结束了（${event.data.reason.kind}）`);
+            const reason = event.data.reason.kind;
+            const why = `那一轮没开始就结束了（${reason}）`;
+            if (!agent || !queued(agent, pending.messageId)) neverRan(why);
+            else if (reason !== 'completed' && pendingClaim?.messageId === pending.messageId && pendingClaim.turn === event.data.turn) {
+              // A session-event listener cannot append to the same log while the turn/end event is being published.
+              queueMicrotask(() => {
+                if (stopped || state.delivering?.messageId !== pending.messageId) return;
+                try { retryReturnedWake(agent, pending, why); }
+                catch (error) { ctx.logger.error(error); }
+              });
+            }
           }
         }
         if (event.type !== 'turn/end') return;

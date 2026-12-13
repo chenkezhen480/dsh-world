@@ -3,7 +3,7 @@ import test from 'node:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
-import { Session, SessionId } from '@deepseek-ai/dsh-session';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { record } from './fixtures.ts';
 import { createArchiveStore } from '../src/store.ts';
@@ -57,9 +57,11 @@ for (const scenario of [
   assert.deepEqual(errors, []);
 });
 
-test('the latest preset selection wins across event pages and later appends (#39)', t => {
-  const id = SessionId('preset-pages');
-  const session = Session.create(id, [], { id, version: 4, createdAt: 0, isSeeded: false, agentPreset: 'ptc' });
+test('the latest preset selection wins across event pages and later appends (#39)', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('ok'));
+  const { agent: { session } } = await ctx.agents.create({
+    sessionId: SessionId('preset-pages'), meta: { agentPreset: 'ptc' }, agentOptions: { provider: 'test', model: 'test' },
+  });
   assert.equal(belongsToWorld(session, config), false);
   for (let i = 0; i < 260; i++) session.append('agent-preset/selected', { agentPreset: i % 2 ? 'standard' : 'ptc' });
   const read = t.mock.method(session, 'snapshotEvents');

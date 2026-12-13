@@ -159,7 +159,7 @@ function profileWorlds(root: Context): ProfileWorlds {
  * `<world>/world.json`, so it outlasts a restart.
  */
 export function apply(ctx: Context, config: Config): void {
-  const { root } = ctx;
+  const root = (Reflect.get(ctx, Symbol.for('cordis.root')) as Context | undefined) ?? (ctx as Context & { root: Context }).root;
   const { worldId } = config;
   if (!validWorldId(worldId)) throw new TypeError('dsh-world: invalid worldId');
   const worlds = profileWorlds(root);
@@ -296,7 +296,7 @@ export function apply(ctx: Context, config: Config): void {
       report: message => { faults.set('compaction-swap', message); lifeCtx.logger.warn(`dsh-world: ${message}`); } });
     const repair = async () => {
       const dir = profileDir();
-      if (configEditor && dir) await repairCopiedPresets({ editor: configEditor, profileDir: dir, report: message => { faults.set('preset-repair', message); lifeCtx.logger.warn(`dsh-world: ${message}`); } });
+      if (configEditor && dir) await repairCopiedPresets({ editor: configEditor, profileDir: dir, homeDir: dshHome, report: message => { faults.set('preset-repair', message); lifeCtx.logger.warn(`dsh-world: ${message}`); } });
     };
     // Different worlds may edit the same profile or preset on startup.
     const editProfile = (edit: () => Promise<void>) => worlds.profileEdits = worlds.profileEdits.then(edit, edit);
@@ -615,7 +615,7 @@ export function apply(ctx: Context, config: Config): void {
       restoreCompactionPreset: () => editProfile(async () => {
         const dir = profileDir();
         if (!configEditor || !dir) throw new Error('宿主配置编辑服务不可用');
-        await restoreCompactionPreset(configEditor, config.agentPreset, dir);
+        await restoreCompactionPreset(configEditor, config.agentPreset, dir, dshHome);
       }).finally(sources.invalidate),
       prompts: () => ({
         persona: readPersona(personaFile),

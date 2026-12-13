@@ -27,6 +27,7 @@ const INVISIBLE_ONLY = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
  * elapsed-time note. Matched by line prefix only, so a sentence of hers that merely mentions 时间 is left alone.
  */
 const HOST_LINE = /^\s*(?:Time sampled|Browser time zone|Elapsed since|Elapsed from)\b/;
+const HOST_REMINDER = /^[ \t]*<system-reminder>[ \t]*\n([\s\S]*?)^[ \t]*<\/system-reminder>[ \t]*(?:\n|$)/gm;
 
 /** Transport refs that leak into her prose: `text">m00123` anywhere, a bare `m00123` at the end of a line. */
 const HOST_FRAGMENT = /[ \t]*text">m\d{5}\b|[ \t]*\bm\d{5}[ \t]*$/gm;
@@ -77,7 +78,11 @@ const ROLE_LABEL = /^\s*(?:user|assistant)\s*$/;
  * plumbing sends nothing instead of a blank message.
  */
 export function stripHostNoise(text: string): string {
-  const lines = stripToolMarkup(text.replace(/\r\n/g, '\n')).replace(HOST_FRAGMENT, '').split('\n');
+  const lines = stripToolMarkup(text.replace(/\r\n/g, '\n')).replace(HOST_FRAGMENT, '')
+    .replace(HOST_REMINDER, (block, body: string) => {
+      const lines = body.trim().split('\n');
+      return lines.every(line => HOST_LINE.test(line) || isTimeNotice(line)) ? '' : block;
+    }).split('\n');
   const effects = lines.map(line => RECALL_LINE.test(line));
   // 复述出来的那份记录带着来源头（【消息来源 {…}】），它跟记录是一块儿的，算进同一段。
   const recall = lines.map((line, index) => effects[index] || IDENTITY_HEADER_LINE.test(line.trim()));
