@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { lastAssistantStreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm';
+import type { UserMessage } from '@deepseek-ai/dsh-llm';
+import { assistantInterrupted } from '../../assistantStream.ts';
 import type {} from '@deepseek-ai/dsh-session';
 import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
@@ -80,7 +81,7 @@ export async function askTurn(ctx: Context, agent: Agent, words: UserMessage, op
     if (event.type === 'assistant/message') {
       last = 'reply';
       reply = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      if (event.data.interrupted || lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens') failed = true;
+      if (assistantInterrupted(event.data)) failed = true;
     }
     if (event.type === 'turn/end') {
       if (event.data.reason.kind !== 'completed') failed = true;

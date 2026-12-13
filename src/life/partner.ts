@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm';
+import { assistantInterrupted } from '../assistantStream.ts';
 import { SessionLogOffset, isAppendSurfaceEvent, type Session } from '@deepseek-ai/dsh-session';
 import type { SpeakerIdentity } from '../ecosystem/shared/identity.ts';
 import { plainMessage } from '../ecosystem/shared/outlets.ts';
@@ -103,9 +103,9 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
   for (const event of latestTurnEvents(session)) {
     if (event.type === 'turn/start') return text && alarm && !sentElsewhere ? { text, proactive: true } : undefined;
     if (event.type === 'assistant/message') {
-      const { message, interrupted, stream } = event.data;
+      const { message } = event.data;
       const hasCalls = message.content.some(block => block.type === 'tool-call');
-      if (text === undefined) text = interrupted || hasCalls || lastAssistantStreamChunk(stream, 'finish')?.reason.kind === 'max-tokens' ? ''
+      if (text === undefined) text = hasCalls || assistantInterrupted(event.data) ? ''
         : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
       if (hasCalls && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) sentElsewhere = true;
     }
