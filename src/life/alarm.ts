@@ -1,7 +1,7 @@
 import { formatLocalTime } from '../timeContext.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import type { Alarm, Review } from './types.ts';
-import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
+import { ALARM_MARK, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
 
 const MIN_ALARM_MS = 60_000;
 const LATE_NOTICE_MS = 2 * 60_000;
@@ -21,12 +21,12 @@ function randomJitter(): number {
 }
 export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC', { note = '', jitter = randomJitter }: { note?: string; jitter?: () => number } = {}): Date {
   if (input.at !== undefined && input.after_minutes !== undefined) {
-    throw new Error('请只给 at 或 after_minutes 其中一个：两个字段都已传入，空字符串、0 和 null 都不等于省略。相对时间请仅传 {"after_minutes":30}（移除 at）；绝对时间请仅传 {"at":"' + exampleTime(timeZone) + '"}（移除 after_minutes）。note 可照常传入。');
+    throw new Error('请只给 at 或 after_minutes 其中一个：移除不使用的时间字段，保留你原本想设置的时间和 note，再重新调用。');
   }
   if (input.at === undefined && input.after_minutes === undefined) throw new Error('请只给 at 或 after_minutes 其中一个：相对时间填写 after_minutes（正数），绝对时间填写带时区的 ISO 8601 at；不要同时传入。');
   let target: Date;
   if (input.at !== undefined) {
-    if (typeof input.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}；若使用相对时间，请省略 at 并填写 after_minutes`);
+    if (typeof input.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区（当前时区 ${timeZone}）；请填写你原本想设置的未来时间，若使用相对时间则省略 at 并填写 after_minutes`);
     target = new Date(input.at);
   } else {
     const minutes = input.after_minutes!;
