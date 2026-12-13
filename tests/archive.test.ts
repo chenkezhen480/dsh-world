@@ -73,7 +73,7 @@ test('whitespace-only messages are not archived; original text is untouched', ()
   for (const text of ['', ' ', '\t\r\n', '\u00a0\u3000\ufeff']) {
     assert.deepEqual(extractConversationRecords(user('blank', text), scope), []);
     const event = assistant('blank');
-    assert.deepEqual(extractConversationRecords({ ...event, data: { ...event.data, message: { ...event.data.message, content: [{ type: 'text', text }] } } }, scope), []);
+    assert.deepEqual(extractConversationRecords({ ...event, data: { ...event.data, message: { ...event.data.message, content: [{ type: 'text' as const, text }] } } }, scope), []);
   }
   assert.equal(extractConversationRecords(user('words', '  原文\n'), scope)[0].content, '  原文\n');
 });
