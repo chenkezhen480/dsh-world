@@ -68,3 +68,12 @@ test('the channel header is not archived as words, in the current form or the on
   // As 0.7.0 wrote it: the normalized identity, whose key order differs from the literal above.
   assert.equal(archived(`【消息来源 ${JSON.stringify(speakerIdentity(identity))}】\n在吗`), '在吗');
 });
+
+test('whitespace-only messages are not archived; original text is untouched', () => {
+  for (const text of ['', ' ', '\t\r\n', '\u00a0\u3000\ufeff']) {
+    assert.deepEqual(extractConversationRecords(user('blank', text), scope), []);
+    const event = assistant('blank');
+    assert.deepEqual(extractConversationRecords({ ...event, data: { ...event.data, message: { ...event.data.message, content: [{ type: 'text', text }] } } }, scope), []);
+  }
+  assert.equal(extractConversationRecords(user('words', '  原文\n'), scope)[0].content, '  原文\n');
+});

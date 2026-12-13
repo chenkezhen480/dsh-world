@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rename, rm } from 'node:fs/promises
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { insideDir } from './worldScope.ts';
+import { load } from 'js-yaml';
 
 /** This plugin's own package.json, the same file from `src/` and from the built `lib/`. */
 export const ownPackage: { version: string; repository: { url: string }; peerDependencies: Record<string, string> } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -56,6 +57,29 @@ export async function hostInstaller(manual: string): Promise<HostInstaller> {
 
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+/** A non-zero ignored-builds result is only accepted when pnpm registered the package it actually linked. */
+async function registeredPeer(profileDir: string, entry: string, name: string, range: string): Promise<boolean> {
+  try {
+    const [installed, manifest, lockfile] = await Promise.all([
+      readFile(join(entry, 'package.json'), 'utf8'),
+      readFile(join(profileDir, 'package.json'), 'utf8'),
+      readFile(join(profileDir, 'pnpm-lock.yaml'), 'utf8'),
+    ]);
+    const pkg = JSON.parse(installed);
+    if (pkg.name !== name || typeof pkg.version !== 'string' || !meetsRange(pkg.version, range)) return false;
+    const specifier: unknown = JSON.parse(manifest).dependencies?.[name];
+    const lock = load(lockfile) as { importers?: Record<string, { dependencies?: Record<string, { specifier?: unknown; version?: unknown }> }>; packages?: Record<string, unknown>; snapshots?: Record<string, unknown> } | undefined;
+    const registered = lock?.importers?.['.']?.dependencies?.[name];
+    return typeof specifier === 'string'
+      && (specifier === pkg.version || (specifier.startsWith('^') && meetsRange(pkg.version, specifier)))
+      && registered?.specifier === specifier
+      && typeof registered.version === 'string'
+      && registered.version.split('(')[0] === pkg.version
+      && Object.hasOwn(lock?.packages ?? {}, `${name}@${pkg.version}`)
+      && Object.hasOwn(lock?.snapshots ?? {}, `${name}@${registered.version}`);
+  } catch { return false; }
 }
 
 /** Moves the entry itself, including a pnpm link, without copying its shared store target. */
@@ -115,7 +139,11 @@ export function createPackageInstaller(deps: { name: string; label: string; avai
           deps.signal.throwIfAborted();
           const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
           deps.signal.throwIfAborted();
-          if (result.exitCode !== 0 || result.timedOut || result.incompatible?.length) throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+          if (result.timedOut || result.incompatible?.length || (result.exitCode !== 0
+            && (!/\bERR_PNPM_IGNORED_BUILDS\b/.test(result.output) || !await registeredPeer(profileDir, entry, deps.name, range)))) {
+            throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+          }
+          deps.signal.throwIfAborted();
           if (!deps.available()) throw new Error(`${deps.label}${tail}安装后未就绪，请重试`);
           installed = true; return true;
         } catch (error) {
