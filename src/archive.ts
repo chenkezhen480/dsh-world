@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lastAssistantStreamChunk, type ContentBlock } from '@deepseek-ai/dsh-llm';
+import type { ContentBlock } from '@deepseek-ai/dsh-llm';
+import { assistantInterrupted } from './assistantStream.ts';
 import { isAppendSurfaceEvent, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
 import type { ArchiveScope, ConversationRecord } from './types.ts';
 import { identityPrefix, legacyIdentityPrefix, speakerIdentity } from './ecosystem/shared/identity.ts';
@@ -36,7 +37,7 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   const visible = visibleText(message.content);
   const prefix = identity && [identityPrefix(identity), legacyIdentityPrefix(identity)].find(prefix => visible.startsWith(prefix));
   const content = outgoing ? `微信待发送给 ${identity!.conversationId}（已生成，发送尚未确认）：\n${replyText(sentMessages!)}` : prefix ? visible.slice(prefix.length) : visible;
-  if (!content) return [];
+  if (!content.trim()) return [];
   const turn = event.type === 'assistant/message' ? event.data.turn : scope.turn;
   if (!Number.isSafeInteger(turn) || turn < 1) throw new Error(`dsh-world: no host turn for ${header.id}/${event.seq}`);
   return [{
@@ -46,6 +47,6 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
     turnId: `${header.id}:${turn}`, role: event.type === 'user/message' && !outgoing ? 'user' : 'assistant',
     occurredAt: new Date(event.time).toISOString(), content, ...identity, ...(Number.isFinite(sentAt) ? { sentAt: new Date(sentAt).toISOString() } : {}),
     ...(sentMessages ? { wechatDelivery: { status: 'pending' as const, confirmed: 0, total: sentMessages.length } } : {}),
-    status: event.type === 'assistant/message' && (event.data.interrupted || lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens') ? 'interrupted' : 'complete',
+    status: event.type === 'assistant/message' && assistantInterrupted(event.data) ? 'interrupted' : 'complete',
   }];
 }

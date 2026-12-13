@@ -7,6 +7,7 @@ import { partnerChannel, type PartnerWords } from './life/partner.ts';
 import type { MemoryFlashSource } from './life/memoryFlash.ts';
 import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
 import { createMemoryStore } from './memoryStore.ts';
+import { NON_BLANK_CONTENT } from './archiveContent.ts';
 import { validWorldId } from './worldRoutes.ts';
 import { errorText, type Faults } from './faults.ts';
 
@@ -158,8 +159,8 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     const before = query.before;
     const maxSequence = before?.maxSequence ?? lastSequence();
     const rows = (before
-      ? db.prepare('SELECT * FROM records WHERE sequence<=? AND (day, occurredAt, recordId)<(?,?,?) ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?').all(maxSequence, before.date, before.occurredAt, before.recordId, query.limit + 1)
-      : db.prepare('SELECT * FROM records WHERE sequence<=? ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?').all(maxSequence, query.limit + 1)) as unknown as StoredRow[];
+      ? db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} AND (day, occurredAt, recordId)<(?,?,?) ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, before.date, before.occurredAt, before.recordId, query.limit + 1)
+      : db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, query.limit + 1)) as unknown as StoredRow[];
     const page = rows.slice(0, query.limit);
     checkExports(page);
     const records = page.map(decode);
@@ -190,7 +191,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   /** Backfill archived DSH/bridge input and recognized external speakers, private chats only. Legacy QQ group batches mix speakers. */
   function latestPartnerMessage(accounts: ReadonlySet<string>, now: Date): PartnerWords | undefined {
     const row = db.prepare(`SELECT body, COALESCE(json_extract(body,'$.sentAt'),occurredAt) AS messageTime
-      FROM records WHERE messageTime<=? AND json_extract(body,'$.role')='user'
+      FROM records WHERE messageTime<=? AND ${NON_BLANK_CONTENT} AND json_extract(body,'$.role')='user'
       AND ((json_extract(body,'$.channel') IS NULL AND json_extract(body,'$.speakerId') IS NULL)
         OR (json_extract(body,'$.channel') IN ('qq','wechat') AND json_extract(body,'$.conversationType')='private'
           AND json_extract(body,'$.speakerId') IN (SELECT value FROM json_each(?))))
@@ -221,7 +222,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     return (db.prepare('SELECT * FROM records WHERE sequence>? ORDER BY sequence LIMIT ?').all(sequence, limit) as unknown as StoredRow[]).map(row => ({ sequence: Number(row.sequence), record: decode(row) }));
   }
   async function readTurn(turnId: string, afterSeq = -1, limit = pageSize): Promise<ConversationRecord[]> {
-    const rows = db.prepare('SELECT * FROM records WHERE turnId=? AND sourceSeq>? ORDER BY sourceSeq LIMIT ?').all(turnId, afterSeq, limit) as unknown as StoredRow[];
+    const rows = db.prepare(`SELECT * FROM records WHERE turnId=? AND sourceSeq>? AND ${NON_BLANK_CONTENT} ORDER BY sourceSeq LIMIT ?`).all(turnId, afterSeq, limit) as unknown as StoredRow[];
     checkExports(rows);
     return rows.map(decode);
   }
