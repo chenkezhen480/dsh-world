@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { createWechatReading } from '../src/ecosystem/wechat/reading.ts';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerId: 'wechat:bot', conversationId: 'family@chatroom', conversationType: 'group', conversationName: '家人' });
 const entry = { id: 'm.db:1', occurredAt: '2026-10-27T10:00:00Z', text: '今晚吃面', identity: { ...identity, speakerId: 'wechat:dad', speakerName: '爸爸' } };
@@ -36,9 +39,18 @@ test('history reads a configured group without a mention and keeps the same chat
   assert.equal(reading.poll(), undefined);
 });
 
-test('history rejects invalid pagination, private chats, another account and cross-group results', async t => {
+test('history accepts zero/empty optional paging pads and rejects invalid pagination, private chats, another account and cross-group results', async t => {
   const { reading, run } = fixture(); t.after(reading.stop);
-  for (const args of [{ limit: 0 }, { limit: 21 }, { chatId: 'private' }, { cursor: '' }]) await assert.rejects(run(args));
+  for (const args of [{ limit: -1 }, { limit: 21 }, { chatId: 'private' }, { cursor: 'x'.repeat(1025) }]) await assert.rejects(run(args));
+  await assert.rejects(run({ chatId: null as never }), /must be a string/);
+  await assert.rejects(run({ cursor: 123 as never }), /must be a string/);
+  for (const args of [{ limit: 0, cursor: '' }, { cursor: '   ' }]) {
+    const req = run(args);
+    const polled = reading.poll()!;
+    assert.deepEqual([polled.limit, polled.cursor], [10, undefined]);
+    reading.accept({ id: polled.id, accountId: 'bot', chatId: polled.chatId, messages: [] });
+    JSON.parse(await req as string);
+  }
   const result = run(); const job = reading.poll()!;
   assert.throws(() => reading.accept({ id: job.id, accountId: 'other', chatId: job.chatId, messages: [] }));
   assert.throws(() => reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [{ ...entry, identity: { ...entry.identity, conversationId: 'other@chatroom' } }] }));
@@ -121,4 +133,50 @@ test('wechat_image reports a picture the adapter could not read instead of prete
   reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, error: '图片未读取：图片尚未下载到这台电脑' });
   await assert.rejects(result, /尚未下载/);
   assert.equal(deferred.length, 0);
+});
+
+test('wechat_history normalizes limit: 0 and empty cursor through real DSH tool dispatch', async t => {
+  const { reading } = fixture(); t.after(reading.stop);
+  const polledArgs: Array<{ limit: number; cursor?: string }> = [];
+  const timer = setInterval(() => {
+    const job = reading.poll();
+    if (job) {
+      polledArgs.push({ limit: job.limit, ...(job.cursor === undefined ? {} : { cursor: job.cursor }) });
+      reading.accept({ id: job.id, accountId: 'bot', chatId: job.chatId, messages: [entry] });
+    }
+  }, 5);
+  t.after(() => clearInterval(timer));
+
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('wechat_history', { chatId: identity.conversationId, limit: 0, cursor: '' });
+    if (idx === 1) return call('wechat_history', { chatId: identity.conversationId, limit: -1 });
+    if (idx === 2) return call('wechat_history', { chatId: identity.conversationId, limit: null });
+    return textResponse('好');
+  });
+  cleanup.push(ctx.tools.register(reading.tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('wechat-read-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '看看微信群' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  assert.deepEqual(polledArgs, [{ limit: 10 }]);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 3);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(0)).messages.length, 1);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /limit/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /must be an integer/);
 });

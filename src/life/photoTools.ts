@@ -41,8 +41,11 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
   const check = () => { if (!deps.inside()) throw new Error('相册工具只能在当前家会话的世界工作区内使用'); };
   return [
     defineTool({ name: 'keep_photo', description: 'Save an image to the album. Pass index: 0 for the newest visible image, or path for an image file; description max 500 chars, tags max 8.', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
-      execute: async ({ index = 0, path, description = '', tags = [] }, context) => {
+      execute: async ({ index: rawIndex, path, description: rawDescription, tags: rawTags }, context) => {
         check();
+        const index = (rawIndex === undefined || rawIndex === null ? 0 : rawIndex) as number;
+        const description = (rawDescription === undefined || rawDescription === null ? '' : rawDescription) as string;
+        const tags = (rawTags === undefined || rawTags === null ? [] : rawTags) as readonly string[];
         const attachments = deps.attachments();
         if (!attachments) throw new Error('宿主图片存储不可用');
         let image: StoredImageAttachment;
@@ -57,8 +60,10 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
         return JSON.stringify(deps.store().keep(image, description, tags));
       } }),
     defineTool({ name: 'list_photos', description: 'List saved photos in the album.', parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output,
-      execute: async ({ limit = 20, offset = 0 }) => {
+      execute: async ({ limit: rawLimit, offset: rawOffset }) => {
         check();
+        const limit = (rawLimit === undefined || rawLimit === null || rawLimit === 0 ? 20 : rawLimit) as number;
+        const offset = (rawOffset === undefined || rawOffset === null ? 0 : rawOffset) as number;
         const page = deps.store().list(limit, offset);
         return JSON.stringify({ ...page, ...(page.hasMore ? { note: `还有照片没列出来，接着翻时把 offset 填成 ${page.offset + page.limit}。` } : {}) });
       } }),

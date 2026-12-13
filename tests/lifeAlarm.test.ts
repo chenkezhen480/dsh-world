@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { greetingText, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, silenceText, wakeText } from '../src/life/alarm.ts';
 import { readAlarmMessages } from '../src/life/messages.ts';
+import { lifeTools } from '../src/life/tools.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const now = new Date('2026-10-23T12:00:00.000Z');
 test('alarm time accepts exactly one of an offset timestamp or minutes, at least one minute ahead', () => {
@@ -13,6 +17,16 @@ test('alarm time accepts exactly one of an offset timestamp or minutes, at least
   assert.throws(() => resolveAlarmTime({ after_minutes: 0.5 }, now), /1 分钟/);
   assert.throws(() => resolveAlarmTime({ at: '2026-10-23T20:00:00+09:00' }, now), /1 分钟/);
   assert.throws(() => resolveAlarmTime({ after_minutes: -3 }, now), /正数/);
+  assert.equal(resolveAlarmTime({ after_minutes: 5, at: '' }, now).toISOString(), '2026-10-23T12:05:00.000Z');
+  assert.equal(resolveAlarmTime({ after_minutes: 5, at: '   ' }, now).toISOString(), '2026-10-23T12:05:00.000Z');
+  assert.equal(resolveAlarmTime({ after_minutes: 0, at: '2026-10-23T21:30:00+09:00' }, now).toISOString(), '2026-10-23T12:30:00.000Z');
+  assert.throws(() => resolveAlarmTime({ after_minutes: 0 }, now), /正数/);
+  assert.throws(() => resolveAlarmTime({ after_minutes: 0, at: '' }, now), /正数/);
+  assert.throws(() => resolveAlarmTime({ after_minutes: -5, at: '2026-10-23T21:30:00+09:00' }, now), /只给/);
+  assert.throws(() => resolveAlarmTime({ at: '' }, now), /只给/);
+  assert.throws(() => resolveAlarmTime({ at: '   ', after_minutes: null as never }, now), /只给/);
+  assert.throws(() => resolveAlarmTime({ after_minutes: 0.5, at: '' }, now), /1 分钟/);
+  assert.throws(() => resolveAlarmTime({ at: '8:30', after_minutes: 0 }, now), /ISO 8601/);
 });
 test('alarm time rejects overflow, loose formats and honours the one-minute boundary', () => {
   assert.throws(() => resolveAlarmTime({ after_minutes: 1e12 }, now), /无法识别/);
@@ -112,4 +126,49 @@ test('legacy wake templates render did placeholders empty', () => {
   messages.sections['闹钟响了'] = '记得「{{note}}」。{{did}}{{#did}}工具记录：{{did}}{{/did}}';
   const plan = { at: '2026-10-26T10:00:00.000Z', note: '读两篇文章', setAt: '2026-10-26T09:00:00.000Z', source: 'plan' as const };
   assert.equal(wakeText(plan, new Date(plan.at), 'UTC', '09:00', messages, { did: '不再显示' }), '【我的时间】记得「读两篇文章」。');
+});
+
+test('plan_next handles model empty/zero padding via real DSH tool dispatch without masking invalid args', async t => {
+  const fixedNow = new Date('2026-12-13T00:00:00.000Z');
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('plan_next', { after_minutes: 30, at: '', note: '读一篇口述。' });
+    if (idx === 1) return call('plan_next', { after_minutes: 0, at: '2026-12-13T08:30:00+08:00', note: '早上好' });
+    if (idx === 2) return call('plan_next', { after_minutes: 0, note: '孤立零分钟' });
+    if (idx === 3) return call('plan_next', { after_minutes: 10, at: '2026-12-13T08:30:00+08:00', note: '两个有效时间' });
+    if (idx === 4) return call('plan_next', { after_minutes: 0, at: null, note: 'null时间' });
+    return textResponse('好');
+  });
+  for (const tool of lifeTools({
+    planNext: (input, note) => resolveAlarmTime(input, fixedNow, 'Asia/Shanghai', { note, jitter: () => 0 }).toISOString(),
+  })) {
+    cleanup.push(ctx.tools.register(tool));
+  }
+  const agent = (await ctx.agents.create({ sessionId: SessionId('alarm-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '定个闹钟' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 5);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(msgText(0), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(msgText(1), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /正数/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /只给/);
+  assert.equal(results[4]!.data.message.isError, true);
+  assert.match(msgText(4), /must be a string/);
 });

@@ -41,11 +41,13 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
       description: 'Read recent messages in a WeChat group. Call wechat_chats first and pass the chatId verbatim; follow nextCursor in the result to page backward.',
       parameters: { chatId: { type: 'string', required: true }, limit: { type: 'integer' }, cursor: { type: 'string' } },
       output: wechatTextOutput,
-      execute: async ({ chatId, limit = 10, cursor }, context) => {
+      execute: async ({ chatId, limit: rawLimit, cursor: rawCursor }, context) => {
         if (stopped) throw new Error('微信模块已停止');
-        if (!chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
+        if (typeof chatId !== 'string' || !chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
+        const limit = (rawLimit === undefined || rawLimit === null || rawLimit === 0 ? 10 : rawLimit) as number;
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('每次可以看 1 到 20 条群消息，请改 limit。');
-        if (cursor !== undefined && (!cursor || cursor.length > 1024)) throw new Error('想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
+        const cursor = rawCursor === undefined || rawCursor === null || (typeof rawCursor === 'string' && !rawCursor.trim()) ? undefined : rawCursor;
+        if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 1024)) throw new Error('想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
         const identity = deps.target(chatId);
         return submit(identity, { chatId, limit, ...(cursor === undefined ? {} : { cursor }) }, context);
       },
@@ -57,8 +59,8 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
       output: wechatTextOutput,
       execute: async ({ chatId, messageId }, context) => {
         if (stopped) throw new Error('微信模块已停止');
-        if (!chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
-        if (!/^[A-Za-z0-9_.-]{1,64}:\d{1,20}$/.test(messageId)) throw new Error('messageId 必须是 wechat_history 返回的消息 id');
+        if (typeof chatId !== 'string' || !chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
+        if (typeof messageId !== 'string' || !/^[A-Za-z0-9_.-]{1,64}:\d{1,20}$/.test(messageId)) throw new Error('messageId 必须是 wechat_history 返回的消息 id');
         if (!deps.images) throw new Error('宿主图片存储不可用');
         const identity = deps.target(chatId);
         const entry = JSON.parse(await submit(identity, { chatId, limit: 1, imageId: messageId }, context)) as ChannelContextMessage;

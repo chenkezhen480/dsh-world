@@ -5,10 +5,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { createStickerLibrary } from '../src/ecosystem/wechat/stickerLibrary.ts';
 import { createStickerTools } from '../src/ecosystem/wechat/stickerTools.ts';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerId: 'wechat:bot', conversationId: 'family@chatroom', conversationType: 'group', conversationName: '家人' });
 const gif = (seed: string) => Buffer.concat([Buffer.from('GIF89a'), Buffer.from(seed.padEnd(16, '.'))]);
@@ -93,4 +96,117 @@ test('edit and remove work through the tools and say what they did', async t => 
   await assert.rejects(f.run('sticker_edit', { id: 'st_000000000000', name: 'x' }), /没有这个表情/);
   assert.match(await f.run('sticker_remove', { id: sticker.id }), /已移出/);
   assert.deepEqual(await f.library.list(), []);
+});
+
+test('sticker tools ignore empty/zero optional pads without clearing names or clamping limit 0 to 1, while refusing invalid edits safely', async t => {
+  const data = gif('persist-check');
+  let staged: Awaited<ReturnType<typeof stage>>;
+  const f = await fixture(t, async () => staged);
+
+  // Add 10 stickers to verify limit: 0 uses default 8 (not 1).
+  for (let i = 0; i < 10; i++) {
+    await f.library.add(gif(`seed-${i}`), { name: `名${i}`, tags: [`标${i}`, '统一'] });
+  }
+  const resDefault = await f.run('sticker_search', {});
+  const resZeroLimit = await f.run('sticker_search', { query: '', limit: 0 });
+  const resBlankQuery = await f.run('sticker_search', { query: '   ', limit: 0 });
+  assert.equal(resZeroLimit, resDefault);
+  assert.equal(resBlankQuery, resDefault);
+  assert.equal(resZeroLimit.split('\n').length, 9, 'header + 8 default items');
+  await assert.rejects(f.run('sticker_search', { limit: null }), /must be an integer/);
+  await assert.rejects(f.run('sticker_search', { limit: -1 }), /limit/);
+  await assert.rejects(f.run('sticker_search', { limit: 1.5 }), /limit|must be an integer/);
+
+  // sticker_save: name: '' or '   ' falls back to tags[0]; tags: [] still rejected cleanly
+  staged = await stage(f.stagingDir, data);
+  assert.match(await f.run('sticker_save', { chatId: 'mom', messageId: 'm.db:10', tags: ['贴贴'], name: '' }), /st_[a-f0-9]{12}「贴贴」/);
+  const secondData = gif('persist-check-2');
+  staged = await stage(f.stagingDir, secondData);
+  assert.match(await f.run('sticker_save', { chatId: 'mom', messageId: 'm.db:11', tags: ['开心'], name: '   ' }), /st_[a-f0-9]{12}「开心」/);
+  const [saved1, saved2] = (await f.library.list()).slice(-2);
+  assert.equal(saved1!.name, '贴贴');
+  assert.equal(saved2!.name, '开心');
+  staged = await stage(f.stagingDir, gif('bad-ctrl'));
+  await assert.rejects(f.run('sticker_save', { chatId: 'mom', messageId: 'm.db:12', tags: ['坏'], name: '坏\x00名' }), /名称/);
+
+  // sticker_edit: empty/whitespace name preserves existing name when editing tags; invalid edits leave index.json untouched
+  await f.run('sticker_edit', { id: saved1!.id, name: '', tags: ['新标签A', '新标签B'] });
+  let current = (await f.library.list()).find(s => s.id === saved1!.id)!;
+  assert.equal(current.name, '贴贴');
+  assert.deepEqual(current.tags, ['新标签A', '新标签B']);
+
+  await f.run('sticker_edit', { id: saved1!.id, name: '   ', tags: ['只改标'] });
+  current = (await f.library.list()).find(s => s.id === saved1!.id)!;
+  assert.equal(current.name, '贴贴');
+  assert.deepEqual(current.tags, ['只改标']);
+
+  await f.run('sticker_edit', { id: saved1!.id, name: '改名不改标' });
+  current = (await f.library.list()).find(s => s.id === saved1!.id)!;
+  assert.equal(current.name, '改名不改标');
+  assert.deepEqual(current.tags, ['只改标']);
+
+  // sticker_edit: empty tags array is treated as omitted ONLY when name carries a valid edit; invalid edits still reject safely
+  await f.run('sticker_edit', { id: saved1!.id, name: '改名带空数组', tags: [] });
+  current = (await f.library.list()).find(s => s.id === saved1!.id)!;
+  assert.equal(current.name, '改名带空数组');
+  assert.deepEqual(current.tags, ['只改标']);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: '坏\x01名', tags: [] }), /名称/);
+  staged = await stage(f.stagingDir, gif('empty-tags-save'));
+  await assert.rejects(f.run('sticker_save', { chatId: 'mom', messageId: 'm.db:13', tags: [], name: '有名字也不行' }), /标签/);
+
+  // Pure empty edits, null schema violations, and standalone/blank-name tags: [] must reject and keep persisted sticker untouched
+  for (const args of [{ id: saved1!.id, name: '' }, { id: saved1!.id, name: '   ' }]) {
+    await assert.rejects(f.run('sticker_edit', args), /name 或 tags/);
+  }
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: null }), /must be a string/);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: '不该改', tags: null }), /must be an array/);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: '坏\x01名' }), /名称/);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, tags: [] }), /标签/);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: '', tags: [] }), /标签/);
+  await assert.rejects(f.run('sticker_edit', { id: saved1!.id, name: '   ', tags: [] }), /标签/);
+  current = (await f.library.list()).find(s => s.id === saved1!.id)!;
+  assert.equal(current.name, '改名带空数组');
+  assert.deepEqual(current.tags, ['只改标']);
+});
+
+test('sticker tools handle empty/zero padding and sticker_edit tags: [] via real DSH tool dispatch', async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 10; i++) {
+    await f.library.add(gif(`dsh-${i}`), { name: `表情${i}`, tags: [`标${i}`] });
+  }
+  const target = (await f.library.list())[0]!;
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('sticker_search', { query: '', limit: 0 });
+    if (idx === 1) return call('sticker_edit', { id: target.id, name: '宿主改名', tags: [] });
+    if (idx === 2) return call('sticker_edit', { id: target.id, tags: [] });
+    return textResponse('好');
+  });
+  for (const tool of f.tools) cleanup.push(ctx.tools.register(tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('sticker-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '处理表情' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 3);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(msgText(0).split('\n').length, 9);
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.match(msgText(1), /宿主改名/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /标签/);
+  const updated = (await f.library.list()).find(s => s.id === target.id)!;
+  assert.equal(updated.name, '宿主改名');
+  assert.deepEqual(updated.tags, ['标0']);
 });

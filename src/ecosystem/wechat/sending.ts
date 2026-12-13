@@ -172,8 +172,10 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
   const chatsTool = defineTool({
     name: 'wechat_chats', description: 'List reachable WeChat contacts and groups to obtain their chatId.',
     parameters: { limit: { type: 'integer' }, offset: { type: 'integer' } }, output: wechatTextOutput,
-    execute: async ({ limit = 20, offset = 0 }) => {
+    execute: async ({ limit: rawLimit, offset: rawOffset }) => {
       if (stopped || !accountId) throw new Error('微信适配器尚未连接');
+      const limit = (rawLimit === undefined || rawLimit === null || rawLimit === 0 ? 20 : rawLimit) as number;
+      const offset = (rawOffset === undefined || rawOffset === null ? 0 : rawOffset) as number;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('limit 要填 1 到 100 的整数，offset 要填 0 或更大的整数。');
       const next = offset + limit;
       const hasMore = next < chats.length;

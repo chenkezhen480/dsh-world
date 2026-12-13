@@ -493,3 +493,55 @@ test('a send never becomes deliverable when its originating session cannot be fl
     assert.equal(await sending.poll(registration), undefined);
   } finally { off(); }
 });
+
+test('wechat_chats handles limit: 0 and offset: 0 defaults while rejecting null and invalid limits/offsets', async t => {
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, root, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('wechat_chats', { limit: 0, offset: 0 });
+    if (idx === 1) return call('wechat_chats', { limit: -1 });
+    if (idx === 2) return call('wechat_chats', { offset: null });
+    return textResponse('好');
+  });
+  const sending = createWechatSending({ ctx, file: join(root, 'outbox.sqlite'), worldId: 'test' });
+  cleanup.push(() => sending.stop());
+  await sending.poll(registration);
+  const tool = sending.tools.find(item => item.name === 'wechat_chats')!;
+  const exec = (args: object) => tool.execute(args as never, { signal: new AbortController().signal } as never) as Promise<string>;
+
+  const base = JSON.parse(await exec({}));
+  assert.deepEqual(JSON.parse(await exec({ limit: 0, offset: 0 })), base);
+  assert.deepEqual(JSON.parse(await exec({ limit: 0 })), base);
+  const pageOne = JSON.parse(await exec({ limit: 1, offset: 0 }));
+  assert.equal(pageOne.chats.length, 1);
+  assert.equal(pageOne.hasMore, true);
+
+  await assert.rejects(exec({ offset: null }), /must be an integer/);
+  await assert.rejects(exec({ limit: -1 }), /limit/);
+  await assert.rejects(exec({ limit: 101 }), /limit/);
+  await assert.rejects(exec({ offset: -1 }), /offset/);
+
+  cleanup.push(ctx.tools.register(tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('wechat-chats-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '看看微信聊天' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 3);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.deepEqual(JSON.parse(msgText(0)), base);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /limit/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /must be an integer/);
+});

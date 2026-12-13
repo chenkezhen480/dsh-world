@@ -84,10 +84,11 @@ function whole(input: Record<string, unknown>, key: string, fallback: number, mi
   return value;
 }
 /** desc and asc are the words she reaches for out of habit; refused, they cost her a step for nothing. */
-const ORDERS = new Map<unknown, 'newest' | 'oldest'>([[undefined, 'newest'], [null, 'newest'], ['newest', 'newest'], ['oldest', 'oldest'], ['desc', 'newest'], ['asc', 'oldest']]);
+const ORDERS = new Map<unknown, 'newest' | 'oldest'>([[undefined, 'newest'], [null, 'newest'], ['', 'newest'], ['newest', 'newest'], ['oldest', 'oldest'], ['desc', 'newest'], ['asc', 'oldest']]);
 /** Newest or oldest first, from what a lookup was given. */
 export function findOrder(value: unknown): 'newest' | 'oldest' {
-  const order = ORDERS.get(value);
+  const key = typeof value === 'string' && !value.trim() ? undefined : value;
+  const order = ORDERS.get(key);
   if (!order) throw new MemoryError('invalidQuery', 'order 只能是 newest 或 oldest');
   return order;
 }

@@ -52,6 +52,11 @@ export function createQqTools(deps: QqToolsDeps) {
     if (!ok) throw new Error(`只能访问 qq_chats 列出的白名单${kind === 'group' ? '群' : '私聊'}（${targetId} 不在白名单）`);
   }
 
+  const optionalText = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && !value.trim()) ? undefined : value;
+  const enumOrDefault = (value: unknown, fallback: string) => optionalText(value) ?? fallback;
+  const positiveOrDefault = (value: unknown, fallback: number) => value === undefined || value === null || value === 0 ? fallback : value;
+  const nonNegativeOrDefault = (value: unknown, fallback = 0) => value === undefined || value === null ? fallback : value;
+
   return [
     defineTool({
       name: 'qq_chats',
@@ -61,8 +66,11 @@ export function createQqTools(deps: QqToolsDeps) {
         limit: { type: 'integer' }, offset: { type: 'integer' },
       },
       output: qqTextOutput,
-      execute: async ({ kind = 'all', limit = 20, offset = 0 }) => {
+      execute: async ({ kind: rawKind, limit: rawLimit, offset: rawOffset }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
+        const kind = enumOrDefault(rawKind, 'all');
+        const limit = positiveOrDefault(rawLimit, 20) as number;
+        const offset = nonNegativeOrDefault(rawOffset, 0) as number;
         if (kind !== 'all' && kind !== 'private' && kind !== 'group') {
           throw new Error("kind 只能是 'all'、'private' 或 'group'");
         }
@@ -109,10 +117,16 @@ export function createQqTools(deps: QqToolsDeps) {
         beforeSeq: { type: 'string' },
       },
       output: qqTextOutput,
-      execute: async ({ targetId, kind = 'group', limit = 10, beforeSeq }) => {
+      execute: async ({ targetId, kind: rawKind, limit: rawLimit, beforeSeq: rawBeforeSeq }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
+        const kind = enumOrDefault(rawKind, 'group');
+        const limit = positiveOrDefault(rawLimit, 10) as number;
+        const beforeSeqRaw = optionalText(rawBeforeSeq);
+        if (beforeSeqRaw !== undefined && typeof beforeSeqRaw !== 'string') throw new Error('无效的 QQ 历史游标');
+        const beforeSeq = beforeSeqRaw;
         if (kind !== 'group' && kind !== 'private') throw new Error("kind 只能是 'group' 或 'private'");
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('limit 必须是 1 到 20 的整数');
+        if (typeof targetId !== 'string' || !targetId) throw new Error('必须提供 targetId');
         assertAllowed(kind, targetId);
         const cfg = deps.chats();
         const alias = cfg.aliases[targetId];
@@ -189,31 +203,32 @@ export function createQqTools(deps: QqToolsDeps) {
         userId: { type: 'string', description: 'Target QQ number (required for group poke: action=poke, kind=group)' },
       },
       output: qqTextOutput,
-      execute: async ({ action = 'message', kind, targetId, text, userId }) => {
+      execute: async ({ action: rawAction, kind, targetId, text, userId }) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
+        const action = enumOrDefault(rawAction, 'message');
         if (action !== 'message' && action !== 'poke' && action !== 'qzone') {
           throw new Error("action 只能是 'message'、'poke' 或 'qzone'");
         }
         if (action === 'qzone') {
-          if (!text || !text.trim()) throw new Error('发说说必须提供非空 text');
+          if (typeof text !== 'string' || !text.trim()) throw new Error('发说说必须提供非空 text');
           if (!deps.publishQzone) throw new Error('当前通道不支持发 QQ 空间说说');
           const res = await deps.publishQzone(text.trim());
           return `已发布 QQ 空间说说（tid=${res.tid || 'ok'}）。`;
         }
         if (kind !== 'group' && kind !== 'private') throw new Error("kind 必须是 'group' 或 'private'");
-        if (!targetId) throw new Error('必须提供 targetId');
+        if (typeof targetId !== 'string' || !targetId) throw new Error('必须提供 targetId');
         assertAllowed(kind, targetId);
 
         if (action === 'poke') {
           if (!deps.sendPoke) throw new Error('当前通道不支持戳一戳');
           const targetUser = kind === 'group' ? userId : targetId;
-          if (!targetUser) throw new Error('群戳一戳必须提供 userId');
+          if (typeof targetUser !== 'string' || !targetUser) throw new Error('群戳一戳必须提供 userId');
           await deps.sendPoke(kind === 'group' ? { groupId: targetId, userId: targetUser } : { userId: targetUser });
           deps.markRead(kind, targetId);
           return `已向 ${kind}:${targetId} 的 QQ ${targetUser} 发送戳一戳。`;
         }
 
-        if (!text || !text.trim()) throw new Error('发消息必须提供非空 text');
+        if (typeof text !== 'string' || !text.trim()) throw new Error('发消息必须提供非空 text');
         if (deps.activeReplyTarget?.() === `${kind}:${targetId}`) {
           return '这一轮就是由当前 QQ 会话叫醒的：请直接把要说的话写在最终回复里，系统会自动投递，不要再用 qq_send 发往当前会话，以免重复发送两条。';
         }

@@ -66,7 +66,7 @@ export function createAudioBackend(deps: { worldDir: string; roomDir: string; co
   const reports = join(deps.worldDir, 'senses', 'listen_song');
   const roots = [deps.roomDir, ...(cfg.musicDir ? [resolve(cfg.musicDir)] : [])];
   async function file(path: string, allowed: string[], audio = false): Promise<string> {
-    if (!path.trim() || /^[a-z]+:\/\//i.test(path)) throw new Error('请指定本地文件');
+    if (typeof path !== 'string' || !path.trim() || /^[a-z]+:\/\//i.test(path)) throw new Error('请指定本地文件');
     const target = await realpath(isAbsolute(path) ? path : resolve(deps.roomDir, path));
     const realRoots = await Promise.all(allowed.map(root => realpath(root).catch(() => undefined)));
     if (!realRoots.some(root => root && insideDir(root, target))) throw new Error('文件不在她的房间或允许的音乐目录内');

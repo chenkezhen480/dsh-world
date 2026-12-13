@@ -20,20 +20,23 @@ function randomJitter(): number {
   return draw < 1 ? -(0.08 + draw * 0.07) : 0.08 + (draw - 1) * 0.07;
 }
 export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC', { note = '', jitter = randomJitter }: { note?: string; jitter?: () => number } = {}): Date {
-  if ((input.at === undefined) === (input.after_minutes === undefined)) throw new Error('请只给 at 或 after_minutes 其中一个');
+  // Some model routes pad the omitted optional field with "" or 0 when calling plan_next.
+  const at = input.at == null ? undefined : typeof input.at === 'string' ? (input.at.trim() || undefined) : input.at;
+  const afterMinutes = input.after_minutes == null || (input.after_minutes === 0 && at !== undefined) ? undefined : input.after_minutes;
+  if ((at === undefined) === (afterMinutes === undefined)) throw new Error('请只给 at 或 after_minutes 其中一个');
   let target: Date;
-  if (input.at !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}`);
-    target = new Date(input.at);
+  if (at !== undefined) {
+    if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}`);
+    target = new Date(at);
   } else {
-    const minutes = input.after_minutes!;
-    if (!Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数');
+    const minutes = afterMinutes!;
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数');
     target = new Date(now.getTime() + minutes * 60_000);
   }
-  if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${input.at ?? input.after_minutes}`);
+  if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${at ?? afterMinutes}`);
   if (target.getTime() - now.getTime() < MIN_ALARM_MS) throw new Error('闹钟至少要定在 1 分钟之后');
-  if (input.after_minutes !== undefined && input.after_minutes >= 20 && ![clockInNote, durationInNote, timeSensitive, cookingCheck].some(pattern => pattern.test(note))) {
-    const adjusted = new Date(target.getTime() + Math.round(input.after_minutes * MIN_ALARM_MS * jitter()));
+  if (afterMinutes !== undefined && afterMinutes >= 20 && ![clockInNote, durationInNote, timeSensitive, cookingCheck].some(pattern => pattern.test(note))) {
+    const adjusted = new Date(target.getTime() + Math.round(afterMinutes * MIN_ALARM_MS * jitter()));
     if (Number.isFinite(adjusted.getTime())) return adjusted;
   }
   return target;
