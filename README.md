@@ -155,6 +155,22 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 
 外部生态的代码统一放在 [`src/ecosystem/`](src/ecosystem/README.md)：`wechat/`、`qq-native/`（`qq/` 里是配套的控制台接口）、`shared/`（通用身份协议、群会话路由与消息出口）、`bridge/`、`computer/`。核心记忆、人设和生活线保持独立。微信原生发送引擎单独适用非商业许可，详见该模块的许可说明。
 
+### 感官与表达：听歌
+
+在概览的「健康」栏开启听歌（默认关闭）。她在家可以用 `open_tool_group` 打开 `listen_song`，再使用 `listen_scan`、`listen_view`；配置 Demucs 后另有 `listen_stems`、`listen_segments`。这些工具提供音频测量，不等于直接听见声音，不自动下载歌曲，也不生成语音。关闭会取消本世界的分析任务，保留已经生成的报告。
+
+需要本机 Python 和 FFmpeg。Python 安装 `src/senses/listen_song/python/requirements.txt` 中的依赖，例如 `python -m pip install -r requirements.txt`（Linux/macOS 通常用 python3）。默认从 PATH 寻找 Python 与 FFmpeg；也可在 world 的插件配置中指定：
+
+```yaml
+listen:
+  python: /path/to/python
+  ffmpeg: /path/to/ffmpeg
+  musicDir: /path/to/music
+  # demucsPython: /path/to/demucs/python
+```
+
+音源只从她的房间或明确配置的音乐目录读取，报告保存在该世界的 `senses/listen_song/`。Demucs 环境需要另行安装，首次使用可能下载模型权重。分析脚本来自 #130，保留原许可；独立歌架界面不属于本次接入。
+
 ## 世界控制台
 
 DSH 设置里的「世界控制台」：

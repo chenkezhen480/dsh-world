@@ -1,0 +1,2 @@
+# 可选；可装在独立 Python 环境，并通过 demucsPython 指定。
+demucs
