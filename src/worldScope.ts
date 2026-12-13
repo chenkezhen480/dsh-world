@@ -28,13 +28,21 @@ export function admit(inWorld: InWorld | undefined, agent: Agent): Agent {
   return agent;
 }
 
-/** The same scope check controls step admission and execution; older hosts ignore the registration condition. */
+/** Check the same world scope when the host lists a tool and when the model calls it. */
 export function registerScopedTool(agent: Agent, tool: ToolDefinition, inside: () => boolean, left?: () => void): () => void {
-  const register: (definition: ToolDefinition, options?: { when(): boolean }) => () => void = agent.ctx.tools.register.bind(agent.ctx.tools);
-  return register({ ...tool, execute: (args, exec) => {
+  const tools = agent.ctx.tools;
+  const guarded: ToolDefinition = { ...tool, execute: (args, exec) => {
     if (!inside()) { left?.(); throw new OutsideWorldError(); }
     return tool.execute(args, exec);
-  } }, { when: inside });
+  } };
+  if ('setRoot' in tools && 'include' in tools && typeof tools.include === 'function') {
+    return tools.include({
+      get: (name: string) => name === guarded.name && inside() ? guarded : undefined,
+      getAll: () => inside() ? [guarded] : [],
+    });
+  }
+  const register: (definition: ToolDefinition, options?: { when(): boolean }) => () => void = tools.register.bind(tools);
+  return register(guarded, { when: inside });
 }
 
 export function syncBetweenSteps(ctx: Context, sync: (agent: Agent) => void): () => void {

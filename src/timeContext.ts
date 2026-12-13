@@ -18,6 +18,8 @@ const HOST_SAMPLE = /^Time sampled(?: while preparing turn \d+, step \d+)?:\s*(\
 const HOLIDAY_REGIONS = new Map([['Asia/Shanghai', 'CN'], ['Asia/Taipei', 'TW']]);
 const NOTICE_NOTE = '这是当前时间，不是消息的发送时间。';
 const UNHURRIED = '我的时间没有限制，不用着急做什么。';
+const REMINDER_OPEN = '<system-reminder>\n';
+const REMINDER_CLOSE = '\n</system-reminder>';
 const weekdayName = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', weekday: 'long' });
 let holidayCache: { key: string; names: string[] } | undefined;
 
@@ -73,14 +75,16 @@ export function createTimeNoticeMessage(now: Date, timeZone: string): UserMessag
 /** Rewrite the host's sampled time in the configured world zone while keeping its message ID and source. */
 export function createTimeNotice(timeZone?: string): (message: UserMessage) => UserMessage {
   return message => {
-    const source = message.source as UserMessage['source'] & { plugin?: string; sections?: readonly { name: string; text: string }[] };
+    const source = message.source as UserMessage['source'] & { plugin?: string; sections?: readonly { name: string; text?: string }[] };
     if (!isTimeContextSource(source)) return message;
     const [block] = message.content;
     if (message.content.length !== 1 || block?.type !== 'text') return message;
-    const sample = parseHostTimeSample(block.text);
+    const wrapped = block.text.startsWith(REMINDER_OPEN) && block.text.endsWith(REMINDER_CLOSE);
+    const sample = parseHostTimeSample(wrapped ? block.text.slice(REMINDER_OPEN.length, -REMINDER_CLOSE.length) : block.text);
     if (!sample) return message;
     const text = formatTimeNotice(sample.now, timeZone || sample.zone || 'UTC');
-    const sections = source.sections?.map(section => section.name === 'time-context' ? { ...section, text } : section);
-    return { ...message, content: [{ ...block, text }], source: sections ? { ...source, sections } : source };
+    const sections = source.sections?.map(section => section.name === 'time-context' && 'text' in section ? { ...section, text } : section);
+    const rendered = wrapped ? REMINDER_OPEN + text + REMINDER_CLOSE : text;
+    return { ...message, content: [{ ...block, text: rendered }], source: sections ? Object.assign({}, source, { sections }) : source };
   };
 }

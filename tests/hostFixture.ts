@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { Context } from '@deepseek-ai/cordis';
 import Agents from '@deepseek-ai/dsh-agent';
 import Loop from '@deepseek-ai/dsh-agent-loop';
-import Sessions from '@deepseek-ai/dsh-session';
+import * as sessionHost from '@deepseek-ai/dsh-session';
 import Projections from '@deepseek-ai/dsh-session-projection';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
@@ -22,14 +22,26 @@ export async function hostFixture(t: TestContext, stream: (request: GenerateOpti
   const ctx = new Context();
   const cleanup: (() => Promise<unknown> | unknown)[] = [];
   t.after(async () => { try { for (const stop of cleanup.reverse()) await stop(); await ctx.fiber.dispose(); } finally { await rm(root, { recursive: true, force: true }); } });
-  ctx.plugin(Sessions); ctx.plugin(Projections); ctx.plugin(Agents); ctx.plugin(SystemPrompt, { ...(options.personaPrefix === undefined ? {} : { personaPrefix: options.personaPrefix }), ...(options.includeHarnessIdentity === undefined ? {} : { includeHarnessIdentity: options.includeHarnessIdentity }) }); ctx.plugin(Tools); ctx.plugin(LlmRuntime);
+  const sessionStore = '@deepseek-ai/dsh-session-store';
+  const sessions = 'default' in sessionHost ? sessionHost.default : (await import(sessionStore)).default;
+  await ctx.plugin(sessions).await();
+  await ctx.plugin(LlmRuntime).await();
   const storage = ctx.plugin(persistence, { root: join(root, 'sessions'), compression: 'none' });
   await storage.await();
-  if ('resolve' in ctx.tools) {
-    const executor = '@deepseek-ai/dsh-tool-executor-native';
+  if (!('default' in sessionHost)) {
+    const sessionData = '@deepseek-ai/dsh-session-data-persisted';
+    await ctx.plugin((await import(sessionData)).default).await();
+  }
+  await ctx.plugin(Projections).await();
+  await ctx.plugin(Agents).await();
+  await ctx.plugin(SystemPrompt, { ...(options.personaPrefix === undefined ? {} : { personaPrefix: options.personaPrefix }), ...(options.includeHarnessIdentity === undefined ? {} : { includeHarnessIdentity: options.includeHarnessIdentity }) }).await();
+  await ctx.plugin(Tools).await();
+  const hasRegistry = 'setRoot' in ctx.tools;
+  if (hasRegistry || 'resolve' in ctx.tools) {
+    const executor = hasRegistry ? '@deepseek-ai/dsh-tool-registry-native' : '@deepseek-ai/dsh-tool-executor-native';
     await ctx.plugin(await import(executor)).await();
   }
-  await ctx.plugin(Loop, { agents: [], maxParallelToolCalls: 10 }).await();
+  await ctx.plugin(Loop, { maxParallelToolCalls: 10 }).await();
   class Adapter extends LlmAdapter {
     override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 1048576 }, defaultMaxTokens: 4096 }; }
     override stream(request: GenerateOptions) { return stream(request); }

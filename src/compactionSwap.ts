@@ -55,6 +55,13 @@ function backupBeside(file: string): string {
   return backup;
 }
 
+/** The host editor can write either existing patch and does not expose the selected layer. */
+function backupPresetPatches(profileDir: string, homeDir?: string): string[] {
+  const patches = new Set([join(profileDir, 'cordis.patch.yml')]);
+  if (homeDir) patches.add(join(homeDir, 'cordis.patch.yml'));
+  return [...patches].filter(file => existsSync(file)).map(backupBeside);
+}
+
 /**
  * Replaces the profile's stock compaction row with `dsh-world/compaction`, the same edit as
  * `scripts/enable-tool-free-compaction.ps1`: a bundle patch cannot do it, because the stock row is written out in the
@@ -128,13 +135,12 @@ export function compactionPresetOverride(editor: ConfigEditor, id: string, profi
 }
 
 /** Return the inherited value through DSH's editor so it removes the profile override. */
-export async function restoreCompactionPreset(editor: ConfigEditor, id: string, profileDir: string): Promise<void> {
+export async function restoreCompactionPreset(editor: ConfigEditor, id: string, profileDir: string, homeDir?: string): Promise<void> {
   const row = overriddenCompactionPreset(editor, id);
   if (!row || !Array.isArray(plugins(row.inherited))) throw new Error(`预设 ${id} 没有可还原的压缩覆盖`);
-  const file = join(profileDir, 'cordis.patch.yml');
   await editor.edit(row.entry, (raw, inherited) => {
     if (!isDeepStrictEqual(raw, row.override) || !Array.isArray(plugins(inherited))) throw new Error(`预设 ${id} 已变化，请刷新后再试`);
-    backupBeside(file);
+    backupPresetPatches(profileDir, homeDir);
     return inherited;
   });
 }
@@ -143,40 +149,57 @@ export async function restoreCompactionPreset(editor: ConfigEditor, id: string, 
 // DSH then refuses to mount that whole preset, so no session using it can be resumed.
 const RETIRED = '@deepseek-ai/dsh-tool-subagent-control/list-agents';
 const isRetired = (row: Row) => row.name === RETIRED;
-/** The copied preset without the rows DSH itself no longer ships, or undefined when there is nothing to drop; the input is not changed. */
-export function dropRetiredRows(config: unknown, inherited: unknown): unknown {
-  if (rowsWhere((inherited as { plugins?: unknown } | undefined)?.plugins, isRetired).length) return undefined;
-  const next = structuredClone(config) as { plugins?: unknown };
-  return removeRows(next?.plugins, isRetired) ? next : undefined;
+const renamedTools = [
+  ['@deepseek-ai/dsh-tool-office', '@deepseek-ai/dsh-tool-document'],
+  ['@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-registry-native'],
+  ['@deepseek-ai/dsh-tool-executor-ptc', '@deepseek-ai/dsh-tool-registry-ptc'],
+] as const;
+
+function migratePreset(config: unknown, inherited: unknown): { config: unknown; changes: string[] } | undefined {
+  const stock = plugins(inherited);
+  if (!Array.isArray(stock)) return undefined;
+  const changes: string[] = [];
+  const next = structuredClone(config);
+  const rows = plugins(next);
+  const names = new Set(rowsWhere(stock, row => typeof row.name === 'string').map(row => row.name));
+  if (!names.has(RETIRED) && removeRows(rows, isRetired)) changes.push(RETIRED);
+  for (const [from, to] of renamedTools) {
+    if (names.has(from) || !names.has(to)) continue;
+    for (const row of rowsWhere(rows, row => row.name === from)) {
+      row.name = to;
+      changes.push(`${from} → ${to}`);
+    }
+  }
+  return changes.length ? { config: next, changes } : undefined;
 }
 const presetId = (entry: ConfigEntry) => String((entry.options.config as { id?: unknown } | undefined)?.id ?? entry.options.id);
 /**
- * On every start, drops the retired rows from each preset copied into the profile, with a backup of the profile patch
- * first. Only a row DSH no longer ships beneath the copy goes, so the same copy on DSH 0.2.1 is left alone. The editor
- * reloads the row; sessions that already failed to resume come back after a DSH restart.
+ * Repair known retired or renamed rows in copied presets, guided by the host preset beneath each copy.
  */
-export async function repairCopiedPresets(deps: { editor: ConfigEditor; profileDir: string; report(message: string): void }): Promise<void> {
+export async function repairCopiedPresets(deps: { editor: ConfigEditor; profileDir: string; homeDir?: string; report(message: string): void }): Promise<void> {
   const repaired: string[] = [];
-  let backup = '（原来没有 cordis.patch.yml）';
+  const changes = new Set<string>();
+  let backups: string[] | undefined;
+  const backupText = () => backups?.length ? backups.join('、') : '无';
   try {
-    const broken = (deps.editor.configuration?.() ?? []).filter(({ entry, inherited }) => entry.options.name === PRESET && dropRetiredRows(entry.options.config, inherited) !== undefined);
+    const broken = (deps.editor.configuration?.() ?? []).filter(({ entry, inherited }) => entry.options.name === PRESET && migratePreset(entry.options.config, inherited));
     if (!broken.length) return;
-    const file = join(deps.profileDir, 'cordis.patch.yml');
-    if (existsSync(file)) backup = backupBeside(file);
     for (const { entry } of broken) {
       await deps.editor.edit(entry, (raw, inherited) => {
-        const next = dropRetiredRows(raw, inherited);
+        const next = migratePreset(raw, inherited);
         if (next === undefined) throw new Error(`预设 ${presetId(entry)} 在写入前变了`);
-        return next;
+        backups ??= backupPresetPatches(deps.profileDir, deps.homeDir);
+        for (const change of next.changes) changes.add(change);
+        return next.config;
       });
       repaired.push(presetId(entry));
     }
   } catch (error) {
     const done = repaired.length ? `已修好预设 ${repaired.join('、')}；` : '';
-    deps.report(`${done}没能删掉 profile 预设里 DSH 已不再提供的 list-agents 那一行：${error instanceof Error ? error.message : String(error)}。用这个预设的会话会打不开，可以退出 DSH 后在 cordis.patch.yml 里手动删掉 ${RETIRED} 那一行（原文件备份在 ${backup}）。`);
+    deps.report(`${done}没能迁移 profile 预设里的旧插件配置：${error instanceof Error ? error.message : String(error)}。可以退出 DSH 后在 cordis.patch.yml 中核对预设配置（备份：${backupText()}）。`);
     return;
   }
-  deps.report(`已从 profile 里的预设 ${repaired.join('、')} 删掉 DSH 已不再提供的 list-agents 那一行（原文件备份在 ${backup}）。重启 DSH 后，用这个预设的会话就能正常打开。`);
+  deps.report(`已迁移 profile 里的预设 ${repaired.join('、')}（${[...changes].join('、')}，备份：${backupText()}）。重启 DSH 后生效。`);
 }
 
 /**

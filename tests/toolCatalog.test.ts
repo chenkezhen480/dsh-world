@@ -6,6 +6,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
 import { createToolCatalog, offerToolGroup } from '../src/toolCatalog.ts';
+import { registerScopedTool } from '../src/worldScope.ts';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 
 const user = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
@@ -21,6 +22,19 @@ const toolCall = (name: string, id: string, args: Record<string, unknown> = {}) 
   yield { type: 'block-end' as const, index: 0, block };
   yield { type: 'finish' as const, reason: { kind: 'tool-calls' as const } };
 };
+
+test('a registered tool leaves the next model request while its scope condition is false', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
+  if (!('resolve' in ctx.tools) && !('setRoot' in ctx.tools)) return t.skip('host predates conditional tool declarations');
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('scope-condition'), agentOptions: { provider: 'test', model: 'test' } });
+  let inside = true;
+  cleanup.push(registerScopedTool(agent, textTool('world_only'), () => inside));
+  agent.followup(user('inside')); await agent.whenIdle();
+  inside = false;
+  agent.followup(user('outside')); await agent.whenIdle();
+  assert.deepEqual(requests.map(request => request.tools?.some(tool => tool.name === 'world_only') ?? false), [true, false]);
+});
 
 test('in-turn compaction keeps opened tools working until turn end, re-opening preserves across turns, and failed compaction leaves them open', async t => {
   const requests: GenerateOptions[] = [];

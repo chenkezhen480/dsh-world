@@ -1,3 +1,16 @@
+import * as sessionHost from '@deepseek-ai/dsh-session';
+import type { PluginRecord, PluginRecordMap, PluginRecordType, Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session';
+
+interface SessionRecords {
+  appendPluginRecord<K extends Extract<keyof PluginRecordMap, PluginRecordType>>(session: Session, type: K, data: NoInfer<PluginRecordMap[K]>): SessionSeq;
+  pluginRecordOf(event: SessionEvent): PluginRecord | undefined;
+}
+
+// DSH 0.3 moved the record helpers from the session contract to the store plugin.
+const sessionStorePackage = '@deepseek-ai/dsh-session-store';
+const records = ('appendPluginRecord' in sessionHost ? sessionHost : await import(sessionStorePackage)) as SessionRecords;
+export const { appendPluginRecord, pluginRecordOf } = records;
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     'agent-preset/selected': { agentPreset: string };
@@ -32,4 +45,3 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-reply-nudge': { kind: 'dsh-world-reply-nudge' };
   }
 }
-export {};
