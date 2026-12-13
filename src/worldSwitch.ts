@@ -8,7 +8,7 @@ import { DEFAULT_SELF_MAX_CHARS, validMaxChars } from './self.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from './wiki.ts';
 import type { InboxMode } from './ecosystem/inbox/inbox.ts';
 
-interface WorldSettings { running: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -43,6 +43,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
   const running = stored ? stored.running === true : hasLife;
   let settings: WorldSettings = {
     running,
+    ...(stored?.listenEnabled === true ? { listenEnabled: true } : {}),
     ...(stored?.started === true || running || hasLife ? { started: true } : {}),
     ...(typeof stored?.resumeAt === 'number' && Number.isSafeInteger(stored.resumeAt) && stored.resumeAt > 0 ? { resumeAt: stored.resumeAt } : {}),
     ...(typeof stored?.dailyBudget === 'number' ? { dailyBudget: stored.dailyBudget } : {}),
@@ -183,12 +184,13 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     inboxEnabled: () => settings.inboxEnabled === true,
     /** Her life in the cottage (the cottage tool and its news): off until someone turns it on. */
     cottageEnabled: () => settings.cottageEnabled === true,
-    setModules(next: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
-      const { wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
+    listenEnabled: () => settings.listenEnabled === true,
+    setModules(next: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
+      const { listenEnabled, wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
       const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true;
       // Turning on both computer switches now must not look like a legacy inbox on the next start.
       const inbox = next.inbox ?? settings.inboxEnabled ?? (computer && desktop ? false : undefined);
-      save({ ...rest, wechatEnabled: wechat, ...(inbox === undefined ? {} : { inboxEnabled: inbox }), ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
+      save({ ...rest, ...((next.listen ?? listenEnabled) ? { listenEnabled: true } : {}), wechatEnabled: wechat, ...(inbox === undefined ? {} : { inboxEnabled: inbox }), ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
     },
     /** Her evening look back and her morning wake when nothing is pending; the configured `fallbackWakeTime` is the morning's default. */
     reviewTime: () => settings.reviewTime ?? DEFAULT_REVIEW_TIME,

@@ -12,6 +12,7 @@ const HOME_TOOLS = ['keep_photo', 'list_photos', 'forget_photo'];
 export interface HomeTools {
   tools(agent: Agent): readonly ToolDefinition[];
   computer?(agent: Agent): readonly ToolDefinition[];
+  listen?(agent: Agent): readonly ToolDefinition[];
   revision(): string;
 }
 
@@ -68,8 +69,12 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
         if (revision !== undefined && extras.get(agent)?.revision !== revision) {
           dropExtras(agent);
           const computer = deps.extras!.computer?.(agent) ?? [];
+          const listen = deps.extras!.listen?.(agent) ?? [];
           const done = register(agent, deps.extras!.tools(agent));
-          try { if (computer.length) done.push(offerToolGroup(deps.catalog, agent, 'computer', computer, homeAllowed)); }
+          try {
+            if (computer.length) done.push(offerToolGroup(deps.catalog, agent, 'computer', computer, homeAllowed));
+            if (listen.length) done.push(offerToolGroup(deps.catalog, agent, 'listen_song', listen, () => homeAllowed() && (deps.extras!.listen?.(agent).length ?? 0) > 0));
+          }
           catch (error) { undo(done); throw error; }
           extras.set(agent, { revision, done }); changed = true;
         }
