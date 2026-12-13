@@ -165,3 +165,17 @@ test('retained WeChat words keep only their delivery status in the reloaded memo
   assert.ok(text.includes('"sent":"发出 1/2，第 2 条不明，后面的没发"'));
   assert.doesNotMatch(text, /只说一次/);
 });
+
+test('legacy blank records do not consume recent turn or page slots', async t => {
+  const { store, history } = await setup(t);
+  await store.commitRecords([
+    record('old', { occurredAt: '2026-10-20T00:00:00.000Z', content: '  原文\n' }),
+    record('user-only', { turnId: 'blank-turn', role: 'user', sourceSeq: 1, occurredAt: '2026-10-21T00:00:00.000Z' }),
+    ...Array.from({ length: 140 }, (_, i) => record('blank' + i, { turnId: 'blank-turn', sourceSeq: i + 2, content: ' \t\n\u3000\ufeff' })),
+  ]);
+  const page = await store.readPage({ limit: 1 });
+  assert.equal(page.records[0]?.recordId, 'user-only');
+  assert.ok(page.nextCursor);
+  assert.equal((await store.readPage({ limit: 1, before: page.nextCursor })).records[0]?.content, '  原文\n');
+  assert.deepEqual((await history.loadRecentTurns(1)).map(turn => turn.messages.map(message => message.recordId)), [['old']]);
+});

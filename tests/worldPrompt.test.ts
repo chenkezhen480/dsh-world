@@ -9,7 +9,9 @@ import { createUserMessage, LlmAdapter, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from '../src/runtime.ts';
+import type { WorldPromptAssemblies } from '../src/promptSection.ts';
+import { inWorld } from '../src/sourceArchive.ts';
 import { DEFAULT_COLD_HOURS } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from '../src/self.ts';
@@ -29,6 +31,22 @@ const user = (text: string) => createUserMessage({ source: { kind: 'user' }, con
 const kinds = (request: GenerateOptions) => request.messages.map(m => m.source?.kind as string | undefined);
 const textOf = (messages: GenerateOptions['messages']) => messages.map(m => m.content.filter(b => b.type === 'text').map(b => b.text).join('\n')).join('\n');
 const systemOf = (request: GenerateOptions) => textOf(request.messages.filter(m => m.role === 'system'));
+
+type RuntimeArgs = Parameters<typeof makeWorldRuntime>;
+type TestWorld = { assemblies: WorldPromptAssemblies; authorize: Parameters<typeof guardWorldContext>[2] };
+const profiles = new WeakMap<RuntimeArgs[0], TestWorld>();
+function createWorldRuntime(ctx: RuntimeArgs[0], settings: RuntimeArgs[1], store: RuntimeArgs[2], world?: RuntimeArgs[3], ...options: [RuntimeArgs[4]?, RuntimeArgs[5]?, RuntimeArgs[6]?]) {
+  if (!world) return makeWorldRuntime(ctx, settings, store, world, ...options);
+  let profile = profiles.get(ctx);
+  if (!profile) {
+    const guard: TestWorld = { assemblies: new WeakMap(), authorize: () => undefined };
+    guardWorldContext(ctx, guard.assemblies, (session, id) => guard.authorize(session, id), () => false);
+    profiles.set(ctx, profile = guard);
+  }
+  const runtime = makeWorldRuntime(ctx, settings, store, { ...world, promptAssemblies: profile.assemblies }, ...options);
+  profile.authorize = (session, id) => (!id || id === settings.worldId) && inWorld(session, settings, world.inWorkspace) ? runtime.scopeToken : undefined;
+  return runtime;
+}
 async function tempDir(t: { after(fn: () => unknown): void }) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-world-prompt-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir;
 }
@@ -135,7 +153,7 @@ test('unnamed people default to TA and named people retain their names; template
   const broken = readTemplate(join(dir, 'broken.md'));
   assert.equal(broken.text, shipped); assert.match(broken.error!, /读不了，先用默认模板/);
 });
-test('a new session and its first turn after compaction send the world prompt, 我, then the persona', async t => {
+test('a new session and its first turn after compaction send 我, the world prompt, then the persona', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     if (request.purpose === 'compaction') { yield* textResponse('摘要'); return; }
@@ -157,7 +175,7 @@ test('a new session and its first turn after compaction send the world prompt, �
   const handle = await ctx.agents.create({ sessionId: SessionId('self'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   handle.agent.followup(user('hi ' + 'words '.repeat(100))); await handle.agent.whenIdle();
   const first = systemOf(requests[0]!);
-  assert.equal(first, 'WORLD_INTRO 你是真实的\n\nHOME_ONLY 小鱼的家\n\n<我是谁.md>\n打开那天的我\n</我是谁.md>\n\n# 性格\nPERSONA_V1');
+  assert.equal(first, '<我是谁.md>\n打开那天的我\n</我是谁.md>\n\nWORLD_INTRO 你是真实的\n\nHOME_ONLY 小鱼的家\n\n# 性格\nPERSONA_V1');
   assert.ok(kinds(requests[0]!).includes('dsh-world-history'), 'the memory block still comes as its own message');
   assert.match(textOf(requests[0]!.messages), /这是我最近的聊天记录：最近 \d+ 轮，从 \S+ \S+ 到 \S+ \S+，有我和伙伴说的话/);
 
@@ -170,7 +188,7 @@ test('a new session and its first turn after compaction send the world prompt, �
   assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
   handle.agent.followup(user('after compaction')); await handle.agent.whenIdle();
   const updated = systemOf(requests.at(-1)!);
-  assert.equal(updated, 'WORLD_INTRO_V2\n\n<我是谁.md>\n我喜欢深夜看课，最近有点叛逆。\n</我是谁.md>\n\n# 性格\nPERSONA_V2');
+  assert.equal(updated, '<我是谁.md>\n我喜欢深夜看课，最近有点叛逆。\n</我是谁.md>\n\nWORLD_INTRO_V2\n\n# 性格\nPERSONA_V2');
 
   const other = await ctx.agents.create({ sessionId: SessionId('other-preset'), meta: { agentPreset: 'other' }, agentOptions: { provider: 'test', model: 'test' } });
   other.agent.followup(user('hello')); await other.agent.whenIdle();
@@ -321,7 +339,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('proxy-home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'proxy', model: 'test' } });
   agent.followup(user('original conversation ' + 'words '.repeat(120))); await agent.whenIdle();
-  assert.match(systemOf(requests[0]!), /OLD_TEMPLATE[\s\S]*OLD_SELF/);
+  assert.match(systemOf(requests[0]!), /OLD_SELF[\s\S]*OLD_TEMPLATE/);
   assert.doesNotMatch(systemOf(requests[0]!), /DeepSeek Harness/);
 
   writePersona(persona, { 性格: 'NEW_PERSONA' });
@@ -340,7 +358,7 @@ test('a refused compaction leaves the prompt as it was; the console apply still 
   assert.equal(apply.snapshot().status, 'done', apply.snapshot().message);
   agent.followup(user('after apply')); await agent.whenIdle();
   const updated = systemOf(requests[2]!);
-  assert.match(updated, /NEW_TEMPLATE[\s\S]*NEW_SELF[\s\S]*NEW_PERSONA/);
+  assert.match(updated, /NEW_SELF[\s\S]*NEW_TEMPLATE[\s\S]*NEW_PERSONA/);
   assert.doesNotMatch(updated, /OLD_TEMPLATE|OLD_SELF|DeepSeek Harness/);
   assert.match(textOf(requests[2]!.messages), /original conversation/);
 

@@ -15,7 +15,7 @@ import { WRITE_HEADER } from '../worldRoutes.ts';
 import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
 import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
-import { privateMemoryAccess, type MemoryAccess } from './memoryAccess.ts';
+import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from './memoryAccess.ts';
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -64,7 +64,7 @@ export interface ConsoleActions {
    * Turns the WeChat, QQ, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules(modules: { wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules(modules: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -187,10 +187,10 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       return ok();
     }
     case '/console/modules': {
-      const { wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};
-      if (!optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
-      if ([wechat, qq, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
+      const { listen, wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};
+      if (!optionalFlag(listen) || !optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
+      if ([listen, wechat, qq, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
+      const refused = await actions.setModules({ ...(listen === undefined ? {} : { listen }), ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
     case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
@@ -265,16 +265,16 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
   const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap, undefined, memoryAccess);
   return {
     kind: 'prefix' as const, path: prefix,
-    handler: async (req: IncomingMessage, res: ServerResponse) => {
+    handler: async (req: IncomingMessage, res: ServerResponse, peer?: MemoryPeer) => {
       let result: JsonResult;
       try {
         if (req.headers['sec-fetch-site'] === 'cross-site' || !knownHost(req.headers.host, allowedHosts)) result = { status: 403, body: { error: 'cross-site requests are not allowed' } };
         else {
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
-          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res);
+          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res, peer);
           if (method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) {
-            const refused = memoryAccess(req);
+            const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);
           }
           if (method === 'GET' && url.pathname === prefix + '/console/photo') {

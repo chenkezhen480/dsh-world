@@ -18,7 +18,7 @@ function bridgePost(path: string, bridge: () => Bridge | undefined, allowedHosts
     return action(current, req);
   }
   return {
-    kind: 'exact' as const, path,
+    kind: 'exact' as const, path, auth: 'anonymous' as const,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       let result: JsonResult;
       try { result = await handle(req); }

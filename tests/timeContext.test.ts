@@ -7,7 +7,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
-import { formatTimeContext, isTimeContextSource, isTimeNotice, parseHostTimeSample } from '../src/timeContext.ts';
+import { createTimeNotice, formatTimeContext, isTimeContextSource, isTimeNotice, parseHostTimeSample } from '../src/timeContext.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 test('request time is exactly two lines in the configured zone', () => {
@@ -117,6 +117,17 @@ test('time helpers detect sources, parse host samples, and match legacy and new 
   assert.equal(parsedShort.zone, undefined);
   assert.equal(parseHostTimeSample('hello world'), undefined);
 
+});
+
+test('a wrapped DSH time sample is localized without losing its reminder envelope', () => {
+  const input = 'Time sampled: 2026-11-30T15:11:51Z[UTC]';
+  const source = { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: input }] };
+  const message = createUserMessage({ source: source as never, content: [{ type: 'text', text: `<system-reminder>\n${input}\n</system-reminder>` }] });
+  const rewritten = createTimeNotice('Asia/Seoul')(message);
+  const notice = '现在是 2026-12-01T00:11:51+09:00（Asia/Seoul）。今天是星期二。这是当前时间，不是消息的发送时间。我的时间没有限制，不用着急做什么。';
+  assert.equal(rewritten.id, message.id);
+  assert.deepEqual(rewritten.content, [{ type: 'text', text: `<system-reminder>\n${notice}\n</system-reminder>` }]);
+  assert.deepEqual(rewritten.source, { ...source, sections: [{ name: 'time-context', text: notice }] });
 });
 
 test('runtime injects fallback time only at the start of a request, including alarms', async t => {

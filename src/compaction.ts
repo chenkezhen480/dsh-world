@@ -2,14 +2,14 @@ import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import type {} from '@deepseek-ai/dsh-agent-loop';
 import { CompactionEngine, ManualCompactionError, isCompactCheckpointSource, type CompactionAgentContext, type CompactionResult, type CompactionTrigger, type ManualCompactAgentContext } from '@deepseek-ai/dsh-compaction';
-import type { CommandId } from '@deepseek-ai/dsh-commands/brand';
+import type { CommandId } from '@deepseek-ai/dsh-commands';
 import { BlockAssembler, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, createUserMessage, type ContentBlock, type LlmFailure, type Message, type TokenUsage } from '@deepseek-ai/dsh-llm';
-import { appendPluginRecord, type Session, type SessionSeq } from '@deepseek-ai/dsh-session';
+import type { Session, SessionSeq } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-token-meter';
 import { visibleText } from './archive.ts';
 import { assertNoActiveCompaction, compactSurfaceRegion, selectWholeRange, type RegionAgent, type RegionDependencies, type SummaryResult } from './compactionRegion.ts';
 import { formatTimeContext, isTimeContextSource } from './timeContext.ts';
-import './hostContract.ts';
+import { appendPluginRecord } from './hostContract.ts';
 
 const summaryInstruction = [
   '现在暂停对话，改为执行上下文压缩：把上面这段会话中双方的交流整理成一段精炼的中文摘要，供你之后接着对话使用。',
@@ -24,7 +24,7 @@ const leadEcho = /^以下是此前交流的摘要[^：:]{0,40}[：:]\s*/;
 const checkpointLead ='以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：';
 // Re-injected after every successful compaction by the memory runtime (her mood snapshots, gone since 0.8.4, only linger in
 // older sessions); replayed only as cacheable prefix.
-export const injectedSources: ReadonlySet<string> = new Set(['time-context', 'dsh-world-history', 'dsh-world-mood', 'dsh-world-elsewhere', 'dsh-world-look-back', 'dsh-world-turn-prompt', 'dsh-world-alarm-state']);
+export const injectedSources: ReadonlySet<string> = new Set(['time-context', 'dsh-world-history', 'dsh-world-mood', 'dsh-world-elsewhere', 'dsh-world-look-back', 'dsh-world-auto-recall', 'dsh-world-turn-prompt', 'dsh-world-alarm-state']);
 
 type SummaryStage = 'fragment' | 'merge';
 interface SummaryAudit { policyVersion: 2; provider: string; model: string; maxTokens: number; instruction: string; timeContext: string; replayedMessageIds: string[]; stage?: SummaryStage }

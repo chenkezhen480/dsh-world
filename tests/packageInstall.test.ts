@@ -170,3 +170,37 @@ test('a caret range takes what npm would take', () => {
   ] as const) assert.equal(meetsRange(version, range), fits, `${version} in ${range}`);
   assert.throws(() => meetsRange('1.0.0', '>=1.0.0'), /unsupported/);
 });
+
+for (const kind of ['complete', 'wrong version', 'missing manifest', 'missing lock registration', 'missing snapshot', 'missing feature', 'timeout', 'incompatible', 'other error'] as const) test(`ignored-builds recovery: ${kind}`, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-ignored-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'package.json'), lock = join(root, 'pnpm-lock.yaml'), room = join(root, 'node_modules', PKG.name);
+  const original = '{"private":true}';
+  await writeFile(file, original);
+  await writeFile(lock, 'original-lock');
+  const version = kind === 'wrong version' ? '0.0.9' : '0.1.0';
+  const host: HostInstaller = {
+    withFileLock: async (_path, work) => work(), writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
+    runProfilePnpm: async (_profile, args) => {
+      if (args[0] === '--version') return { exitCode: 0, output: '11' };
+      await mkdir(room, { recursive: true });
+      await writeFile(join(room, 'package.json'), JSON.stringify({ name: PKG.name, version }));
+      if (kind !== 'missing feature') await writeFile(join(room, 'index.html'), 'room');
+      if (kind !== 'missing manifest') await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '^0.1.0' } }));
+      if (kind !== 'missing lock registration') await writeFile(lock, `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      ${PKG.name}:\n        specifier: ^0.1.0\n        version: ${version}\npackages:\n  ${PKG.name}@${version}: {}\n` + (kind === 'missing snapshot' ? '' : `snapshots:\n  ${PKG.name}@${version}: {}\n`));
+      return { exitCode: 1, output: kind === 'other error' ? 'ERR_PNPM_FETCH' : 'ERR_PNPM_IGNORED_BUILDS', timedOut: kind === 'timeout', incompatible: kind === 'incompatible' ? ['node'] : [] };
+    },
+  };
+  const pkg = createPackageInstaller({ ...PKG, available: () => roomStatus(() => installedRoom(root)).current, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), signal: new AbortController().signal, loadHost: async () => host });
+  if (kind === 'complete') {
+    assert.equal(await pkg.ensure(), true);
+    assert.equal(pkg.needsRestart(), true);
+    assert.notEqual(await readFile(file, 'utf8'), original);
+    assert.notEqual(await readFile(lock, 'utf8'), 'original-lock');
+  } else {
+    await assert.rejects(pkg.ensure());
+    assert.equal(pkg.needsRestart(), false);
+    assert.equal(await readFile(file, 'utf8'), original);
+    assert.equal(await readFile(lock, 'utf8'), 'original-lock');
+    await assert.rejects(readFile(join(room, 'package.json')), { code: 'ENOENT' });
+  }
+});

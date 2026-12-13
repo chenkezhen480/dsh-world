@@ -1,3 +1,16 @@
+import * as sessionHost from '@deepseek-ai/dsh-session';
+import type { PluginRecord, PluginRecordMap, PluginRecordType, Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session';
+
+interface SessionRecords {
+  appendPluginRecord<K extends Extract<keyof PluginRecordMap, PluginRecordType>>(session: Session, type: K, data: NoInfer<PluginRecordMap[K]>): SessionSeq;
+  pluginRecordOf(event: SessionEvent): PluginRecord | undefined;
+}
+
+// DSH 0.3 moved the record helpers from the session contract to the store plugin.
+const sessionStorePackage = '@deepseek-ai/dsh-session-store';
+const records = ('appendPluginRecord' in sessionHost ? sessionHost : await import(sessionStorePackage)) as SessionRecords;
+export const { appendPluginRecord, pluginRecordOf } = records;
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     'agent-preset/selected': { agentPreset: string };
@@ -23,6 +36,8 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-turn-prompt': { kind: 'dsh-world-turn-prompt'; form: 'notice'; worldId: string };
     /** 旧版的回看提醒（0.8.9 起不再生成）：旧会话里留着的不进归档、压缩时清掉，世界停了也不重放。 */
     'dsh-world-look-back': { kind: 'dsh-world-look-back'; form: 'notice'; worldId: string };
+    /** Automatic memory previews are context, never a person's words. */
+    'dsh-world-auto-recall': { kind: 'dsh-world-auto-recall'; form: 'notice'; worldId: string };
     /** 她现在的闹钟：设没设、定在什么时候、留了什么念头。每轮首步放一次当前状态，不是谁说的话，不进归档，压缩时清掉。 */
     'dsh-world-alarm-state': { kind: 'dsh-world-alarm-state'; form: 'notice'; worldId: string };
     'dsh-world-channel-context': { kind: 'dsh-world-channel-context'; form: 'recall'; worldId?: string; forMessageId?: import('@deepseek-ai/dsh-llm').MessageId };
@@ -32,4 +47,3 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-reply-nudge': { kind: 'dsh-world-reply-nudge' };
   }
 }
-export {};

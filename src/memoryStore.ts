@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { formatLocalTime } from './timeContext.ts';
 import type { ConversationRecord } from './types.ts';
+import { NON_BLANK_CONTENT } from './archiveContent.ts';
 
 /** `wiki`: her pages of what she has come to understand about someone or something (`<room>/认识/`). */
 export const MEMORY_KINDS = ['conversation', 'diary', 'wiki'] as const;
@@ -144,7 +145,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
   }
 
   function findFilter(params: FindParams, sessions: readonly string[], upTo: number) {
-    const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?'];
+    const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?', NON_BLANK_CONTENT];
     const values: (string | number)[] = [JSON.stringify(sessions), upTo];
     if (params.role) { where.push("json_extract(body, '$.role')=?"); values.push(params.role); }
     if (params.sourceId) { where.push(`${SESSION}=?`); values.push(params.sourceId.slice('chat:'.length)); }
@@ -169,7 +170,7 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
   }
   function between(fromMs: number, toMs: number, sessions: readonly string[]): ConversationRecord[] {
     if (!sessions.length) return [];
-    const rows = db.prepare(`SELECT body FROM records WHERE ${SESSION} IN (SELECT value FROM json_each(?)) AND ${SQL_INSTANT}>=? AND ${SQL_INSTANT}<? ORDER BY ${SQL_INSTANT} ASC, sourceSeq ASC, recordId ASC`)
+    const rows = db.prepare(`SELECT body FROM records WHERE ${SESSION} IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT} AND ${SQL_INSTANT}>=? AND ${SQL_INSTANT}<? ORDER BY ${SQL_INSTANT} ASC, sourceSeq ASC, recordId ASC`)
       .all(JSON.stringify(sessions), instant(fromMs), instant(toMs)) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }

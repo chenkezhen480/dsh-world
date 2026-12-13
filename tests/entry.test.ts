@@ -26,3 +26,15 @@ test('an unavailable QQ SDK does not prevent loading the core entry', async t =>
   await writeFile(loader, "export async function resolve(specifier, context, nextResolve) { if (specifier === '@snowluma/sdk') throw new Error('SDK unavailable'); return nextResolve(specifier, context); }");
   execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../src/index.ts', import.meta.url).href], { stdio: 'pipe' });
 });
+
+test('the plugin entry loads when the host llm module has no lastAssistantStreamChunk export', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-entry-llm-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const loader = join(root, 'without-stream-helper.mjs');
+  const target = import.meta.resolve('@deepseek-ai/dsh-llm');
+  const names = Object.keys(await import('@deepseek-ai/dsh-llm')).filter(name => name !== 'lastAssistantStreamChunk');
+  const source = 'export { ' + names.join(', ') + ' } from ' + JSON.stringify(target);
+  const url = 'data:text/javascript,' + encodeURIComponent(source);
+  await writeFile(loader, 'export async function resolve(specifier, context, nextResolve) { if (specifier === "@deepseek-ai/dsh-llm") return { url: ' + JSON.stringify(url) + ', shortCircuit: true }; return nextResolve(specifier, context); }');
+  execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../src/index.ts', import.meta.url).href], { stdio: 'pipe' });
+});

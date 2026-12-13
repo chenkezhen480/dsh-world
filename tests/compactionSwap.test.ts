@@ -134,9 +134,9 @@ function repairEditor(config: unknown, inherited: unknown, options: { configurat
   };
   return { editor, written };
 }
-async function repair(p: { dir: string }, editor: ConfigEditor) {
+async function repair(p: { dir: string }, editor: ConfigEditor, homeDir?: string) {
   const reports: string[] = [];
-  await repairCopiedPresets({ editor, profileDir: p.dir, report: message => { reports.push(message); } });
+  await repairCopiedPresets({ editor, profileDir: p.dir, homeDir, report: message => { reports.push(message); } });
   return reports;
 }
 
@@ -148,6 +148,39 @@ test('a preset copied on DSH 0.2.1 loses only the list-agents row DSH 0.2.2 no l
   assert.equal(p.backups().length, 1, 'the profile patch is backed up first');
   assert.equal(reports.length, 1);
   assert.match(reports[0]!, /预设 standard[\s\S]*list-agents[\s\S]*重启 DSH/);
+});
+
+test('a copied standard preset retains World compaction when DSH replaces its office tool', async t => {
+  const p = profile(t, '[]\n');
+  const office = { id: 'tool-office', name: '@deepseek-ai/dsh-tool-office', disabled: true };
+  const document = { id: 'tool-document', name: '@deepseek-ai/dsh-tool-document' };
+  const worldPreset = webPreset('dsh-world/compaction');
+  const copy = { ...worldPreset, plugins: [...worldPreset.plugins, office] };
+  const stock = webPreset();
+  const inherited = { ...stock, plugins: [...stock.plugins, document] };
+  const { editor, written } = repairEditor(copy, inherited);
+  await repair(p, editor);
+  assert.deepEqual(written, [{ ...worldPreset, plugins: [...worldPreset.plugins, { ...office, name: document.name }] }]);
+  assert.equal(p.backups().length, 1);
+  const olderHost = repairEditor(copy, { ...stock, plugins: [...stock.plugins, office] });
+  await repair(p, olderHost.editor);
+  assert.deepEqual(olderHost.written, []);
+});
+
+test('preset migration backs up a DSH home override before the host editor can write it', async t => {
+  const p = profile(t);
+  const home = profile(t, '# home patch\n');
+  const { editor } = repairEditor(copiedOn021(), shippedBy());
+  const edit = editor.edit;
+  editor.edit = (entry, change) => edit(entry, (current, inherited) => {
+    const next = change(current, inherited);
+    assert.equal(home.backups().length, 1);
+    assert.equal(readFileSync(join(home.dir, home.backups()[0]!), 'utf8'), '# home patch\n');
+    return next;
+  });
+  const reports = await repair(p, editor, home.dir);
+  assert.match(reports[0]!, /已迁移.*\.bak/);
+  assert.equal(p.backups().length, 0);
 });
 
 test('the copy is left alone while DSH still ships the row, when it has no such row, or when the host cannot say what it ships', async t => {
@@ -168,5 +201,5 @@ test('a failed repair is reported with the manual fix and never rejects the star
   const p = profile(t, '');
   const reports = await repair(p, repairEditor(copiedOn021(), shippedBy(), { fail: 'Configuration entry is no longer available' }).editor);
   assert.equal(reports.length, 1);
-  assert.match(reports[0]!, /没能删掉[\s\S]*Configuration entry is no longer available[\s\S]*手动删掉 @deepseek-ai\/dsh-tool-subagent-control\/list-agents/);
+  assert.match(reports[0]!, /没能迁移[\s\S]*Configuration entry is no longer available[\s\S]*cordis\.patch\.yml/);
 });

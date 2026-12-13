@@ -143,3 +143,15 @@ test('refs decode only to their own two shapes', () => {
     assert.throws(() => decodeRef(bad), (error: unknown) => error instanceof MemoryError && error.code === 'invalidRef', bad);
   }
 });
+
+test('legacy blank archive rows are filtered before search limits and counts', async t => {
+  const store = (await setup(t)).open();
+  await store.commitRecords([
+    record('old', { content: '  原文\n', occurredAt: '2026-10-20T00:00:00.000Z' }),
+    ...['', ' ', '\t\r\n', '\u00a0\u3000\ufeff'].map((content, i) => record('blank' + i, { content })),
+  ]);
+  const head = store.memory.snapshot().head;
+  assert.deepEqual(store.memory.find(params(), ['a'], head, 1).map(r => r.content), ['  原文\n']);
+  assert.equal(store.memory.count(params(), ['a'], head), 1);
+  assert.equal(store.memory.count(params(), ['a'], head - 4), 1);
+});

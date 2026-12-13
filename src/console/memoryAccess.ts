@@ -1,7 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import { knownHost, type JsonResult } from '../http.ts';
 
-export type MemoryAccess = (request: IncomingMessage) => JsonResult | undefined;
+export type MemoryPeer = { principal?: { kind?: string } };
+export type MemoryAccess = (request: IncomingMessage, peer?: MemoryPeer) => JsonResult | undefined;
 type Admission = { rejection: 401 | 403 } | { peer: { principal: { kind: string } } };
 interface HostConnection {
   admit(request: Pick<IncomingMessage, 'headers'>): Admission;
@@ -11,7 +12,9 @@ const forbidden = { status: 403, body: { error: '这个入口无权读取记忆�
 
 /** Private memory has the same owner boundary as DSH. A legacy host without admission can only serve direct loopback. */
 export function privateMemoryAccess(connection: () => unknown = () => undefined): MemoryAccess {
-  return request => {
+  return (request, peer) => {
+    // 0.3.0-rc.1 webServer passes the admitted peer directly after checking connection auth; honor it before re-calling admit().
+    if (peer !== undefined) return peer.principal?.kind === 'owner' ? undefined : forbidden;
     const host = connection() as HostConnection | undefined;
     if (typeof host?.admit === 'function') {
       const admission = host.admit(request);
