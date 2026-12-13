@@ -190,7 +190,7 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
       try { if (JSON.parse(readFileSync(deps.file, 'utf8')).token === token) rmSync(deps.file, { force: true }); } catch { /* already absent, or a newer module owns the file */ }
       return closing = Promise.allSettled([home.stop(), ...requests]).then(() => sending.stop());
     },
-    route: { kind: 'exact' as const, path, handler: async (req: IncomingMessage, res: ServerResponse) => {
+    route: { kind: 'exact' as const, path, auth: 'anonymous' as const, handler: async (req: IncomingMessage, res: ServerResponse) => {
       let result: JsonResult;
       const request = handle(req); requests.add(request);
       try { result = await request; } catch { result = { status: 500, body: { error: 'internal error' } }; }

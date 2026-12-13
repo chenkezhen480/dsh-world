@@ -17,6 +17,16 @@ test('memory uses DSH owner admission on modern hosts, without a loopback bypass
   assert.equal(access(local), undefined);
 });
 
+test('memory honors an already-admitted host peer before calling connection.admit', () => {
+  const local = request();
+  let calls = 0;
+  const access = privateMemoryAccess(() => ({ admit() { calls += 1; throw new Error('unexpected admit call'); } }));
+  assert.equal(access(local, { principal: { kind: 'owner' } }), undefined);
+  assert.equal(access(local, { principal: { kind: 'guest' } })?.status, 403);
+  assert.equal(access(local, {})?.status, 403);
+  assert.equal(calls, 0);
+});
+
 test('old hosts without admission can read memory on direct loopback only', () => {
   const access = privateMemoryAccess();
   assert.equal(access(request()), undefined);

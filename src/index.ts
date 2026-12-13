@@ -705,7 +705,19 @@ export function apply(ctx: Context, config: Config): void {
       saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
     };
     const starmap = createMemoryStarmap({ name: () => names().companion, readPersona: () => readPersona(personaFile), find: memoryService.find, notes: notes.lines });
-    const memoryAccess = privateMemoryAccess(() => lifeCtx.get('connection'));
+    let hostConnection: unknown;
+    // Legacy 0.2.x exposes `connection` standalone; 0.3.0-rc.1 requires `connection.authentication` in the inject scope to call `admit()`.
+    lifeCtx.inject(['connection'], connCtx => {
+      const connection = connCtx.get('connection');
+      hostConnection = connection;
+      return () => { if (hostConnection === connection) hostConnection = undefined; };
+    });
+    lifeCtx.inject(['connection', 'connection.authentication'], connCtx => {
+      const connection = connCtx.get('connection');
+      hostConnection = connection;
+      return () => { if (hostConnection === connection) hostConnection = undefined; };
+    });
+    const memoryAccess = privateMemoryAccess(() => hostConnection);
     lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts, starmap, memoryAccess)), 'dsh-world console routes');
     lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
     lifeCtx.effect(() => {

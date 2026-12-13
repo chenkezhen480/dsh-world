@@ -255,7 +255,8 @@ const ok = { 'x-dsh-world-token': 'secret', 'content-type': 'application/json' }
 test('the say route accepts trimmed text with the right token and answers 202 without waiting', async () => {
   const bridge = fakeBridge();
   const route = bridgeRoute('/dsh-world/worlds/fish', () => bridge);
-  assert.deepEqual({ kind: route.kind, path: route.path }, { kind: 'exact', path: '/dsh-world/worlds/fish/bridge/say' });
+  assert.deepEqual({ kind: route.kind, path: route.path, auth: route.auth }, { kind: 'exact', path: '/dsh-world/worlds/fish/bridge/say', auth: 'anonymous' });
+  assert.equal(compactRoute('/dsh-world/worlds/fish', () => bridge, () => undefined).auth, 'anonymous');
   assert.deepEqual(await call(bridge, { headers: ok, body: JSON.stringify({ text: '  在吗  ' }) }), { status: 202, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: { accepted: true, id: 'm1' } });
   assert.deepEqual(bridge.said, ['在吗']);
   assert.equal((await call(bridge, { headers: ok, body: JSON.stringify({ text: '鲸'.repeat(2000) }) })).status, 202);

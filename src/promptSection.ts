@@ -64,8 +64,8 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
     if (!entry.sources || entry.reload) { entry.sources = readSources(); entry.reload = false; }
     const { persona, names, template, self } = entry.sources;
     const body = renderWorldPrompt({ ...world.prompt, names }, template, self, world.isHome(agent.id));
-    // The world prompt leads: it is the most stable part, so it sits at the head of the cached prefix.
-    return [body, self?.text, persona].filter(Boolean).join('\n\n');
+    // Her self-description leads, followed by the world prompt and the base persona.
+    return [self?.text, body, persona].filter(Boolean).join('\n\n');
   }
 
   function sync(agent: Agent, entry: Entry): void {

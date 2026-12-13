@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -244,31 +244,61 @@ async function layoutMajor(profile) {
   return match ? Number(match[1]) : undefined;
 }
 
-/**
- * Require a normal exit; never kill a host or an adapter with an unfinished turn. Her own browser keeps running after
- * DSH exits and holds files in her world, which the backup could not read: its main process, not each helper of it.
- */
+const desktopName = /^(?:DeepSeek Harness|DSH NEXT)(?:\.exe)?$/i;
+const desktopCommand = /(?:^|[/\\])(?:deepseek[- ]harness|dsh-desktop-next|dsh next)(?:\.exe)?(?=["\s]|$)/i;
+const hostEntry = /(?:dsh-desktop-host|@deepseek-ai[/\\]dsh)[/\\]lib[/\\](?:index|cli)\.js(?=["\s]|$)/i;
+const adapterEntry = /dsh-world[/\\][^"]*?[/\\]adapter\.py(?=["\s]|$)/i;
+const chromiumHelper = /(?:^|\s)"?--type=/;
+const dataDirectory = /[/\\](?:profiles|worlds|sessions)[/\\]/i;
+
+/** Require a normal exit for processes using the home being backed up. */
 export async function runningProcesses(home, run = command) {
+  const windows = process.platform === 'win32';
   const separator = String.raw`[\\/]`;
-  const worlds = join(home, 'worlds').split(sep).map(part => part.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')).join(separator);
-  const browserPattern = String.raw`user-data-dir="?${worlds}${separator}[^\\/"]+${separator}browser(?:["\s]|$)`;
-  if (process.platform === 'win32') {
-    const query = String.raw`$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | Where-Object {
-      $_.ProcessId -ne [int]$env:DSH_WORLD_UPDATE_PID -and (
-        $_.Name -in @('DeepSeek Harness.exe', 'DSH NEXT.exe') -or
-        $_.CommandLine -match '(dsh-desktop-host[\\/].*index\.js|dsh-world[\\/].*adapter\.py)' -or
-        ($_.CommandLine -match $env:DSH_WORLD_UPDATE_BROWSER -and $_.CommandLine -notmatch '--type=')
-      )
-    } | ForEach-Object { "$($_.Name) pid $($_.ProcessId)" }`;
+  const root = home.split(sep).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(separator);
+  const homeData = new RegExp(String.raw`(?:^|[\s"'=])${root}${dataDirectory.source}`, windows ? 'i' : '');
+  const worldBrowser = new RegExp(String.raw`--user-data-dir="?${root}${separator}worlds${separator}[^\\/"]+${separator}browser(?:["\s]|$)`, windows ? 'i' : '');
+  let rows;
+  if (windows) {
+    const query = String.raw`$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+      $rows = @(Get-CimInstance Win32_Process | Where-Object {
+        $_.Name -in @('DeepSeek Harness.exe', 'DSH NEXT.exe') -or $_.CommandLine -match $env:DSH_WORLD_UPDATE_PROCESS_PATTERN
+      } | Select-Object ProcessId, ParentProcessId, Name, CommandLine)
+      ConvertTo-Json -InputObject $rows -Compress`;
     const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(query, 'utf16le').toString('base64')], {
-      env: { ...process.env, DSH_WORLD_UPDATE_PID: String(process.pid), DSH_WORLD_UPDATE_BROWSER: browserPattern },
+      env: { ...process.env, DSH_WORLD_UPDATE_PROCESS_PATTERN: [hostEntry.source, adapterEntry.source, worldBrowser.source].join('|') },
     });
-    return stdout.trim().split(/\r?\n/).filter(Boolean);
+    rows = JSON.parse(stdout).map(({ ProcessId: pid, ParentProcessId: parent, Name: name, CommandLine: args }) => ({ pid, parent, name, args: args ?? '' }));
+  } else {
+    const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,args=']);
+    rows = [...stdout.matchAll(/^\s*(\d+)\s+(\d+) +([^\r\n]+)$/gm)].map(([, pid, parent, args]) => ({ pid: Number(pid), parent: Number(parent), name: 'DSH process', args }));
   }
-  const { stdout } = await run('ps', ['-axo', 'pid=,args=']);
-  const browser = new RegExp(browserPattern);
-  const herBrowser = line => browser.test(line) && !/--type=/.test(line);
-  return stdout.split('\n').filter(line => Number(line.trim().split(/\s+/)[0]) !== process.pid && (/dsh-desktop-host[/\\]|deepseek[- ]harness|(?:[/\s])(?:dsh-desktop-next|DSH NEXT)(?=\s|$)|dsh-world[/\\].*adapter\.py/i.test(line) || herBrowser(line)));
+  const candidates = rows.filter(row => row.pid !== process.pid && !chromiumHelper.test(row.args));
+  const hosts = candidates.filter(row => hostEntry.test(row.args));
+  // The desktop shell has no profile argument. Its backend identifies the home and blocks updates on its behalf.
+  const backendParents = new Set(hosts.filter(row => dataDirectory.test(row.args)).map(row => row.parent));
+  const adapters = candidates.filter(row => adapterEntry.test(row.args));
+  const byPid = new Map([...hosts, ...adapters].map(row => [row.pid, row]));
+  const defaultPath = join(homedir(), '.dsh');
+  const defaultHome = await realpath(defaultPath).catch(error => { if (error.code === 'ENOENT') return defaultPath; throw error; });
+
+  function usesHome(row) {
+    const seen = new Set();
+    for (let owner = row; owner && !seen.has(owner.pid); owner = byPid.get(owner.parent)) {
+      if (homeData.test(owner.args)) return true;
+      if (dataDirectory.test(owner.args)) return false;
+      seen.add(owner.pid);
+    }
+    // Legacy launchers without a visible home still block updates to the normal DSH home.
+    return samePath(home, defaultHome);
+  }
+
+  return candidates.filter(row => {
+    if (worldBrowser.test(row.args)) return true;
+    if (byPid.has(row.pid)) return usesHome(row);
+    const shell = windows ? desktopName.test(row.name) : desktopCommand.test(row.args);
+    return shell && !backendParents.has(row.pid) && usesHome(row);
+  }).map(({ name, pid }) => `${name} pid ${pid}`);
 }
 
 export async function updateWorld({ profile: profilePath, archive: archivePath, version, pnpm: pnpmPath }, { run = command, processes = runningProcesses, fetch: fetcher = fetch, log: print = console.log } = {}) {
