@@ -6,10 +6,35 @@ interface SessionRecords {
   pluginRecordOf(event: SessionEvent): PluginRecord | undefined;
 }
 
+function hasRecordHelpers(candidate: unknown): candidate is SessionRecords {
+  return !!candidate && typeof candidate === 'object'
+    && typeof Reflect.get(candidate, 'appendPluginRecord') === 'function'
+    && typeof Reflect.get(candidate, 'pluginRecordOf') === 'function';
+}
+
 // DSH 0.3 moved the record helpers from the session contract to the store plugin.
 const sessionStorePackage = '@deepseek-ai/dsh-session-store';
-const records = ('appendPluginRecord' in sessionHost ? sessionHost : await import(sessionStorePackage)) as SessionRecords;
-export const { appendPluginRecord, pluginRecordOf } = records;
+async function loadSessionRecords(): Promise<SessionRecords> {
+  const candidate: unknown = hasRecordHelpers(sessionHost) ? sessionHost : await import(sessionStorePackage);
+  if (!hasRecordHelpers(candidate)) {
+    throw new Error('dsh-world: host session record helpers (appendPluginRecord, pluginRecordOf) are unavailable');
+  }
+  return candidate;
+}
+
+const records = await loadSessionRecords();
+
+export function appendPluginRecord<K extends Extract<keyof PluginRecordMap, PluginRecordType>>(
+  session: Session,
+  type: K,
+  data: NoInfer<PluginRecordMap[K]>,
+): SessionSeq {
+  return records.appendPluginRecord(session, type, data);
+}
+
+export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
+  return records.pluginRecordOf(event);
+}
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {

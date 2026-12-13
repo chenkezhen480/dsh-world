@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { AttachmentId } from '@deepseek-ai/dsh-attachment';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { createPhotoStore } from '../src/life/photos.ts';
 import { photoTools } from '../src/life/photoTools.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ref = (id: string) => ({ attachmentId: AttachmentId(id), mediaType: 'image/png' as const, bytes: 4, width: 2, height: 2 });
@@ -67,4 +70,69 @@ test('the album is hers only inside her world, checked again after a slow read; 
   s.leave();
   await assert.rejects(s.run('keep_photo'), /世界工作区/); assert.equal(s.store.list().total, 0);
   s.stay();
+});
+
+test('photo tools keep valid index: 0 / offset: 0 and handle zero or empty-string optional fields safely', async t => {
+  const s = setup(t);
+  s.say('user/message', image('old'));
+  s.say('user/message', image('new'));
+  const kept = JSON.parse(await s.run('keep_photo', { index: 0, path: '', description: '', tags: [] }) as string);
+  assert.equal(kept.attachmentId, 'new');
+  assert.equal(kept.description, '');
+  assert.deepEqual(kept.tags, []);
+  await assert.rejects(s.run('keep_photo', { index: null, path: '', description: null }), /must be/);
+  await assert.rejects(s.run('keep_photo', { index: -1 }), /index 超出范围/);
+
+  const baseList = JSON.parse(await s.run('list_photos') as string);
+  assert.deepEqual(JSON.parse(await s.run('list_photos', { limit: 0, offset: 0 }) as string), baseList);
+  assert.deepEqual(JSON.parse(await s.run('list_photos', { limit: 0 }) as string), baseList);
+  await assert.rejects(s.run('list_photos', { limit: null }), /must be an integer/);
+  await assert.rejects(s.run('list_photos', { limit: -1 }), /分页参数无效/);
+  await assert.rejects(s.run('list_photos', { limit: 101 }), /分页参数无效/);
+  await assert.rejects(s.run('list_photos', { offset: -1 }), /分页参数无效/);
+});
+
+test('photo tools handle zero/empty pads via real DSH tool dispatch without masking invalid bounds', async t => {
+  const s = setup(t);
+  s.say('user/message', image('dsh-pic'));
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('keep_photo', { index: 0, path: '', description: '', tags: [] });
+    if (idx === 1) return call('list_photos', { limit: 0, offset: 0 });
+    if (idx === 2) return call('list_photos', { limit: -1 });
+    if (idx === 3) return call('list_photos', { limit: null });
+    return textResponse('收好啦');
+  });
+  const hostTools = photoTools({
+    agent: { session: { header: { cwd: s.room }, surface: { get nodes() { return [0]; } }, eventAt: () => ({ type: 'user/message', content: [image('dsh-pic')] }), deriveEventMessage: (e: { content: unknown[] }) => ({ content: e.content }) } } as unknown as Agent,
+    store: () => s.store,
+    inside: () => true,
+    attachments: () => ({ readImage: async (r: { attachmentId: string }) => ({ ref: ref(r.attachmentId), data: new Uint8Array([1, 2, 3, 4]) }), saveImages: async () => [ref('dsh-pic')] }) as never,
+  });
+  for (const tool of hostTools) cleanup.push(ctx.tools.register(tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('photo-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '收下照片' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 4);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(0)).attachmentId, 'dsh-pic');
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(1)).photos.length, 1);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /分页参数无效/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /must be an integer/);
 });

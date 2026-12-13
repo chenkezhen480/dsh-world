@@ -36,22 +36,50 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
   const run = <T>(work: (page: Page, signal: AbortSignal) => Promise<T>) => deps.browser.run(work);
   // Checked before anything is queued, so a bad argument never launches or waits on the browser.
   const whole = (value: unknown, message: string) => { if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(message); return value as number; };
+  const omitNull = <T>(value: T | null | undefined): T | undefined => value ?? undefined;
+  const omitZeroOrNull = (value: unknown) => value === undefined || value === null || value === 0 ? undefined : value;
+  const omitBlankString = (value: unknown) => value === null || (typeof value === 'string' && !value.trim()) ? undefined : value;
   const REF = 'ref 是 page_read 里方括号中的编号';
   const ref = (value: unknown) => ({ ref: whole(value, REF) });
   const where = (page: Page) => page.brief().then(text => text.split('\n')[0]);
   const live = deps.screen ?? deps.desktop;
+  function normalizeDesktopInput(raw: Record<string, unknown>): DesktopInput | undefined {
+    const action = omitBlankString(raw.action);
+    if (action === undefined) return undefined;
+    const next: Record<string, unknown> = { ...raw, action };
+    switch (action) {
+      case 'open': next.app = omitBlankString(raw.app); break;
+      case 'click':
+      case 'drag':
+      case 'press': next.hold = omitZeroOrNull(raw.hold); break;
+      case 'swipe': next.seconds = omitZeroOrNull(raw.seconds); break;
+      case 'type':
+      case 'scroll': next.x = omitNull(raw.x); next.y = omitNull(raw.y); if (action === 'type') next.submit = omitNull(raw.submit); break;
+      case 'record': next.seconds = omitNull(raw.seconds); next.every = omitZeroOrNull(raw.every); next.pause = omitNull(raw.pause); break;
+      case 'review': {
+        next.at = omitNull(raw.at);
+        next.from = omitNull(raw.from);
+        const to = omitNull(raw.to);
+        next.to = to === 0 && (next.from === undefined || next.from === 0) ? undefined : to;
+        break;
+      }
+    }
+    return next as unknown as DesktopInput;
+  }
   const page: ToolDefinition[] = [
     defineTool({ name: 'page_open', description: 'Open an HTTP/HTTPS URL in the dedicated browser (launches it if closed, without using the host mouse or keyboard) and return elements and text like page_read. QR logins are scanned in that window.', parameters: { url: { type: 'string', required: true } }, output,
-      execute: async ({ url }) => { if (!isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
+      execute: async ({ url }) => { if (typeof url !== 'string' || !isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
     defineTool({ name: 'page_read', description: 'Read the current page: one line per interactive element as [ref] role name (valid until navigation), followed by truncated visible text. Pass page to paginate elements or ref to scope into an element.', parameters: { page: { type: 'integer' }, ref: { type: 'integer' } }, output,
-      execute: async ({ page: index, ref: scope }) => {
+      execute: async ({ page: rawPage, ref: rawScope }) => {
+        const index = omitZeroOrNull(rawPage), scope = omitZeroOrNull(rawScope);
         const options = { ...(index === undefined ? {} : { page: whole(index, 'page 应该是 1 以上的整数') }), ...(scope === undefined ? {} : ref(scope)) };
         return run(p => p.read(options));
       } }),
     defineTool({ name: 'page_click', description: `Click an element by its ref from page_read; optionally set hold in seconds for a long press (up to ${MAX_HOLD_SECONDS}s).`, parameters: { ref: { type: 'integer', required: true }, hold: { type: 'number' } }, output,
       execute: async args => {
-        const target = ref(args.ref), held = holdMs(args.hold);
-        return run(async p => { await p.click(target, held); return `${pressed('点击', args.hold, ` [${args.ref}]`)}现在：${await where(p)}`; });
+        const hold = omitZeroOrNull(args.hold) as number | undefined;
+        const target = ref(args.ref), held = holdMs(hold);
+        return run(async p => { await p.click(target, held); return `${pressed('点击', hold, ` [${args.ref}]`)}现在：${await where(p)}`; });
       } }),
     defineTool({ name: 'page_type', description: 'Type text into the input at ref, replacing any existing content (supports non-ASCII text). Set submit to true to press Enter afterward.', parameters: { ref: { type: 'integer', required: true }, text: { type: 'string', required: true }, submit: { type: 'boolean' } }, output,
       execute: async args => { const target = ref(args.ref); return run(async p => { await p.type(target, args.text); if (args.submit) await p.press('Enter'); return `已输入，现在：${await where(p)}`; }); } }),
@@ -60,18 +88,21 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     defineTool({ name: 'page_scroll', description: 'Scroll roughly one viewport up or down (direction: "up" or "down"); pass ref to scroll inside that element.', parameters: { direction: { type: 'string', required: true }, ref: { type: 'integer' } }, output,
       execute: async args => {
         if (args.direction !== 'up' && args.direction !== 'down') throw new Error('direction 只能是 up 或 down');
-        const target = args.ref === undefined ? undefined : ref(args.ref);
+        const scope = omitZeroOrNull(args.ref);
+        const target = scope === undefined ? undefined : ref(scope);
         return run(async p => { await p.scroll(args.direction as 'up' | 'down', target); return '已滚动。'; });
       } }),
     defineTool({ name: 'page_wait', description: 'Wait for text to appear (up to seconds, default 10, max 60) or immediately verify an element ref is still present.', parameters: { text: { type: 'string' }, ref: { type: 'integer' }, seconds: { type: 'number' } }, output,
-      execute: async ({ text, ref: id, seconds = 10 }) => {
+      execute: async ({ text: rawText, ref: rawId, seconds: rawSeconds }) => {
+        const text = omitBlankString(rawText), id = omitZeroOrNull(rawId);
         if (text === undefined && id === undefined) throw new Error('要给 text 或 ref');
-        if (text !== undefined && !text.trim()) throw new Error('text 不能是空的');
+        if (text !== undefined && typeof text !== 'string') throw new Error('text 必须是字符串');
         const target = id === undefined ? undefined : whole(id, REF);
-        if (typeof seconds !== 'number' || seconds <= 0 || seconds > 60) throw new Error('seconds 应该在 0 到 60 之间');
+        const seconds = rawSeconds === undefined || rawSeconds === null || rawSeconds === 0 ? 10 : rawSeconds;
+        if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0 || seconds > 60) throw new Error('seconds 应该在 0 到 60 之间');
         return run(async (p, signal) => {
           if (target !== undefined) { await p.read({ ref: target }); return `[${target}] 还在。`; }
-          await p.wait({ text: text! }, seconds * 1000, signal); return `等到了「${text}」。`;
+          await p.wait({ text: text as string }, seconds * 1000, signal); return `等到了「${text}」。`;
         });
       } }),
     defineTool({ name: 'page_shot', description: 'Capture a screenshot of the current page and attach it to the next message; use only when text output is unclear.', parameters: {}, output,
@@ -111,10 +142,11 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
       path: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
       double: { type: 'boolean' }, right: { type: 'boolean' }, hold: { type: 'number' }, text: { type: 'string' }, submit: { type: 'boolean' }, key: { type: 'string' }, direction: { type: 'string' },
       seconds: { type: 'number' }, every: { type: 'number' }, from: { type: 'number' }, to: { type: 'number' }, at: { type: 'number' }, pause: { type: 'boolean' },
-    }, execute: async (input, context) => {
+    }, execute: async (rawInput, context) => {
       context.signal.throwIfAborted();
-      if (input.action === undefined) return (deps.screen ? '先用 shot 看整个屏幕，想切到某个程序时用 open，app 填程序名。' : '先用 open 选窗口，app 填程序名，留空就看看有哪些窗口。用 shot 看当前窗口。') + DESKTOP_ACTIONS;
-      const result = await live.act(input as DesktopInput);
+      const input = normalizeDesktopInput(rawInput as Record<string, unknown>);
+      if (!input) return (deps.screen ? '先用 shot 看整个屏幕，想切到某个程序时用 open，app 填程序名。' : '先用 open 选窗口，app 填程序名，留空就看看有哪些窗口。用 shot 看当前窗口。') + DESKTOP_ACTIONS;
+      const result = await live.act(input);
       if (!result.image) return result.text;
       const { caption } = result.image;
       return await shown(result.image, caption ? '录下的画面.jpg' : '伙伴的电脑.png', caption ?? `这是${pictured(deps.screen !== undefined)}的截图。`, context)

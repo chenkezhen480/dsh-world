@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 
@@ -331,4 +331,133 @@ test('a queued QQ reply never blocks an ongoing browser turn from using qq_send'
   onGroupMessage?.({ kind: 'group', messageId: 'queued', groupId: '200', userId: '101', selfId: '999', text: 'QQ 请求' });
   assert.match(await toolResult.promise, /已发送 QQ 群消息/);
   assert.equal(await sent.promise, '由网页回合发出');
+});
+
+test('QQ 工具容忍可选枚举与分页的空值/零值补位，不猜测发送目标并保留非法值校验', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('好'));
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('qq-padding-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const sent: Array<{ kind: string; to: string; parts: string | QqPart[] }> = [];
+  const pokes: Array<{ groupId?: string; userId: string }> = [];
+  const qzones: string[] = [];
+  const historyCalls: Array<{ groupId: string; count: number; beforeSeq?: string }> = [];
+
+  const qq = createQqNativeModule({
+    ctx,
+    inWorld: session => session.id === homeAgent.id,
+    home: async () => homeAgent,
+    config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
+    logger: quiet,
+    transport: () => ({
+      start: async () => {},
+      stop: async () => {},
+      getState: () => 'online',
+      async sendGroup(groupId, parts) { sent.push({ kind: 'group', to: groupId, parts }); return { messageId: 'g1' }; },
+      async sendPrivate(userId, parts) { sent.push({ kind: 'private', to: userId, parts }); return { messageId: 'p1' }; },
+      async getGroupHistory(groupId, count = 10, beforeSeq) {
+        historyCalls.push({ groupId, count, beforeSeq });
+        return [{ id: 'm1', seq: 10, userId: '101', name: 'A', time: 1, text: 'hi' }];
+      },
+      async sendPoke(target) { pokes.push(target); },
+      async publishQzone(content) { qzones.push(content); return { tid: 'q1' }; },
+    }),
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  const qqChats = homeAgent.ctx.tools.get('qq_chats', homeAgent)!;
+  const qqHistory = homeAgent.ctx.tools.get('qq_history', homeAgent)!;
+  const qqSend = homeAgent.ctx.tools.get('qq_send', homeAgent)!;
+
+  // qq_chats: empty/whitespace kind and 0 limit -> defaults ('all', 20, 0); invalid values rejected
+  const cDefault = JSON.parse(await qqChats.execute({}, toolCtx()) as string);
+  const cPadded1 = JSON.parse(await qqChats.execute({ kind: '', limit: 0 }, toolCtx()) as string);
+  const cPadded2 = JSON.parse(await qqChats.execute({ kind: '   ', offset: 0 }, toolCtx()) as string);
+  assert.deepEqual(cPadded1.chats.map((c: { id: string }) => c.id), cDefault.chats.map((c: { id: string }) => c.id));
+  assert.deepEqual(cPadded2.chats.map((c: { id: string }) => c.id), cDefault.chats.map((c: { id: string }) => c.id));
+  await assert.rejects(() => qqChats.execute({ offset: null as never }, toolCtx()), /must be an integer/);
+  await assert.rejects(() => qqChats.execute({ kind: 'channel' }, toolCtx()), /kind/);
+  await assert.rejects(() => qqChats.execute({ limit: -1 }, toolCtx()), /limit/);
+  await assert.rejects(() => qqChats.execute({ limit: 101 }, toolCtx()), /limit/);
+  await assert.rejects(() => qqChats.execute({ offset: -1 }, toolCtx()), /offset/);
+
+  // qq_history: empty/whitespace kind, 0 limit, empty/whitespace beforeSeq -> defaults ('group', 10, undefined)
+  const h1 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: '', limit: 0, beforeSeq: '' }, toolCtx()) as string);
+  const h2 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: '   ', beforeSeq: '   ' }, toolCtx()) as string);
+  assert.equal(h1.kind, 'group');
+  assert.equal(h2.kind, 'group');
+  assert.deepEqual(historyCalls, [{ groupId: '200', count: 10, beforeSeq: undefined }, { groupId: '200', count: 10, beforeSeq: undefined }]);
+  await assert.rejects(() => qqHistory.execute({ targetId: '200', kind: 'dm' }, toolCtx()), /kind/);
+  await assert.rejects(() => qqHistory.execute({ targetId: '200', limit: -1 }, toolCtx()), /limit/);
+  await assert.rejects(() => qqHistory.execute({ targetId: '200', limit: 21 }, toolCtx()), /limit/);
+  await assert.rejects(() => qqHistory.execute({ targetId: '200', beforeSeq: 'abc' }, toolCtx()), /游标/);
+  await assert.rejects(() => qqHistory.execute({ targetId: '' }, toolCtx()), /targetId/);
+
+  // qq_send: empty action -> default 'message', never guesses target or qzone
+  await qqSend.execute({ action: '', kind: 'private', targetId: '101', text: '补位消息' }, toolCtx());
+  await qqSend.execute({ action: 'poke', kind: 'private', targetId: '101', userId: '' }, toolCtx());
+  await qqSend.execute({ action: 'qzone', kind: '', targetId: '', userId: '', text: '补位说说' }, toolCtx());
+  assert.deepEqual(sent, [{ kind: 'private', to: '101', parts: '补位消息' }]);
+  assert.deepEqual(pokes, [{ userId: '101' }]);
+  assert.deepEqual(qzones, ['补位说说']);
+  await assert.rejects(() => qqSend.execute({ action: '', text: '没给目标' }, toolCtx()), /kind 必须是/);
+  await assert.rejects(() => qqSend.execute({ action: 'recall', kind: 'private', targetId: '101', text: 'x' }, toolCtx()), /action 只能是/);
+  await assert.rejects(() => qqSend.execute({ action: 'message', kind: '', targetId: '101', text: 'x' }, toolCtx()), /kind 必须是/);
+  await assert.rejects(() => qqSend.execute({ action: 'poke', kind: 'group', targetId: '200', userId: '' }, toolCtx()), /userId/);
+  await assert.rejects(() => qqSend.execute({ action: 'message', kind: 'private', targetId: '101', text: '' }, toolCtx()), /非空 text/);
+});
+
+test('QQ 工具通过真实 DSH 工具调用入口处理补位并拒绝缺失目标', async t => {
+  const sent: Array<{ kind: string; to: string; parts: string | QqPart[] }> = [];
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('qq_chats', { kind: '', limit: 0, offset: 0 });
+    if (idx === 1) return call('qq_history', { targetId: '200', kind: '', limit: 0, beforeSeq: '' });
+    if (idx === 2) return call('qq_send', { action: '', kind: 'private', targetId: '101', text: '真实DSH补位' });
+    if (idx === 3) return call('qq_send', { action: '', kind: '', targetId: '', text: '无目标不该发' });
+    if (idx === 4) return call('qq_chats', { offset: null });
+    return textResponse('好');
+  });
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('qq-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const qq = createQqNativeModule({
+    ctx,
+    inWorld: session => session.id === homeAgent.id,
+    home: async () => homeAgent,
+    config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
+    logger: quiet,
+    transport: () => ({
+      start: async () => {},
+      stop: async () => {},
+      getState: () => 'online',
+      async sendGroup(groupId, parts) { sent.push({ kind: 'group', to: groupId, parts }); return { messageId: 'g1' }; },
+      async sendPrivate(userId, parts) { sent.push({ kind: 'private', to: userId, parts }); return { messageId: 'p1' }; },
+      async getGroupHistory() { return [{ id: 'm1', seq: 10, userId: '101', name: 'A', time: 1, text: 'hi' }]; },
+    }),
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  homeAgent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '试试QQ工具' }] }));
+  await homeAgent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = homeAgent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 5);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(results[2]!.data.message.isError, false);
+  assert.deepEqual(sent, [{ kind: 'private', to: '101', parts: '真实DSH补位' }]);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /kind 必须是/);
+  assert.equal(results[4]!.data.message.isError, true);
+  assert.match(msgText(4), /must be an integer/);
 });

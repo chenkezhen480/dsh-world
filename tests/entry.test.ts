@@ -38,3 +38,71 @@ test('the plugin entry loads when the host llm module has no lastAssistantStream
   await writeFile(loader, 'export async function resolve(specifier, context, nextResolve) { if (specifier === "@deepseek-ai/dsh-llm") return { url: ' + JSON.stringify(url) + ', shortCircuit: true }; return nextResolve(specifier, context); }');
   execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../src/index.ts', import.meta.url).href], { stdio: 'pipe' });
 });
+
+test('hostContract exposes named record wrappers on DSH 0.2 without dsh-session-store', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-entry-02-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const loader = join(root, 'dsh02.mjs');
+  const sessionUrl = 'data:text/javascript,' + encodeURIComponent(
+    'export function appendPluginRecord(s, k, d) { return { via: "dsh-session", s, k, d }; }\n'
+    + 'export function pluginRecordOf(e) { return { via: "dsh-session", e }; }\n',
+  );
+  await writeFile(loader, [
+    'export async function resolve(specifier, context, nextResolve) {',
+    '  if (specifier === "@deepseek-ai/dsh-session") return { url: ' + JSON.stringify(sessionUrl) + ', shortCircuit: true };',
+    '  if (specifier === "@deepseek-ai/dsh-session-store") { const err = new Error("Cannot find package"); err.code = "ERR_MODULE_NOT_FOUND"; throw err; }',
+    '  return nextResolve(specifier, context);',
+    '}',
+  ].join('\n'));
+  const script = `
+    import assert from 'node:assert/strict';
+    const hc = await import(${JSON.stringify(new URL('../src/hostContract.ts', import.meta.url).href)});
+    assert.equal(typeof hc.appendPluginRecord, 'function');
+    assert.equal(typeof hc.pluginRecordOf, 'function');
+    assert.deepEqual(hc.appendPluginRecord('S', 'T', { a: 1 }), { via: 'dsh-session', s: 'S', k: 'T', d: { a: 1 } });
+    assert.deepEqual(hc.pluginRecordOf('E'), { via: 'dsh-session', e: 'E' });
+  `;
+  execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', script], { stdio: 'pipe' });
+});
+
+test('hostContract resolves named record wrappers from dsh-session-store on DSH 0.3', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-entry-03-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const loader = join(root, 'dsh03.mjs');
+  const sessionUrl = 'data:text/javascript,' + encodeURIComponent('export const SessionSeq = 0;\n');
+  const storeUrl = 'data:text/javascript,' + encodeURIComponent(
+    'export function appendPluginRecord(s, k, d) { return { via: "dsh-session-store", s, k, d }; }\n'
+    + 'export function pluginRecordOf(e) { return { via: "dsh-session-store", e }; }\n',
+  );
+  await writeFile(loader, [
+    'export async function resolve(specifier, context, nextResolve) {',
+    '  if (specifier === "@deepseek-ai/dsh-session") return { url: ' + JSON.stringify(sessionUrl) + ', shortCircuit: true };',
+    '  if (specifier === "@deepseek-ai/dsh-session-store") return { url: ' + JSON.stringify(storeUrl) + ', shortCircuit: true };',
+    '  return nextResolve(specifier, context);',
+    '}',
+  ].join('\n'));
+  const script = `
+    import assert from 'node:assert/strict';
+    const hc = await import(${JSON.stringify(new URL('../src/hostContract.ts', import.meta.url).href)});
+    assert.deepEqual(hc.appendPluginRecord('S', 'T', { b: 2 }), { via: 'dsh-session-store', s: 'S', k: 'T', d: { b: 2 } });
+    assert.deepEqual(hc.pluginRecordOf('E'), { via: 'dsh-session-store', e: 'E' });
+  `;
+  execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', script], { stdio: 'pipe' });
+});
+
+test('hostContract refuses to degrade silently when neither session nor store provides record helpers', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-entry-missing-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const loader = join(root, 'missing.mjs');
+  const emptyUrl = 'data:text/javascript,' + encodeURIComponent('export const ok = true;\n');
+  await writeFile(loader, [
+    'export async function resolve(specifier, context, nextResolve) {',
+    '  if (specifier === "@deepseek-ai/dsh-session") return { url: ' + JSON.stringify(emptyUrl) + ', shortCircuit: true };',
+    '  if (specifier === "@deepseek-ai/dsh-session-store") return { url: ' + JSON.stringify(emptyUrl) + ', shortCircuit: true };',
+    '  return nextResolve(specifier, context);',
+    '}',
+  ].join('\n'));
+  assert.throws(() => {
+    execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../src/hostContract.ts', import.meta.url).href], { stdio: 'pipe' });
+  }, /host session record helpers/);
+});

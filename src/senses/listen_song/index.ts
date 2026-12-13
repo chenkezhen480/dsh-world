@@ -11,10 +11,17 @@ export function createListenModule(deps: { worldDir: string; roomDir: string; co
   const tools: ToolDefinition[] = [
     defineTool({ name: 'listen_scan', description: 'Measure a local song: duration, tempo estimate, pitch classes and frequency-band energy. Measurements are not subjective listening impressions.', output,
       parameters: { path, window: { type: 'number', description: 'Seconds per block, default 10' } },
-      execute: async ({ path, window = 10 }, context) => backend.scan(path, window, active(context.signal)) }),
+      execute: async ({ path, window: rawWindow }, context) => {
+        const window = (rawWindow === undefined || rawWindow === null || rawWindow === 0 ? 10 : rawWindow) as number;
+        return backend.scan(path, window, active(context.signal));
+      } }),
     defineTool({ name: 'listen_view', description: 'Inspect a song or time interval: spectrum, per-second measurements and plots.', output,
       parameters: { path, start: { type: 'number', description: 'Start in seconds, default 0' }, end: { type: 'number', description: 'End in seconds, optional' } },
-      execute: async ({ path, start = 0, end }, context) => backend.view(path, start, end, active(context.signal)) }),
+      execute: async ({ path, start: rawStart, end: rawEnd }, context) => {
+        const start = (rawStart === undefined || rawStart === null ? 0 : rawStart) as number;
+        const end = (rawEnd === undefined || rawEnd === null || (rawEnd === 0 && start === 0) ? undefined : rawEnd) as number | undefined;
+        return backend.view(path, start, end, active(context.signal));
+      } }),
   ];
   if (backend.demucs) {
     tools.push(defineTool({ name: 'listen_stems', description: 'Separate a local song into vocals and accompaniment using the configured Demucs environment. First use may download model weights.', output,
