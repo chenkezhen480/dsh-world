@@ -12,6 +12,7 @@ import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
 import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
+import { autoRecall, recallQuery, recallTriggerTool, RECALL_SOURCE } from './memoryRecall.ts';
 import { blockShares, blockTurnLimit, notesSection, type MemoryBlockSetting } from './notes.ts';
 import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
@@ -96,7 +97,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === alarmStateSource || kind === turnPromptSource || isChannelSource(event.data.source);
+          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === elsewhereSource || kind === lookBackSource || kind === alarmStateSource || kind === turnPromptSource || kind === RECALL_SOURCE || isChannelSource(event.data.source);
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -127,7 +128,7 @@ export function guardWorldContext(
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === alarmStateSource || source?.kind === turnPromptSource) return !session || !authorize(session, source.worldId);
+    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === alarmStateSource || source?.kind === turnPromptSource || source?.kind === RECALL_SOURCE) return !session || !authorize(session, source.worldId);
     if (isChannelSource(source)) {
       // An old context without an owner stays in the log, but cannot be replayed into any world.
       return !session || !source.worldId || !authorize(session, source.worldId);
@@ -149,7 +150,7 @@ export function guardWorldContext(
     const { session } = agent;
     const log = promptLog(session);
     // Some host versions assemble the request before newly admitted messages exist in the session log.
-    const messages = decision.messages.filter(message => !isChannelSource(message.source) || !revoked(message.source, session));
+    const messages = decision.messages.filter(message => (!isChannelSource(message.source) && message.source?.kind !== RECALL_SOURCE) || !revoked(message.source, session));
     return messages.length !== decision.messages.length || retiredPrompts(session, log, assemblies.get(signal), needsLegacyReset(session, log)).length || recallNodes(session, source => revoked(source, session)).length
       ? { ...decision, messages, startsRequestSeries: true as const } : decision;
   });
@@ -245,7 +246,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       inGroup: () => inGroup(agent.session),
       // A tool runs inside the request that called it, so the latest request's turn is the one under way.
       turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
-    }), ...(notes ? noteTools(notes, inside) : [])],
+    }), ...(notes ? noteTools(notes, inside) : []), ...(world?.recallTriggers ? [recallTriggerTool(world.recallTriggers, inside)] : [])],
     ...(notes ? { guard: ({ name, arguments: args, agent }) => noteRefusal(name, args, notes.file, agent?.session.header.cwd ?? dirname(notes.file)) } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
@@ -350,7 +351,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const text = news && inGroup(session) ? `${news}\n${GROUP_PRIVACY}` : news;
     return text === undefined ? undefined : createUserMessage({ content: [{ type: 'text', text }], source: { kind: elsewhereSource, form: 'notice', worldId: config.worldId } });
   }
-  const turnNotice = (kind: typeof turnPromptSource | typeof lookBackSource | typeof alarmStateSource, text: string) =>
+  const turnNotice = (kind: typeof turnPromptSource | typeof lookBackSource | typeof alarmStateSource | typeof RECALL_SOURCE, text: string) =>
     createUserMessage({ content: [{ type: 'text', text }], source: { kind, form: 'notice', worldId: config.worldId } });
   /** What a snapshot already on the surface says, so one that still reads the same is not written again. */
   function noticeWords(session: Session, seq: SessionSeq): string {
@@ -371,6 +372,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (text !== undefined && shown.length && noticeWords(session, shown.at(-1)!) === text) return;
     if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
     if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
+  }
+  /** The turn is already open when the first pre-step runs. Do not find words from that same turn. */
+  function currentTurnId(session: Session): string | undefined {
+    for (let seq = session.seq - 1; seq >= session.inheritedEventCount; seq--) {
+      const event = session.eventAt(SessionSeq(seq));
+      if (event?.type === 'turn/start') return `${session.id}:${event.data.turn}`;
+    }
   }
   function flushRetired(session: Session, state: MemoryState, position: RequestPosition): void {
     const retiring = state.retiring; state.retiring = [];
@@ -535,23 +543,51 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const startsChat = step === 1 && decision.messages.some(message => message.source?.kind === 'user');
         const turnPrompt = startsChat && world?.turnPrompt?.();
         const head: UserMessage[] = [];
+        let recall: UserMessage | undefined;
+        if (step === 1 && world?.recallTriggers && service) {
+          // Old previews belong to the previous turn, not to the persistent memory block.
+          const previous = recallNodes(agent.session, source => source?.kind === RECALL_SOURCE);
+          if (previous.length) {
+            state.retiring = [...new Set([...state.retiring, ...previous])];
+            decision = { ...decision, startsRequestSeries: true };
+          }
+          const text = decision.messages.filter(message => message.source?.kind === 'user')
+            .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+          try {
+            const query = text.trim() ? recallQuery(text, world.recallTriggers.all()) : undefined;
+            if (query !== undefined) {
+              const result = await autoRecall(service, query, currentTurnId(agent.session), inGroup(agent.session));
+              if (!stopped && included(agent.session) && !signal.aborted) recall = turnNotice(RECALL_SOURCE, result);
+            }
+            faults.clear(`auto-recall:${agent.id}`);
+          } catch (error) {
+            if (!stopped && included(agent.session) && !signal.aborted) {
+              // A failed automatic lookup must not block the conversation or imply an empty memory.
+              faults.set(`auto-recall:${agent.id}`, `自动联想没能完成：${errorText(error)}`);
+            }
+          }
+          signal.throwIfAborted();
+          if (stopped || !included(agent.session)) return leave();
+        }
+        const withRecall = (value: typeof decision): typeof decision => value.kind === 'enter' && recall && !stopped && included(agent.session)
+          ? { ...value, messages: [...value.messages, recall] } : value;
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
         if (step === 1) alarmSnapshot(agent.session, state, head);
         const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
-        if (!state.reload) return decision;
+        if (!state.reload) return withRecall(decision);
         // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.
         let blocks: UserMessage[] | undefined;
         await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { blocks = await freshBlock(agent.session); }).catch(() => {});
         if (!included(agent.session)) return leave();
         signal.throwIfAborted();
-        if (!blocks) return decision;
+        if (!blocks) return withRecall(decision);
         // An entering session may also carry an inherited batch from another world.
         retireMemory(agent.session, state, true);
-        if (!blocks.length) { state.reload = false; return decision; }
+        if (!blocks.length) { state.reload = false; return withRecall(decision); }
         state.pendingIds = new Set(blocks.map(block => block.id));
-        return { ...decision, messages: [...blocks, ...decision.messages] };
+        return withRecall({ ...decision, messages: [...blocks, ...decision.messages] });
       }));
       // The step is open here and its request is not built yet: the one place retired blocks can be written validly.
       disposers.push(ctx.on('agent/request', async function (payload, next) {

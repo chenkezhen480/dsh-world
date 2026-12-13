@@ -11,6 +11,7 @@ import { createArchiveStore } from '../src/store.ts';
 import { record } from './fixtures.ts';
 import { NO_LITERAL_MATCH } from '../src/memoryTools.ts';
 import { GROUP_PRIVACY } from '../src/history.ts';
+import { createRecallTriggers, recallQuery, recallExcerpt, DEFAULT_RECALL_TRIGGERS } from '../src/memoryRecall.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const names = { companion: '小鱼', partner: '伙伴' };
@@ -27,14 +28,14 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string> } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
   const room = join(root, 'room'); await mkdir(room, { recursive: true });
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记') }, visible: () => true });
   const service = options.memory?.(real) ?? real;
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   return { ctx, store, world, requests, errors, room, memory: real };
 }
@@ -268,4 +269,45 @@ test('in a group what she finds and reads is still hers, and comes with the remi
   const alone = await create(s.ctx, 'chat');
   alone.followup(user('想想')); await alone.whenIdle();
   assert.ok(!('note' in JSON.parse(lastToolResult(s.requests[4]!))) && !('note' in JSON.parse(lastToolResult(s.requests[5]!))), 'not said outside a group');
+});
+
+test('automatic recall uses the original input once at the first step and retires its previous preview', async t => {
+  const searches: Array<{ input: Record<string, unknown>; except?: string }> = [];
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_trigger_add', { keyword: '潮汐' }) : textResponse('好'), {
+    autoRecall: true, memory: real => ({ ...real, find: (input, except) => { searches.push({ input, except }); return real.find(input, except); } }),
+  });
+  const query = '上次聊过什么';
+  await s.store.commitRecords(Array.from({ length: 5 }, (_, i) => record(`old${i}`, { content: query + '旧'.repeat(80), turnId: `old:${i}`, sourceSessionId: 'old' })));
+  const agent = await create(s.ctx, 'recall');
+  agent.followup(user(query)); await agent.whenIdle();
+  assert.equal(searches.length, 1);
+  assert.deepEqual(searches[0]!.input, { query, limit: 3 });
+  assert.ok(searches[0]!.except?.startsWith('recall:'));
+  const previews = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-auto-recall');
+  assert.equal(previews(s.requests[0]!).length, 1);
+  const preview = previews(s.requests[0]!)[0]!.content.map(block => block.type === 'text' ? block.text : '').join('');
+  assert.match(preview, /另有 2 条/);
+  assert.equal((preview.match(/\.\.\./g) ?? []).length, 3);
+  assert.equal(previews(s.requests[1]!).length, 1, 'same preview, no new lookup on the tool step');
+  agent.followup(user('你好')); await agent.whenIdle();
+  assert.equal(searches.length, 1);
+  assert.equal(previews(s.requests.at(-1)!).length, 0);
+  agent.followup(user('潮汐')); await agent.whenIdle();
+  assert.equal(searches.length, 2, 'the newly learned cue applies on a future turn');
+  assert.deepEqual(searches[1]!.input, { query: '潮汐', limit: 3 });
+  assert.equal(s.errors.length, 0);
+});
+
+test('recall cues are persistent, deduplicated, and never rewrite the original query', async t => {
+  const { root } = await hostFixture(t, () => textResponse('好'));
+  const file = join(root, 'triggers.json');
+  const triggers = createRecallTriggers(file);
+  assert.equal(triggers.add(' 上次 ').added, false);
+  assert.equal(triggers.add('潮汐').added, true);
+  assert.equal(createRecallTriggers(file).add(' 潮汐 ').added, false);
+  assert.equal(triggers.all().length, DEFAULT_RECALL_TRIGGERS.length + 1);
+  assert.equal(recallQuery('上次 说的是什么？', triggers.all()), '上次 说的是什么？');
+  assert.equal(recallQuery('你好', triggers.all()), undefined);
+  assert.equal(recallExcerpt('鱼'.repeat(51)), '鱼'.repeat(47) + '...');
+  assert.equal(recallExcerpt('鱼'.repeat(50)), '鱼'.repeat(50));
 });
