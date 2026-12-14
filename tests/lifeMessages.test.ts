@@ -42,11 +42,11 @@ test('templates can use her names, and her note is never read as a template', as
   const text = wakeText({ ...plan, note: '{{name}}' }, now, 'UTC', '09:00', readAlarmMessages(file), { name: '小鱼', partner: '阿明' });
   assert.equal(text, '【我的时间】小鱼，起来啦，阿明在等你。{{name}}');
 });
-test('the example time carries the configured zone\'s offset in errors and custom descriptions', () => {
+test('the example time carries the configured zone\'s offset in custom descriptions, and errors carry the zone', () => {
   assert.equal(exampleTime('Asia/Seoul'), '2026-10-23T21:00:00+09:00');
   assert.equal(exampleTime('America/New_York'), '2026-10-23T21:00:00-04:00');
   assert.equal(exampleTime('UTC'), '2026-10-23T21:00:00+00:00');
-  assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now, 'America/New_York'), /例如 2026-10-23T21:00:00-04:00/);
+  assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now, 'America/New_York'), /当前时区 America\/New_York/);
   const messages = readAlarmMessages(undefined);
   messages.sections['plan_next 说明'] = '例如 {{example}}';
   const descriptions = alarmDescriptions(messages, { example: exampleTime('Europe/Berlin'), fallbackWakeTime: '07:30' });

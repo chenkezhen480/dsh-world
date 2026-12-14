@@ -86,7 +86,8 @@ test('search answers with a few compact lines and says plainly when there is not
   assert.match(hit, /^共 2 张，显示 1 张：\nst_[a-f0-9]{12}｜哼｜傲娇$/);
   assert.match(await f.run('sticker_search', { query: '不存在的词' }), /没有匹配「不存在的词」.*共 2 张/);
   assert.equal((await f.run('sticker_search', {})).split('\n').length, 3, 'a header and both stickers, newest first');
-  for (const limit of [0, -1, 1.5, 21, 999]) await assert.rejects(f.run('sticker_search', { limit }), /1 到 20/);
+  for (const limit of [0, -1, 21, 999]) await assert.rejects(f.run('sticker_search', { limit }), /1 到 20/);
+  await assert.rejects(f.run('sticker_search', { limit: 1.5 }), /integer|整数/);
   assert.equal((await f.run('sticker_search', { limit: 1 })).split('\n').length, 2);
   assert.equal((await f.run('sticker_search', { limit: 20 })).split('\n').length, 3);
 });
