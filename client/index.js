@@ -1340,13 +1340,9 @@
           ])),
           life.dayPlan ? h(Card, { title: '今日生活安排', delay: 80 },
             life.dayPlan.items.length ? h('div', { className: 'dw-trail' }, life.dayPlan.items.map(function (item) {
-              var delivered = list(life.dayPlan.delivered).indexOf(item.at) !== -1
-              var temporary = life.temporaryAlarm
-              var overridden = !delivered && temporary && Math.floor(Date.parse(temporary.at) / 60000) === Math.floor(Date.parse(item.at) / 60000)
-              return h('div', { key: item.at, style: { opacity: delivered ? 0.55 : 1 } },
+              return h('div', { key: item.at, style: { opacity: item.status === 'delivered' || item.status === 'skipped' ? 0.55 : 1 } },
                 h('span', { className: 'dw-muted' }, local(item.at, zone) + ' · '),
-                overridden ? temporary.note + '（临时钟覆盖）' : item.note,
-                delivered ? '（已唤醒）' : '')
+                item.note, item.label ? '（' + item.label + '）' : '')
             })) : h('div', { className: 'dw-muted' }, '今天没有预定安排')) : null) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, running: snap.running, onSaved: props.refresh }),

@@ -199,7 +199,7 @@ test('plan_next sets the alarm and the alarm wakes her with her own note', async
   assert.match(textOf(s.requests.at(-1)!), /【我的时间】周五 13:30\n上次留的念头：「去写日记」。/);
   assert.deepEqual(s.store.wakes().map(wake => wake.source), ['first', 'plan']);
 });
-test('alarm and silence wakes do not expose finish_turn and ask before closing if unplanned', async t => {
+test('alarm wakes do not expose finish_turn and ask before closing if unplanned', async t => {
   const s = await setup(t, () => textResponse('（等他回）'), { before: existingHome('回来看看') });
   await createAgent(s.ctx, 'home-0');
   await s.start();
@@ -1336,123 +1336,6 @@ test('stopping while alarm facts are gathered delivers nothing and keeps the ala
   assert.equal(s.requests.length, before);
   assert.equal(s.alarm()?.source, 'plan');
 });
-test('room silence wakes once after 30m in daytime with partner context when only fallback is pending, and asks if unplanned', async t => {
-  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
-  const s = await setup(t, () => textResponse('我接着看书'), {
-    partner: { accounts: () => new Set(['wechat:friend']) },
-    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
-  });
-  contact = s.life.contact!;
-  await s.start();
-  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
-  const before = s.requests.length;
-  contact.receive(undefined, '嗯 那我去原喽', s.clock.now.getTime());
-  home.followup(userMessage('嗯 那我去原喽')); await s.idle();
-  assert.equal(s.alarm()?.source, 'fallback');
-  assert.ok(s.store.read().roomSilence, 'room silence wake is armed');
-
-  s.timers.advance(29 * 60_000); await s.idle();
-  assert.equal(s.requests.length, before + 1, 'not fired before 30 minutes');
-
-  s.timers.advance(60_000); await s.idle();
-  assert.equal(s.requests.length, before + 3, 'the silence wake, then the unplanned ask');
-  assert.ok(!toolNames(s.requests[before + 1]!).includes('finish_turn'));
-  assert.match(textOf(s.requests[before + 1]!), /【我的时间】周五 12:30[\s\S]*【阿明这边】\n上次在屋子里收到阿明的话是 30 分钟前：「嗯 那我去原喽」/);
-  assert.doesNotMatch(textOf(s.requests[before + 1]!), /finish_turn|安静结束/);
-  assert.match(textOf(s.requests[before + 2]!), /【我的时间】还没留接下来的时间/);
-  assert.deepEqual(s.store.wakes().map(wake => wake.source), ['first', 'silence']);
-  assert.equal(s.store.read().roomSilence, undefined);
-
-  s.timers.advance(60 * 60_000); await s.idle();
-  assert.equal(s.requests.length, before + 3, 'wakes strictly once for the same silence');
-});
-test('room silence is cleared by partner input or plan_next and stays silent at night', async t => {
-  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
-  let replyWithPlan = false;
-  const s = await setup(t, () => {
-    if (replyWithPlan) { replyWithPlan = false; return toolCall('plan_next', { after_minutes: 45, note: '定好了' }); }
-    return textResponse('好');
-  }, {
-    partner: { accounts: () => new Set(['wechat:friend']) },
-    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
-  });
-  contact = s.life.contact!;
-  await s.start();
-  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
-
-  // Partner speaks via WeChat before 30m: pending room silence is cancelled.
-  contact.receive(undefined, '等会儿聊', s.clock.now.getTime());
-  home.followup(userMessage('等会儿聊')); await s.idle();
-  assert.ok(s.store.read().roomSilence);
-  s.timers.advance(15 * 60_000); await s.idle();
-  contact.receive({ speakerId: 'wechat:friend', conversationType: 'private' }, '我转微信了', s.clock.now.getTime());
-  assert.equal(s.store.read().roomSilence, undefined);
-  const afterWechat = s.requests.length;
-  s.timers.advance(20 * 60_000); await s.idle();
-  assert.equal(s.requests.length, afterWechat);
-
-  // Plan set in the room does not arm room silence.
-  replyWithPlan = true;
-  contact.receive(undefined, '忙去啦', s.clock.now.getTime());
-  home.followup(userMessage('忙去啦')); await s.idle();
-  assert.equal(s.alarm()?.source, 'plan');
-  assert.equal(s.store.read().roomSilence, undefined);
-
-  // Clear plan back to fallback, advance to 23:10 Seoul (next +30m = 23:40 nighttime): does not arm.
-  s.life.cancelAlarm();
-  replyWithPlan = false;
-  const to2310 = Date.parse('2026-10-23T14:10:00.000Z') - s.clock.now.getTime();
-  s.timers.advance(to2310); await s.idle();
-  contact.receive(undefined, '晚安前一句', s.clock.now.getTime());
-  home.followup(userMessage('晚安前一句')); await s.idle();
-  assert.equal(s.store.read().roomSilence, undefined);
-});
-test('room silence follows the configured review time and clears when review moves earlier', async t => {
-  const schedule = { review: '22:30', wake: '09:30' };
-  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
-  const s = await setup(t, () => textResponse('嗯'), {
-    schedule,
-    partner: { accounts: () => new Set(['wechat:friend']) },
-    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
-  });
-  contact = s.life.contact!;
-  await s.start();
-  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
-
-  // 21:40 Seoul -> +30m is 22:10 (< 22:30 review): arms and fires.
-  s.timers.advance(Date.parse('2026-10-23T12:40:00.000Z') - s.clock.now.getTime()); await s.idle();
-  contact.receive(undefined, '我去洗啦', s.clock.now.getTime());
-  home.followup(userMessage('我去洗啦')); await s.idle();
-  assert.ok(s.store.read().roomSilence);
-  s.timers.advance(30 * 60_000); await s.idle();
-  assert.equal(s.store.wakes().at(-1)?.source, 'silence');
-
-  // 22:10 Seoul -> +30m is 22:40 (>= 22:30 review): stays unarmed.
-  contact.receive(undefined, '睡前再聊句', s.clock.now.getTime());
-  home.followup(userMessage('睡前再聊句')); await s.idle();
-  assert.equal(s.store.read().roomSilence, undefined);
-
-  // Move to 22:30 review and talk at 22:31 (+30m = 23:01): stays unarmed after review.
-  s.timers.advance(20 * 60_000); await s.idle();
-  assert.equal(s.store.wakes().at(-1)?.source, 'review');
-  s.timers.advance(60_000); await s.idle();
-  contact.receive(undefined, '我刚准备去洗呢', s.clock.now.getTime());
-  home.followup(userMessage('我刚准备去洗呢')); await s.idle();
-  assert.equal(s.store.read().roomSilence, undefined);
-
-  // If review is moved later to 23:00, 22:31 -> 23:01 still stays >= 23:00; move review to 23:10 so 22:32 -> 23:02 arms, then move review back to 22:45.
-  schedule.review = '23:10';
-  s.life.reschedule();
-  s.timers.advance(60_000); await s.idle();
-  contact.receive(undefined, '还在刷视频', s.clock.now.getTime());
-  home.followup(userMessage('还在刷视频')); await s.idle();
-  assert.ok(s.store.read().roomSilence);
-  schedule.review = '22:45';
-  s.life.reschedule();
-  assert.equal(s.store.read().roomSilence, undefined);
-});
-
-
 test('daily outline persists, overlapping temporary alarm takes precedence, other nodes still ring', async t => {
   const s = await setup(t, () => textResponse('嗯'));
   await s.start();
@@ -1487,4 +1370,86 @@ test('daily outline cancellation restores the original node, and a new day can b
   await s.untilMorning();
   assert.match(textOf(s.requests.at(-1)!), /plan_day/);
   assert.doesNotThrow(() => s.life.planDay([]));
+});
+
+
+test('room conversation never schedules an automatic silence wake, even without a daily outline', async t => {
+  const s = await setup(t, () => textResponse('好'), { partner: { accounts: () => new Set(['wechat:friend']) } });
+  await s.start();
+  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+  const before = s.store.wakes().length;
+  s.life.contact!.receive(undefined, '我先忙啦', s.clock.now.getTime());
+  home.followup(userMessage('我先忙啦')); await s.idle();
+  const requests = s.requests.length;
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.requests.length, requests);
+  assert.equal(s.store.wakes().length, before);
+  assert.equal(s.alarm()?.source, 'fallback');
+});
+test('an old persisted room-silence alarm is retired on startup', async t => {
+  const s = await setup(t, () => textResponse('嗯'), { before: async dir => {
+    await writeFile(join(dir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0',
+      roomSilence: { at: '2026-10-23T03:00:00Z', setAt: '2026-10-23T02:30:00Z' } }));
+  } });
+  await createAgent(s.ctx, 'home-0'); await s.start();
+  assert.equal('roomSilence' in s.store.read(), false);
+  assert.equal(s.store.wakes().length, 0);
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, 0);
+});
+test('daily nodes are set by real DSH tool calls, temporary nodes insert and override, last wake gets the usual closing prompt', async t => {
+  let stage = 0;
+  const s = await setup(t, request => {
+    const body = textOf(request);
+    if (stage === 0 && body.includes('今天想怎么过？')) {
+      stage++; return toolCall('plan_day', { plans: [{ at: '10:00', note: '看书' }, { at: '12:00', note: '吃饭' }, { at: '15:00', note: '散步' }] });
+    }
+    if (stage === 1 && body.includes('上次留的念头：「看书」')) {
+      stage++; return toolCall('plan_next', { at: '2026-10-24T11:00:00+09:00', note: '临时查资料' }, 'insert-clock');
+    }
+    if (stage === 2 && body.includes('上次留的念头：「临时查资料」')) {
+      stage++; return toolCall('plan_next', { at: '2026-10-24T12:00:00+09:00', note: '继续研究' }, 'override-clock');
+    }
+    return textResponse('嗯');
+  });
+  await s.start(); await s.untilMorning();
+  assert.equal(stage, 1);
+  assert.equal(s.life.snapshot().dayPlan?.items.length, 3);
+  const before = s.store.wakes().length;
+  for (const minutes of [60, 60, 60, 180]) { s.timers.advance(minutes * 60_000); await s.idle(); }
+  assert.equal(stage, 3);
+  assert.equal(s.store.wakes().length, before + 4);
+  assert.equal(s.life.snapshot().dayPlan?.delivered.length, 3);
+  assert.ok(s.requests.some(request => textOf(request).includes('上次留的念头：「继续研究」')));
+  assert.ok(!s.requests.some(request => textOf(request).includes('上次留的念头：「吃饭」')));
+  assert.match(textOf(s.requests.at(-1)!), /【我的时间】还没留接下来的时间/);
+});
+test('moving review earlier updates the outline and leaves the excluded node unwoken', async t => {
+  const schedule = { review: '23:00', wake: '09:00' };
+  const s = await setup(t, () => textResponse('嗯'), { schedule });
+  await s.start();
+  s.life.planDay([{ at: '13:00', note: '看书' }, { at: '15:00', note: '散步' }]);
+  schedule.review = '14:00'; s.life.reschedule();
+  assert.match(s.life.checkAlarm(), /散步（当前作息下不再唤醒）/);
+  assert.deepEqual(s.life.snapshot().dayPlanRows.map(item => item.status), ['pending', 'skipped']);
+  const before = s.store.wakes().length;
+  s.timers.advance(60 * 60_000); await s.idle();
+  s.timers.advance(60 * 60_000); await s.idle();
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, before + 2);
+  assert.equal(s.store.wakes().at(-1)?.source, 'review');
+});
+
+
+test('a legacy silence delivery that never began is not retried', async t => {
+  const s = await setup(t, () => textResponse('嗯'), { before: async dir => {
+    const silence = { at: '2026-10-23T03:00:00Z', setAt: '2026-10-23T02:30:00Z' };
+    await writeFile(join(dir, 'life.json'), JSON.stringify({ version: 1, homeSessionId: 'home-0',
+      delivering: { messageId: 'old-silence', sessionId: 'home-0', sentAt: silence.at, scheduledAt: silence.at,
+        source: 'silence', what: '闹钟', job: { silence } } }));
+  } });
+  await createAgent(s.ctx, 'home-0'); await s.start();
+  assert.equal(s.store.read().delivering, undefined);
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, 0);
 });
