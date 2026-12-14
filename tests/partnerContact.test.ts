@@ -205,6 +205,19 @@ test('wake wording follows elapsed time and the world’s local clock, without r
   assert.match(contacts.fact('TA', at('22:00') + 10 * 3_600_000)!, /要不再问问？$/);
 });
 
+test('wake wording respects the configured schedule review boundary when provided', () => {
+  const at = (clock: string) => Date.parse(`2026-12-13T${clock}:00+08:00`);
+  const contacts = createPartnerContact({
+    timeZone: 'Asia/Shanghai',
+    accounts: () => new Set(['wechat:friend']),
+    schedule: () => ({ review: '22:30', wake: '09:30' }),
+  });
+  contacts.receive(privateChat('wechat:friend'), '刚聊几句', at('21:00'));
+  contacts.sent('QQ', '去洗了吗', at('21:30'));
+  assert.match(contacts.fact('TA', at('22:29'))!, /要不再问问？$/);
+  assert.match(contacts.fact('TA', at('22:30'))!, /屋里挺安静的。$/);
+});
+
 test('the room uses the same wake timing as other channels, and an ordinary reply never starts outreach', () => {
   const progress: PartnerProgress = {};
   const at = Date.parse('2026-12-06T12:00:00+08:00');

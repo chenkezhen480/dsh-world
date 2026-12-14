@@ -43,10 +43,11 @@ export function photoTools(deps: { agent: Agent; store(): PhotoStore; attachment
     defineTool({ name: 'keep_photo', description: 'Save an image to the album. Pass index: 0 for the newest visible image, or path for an image file; description max 500 chars, tags max 8.', parameters: { index: { type: 'integer' }, path: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, output,
       execute: async ({ index = 0, path, description = '', tags = [] }, context) => {
         check();
+        if (path !== undefined && (typeof path !== 'string' || !path.trim())) throw new Error('path 不能是空的；收藏文件请填写实际图片路径，收藏眼前的图片请省略 path 并使用 index');
         const attachments = deps.attachments();
         if (!attachments) throw new Error('宿主图片存储不可用');
         let image: StoredImageAttachment;
-        if (typeof path === 'string' && path.trim()) image = await fileImage(attachments, resolve(deps.agent.session.header.cwd ?? '', path.trim()), context.signal);
+        if (path !== undefined) image = await fileImage(attachments, resolve(deps.agent.session.header.cwd ?? '', path.trim()), context.signal);
         else {
           const images = visibleImages(deps.agent);
           if (!images.length) throw new Error('我眼前现在没有图片；电脑上的图片可以用 path 指定文件');

@@ -3,10 +3,14 @@ import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { Faults } from '../src/faults.ts';
 import { createSenses } from '../src/senses/index.ts';
+import { createListenModule } from '../src/senses/listen_song/index.ts';
 import { createAudioBackend, type Run } from '../src/senses/listen_song/backend.ts';
 import { createWorldSwitch } from '../src/worldSwitch.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 async function fixture() {
   const worldDir = await mkdtemp(join(tmpdir(), 'dsh-listen-'));
@@ -83,4 +87,62 @@ test('listen is off by default, persists per world, and can be turned off', asyn
   assert.equal(createWorldSwitch(f.worldDir).listenEnabled(), true);
   power.setModules({ listen: false });
   assert.equal(createWorldSwitch(f.worldDir).listenEnabled(), false);
+});
+
+test('listen tools reject zero window and end; omission and zero start stay valid', async t => {
+  const f = await fixture(); t.after(f.close);
+  const invocations: string[][] = [];
+  const run: Run = async (_cmd, args) => {
+    invocations.push(args);
+    const jsonFlag = args.indexOf('--json');
+    if (jsonFlag >= 0) await writeFile(args[jsonFlag + 1]!, '{}');
+    const outFlag = args.indexOf('--out');
+    if (outFlag >= 0) {
+      for (const name of ['spectrogram.png', 'deviation.png', 'per_second.tsv', '摘要.md']) {
+        await writeFile(join(args[outFlag + 1]!, name), 'data');
+      }
+    }
+    return 'ok';
+  };
+  const mod = createListenModule({ ...f, run });
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('listen_scan', { path: 'song.wav', window: 0 });
+    if (idx === 1) return call('listen_view', { path: 'song.wav', start: 0, end: 0 });
+    if (idx === 2) return call('listen_view', { path: 'song.wav', start: 10, end: 0 });
+    if (idx === 3) return call('listen_scan', { path: 'song.wav', window: null });
+    if (idx === 4) return call('listen_scan', { path: 'song.wav' });
+    if (idx === 5) return call('listen_view', { path: 'song.wav', start: 0 });
+    return textResponse('听完了');
+  });
+  for (const tool of mod.tools()) cleanup.push(ctx.tools.register(tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('listen-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '听下歌' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 6);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 window/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /省略 end/);
+  assert.equal(results[4]!.data.message.isError, false);
+  assert.equal(results[5]!.data.message.isError, false);
+  assert.equal(invocations.filter(args => args[0]!.endsWith('blocks.py'))[0]![2], '10');
+  assert.deepEqual(invocations.filter(args => !args[0]!.endsWith('blocks.py') && !args[0]!.endsWith('basic.py')).map(args => args.slice(4)), [['--start', '0']]);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /0 <= start < end/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /must be a number/);
 });

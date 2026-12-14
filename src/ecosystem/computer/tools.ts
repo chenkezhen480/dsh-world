@@ -36,16 +36,16 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
   const run = <T>(work: (page: Page, signal: AbortSignal) => Promise<T>) => deps.browser.run(work);
   // Checked before anything is queued, so a bad argument never launches or waits on the browser.
   const whole = (value: unknown, message: string) => { if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(message); return value as number; };
-  const REF = 'ref 是 page_read 里方括号中的编号';
+  const REF = 'ref 是 page_read 里方括号中的编号（正整数）；无需指定 ref 时请省略可选字段，不要填 0';
   const ref = (value: unknown) => ({ ref: whole(value, REF) });
   const where = (page: Page) => page.brief().then(text => text.split('\n')[0]);
   const live = deps.screen ?? deps.desktop;
   const page: ToolDefinition[] = [
     defineTool({ name: 'page_open', description: 'Open an HTTP/HTTPS URL in the dedicated browser (launches it if closed, without using the host mouse or keyboard) and return elements and text like page_read. QR logins are scanned in that window.', parameters: { url: { type: 'string', required: true } }, output,
-      execute: async ({ url }) => { if (!isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
+      execute: async ({ url }) => { if (typeof url !== 'string' || !isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
     defineTool({ name: 'page_read', description: 'Read the current page: one line per interactive element as [ref] role name (valid until navigation), followed by truncated visible text. Pass page to paginate elements or ref to scope into an element.', parameters: { page: { type: 'integer' }, ref: { type: 'integer' } }, output,
       execute: async ({ page: index, ref: scope }) => {
-        const options = { ...(index === undefined ? {} : { page: whole(index, 'page 应该是 1 以上的整数') }), ...(scope === undefined ? {} : ref(scope)) };
+        const options = { ...(index === undefined ? {} : { page: whole(index, 'page 应该是 1 以上的整数；默认第一页请省略 page') }), ...(scope === undefined ? {} : ref(scope)) };
         return run(p => p.read(options));
       } }),
     defineTool({ name: 'page_click', description: `Click an element by its ref from page_read; optionally set hold in seconds for a long press (up to ${MAX_HOLD_SECONDS}s).`, parameters: { ref: { type: 'integer', required: true }, hold: { type: 'number' } }, output,
@@ -65,10 +65,10 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
       } }),
     defineTool({ name: 'page_wait', description: 'Wait for text to appear (up to seconds, default 10, max 60) or immediately verify an element ref is still present.', parameters: { text: { type: 'string' }, ref: { type: 'integer' }, seconds: { type: 'number' } }, output,
       execute: async ({ text, ref: id, seconds = 10 }) => {
-        if (text === undefined && id === undefined) throw new Error('要给 text 或 ref');
-        if (text !== undefined && !text.trim()) throw new Error('text 不能是空的');
+        if (text === undefined && id === undefined) throw new Error('要给 text 或 ref：填写非空文本或 page_read 的正整数编号，不使用的字段请省略');
+        if (text !== undefined && (typeof text !== 'string' || !text.trim())) throw new Error('text 不能是空的，若使用 ref，请省略 text');
         const target = id === undefined ? undefined : whole(id, REF);
-        if (typeof seconds !== 'number' || seconds <= 0 || seconds > 60) throw new Error('seconds 应该在 0 到 60 之间');
+        if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0 || seconds > 60) throw new Error('seconds 应该大于 0 且不超过 60；默认 10 秒请省略 seconds');
         return run(async (p, signal) => {
           if (target !== undefined) { await p.read({ ref: target }); return `[${target}] 还在。`; }
           await p.wait({ text: text! }, seconds * 1000, signal); return `等到了「${text}」。`;
@@ -114,6 +114,7 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     }, execute: async (input, context) => {
       context.signal.throwIfAborted();
       if (input.action === undefined) return (deps.screen ? '先用 shot 看整个屏幕，想切到某个程序时用 open，app 填程序名。' : '先用 open 选窗口，app 填程序名，留空就看看有哪些窗口。用 shot 看当前窗口。') + DESKTOP_ACTIONS;
+      if (typeof input.action !== 'string' || !input.action.trim()) throw new Error('action 不能是空的；查看用法请省略 action，执行操作请填写有效 action');
       const result = await live.act(input as DesktopInput);
       if (!result.image) return result.text;
       const { caption } = result.image;

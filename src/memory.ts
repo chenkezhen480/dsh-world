@@ -80,7 +80,7 @@ function time(input: Record<string, unknown>, key: 'from' | 'to', timeZone: stri
 function whole(input: Record<string, unknown>, key: string, fallback: number, min: number, max: number): number {
   const value = input[key];
   if (value === undefined || value === null) return fallback;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new MemoryError('invalidQuery', `${key} 必须是 ${min} 到 ${max} 的整数`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new MemoryError('invalidQuery', `${key} 必须是 ${min} 到 ${max} 的整数；使用默认值请省略 ${key}`);
   return value;
 }
 /** desc and asc are the words she reaches for out of habit; refused, they cost her a step for nothing. */
@@ -88,7 +88,7 @@ const ORDERS = new Map<unknown, 'newest' | 'oldest'>([[undefined, 'newest'], [nu
 /** Newest or oldest first, from what a lookup was given. */
 export function findOrder(value: unknown): 'newest' | 'oldest' {
   const order = ORDERS.get(value);
-  if (!order) throw new MemoryError('invalidQuery', 'order 只能是 newest 或 oldest');
+  if (!order) throw new MemoryError('invalidQuery', 'order 只能是 newest 或 oldest；默认 newest 请省略 order');
   return order;
 }
 /** The one place a query is checked, for the tools and the console alike. */

@@ -1,10 +1,13 @@
 import { formatLocalTime } from '../timeContext.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
-import type { Alarm, Review } from './types.ts';
-import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
+import type { Alarm, DailySchedule, Review } from './types.ts';
+import { ALARM_MARK, fillMessage, readAlarmMessages, type AlarmMessages } from './messages.ts';
 
 const MIN_ALARM_MS = 60_000;
 const LATE_NOTICE_MS = 2 * 60_000;
+const EARLIEST_DAY_START = '08:00';
+const FALLBACK_DAY_END = '23:30';
+const DEFAULT_DAY_SCHEDULE: DailySchedule = { review: FALLBACK_DAY_END, wake: EARLIEST_DAY_START };
 const clockInNote = /\d{1,2}[:：]\d{2}|[零〇一二两三四五六七八九十\d]+[点點]/;
 const durationInNote = /[零〇一二两三四五六七八九十百半\d]+\s*(?:个?小时|個?小時|分钟|分鐘|秒钟|秒鐘|秒)[后後内內整]|\d+\s*(?:seconds?|minutes?|hours?)\b/i;
 const timeSensitive = /准时|準時|按时|按時|定时|定時|计时|計時|到点|到點|开会|開會|航班|接机|接機|吃药|吃藥|提醒.{0,20}喝水|\b(?:timer|medication|flight|appointment)\b/i;
@@ -20,14 +23,17 @@ function randomJitter(): number {
   return draw < 1 ? -(0.08 + draw * 0.07) : 0.08 + (draw - 1) * 0.07;
 }
 export function resolveAlarmTime(input: { at?: string; after_minutes?: number }, now: Date, timeZone = 'UTC', { note = '', jitter = randomJitter }: { note?: string; jitter?: () => number } = {}): Date {
-  if ((input.at === undefined) === (input.after_minutes === undefined)) throw new Error('请只给 at 或 after_minutes 其中一个');
+  if (input.at !== undefined && input.after_minutes !== undefined) {
+    throw new Error('请只给 at 或 after_minutes 其中一个：移除不使用的时间字段，保留你原本想设置的时间和 note，再重新调用。');
+  }
+  if (input.at === undefined && input.after_minutes === undefined) throw new Error('请只给 at 或 after_minutes 其中一个：相对时间填写 after_minutes（正数），绝对时间填写带时区的 ISO 8601 at；不要同时传入。');
   let target: Date;
   if (input.at !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区，例如 ${exampleTime(timeZone)}`);
+    if (typeof input.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.at)) throw new Error(`at 需要 ISO 8601 格式并带时区（当前时区 ${timeZone}）；请填写你原本想设置的未来时间，若使用相对时间则省略 at 并填写 after_minutes`);
     target = new Date(input.at);
   } else {
     const minutes = input.after_minutes!;
-    if (!Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数');
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) throw new Error('after_minutes 必须是正数，且至少为 1；若使用绝对时间，请省略 after_minutes 并填写 at');
     target = new Date(now.getTime() + minutes * 60_000);
   }
   if (!Number.isFinite(target.getTime())) throw new Error(`无法识别的时间：${input.at ?? input.after_minutes}`);
@@ -68,6 +74,16 @@ export function nextLocalTime(now: Date, hhmm: string, timeZone: string): Date {
   }
   throw new Error(`找不到 ${hhmm} 之后的下一个时间`);
 }
+/**
+ * Whether `at` falls in her waking day: from morning (`wake`, or 08:00 when she wakes later) until an evening
+ * `review` (or 23:30 when `review` is before noon, i.e. looking back on the previous day).
+ */
+export function isDaytime(at: Date, timeZone: string, schedule: DailySchedule = DEFAULT_DAY_SCHEDULE): boolean {
+  const local = formatLocalTime(at, timeZone).slice(11, 16);
+  const start = schedule.wake < EARLIEST_DAY_START ? schedule.wake : EARLIEST_DAY_START;
+  const end = schedule.review >= '12:00' ? schedule.review : FALLBACK_DAY_END;
+  return local >= start && local < end;
+}
 export function formatDuration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
   const days = Math.floor(minutes / 1440); const hours = Math.floor((minutes % 1440) / 60); const rest = minutes % 60;
@@ -88,21 +104,19 @@ export function wakeText(alarm: Alarm, now: Date, timeZone: string, fallbackWake
     : fillMessage(messages, '闹钟响了', { ...values, time: formatLocalTime(new Date(alarm.at), timeZone), note: alarm.note }, { note: Boolean(alarm.note) });
   return withTail(body, messages, base);
 }
-/** A quiet-room check-in carries only the current clock mark without inventing an alarm thought or morning greeting. */
-export function silenceText(now: Date, timeZone: string): string {
-  return `${ALARM_MARK}${localClockLabel(now, timeZone)}`;
-}
 /** What a new home says the moment it is built, or her home when her world starts again. */
 export function greetingText(kind: 'arrival' | 'return', timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
   const base = { ...extra, timeZone, fallbackWakeTime };
   return withTail(fillMessage(messages, kind === 'arrival' ? '第一次到家' : '重新开始', base), messages, base);
 }
+/** Reviews before noon belong to the previous local calendar day. */
+export const reviewsPreviousDay = (time: string) => time < '12:00';
 const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
 /** The next look back after `now` at local `time`, and the day it looks back on: one before noon looks back on the day before. */
 export function nextReview(now: Date, timeZone: string, time = DEFAULT_REVIEW_TIME): Review {
   const at = nextLocalTime(now, time, timeZone);
   const date = formatLocalTime(at, timeZone).slice(0, 10);
-  return { at: at.toISOString(), day: time < '12:00' ? dayBefore(date) : date };
+  return { at: at.toISOString(), day: reviewsPreviousDay(time) ? dayBefore(date) : date };
 }
 /**
  * The look back on `day` once its time has changed to `time`: no day is looked back on twice or skipped. Moved

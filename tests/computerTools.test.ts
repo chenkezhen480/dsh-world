@@ -1,14 +1,18 @@
 // tests/computerTools.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { computerTools } from '../src/ecosystem/computer/tools.ts';
+import { createDesktop } from '../src/ecosystem/computer/desktop/desktop.ts';
 import { createProcedureLibrary } from '../src/ecosystem/computer/procedures/library.ts';
 import type { Page } from '../src/ecosystem/computer/browser/page.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 function setup(t: test.TestContext, record?: () => Promise<never>, failRun?: Error, pageOverrides: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'computer-tools-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -169,4 +173,94 @@ test('desktop describes and operates only the selected mode', async t => {
   assert.match(await s.run(back, 'desktop'), /open.*shot/);
   assert.match(await s.run(front, 'desktop'), /shot/);
   assert.equal(await s.run(front, 'desktop', { action: 'shot' }), '前台');
+});
+
+test('computer tools reject invalid placeholders and preserve valid zero coordinates via DSH dispatch', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'computer-dsh-dispatch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const driverCalls: Array<[string, Record<string, unknown>]> = [];
+  const win = { hwnd: 202, pid: 2, exe: 'Calc', title: '计算器', minimized: false, width: 800, height: 600 };
+  const pageCalls: string[] = [];
+  const fakePage = {
+    read: async (opts: { page?: number; ref?: number } = {}) => { pageCalls.push(`read:${JSON.stringify(opts)}`); return `页${opts.page ?? 1}`; },
+    wait: async (_c: unknown, ms: number) => { pageCalls.push(`wait:${ms}`); },
+    click: async (target: unknown, hold?: number) => { pageCalls.push(`click:${JSON.stringify(target)}:${hold ?? 0}`); },
+    brief: async () => '页 · u',
+  } as unknown as Page;
+  const mockDesktop = createDesktop({
+    settleMs: 0,
+    appearMs: 20,
+    secondMs: 4,
+    driver: {
+      call: async (op, args = {}) => {
+        driverCalls.push([op, args]);
+        if (op === 'windows') return { windows: [win], foreground: 202 };
+        if (op === 'shot') {
+          writeFileSync(String(args.file), 'png');
+          return { width: 800, height: 600, clientWidth: 800, clientHeight: 600 };
+        }
+        return {};
+      },
+    },
+  });
+
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('page_read', { page: 0, ref: 0 });
+    if (idx === 1) return call('page_wait', { ref: 3, text: '', seconds: 0 });
+    if (idx === 2) return call('desktop', { action: '   ', x: 0, y: 0, seconds: 0 });
+    if (idx === 3) return call('desktop', { action: 'open', app: '' });
+    if (idx === 4) return call('desktop', { action: 'open', app: '计算器' });
+    if (idx === 5) return call('desktop', { action: 'click', x: 0, y: 0 });
+    if (idx === 6) return call('page_click', { ref: 0, hold: 0 });
+    if (idx === 7) return call('desktop', { action: 'record', seconds: 0 });
+    if (idx === 8) return call('page_read', { page: null });
+    return textResponse('完成');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('computer-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const tools = computerTools({
+    agent,
+    browser: { run: work => work(fakePage, new AbortController().signal) },
+    library: createProcedureLibrary(dir),
+    recorder: { record: async () => ({ written: 0, skipped: 0, outOfScope: false }) },
+    attachments: () => undefined,
+    desktop: mockDesktop,
+  });
+  for (const tool of tools) cleanup.push(ctx.tools.register(tool));
+
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '操作一下' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 9);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 page/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /省略 text/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /省略 action/);
+  assert.equal(results[3]!.data.message.isError, false);
+  assert.match(msgText(3), /计算器/);
+  assert.equal(results[4]!.data.message.isError, false);
+  assert.equal(results[5]!.data.message.isError, false);
+  assert.match(msgText(5), /^已点击。/);
+  assert.deepEqual(driverCalls.filter(([op]) => op === 'click'), [['click', { hwnd: 202, x: 0, y: 0, right: false, count: 1, hold: 0 }]]);
+  assert.equal(pageCalls.some(c => c.startsWith('click:')), false);
+  assert.equal(results[6]!.data.message.isError, true);
+  assert.match(msgText(6), /编号/);
+  assert.equal(results[7]!.data.message.isError, true);
+  assert.match(msgText(7), /seconds 要在 1 到/);
+  assert.equal(results[8]!.data.message.isError, true);
+  assert.match(msgText(8), /must be an integer/);
 });

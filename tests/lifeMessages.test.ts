@@ -42,11 +42,11 @@ test('templates can use her names, and her note is never read as a template', as
   const text = wakeText({ ...plan, note: '{{name}}' }, now, 'UTC', '09:00', readAlarmMessages(file), { name: '小鱼', partner: '阿明' });
   assert.equal(text, '【我的时间】小鱼，起来啦，阿明在等你。{{name}}');
 });
-test('the example time carries the configured zone\'s offset in errors and custom descriptions', () => {
+test('the example time carries the configured zone\'s offset in custom descriptions, and errors carry the zone', () => {
   assert.equal(exampleTime('Asia/Seoul'), '2026-10-23T21:00:00+09:00');
   assert.equal(exampleTime('America/New_York'), '2026-10-23T21:00:00-04:00');
   assert.equal(exampleTime('UTC'), '2026-10-23T21:00:00+00:00');
-  assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now, 'America/New_York'), /例如 2026-10-23T21:00:00-04:00/);
+  assert.throws(() => resolveAlarmTime({ at: '2026-10-23T22:00:00' }, now, 'America/New_York'), /当前时区 America\/New_York/);
   const messages = readAlarmMessages(undefined);
   messages.sections['plan_next 说明'] = '例如 {{example}}';
   const descriptions = alarmDescriptions(messages, { example: exampleTime('Europe/Berlin'), fallbackWakeTime: '07:30' });
@@ -66,5 +66,5 @@ test('the alarm tools explain in English how to wake for yourself, even after a 
   assert.match(descriptions.plan, /your own next wake time[^\n]*brief note[^\n]*replaces[^\n]*Speaking about a time/);
   assert.match(descriptions.plan, /either at[^\n]*timezone offset[^\n]*after_minutes[^\n]*at least 1 minute[^\n]*one or two minutes/i);
   assert.equal(descriptions.check, 'Check the currently scheduled reminder and remaining time.');
-  assert.equal(descriptions.cancel, 'Cancel the current reminder; if none is set afterward, wake at the morning fallback (07:30).');
+  assert.equal(descriptions.cancel, 'Cancel the current temporary reminder. Any remaining plan_day nodes still ring; otherwise wake at the morning fallback (07:30).');
 });

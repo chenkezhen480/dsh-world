@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 
@@ -331,4 +331,64 @@ test('a queued QQ reply never blocks an ongoing browser turn from using qq_send'
   onGroupMessage?.({ kind: 'group', messageId: 'queued', groupId: '200', userId: '101', selfId: '999', text: 'QQ 请求' });
   assert.match(await toolResult.promise, /已发送 QQ 群消息/);
   assert.equal(await sent.promise, '由网页回合发出');
+});
+
+test('QQ 工具通过真实 DSH 调度拒绝空枚举并避免误发送', async t => {
+  const sent: Array<{ kind: string; to: string; parts: string | QqPart[] }> = [];
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('qq_chats', { kind: '', limit: 0, offset: 0 });
+    if (idx === 1) return call('qq_history', { targetId: '200', kind: '', limit: 0, beforeSeq: '' });
+    if (idx === 2) return call('qq_send', { action: '', kind: 'private', targetId: '101', text: '真实DSH补位' });
+    if (idx === 3) return call('qq_send', { action: '', kind: '', targetId: '', text: '无目标不该发' });
+    if (idx === 4) return call('qq_chats', { offset: null });
+    if (idx === 5) return call('qq_send', { kind: 'private', targetId: '101', text: '纠正后发送' });
+    return textResponse('好');
+  });
+  const homeAgent = (await ctx.agents.create({ sessionId: SessionId('qq-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const qq = createQqNativeModule({
+    ctx,
+    inWorld: session => session.id === homeAgent.id,
+    home: async () => homeAgent,
+    config: () => configOf({ autoReply: false, groupTrigger: 'all', allowPrivate: ['100', '101'] }),
+    logger: quiet,
+    transport: () => ({
+      start: async () => {},
+      stop: async () => {},
+      getState: () => 'online',
+      async sendGroup(groupId, parts) { sent.push({ kind: 'group', to: groupId, parts }); return { messageId: 'g1' }; },
+      async sendPrivate(userId, parts) { sent.push({ kind: 'private', to: userId, parts }); return { messageId: 'p1' }; },
+      async getGroupHistory() { return [{ id: 'm1', seq: 10, userId: '101', name: 'A', time: 1, text: 'hi' }]; },
+    }),
+  });
+  qq.start();
+  cleanup.push(qq.stop);
+
+  homeAgent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '试试QQ工具' }] }));
+  await homeAgent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = homeAgent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 6);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 kind/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /省略 action/);
+  assert.deepEqual(sent, [{ kind: 'private', to: '101', parts: '纠正后发送' }]);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /action 只能是/);
+  assert.equal(results[4]!.data.message.isError, true);
+  assert.match(msgText(4), /must be an integer/);
+  assert.equal(results[5]!.data.message.isError, false);
 });

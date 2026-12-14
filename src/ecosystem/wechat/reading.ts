@@ -43,9 +43,9 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
       output: wechatTextOutput,
       execute: async ({ chatId, limit = 10, cursor }, context) => {
         if (stopped) throw new Error('微信模块已停止');
-        if (!chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('每次可以看 1 到 20 条群消息，请改 limit。');
-        if (cursor !== undefined && (!cursor || cursor.length > 1024)) throw new Error('想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
+        if (typeof chatId !== 'string' || !chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new Error('每次可以看 1 到 20 条群消息，请改 limit；默认 10 条请省略 limit。');
+        if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.trim() || cursor.length > 1024)) throw new Error('查第一页请省略 cursor；想往前翻，请把上次返回的 nextCursor 原样填进 cursor。');
         const identity = deps.target(chatId);
         return submit(identity, { chatId, limit, ...(cursor === undefined ? {} : { cursor }) }, context);
       },
@@ -57,8 +57,8 @@ export function createWechatReading(deps: { worldId?: string; timeZone?: string;
       output: wechatTextOutput,
       execute: async ({ chatId, messageId }, context) => {
         if (stopped) throw new Error('微信模块已停止');
-        if (!chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
-        if (!/^[A-Za-z0-9_.-]{1,64}:\d{1,20}$/.test(messageId)) throw new Error('messageId 必须是 wechat_history 返回的消息 id');
+        if (typeof chatId !== 'string' || !chatId.endsWith('@chatroom')) throw new Error(invalidGroupChatId);
+        if (typeof messageId !== 'string' || !/^[A-Za-z0-9_.-]{1,64}:\d{1,20}$/.test(messageId)) throw new Error('messageId 必须是 wechat_history 返回的消息 id');
         if (!deps.images) throw new Error('宿主图片存储不可用');
         const identity = deps.target(chatId);
         const entry = JSON.parse(await submit(identity, { chatId, limit: 1, imageId: messageId }, context)) as ChannelContextMessage;

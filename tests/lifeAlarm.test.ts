@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { greetingText, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, silenceText, wakeText } from '../src/life/alarm.ts';
+import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { greetingText, isDaytime, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
 import { readAlarmMessages } from '../src/life/messages.ts';
+import { lifeTools } from '../src/life/tools.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const now = new Date('2026-10-23T12:00:00.000Z');
 test('alarm time accepts exactly one of an offset timestamp or minutes, at least one minute ahead', () => {
@@ -90,7 +94,6 @@ test('nextLocalTime handles DST gaps and repeated times', () => {
 });
 test('the word for an alarm turn closing with nothing planned carries the mark and her wake time; an emptied section says nothing', () => {
   assert.equal(unplannedText('07:30'), '【我的时间】还没留接下来的时间——想过会儿回来看看或接着干点啥，就用 plan_next 留个点；想直接歇着就不用管，明早 07:30 自然醒。');
-  assert.equal(silenceText(now, 'UTC'), '【我的时间】周五 12:00');
   const shipped = readAlarmMessages(undefined);
   assert.equal(unplannedText('09:00', { sections: { ...shipped.sections, 没定闹钟: '{{#never}}只在开着时说{{/never}}\n' } }), '');
 });
@@ -113,3 +116,90 @@ test('legacy wake templates render did placeholders empty', () => {
   const plan = { at: '2026-10-26T10:00:00.000Z', note: '读两篇文章', setAt: '2026-10-26T09:00:00.000Z', source: 'plan' as const };
   assert.equal(wakeText(plan, new Date(plan.at), 'UTC', '09:00', messages, { did: '不再显示' }), '【我的时间】记得「读两篇文章」。');
 });
+
+test('plan_next accepts only the reported alternate-selector padding via DSH dispatch', async t => {
+  const fixedNow = new Date('2026-12-13T00:00:00.000Z');
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('plan_next', { after_minutes: 30, at: '', note: '读一篇口述。' });
+    if (idx === 1) return call('plan_next', { after_minutes: 0, at: '2026-12-13T08:30:00+08:00', note: '早上好' });
+    if (idx === 2) return call('plan_next', { after_minutes: 0, note: '孤立零分钟' });
+    if (idx === 3) return call('plan_next', { after_minutes: 10, at: '2026-12-13T08:30:00+08:00', note: '两个有效时间' });
+    if (idx === 4) return call('plan_next', { after_minutes: 0, at: null, note: 'null时间' });
+    if (idx === 5) return call('plan_next', { after_minutes: 30, note: '读一篇口述。' });
+    if (idx === 6) return call('plan_next', { at: '2026-12-13T08:30:00+08:00', note: '早上好' });
+    if (idx === 7) return call('plan_next', { after_minutes: -1, at: '2026-12-13T08:30:00+08:00', note: '负数' });
+    if (idx === 8) return call('plan_next', { after_minutes: 0, at: 'not-a-time', note: '非法时间' });
+    if (idx === 9) return call('plan_next', { after_minutes: 0, at: '', note: '均为空值' });
+    return textResponse('好');
+  });
+  for (const tool of lifeTools({
+    planNext: (input, note) => resolveAlarmTime(input, fixedNow, 'Asia/Shanghai', { note, jitter: () => 0 }).toISOString(),
+  })) {
+    cleanup.push(ctx.tools.register(tool));
+  }
+  const agent = (await ctx.agents.create({ sessionId: SessionId('alarm-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '定个闹钟' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 10);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, false);
+  assert.equal(msgText(0), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[1]!.data.message.isError, false);
+  assert.equal(msgText(1), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /正数/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /只给.*保留你原本想设置的时间和 note/);
+  assert.equal(results[4]!.data.message.isError, true);
+  assert.match(msgText(4), /must be a string/);
+  assert.equal(results[5]!.data.message.isError, false);
+  assert.equal(msgText(5), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[6]!.data.message.isError, false);
+  assert.equal(msgText(6), '2026-12-13T00:30:00.000Z');
+  assert.equal(results[7]!.data.message.isError, true);
+  assert.match(msgText(7), /只给/);
+  assert.equal(results[8]!.data.message.isError, true);
+  assert.match(msgText(8), /ISO 8601/);
+  assert.equal(results[9]!.data.message.isError, true);
+});
+test('isDaytime follows the configured wake start and evening review time, falling back to 23:30 when review is before noon', () => {
+  const shanghai = (hhmm: string) => new Date(`2026-12-13T${hhmm}:00+08:00`);
+  assert.equal(isDaytime(shanghai('07:59'), 'Asia/Shanghai'), false);
+  assert.equal(isDaytime(shanghai('08:00'), 'Asia/Shanghai'), true);
+  assert.equal(isDaytime(shanghai('23:29'), 'Asia/Shanghai'), true);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai'), false);
+
+  const earlyEvening = { review: '22:30', wake: '09:30' };
+  assert.equal(isDaytime(shanghai('22:29'), 'Asia/Shanghai', earlyEvening), true);
+  assert.equal(isDaytime(shanghai('22:30'), 'Asia/Shanghai', earlyEvening), false);
+  assert.equal(isDaytime(shanghai('23:01'), 'Asia/Shanghai', earlyEvening), false);
+
+  const earlyMorning = { review: '23:00', wake: '07:00' };
+  assert.equal(isDaytime(shanghai('06:59'), 'Asia/Shanghai', earlyMorning), false);
+  assert.equal(isDaytime(shanghai('07:00'), 'Asia/Shanghai', earlyMorning), true);
+  assert.equal(isDaytime(shanghai('22:59'), 'Asia/Shanghai', earlyMorning), true);
+  assert.equal(isDaytime(shanghai('23:00'), 'Asia/Shanghai', earlyMorning), false);
+
+  const morningReview = { review: '09:30', wake: '09:00' };
+  assert.equal(isDaytime(shanghai('15:00'), 'Asia/Shanghai', morningReview), true);
+  assert.equal(isDaytime(shanghai('23:29'), 'Asia/Shanghai', morningReview), true);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai', morningReview), false);
+
+  const pastMidnightReview = { review: '00:30', wake: '09:00' };
+  assert.equal(isDaytime(shanghai('00:15'), 'Asia/Shanghai', pastMidnightReview), false);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai', pastMidnightReview), false);
+});
+

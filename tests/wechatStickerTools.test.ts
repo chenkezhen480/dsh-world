@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { createStickerLibrary } from '../src/ecosystem/wechat/stickerLibrary.ts';
 import { createStickerTools } from '../src/ecosystem/wechat/stickerTools.ts';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
 
 const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerId: 'wechat:bot', conversationId: 'family@chatroom', conversationType: 'group', conversationName: '家人' });
 const gif = (seed: string) => Buffer.concat([Buffer.from('GIF89a'), Buffer.from(seed.padEnd(16, '.'))]);
@@ -83,6 +86,10 @@ test('search answers with a few compact lines and says plainly when there is not
   assert.match(hit, /^共 2 张，显示 1 张：\nst_[a-f0-9]{12}｜哼｜傲娇$/);
   assert.match(await f.run('sticker_search', { query: '不存在的词' }), /没有匹配「不存在的词」.*共 2 张/);
   assert.equal((await f.run('sticker_search', {})).split('\n').length, 3, 'a header and both stickers, newest first');
+  for (const limit of [0, -1, 21, 999]) await assert.rejects(f.run('sticker_search', { limit }), /1 到 20/);
+  await assert.rejects(f.run('sticker_search', { limit: 1.5 }), /integer|整数/);
+  assert.equal((await f.run('sticker_search', { limit: 1 })).split('\n').length, 2);
+  assert.equal((await f.run('sticker_search', { limit: 20 })).split('\n').length, 3);
 });
 
 test('edit and remove work through the tools and say what they did', async t => {
@@ -93,4 +100,63 @@ test('edit and remove work through the tools and say what they did', async t => 
   await assert.rejects(f.run('sticker_edit', { id: 'st_000000000000', name: 'x' }), /没有这个表情/);
   assert.match(await f.run('sticker_remove', { id: sticker.id }), /已移出/);
   assert.deepEqual(await f.library.list(), []);
+});
+
+test('sticker tools reject invalid fields without changing existing data via DSH dispatch', async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 10; i++) {
+    await f.library.add(gif(`dsh-${i}`), { name: `表情${i}`, tags: [`标${i}`] });
+  }
+  const target = (await f.library.list())[0]!;
+  const indexFile = join(f.library.dir, 'index.json');
+  const originalIndex = await readFile(indexFile, 'utf8');
+  let step = 0;
+  async function* call(name: string, args: object): AsyncIterable<StreamChunk> {
+    const id = ToolCallId(`${name}-${step}`);
+    const block = { type: 'tool-call' as const, id, name, arguments: JSON.stringify(args) };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }
+  async function* unchangedThenCall(name: string, args: object): AsyncIterable<StreamChunk> {
+    assert.equal(await readFile(indexFile, 'utf8'), originalIndex, 'rejected calls must leave the stored index byte-for-byte unchanged');
+    yield* call(name, args);
+  }
+  const { ctx, cleanup, errors } = await hostFixture(t, () => {
+    const idx = step++;
+    if (idx === 0) return call('sticker_search', { query: '', limit: 0 });
+    if (idx === 1) return unchangedThenCall('sticker_edit', { id: target.id, name: '不应写入的名称', tags: [] });
+    if (idx === 2) return unchangedThenCall('sticker_edit', { id: target.id, tags: [] });
+    if (idx === 3) return unchangedThenCall('sticker_edit', { id: target.id, name: '' });
+    if (idx === 4) return unchangedThenCall('sticker_search', { limit: 999 });
+    if (idx === 5) return unchangedThenCall('sticker_edit', { id: target.id, name: '宿主改名' });
+    if (idx === 6) return call('sticker_search', {});
+    return textResponse('好');
+  });
+  for (const tool of f.tools) cleanup.push(ctx.tools.register(tool));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('sticker-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '处理表情' }] }));
+  await agent.whenIdle();
+
+  assert.equal(errors.length, 0);
+  const results = agent.session.snapshotEvents().filter(e => e.type === 'tool/result');
+  assert.equal(results.length, 7);
+  const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
+  assert.equal(results[0]!.data.message.isError, true);
+  assert.match(msgText(0), /省略 limit/);
+  assert.equal(results[1]!.data.message.isError, true);
+  assert.match(msgText(1), /省略 tags/);
+  assert.equal(results[2]!.data.message.isError, true);
+  assert.match(msgText(2), /标签/);
+  assert.equal(results[3]!.data.message.isError, true);
+  assert.match(msgText(3), /省略 name/);
+  assert.equal(results[4]!.data.message.isError, true);
+  assert.match(msgText(4), /1 到 20/);
+  assert.equal(results[5]!.data.message.isError, false);
+  assert.equal(results[6]!.data.message.isError, false);
+  assert.equal(msgText(6).split('\n').length, 9);
+  const updated = (await f.library.list()).find(s => s.id === target.id)!;
+  assert.equal(updated.name, '宿主改名');
+  assert.deepEqual(updated.tags, target.tags);
 });
