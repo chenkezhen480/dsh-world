@@ -2,7 +2,7 @@
   "name": "dsh-world",
   "version": "0.8.10",
   "description": "Cross-session memory, persona and life routines for DSH, with a world console, tool-free compaction, native QQ and Windows WeChat messaging, group history and quoted replies",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
@@ -39,6 +39,8 @@
     "templates",
     "cordis.patch.yml",
     "README.md",
+    "LICENSING.md",
+    "LICENSE-MIT",
     "INSTALL.md",
     "CONTRIBUTING.md",
     "CHANGELOG.md",
