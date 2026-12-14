@@ -13,3 +13,7 @@
 ## 版本
 
 dsh-world 在自己的 `peerDependencies` 里写明要哪个版本范围的小屋。范围对不上时，控制台会提示更新。
+
+## 许可
+
+本包后续版本的自有授权内容采用 [PolyForm Noncommercial 1.0.0](LICENSE)，历史 MIT 权利和第三方原许可保留，详见 [授权范围](LICENSING.md)。
