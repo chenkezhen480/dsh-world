@@ -99,7 +99,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       workspace: deps.workspacePermissions?.() ?? null,
       compactAfterReview: deps.compactAfterReview?.() ?? null,
       schedule: deps.schedule?.() ?? null,
-      life: life ? { homeSessionId: life.homeSessionId, status: home ? home.status : 'cold', alarm: life.nextAlarm ?? life.alarm, temporaryAlarm: life.temporaryAlarm, dayPlan: life.dayPlan, review: life.review, recentWakes: lifeStore?.wakes().slice(-5).reverse() ?? [] } : null,
+      life: life ? { homeSessionId: life.homeSessionId, status: home ? home.status : 'cold', alarm: life.nextAlarm ?? life.alarm, dayPlan: life.dayPlan ? { day: life.dayPlan.day, items: life.dayPlanRows } : undefined, review: life.review, recentWakes: lifeStore?.wakes().slice(-5).reverse() ?? [] } : null,
       homeApply: deps.homeApply?.() ?? null,
       homeCompaction: home ? compactsWhole(engine) ? 'world' : engine ? 'host' : 'unavailable' : null,
       compactionPreset: deps.compactionPreset?.() ?? null,
