@@ -766,7 +766,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   }
   return {
     start, stop, planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
-    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), temporaryAlarm: state.alarm?.source === 'plan' ? state.alarm : undefined, dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
+    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },
     home: () => home.open(),

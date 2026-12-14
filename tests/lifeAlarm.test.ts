@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { greetingText, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
+import { greetingText, isDaytime, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
 import { readAlarmMessages } from '../src/life/messages.ts';
 import { lifeTools } from '../src/life/tools.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
@@ -174,5 +174,32 @@ test('plan_next accepts only the reported alternate-selector padding via DSH dis
   assert.equal(results[8]!.data.message.isError, true);
   assert.match(msgText(8), /ISO 8601/);
   assert.equal(results[9]!.data.message.isError, true);
+});
+test('isDaytime follows the configured wake start and evening review time, falling back to 23:30 when review is before noon', () => {
+  const shanghai = (hhmm: string) => new Date(`2026-12-13T${hhmm}:00+08:00`);
+  assert.equal(isDaytime(shanghai('07:59'), 'Asia/Shanghai'), false);
+  assert.equal(isDaytime(shanghai('08:00'), 'Asia/Shanghai'), true);
+  assert.equal(isDaytime(shanghai('23:29'), 'Asia/Shanghai'), true);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai'), false);
+
+  const earlyEvening = { review: '22:30', wake: '09:30' };
+  assert.equal(isDaytime(shanghai('22:29'), 'Asia/Shanghai', earlyEvening), true);
+  assert.equal(isDaytime(shanghai('22:30'), 'Asia/Shanghai', earlyEvening), false);
+  assert.equal(isDaytime(shanghai('23:01'), 'Asia/Shanghai', earlyEvening), false);
+
+  const earlyMorning = { review: '23:00', wake: '07:00' };
+  assert.equal(isDaytime(shanghai('06:59'), 'Asia/Shanghai', earlyMorning), false);
+  assert.equal(isDaytime(shanghai('07:00'), 'Asia/Shanghai', earlyMorning), true);
+  assert.equal(isDaytime(shanghai('22:59'), 'Asia/Shanghai', earlyMorning), true);
+  assert.equal(isDaytime(shanghai('23:00'), 'Asia/Shanghai', earlyMorning), false);
+
+  const morningReview = { review: '09:30', wake: '09:00' };
+  assert.equal(isDaytime(shanghai('15:00'), 'Asia/Shanghai', morningReview), true);
+  assert.equal(isDaytime(shanghai('23:29'), 'Asia/Shanghai', morningReview), true);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai', morningReview), false);
+
+  const pastMidnightReview = { review: '00:30', wake: '09:00' };
+  assert.equal(isDaytime(shanghai('00:15'), 'Asia/Shanghai', pastMidnightReview), false);
+  assert.equal(isDaytime(shanghai('23:30'), 'Asia/Shanghai', pastMidnightReview), false);
 });
 
