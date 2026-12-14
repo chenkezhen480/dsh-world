@@ -1407,3 +1407,47 @@ test('room silence is cleared by partner input or plan_next and stays silent at 
   home.followup(userMessage('晚安前一句')); await s.idle();
   assert.equal(s.store.read().roomSilence, undefined);
 });
+test('room silence follows the configured review time and clears when review moves earlier', async t => {
+  const schedule = { review: '22:30', wake: '09:30' };
+  let contact!: NonNullable<ReturnType<typeof createLifeRuntime>['contact']>;
+  const s = await setup(t, () => textResponse('嗯'), {
+    schedule,
+    partner: { accounts: () => new Set(['wechat:friend']) },
+    alarmContext: now => ({ text: '', quiet: false, partnerFact: () => contact.fact('阿明', now.getTime()) }),
+  });
+  contact = s.life.contact!;
+  await s.start();
+  const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+
+  // 21:40 Seoul -> +30m is 22:10 (< 22:30 review): arms and fires.
+  s.timers.advance(Date.parse('2026-10-23T12:40:00.000Z') - s.clock.now.getTime()); await s.idle();
+  contact.receive(undefined, '我去洗啦', s.clock.now.getTime());
+  home.followup(userMessage('我去洗啦')); await s.idle();
+  assert.ok(s.store.read().roomSilence);
+  s.timers.advance(30 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().at(-1)?.source, 'silence');
+
+  // 22:10 Seoul -> +30m is 22:40 (>= 22:30 review): stays unarmed.
+  contact.receive(undefined, '睡前再聊句', s.clock.now.getTime());
+  home.followup(userMessage('睡前再聊句')); await s.idle();
+  assert.equal(s.store.read().roomSilence, undefined);
+
+  // Move to 22:30 review and talk at 22:31 (+30m = 23:01): stays unarmed after review.
+  s.timers.advance(20 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().at(-1)?.source, 'review');
+  s.timers.advance(60_000); await s.idle();
+  contact.receive(undefined, '我刚准备去洗呢', s.clock.now.getTime());
+  home.followup(userMessage('我刚准备去洗呢')); await s.idle();
+  assert.equal(s.store.read().roomSilence, undefined);
+
+  // If review is moved later to 23:00, 22:31 -> 23:01 still stays >= 23:00; move review to 23:10 so 22:32 -> 23:02 arms, then move review back to 22:45.
+  schedule.review = '23:10';
+  s.life.reschedule();
+  s.timers.advance(60_000); await s.idle();
+  contact.receive(undefined, '还在刷视频', s.clock.now.getTime());
+  home.followup(userMessage('还在刷视频')); await s.idle();
+  assert.ok(s.store.read().roomSilence);
+  schedule.review = '22:45';
+  s.life.reschedule();
+  assert.equal(s.store.read().roomSilence, undefined);
+});
