@@ -6,7 +6,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-world?color=c49a52)](https://www.npmjs.com/package/dsh-world)
 [![CI](https://github.com/chenkezhen480/dsh-world/actions/workflows/ci.yml/badge.svg)](https://github.com/chenkezhen480/dsh-world/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 ![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.1-2a2620)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.16-339933)
 
@@ -364,4 +364,4 @@ DSH 设置里的「世界控制台」：
 
 ## 许可
 
-[MIT](LICENSE)。微信原生发送引擎单独适用非商业许可，见该模块的许可说明。
+项目后续版本的自有授权内容采用 [PolyForm Noncommercial 1.0.0](LICENSE)：允许个人使用、非商业研究、修改和分发；超出许可范围的商业使用须另获授权。商业授权可通过仓库维护者联系相关权利人。历史 MIT 授权及第三方原许可继续有效，详见 [授权范围](LICENSING.md) 和 [历史 MIT 许可](LICENSE-MIT)。微信原生发送引擎仍适用其独立许可。
