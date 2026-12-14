@@ -37,6 +37,7 @@ const spoken: Record<string, (args: Record<string, unknown>) => string | undefin
     return typeof file === 'string' ? `看了 ${file.split(/[\\/]/).pop()}` : undefined;
   },
   plan_next: () => '定了个闹钟',
+  plan_day: () => '安排了今天的生活',
   check_alarm: () => '看了一眼闹钟',
   cancel_alarm: () => '取消了闹钟',
 };

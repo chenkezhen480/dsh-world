@@ -127,7 +127,7 @@ test('first start builds the home with a title and gives world sessions the alar
   chat.followup(userMessage('hi')); await chat.whenIdle();
   const names = toolNames(s.requests[1]);
   assert.ok(!names.includes('read_diary') && !names.includes('reach_out'));
-  assert.ok(['plan_next', 'check_alarm', 'cancel_alarm'].every(name => count(names, name) === 1), 'the alarm can be set from any of her sessions');
+  assert.ok(['plan_next', 'check_alarm', 'cancel_alarm', 'plan_day'].every(name => count(names, name) === 1), 'the alarm can be set from any of her sessions');
   assert.equal(s.store.wakes().length, 1); assert.equal(s.store.wakes()[0].source, 'first');
 });
 test('her room is a workspace of the host, named for her, and a new home is built in it', async t => {
@@ -1471,4 +1471,20 @@ test('daily outline persists, overlapping temporary alarm takes precedence, othe
   assert.equal(s.store.wakes().length, before + 3);
   assert.match(textOf(s.requests.at(-1)!), /散步/);
   assert.equal(s.life.snapshot().dayPlan?.delivered.length, 3);
+});
+
+
+test('daily outline cancellation restores the original node, and a new day can be planned', async t => {
+  const s = await setup(t, () => textResponse('嗯'));
+  await s.start();
+  s.life.planDay([{ at: '13:00', note: '原定' }]);
+  s.life.planNext({ at: '2026-10-23T13:00:00+09:00' }, '临时');
+  assert.match(s.life.cancelAlarm(), /自主安排仍会/);
+  const before = s.store.wakes().length;
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, before + 1);
+  assert.match(textOf(s.requests.at(-1)!), /原定/);
+  await s.untilMorning();
+  assert.match(textOf(s.requests.at(-1)!), /plan_day/);
+  assert.doesNotThrow(() => s.life.planDay([]));
 });

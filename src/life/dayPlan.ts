@@ -37,7 +37,7 @@ export function nextDayItem(plan: DayPlan | undefined, now: Date, zone: string, 
 }
 export function dayPlanText(plan: DayPlan, zone: string, alarm?: Alarm): string {
   const lines = plan.items.map(item => {
-    const label = plan.delivered.includes(item.at) ? '（已唤醒）' : alarm?.source === 'plan' && sameMinute(item.at, alarm.at) ? '（以临时闹钟为准）' : '';
+    const label = plan.delivered.includes(item.at) ? '（已唤醒）' : alarm?.source === 'plan' && sameMinute(item.at, alarm.at) ? '（以临时闹钟为准：' + alarm.note + '）' : '';
     return formatLocalTime(new Date(item.at), zone).slice(11,16) + ' — ' + item.note + label;
   });
   return ['【我的今日安排】', ...(lines.length ? lines : ['今天没有预定安排。'])].join('\n');

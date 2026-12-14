@@ -1337,7 +1337,17 @@
             ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
             ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
             ['最近', wakes.length ? h('div', { className: 'dw-trail' }, wakes.map(function (w, i) { return h('span', { key: i }, local(w.deliveredAt, zone) + ' ' + (sourceLabel[w.source] || w.source) + (w.lateMs >= 120000 ? ' · 晚 ' + Math.round(w.lateMs / 60000) + ' 分' : '')) })) : '—'],
-          ]))) : null,
+          ])),
+          life.dayPlan ? h(Card, { title: '今日生活安排', delay: 80 },
+            life.dayPlan.items.length ? h('div', { className: 'dw-trail' }, life.dayPlan.items.map(function (item) {
+              var delivered = list(life.dayPlan.delivered).indexOf(item.at) !== -1
+              var temporary = life.temporaryAlarm
+              var overridden = !delivered && temporary && Math.floor(Date.parse(temporary.at) / 60000) === Math.floor(Date.parse(item.at) / 60000)
+              return h('div', { key: item.at, style: { opacity: delivered ? 0.55 : 1 } },
+                h('span', { className: 'dw-muted' }, local(item.at, zone) + ' · '),
+                overridden ? temporary.note + '（临时钟覆盖）' : item.note,
+                delivered ? '（已唤醒）' : '')
+            })) : h('div', { className: 'dw-muted' }, '今天没有预定安排')) : null) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),

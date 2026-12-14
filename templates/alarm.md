@@ -76,7 +76,7 @@ Provide either at (ISO timestamp with timezone offset) or after_minutes (minutes
 Check the currently scheduled reminder and remaining time.
 
 ## cancel_alarm 说明
-Cancel the current reminder; if none is set afterward, wake at the morning fallback ({{fallbackWakeTime}}).
+Cancel the current temporary reminder. Any remaining plan_day nodes still ring; otherwise wake at the morning fallback ({{fallbackWakeTime}}).
 
 ## 晨间安排
 今天想怎么过？离晚间回顾 {{reviewTime}} 还有些时间。可以用 plan_day 给自己留几个今天想做的事和时间，定下来后不必反复改。临时有新念头，照样用 plan_next；如果定在原来安排的同一分钟，就按新念头醒一次。想留白也可以，不必把一天塞满。
