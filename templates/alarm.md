@@ -77,3 +77,9 @@ Check the currently scheduled reminder and remaining time.
 
 ## cancel_alarm 说明
 Cancel the current reminder; if none is set afterward, wake at the morning fallback ({{fallbackWakeTime}}).
+
+## 晨间安排
+今天想怎么过？离晚间回顾 {{reviewTime}} 还有些时间。可以用 plan_day 给自己留几个今天想做的事和时间，定下来后不必反复改。临时有新念头，照样用 plan_next；如果定在原来安排的同一分钟，就按新念头醒一次。想留白也可以，不必把一天塞满。
+
+## plan_day 说明
+Set your own outline for today once, between the configured morning wake and evening review. Pass plans as an array of objects with local HH:MM at and a short note, e.g. [{"at":"12:00","note":"read a bit"}]. Future times only, before the evening review; an empty array means no scheduled activities today. Each node wakes you unless a plan_next alarm rings in the same minute, in which case its note takes precedence and there is only one wake. Other nodes stay unchanged. You do not need to fill every hour.

@@ -6,7 +6,7 @@ import { offerToolGroup, type ToolCatalog } from '../toolCatalog.ts';
 import type { ToolDefinition, ToolGuard } from '@deepseek-ai/dsh-tools';
 
 type Registration = (() => void)[];
-const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
+const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm', 'plan_day'];
 const HOME_TOOLS = ['keep_photo', 'list_photos', 'forget_photo'];
 
 export interface HomeTools {
