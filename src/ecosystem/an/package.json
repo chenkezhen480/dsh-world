@@ -2,7 +2,7 @@
   "name": "dsh-an-shore",
   "version": "0.1.0",
   "description": "为 dsh-world 提供手机端聊天页面，在 DSH 进程内随宿主启停。",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -14,7 +14,10 @@
     "web",
     "tools/pet",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "LICENSING.md",
+    "LICENSE-MIT"
   ],
   "dependencies": {
     "schemastery": "^3.18.0"
