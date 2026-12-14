@@ -19,6 +19,7 @@ import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
 import type { ToolCatalog } from '../toolCatalog.ts';
 import { alarmStateText, budgetText, cancelReply, greetingText, checkReply, isDaytime as inDaytime, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, silenceText, unplannedText, wakeText } from './alarm.ts';
+import { dayBounds, dayPlanText, localDay, makeDayPlan, nextDayItem, pendingDayItems, sameMinute } from './dayPlan.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
 import { selfWriteRefusal, wikiRefusal } from './diary.ts';
@@ -28,13 +29,13 @@ import { createJournal } from './journal.ts';
 import { stepCost } from './pricing.ts';
 import { addStep, openTurn, turnTrigger } from './turnCost.ts';
 import type { LifeStore } from './lifeStore.ts';
-import { ALARM_MARK, exampleTime, readAlarmMessages } from './messages.ts';
+import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages } from './messages.ts';
 import { FLASH_CHANCE, FLASH_COOLDOWN_MS, memoryFlashText, type MemoryFlashSource } from './memoryFlash.ts';
 import { createToolRegistry, type HomeTools } from './toolRegistry.ts';
-import { alarmDescriptions, lifeTools } from './tools.ts';
+import { alarmDescriptions, dayPlanTool, lifeTools } from './tools.ts';
 import type { PhotoStore } from './photos.ts';
 import { photoTools } from './photoTools.ts';
-import type { Alarm, Greeting, LifeOptions, PendingWake, Review, RoomSilence, SpendTurn, WakeRecord } from './types.ts';
+import type { Alarm, DayPlanItem, Greeting, LifeOptions, PendingWake, Review, RoomSilence, SpendTurn, WakeRecord } from './types.ts';
 
 /** How long a word may sit in her home without its turn starting a step before the console says so. */
 const STALL_MINUTES = 5;
@@ -73,7 +74,7 @@ export interface LifeDeps {
 }
 
 /**
- * Her life line: one pending alarm, kept in life.json and delivered into her home with `agent.steer`, the
+ * Her life line: one temporary alarm and optional daily plan, kept in life.json and delivered into her home with `agent.steer`, the
  * tools she sets it with, the home itself, a new home's greeting and the evening look back. The parts live in
  * their own modules; this wires them.
  */
@@ -112,7 +113,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   const wake = () => options.schedule().wake;
   const selfMaxChars = () => deps.selfMaxChars?.() ?? config.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS;
   const wikiCatalogMaxChars = () => deps.wikiCatalogMaxChars?.() ?? config.wikiCatalogMaxChars ?? DEFAULT_WIKI_CATALOG_MAX_CHARS;
-  const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()), wikiCatalogMaxChars: String(wikiCatalogMaxChars()) });
+  const templateValues = () => ({ name: names.companion, partner: names.partner, homeTitle: homeTitle(names), timeZone, fallbackWakeTime: wake(), reviewTime: options.schedule().review, example: exampleTime(timeZone), selfMaxChars: String(selfMaxChars()), wikiCatalogMaxChars: String(wikiCatalogMaxChars()) });
   const lifeMessage = (text: string, flags?: { alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true }) => createUserMessage({ source: { kind: 'dsh-world-life', ...flags }, content: [{ type: 'text', text }] });
   /** Into her home at its next step; the host's checkpoint before that step's request makes it durable. */
   const steerIn = (agent: Agent, message: string | UserMessage) => admit(includes, agent).steer(typeof message === 'string' ? lifeMessage(message) : message);
@@ -155,8 +156,12 @@ export function createLifeRuntime(deps: LifeDeps) {
   function confirmed(): void {
     const pending = settle();
     if (!pending) return;
-    if ('alarm' in pending.job || 'silence' in pending.job) lastAlarmAt = pending.sentAt;
+    if ('alarm' in pending.job || 'dayPlan' in pending.job || 'silence' in pending.job) lastAlarmAt = pending.sentAt;
     const now = clock();
+    if (pending.dayPrompt) state.dayPlanPrompted = pending.dayPrompt;
+    if (pending.dayItems && state.dayPlan && state.dayPlan.day === pending.day) {
+      state.dayPlan.delivered = [...new Set([...state.dayPlan.delivered, ...pending.dayItems])];
+    }
     if (pending.flash) state.lastFlashAt = now.toISOString();
     faults.clear('delivery');
     record(() => { store.write(state); store.appendWake({ scheduledAt: pending.scheduledAt, deliveredAt: now.toISOString(), source: pending.source, lateMs: Math.max(0, now.getTime() - Date.parse(pending.scheduledAt)) }); });
@@ -170,7 +175,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     if ('alarm' in job) { if (!state.alarm || state.alarm.source === 'fallback') state.alarm = job.alarm; }
     else if ('silence' in job) { if (state.alarm?.source !== 'plan' && !state.roomSilence && isDaytime(clock())) state.roomSilence = job.silence; }
     else if ('review' in job) state.review = job.review;
-    else state.greeting ??= job.greeting;
+    else if ('greeting' in job) state.greeting ??= job.greeting;
+    // Daily nodes remain pending until confirmed; no restoration is necessary.
     record(() => store.write(state));
     faults.set('delivery', `${pending.what}没开始，${timer.failed()} 分钟后重新送：${why}`);
   }
@@ -206,8 +212,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
   }
   /** Written before the steer, so a crash right after it still finds the word; unsaved, it is still sent and watched. */
-  function expect(agent: Agent, message: UserMessage, what: string, scheduledAt: string, source: PendingWake['source'], job: PendingWake['job'], now: Date, flash?: true): void {
-    const pending: PendingWake = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job, ...(flash ? { flash } : {}) };
+  function expect(agent: Agent, message: UserMessage, what: string, scheduledAt: string, source: PendingWake['source'], job: PendingWake['job'], now: Date, flash?: true, daily?: { dayPrompt?: string; dayItems?: string[]; day?: string }): void {
+    const pending: PendingWake = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job, ...daily, ...(flash ? { flash } : {}) };
     state.delivering = pending;
     record(() => store.write(state));
     watchStall(pending);
@@ -219,14 +225,18 @@ export function createLifeRuntime(deps: LifeDeps) {
     | { kind: 'greeting'; at: string; greeting: Greeting }
     | { kind: 'review'; at: string; review: Review }
     | { kind: 'alarm'; at: string; alarm: Alarm }
+    | { kind: 'dayPlan'; at: string; alarm: Alarm }
     | { kind: 'silence'; at: string; silence: RoomSilence };
   const isDaytime = (at: Date) => inDaytime(at, timeZone, options.schedule());
   function nextJob(): Job | undefined {
     const { greeting, review, alarm, roomSilence } = state;
     if (greeting) return { kind: 'greeting', at: greeting.at, greeting };
+    const item = nextDayItem(state.dayPlan, clock(), timeZone, options.schedule(), alarm);
+    const daily: Alarm | undefined = item && state.dayPlan ? { ...item, setAt: state.dayPlan.setAt, source: 'plan' } : undefined;
     const jobs: Job[] = [
       ...(review ? [{ kind: 'review' as const, at: review.at, review }] : []),
       ...(alarm ? [{ kind: 'alarm' as const, at: alarm.at, alarm }] : []),
+      ...(daily ? [{ kind: 'dayPlan' as const, at: daily.at, alarm: daily }] : []),
       ...(roomSilence && alarm?.source !== 'plan' ? [{ kind: 'silence' as const, at: roomSilence.at, silence: roomSilence }] : []),
     ];
     return jobs.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
@@ -257,19 +267,33 @@ export function createLifeRuntime(deps: LifeDeps) {
     setAlarm({ at: at.toISOString(), note: note.trim(), setAt: now.toISOString(), source: 'plan' });
     return planReply(at, replaced, timeZone);
   }
-  const checkAlarm = () => checkReply(state.alarm, clock(), timeZone);
+  const pendingDay = () => pendingDayItems(state.dayPlan, clock(), timeZone, options.schedule());
+  function planDay(plans: readonly DayPlanItem[]): string {
+    if (stopped) throw new Error('生活线已停止');
+    const now = clock();
+    if (state.dayPlan?.day === localDay(now, timeZone)) throw new Error('今天已经安排过了；想临时改变某个节点，用 plan_next 定在同一时间即可。');
+    const next = makeDayPlan(plans, now, timeZone, options.schedule());
+    const previous = state.dayPlan;
+    state.dayPlan = next;
+    try { store.write(state); }
+    catch (error) { if (previous) state.dayPlan = previous; else delete state.dayPlan; throw error; }
+    timer.reset();
+    return dayPlanText(next, timeZone, state.alarm);
+  }
+  const todayPlanText = () => state.dayPlan?.day === localDay(clock(), timeZone) ? dayPlanText(state.dayPlan, timeZone, state.alarm) : undefined;
+  const checkAlarm = () => [checkReply(state.alarm, clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
   /**
    * Her alarm as it is now, for every world session's first step, so what she said about her time and what is actually
    * scheduled cannot drift apart. Read from the live state, never from a model or the check_alarm tool.
    */
-  const alarmState = (): string | undefined => stopped ? undefined : alarmStateText(state.alarm, clock(), timeZone);
+  const alarmState = (): string | undefined => stopped ? undefined : [alarmStateText(state.alarm, clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
   /** Back to the morning fallback, exactly as if she had set nothing. */
   function cancelAlarm(): string {
     if (stopped) throw new Error('生活线已停止');
     const cancelled = state.alarm;
     delete state.roomSilence;
     if (cancelled?.source === 'plan') setAlarm(morning(clock())); else { record(() => store.write(state)); fallbackAlarm(); timer.reset(); }
-    return cancelReply(cancelled, state.alarm, timeZone);
+    return pendingDay().length ? '临时闹钟已取消；今天剩下的自主安排仍会照常唤醒我。' : cancelReply(cancelled, state.alarm, timeZone);
   }
   /**
    * Moves what is pending to the console's review and morning times when they differ (changed now, or while her
@@ -291,8 +315,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     return moved;
   }
   function reschedule(): void {
-    if (stopped || !followSchedule()) return;
-    record(() => store.write(state));
+    if (stopped) return;
+    if (followSchedule()) record(() => store.write(state));
     timer.reset();
   }
 
@@ -300,7 +324,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   function deliver(): Promise<void> {
     const job = nextJob();
     if (stopped || !job || state.delivering) return delivery ?? Promise.resolve();
-    return delivery ??= (job.kind === 'alarm' ? send(job.alarm) : job.kind === 'silence' ? sendSilence(job.silence) : job.kind === 'review' ? lookBack(job.review) : greet(job.greeting)).finally(() => { delivery = undefined; });
+    return delivery ??= (job.kind === 'alarm' ? send(job.alarm) : job.kind === 'dayPlan' ? sendDay(job.alarm) : job.kind === 'silence' ? sendSilence(job.silence) : job.kind === 'review' ? lookBack(job.review) : greet(job.greeting)).finally(() => { delivery = undefined; });
   }
   /**
    * A message of the plugin's own, taken off the schedule while it is sent and put back if it fails: it backs
@@ -404,6 +428,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     quiet?(context: AlarmContextResult | string | undefined): boolean;
     buildText(now: Date, context: AlarmContextResult | string | undefined, flash?: string): string;
     allowFlash?: boolean;
+    dayItems?(now: Date): string[];
+    morningPrompt?: boolean;
   }): Promise<void> {
     try {
       // Resolve (or rebuild) the home first: a rebuilt home must still see this wake as pending.
@@ -428,8 +454,12 @@ export function createLifeRuntime(deps: LifeDeps) {
       }
       opts.take();
       const now = clock();
-      const message = lifeMessage(opts.buildText(now, context, flash), { alarmWake: true, ...(quiet ? { quietWake: true } : {}) });
-      expect(agent, message, '闹钟', opts.scheduledAt, opts.source, opts.job(), now, flash ? true : undefined);
+      const day = localDay(now, timeZone);
+      const dayPrompt = opts.morningPrompt && dayBounds(now, timeZone, options.schedule()).open && state.dayPlan?.day !== day && state.dayPlanPrompted !== day ? day : undefined;
+      const prompt = dayPrompt ? fillMessage(alarmMessages(), '晨间安排', templateValues()) : '';
+      const dayItems = opts.dayItems?.(now);
+      const message = lifeMessage([opts.buildText(now, context, flash), prompt].filter(Boolean).join('\n\n'), { alarmWake: true, ...(quiet ? { quietWake: true } : {}) });
+      expect(agent, message, '闹钟', opts.scheduledAt, opts.source, opts.job(), now, flash ? true : undefined, { ...(dayPrompt ? { dayPrompt } : {}), ...(dayItems?.length ? { day, dayItems } : {}) });
       await sendWake(agent, message, typeof context === 'object' ? context.commit : undefined);
     } catch (error) {
       ctx.logger.error(error);
@@ -452,6 +482,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     scheduledAt: alarm.at,
     source: alarm.source,
     allowFlash: true,
+    morningPrompt: true,
+    dayItems: () => alarm.source === 'plan' ? pendingDay().filter(item => sameMinute(item.at, alarm.at)).map(item => item.at) : [],
     quiet: context => alarm.source === 'plan' && typeof context === 'object' && context.quiet,
     take: () => {
       // Cleared before steering, so a turn that ends quickly already sees "no alarm" and gets the fallback.
@@ -468,6 +500,24 @@ export function createLifeRuntime(deps: LifeDeps) {
       return [text, facts, partnerFact, flash].filter(Boolean).join('\n\n');
     },
   });
+  const sendDay = (alarm: Alarm) => {
+    // Coalesce overdue daily nodes, but never consume a node claimed by a temporary alarm.
+    const due = () => pendingDay().filter(item => Date.parse(item.at) <= clock().getTime() && !(state.alarm?.source === 'plan' && sameMinute(item.at, state.alarm.at)));
+    let items: DayPlanItem[] = [];
+    return deliverWake({
+      stillPending: agentId => agentId === state.homeSessionId && due().some(item => item.at === alarm.at),
+      setAt: alarm.setAt, scheduledAt: alarm.at, source: 'plan',
+      take: () => { items = due(); delete state.roomSilence; },
+      restore: () => {}, isOverwritten: () => false,
+      job: () => ({ dayPlan: alarm }),
+      dayItems: () => items.map(item => item.at),
+      buildText: (now, context) => {
+        const note = items.length > 1 ? items.map(item => formatLocalTime(new Date(item.at), timeZone).slice(11,16) + '：' + item.note).join('；') : alarm.note;
+        const text = wakeText({ ...alarm, note }, now, timeZone, wake(), alarmMessages(), templateValues());
+        return [text, typeof context === 'string' ? context : context?.text, typeof context === 'object' ? context.partnerFact?.() : undefined].filter(Boolean).join('\n\n');
+      },
+    });
+  };
   async function sendSilence(silence: RoomSilence): Promise<void> {
     if (!isDaytime(clock())) {
       if (state.roomSilence === silence) { delete state.roomSilence; record(() => store.write(state)); }
@@ -542,7 +592,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   const alarmTurn = createAlarmTurnWatch();
   function askBeforeClosing(agent: Agent, signal: AbortSignal): void {
     // Past the day's budget she has been told to wind down; the ask would only spend another step.
-    if (stopped || signal.aborted || agent.id !== state.homeSessionId || !includes(agent.session) || state.alarm?.source === 'plan' || !alarmTurn.due() || today().reminded) return;
+    if (stopped || signal.aborted || agent.id !== state.homeSessionId || !includes(agent.session) || state.alarm?.source === 'plan' || pendingDay().length > 0 || !alarmTurn.due() || today().reminded) return;
     const text = unplannedText(wake(), alarmMessages(), templateValues());
     if (!text) { faults.clear('unplanned'); return; }
     const message = lifeMessage(text, { wakeClosing: true });
@@ -622,6 +672,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     },
     tools: agent => [
       ...lifeTools({ planNext, checkAlarm, cancelAlarm, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),
+      dayPlanTool(planDay, fillMessage(alarmMessages(), 'plan_day 说明', templateValues())),
       ...deps.photos ? photoTools({ agent, store: deps.photos, attachments: () => ctx.get('attachments') as AttachmentStore | undefined, inside: () => !stopped && agent.id === state.homeSessionId && includes(agent.session) }) : [],
     ],
   });
@@ -754,8 +805,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools.clear();
   }
   return {
-    start, stop, planNext, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
-    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, spend: state.spend, faults: faults.list() }),
+    start, stop, planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
+    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },
     home: () => home.open(),

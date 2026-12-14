@@ -3,6 +3,8 @@ import type { PartnerProgress } from './partner.ts';
 export type AlarmSource = 'plan' | 'fallback';
 export interface Alarm { at: string; note: string; setAt: string; source: AlarmSource }
 /** One-shot daytime check-in scheduled after the room goes quiet on her reply without a planned alarm. */
+export interface DayPlanItem { at: string; note: string }
+export interface DayPlan { day: string; setAt: string; items: DayPlanItem[]; delivered: string[] }
 export interface RoomSilence { at: string; setAt: string }
 /** The next look back on a day: when it is due, and the local day it looks back on. */
 export interface Review { at: string; day: string }
@@ -24,10 +26,13 @@ export interface PendingWake {
   messageId: string; sessionId: string; sentAt: string; what: string;
   scheduledAt: string; source: WakeRecord['source'];
   flash?: true;
+  dayPrompt?: string;
+  dayItems?: string[];
+  day?: string;
   /** What goes back on the schedule if the turn never runs. */
-  job: { alarm: Alarm } | { review: Review } | { greeting: Greeting } | { silence: RoomSilence };
+  job: { alarm: Alarm } | { review: Review } | { greeting: Greeting } | { silence: RoomSilence } | { dayPlan: Alarm };
 }
-export interface LifeState extends PartnerProgress { version: 1; homeSessionId?: string; alarm?: Alarm; roomSilence?: RoomSilence; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake; lastFlashAt?: string }
+export interface LifeState extends PartnerProgress { version: 1; homeSessionId?: string; alarm?: Alarm; dayPlan?: DayPlan; dayPlanPrompted?: string; roomSilence?: RoomSilence; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake; lastFlashAt?: string }
 /** `first` is a new home's first wake, `return` the word when her world starts again, `review` the daily look back, `silence` a quiet-room check-in. */
 export interface WakeRecord { scheduledAt: string; deliveredAt: string; source: AlarmSource | 'first' | 'return' | 'review' | 'silence'; lateMs: number }
 export interface ActivityRecord { time: string; sessionId: string; callId: string; tool: string; summary: string; outside: boolean; gapBefore?: true; status?: 'ok' | 'error' }

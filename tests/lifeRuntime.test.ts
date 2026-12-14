@@ -1451,3 +1451,24 @@ test('room silence follows the configured review time and clears when review mov
   s.life.reschedule();
   assert.equal(s.store.read().roomSilence, undefined);
 });
+
+
+test('daily outline persists, overlapping temporary alarm takes precedence, other nodes still ring', async t => {
+  const s = await setup(t, () => textResponse('嗯'));
+  await s.start();
+  s.life.planDay([{ at: '13:00', note: '午饭' }, { at: '14:00', note: '看书' }, { at: '15:00', note: '散步' }]);
+  assert.throws(() => s.life.planDay([]), /已经安排过/);
+  s.life.planNext({ at: '2026-10-23T14:00:00+09:00' }, '新念头');
+  s.restart(); await s.start();
+  const before = s.store.wakes().length;
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, before + 1);
+  assert.match(textOf(s.requests.at(-1)!), /午饭/);
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, before + 2);
+  assert.match(textOf(s.requests.at(-1)!), /新念头/);
+  s.timers.advance(60 * 60_000); await s.idle();
+  assert.equal(s.store.wakes().length, before + 3);
+  assert.match(textOf(s.requests.at(-1)!), /散步/);
+  assert.equal(s.life.snapshot().dayPlan?.delivered.length, 3);
+});

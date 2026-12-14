@@ -42,3 +42,13 @@ export function lifeTools(host: LifeToolHost) {
   ] as const : [] as const;
   return [planNext, ...controls] as const;
 }
+
+/** The daily outline is a separate tool; the temporary alarm contract stays unchanged. */
+export function dayPlanTool(planDay: (plans: readonly { at: string; note: string }[]) => string, description: string) {
+  return defineTool({
+    name: 'plan_day', description,
+    parameters: { plans: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { at: { type: 'string', required: true }, note: { type: 'string', required: true } } } } },
+    output: text,
+    execute: async ({ plans }) => planDay(plans),
+  });
+}
