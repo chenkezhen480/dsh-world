@@ -1575,7 +1575,7 @@ test('the world keeps an opened tool group across turns and closes it on compact
   assert.equal(errors.length, 0);
 });
 
-test('a module the config does not provide cannot be switched on from the console', async t => {
+test('a module the config allows is switched on from the console alone', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
@@ -1583,17 +1583,35 @@ test('a module the config does not provide cannot be switched on from the consol
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const result = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ wechat: true }));
-  assert.equal(result.status, 400);
-  // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
+  assert.equal(result.status, 200, 'the console switch is the permission: nothing has to be written first');
+  // Her browser and her use of the computer need nothing in the config either: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
-  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 200);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
   assert.equal(desktopAlone.status, 400);
   assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「我的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
+});
+
+test('a module the config switched off stays off in the console', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: false, qqNative: { enabled: false } });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const headers = { 'x-dsh-world': '1', 'content-type': 'application/json' };
+  const wechat = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', headers, JSON.stringify({ wechat: true }));
+  assert.equal(wechat.status, 400);
+  assert.match(JSON.stringify(wechat.body), /配置里关掉了微信模块（wechat: false）/);
+  const qq = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', headers, JSON.stringify({ qq: true }));
+  assert.equal(qq.status, 400);
+  assert.match(JSON.stringify(qq.body), /配置里关掉了原生 QQ 通道（qqNative.enabled: false）/);
+  const modules = (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules as { wechat: { available: boolean }, qq: { available: boolean } };
+  assert.deepEqual([modules.wechat.available, modules.qq.available], [false, false], 'false keeps the switch off');
 });
 
 test('the console runs and configures the inbox independently of the desktop', { skip: process.platform !== 'win32' }, async t => {
@@ -1756,11 +1774,22 @@ test('the bridge is off by default and the config still accepts older outlet kin
   assert.equal(worldPlugin.Config({ ...config, archiveScope: 'world' } as never).archiveScope, 'workspace');
   assert.throws(() => worldPlugin.Config({ ...config, archiveScope: 'all' } as never));
   assert.equal(worldPlugin.Config.dict!.archiveScope.list!.filter(choice => !choice.meta.hidden).length, 2);
-  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false); assert.equal(parsed.wechat, false);
+  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false);
   const outlets = [{ name: '桌面应用', urlFile: 'C:/app/running.json', path: '/hook', kinds: ['reply', 'reach'] }, { name: '网页', url: '{origin}/x' }];
   assert.deepEqual(worldPlugin.Config({ ...config, outlets } as never).outlets, [outlets[0], { ...outlets[1], kinds: [] }], 'no kinds is an empty list, read as every kind');
   assert.throws(() => worldPlugin.Config({ ...config, outlets: [{ url: 'http://x' }] } as never), /name/);
   assert.throws(() => worldPlugin.Config({ ...config, outlets: [{ name: 'x', kinds: ['shout'] }] } as never), /shout/);
+});
+test('the config allows the WeChat and QQ modules until it says false', () => {
+  // The console switch is the permission: nothing has to be written first, and a row that only sets OneBot's
+  // address still lets the switch open QQ. `false` is the one value that keeps the console from opening a channel.
+  const parsed = worldPlugin.Config(config);
+  assert.equal(parsed.wechat, true);
+  assert.equal(parsed.qqNative?.enabled, true);
+  assert.equal(parsed.qqNative?.wsUrl, 'ws://127.0.0.1:3003');
+  assert.equal(worldPlugin.Config({ ...config, wechat: false }).wechat, false);
+  assert.equal(worldPlugin.Config({ ...config, qqNative: { enabled: false } }).qqNative?.enabled, false);
+  assert.equal(worldPlugin.Config({ ...config, qqNative: { wsUrl: 'ws://10.0.0.2:3003' } }).qqNative?.enabled, true);
 });
 test('the config validates fallbackWakeTime as HH:MM and defaults to 09:00', () => {
   for (const bad of ['25:00', '9am', '24:00', '09:60', '9:00', '']) assert.throws(() => worldPlugin.Config({ ...config, fallbackWakeTime: bad }), /fallbackWakeTime/);

@@ -88,8 +88,10 @@ export const Config = z.object({
   outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach').hidden()])) })).default([]),
   // A local app reads bridge.json to send words to this world's home.
   bridge: z.boolean().default(false),
+  // 控制台的开关就是允许：不写这一块也能把 QQ 拨开，只有写 false 才是锁死 —— 不给 QQ 的世界说一次就够了，
+  // 面板别的地方都不会再替你把它打开。
   qqNative: z.object({
-    enabled: z.boolean().default(false),
+    enabled: z.boolean().default(true),
     wsUrl: z.string().default('ws://127.0.0.1:3003'),
     accessToken: z.string().default(''),
     allowPrivate: z.array(z.string()).default([]),
@@ -119,9 +121,10 @@ export const Config = z.object({
       title: z.string().default('阳台'),
       contextMessages: z.number().default(6),
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
-  }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
+  }).default({}).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
   listen: z.object({ python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string() }).description('听歌的本地分析环境和可选音乐目录'),
-  wechat: z.boolean().default(false),
+  // 和 qqNative 一样：不写就是允许，写 false 才是锁死，控制台里这两个开关也按不动。
+  wechat: z.boolean().default(true),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
   // The console and the bridge answer only this machine by name, plus these (a LAN address or domain behind a proxy).
@@ -642,8 +645,8 @@ export function apply(ctx: Context, config: Config): void {
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },
       async setModules(patch) {
-        if (patch.wechat !== undefined && !config.wechat) return '没有配置微信模块（配置里 wechat: true）';
-        if (patch.qq !== undefined && !config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
+        if (patch.wechat !== undefined && !config.wechat) return '配置里关掉了微信模块（wechat: false）';
+        if (patch.qq !== undefined && !config.qqNative?.enabled) return '配置里关掉了原生 QQ 通道（qqNative.enabled: false）';
         const limits = moduleLimits();
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
