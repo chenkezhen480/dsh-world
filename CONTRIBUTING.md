@@ -171,4 +171,4 @@ npm publish .\artifacts\dsh-world-0.8.0.tgz --ignore-scripts --access public --r
 已知限制与未验证项：
 ```
 
-贡献遵循对应文件现有许可。仓库主体采用 [MIT](LICENSE)，微信原生发送引擎另有 [独立许可](src/ecosystem/wechat/windows/engine/LICENSE) 与 [来源说明](src/ecosystem/wechat/windows/engine/NOTICE.md)，不可按根目录 MIT 许可重新分发该部分。提交第三方代码时保留原许可与来源，不提交无权公开的代码或数据。
+新提交的自有贡献原则上按 [PolyForm Noncommercial 1.0.0](LICENSE) 授权，除非相应文件另有许可。提交者应有权作出该授权；既有贡献及第三方材料的原授权不因本次变更而失效，详见 [授权范围](LICENSING.md)。微信原生发送引擎仍适用 [独立许可](src/ecosystem/wechat/windows/engine/LICENSE) 与 [来源说明](src/ecosystem/wechat/windows/engine/NOTICE.md)。提交第三方代码时保留原许可与来源，不提交无权公开的代码或数据。
