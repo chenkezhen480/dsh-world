@@ -4,7 +4,8 @@ import { SessionLogOffset, isAppendSurfaceEvent, type Session } from '@deepseek-
 import type { SpeakerIdentity } from '../ecosystem/shared/identity.ts';
 import { plainMessage } from '../ecosystem/shared/outlets.ts';
 import { ago } from '../elsewhere.ts';
-import { formatLocalTime } from '../timeContext.ts';
+import { isDaytime } from './alarm.ts';
+import type { DailySchedule } from './types.ts';
 
 export type PartnerChannel = '屋子里' | '微信' | 'QQ';
 export interface PartnerWords { at: number; text: string; channel?: PartnerChannel }
@@ -42,7 +43,7 @@ const HALF_HOUR = 30 * 60_000;
 const HOUR = 2 * HALF_HOUR;
 const PAGE_SIZE = 128;
 
-function wakeLine(partner: string, words: PartnerWords | undefined, pending: PartnerWords | undefined, pings: number, now: number, timeZone: string): string | undefined {
+function wakeLine(partner: string, words: PartnerWords | undefined, pending: PartnerWords | undefined, pings: number, now: number, timeZone: string, schedule?: DailySchedule): string | undefined {
   const channel = words?.channel ?? '屋子里';
   const sinceInput = words ? now - words.at : undefined;
   const received = sinceInput === undefined ? '' : `上次在${channel}收到${partner}的话是 ${ago(sinceInput)}`;
@@ -53,8 +54,7 @@ function wakeLine(partner: string, words: PartnerWords | undefined, pending: Par
   const sinceSend = now - pending.at;
   const elapsed = sinceInput ?? sinceSend;
   const duration = ago(elapsed).replace(/前$/, '');
-  const localClock = formatLocalTime(new Date(now), timeZone).slice(11, 16);
-  if (localClock < '08:00' || localClock >= '23:30' || elapsed > 12 * HOUR) {
+  if (!isDaytime(new Date(now), timeZone, schedule) || elapsed > 12 * HOUR) {
     const start = words ? `距上次收到${partner}的话过了 ${duration}，` : '';
     return `${start}前面发的话还没回音，屋里挺安静的。`;
   }
@@ -119,6 +119,7 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
 
 export function createPartnerContact(deps: {
   accounts(): ReadonlySet<string>; timeZone: string; progress?: PartnerProgress; legacyFile?: string;
+  schedule?(): DailySchedule;
   /** The newest trusted private line the archive holds for the current accounts: migration drops state the archive keeps. */
   archived?(): PartnerWords | undefined;
   changed?(received?: boolean): void; fault?(error: unknown): void;
@@ -232,7 +233,7 @@ export function createPartnerContact(deps: {
       const pending = pings > 0 && outgoing && outgoing.at <= now && (!words || outgoing.at > words.at) ? outgoing : undefined;
       const lastContact = pending ?? words;
       if (lastContact && now - lastContact.at < HALF_HOUR) return;
-      const line = wakeLine(partner, words, pending, pings, now, deps.timeZone)
+      const line = wakeLine(partner, words, pending, pings, now, deps.timeZone, deps.schedule?.())
         ?? (roomActive ? `${partner}刚才在小屋里有过操作。` : undefined);
       return line ? `【${partner}这边】\n${line}` : undefined;
     },

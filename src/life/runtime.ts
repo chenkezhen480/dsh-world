@@ -18,7 +18,7 @@ import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
 import type { ToolCatalog } from '../toolCatalog.ts';
-import { alarmStateText, budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, silenceText, unplannedText, wakeText } from './alarm.ts';
+import { alarmStateText, budgetText, cancelReply, greetingText, checkReply, isDaytime as inDaytime, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, silenceText, unplannedText, wakeText } from './alarm.ts';
 import { createAlarmTimer, realTimers, type LifeTimers } from './alarmTimer.ts';
 import { createAlarmTurnWatch } from './alarmTurn.ts';
 import { selfWriteRefusal, wikiRefusal } from './diary.ts';
@@ -99,7 +99,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     try { work(); faults.clear('state'); }
     catch (error) { faults.set('state', `生活状态没能保存：${errorText(error)}`); ctx.logger.error(error); }
   }
-  const contact = deps.partner && createPartnerContact({ ...deps.partner, progress: state, timeZone, changed(received) {
+  const contact = deps.partner && createPartnerContact({ ...deps.partner, progress: state, timeZone, schedule: options.schedule, changed(received) {
     if (received && state.roomSilence) { delete state.roomSilence; timer.reset(); }
     record(() => store.write(state));
   } });
@@ -220,11 +220,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     | { kind: 'review'; at: string; review: Review }
     | { kind: 'alarm'; at: string; alarm: Alarm }
     | { kind: 'silence'; at: string; silence: RoomSilence };
-  function isDaytime(at: Date): boolean {
-    const local = formatLocalTime(at, timeZone).slice(11, 16);
-    const morningStart = wake() < '08:00' ? wake() : '08:00';
-    return local >= morningStart && local < '23:30';
-  }
+  const isDaytime = (at: Date) => inDaytime(at, timeZone, options.schedule());
   function nextJob(): Job | undefined {
     const { greeting, review, alarm, roomSilence } = state;
     if (greeting) return { kind: 'greeting', at: greeting.at, greeting };
