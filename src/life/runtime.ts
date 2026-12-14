@@ -281,19 +281,25 @@ export function createLifeRuntime(deps: LifeDeps) {
     return dayPlanText(next, timeZone, state.alarm);
   }
   const todayPlanText = () => state.dayPlan?.day === localDay(clock(), timeZone) ? dayPlanText(state.dayPlan, timeZone, state.alarm) : undefined;
-  const checkAlarm = () => [checkReply(state.alarm, clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
+  // The displayed next alarm is the earliest effective daily or temporary node, not tomorrow's fallback.
+  function visibleAlarm(): Alarm | undefined {
+    const item = nextDayItem(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm);
+    if (item && state.dayPlan && (!state.alarm || Date.parse(item.at) < Date.parse(state.alarm.at))) return { ...item, source: 'plan', setAt: state.dayPlan.setAt };
+    return state.alarm;
+  }
+  const checkAlarm = () => [checkReply(visibleAlarm(), clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
   /**
    * Her alarm as it is now, for every world session's first step, so what she said about her time and what is actually
    * scheduled cannot drift apart. Read from the live state, never from a model or the check_alarm tool.
    */
-  const alarmState = (): string | undefined => stopped ? undefined : [alarmStateText(state.alarm, clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
+  const alarmState = (): string | undefined => stopped ? undefined : [alarmStateText(visibleAlarm(), clock(), timeZone), todayPlanText()].filter(Boolean).join('\n\n');
   /** Back to the morning fallback, exactly as if she had set nothing. */
   function cancelAlarm(): string {
     if (stopped) throw new Error('生活线已停止');
     const cancelled = state.alarm;
     delete state.roomSilence;
     if (cancelled?.source === 'plan') setAlarm(morning(clock())); else { record(() => store.write(state)); fallbackAlarm(); timer.reset(); }
-    return pendingDay().length ? '临时闹钟已取消；今天剩下的自主安排仍会照常唤醒我。' : cancelReply(cancelled, state.alarm, timeZone);
+    return pendingDay().length ? (cancelled?.source === 'plan' ? '临时闹钟已取消；今天剩下的自主安排仍会照常唤醒我。' : '现在没有临时闹钟；今天剩下的自主安排仍会照常唤醒我。') : cancelReply(cancelled, state.alarm, timeZone);
   }
   /**
    * Moves what is pending to the console's review and morning times when they differ (changed now, or while her
@@ -806,7 +812,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   }
   return {
     start, stop, planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
-    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, review: state.review, spend: state.spend, faults: faults.list() }),
+    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), temporaryAlarm: state.alarm?.source === 'plan' ? state.alarm : undefined, dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },
     home: () => home.open(),

@@ -98,7 +98,8 @@ test('the shipped template: memory, 我, room, world line and ask-first rules, w
   assert.match(home, /我的家在「小鱼的家」/); assert.match(home, /不是伙伴在说话/);
   assert.match(home, /【我的时间】/);
   assert.match(home, /不用等伙伴来找我[^\n]*plan_next[^\n]*隔一两分钟也行/);
-  assert.match(home, /check_alarm[^\n]*嘴上说的时间不会改变闹钟[^\n]*07:30[^\n]*cancel_alarm/);
+  assert.match(home, /check_alarm[^\n]*嘴上说的时间不会改变闹钟[^\n]*cancel_alarm[^\n]*07:30/);
+  assert.match(home, /plan_day[^\n]*同一分钟/);
   assert.match(home, /想和伙伴说话就说[^\n]*在微信、QQ 上就用对应私聊发过去/);
   assert.doesNotMatch(home, /reach_out/);
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
