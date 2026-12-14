@@ -120,3 +120,7 @@ node tools/pet/export-frames.cjs   # 导成逐帧透明 WebP 到 web/pet/<动作
 可用 `DSH_PET_WEBM` 环境变量指到别处。）
 
 没有帧文件时页面不报错，只是不显示小人，**不影响聊天**。
+
+## 许可
+
+本模块后续版本的自有授权内容采用 PolyForm Noncommercial 1.0.0；历史 MIT 权利与第三方原许可继续有效。独立包包含 LICENSE、LICENSING.md 和 LICENSE-MIT。
