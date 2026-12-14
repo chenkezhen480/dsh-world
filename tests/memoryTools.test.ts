@@ -28,12 +28,14 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; wiki?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
   const room = join(root, 'room'); await mkdir(room, { recursive: true });
-  const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记') }, visible: () => true });
+  const wikiDir = join(room, '认识');
+  if (options.wiki) await mkdir(wikiDir, { recursive: true });
+  const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
   const service = options.memory?.(real) ?? real;
   const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
