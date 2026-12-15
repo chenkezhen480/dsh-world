@@ -20,7 +20,7 @@ import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTra
 import { createElsewhere } from '../src/elsewhere.ts';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
-import { createNativeBridge } from '../src/ecosystem/qq-native/native-bridge.ts';
+import { createNativeBridge } from '../src/ecosystem/bridge/balcony.ts';
 import { WebSocket, WebSocketServer } from 'ws';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
 
@@ -73,8 +73,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   groupTrigger: 'mention',
   groupTriggers: {},
   groupKeywords: [],
-  // 阳台默认关着（端口 0）：绝大多数用例不该顺手起一个服务器。
-  bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
   ...over,
 });
 
@@ -848,17 +846,6 @@ test('面板存的唤醒词落盘，重载后还在；mention 群里带词就算
   await settle(800);
   assert.equal(wire.sent.length, 1, '命中唤醒词，开口');
   assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { groupKeywords: ['大肥鱼'] });
-});
-
-test('面板先改阳台端口，也不会丢掉之前存下的自动回复开关', async t => {
-  const { ctx } = await hostFixture(t, () => textResponse('嗯'));
-  const dir = mkdtempSync(join(tmpdir(), 'dw-qq-state-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const stateFile = join(dir, 'qq-native.json');
-  const make = () => createQqNativeModule({ ctx, home: async () => { throw new Error('unused'); }, config: () => configOf(), stateFile, logger: quiet, transport: fakeTransport().factory });
-  make().update({ autoReply: false });
-  make().update({ bridge: { port: 0 } });
-  assert.equal(make().status().autoReply, false);
-  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { autoReply: false, bridge: { port: 0 } });
 });
 
 test('面板改的合批窗口存下来，重载后还在；没改过的就是配置里的', async t => {

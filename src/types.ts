@@ -36,6 +36,8 @@ export interface WorldConfig {
   outlets?: OutletConfig[];
   /** Runs the bridge: a local app may hand her partner's words to her home. */
   bridge?: boolean;
+  /** Independent balcony WebSocket channel (`src/ecosystem/bridge/balcony.ts`). */
+  balcony?: { port?: number; token?: string; title?: string; contextMessages?: number };
   /** The independent local WeChat module; the Windows adapter uses `<world>/wechat.json`. */
   wechat?: boolean;
   /** Local audio analysis environment and optional music root. */

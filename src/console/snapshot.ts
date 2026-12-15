@@ -70,6 +70,8 @@ export interface SnapshotDeps {
   computer?(): unknown;
   /** The OneBot channel she runs herself; null while it is off. */
   native?(): unknown;
+  /** The independent balcony WebSocket channel; null while it is off. */
+  balcony?(): unknown;
 }
 /** Read-only views for the console; repeated polling within a few seconds reuses one snapshot until `invalidate`. */
 export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidate(): void } {
@@ -93,6 +95,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
     const archiveScope = config.archiveScope ?? 'workspace';
     const selectedArchiveScope = deps.selectedArchiveScope?.() ?? archiveScope;
     const native = deps.native?.() ?? null;
+    const balcony = deps.balcony?.() ?? null;
     return {
       worldId: config.worldId, timeZone: config.timeZone, now: new Date().toISOString(), running: deps.running(), name: deps.names().companion,
       budget: { daily: deps.dailyBudget() ?? null, today: life?.spend ?? null },
@@ -111,6 +114,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
       native,
+      balcony,
       update: deps.update?.() ?? null,
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,

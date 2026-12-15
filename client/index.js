@@ -687,8 +687,6 @@
           if (props.onSaved) props.onSaved()
         }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
       }
-      // 阳台：拨端口就是开关（0 是关）。
-      function flipBridge(port) { change({ bridge: { port: port } }) }
       // 静默：给一个时间点，到点前只收不回，到点自己醒；null 立刻恢复。
       var muteState = useState(''), muteAt = muteState[0], setMuteAt = muteState[1]
       function muteUntil(local) {
@@ -924,15 +922,6 @@
           return '已放行 ' + (item.kind === 'group' ? '群 ' : 'QQ ') + item.id
         })
       }
-      function copyLine() {
-        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，请从本机阳台口令文件查看'); return }
-        setBusy(true); setMsg('')
-        qqPost('bridge-line', {}).then(function (res) {
-          var line = res && res.line
-          if (!line) { setMsg('这条命令还没生出来'); return }
-          return navigator.clipboard.writeText(line).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，请从本机阳台口令文件查看') })
-        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
-      }
       return h(Card, { title: 'QQ', delay: 240 }, [
         props.native ? (function (n) {
           if (!n) return h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开')
@@ -1067,26 +1056,6 @@
             onChange: function (e) { var v = e.target.value; setKw(function (old) { return { from: old.from, words: old.words, draft: v } }) } }),
           h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveKeywords }, '存唤醒词'),
         ]) : null,
-        (function (n) {
-          if (!n) return null
-          var b = n.bridge
-          if (!b) return h('div', { key: 'nb', className: 'dw-setting' }, [
-            h('span', { key: 's', className: 'dw-muted' }, '阳台：关着（要用就在这儿打开）'),
-            h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { flipBridge(3210) } }, '开这条线（3210）'),
-          ])
-          return h('div', { key: 'nb' }, [
-            h('div', { key: 'l', className: 'dw-muted' },
-              h('span', { className: b.serving ? 'dw-ok' : 'dw-muted' }, b.serving ? '● 阳台开着 ' + (b.url || '') : '● 阳台关着'),
-              ' · ' + ((b.lines || 0) ? '连着 ' + b.lines + ' 条线' : '还没人敲门')
-                + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、我开口 ' + (b.spoken || 0) + ' 次'),
-            b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
-            h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
-            h('div', { key: 'y', className: 'dw-setting' }, [
-              h('button', { key: 'c', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令'),
-              h('button', { key: 'x', className: 'dw-btn', disabled: busy, onClick: function () { flipBridge(0) } }, '关掉这条线'),
-            ]),
-          ])
-        })(props.native),
         props.native && props.native.recentBlocked && props.native.recentBlocked.length ? h('div', { key: 'rb', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
           h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '最近拦截的白名单外消息（放行前会弹出确认）：'),
           props.native.recentBlocked.map(function (item) {
@@ -1315,6 +1284,55 @@
       if (u.error) return h('div', { className: 'dw-muted', style: { margin: '0 0 12px' } }, '没查到有没有新版本：' + u.error + '（明天再查）')
       return null
     }
+    function Balcony(props) {
+      var b = props.balcony
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var portState = useState(b && b.port ? String(b.port) : '3210'), port = portState[0], setPort = portState[1]
+      var lastPort = useRef(b && b.port ? String(b.port) : '3210')
+      useEffect(function () {
+        var next = b && b.port ? String(b.port) : ''
+        if (next && next !== lastPort.current) {
+          if (port === lastPort.current || port === '3210') setPort(next)
+          lastPort.current = next
+        }
+      }, [b && b.port])
+      function setBridgePort(nextPort) {
+        var num = Number(nextPort)
+        if (!Number.isInteger(num) || num < 0 || num > 65535) { setMsg('端口必须是 0 到 65535 之间的整数'); return }
+        setBusy(true); setMsg('')
+        post('bridge', { port: num }).then(function () {
+          setMsg(num === 0 ? '阳台已关闭' : props.running ? '已切到端口 ' + num : '已保存端口 ' + num + '（世界启动后生效）')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      function copyLine() {
+        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，请从本机阳台口令文件查看'); return }
+        setBusy(true); setMsg('')
+        post('bridge/line', {}).then(function (res) {
+          var line = res && res.line
+          if (!line) { setMsg('这条命令还没生出来'); return }
+          return navigator.clipboard.writeText(line).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，请从本机阳台口令文件查看') })
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h(Card, { title: '阳台', delay: 250 }, [
+        b ? h('div', { key: 'st' }, [
+          h('div', { key: 'l', className: 'dw-muted' },
+            h('span', { className: b.serving ? 'dw-ok' : 'dw-muted' }, b.serving ? '● 阳台开着 ' + (b.url || '') : '● 阳台关着'),
+            ' · ' + ((b.lines || 0) ? '连着 ' + b.lines + ' 条线' : '还没人敲门')
+              + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、我开口 ' + (b.spoken || 0) + ' 次'),
+          b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
+          h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
+        ]) : h('div', { key: 'off', className: 'dw-muted' }, props.running ? '阳台：关着（独立生态通道，不依赖 QQ 开关）' : '阳台：世界未启动（可先预设端口）'),
+        h('div', { key: 'ctrl', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
+          h('input', { key: 'p', type: 'number', min: 1, max: 65535, 'aria-label': '阳台端口', value: port, disabled: busy, style: { width: 100 }, onChange: function (e) { setPort(e.target.value) } }),
+          h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(port || 3210) } }, b ? '切换端口' : '开这条线'),
+          b ? h('button', { key: 'cp', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令') : null,
+          b ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(0) } }, '关掉这条线') : null,
+        ]),
+        h(Status, { key: 'msg', msg: msg }),
+      ])
+    }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var wakes = life ? list(life.recentWakes) : []
@@ -1353,7 +1371,8 @@
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           // Always listed, even with nothing allowed yet: a missing card leaves a new user nowhere to start.
-          snap.modules ? h(Modules, { modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null))
+          snap.modules ? h(Modules, { modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null,
+          h(Balcony, { balcony: snap.balcony, running: snap.running, onSaved: props.refresh })))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
@@ -1699,7 +1718,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Balcony: Balcony, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   function loadCottageView(worldId) {

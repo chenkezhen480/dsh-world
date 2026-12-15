@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
-import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
+import { validBalconyPort, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
@@ -75,6 +75,8 @@ export interface ConsoleActions {
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
   setInboxSettings(settings: InboxSettingsPatch): void;
+  setBridge?(port: number): Promise<unknown>;
+  bridgeLine?(): string;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
@@ -222,6 +224,16 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       catch (error) { return bad(error instanceof Error ? error.message : String(error)); }
     }
     case '/console/world-prompt': { if (typeof body?.text !== 'string') return bad('text must be a string'); actions.saveWorldPrompt(body.text); return ok(); }
+    case '/console/bridge': {
+      if (!validBalconyPort(body?.port)) return bad('port 必须是 0 到 65535 之间的整数');
+      if (!actions.setBridge) return bad('阳台不可用');
+      try { return ok({ balcony: await actions.setBridge(body.port) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
+    case '/console/bridge/line': {
+      if (!actions.bridgeLine) return bad('阳台不可用');
+      return ok({ line: actions.bridgeLine() });
+    }
     default: return { status: 404, body: { error: 'not found' } };
   }
 }

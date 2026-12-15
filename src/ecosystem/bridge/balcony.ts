@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Context } from '@deepseek-ai/cordis';
@@ -9,15 +9,16 @@ import type {} from '@deepseek-ai/dsh-session';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
 import { CONTEXT_END_NOTE } from '../shared/context.ts';
 import { askTurn } from '../shared/turn.ts';
-import { stripHostNoise } from './replies.ts';
+import { stripHostNoise } from '../qq-native/replies.ts';
+import { writePrivateJsonState } from '../qq-native/jsonFile.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
 import '../../hostContract.ts';
 
 /**
- * 阳台：让这台机器上别的程序能跟这个家里的人说话。
+ * 阳台：让这台机器上别的程序能跟这个家里的人说话（WebSocket + 口令握手通道）。
  *
- * 我们自己的插件、脚本、别的窗口 —— 都可以从这儿递一句话进来，她回的话再原路递回去。
- * 协议就是一行一条 JSON，规矩尽量少，因为对面是谁我们不知道：
+ * 独立归属 bridge 生态，由世界统一管理生命周期，不依赖 QQ（OneBot）是否启用。
+ * 协议就是一行一条 JSON：
  *
  *   对面 → 这里   {"kind":"hello","token":"…"}                      进门（也可以写成 ?token=…）
  *                 {"kind":"message","threadId":"…","text":"…"}      一句话（可选 from/at）
@@ -26,10 +27,6 @@ import '../../hostContract.ts';
  *   这里 → 对面   {"kind":"ready","threadId":"…","sessionId":"…"}   进门回了这一条
  *                 {"kind":"reply","threadId":"…","text":"…"}         她说的原话（hold 表示「待会」）
  *                 {"kind":"error","threadId":"…","message":"…"}      哪一句没送成，为什么
- *
- * 她可以在回话里带上「怎么对待门外」的指示，这些词不会被当成话发出去：
- *   [安静]  这一条线先别再来敲门了（一段时间内）
- *   [待一会] / [在忙]  记下了，现在不做（对面收到 hold）
  */
 const HOLD_MARKERS = /\[(待一会|待会儿|在忙|等等)\]|\[(hold)\]|\[(等一下)\]/i;
 const QUIET_MARKERS = /\[(安静|别吵|先别来|睡觉)\]|\[(quiet)\]/i;
@@ -42,14 +39,15 @@ const MAX_CONTEXT = 12;
 /** 最多同时开几条线。本机任何程序都能来敲门，没上限光靠开新连接就能把口令试到底。 */
 const MAX_LINES = 32;
 
-export interface BridgeConfig {
+export interface BalconyConfig {
   port: number;
   token: string;
   title: string;
   contextMessages: number;
 }
+export type BridgeConfig = BalconyConfig;
 
-export interface BridgeStatus {
+export interface BalconyStatus {
   serving: boolean;
   port: number;
   url: string;
@@ -72,6 +70,7 @@ export interface BridgeStatus {
   maxLines: number;
   quiet: { threadId: string; until: string }[];
 }
+export type BridgeStatus = BalconyStatus;
 
 interface Frame {
   kind?: unknown;
@@ -81,13 +80,13 @@ interface Frame {
   from?: unknown;
 }
 
-export function createNativeBridge(deps: {
+export function createBalcony(deps: {
   ctx: Context;
   worldId?: string;
   /** 通道会话：一条线就是她的一间屋子，键里带着线名，和 QQ 那两条互不打扰。 */
   session(identity: SpeakerIdentity): Promise<Agent>;
   inWorld?: InWorld;
-  config(): BridgeConfig;
+  config(): BalconyConfig;
   worldDir: string;
   /** 这条线那一头要跑的小程序（面板上把命令拼给人看）。 */
   script: string;
@@ -97,6 +96,8 @@ export function createNativeBridge(deps: {
   let stopped = false;
   let token = '';
   const lines = new Set<WebSocket>();
+  /** 记录每条连接属于哪一个 WebSocketServer，切端口后只关闭旧端口上的连接。 */
+  const owners = new WeakMap<WebSocket, WebSocketServer>();
   const contexts = new Map<string, { speaker: string; text: string }[]>();
   const queues = new Map<string, Promise<unknown>>();
   const quietUntil = new Map<string, number>();
@@ -109,16 +110,36 @@ export function createNativeBridge(deps: {
   /** 线满被挡回去的次数（含坏 JSON 那类根本没法处理的敲门）。 */
   let refused = 0;
 
+  let opChain: Promise<unknown> = Promise.resolve();
+  function serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = opChain.then(run, run);
+    opChain = next.catch(() => undefined);
+    return next;
+  }
+
+  function bridgeFile(): string {
+    return join(deps.worldDir, 'qq-bridge.json');
+  }
+
+  function publish(port: number): void {
+    try {
+      writePrivateJsonState(bridgeFile(), { token, port }, true);
+    } catch (error) {
+      lastError = `阳台的地址没能写进 qq-bridge.json：${String(error)}`;
+      deps.log(lastError);
+    }
+  }
+
   /** 口令落在世界目录里，重启 DSH 对面那份配置就不用改。 */
   function readToken(): string {
-    const file = join(deps.worldDir, 'qq-bridge.json');
+    const file = bridgeFile();
     try {
       const saved = JSON.parse(readFileSync(file, 'utf8')) as { token?: unknown };
       if (typeof saved.token === 'string' && saved.token.length >= 16) return saved.token;
     } catch { /* 没这个文件、或者坏了：下面重新生成一条 */ }
     const fresh = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '');
     try {
-      writeFileSync(file, `${JSON.stringify({ token: fresh }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+      writePrivateJsonState(file, { token: fresh, port: 0 }, true);
     } catch (error) {
       deps.log(`阳台的口令没能存下来（每次启动都会换一条）：${String(error)}`);
     }
@@ -128,15 +149,12 @@ export function createNativeBridge(deps: {
   function sameToken(given: string): boolean {
     const a = Buffer.from(given);
     const b = Buffer.from(token);
-    // 长短不一样就直接 false，但比较本身还是走满一整轮：不然「长度对不对」会比「口令对不对」先泄露出去，
-    // 逐个字节试的时候能先靠长度筛掉一大半。长度不同就拿等长的空缓冲去比，再与长度判断合起来。
     const same = a.length === b.length;
     const left = same ? a : Buffer.alloc(b.length);
     return timingSafeEqual(left, b) && same;
   }
 
   function identityOf(threadId: string, speaker?: string): SpeakerIdentity {
-    // 一条线一间屋子。线名放在 channel 里，所以和 QQ 的会话天然分开（会话键是四元组）。
     return speakerIdentity({
       channel: 'qq-bridge',
       accountId: 'qq-bridge',
@@ -214,7 +232,6 @@ export function createNativeBridge(deps: {
 
   function handle(ws: WebSocket, frame: Frame): void {
     const kind = typeof frame.kind === 'string' ? frame.kind : '';
-    // 进门那一步已经处理过 hello 了；再来一次当没看见，不然它会掉进下面「没有 text」那条路上。
     if (kind === 'bye' || kind === 'hello') return;
     const threadId = typeof frame.threadId === 'string' ? frame.threadId.trim().slice(0, 128) : '';
     if (!threadId) { send(ws, { kind: 'error', message: 'threadId 得给一个' }); return; }
@@ -225,16 +242,12 @@ export function createNativeBridge(deps: {
 
     received += 1;
     lastAt = new Date().toISOString();
-    // 她说过 [安静] 的线，这段时间里敲门只回一句「记下了」，不去打扰她。
     const quiet = quietUntil.get(threadId) ?? 0;
     if (quiet > Date.now()) { send(ws, { kind: 'reply', threadId, text: '', hold: true }); return; }
     relayed += 1;
-    // 一条新线第一次说话，那间屋子要从零搭上下文（快照、人设、回忆），实测比 200 秒长。
-    // 先给对面一个「收下了、她在想」，否则门外分不出「她在想」和「她根本没收到」。
     send(ws, { kind: 'reply', threadId, text: '', hold: true });
     enqueue(threadId, async () => {
       const said = await oneTrip(threadId, text || '（门外没写什么）', from, kind === 'ring');
-      // 入站话术在发给本轮后再记进上下文，避免当轮 recall 重复出现当前句或并发句抢跑串轮（L-01）。
       if (kind === '' || kind === 'message') remember(threadId, from, text);
       if (said.quiet) quietUntil.set(threadId, Date.now() + QUIET_AFTER_SILENCE_MS);
       if (said.words) {
@@ -247,82 +260,144 @@ export function createNativeBridge(deps: {
     });
   }
 
+  async function listen(port: number): Promise<WebSocketServer> {
+    const wss = new WebSocketServer({ host: '127.0.0.1', port });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        wss.once('listening', () => resolve());
+        wss.once('error', error => reject(error));
+      });
+      return wss;
+    } catch (error) {
+      try { wss.close(); } catch { /* ignore */ }
+      throw error;
+    }
+  }
+
+  function attach(wss: WebSocketServer): void {
+    wss.on('connection', (ws, request) => {
+      owners.set(ws, wss);
+      if (lines.size >= MAX_LINES) {
+        refused += 1;
+        send(ws, { kind: 'error', message: `线太多了（${MAX_LINES} 条），等一下再来` });
+        ws.close();
+        return;
+      }
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      const given = url.searchParams.get('token') ?? '';
+      let authorised = given ? sameToken(given) : false;
+      let greeted = authorised;
+      lines.add(ws);
+      deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
+      ws.on('message', data => {
+        let frame: Frame;
+        try {
+          const parsed: unknown = JSON.parse(String(data));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            refused += 1;
+            send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
+            return;
+          }
+          frame = parsed as Frame;
+        }
+        catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
+        if (greeted && authorised && frame.kind === 'hello') {
+          send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
+          return;
+        }
+        if (!greeted) {
+          const claimed = typeof frame.token === 'string' ? frame.token : '';
+          if (frame.kind !== 'hello' || !claimed || !sameToken(claimed)) {
+            send(ws, { kind: 'error', message: '口令不对' });
+            ws.close();
+            return;
+          }
+          greeted = true;
+          authorised = true;
+          send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
+          return;
+        }
+        if (!authorised) return;
+        try { handle(ws, frame); }
+        catch (error) { send(ws, { kind: 'error', message: String(error) }); }
+      });
+      ws.on('close', () => { lines.delete(ws); });
+      ws.on('error', error => { lastError = String(error); });
+    });
+  }
+
+  function stopNow(): void {
+    stopped = true;
+    for (const ws of lines) { try { ws.close(); } catch { /* 已经断了 */ } }
+    lines.clear();
+    server?.close();
+    server = undefined;
+  }
+
+  let starting: Promise<void> = Promise.resolve();
+
   return {
     async start(): Promise<void> {
       if (server || stopped) return;
       const config = deps.config();
       if (!config.port) { deps.log('阳台：没配端口，不跑'); return; }
       token = config.token || readToken();
-      server = new WebSocketServer({ host: '127.0.0.1', port: config.port });
-      await new Promise<void>((resolve, reject) => {
-        server!.once('listening', () => resolve());
-        server!.once('error', error => reject(error));
+      starting = serial(async () => {
+        if (server || stopped) return;
+        const fresh = await listen(config.port);
+        if (stopped || server) { fresh.close(); return; }
+        server = fresh;
+        lastError = null;
+        publish(config.port);
+        attach(fresh);
+        deps.log(`阳台开着：ws://127.0.0.1:${config.port}（对口令才让进）`);
       });
-      server.on('connection', (ws, request) => {
-        // 本机任何程序都能来敲门，没上限的话光靠不停地开新连接就能把口令试到底。
-        if (lines.size >= MAX_LINES) {
-          refused += 1;
-          send(ws, { kind: 'error', message: `线太多了（${MAX_LINES} 条），等一下再来` });
-          ws.close();
+      await starting;
+    },
+
+    ready(): Promise<void> {
+      return starting.catch(() => undefined);
+    },
+
+    /**
+     * 换一个端口：先把新端口听上，成了才放旧的；失败时旧端口保持服务。
+     * 全程串行，避免并发切端口时互相覆盖或抢占旧 server。
+     */
+    switchTo(port: number): Promise<void> {
+      return serial(async () => {
+        if (stopped) throw new Error('阳台已经关了');
+        if (!token) token = deps.config().token || readToken();
+        if (!port) { stopNow(); return; }
+        const current = server?.address();
+        if (current && typeof current === 'object' && current.port === port) {
+          publish(port);
           return;
         }
-        const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-        const given = url.searchParams.get('token') ?? '';
-        let authorised = given ? sameToken(given) : false;
-        let greeted = authorised;
-        lines.add(ws);
-        deps.log(`阳台：有程序接上来了（${lines.size} 条线）`);
-        ws.on('message', data => {
-          let frame: Frame;
-          try {
-            const parsed: unknown = JSON.parse(String(data));
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              refused += 1;
-              send(ws, { kind: 'error', message: '一行一条 JSON 对象' });
-              return;
-            }
-            frame = parsed as Frame;
+        const previous = server;
+        const fresh = await listen(port);
+        if (stopped) { fresh.close(); throw new Error('阳台已经关了'); }
+        server = fresh;
+        lastError = null;
+        publish(port);
+        attach(fresh);
+        if (previous && previous !== fresh) {
+          for (const ws of lines) {
+            if (owners.get(ws) !== previous) continue;
+            try { ws.close(); } catch { /* 已经断了 */ }
           }
-          catch { refused += 1; send(ws, { kind: 'error', message: '一行一条 JSON' }); return; }
-          // 口令写在 URL 里时 greeted 一上来就是 true，对面（qq-line.js 就是）还会再发一条 hello ——
-          // 那条不该落进 handle() 被当成空句子，而该照握手回一句 ready。
-          if (greeted && authorised && frame.kind === 'hello') {
-            send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
-            return;
-          }
-          if (!greeted) {
-            const claimed = typeof frame.token === 'string' ? frame.token : '';
-            if (frame.kind !== 'hello' || !claimed || !sameToken(claimed)) {
-              send(ws, { kind: 'error', message: '口令不对' });
-              ws.close();
-              return;
-            }
-            greeted = true;
-            authorised = true;
-            send(ws, { kind: 'ready', threadId: typeof frame.threadId === 'string' ? frame.threadId : '', sessionId: '' });
-            return;
-          }
-          if (!authorised) return;
-          try { handle(ws, frame); }
-          catch (error) { send(ws, { kind: 'error', message: String(error) }); }
-        });
-        ws.on('close', () => { lines.delete(ws); });
-        ws.on('error', error => { lastError = String(error); });
+          previous.close();
+        }
+        deps.log(`阳台挪到 ws://127.0.0.1:${port}`);
       });
-      deps.log(`阳台开着：ws://127.0.0.1:${config.port}（对口令才让进）`);
     },
-    stop(): void {
-      stopped = true;
-      for (const ws of lines) { try { ws.close(); } catch { /* 已经断了 */ } }
-      lines.clear();
-      server?.close();
-      server = undefined;
-    },
-    status(): BridgeStatus {
-      const config = deps.config();
-      const port = config.port;
+
+    stop(): void { stopNow(); },
+
+    status(): BalconyStatus {
+      const address = server?.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
       return {
-        serving: server !== undefined,
+        serving: Boolean(address),
         port,
         url: port ? `ws://127.0.0.1:${port}` : '',
         hasToken: Boolean(token),
@@ -334,17 +409,22 @@ export function createNativeBridge(deps: {
         quiet: [...quietUntil].map(([threadId, until]) => ({ threadId, until: new Date(until).toISOString() })),
       };
     },
+
     commandLine(): string {
-      const port = deps.config().port;
+      const address = server?.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
       const secret = token || deps.config().token || readToken();
       return port ? bridgeLine(port, secret, deps.script) : '';
     },
   };
 }
 
+export const createNativeBridge = createBalcony;
+
 /** 把这条线的启动命令拼出来（面板上直接复制，粘到对面就能接上）。 */
 export function bridgeLine(port: number, token: string, script: string): string {
   return `DSH_QQ_BRIDGE_URL=ws://127.0.0.1:${port} DSH_QQ_BRIDGE_TOKEN=${token} node "${script}" <这条线叫什么> <会话标识>`;
 }
 
-export type NativeBridge = ReturnType<typeof createNativeBridge>;
+export type Balcony = ReturnType<typeof createBalcony>;
+export type NativeBridge = Balcony;
