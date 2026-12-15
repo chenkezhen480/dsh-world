@@ -1332,3 +1332,18 @@ for (const source of ['busid', 'url'] as const) {
     assert.equal(qq.asked.length, 1, '上传通知只入上下文，不单独开一轮');
   });
 }
+
+test('[[quote]] 在回复时引用该批最后一条消息 id，主动发言无来源时自动剥离空引用', async t => {
+  const qq = await channel(t, text => text.includes('主动') ? '[[quote]]主动找你' : '[[quote]]收到啦', { ownerQQ: '100', forwardOwn: true });
+  qq.transport.private(incoming({ messageId: 'msg-quote-1', text: '帮我看看' }));
+  await until(() => qq.transport.sent.length === 1, 'reply with resolved quote id');
+  assert.deepEqual(qq.transport.sent[0]!.parts, [
+    { type: 'reply', id: 'msg-quote-1' },
+    { type: 'text', text: '收到啦' },
+  ]);
+
+  qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: '主动汇报' }] }));
+  await qq.agent.whenIdle();
+  await until(() => qq.transport.sent.length === 2, 'proactive turn strips empty quote');
+  assert.deepEqual(qq.transport.sent[1]!.parts, [{ type: 'text', text: '主动找你' }]);
+});
