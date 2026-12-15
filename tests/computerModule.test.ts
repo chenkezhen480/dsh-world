@@ -50,18 +50,26 @@ test('stopping clears the browser fault and the faults of her broken tool files'
 });
 
 test('what this machine cannot run is said once, for the console row and its refusal alike', () => {
-  assert.deepEqual(moduleLimits('win32', () => 'C:\\Edge\\msedge.exe'), {});
-  assert.deepEqual(moduleLimits('win32', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。' });
-  assert.deepEqual(moduleLimits('darwin', () => undefined), { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。', desktop: '我用电脑目前只支持 Windows。' });
+  const emptyEnv = {} as NodeJS.ProcessEnv;
+  const kdeEnv = { XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' } as NodeJS.ProcessEnv;
+  assert.deepEqual(moduleLimits('win32', () => 'C:\\Edge\\msedge.exe', { env: emptyEnv }), {});
+  assert.deepEqual(moduleLimits('win32', () => undefined, { env: emptyEnv }), { computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。' });
+  assert.deepEqual(moduleLimits('darwin', () => undefined, { env: emptyEnv }), {
+    computer: '这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。',
+    desktop: 'macOS 上请先在 DSH 设置中开启官方「电脑使用」，再打开「我用电脑」。',
+  });
+  assert.deepEqual(moduleLimits('darwin', () => 'chrome', { officialCua: 'ready', env: emptyEnv }), {});
+  assert.deepEqual(moduleLimits('linux', () => 'chrome', { env: kdeEnv }), {});
+  assert.match(moduleLimits('linux', () => 'chrome', { env: emptyEnv }).desktop ?? '', /Windows 和 Linux \(KDE Wayland\)/);
 });
 
-test('her desktop switch adds and removes the desktop tool; on another system it is a fault, not a tool', async t => {
+test('her desktop switch adds and removes the desktop tool; on an unsupported system without official CUA it is a fault, not a tool', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'computer-module-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: null }), stop() {} };
   let stopped = 0;
   const driver = { call: async () => ({}), running: () => false, stop: () => { stopped++; } };
   const faults = new Faults();
-  const make = (platform: NodeJS.Platform) => createComputerModule({ worldDir, worldId: 'w', faults, store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform, desktopDriver: () => driver });
+  const make = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}) => createComputerModule({ worldDir, worldId: 'w', faults, store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform, env, desktopDriver: () => driver });
   const agent = { id: 'home-1' } as unknown as Agent;
   const module = make('win32');
   const before = module.revision();
@@ -74,10 +82,10 @@ test('her desktop switch adds and removes the desktop tool; on another system it
   assert.equal(stopped, 1);
   assert.equal(module.revision(), before);
   assert.equal(module.status().desktop, null);
-  const elsewhere = make('linux');
+  const elsewhere = make('linux', {});
   elsewhere.setDesktop(true);
   assert.equal(elsewhere.tools(agent).some(tool => tool.name === 'desktop'), false);
-  assert.deepEqual(faults.list(), ['我用电脑目前只支持 Windows']);
+  assert.match(faults.list().join('\n'), /Windows 和 Linux \(KDE Wayland\)/);
   elsewhere.stop();
   assert.deepEqual(faults.list(), []);
 });

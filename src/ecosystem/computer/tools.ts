@@ -13,12 +13,16 @@ import { checkArgs, cut, failureText, fallbackText, noteRun, resultText, runVers
 import { desktopAdvice, isWebAddress, WEB_ONLY, type Computer, type MessageMap } from './procedures/format.ts';
 import type { Desktop, DesktopResult } from './desktop/desktop.ts';
 import { holdMs, MAX_HOLD_SECONDS, pressed, type DesktopInput } from './desktop/input.ts';
+import type { OfficialCuaToolName } from './cua.ts';
+
+export type OfficialCuaToolSpec = { state: 'ready'; tool: OfficialCuaToolName } | { state: 'starting' };
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 /** What a picture of the partner's computer shows: one window in the background, the whole screen in front. */
 const pictured = (screen: boolean) => screen ? '伙伴电脑整个屏幕' : '伙伴电脑上当前窗口';
 
 const DESKTOP_NOTE = 'Inspect the current window screenshot and interact by pixel coordinates. Always inspect the screen before acting.';
+const FOCUS_DESKTOP_NOTE = 'Inspect the target window screenshot and interact by pixel coordinates on KDE Wayland; capturing or acting activates that window and moves the pointer. Always inspect the screen before acting.';
 const SCREEN_NOTE = 'Inspect the full screen and control the real mouse and keyboard; double-pressing Esc or clicking Stop halts access. Always inspect the screen before acting.';
 const DESKTOP_ACTIONS = '看清后再用 click 点、drag 拖、swipe 滑、type 输入、press 按键、scroll 滚动。小字用 zoom 放大后再认。record 录像，stop 停止录像，review 回看。';
 
@@ -30,17 +34,26 @@ const FORMAT_NOTE = `格式不对时保存会被拒绝并说明哪里不对。�
  */
 type DesktopAccess = Pick<Desktop, 'act'> & Partial<Pick<Desktop, 'signal'>>;
 
-export function computerTools(deps: { agent: Agent; worldId?: string; browser: Pick<Browser, 'run'>; library: ProcedureLibrary; recorder: Pick<ComputerRecorder, 'record'>; attachments(): AttachmentStore | undefined; desktop?: DesktopAccess;
+export function computerTools(deps: { agent: Agent; worldId?: string; browser?: Pick<Browser, 'run'>; library: ProcedureLibrary; recorder: Pick<ComputerRecorder, 'record'>; attachments(): AttachmentStore | undefined; desktop?: DesktopAccess;
   /** Foreground mode is on: the desktop tool works the whole screen through these instead; saved operations still replay through `desktop`. */
-  screen?: DesktopAccess }): ToolDefinition[] {
-  const run = <T>(work: (page: Page, signal: AbortSignal) => Promise<T>) => deps.browser.run(work);
+  screen?: DesktopAccess;
+  /** Whether built-in desktop operates in Windows background mode or Linux KDE focus mode. */
+  desktopMode?: 'background' | 'focus';
+  /** Present when DSH's official Computer Use owns desktop access instead of the built-in `desktop` tool. */
+  officialCua?: OfficialCuaToolSpec }): ToolDefinition[] {
+  const run = <T>(work: (page: Page, signal: AbortSignal) => Promise<T>) => {
+    if (!deps.browser) throw new Error('我的浏览器目前没打开，要跑网页操作请先在世界控制台开启「我的浏览器」');
+    return deps.browser.run(work);
+  };
   // Checked before anything is queued, so a bad argument never launches or waits on the browser.
   const whole = (value: unknown, message: string) => { if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(message); return value as number; };
   const REF = 'ref 是 page_read 里方括号中的编号（正整数）；无需指定 ref 时请省略可选字段，不要填 0';
   const ref = (value: unknown) => ({ ref: whole(value, REF) });
   const where = (page: Page) => page.brief().then(text => text.split('\n')[0]);
   const live = deps.screen ?? deps.desktop;
-  const page: ToolDefinition[] = [
+  const officialReady = deps.officialCua?.state === 'ready' ? deps.officialCua.tool : undefined;
+  const hasDesktop = Boolean(live || officialReady);
+  const page: ToolDefinition[] = !deps.browser ? [] : [
     defineTool({ name: 'page_open', description: 'Open an HTTP/HTTPS URL in the dedicated browser (launches it if closed, without using the host mouse or keyboard) and return elements and text like page_read. QR logins are scanned in that window.', parameters: { url: { type: 'string', required: true } }, output,
       execute: async ({ url }) => { if (typeof url !== 'string' || !isWebAddress(url)) throw new Error(WEB_ONLY); return run(async p => { await p.open(url); return p.read(); }); } }),
     defineTool({ name: 'page_read', description: 'Read the current page: one line per interactive element as [ref] role name (valid until navigation), followed by truncated visible text. Pass page to paginate elements or ref to scope into an element.', parameters: { page: { type: 'integer' }, ref: { type: 'integer' } }, output,
@@ -83,15 +96,18 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     defineTool({ name: 'page_eval', description: 'Execute JavaScript in the current browser page (may return a JSON-serializable value; no filesystem access). 10s timeout; output truncated to 2000 chars.', parameters: { script: { type: 'string', required: true } }, output,
       execute: async ({ script }) => run(async p => cut(JSON.stringify(await p.evaluate(script, {})) ?? 'null', 2000)) }),
   ];
-  const use = defineTool({ name: 'computer_use', description: live ? 'List available computer capabilities, or search saved procedures by app or website.' : 'List available browser tools.', parameters: { target: { type: 'string' } }, output,
-    execute: async ({ target }) => !live ? modules() : target?.trim() ? catalogText(deps.library, target) : `${modules()}\n${catalogText(deps.library)}` });
-  const procedures: ToolDefinition[] = !live ? [] : [
+  const use = defineTool({ name: 'computer_use', description: hasDesktop ? 'List available computer capabilities, or search saved procedures by app or website.' : 'List available browser or computer tools.', parameters: { target: { type: 'string' } }, output,
+    execute: async ({ target }) => !hasDesktop ? modules() : target?.trim() ? catalogText(deps.library, target) : `${modules()}\n${catalogText(deps.library)}` });
+  const procedures: ToolDefinition[] = !hasDesktop ? [] : [
     defineTool({ name: 'procedure_run', description: 'Run a saved procedure by path ("category/name") with its declared args. Replays directly without calling the model and reports the failing step if any.', parameters: { path: { type: 'string', required: true }, args: { type: 'object', additionalProperties: true } }, output,
       execute: async ({ path, args }, context) => runStored(path, (args ?? {}) as Record<string, unknown>, context) }),
     // The format is long and only needed when she writes one, so it is handed over on asking rather than sent with every step.
     defineTool({ name: 'procedure_save', description: `Save verified page_* or desktop steps as a reusable procedure for procedure_run (overwrites same path while keeping older versions; stored in ${deps.library.dir}). Pass the full spec in json, or omit json to retrieve the format specification.`, parameters: { json: { type: 'string' } }, output,
       execute: async ({ json }) => {
-        if (typeof json !== 'string' || !json.trim()) return `操作文件的格式：\n${FORMAT_NOTE}`;
+        if (typeof json !== 'string' || !json.trim()) {
+          const officialNote = officialReady ? `\n（注意：当前由 DSH 官方「电脑使用」接管，仅网页操作可直接用 procedure_run 回放；where:"desktop"/"screen" 坐标操作需回退内置模式才可回放，桌面应用经验建议记在 procedure_note 里。）` : '';
+          return `操作文件的格式：\n${FORMAT_NOTE}${officialNote}`;
+        }
         try {
           const { path, version } = deps.library.save(json);
           const advice = desktopAdvice(deps.library.get(path)!);
@@ -106,7 +122,7 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
       } }),
   ];
   const desktop: ToolDefinition[] = !live ? [] : [
-    defineTool({ name: 'desktop', description: deps.screen ? SCREEN_NOTE : DESKTOP_NOTE, output, parameters: {
+    defineTool({ name: 'desktop', description: deps.screen ? SCREEN_NOTE : deps.desktopMode === 'focus' ? FOCUS_DESKTOP_NOTE : DESKTOP_NOTE, output, parameters: {
       action: { type: 'string' }, app: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' },
       path: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
       double: { type: 'boolean' }, right: { type: 'boolean' }, hold: { type: 'number' }, text: { type: 'string' }, submit: { type: 'boolean' }, key: { type: 'string' }, direction: { type: 'string' },
@@ -126,8 +142,20 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
 
   /** The modules she can use now; the desktop line follows its switch and mode. */
   function modules(): string {
-    const desktop = deps.screen ? 'desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）' : deps.desktop ? 'desktop（伙伴的电脑，后台模式：一个窗口，不动伙伴的鼠标）' : '';
-    return `现在能用：page_*（你自己的浏览器）${desktop ? `、${desktop}、procedure_*（学会的操作）` : ''}。`;
+    const parts: string[] = [];
+    if (deps.browser) parts.push('page_*（你自己的浏览器）');
+    if (deps.screen) parts.push('desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）');
+    else if (deps.desktop) {
+      parts.push(deps.desktopMode === 'focus'
+        ? 'desktop（伙伴的电脑，KDE Wayland 窗口聚焦模式：截图与操作会把目标窗口提到前台并移动鼠标）'
+        : 'desktop（伙伴的电脑，后台模式：一个窗口，不动伙伴的鼠标）');
+    } else if (officialReady) {
+      parts.push(`${officialReady}（DSH 官方电脑控制，直接调用即可操作桌面应用）`);
+    } else if (deps.officialCua?.state === 'starting') {
+      parts.push('DSH 官方电脑控制正在启动中，请稍后再试');
+    }
+    if (hasDesktop) parts.push('procedure_*（学会的操作）');
+    return `现在能用：${parts.join('、') || '暂无可用电脑能力'}。`;
   }
   function imageStore(): AttachmentStore {
     const attachments = deps.attachments();
@@ -169,6 +197,9 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser: P
     const kept = deps.library.kept(path);
     // Each mode replays what was found in it: one window in the background, the whole screen in the foreground.
     const live = procedure.where === 'screen' ? deps.screen : procedure.where === 'desktop' && !deps.screen ? deps.desktop : undefined;
+    if (procedure.where !== undefined && !live && officialReady) {
+      throw new Error(`${path} 是内置「我用电脑」模式保存的坐标操作（${procedure.where === 'screen' ? '前台' : '后台'}模式），当前已由 DSH 官方「电脑使用」接管。请改用 ${officialReady} 直接操作该应用（原操作文件已保留；若伙伴关闭 DSH 官方「电脑使用」回退到内置模式，它仍可直接回放）。`);
+    }
     if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是在窗口上做的操作（后台模式），要请伙伴把「我用电脑」切到「后台」`);
     if (procedure.where === 'screen' && !live) throw new Error(`${path} 是在整个屏幕上做的操作（前台模式），要请伙伴把「我用电脑」切到「前台」`);
     let outcome, last: DesktopResult['image'];

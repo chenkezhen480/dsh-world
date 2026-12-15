@@ -24,6 +24,7 @@ import type { WorldConfig } from './types.ts';
 import { worldNames } from './worldPrompt.ts';
 import { reassembleOnChange } from './worldScope.ts';
 import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_BLOCK } from './worldSwitch.ts';
+import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
 const memorySource = 'dsh-world-history';
@@ -40,7 +41,7 @@ const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) =
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
 const legacyPromptReset = 'plugin:dsh-world/legacy-prompt-reset';
-interface WorldPromptIdentity { worldId: string; digest: string }
+interface WorldPromptIdentity { worldId: string; digest: string; renderedDigest?: string }
 interface PromptRecord extends WorldPromptIdentity, RequestPosition {}
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -49,12 +50,22 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 const digestPrompt = (text: string) => createHash('sha256').update(text).digest('hex');
-function worldPromptDigest(message: SystemMessage): string | undefined {
-  // On 0.3 a whole-prompt update may have a host notice before the actual persona section.
+function worldPromptDigest(message: SystemMessage): { kind: 'section' | 'whole'; digest: string } | undefined {
+  // On 0.3 a whole-prompt update may have a host notice before the actual persona section,
+  // and incremental section appends/retirements (e.g. `computer-use:dsh-cua`) carry `sections`
+  // without `deployment:persona-prefix` and must never be mistaken for the world prompt itself.
   const { sections } = message.source as { sections?: readonly { name: string; contentIndex?: number }[] };
-  const section = sections?.find(entry => entry.name === 'deployment:persona-prefix' && entry.contentIndex !== undefined);
-  const block = message.content[section?.contentIndex ?? 0];
-  return block?.type === 'text' ? digestPrompt(block.text) : undefined;
+  if (Array.isArray(sections)) {
+    const section = sections.find(entry => entry.name === 'deployment:persona-prefix' && entry.contentIndex !== undefined);
+    if (!section) return undefined;
+    const block = message.content[section.contentIndex!];
+    return block?.type === 'text' ? { kind: 'section', digest: digestPrompt(block.text.trim()) } : undefined;
+  }
+  const block = message.content[0];
+  return block?.type === 'text' ? { kind: 'whole', digest: digestPrompt(block.text.trim()) } : undefined;
+}
+function expectedDigest(identity: WorldPromptIdentity, kind: 'section' | 'whole'): string {
+  return kind === 'whole' ? (identity.renderedDigest ?? identity.digest) : identity.digest;
 }
 type ChannelSource = Extract<UserMessage['source'], { kind: 'dsh-world-channel-context' | 'dsh-world-wechat-outgoing' | 'dsh-world-wechat-delivery' }>;
 const isChannelSource = (source: UserMessage['source'] | undefined): source is ChannelSource =>
@@ -91,8 +102,13 @@ export function guardWorldContext(
       for (const event of session.snapshotEvents(SessionLogOffset(from), SessionLogOffset(Math.min(from + 128, end)))) {
         if (event.type === 'step/start') delete log.pending;
         if (event.type === 'system/message' && log.pending && event.data.turn === log.pending.turn && event.data.step === log.pending.step) {
-          if (worldPromptDigest(event.data.message) === log.pending.digest) {
-            log.owners.set(event.data.message.id, { worldId: log.pending.worldId, digest: log.pending.digest });
+          const parsed = worldPromptDigest(event.data.message);
+          if (parsed && parsed.digest === expectedDigest(log.pending, parsed.kind)) {
+            log.owners.set(event.data.message.id, {
+              worldId: log.pending.worldId,
+              digest: log.pending.digest,
+              ...(log.pending.renderedDigest ? { renderedDigest: log.pending.renderedDigest } : {}),
+            });
           }
         }
         if (!log.reset && event.type === 'user/message') {
@@ -103,7 +119,13 @@ export function guardWorldContext(
         if (event.type !== promptRecord as string) continue;
         const data = pluginRecordOf(event)?.data as Partial<PromptRecord> | null | undefined;
         if (typeof data?.worldId === 'string' && typeof data.digest === 'string' && typeof data.turn === 'number' && typeof data.step === 'number') {
-          log.pending = { worldId: data.worldId, digest: data.digest, turn: data.turn, step: data.step };
+          log.pending = {
+            worldId: data.worldId,
+            digest: data.digest,
+            ...(typeof data.renderedDigest === 'string' ? { renderedDigest: data.renderedDigest } : {}),
+            turn: data.turn,
+            step: data.step,
+          };
           log.reset = true;
         }
       }
@@ -120,11 +142,14 @@ export function guardWorldContext(
     return session.surface.nodes.filter(seq => {
       const event = session.eventAt(seq);
       if (event?.type !== 'system/message') return false;
-      const digest = worldPromptDigest(event.data.message);
-      if (digest === undefined) return false;
+      const parsed = worldPromptDigest(event.data.message);
+      if (parsed === undefined) return false;
       if (reset) return true;
       const owner = log.owners.get(event.data.message.id);
-      return current ? (owner?.digest ?? digest) !== current.digest || (!!owner && owner.worldId !== current.worldId) : !!owner;
+      if (!current) return !!owner;
+      const targetDigest = expectedDigest(current, parsed.kind);
+      const actualDigest = owner ? expectedDigest(owner, parsed.kind) : parsed.digest;
+      return actualDigest !== targetDigest || (!!owner && owner.worldId !== current.worldId);
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
@@ -139,7 +164,11 @@ export function guardWorldContext(
     const result = await next();
     if (context.signal && context.agent) {
       const prompt = promptAssemblies.get(context);
-      if (prompt) assemblies.set(context.signal, { worldId: prompt.worldId, token: prompt.token, digest: digestPrompt(prompt.text.trim()) });
+      if (prompt) {
+        const digest = digestPrompt(prompt.text.trim());
+        const renderedDigest = prompt.renderedText !== undefined ? digestPrompt(prompt.renderedText.trim()) : digest;
+        assemblies.set(context.signal, { worldId: prompt.worldId, token: prompt.token, digest, renderedDigest });
+      }
       else assemblies.delete(context.signal);
     }
     return result;
@@ -160,7 +189,7 @@ export function guardWorldContext(
     const reset = needsLegacyReset(session, log);
     retireContext(session, [...retiredPrompts(session, log, prompt, reset), ...recallNodes(session, source => revoked(source, session))], { turn, step });
     // Record ownership before DSH commits the projected system message, including attempts that never reach a provider.
-    if (prompt) appendPluginRecord(session, promptRecord, { worldId: prompt.worldId, digest: prompt.digest, turn, step });
+    if (prompt) appendPluginRecord(session, promptRecord, { worldId: prompt.worldId, digest: prompt.digest, ...(prompt.renderedDigest && prompt.renderedDigest !== prompt.digest ? { renderedDigest: prompt.renderedDigest } : {}), turn, step });
     else if (reset) appendPluginRecord(session, legacyPromptReset, {});
     return next();
   });
@@ -238,16 +267,24 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
   const notes = world?.notes;
-  const tools = service ? createWorldToolRegistry({
-    tools: (inside, agent) => [...memoryTools(service, inside, {
-      worldId: config.worldId,
-      looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
-      images: () => ctx.get('attachments') as AttachmentStore | undefined,
-      inGroup: () => inGroup(agent.session),
-      // A tool runs inside the request that called it, so the latest request's turn is the one under way.
-      turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
-    }), ...(notes ? noteTools(notes, inside) : []), ...(world?.recallTriggers ? [recallTriggerTool(world.recallTriggers, inside)] : [])],
-    ...(notes ? { guard: ({ name, arguments: args, agent }) => noteRefusal(name, args, notes.file, agent?.session.header.cwd ?? dirname(notes.file)) } : {}),
+  const tools = (service || world?.toolGuard) ? createWorldToolRegistry({
+    tools: (inside, agent) => [
+      ...(service ? memoryTools(service, inside, {
+        worldId: config.worldId,
+        looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
+        images: () => ctx.get('attachments') as AttachmentStore | undefined,
+        inGroup: () => inGroup(agent.session),
+        // A tool runs inside the request that called it, so the latest request's turn is the one under way.
+        turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
+      }) : []),
+      ...(service && notes ? noteTools(notes, inside) : []),
+      ...(service && world?.recallTriggers ? [recallTriggerTool(world.recallTriggers, inside)] : []),
+    ],
+    ...((notes || world?.toolGuard) ? {
+      guard: execution =>
+        (notes ? noteRefusal(execution.name, execution.arguments, notes.file, execution.agent?.session.header.cwd ?? dirname(notes.file)) : undefined)
+        ?? world?.toolGuard?.(execution),
+    } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
   /** The world's memory tools follow world membership, whatever the life line does. */
@@ -466,7 +503,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
       const decision = await next();
       if (stopped || decision.kind !== 'enter' || signal.aborted || !included(agent.session)) return decision;
-      const messages = decision.messages.filter(message => !isTimeContextSource(message.source));
+      const messages = decision.messages.filter(message => {
+        if (isTimeContextSource(message.source)) return false;
+        // Narrowly suppress only the `cua_run_code` resumed-session reminder when official CUA is disallowed;
+        // preserve all other `ptc-mode` messages (images, tool spill results, generic run_code notices).
+        if (isCuaPtcModeReminder(message) && world?.allowOfficialCua?.(agent) !== true) return false;
+        return true;
+      });
       if (step !== 1 || !messages.length) return messages.length === decision.messages.length ? decision : { ...decision, messages };
       const sample = decision.messages.find(message => isTimeContextSource(message.source));
       const time = sample ? timeNotice(sample) : createTimeNoticeMessage(new Date(now()), config.timeZone);

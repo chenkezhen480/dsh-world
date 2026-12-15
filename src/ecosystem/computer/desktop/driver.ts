@@ -1,6 +1,7 @@
 // src/ecosystem/computer/desktop/driver.ts
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +18,23 @@ const ELEVATE_MS = 120_000;
 const MAX_FAILED_STARTS = 2;
 // Shipped as source (package.json `files`), so the same path holds from `src/` and from the built `lib/`.
 export const HELPER_SCRIPT = fileURLToPath(new URL('../../../../src/ecosystem/computer/desktop/win32.ps1', import.meta.url));
+export const KDE_WAYLAND_DIR = fileURLToPath(new URL('../../../../src/ecosystem/computer/desktop/kde-wayland', import.meta.url));
+export const KDE_WAYLAND_SRC_DIR = fileURLToPath(new URL('../../../../src/ecosystem/computer/desktop/kde-wayland/src', import.meta.url));
 const POWERSHELL = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', HELPER_SCRIPT];
 /** Words the elevated helper's launcher says when the partner declines the UAC prompt (English and Chinese Windows). */
 const DECLINED = /canceled by the user|cancelled by the user|已被用户取消|操作已取消/i;
+
+/** Resolves the precompiled static binary path for the lightweight KDE+Wayland helper. */
+export function kdeWaylandBinary(arch: string = process.arch): string {
+  const goArch = arch === 'x64' ? 'amd64' : arch;
+  return fileURLToPath(new URL(`../../../../src/ecosystem/computer/desktop/kde-wayland/bin/dsh-kde-wayland-linux-${goArch}`, import.meta.url));
+}
+
+/** Picks the default helper command for the given OS (`win32.ps1` on Windows, `dsh-kde-wayland` on Linux). */
+export function defaultHelperCommand(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string[] {
+  if (platform === 'linux') return [kdeWaylandBinary(arch)];
+  return POWERSHELL;
+}
 
 interface Pending { resolve(data: Record<string, unknown>): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
 /** One running helper as the driver sees it: lines go in, lines come out, and it says once when it is gone. */
@@ -35,8 +50,9 @@ interface Link { write(line: string): void; end(): void }
  * prompt cannot share stdin and stdout, so it dials back to a pipe opened here and proves itself with a one-time key.
  * It is never restarted behind the partner's back: once it is gone, foreground mode is over until it is turned on again.
  */
-export function createDesktopDriver(deps: { faults: Faults; command?: string[]; callMs?: number; as?: { fault: string; name: string; stopped: string }; events?(name: string): void; elevated?: boolean; elevateMs?: number }) {
-  const [program, ...programArgs] = deps.command ?? POWERSHELL, callMs = deps.callMs ?? CALL_MS;
+export function createDesktopDriver(deps: { faults: Faults; command?: string[]; platform?: NodeJS.Platform; callMs?: number; as?: { fault: string; name: string; stopped: string }; events?(name: string): void; elevated?: boolean; elevateMs?: number }) {
+  const platform = deps.platform ?? process.platform;
+  const [program, ...programArgs] = deps.command ?? defaultHelperCommand(platform), callMs = deps.callMs ?? CALL_MS;
   const { fault: FAULT, name, stopped } = deps.as ?? (deps.elevated
     ? { fault: 'computer-foreground', name: '前台模式的助手', stopped: '前台模式关掉了' }
     : { fault: 'computer-desktop', name: '我用电脑的助手', stopped: '我用电脑的开关关掉了' });
@@ -54,6 +70,7 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
     else if (!answered && ++failedStarts >= MAX_FAILED_STARTS) halted = `${name}起不来：${why}`;
     deps.faults.set(FAULT, halted ?? `${name}退出了：${why}，下一次用时重新启动`);
     failAll(`${name}退出了：${why}`);
+    deps.events?.('lost');
   }
   function settle(line: string): void {
     if (closed) return;
@@ -70,6 +87,12 @@ export function createDesktopDriver(deps: { faults: Faults; command?: string[]; 
 
   function startChild(): Link {
     answered = false;
+    if (!deps.command && platform === 'linux' && program && !existsSync(program)) {
+      const why = `找不到适用于当前架构 (${process.arch}) 的 KDE Wayland 助手：${program}。请执行：cd "${KDE_WAYLAND_SRC_DIR}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${program}" .`;
+      halted = `${name}起不来：${why}`;
+      deps.faults.set(FAULT, halted);
+      throw new Error(halted);
+    }
     const started: ChildProcess = spawn(program!, programArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let stderr = '';
     const made: Link = { write: line => started.stdin!.write(line), end: () => { started.stdin?.end(); started.kill(); } };

@@ -7,10 +7,21 @@ import { belongsToWorld, inWorld } from './sourceArchive.ts';
 import type { WorldConfig } from './types.ts';
 import { readTemplate, renderWorldPrompt, type WorldNames, type WorldPrompt, type WorldSelfPrompt } from './worldPrompt.ts';
 import { syncBetweenSteps } from './worldScope.ts';
+import { CUA_PROMPT_SECTION, officialCuaToolFor } from './ecosystem/computer/cua.ts';
 
 // The complete prompt uses DSH's section name, so the request guard reads ownership from the assembly context.
-export type WorldPromptAssemblies = WeakMap<AssembleContext, { worldId: string; token: symbol; text: string }>;
+export type WorldPromptAssemblies = WeakMap<AssembleContext, { worldId: string; token: symbol; text: string; renderedText?: string }>;
 const promptSlots = new WeakMap<Agent, () => void>();
+const PERSONA_SECTION = 'deployment:persona-prefix';
+
+/**
+ * Whether this host's `system-prompt` supports incremental per-section retirement (`retire: true`).
+ * DSH 0.3 attaches numeric `order` onto assembled sections and consumes `retire` in `assembleSystemAdmission`;
+ * DSH 0.2.x concatenates all returned sections as plain text and ignores `retire`.
+ */
+function supportsIncrementalPromptRetire(section: { order?: unknown }): boolean {
+  return typeof section.order === 'number';
+}
 
 export interface WorldPromptSource {
   prompt: WorldPrompt; isHome(sessionId: string): boolean; archiveSession?(sessionId: string): boolean;
@@ -19,6 +30,10 @@ export interface WorldPromptSource {
   names?(): WorldNames;
   /** Her room's workspace; her world and persona reach only its sessions. Absent, every session of hers. */
   inWorkspace?(sessionId: string): boolean;
+  /** Whether DSH's official Computer Use prompt section (`computer-use:dsh-cua`) is allowed through for this agent. */
+  allowOfficialCua?(agent: Agent): boolean;
+  /** Additional tool guard applied to all world sessions (e.g. official CUA access control). */
+  toolGuard?: import('@deepseek-ai/dsh-tools').ToolGuard;
   /** Long-term memory; its two tools are registered on world sessions. */
   memory?: import('./memory.ts').MemoryService;
   /** Her own cues for first-step automatic memory lookup. */
@@ -76,11 +91,12 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
     // A session moving between worlds can reach the new world's listener before the old one.
     promptSlots.get(agent)?.();
     const prompt = agent.ctx.systemPrompt;
-    const dispose = prompt.section({
-      // Shadow the preset's own persona slot. Minimal already marks that slot as complete.
-      name: 'deployment:persona-prefix',
+    // Shadow the preset's persona slot without `complete: true`: this overrides `minimal`'s complete flag while
+    // letting our scoped `system-prompt/assemble` filter keep the prompt isolated and still pass through
+    // `computer-use:dsh-cua` incrementally on DSH 0.3 without breaking prefix KV caching.
+    const disposeSection = prompt.section({
+      name: PERSONA_SECTION,
       order: prompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'),
-      complete: true,
       interpolate: false,
       text: context => {
         const text = render(agent, entry);
@@ -89,9 +105,45 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
         return text;
       },
     });
+    const disposeFilter = agent.ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      const result = await next();
+      if (context.agent !== agent) return result;
+      // Only pass through official CUA instructions when both allowed by the world AND an official CUA tool
+      // is actually exposed to this agent (guards against global provider vs preset mismatch on 0.2.2/custom presets).
+      const allowCua = world.allowOfficialCua?.(agent) === true && officialCuaToolFor(agent) !== undefined;
+      const sections = result.sections.flatMap(section => {
+        if (section.name === PERSONA_SECTION) return [section];
+        const extended = section as typeof section & { order?: number; retire?: true };
+        const supportsRetire = supportsIncrementalPromptRetire(extended);
+        if (section.name === CUA_PROMPT_SECTION) {
+          if (extended.retire) return supportsRetire ? [section] : [];
+          if (allowCua) return [section];
+          // On DSH 0.3, mark disallowed CUA instructions as retired so a previously admitted section is retired cleanly;
+          // if never admitted in this session, DSH's admission layer drops the retirement at zero cost.
+          return supportsRetire
+            ? [{ ...extended, text: 'The CUA instructions no longer apply.', interpolate: false, retire: true }]
+            : [];
+        }
+        // Any other host section is dropped on 0.2.x, or converted to a retirement on 0.3.x so sections admitted
+        // before entering the world are cleanly retired while never-admitted sections are silently ignored.
+        if (!supportsRetire) return [];
+        if (extended.retire) return [section];
+        return [{ ...extended, text: `The earlier instructions from ${section.name} no longer apply.`, interpolate: false, retire: true }];
+      });
+      const existing = world.promptAssemblies?.get(context);
+      if (existing) {
+        const renderedText = sections
+          .filter(section => !(section as { retire?: boolean }).retire && section.text.length > 0)
+          .map(section => section.text)
+          .join('\n\n');
+        world.promptAssemblies?.set(context, { ...existing, renderedText });
+      }
+      return { ...result, sections };
+    });
     entry.restart = true;
     const release = () => {
-      dispose();
+      disposeFilter();
+      disposeSection();
       entry.restart = true;
       promptSlots.delete(agent);
       delete entry.disposePrompt;

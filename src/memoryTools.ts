@@ -188,32 +188,44 @@ export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[]
  */
 export function createWorldToolRegistry(deps: { tools(inside: () => boolean, agent: Agent): ToolDefinition[]; inWorld(agent: Agent): boolean; guard?: ToolGuard; faults: Faults; logger: { error(...args: unknown[]): void } }) {
   const registered = new Map<Agent, (() => void)[]>();
+  const guards = new Map<Agent, () => void>();
   const key = (agent: Agent) => `world-tools:${agent.id}`;
   function undo(agent: Agent): boolean {
     const list = registered.get(agent);
-    registered.delete(agent); deps.faults.clear(key(agent));
+    const disposeGuard = guards.get(agent);
+    registered.delete(agent); guards.delete(agent); deps.faults.clear(key(agent));
     for (const dispose of (list ?? []).splice(0).reverse()) { try { dispose(); } catch { /* the agent scope is already gone */ } }
-    return !!list?.length;
+    if (disposeGuard) { try { disposeGuard(); } catch { /* the agent scope is already gone */ } }
+    return Boolean(list?.length || disposeGuard);
   }
   return {
     /** Registers the tools once; true when the agent's tool list changed. */
     attach(agent: Agent): boolean {
-      if (registered.get(agent)?.length) return false;
+      const inside = () => deps.inWorld(agent);
+      let changed = false;
+      // Install world security guards independently so a naming clash in optional memory tools never drops policy enforcement.
+      if (deps.guard && !guards.has(agent)) {
+        try {
+          guards.set(agent, agent.ctx.tools.guard(execution => inside() ? deps.guard!(execution) : undefined));
+          changed = true;
+        } catch (error) {
+          deps.faults.set(key(agent), `世界工具门控挂载失败：${errorText(error)}`); deps.logger.error(error);
+        }
+      }
+      if (registered.get(agent)?.length) return changed;
       const done: (() => void)[] = [];
       try {
-        const inside = () => deps.inWorld(agent);
         for (const tool of deps.tools(inside, agent)) done.push(registerScopedTool(agent, tool, inside));
-        if (deps.guard) done.push(agent.ctx.tools.guard(execution => inside() ? deps.guard!(execution) : undefined));
         registered.set(agent, done); deps.faults.clear(key(agent));
-        return true;
+        return changed || done.length > 0;
       } catch (error) {
         for (const dispose of done.reverse()) { try { dispose(); } catch { /* ignore */ } }
         deps.faults.set(key(agent), `世界工具挂载失败：${errorText(error)}`); deps.logger.error(error);
-        return false;
+        return changed;
       }
     },
     detach: undo,
-    forget(agent: Agent): void { registered.delete(agent); deps.faults.clear(key(agent)); },
-    clear(): void { for (const agent of [...registered.keys()]) undo(agent); },
+    forget(agent: Agent): void { registered.delete(agent); guards.delete(agent); deps.faults.clear(key(agent)); },
+    clear(): void { for (const agent of new Set([...registered.keys(), ...guards.keys()])) undo(agent); },
   };
 }

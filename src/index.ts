@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import 'ws';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { Session } from '@deepseek-ai/dsh-session';
+import { SessionId, type Session } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
@@ -30,7 +30,8 @@ import { memoryFlashRange, type MemoryFlashSource } from './life/memoryFlash.ts'
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
-import { createComputerModule, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
+import { createComputerModule, foregroundSupported, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
+import { createOfficialCua, cuaToolRefusal, type OfficialCuaState } from './ecosystem/computer/cua.ts';
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
@@ -232,6 +233,37 @@ export function apply(ctx: Context, config: Config): void {
 
   /** What is wrong with long-term memory, in the console's health list: a source that could not be read. */
   const memoryHealth = (): string[] => memoryService.status().failures.map(failure => `记忆来源 ${failure.sourceId}：${failure.message}`);
+  let onOfficialCuaChange: ((next: OfficialCuaState) => void) | undefined;
+  let onOfficialCuaActivity: (() => void) | undefined;
+  let foregroundActive: () => boolean = () => false;
+  let lifeRunning: () => boolean = () => false;
+  let currentHomeId: () => string | undefined = storedHome;
+  const officialCua = createOfficialCua({
+    ctx,
+    isHome: id => lifeRunning() && isHome(id),
+    inWorld: inWorldSession,
+    worldActive: () => !disposed && power.running(),
+    onChange: next => onOfficialCuaChange?.(next),
+    onActivity: () => onOfficialCuaActivity?.(),
+    onBlockedApproval: ({ kind, appName }) => {
+      ctx.logger.info(`dsh-world: blocked unattended official CUA ${kind} approval${appName ? ` for ${appName}` : ''}`);
+    },
+  });
+  ctx.effect(() => { officialCua.start(); return () => officialCua.stop(); }, 'dsh-world official cua');
+  const releaseHomeOfficialCua = async (): Promise<string | undefined> => {
+    const homeId = currentHomeId();
+    const agent = homeId ? ctx.agents.get(SessionId(homeId)) : undefined;
+    return officialCua.release(agent);
+  };
+  const allowOfficialCua = (agent: Agent): boolean =>
+    lifeRunning() && isHome(agent.id) && power.desktopEnabled() && officialCua.ready() && !foregroundActive();
+  const worldToolGuard = ({ name, agent }: { name: string; agent?: Agent }) => cuaToolRefusal({
+    name,
+    isHome: lifeRunning() && agent !== undefined && isHome(agent.id),
+    desktopEnabled: power.desktopEnabled(),
+    officialState: officialCua.state(),
+    foregroundActive: foregroundActive(),
+  });
   let memory: ReturnType<typeof createWorldRuntime> | undefined;
   let stopLifeLine: (() => Promise<void>) | undefined;
   let disposed = false;
@@ -245,7 +277,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, memory: memoryService, recallTriggers: createRecallTriggers(join(worldDir, 'memory-triggers.json')), notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, allowOfficialCua, toolGuard: worldToolGuard, memory: memoryService, recallTriggers: createRecallTriggers(join(worldDir, 'memory-triggers.json')), notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -340,15 +372,39 @@ export function apply(ctx: Context, config: Config): void {
       return messages;
     };
     let computer: ComputerModule | undefined;
-    /** Her own browser follows the life line and its console switch; a failure to start is a fault, never a broken plugin. */
-    function startComputer(): void {
-      if (computer || !power.computerEnabled()) return;
-      try {
-        computer = createComputerModule({ worldDir, worldId: config.worldId, faults, store, archived: archiveSession, attachments: () => lifeCtx.get('attachments') as AttachmentStore | undefined,
-          companion: () => names().companion, notice: text => life?.notice(text) });
-        computer.setDesktop(power.desktopEnabled());
-        faults.clear('computer-module');
-      } catch (error) { faults.set('computer-module', `我的浏览器模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error); }
+    foregroundActive = () => computer?.foregroundOn() === true;
+    lifeRunning = () => !disposed && power.running() && life !== undefined;
+    currentHomeId = () => life?.snapshot().homeSessionId ?? storedHome();
+    /**
+     * Reconciles her browser and desktop capabilities independently: either switch alone keeps the module alive,
+     * so desktop control (built-in KDE/Windows or official CUA + fallback) never depends on having Edge/Chrome enabled.
+     */
+    function reconcileComputer(): void {
+      const wantBrowser = power.computerEnabled();
+      const wantDesktop = power.desktopEnabled();
+      if (!life || (!wantBrowser && !wantDesktop)) {
+        stopComputer();
+        return;
+      }
+      if (!computer) {
+        try {
+          computer = createComputerModule({
+            worldDir, worldId: config.worldId, faults, store, archived: archiveSession,
+            attachments: () => lifeCtx.get('attachments') as AttachmentStore | undefined,
+            browserEnabled: wantBrowser,
+            officialCua: { state: officialCua.state, recent: officialCua.recent, release: releaseHomeOfficialCua },
+            companion: () => names().companion, notice: text => life?.notice(text),
+            onChanged: () => sources.invalidate(),
+          });
+          faults.clear('computer-module');
+        } catch (error) {
+          faults.set('computer-module', `电脑模块没能启动：${errorText(error)}`);
+          lifeCtx.logger.error(error);
+          return;
+        }
+      }
+      computer.setBrowser(wantBrowser);
+      computer.setDesktop(wantDesktop);
     }
     async function alarmContext(now: Date, agent: Agent, setAtISO: string) {
       const since = Date.parse(setAtISO);
@@ -410,13 +466,24 @@ export function apply(ctx: Context, config: Config): void {
         mode: power.inboxMode(), ignore: power.inboxIgnore(), allow: power.inboxAllow(), custom: power.inboxIgnoreCustom(), told: inbox?.status().told ?? [] };
     }
     /** The console's local module rows; one this machine cannot run says why. */
-    const localModuleRows = (limits: ReturnType<typeof moduleLimits>) => ({
-      inbox: inboxRow(),
-      computer: { available: !limits.computer, ...(limits.computer ? { reason: limits.computer } : {}), enabled: power.computerEnabled(), running: computer !== undefined },
-      desktop: {
-        available: !limits.desktop, ...(limits.desktop ? { reason: limits.desktop } : {}), enabled: power.desktopEnabled(), running: computer?.desktopOn() === true,
-      },
-    });
+    const localModuleRows = (limits: ReturnType<typeof moduleLimits>) => {
+      const official = officialCua.state();
+      const desktopRunning = computer?.desktopOn() === true;
+      const backend = computer?.desktopBackend() ?? (!power.desktopEnabled() ? 'off' : official === 'ready' ? 'official' : official === 'starting' ? 'starting' : 'off');
+      return {
+        inbox: inboxRow(),
+        computer: { available: !limits.computer, ...(limits.computer ? { reason: limits.computer } : {}), enabled: power.computerEnabled(), running: computer?.browserOn() === true },
+        desktop: {
+          available: !limits.desktop,
+          ...(limits.desktop ? { reason: limits.desktop } : {}),
+          enabled: power.desktopEnabled(),
+          running: desktopRunning,
+          ...(official !== 'absent' ? { official } : {}),
+          ...(backend !== 'off' ? { backend } : {}),
+          ...(!limits.desktop && !foregroundSupported() ? { foregroundAvailable: false } : {}),
+        },
+      };
+    };
     let cottage: CottageModule | undefined;
     let unregisterCottageNews: (() => void) | undefined;
     /** Her life in the cottage (cottage.json, the cottage tool) follows the life line and its console switch, and needs the room package installed. */
@@ -557,7 +624,7 @@ export function apply(ctx: Context, config: Config): void {
             presentMessageIds: present,
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
           }),
-          toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], listen: () => senses.tools(), revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}|${senses.revision()}` }, afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); } });
+          toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], listen: () => senses.tools(), revision: agent => `${computer?.revision(agent) ?? 'off'}|${cottage ? 'cottage' : 'off'}|${senses.revision()}` }, afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); } });
         life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState;
         if (config.bridge) {
           const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
@@ -567,7 +634,7 @@ export function apply(ctx: Context, config: Config): void {
         if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
         if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
-        startComputer();
+        reconcileComputer();
         reconcileInbox();
         await startCottage();
         void senses.start().finally(() => sources.invalidate());
@@ -584,7 +651,9 @@ export function apply(ctx: Context, config: Config): void {
       bridge?.stop(); life?.stop();
       const closingWechat = stopWechat();
       stopQqNative();
+      const hadComputer = computer !== undefined;
       stopComputer();
+      if (!hadComputer && power.desktopEnabled() && officialCua.ready()) void releaseHomeOfficialCua();
       stopCottage();
       senses.stop();
       bridge = undefined; life = undefined;
@@ -604,7 +673,21 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...localModuleRows(moduleLimits()), listen: config.life ? senses.status() : undefined, wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...localModuleRows(moduleLimits(undefined, undefined, { officialCua: officialCua.state() })), listen: config.life ? senses.status() : undefined, wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+    onOfficialCuaChange = next => {
+      if (computer) computer.syncOfficialCua(next);
+      else reconcileComputer();
+      sources.invalidate();
+    };
+    onOfficialCuaActivity = () => { sources.invalidate(); };
+    lifeCtx.effect(() => () => {
+      onOfficialCuaChange = undefined;
+      onOfficialCuaActivity = undefined;
+      foregroundActive = () => false;
+      lifeRunning = () => false;
+      currentHomeId = storedHome;
+    }, 'dsh-world official cua console bridge');
+    let desktopMutationSeq = 0;
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -644,15 +727,18 @@ export function apply(ctx: Context, config: Config): void {
       async setModules(patch) {
         if (patch.wechat !== undefined && !config.wechat) return '没有配置微信模块（配置里 wechat: true）';
         if (patch.qq !== undefined && !config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
-        const limits = moduleLimits();
+        const official = officialCua.state();
+        const limits = moduleLimits(undefined, undefined, { officialCua: official });
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;
+        if (patch.foreground === true && !foregroundSupported()) return '前台模式（管理员权限接管）目前只支持 Windows';
         const inboxLimit = patch.inbox === true ? inboxUnavailable() : undefined;
         if (inboxLimit) return inboxLimit;
-        // Her use of the computer runs inside the browser module; switched on alone it would wait forever.
-        if (patch.desktop === true && !(patch.computer ?? power.computerEnabled())) return '先打开「我的浏览器」才能启用「我用电脑」';
         if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
         if (patch.listen !== undefined && !config.life) return '听歌需要世界生活线';
+        const previousDesktop = power.desktopEnabled();
+        const mutatesDesktop = patch.desktop !== undefined || patch.foreground !== undefined;
+        const myDesktopSeq = mutatesDesktop ? ++desktopMutationSeq : desktopMutationSeq;
         power.setModules(patch);
         if (patch.listen === false) senses.stop();
         if (patch.listen === true && life) { await senses.start(); sources.invalidate(); if (!senses.status().running) return '听歌依赖未就绪，请查看健康状态'; }
@@ -663,19 +749,29 @@ export function apply(ctx: Context, config: Config): void {
           }
           if (patch.wechat === false) await stopWechat();
           if (patch.wechat === true && life) await startWechat(life);
-          if (patch.computer === false) stopComputer();
-          if (patch.computer === true && life) startComputer();
-          if (patch.computer === true && life && !computer) return '我的浏览器模块没能启动，请查看健康状态';
+          if (patch.computer !== undefined || patch.desktop !== undefined) {
+            reconcileComputer();
+            if (patch.computer === true && life && (!computer || !computer.browserOn())) return '我的浏览器模块没能启动，请查看健康状态';
+            if (patch.desktop === true && life && (!computer || !computer.desktopOn())) return '我用电脑没能打开，请查看健康状态';
+          }
           if (patch.cottage === false) stopCottage();
           if (patch.cottage === true && life) await startCottage();
           if (patch.cottage === true && life && !cottage) return '我的小屋没能打开，请查看健康状态';
-          if (patch.desktop !== undefined) computer?.setDesktop(patch.desktop);
-          if (patch.desktop === true && computer && !computer.desktopOn()) return '我用电脑没能打开，请查看健康状态';
           // Not kept in world.json: every time it is on, the partner has just approved it.
           if (patch.foreground !== undefined) {
-            if (!computer) return '我的浏览器模块没有运行';
+            if (!life || !computer) {
+              if (patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); }
+              return !life ? '请先启动世界生活线' : '先打开「我用电脑」';
+            }
             const refused = await computer.setForeground(patch.foreground);
-            if (refused) return refused;
+            if (refused) {
+              // Roll back an atomic `{ desktop: true, foreground: true }` request only if no newer desktop mutation superseded it.
+              if (patch.foreground === true && patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) {
+                power.setModules({ desktop: false });
+                reconcileComputer();
+              }
+              return refused;
+            }
           }
           if (patch.qq === false) stopQqNative();
           if (patch.qq === true && life) await startQqNative(life);
@@ -695,7 +791,7 @@ export function apply(ctx: Context, config: Config): void {
         try { cottage.setWeather(weather); return undefined; } finally { sources.invalidate(); }
       },
       showComputer: async () => {
-        if (!computer) return '我的浏览器模块没有运行';
+        if (!computer || !computer.browserOn()) return '我的浏览器模块没有运行';
         try { await computer.show(); return undefined; } catch (error) { return `打不开我的浏览器：${errorText(error)}`; }
       },
       restartWechatAdapter: async () => { if (!adapter) return false; try { await adapter.restart(); } finally { sources.invalidate(); } return true; },

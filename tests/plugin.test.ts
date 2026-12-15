@@ -16,7 +16,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
 import * as worldPlugin from '../src/index.ts';
-import { moduleLimits } from '../src/ecosystem/computer/index.ts';
+import { foregroundSupported, moduleLimits } from '../src/ecosystem/computer/index.ts';
 import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_BLOCK } from '../src/worldSwitch.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { extractConversationRecords } from '../src/archive.ts';
@@ -1586,14 +1586,84 @@ test('a module the config does not provide cannot be switched on from the consol
   assert.equal(result.status, 400);
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  const desktopRow = { ...row(limits.desktop), ...(!limits.desktop && !foregroundSupported() ? { foregroundAvailable: false } : {}) };
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
-  assert.equal(desktopAlone.status, 400);
-  assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「我的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
+  if (!limits.desktop) {
+    assert.equal(desktopAlone.status, 200, 'desktop can be enabled independently even when browser is off');
+    const afterDesktop = await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot');
+    assert.equal(afterDesktop.modules.desktop.enabled, true);
+    assert.equal(afterDesktop.modules.computer.enabled, false);
+    await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: false }));
+  } else {
+    assert.equal(desktopAlone.status, 400);
+    assert.match(JSON.stringify(desktopAlone.body), /电脑使用|Windows/);
+  }
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
+});
+
+test('worldPlugin decouples desktop from browser, rolls back failed atomic foreground toggle, and falls back from pure-official CUA (P0-01, P0-02, P1-13)', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  let cuaEnabled = true;
+  let released = 0;
+  (ctx.reflect as unknown as { provide(k: string, v: unknown, cond: () => boolean): void }).provide('cuaEnabled', true, () => cuaEnabled);
+  const providerFiber = ctx.plugin({
+    name: 'mock-official-cua-e2e',
+    apply(scope: Context) {
+      (scope as unknown as { provide(k: string, v: unknown): void }).provide('computerUse', { providerName: 'dsh-cua' });
+      (scope as unknown as { provide(k: string, v: unknown): void }).provide('cuaPrograms', { release: async () => { released++; } });
+    },
+  });
+  await providerFiber.await();
+  cleanup.push(() => providerFiber.dispose());
+
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  await firstWakeDone(ctx, root);
+
+  // 1. Atomic { desktop: true, foreground: true } fails on non-Windows and rolls back desktop.enabled cleanly (P1-13).
+  if (process.platform !== 'win32') {
+    const failedFg = await routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true, foreground: true }));
+    assert.equal(failedFg.status, 400);
+    const snapAfterFail = await consoleGet(routes, world + '/console/snapshot');
+    assert.equal(snapAfterFail.modules.desktop.enabled, false, 'failed atomic foreground toggle rolls desktop back to off');
+  }
+
+  // 2. Pure-official desktop mode works with browser completely OFF (P0-01), and turning desktop off releases cuaPrograms.
+  const onOfficial = await routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
+  assert.equal(onOfficial.status, 200);
+  const snapOfficial = await consoleGet(routes, world + '/console/snapshot');
+  assert.equal(snapOfficial.modules.computer.enabled, false);
+  assert.equal(snapOfficial.modules.desktop.enabled, true);
+  assert.equal(snapOfficial.modules.desktop.running, true);
+  assert.equal(snapOfficial.modules.desktop.backend, 'official');
+
+  await consolePost(routes, world + '/console/modules', { desktop: false });
+  await until(async () => released >= 1, 'official CUA released on console switch off');
+  await consolePost(routes, world + '/console/modules', { desktop: true });
+
+  // 3. Turning official CUA OFF falls back cleanly to built-in desktop on supported hosts (P0-02).
+  cuaEnabled = false;
+  (ctx.reflect as unknown as { notify(keys: string[]): void }).notify(['cuaEnabled']);
+  await providerFiber.dispose();
+  await until(async () => {
+    const s = await consoleGet(routes, world + '/console/snapshot');
+    return s.modules.desktop.backend !== 'official';
+  }, 'official fallback');
+  const snapFallback = await consoleGet(routes, world + '/console/snapshot');
+  if (!moduleLimits().desktop) {
+    assert.equal(snapFallback.modules.desktop.backend, 'builtin', 'pure-official desktop falls back to built-in without ever enabling browser');
+    assert.equal(snapFallback.modules.desktop.running, true);
+  }
+  await consolePost(routes, world + '/console/modules', { desktop: false });
 });
 
 test('the console runs and configures the inbox independently of the desktop', { skip: process.platform !== 'win32' }, async t => {
