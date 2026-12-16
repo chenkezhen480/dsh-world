@@ -205,7 +205,7 @@ test('role instruction overrides plain-text chat framing, accepts single markdow
   const roles: CfcRoleOutput[] = [];
   const { ctx, root, errors } = await hostFixture(t, async function* (request) {
     assert.equal(isolated(request), true);
-    assert.equal(request.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('以 `{` 开头') && b.text.includes('禁止在 JSON 前后'))), true);
+    assert.equal(request.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('以 `{` 开头') && b.text.includes('禁止在 JSON 前后') && b.text.includes('不要调用或模拟输出任何工具'))), true);
     turn++;
     if (turn === 1) {
       yield* textResponse('```json\n' + JSON.stringify({ reply: accepted, innerVoice: privateWords, expectsReply: true }) + '\n```');
