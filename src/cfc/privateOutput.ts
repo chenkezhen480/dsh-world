@@ -2,7 +2,17 @@ import { createRequire } from 'node:module';
 import { BlockAssembler, isAgentLoopRequest, LlmRuntime, type GenerateOptions, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm';
 import { parseRole, roleInstruction, roleSchema } from './turn.ts';
 
-const supportedPackageVersion = '0.2.1-rc.2';
+// `adapterStream` is private surface: only call it on DSH releases whose
+// dispatch-below-waterfall behavior was actually exercised. Add a version here
+// after its matrix verifies it; an unknown release keeps CfC private output off.
+const supportedPackageVersions: ReadonlySet<string> = new Set([
+  '0.2.1-rc.2',
+  '0.2.2-rc.1',
+  '0.2.2-rc.3',
+  '0.2.2-rc.5',
+  '0.3.0-rc.1',
+  '0.3.0-rc.2',
+]);
 const maxOutputChars = 64 * 1024;
 const maxChunks = 32 * 1024;
 const privateCapability = 'dsh-world-cfc-private-v1' as const;
@@ -25,14 +35,14 @@ export interface CfcPrivateHost {
 
 const packageRequire = createRequire(import.meta.url);
 
-/** There is no public dispatch-below-waterfall API on this release. Never guess on a different version. */
+/** There is no public dispatch-below-waterfall API on these releases. Never guess on a different version. */
 export function createLockedDshPrivateHost(
   runtime: unknown, allowsRoute: (provider: string, model: string) => boolean,
   options: { finalOnly?: boolean } = {},
 ): CfcPrivateHost | undefined {
   if (!(runtime instanceof LlmRuntime)) return;
   try {
-    if (packageRequire('@deepseek-ai/dsh-llm/package.json').version !== supportedPackageVersion) return;
+    if (!supportedPackageVersions.has(packageRequire('@deepseek-ai/dsh-llm/package.json').version)) return;
     const raw = Reflect.get(LlmRuntime.prototype, 'adapterStream');
     if (typeof raw !== 'function') return;
     return Object.freeze({
