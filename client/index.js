@@ -1397,7 +1397,6 @@
     }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
-      var wakes = life ? list(life.recentWakes) : []
       var welcome = !snap.running && !life
       return h('div', { className: 'dw-pane' },
         h(UpdateNotice, { update: snap.update }),
@@ -1416,14 +1415,12 @@
           h(Card, { title: '家', delay: 60 }, KV([
             ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
             ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-            ['最近', wakes.length ? h('div', { className: 'dw-trail' }, wakes.map(function (w, i) { return h('span', { key: i }, local(w.deliveredAt, zone) + ' ' + (sourceLabel[w.source] || w.source) + (w.lateMs >= 120000 ? ' · 晚 ' + Math.round(w.lateMs / 60000) + ' 分' : '')) })) : '—'],
-          ])),
-          life.dayPlan ? h(Card, { title: '今日生活安排', delay: 80 },
-            life.dayPlan.items.length ? h('div', { className: 'dw-trail' }, life.dayPlan.items.map(function (item) {
+            ['今日安排', life.dayPlan ? (life.dayPlan.items.length ? h('div', { className: 'dw-trail' }, life.dayPlan.items.map(function (item) {
               return h('div', { key: item.at, style: { opacity: item.status === 'delivered' || item.status === 'skipped' ? 0.55 : 1 } },
                 h('span', { className: 'dw-muted' }, local(item.at, zone) + ' · '),
                 item.note, item.label ? '（' + item.label + '）' : '')
-            })) : h('div', { className: 'dw-muted' }, '今天没有预定安排')) : null) : null,
+            })) : h('span', { className: 'dw-muted' }, '今天没有预定安排')) : '—'],
+          ]))) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
