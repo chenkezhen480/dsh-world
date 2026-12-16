@@ -7,7 +7,7 @@ import { formatLocalTime } from '../timeContext.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
 import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { createQwenEmbedding, type QwenEmbedding } from './embedding.ts';
-import type { AffectEventV3 } from './engine.ts';
+import { validCfcThreshold, type AffectEventV3, type CfcThresholds } from './engine.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint } from './lifecycle.ts';
 import { renderMood, type Moment } from './mood.ts';
 import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
@@ -39,6 +39,7 @@ interface Options {
   dreamIdle?: () => boolean;
   clue?(id: string): string | undefined;
   proof?(route: DeliveryRoute): Pick<DeliveryAck, 'status' | 'ts'> | undefined;
+  thresholds?: CfcThresholds;
   fault(code: 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'embedding' | 'delivery' | 'recovery' | 'dream'): void;
 }
 type Stored = CfcDeliveryState & { dream?: DreamState };
@@ -54,6 +55,10 @@ export function createWorldCfc(options: Options) {
   const file = join(options.worldDir, 'cfc', 'state.json');
   const now = () => formatLocalTime(options.now?.() ?? new Date(), options.timeZone);
   let run: ReturnType<typeof startRun> | undefined;
+  let currentThresholds: CfcThresholds = {
+    ...(options.thresholds?.followup !== undefined ? { followup: options.thresholds.followup } : {}),
+    ...(options.thresholds?.recall !== undefined ? { recall: options.thresholds.recall } : {}),
+  };
   const pausedAcks = new Map<string, DeliveryAck>();
   function rememberAck(ack: DeliveryAck) {
     if (ack.status === 'unknown') return;
@@ -63,7 +68,7 @@ export function createWorldCfc(options: Options) {
 
   function startRun() {
     const saved = readState(file);
-    const { engine, weightsId, head, dimension } = createCfcSdk();
+    const { engine, weightsId, head, dimension } = createCfcSdk(undefined, currentThresholds);
     let dreamState = saved && 'dream' in saved ? saved.dream : undefined;
     engine.setDreamBiases(dreamState?.active?.biases);
     const active = new Map<string, Active>();
@@ -255,7 +260,7 @@ export function createWorldCfc(options: Options) {
       if (ledger.receive(ack, owner, apply) !== 'hold') pendingAcks.delete(route.id);
       return true;
     }
-    return { clock, ledger, owner, apply, role, native, reserveRoom, cancelTrigger, dream, channelReceipt };
+    return { engine, clock, ledger, owner, apply, role, native, reserveRoom, cancelTrigger, dream, channelReceipt };
   }
 
   return {
@@ -317,6 +322,16 @@ export function createWorldCfc(options: Options) {
         return !!(run?.dream && evidence && run.dream.recordFeedback({ ...value, worldId: options.worldId, deliveryId,
           conversationId: evidence.conversationId, at: now() }, evidence));
       } catch { options.fault('dream'); return false; }
+    },
+    setThresholds(next: CfcThresholds) {
+      if (next.followup !== undefined && !validCfcThreshold(next.followup)) throw new RangeError('追问阈值必须在 0.05 到 0.95 之间');
+      if (next.recall !== undefined && !validCfcThreshold(next.recall)) throw new RangeError('回忆阈值必须在 0.05 到 0.95 之间');
+      currentThresholds = {
+        ...currentThresholds,
+        ...(next.followup !== undefined ? { followup: next.followup } : {}),
+        ...(next.recall !== undefined ? { recall: next.recall } : {}),
+      };
+      run?.engine.setThresholds(next);
     },
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };

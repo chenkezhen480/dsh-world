@@ -149,10 +149,17 @@ export interface CfcState {
   partnerBusyActive: boolean;
 }
 
+export const DEFAULT_CFC_THRESHOLD = 0.45;
+export const MIN_CFC_THRESHOLD = 0.05;
+export const MAX_CFC_THRESHOLD = 0.95;
+export interface CfcThresholds { followup?: number; recall?: number }
+export const validCfcThreshold = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= MIN_CFC_THRESHOLD && value <= MAX_CFC_THRESHOLD;
+
 export class VACfCEngineV3TS {
   private readonly hiddenDim: number;
-  private readonly thrFollowup: number;
-  private readonly thrRecall: number;
+  private thrFollowup: number;
+  private thrRecall: number;
   private readonly sleepWindow: [string, string];
   private readonly nearAlarmYieldMin: number;
   private w: Record<string, any>;
@@ -169,18 +176,34 @@ export class VACfCEngineV3TS {
   private unansweredHookActive = false;
   private partnerBusyActive = false;
 
-  constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string]) {
+  constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string], thresholds?: CfcThresholds) {
     if (weightsJson.input_dim !== inputDim) {
       throw new RangeError(`VA-CfC v3.2 expects input_dim=${inputDim}, got ${weightsJson.input_dim}`);
     }
     this.hiddenDim = weightsJson.hidden_dim;
-    this.thrFollowup = weightsJson.thr_followup ?? 0.45;
-    this.thrRecall = weightsJson.thr_recall ?? 0.45;
+    this.thrFollowup = weightsJson.thr_followup ?? DEFAULT_CFC_THRESHOLD;
+    this.thrRecall = weightsJson.thr_recall ?? DEFAULT_CFC_THRESHOLD;
+    if (thresholds) this.setThresholds(thresholds);
     this.sleepWindow = sleepWindowOverride ?? weightsJson.sleep_window_local ?? ["00:00", "07:00"];
     this.nearAlarmYieldMin = weightsJson.near_alarm_yield_min ?? 20.0;
     this.w = weightsJson.weights;
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
     this.factoryBiases = [a[0], a[1], u[0], u[1]];
+  }
+
+  thresholds(): { followup: number; recall: number } {
+    return { followup: this.thrFollowup, recall: this.thrRecall };
+  }
+
+  setThresholds(next: CfcThresholds): void {
+    if (next.followup !== undefined) {
+      if (!validCfcThreshold(next.followup)) throw new RangeError(`Invalid CfC followup threshold: ${next.followup}`);
+      this.thrFollowup = next.followup;
+    }
+    if (next.recall !== undefined) {
+      if (!validCfcThreshold(next.recall)) throw new RangeError(`Invalid CfC recall threshold: ${next.recall}`);
+      this.thrRecall = next.recall;
+    }
   }
 
   // Only these output biases can change; hidden coordinates and their meaning stay unchanged.

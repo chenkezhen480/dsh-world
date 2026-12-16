@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PureTSSemanticVAHead, VACfCEngineV3TS } from './engine.ts';
-import type { SemanticVAHeadWeights, VACfCWeightsV3 } from './engine.ts';
+import type { CfcThresholds, SemanticVAHeadWeights, VACfCWeightsV3 } from './engine.ts';
 
 function loadFactoryWeights() {
   const engineBytes = readFileSync(new URL('../../assets/cfc/va_cfc_v3_2_weights.json', import.meta.url));
@@ -16,10 +16,10 @@ function loadFactoryWeights() {
 // Read the package data only when enabled; each world still owns a fresh engine state.
 let factoryWeights: ReturnType<typeof loadFactoryWeights> | undefined;
 
-export function createCfcSdk(sleepWindow?: [string, string]) {
+export function createCfcSdk(sleepWindow?: [string, string], thresholds?: CfcThresholds) {
   const { engine, head, weightsId } = factoryWeights ??= loadFactoryWeights();
   return {
-    engine: new VACfCEngineV3TS(engine, sleepWindow && [...sleepWindow]),
+    engine: new VACfCEngineV3TS(engine, sleepWindow && [...sleepWindow], thresholds),
     head: new PureTSSemanticVAHead(head),
     weightsId,
     dimension: head.mrl_dim,

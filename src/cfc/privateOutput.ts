@@ -1,8 +1,6 @@
-import { createRequire } from 'node:module';
 import { BlockAssembler, isAgentLoopRequest, LlmRuntime, type GenerateOptions, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm';
 import { parseRole, roleInstruction, roleSchema } from './turn.ts';
 
-const supportedPackageVersion = '0.2.1-rc.2';
 const maxOutputChars = 64 * 1024;
 const maxChunks = 32 * 1024;
 const privateCapability = 'dsh-world-cfc-private-v1' as const;
@@ -23,31 +21,26 @@ export interface CfcPrivateHost {
   dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk>;
 }
 
-const packageRequire = createRequire(import.meta.url);
-
-/** There is no public dispatch-below-waterfall API on this release. Never guess on a different version. */
+/** Verifies the internal adapterStream boundary directly on LlmRuntime without pinning a single package release string. */
 export function createLockedDshPrivateHost(
   runtime: unknown, allowsRoute: (provider: string, model: string) => boolean,
   options: { finalOnly?: boolean } = {},
 ): CfcPrivateHost | undefined {
   if (!(runtime instanceof LlmRuntime)) return;
-  try {
-    if (packageRequire('@deepseek-ai/dsh-llm/package.json').version !== supportedPackageVersion) return;
-    const raw = Reflect.get(LlmRuntime.prototype, 'adapterStream');
-    if (typeof raw !== 'function') return;
-    return Object.freeze({
-      protocol: privateCapability, finalOnly: options.finalOnly === true,
-      supports: allowsRoute,
-      dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk> {
-        const text = role.instruction === roleInstruction && role.schema === roleSchema
-          ? instructions : `${role.instruction}\nJSON Schema: ${JSON.stringify(role.schema)}`;
-        const privateRequest: GenerateOptions = { ...request, messages: [...request.messages, {
-          role: 'user', content: [{ type: 'text', text }],
-        }] };
-        return Reflect.apply(raw, runtime, [privateRequest]) as AsyncIterable<StreamChunk>;
-      },
-    });
-  } catch { return undefined; }
+  const raw = Reflect.get(LlmRuntime.prototype, 'adapterStream');
+  if (typeof raw !== 'function') return;
+  return Object.freeze({
+    protocol: privateCapability, finalOnly: options.finalOnly === true,
+    supports: allowsRoute,
+    dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk> {
+      const text = role.instruction === roleInstruction && role.schema === roleSchema
+        ? instructions : `${role.instruction}\nJSON Schema: ${JSON.stringify(role.schema)}`;
+      const privateRequest: GenerateOptions = { ...request, messages: [...request.messages, {
+        role: 'user', content: [{ type: 'text', text }],
+      }] };
+      return Reflect.apply(raw, runtime, [privateRequest]) as AsyncIterable<StreamChunk>;
+    },
+  });
 }
 
 function containsTools(request: GenerateOptions): boolean {

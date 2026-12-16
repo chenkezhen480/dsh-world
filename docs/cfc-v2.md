@@ -20,7 +20,7 @@ cfc:
 
 1. 本地准备原始 `Qwen/Qwen3-Embedding-0.6B`；若只要心境提示可不设置 embedding。
 2. 设 `observeOnly: false` 与 `moodPrompt: true` 才将心境提示加入授权的聊天轮。
-3. 要启用结构化角色表达，设 `innerVoice: true`，并提供 `embedding: {modelPath: '/local/model', pythonPath: '/local/venv/bin/python'}` 以及 `privateRoute: {provider: '部署中的精确路由', model: '精确模型', audited: true, finalOnly: true}`。只有自行核实供应商及本机 adapter 不记录原始私有请求/响应后，才设 audited。此实现仅对 `@deepseek-ai/dsh-llm@0.2.1-rc.2` 已验证的适配器边界生效，其他版本或未审核路由不启用；配置旧阳台 bridge 时不接管。
+3. 要启用结构化角色表达，设 `innerVoice: true`，并提供 `embedding: {modelPath: '/local/model', pythonPath: '/local/venv/bin/python'}` 以及 `privateRoute: {provider: '部署中的精确路由', model: '精确模型', audited: true, finalOnly: true}`。只有自行核实供应商及本机 adapter 不记录原始私有请求/响应后，才设 audited。此实现仅在宿主 `LlmRuntime` 具备 `adapterStream` 私有流边界且路由已审核时生效；配置旧阳台 bridge 时不接管。
 4. `finalOnly: true` 明确把这条房间私聊分支设为无工具的最终表达。设置为 false 时，带工具的普通 DSH 回合保持原样，不注入结构化协议。不会为此额外请求主模型。其他会话、群、闹钟和普通工具回合不改。
 5. 完整缓冲并校验 `reply / innerVoice / expectsReply`，只释放 reply。格式错、出现私有工具调用、世界停机或授权变化时不转发原流。独白只在进程内短暂存在，不读供应商 reasoning，不落库、不再注入历史。向量模块只编码当前 Prev/Curr；向量失败时仍允许已验证的可见正文，普通回合按零脉冲事实事件结算。
 
