@@ -24,6 +24,7 @@
       "default": "./lib/compaction.js"
     },
     "./client": "./client/index.js",
+    "./an": "./src/ecosystem/an/index.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -33,6 +34,8 @@
     "src/senses/listen_song/python",
     "src/ecosystem/README.md",
     "src/ecosystem/an/README.md",
+    "src/ecosystem/an/index.js",
+    "src/ecosystem/an/web",
     "src/ecosystem/computer/README.md",
     "src/ecosystem/computer/NOTICE.md",
     "src/ecosystem/computer/desktop/win32.ps1",

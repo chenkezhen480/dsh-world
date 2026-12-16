@@ -1,6 +1,13 @@
 # Inserts the dsh-world row enabled: with no config it serves the standard preset as a world named
 # "default" in the system time zone. Override the row by id in a profile to name the companion, pick
 # another preset or turn on the life line (see README).
+#
+# The phone page (`dsh-world/an`) ships with World but stays off by default: port 0 means no
+# listener. Set a port and a strong secret to turn it on. If the standalone `dsh-an-shore` plugin
+# is still installed and enabled, only one instance listens: the bundled one steps aside until the
+# standalone entry is disabled.
 - insert:
     - id: dsh-world
       name: dsh-world
+    - id: dsh-world-an
+      name: dsh-world/an

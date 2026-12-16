@@ -44,7 +44,12 @@ try {
 }
 let Schema
 try {
-  const loaded = pluginRequire('schemastery')
+  let loaded
+  try {
+    loaded = pluginRequire('@deepseek-ai/schemastery')
+  } catch {
+    loaded = pluginRequire('schemastery')
+  }
   Schema = loaded?.default ?? loaded
 } catch {
   Schema = undefined
@@ -87,6 +92,36 @@ const RESULT_KEEP_MS = 30 * 60_000
 const MAX_QUEUE_PER_WORLD = 20
 const MAX_EARLY_TURNS = 20
 
+/**
+ * 同时装着独立的 dsh-an-shore 插件和随 World 携带的这一份时，只让一个实例监听。
+ * 持 loader 插件树看同进程里还有没有另一个岸条目（独立插件 id/name 都是 dsh-an-shore；
+ * 随包的另一条 name 是 dsh-world/an）。停用的条目不挡路；读不到 loader 时（单元测试、
+ * 精简宿主）按没有别的实例处理。
+ * @param ctx 插件上下文
+ * @returns 正在生效的另一个岸条目（id/name），没有则 undefined
+ */
+function activePeer(ctx) {
+  let loader
+  try {
+    loader = typeof ctx.get === 'function' ? ctx.get('loader') : undefined
+  } catch {
+    return undefined
+  }
+  if (!loader || typeof loader.entries !== 'function') return undefined
+  const self = ctx.fiber?.entry
+  const selfId = self?.id ?? self?.options?.id
+  for (const entry of loader.entries()) {
+    if (!entry || entry === self || entry.disabled) continue
+    const name = entry.options?.name
+    const id = entry.options?.id
+    if (selfId !== undefined && entry.id === selfId) continue
+    if (name === 'dsh-an-shore' || name === 'dsh-world/an' || id === 'dsh-an-shore') {
+      return { id: id ?? '', name: name ?? '' }
+    }
+  }
+  return undefined
+}
+
 export function apply(ctx, config = {}) {
   const opts = { ...DEFAULTS, ...(config ?? {}) }
   if (opts.port == null || opts.port === 0) return
@@ -97,6 +132,11 @@ export function apply(ctx, config = {}) {
   }
   if (!validWorldId(opts.worldId)) {
     ctx.logger?.error?.(`[dsh-an-shore] worldId 非法：${JSON.stringify(opts.worldId)}，插件不启动`)
+    return
+  }
+  const peer = activePeer(ctx)
+  if (peer) {
+    ctx.logger?.warn?.(`[dsh-an-shore] 检测到另一个岸实例（${peer.name || peer.id || 'dsh-an-shore'}）正在运行；随 World 携带的手机口先不启动，免得多开一个监听或重复收信。要用这一份，请先在插件列表停用原来的 dsh-an-shore。`)
     return
   }
   const rawLog = {
@@ -132,8 +172,31 @@ export function apply(ctx, config = {}) {
   function pageText() {
     const file = join(pluginDir, 'web', 'page.html')
     try {
-      const mtime = statSync(file).mtimeMs
-      if (mtime !== pageCache.at) pageCache = { at: mtime, text: readFileSync(file, 'utf8') }
+      const parts = {
+        AN_WORLD_STATUS: 'world-status.js',
+        AN_JOURNAL: 'journal.js',
+        AN_JOURNAL_VIEW: 'journal-view.js',
+        AN_JOURNAL_STYLE: 'journal.css',
+        AN_CHAT_TOOLS: 'chat-tools.js', AN_CHAT_CSS: 'chat-tools.css',
+        AN_SHORE_CSS: 'shore.css', AN_COAST_CSS: 'coast.css', AN_POST_CSS: 'post.css',
+        AN_COMPANION_CSS: 'companion.css', AN_TIDE_CSS: 'tide.css',
+        AN_COAST: 'coast.js', AN_PORTRAIT: 'portrait.js', AN_MAP: 'voyage-map.js',
+        AN_JOURNEY_STORE: 'journey-store.js', AN_POST: 'post.js', AN_ART: 'art.js',
+        AN_TIDE: 'tide.js', AN_COMPANION: 'companion.js', AN_KIT: 'companion-kit.js',
+        AN_ATLAS: 'atlas.json', AN_WHALE: 'bobo.glb',
+      }
+      const web = name => join(pluginDir, 'web', name)
+      const hasPet = existsSync(web('pet/idle/000.webp'))
+      const mtime = hasPet + ':' + [file, ...Object.values(parts).map(web)].map(path => statSync(path).mtimeMs).join(':')
+      if (mtime !== pageCache.at) {
+        const text = readFileSync(file, 'utf8')
+          .replace('/* AN_HAS_PET */false', String(hasPet))
+          .replace(/\/\* (AN_[A-Z_]+) \*\//g,
+            (mark, name) => Object.prototype.hasOwnProperty.call(parts, name) ? readFileSync(web(parts[name]), 'utf8') : mark)
+          .replace('/* AN_WHALE */', () => readFileSync(web(parts.AN_WHALE)).toString('base64'))
+          .replace('/* AN_ATLAS */null', () => readFileSync(web(parts.AN_ATLAS), 'utf8').trim())
+        pageCache = { at: mtime, text }
+      }
       return pageCache.text
     } catch {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'
@@ -348,12 +411,16 @@ export function apply(ctx, config = {}) {
       if (receipt.raw === raw) return receipt
       throw Object.assign(new Error('这条发送编号已用于另一条消息'), { status: 409 })
     }
+    const text = memeToSpeech(raw)
+    if (Array.from(text).length > 2000) {
+      throw Object.assign(new Error('每条最多 2000 字，请精简后再发送'), { status: 413 })
+    }
     if (lane.queue.length >= MAX_QUEUE_PER_WORLD) {
       throw Object.assign(new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发'), { status: 429 })
     }
     // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
     const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
-    const job = { id, raw, clientId, text: memeToSpeech(raw), status: 'queued', at: Date.now(), busy: false, world: wid }
+    const job = { id, raw, clientId, text, status: 'queued', at: Date.now(), busy: false, world: wid }
     jobs.set(id, job)
     if (clientId) lane.receipts.set(clientId, job)
     lane.queue.push(job)
