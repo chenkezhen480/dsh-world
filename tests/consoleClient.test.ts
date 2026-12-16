@@ -1139,3 +1139,51 @@ test('cottage and memory use native mode-adjacent slots and send only to a match
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ seq: 2, role: 'user', text: '你好' }, { seq: 3, role: 'assistant', text: '你好呀' }]);
 });
+
+test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns toggle, installer, and both thresholds', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as {
+    Health: unknown; VaCfc: unknown; View: unknown;
+  };
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+
+  const cfcInstalling = {
+    enabled: false, running: false, audited: false, available: true,
+    followupThreshold: 0.45, recallThreshold: 0.45, route: { provider: 'deepseek', model: 'chat' },
+    env: { status: 'installing', stage: '正在下载向量模型', downloadedBytes: 50, totalBytes: 100, sharedDir: '/shared/cfc' },
+  };
+  const healthText = text(react.createElement(tested.Health as never, { faults: [], cfc: cfcInstalling, running: true }));
+  assert.match(healthText, /感官与表达/);
+  assert.match(healthText, /VA-CfC/);
+  assert.match(healthText, /50%/);
+  assert.doesNotMatch(healthText, /追问阈值|回忆阈值|安装环境/);
+
+  const viewText = text(react.createElement(tested.View as never, {
+    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-16T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 }, cfc: cfcInstalling },
+    error: null, tick: 0, refresh: () => {},
+  }));
+  assert.match(viewText, /VA-CfC/);
+
+  const tabText = text(react.createElement(tested.VaCfc as never, {
+    cfc: { ...cfcInstalling, env: { status: 'ready', sharedDir: '/shared/cfc' } }, running: true, refresh: () => {},
+  }));
+  assert.match(tabText, /开启 VA-CfC/);
+  assert.match(tabText, /追问阈值/);
+  assert.match(tabText, /回忆阈值/);
+});
