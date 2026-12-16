@@ -128,13 +128,25 @@ export function apply(ctx, config = {}) {
   /**
    * 页面每次按 mtime 重读：改 web/page.html 不用重启 DSH，也不用等插件重新加载。
    */
+  let chatCache
+  function withChatTools(template) {
+    const script = join(pluginDir, 'web', 'chat-tools.js')
+    const style = join(pluginDir, 'web', 'chat-tools.css')
+    const at = statSync(script).mtimeMs + ':' + statSync(style).mtimeMs
+    if (chatCache?.template !== template || chatCache.at !== at) {
+      const text = template.replace('/* AN_CHAT_TOOLS */', () => readFileSync(script, 'utf8'))
+        .replace('/* AN_CHAT_CSS */', () => readFileSync(style, 'utf8'))
+      chatCache = { at, template, text }
+    }
+    return chatCache.text
+  }
   let pageCache = { at: -1, text: '' }
   function pageText() {
     const file = join(pluginDir, 'web', 'page.html')
     try {
       const mtime = statSync(file).mtimeMs
       if (mtime !== pageCache.at) pageCache = { at: mtime, text: readFileSync(file, 'utf8') }
-      return pageCache.text
+      return withChatTools(pageCache.text)
     } catch {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'
     }

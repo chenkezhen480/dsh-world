@@ -148,6 +148,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   .sys { align-self: center; color: var(--dim); font-size: 11.5px; padding: 2px 12px; letter-spacing: .04em; }
 
   /* ── 输入 ── */
+  /* AN_CHAT_CSS */
   footer {
     position: relative; z-index: 2; flex: none;
     display: flex; gap: 9px; align-items: flex-end;
@@ -712,6 +713,8 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   <div id="log"></div>
 
   <footer>
+    <button type="button" id="chat-latest" hidden>回到最新 ↓</button>
+    <span id="chat-count" role="status" hidden></span>
     <button id="meme-btn" aria-label="表情">😀</button>
     <button id="photo-btn" aria-label="发照片">📷</button>
     <button id="camera-btn" aria-label="拍照">📸</button>
@@ -774,6 +777,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <button class="menu-item" data-go="album"><b>相册</b><span>她拍的照片，点开看大图</span></button>
       <button class="menu-item" data-go="know"><b>她的认识</b><span>她自己写的那些页，按主题</span></button>
       <button class="menu-item" data-go="habits"><b>她的习惯</b><span>作息、每天重复的小动作、这会儿在高峰还是空闲</span></button>
+      <button class="menu-item" id="open-stars"><b>消息收藏</b><span>搜索、引用或导出收藏的消息</span></button>
       <button class="menu-item" data-go="history"><b>聊天记录</b><span>按天翻，存在她电脑上</span></button>
       <button class="menu-item" data-go="diary"><b>她的日记</b><span>按日期翻</span></button>
       <button class="menu-item" data-go="persona" data-management><b>她的人设</b><span>六层文字，改了要另存</span></button>
@@ -1434,6 +1438,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   /** 只画到页面上、不落记录；恢复历史、翻聊天记录时用。target 不给就画到当前聊天区。 */
   function paint(text, mine, cls, at, target) {
     var box = target || log;
+    var keepPlace = !target && !mine && !cls && chatTools && !chatTools.nearEnd();
     var row = document.createElement('div');
     row.className = 'row' + (mine ? ' me' : '');
     var b = document.createElement('div');
@@ -1447,10 +1452,12 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     var ts = document.createElement('div');
     ts.className = 'ts';
     ts.textContent = fmt(at);
+    if (!cls && chatTools) chatTools.attach(b, ts, text, mine, at);
     row.appendChild(b);
     row.appendChild(ts);
     box.appendChild(row);
-    box.scrollTop = box.scrollHeight;
+    if (keepPlace) chatTools.received();
+    else box.scrollTop = box.scrollHeight;
     return b;
   }
 
@@ -1580,6 +1587,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   function autosize() {
+    if (chatTools) chatTools.changed();
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
   }
@@ -3088,6 +3096,12 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   // 开机前先把上次的话接回来、定好明暗、对齐「她主动说的」游标
   applyNight();
   setInterval(applyNight, 60000);
+  /* AN_CHAT_TOOLS */
+  var chatTools = bindChatTools();
+  document.getElementById('open-stars').onclick = function () {
+    sheet.classList.remove('open');
+    chatTools.openStars();
+  };
   restoreHistory();
   pollInbox();
   setInterval(pollInbox, 5000);
