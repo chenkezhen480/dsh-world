@@ -902,7 +902,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         <button id="b-toggle">开/关跨网</button>
         <button id="b-restart">重连隧道</button>
       </div>
-      <div class="rowbtn"><button class="big" id="b-clear">清空这台手机的记录</button></div>
+      <div class="rowbtn"><button class="big" id="b-clear">清除当前世界的本机聊天记录</button></div>
       <div class="tip">跨网地址每次 DSH 重启都会换；App 里存的地址要改，得清一次 App 数据。</div>
     </section>
 
@@ -928,7 +928,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
 <script>
 (function () {
-  var WORLD_KEY = 'an.world';
+  var WORLD_KEY = 'an.world:' + document.documentElement.dataset.anScope;
   var selectedWorld = document.documentElement.dataset.world;
   var pageUrl = new URL(location.href);
   try {
@@ -1181,26 +1181,26 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   // ---- 聊天记录：只存在这台手机上，最近 120 条 ----
   // 以前一关 App 就清零，最烦的就是「刚才说到哪儿了」。
   // 按世界分开存：切到另一个世界不能把这边的话带过去。
-  var HISTORY_KEY = 'anHistory:' + selectedWorld;
+  var scope = document.documentElement.dataset.anScope + ':' + selectedWorld;
+  var HISTORY_KEY = 'anHistory:' + scope;
   var HISTORY_MAX = 120;
-  var history = loadHistory();
 
   function loadHistory() {
-    try {
-      var raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-      if (!Array.isArray(raw)) return [];
-      return raw.filter(function (one) { return one && typeof one.text === 'string' && one.text; });
-    } catch (e) { return []; }
+    var raw = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+    if (!Array.isArray(raw) || raw.some(one => !one || typeof one.text !== 'string')) {
+      throw Error('聊天缓存格式异常');
+    }
+    return raw.filter(one => one.text);
   }
-  function saveHistory() {
+  function appendHistory(items) {
     try {
-      if (history.length > HISTORY_MAX) history = history.slice(history.length - HISTORY_MAX);
+      // Another tab may have appended or cleared the cache while this page was idle.
+      var history = loadHistory().concat(items).slice(-HISTORY_MAX);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch (e) { /* 存不下就算了，不影响聊天 */ }
+    } catch (e) { toast('聊天缓存未保存，请先复制重要内容'); }
   }
   function remember(text, mine, at) {
-    history.push({ t: mine ? 'me' : 'her', text: text, at: at || Date.now() });
-    saveHistory();
+    appendHistory([{ t: mine ? 'me' : 'her', text: text, at: at || Date.now() }]);
   }
 
   function hhmm(iso) {
@@ -1438,7 +1438,8 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     row.className = 'row' + (mine ? ' me' : '');
     var b = document.createElement('div');
     b.className = 'bubble' + (cls ? ' ' + cls : '');
-    if (!cls && paintContent(b, text) === 'only') b.classList.add('meme-bubble');
+    if (cls) b.textContent = text;
+    else if (paintContent(b, text) === 'only') b.classList.add('meme-bubble');
     b.setAttribute('data-raw', text);
     b.addEventListener('click', function () {
       if (b.classList.contains('pending')) return;
@@ -1456,6 +1457,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   /** 正常消息：画出来并记下来。错误气泡和「…排队中」不算她说过的话，不进记录。 */
   function bubble(text, mine, cls, at) {
+    if (!cls) finishPlayback();
     var when = at || Date.now();
     var b = paint(text, mine, cls, when);
     if (!cls) remember(text, mine, when);
@@ -1464,6 +1466,9 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   /** 重开 App 时把上次的话接回来。 */
   function restoreHistory() {
+    var history;
+    try { history = loadHistory(); }
+    catch { return toast('无法读取本机聊天缓存，原记录已保留'); }
     if (!history.length) return;
     history.forEach(function (one) { paint(one.text, one.t === 'me', null, one.at); });
     var d = document.createElement('div');
@@ -1543,16 +1548,34 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   /** 一条一条放，中间留点间隔。每条都会进聊天记录，回放时还是分段的。 */
   function sayAll(text) {
-    if (!text) { bubble('（这轮没说话）', false); return; }
-    var parts = splitSpeech(text);
-    if (parts.length <= 1) { bubble(text, false); return; }
-    var at = 0;
-    (function step() {
-      if (at >= parts.length) return;
-      bubble(parts[at], false);
-      at++;
-      if (at < parts.length) setTimeout(step, 420);
-    })();
+    finishPlayback();
+    var at = Date.now();
+    var parts = splitSpeech(text || '（这轮没说话）');
+    // Persist a complete reply before starting the animation. Playback is display-only.
+    playback = parts.map(function (part, i) {
+      return { t: 'her', text: part, at: at + i };
+    });
+    appendHistory(playback);
+    playNext();
+  }
+
+  var playback = [], playbackTimer;
+  function paintNext() {
+    var one = playback.shift();
+    paint(one.text, false, null, one.at);
+  }
+  function playNext() {
+    if (!playback.length) return;
+    paintNext();
+    if (playback.length) playbackTimer = setTimeout(playNext, 420);
+  }
+  function finishPlayback() {
+    clearTimeout(playbackTimer);
+    while (playback.length) paintNext();
+  }
+  function cancelPlayback() {
+    clearTimeout(playbackTimer);
+    playback = [];
   }
 
   function errorBubble(text, retry) {
@@ -1579,6 +1602,32 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     log.scrollTop = log.scrollHeight;
   }
 
+  var draftKey = 'an.draft:' + scope;
+  var lastDraft = null;
+  function restoreDraft() {
+    try {
+      lastDraft = localStorage.getItem(draftKey);
+      input.value = lastDraft || '';
+      autosize();
+    } catch { toast('无法读取本机草稿'); }
+  }
+  function saveDraft(text) {
+    try {
+      var current = localStorage.getItem(draftKey);
+      if (current !== lastDraft && current !== (text || null)) return false;
+      if (text) localStorage.setItem(draftKey, text);
+      else localStorage.removeItem(draftKey);
+      if (localStorage.getItem(draftKey) !== (text || null)) return false;
+      lastDraft = text || null;
+      return true;
+    } catch { return false; }
+  }
+  function recoverDraft(text) {
+    if (input.value || !text || !saveDraft(text)) return false;
+    input.value = text;
+    autosize();
+    return true;
+  }
   function autosize() {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
@@ -1612,7 +1661,8 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         notifyAway(document.title, said);
         return;
       }
-      if (result.status === 'error' || result.status === 'unknown') {
+      if (result.status === 'unknown') return 'unknown';
+      if (result.status === 'error') {
         errorBubble('（' + (result.error || '找不到这条回话') + '）');
         return;
       }
@@ -1628,7 +1678,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   var pendingInPage = new Map();
 
   function loadOutbox() {
-    var entries = new Map(pendingInPage);
+    var entries = new Map();
     try {
       for (var key of Object.keys(localStorage)) {
         if (!key.startsWith(OUTBOX_PREFIX)) continue;
@@ -1636,12 +1686,13 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         if (one && key === OUTBOX_PREFIX + one.id && one.text && Number.isFinite(one.at)) entries.set(one.id, one);
       }
     } catch (error) {}
+    pendingInPage.forEach(function (item, id) { entries.set(id, item); });
     return Array.from(entries.values()).sort(function (a, b) { return a.at - b.at; });
   }
 
   function savePending(entry) {
     pendingInPage.set(entry.id, entry);
-    try { localStorage.setItem(OUTBOX_PREFIX + entry.id, JSON.stringify(entry)); } catch (error) {}
+    try { localStorage.setItem(OUTBOX_PREFIX + entry.id, JSON.stringify(entry)); return true; } catch (error) { return false; }
   }
 
   function forgetPending(entry) {
@@ -1650,35 +1701,85 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   async function sendPending(entry) {
+    // An old entry without a job id might already have reached a previous host process.
+    if (!entry.jobId && (entry.stage !== 'ready' || Date.now() - entry.at >= OUTBOX_RETRY_MS)) {
+      return reviewPending(entry);
+    }
     var holder = bubble('… 排队中', false, 'pending');
     try {
       if (!entry.jobId) {
-        if (Date.now() - entry.at >= OUTBOX_RETRY_MS) {
-          errorBubble('（超过补发时限，送达情况未知）');
-          forgetPending(entry);
-          return;
+        entry.stage = 'posting';
+        if (!savePending(entry)) {
+          return reviewPending(entry, '手机无法保存发送状态，未发送');
         }
-        var response = await fetch('say', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text: entry.text, clientId: entry.id })
-        });
-        var result = await response.json();
-        if (!response.ok || !result.id) {
-          if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-            errorBubble('（' + (result.error || '没接上') + '）');
-            forgetPending(entry);
-            return;
+        var request = new AbortController();
+        var timeout = setTimeout(function () { request.abort(); }, 30000);
+        try {
+          var response = await fetch('say', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            signal: request.signal, body: JSON.stringify({ text: entry.text, clientId: entry.id })
+          });
+          var result = await response.json();
+          if (!response.ok || typeof result.id !== 'string' || !result.id) {
+            if (response.status >= 400 && response.status < 500) {
+              return reviewPending(entry, result.error || '请求被拒绝，未发送');
+            }
+            return reviewPending(entry);
           }
-          throw new Error(result.error || '没接上');
-        }
-        entry.jobId = result.id;
-        savePending(entry);
+          entry.jobId = result.id;
+          savePending(entry);
+        } catch (error) {
+          return reviewPending(entry);
+        } finally { clearTimeout(timeout); }
       }
-      await poll(entry.jobId, holder);
+      if (await poll(entry.jobId, holder) === 'unknown') return reviewPending(entry);
       forgetPending(entry);
+      return true;
     } finally {
-      holder.remove();
+      holder.parentNode.remove();
     }
+  }
+
+  var reviewRow;
+  function reviewPending(entry, reason) {
+    if (reviewRow) reviewRow.remove();
+    var preview = Array.from(entry.text).slice(0, 36).join('');
+    var b = errorBubble((reason || '送达未确认，请先核对聊天记录') + '。不会自动重发。\n「' + preview + (preview.length < entry.text.length ? '…' : '') + '」');
+    reviewRow = b.parentNode;
+    function action(title, copyBack) {
+      var btn = document.createElement('button');
+      btn.className = 'retry';
+      btn.textContent = title;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (busy) return;
+        if (copyBack && input.value) return toast('输入框里还有文字，请先保留');
+        if (!copyBack && !window.confirm('从本机发件箱移除这一条？不会撤回已发出的消息。')) return;
+        if (copyBack) {
+          if (!recoverDraft(entry.text)) {
+            return toast('草稿未保存，原文仍在发件箱，可复制或稍后重试');
+          }
+          input.focus();
+        }
+        forgetPending(entry);
+        reviewRow.remove();
+        reviewRow = null;
+        void flushOutbox();
+      });
+      b.appendChild(btn);
+    }
+    action('放回输入框', true);
+    var copyOriginal = document.createElement('button');
+    copyOriginal.className = 'retry';
+    copyOriginal.textContent = '复制原文';
+    copyOriginal.addEventListener('click', function (e) {
+      e.stopPropagation();
+      copy(entry.text);
+    });
+    b.appendChild(copyOriginal);
+    action('移除', false);
+    log.scrollTop = log.scrollHeight;
+    return false;
   }
 
   async function flushOutbox() {
@@ -1689,7 +1790,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     setFish('thinking');
     try {
       do {
-        await sendPending(entry);
+        if (!await sendPending(entry)) break;
         entry = loadOutbox()[0];
       } while (entry);
     } catch (error) {
@@ -1703,23 +1804,36 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   function deliver(text, shown) {
+    if (Array.from(text).length > 2000) {
+      toast('每条最多 2000 字，请精简后再发送');
+      return false;
+    }
+    if (reviewRow) { toast('请先处理待核对的消息'); log.scrollTop = log.scrollHeight; return false; }
     if (loadOutbox().length >= OUTBOX_MAX) {
       errorBubble('（待发消息太多，请先重试）', flushOutbox);
-      input.value = text; autosize();
-      return;
+      return false;
     }
     var bytes = crypto.getRandomValues(new Uint8Array(12));
     var id = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-    savePending({ id: id, text: text, at: Date.now() });
+    var entry = { id: id, text: text, at: Date.now(), stage: 'ready' };
+    if (!savePending(entry)) {
+      pendingInPage.delete(id);
+      toast('无法保存发件箱，未发送。请检查本机存储');
+      return false;
+    }
     bubble(shown || text, true);
     void flushOutbox();
+    return true;
   }
 
   function submit() {
     var text = input.value.trim();
     if (!text || busy) return;
-    input.value = ''; autosize();
-    deliver(text);
+    if (deliver(text)) {
+      input.value = '';
+      autosize();
+      if (!saveDraft('')) toast('已入发件箱，原草稿未清除，请勿重复发送');
+    }
   }
 
   // ---- 表情包 ----
@@ -2944,8 +3058,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       + '我手机上会直接把它显示成图。表情在 DSH 数据目录的 meme-packs 下，按 <库>/memes/<情绪>/<文件名> 分。'
       + '格式写错了我这边只会显示原文。';
     sheet.classList.remove('open');
-    deliver(text);
-    toast('把规矩递给她了');
+    if (deliver(text)) toast('已加入发件箱');
   });
 
   document.getElementById('b-persona').addEventListener('click', function (event) {
@@ -2957,11 +3070,21 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   });
 
   document.getElementById('b-clear').addEventListener('click', function () {
-    try { localStorage.clear(); } catch (e) { }
-    history = [];
-    inboxCursor = null;
-    log.innerHTML = '';
-    toast('已清空，重开 App 就是新的');
+    if (busy || reviewRow || loadOutbox().length) return toast('请先处理发件箱里的消息');
+    if (!window.confirm('清除当前世界的本机聊天缓存？电脑上的记录、草稿和其他设置都会保留。')) return;
+    try { localStorage.removeItem(HISTORY_KEY); }
+    catch { return toast('清除失败，请检查本机存储'); }
+    cancelPlayback();
+    log.replaceChildren();
+    toast('已清除当前世界的本机聊天缓存');
+  });
+  window.addEventListener('storage', function (event) {
+    if (event.storageArea !== localStorage || event.key !== HISTORY_KEY || event.newValue !== null) return;
+    cancelPlayback();
+    // Keep pending/error rows and their recovery controls available.
+    for (var row of log.querySelectorAll('.row, .sys')) {
+      if (!row.querySelector('.pending, .error')) row.remove();
+    }
   });
 
   // 表情面板
@@ -3080,7 +3203,16 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   })();
 
   send.addEventListener('click', submit);
-  input.addEventListener('input', autosize);
+  restoreDraft();
+  input.addEventListener('input', function () {
+    autosize();
+    if (!saveDraft(input.value)) toast('草稿未保存，请检查本机空间或其他页面的改动');
+  });
+  window.addEventListener('storage', function (event) {
+    if (event.key !== draftKey || event.storageArea !== localStorage) return;
+    if (!input.value && document.activeElement !== input) restoreDraft();
+    else if (input.value !== (event.newValue || '')) toast('另一页已改动草稿，请先复制本页文字');
+  });
   input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
   });
@@ -3233,7 +3365,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   check(2);
   setInterval(function () { check(2); }, 30000);
-  // 上次可能有消息没确认送达（比如发完就大退），进来先补发
+  // 继续查询已受理的消息。上次投递结果不明时交给用户核对。
   flushOutbox();
 
   // 这个壳到底什么版本：小屋/相册白屏时，这行字能立刻说明问题

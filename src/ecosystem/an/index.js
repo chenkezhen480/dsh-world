@@ -348,12 +348,16 @@ export function apply(ctx, config = {}) {
       if (receipt.raw === raw) return receipt
       throw Object.assign(new Error('这条发送编号已用于另一条消息'), { status: 409 })
     }
+    const text = memeToSpeech(raw)
+    if (Array.from(text).length > 2000) {
+      throw Object.assign(new Error('每条最多 2000 字，请精简后再发送'), { status: 413 })
+    }
     if (lane.queue.length >= MAX_QUEUE_PER_WORLD) {
       throw Object.assign(new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发'), { status: 429 })
     }
     // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
     const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
-    const job = { id, raw, clientId, text: memeToSpeech(raw), status: 'queued', at: Date.now(), busy: false, world: wid }
+    const job = { id, raw, clientId, text, status: 'queued', at: Date.now(), busy: false, world: wid }
     jobs.set(id, job)
     if (clientId) lane.receipts.set(clientId, job)
     lane.queue.push(job)

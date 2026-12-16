@@ -145,6 +145,8 @@ test('an serves the phone page behind its secret and only streams configured hom
   assert.equal((await post('/w/console/modules', { qq: true })).status, 403);
   assert.equal((await post('/tunnel', {})).status, 403);
   assert.equal((await post('/say?world=removed', msg)).status, 404);
+  assert.equal((await post('/say', { text: '🌊'.repeat(2001) })).status, 413);
+  assert.deepEqual(deliveries, []);
   const first = await (await post('/say?world=other', msg)).json();
   assert.deepEqual(await (await post('/say?world=other', msg)).json(), first);
   assert.equal((await post('/say?world=other', { ...msg, text: '另一句' })).status, 409);
@@ -159,6 +161,7 @@ test('an serves the phone page behind its secret and only streams configured hom
   assert.equal((await fetch(`${origin}${base}/result?id=${first.id}`)).status, 404);
   const again = await (await post('/say?world=default', msg)).json();
   assert.notEqual(again.id, first.id);
+  assert.equal((await post('/say', { text: '🌊'.repeat(2000) })).status, 202);
 
   assert.deepEqual(await (await fetch(`${origin}${base}/know?world=other`)).json(), { pages: [] });
   assert.equal((await fetch(`${origin}${base}/know?world=other&page=${encodeURIComponent('机密')}`)).status, 404);
