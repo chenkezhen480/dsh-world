@@ -35,3 +35,4 @@ export function createSenses(deps: { worldDir: string; roomDir: string; config?:
   };
 }
 export { createCfcInstaller, type CfcEnvSnapshot, type CfcInstaller } from './cfc/installer.ts';
+export { createWorldCfcController, type CfcSnapshotView } from './cfc/controller.ts';

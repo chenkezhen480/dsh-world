@@ -1,0 +1,218 @@
+import { createLockedDshPrivateHost, type CfcPrivateHost } from '../../cfc/privateOutput.ts';
+import { createWorldCfc, type WorldCfc } from '../../cfc/world.ts';
+import type { Faults } from '../../faults.ts';
+import type { WorldConfig } from '../../types.ts';
+import type { createWorldSwitch } from '../../worldSwitch.ts';
+import type { CfcEnvSnapshot, CfcInstaller } from './installer.ts';
+
+type WorldSwitch = ReturnType<typeof createWorldSwitch>;
+type CfcOptions = Parameters<typeof createWorldCfc>[0];
+
+export interface CfcSnapshotView {
+  enabled: boolean;
+  running: boolean;
+  audited: boolean;
+  available: boolean;
+  reason?: string;
+  followupThreshold: number;
+  recallThreshold: number;
+  route?: { provider?: string; model?: string };
+  env: CfcEnvSnapshot;
+}
+
+export function createWorldCfcController(deps: {
+  worldId: string;
+  worldDir: string;
+  timeZone: string;
+  hasLifeStore: boolean;
+  bridge: boolean;
+  legacyConfig?: WorldConfig['cfc'];
+  llm: unknown;
+  power: WorldSwitch;
+  installer: CfcInstaller;
+  faults: Faults;
+  homeRoute(): { provider?: string; model?: string } | undefined;
+  alarm: CfcOptions['alarm'];
+  proactive?: CfcOptions['proactive'];
+  dreamIdle?: CfcOptions['dreamIdle'];
+  clue?: CfcOptions['clue'];
+  proof?: CfcOptions['proof'];
+  onStateChange?(): void;
+}) {
+  let active: WorldCfc | undefined;
+  let lifeRunning = false;
+
+  const hasCustomLegacy = Boolean(
+    deps.legacyConfig && (deps.legacyConfig.enabled === true || deps.legacyConfig.observeOnly === false
+      || deps.legacyConfig.moodPrompt === true || deps.legacyConfig.innerVoice === true
+      || deps.legacyConfig.proactive === true || deps.legacyConfig.dream?.enabled === true
+      || deps.legacyConfig.privateRoute?.audited === true),
+  );
+  const isLegacyCustom = () => !deps.power.cfcSettings().configuredOverride && hasCustomLegacy;
+  const effectivePolicy = () => {
+    const sw = deps.power.cfcSettings();
+    const leg = isLegacyCustom() ? deps.legacyConfig : undefined;
+    return {
+      enabled: sw.enabled,
+      audited: sw.audited,
+      observeOnly: leg ? leg.observeOnly !== false : false,
+      moodPrompt: leg ? leg.moodPrompt === true : true,
+      innerVoice: leg ? leg.innerVoice === true : true,
+      finalOnly: leg?.privateRoute ? leg.privateRoute.finalOnly === true : true,
+      proactive: leg ? leg.proactive === true : true,
+      proactiveChannel: leg?.proactiveChannel ?? 'room',
+      dream: leg ? leg.dream?.enabled === true : true,
+      privateRoute: leg?.privateRoute,
+      legacyEmbedding: leg?.embedding,
+      followupThreshold: sw.followupThreshold,
+      recallThreshold: sw.recallThreshold,
+    };
+  };
+
+  const baseHost = !deps.bridge
+    ? createLockedDshPrivateHost(deps.llm, (provider, model) => {
+        if (!hostActive()) return false;
+        const p = effectivePolicy();
+        if (p.privateRoute?.provider && p.privateRoute.model) {
+          return provider === p.privateRoute.provider && model === p.privateRoute.model;
+        }
+        const route = deps.homeRoute();
+        return Boolean(route?.provider && route.model && provider === route.provider && model === route.model);
+      }, { finalOnly: isLegacyCustom() ? deps.legacyConfig?.privateRoute?.finalOnly : true })
+    : undefined;
+
+  const availability = (): { available: boolean; reason?: string } => {
+    if (!deps.hasLifeStore) return { available: false, reason: 'CfC 需要已启用的生活线' };
+    if (deps.bridge) return { available: false, reason: '启用旧阳台 bridge 时不支持 VA-CfC 私有输出' };
+    if (!baseHost) return { available: false, reason: '当前宿主不支持 CfC 私有输出边界' };
+    return { available: true };
+  };
+
+  function resolvedRole(p: ReturnType<typeof effectivePolicy>, env: CfcEnvSnapshot) {
+    if (env.status === 'ready' && env.modelPath) return { modelPath: env.modelPath, pythonPath: env.pythonPath };
+    if (isLegacyCustom() && p.legacyEmbedding?.modelPath) return p.legacyEmbedding;
+    return undefined;
+  }
+
+  function hostActive(): boolean {
+    const p = effectivePolicy();
+    const env = deps.installer.snapshot();
+    const avail = availability();
+    return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && p.audited && resolvedRole(p, env));
+  }
+
+  function reconcile(running = lifeRunning): void {
+    lifeRunning = running;
+    deps.faults.clear('cfc');
+    deps.faults.clear('cfc-private');
+    deps.faults.clear('cfc-proactive');
+    const p = effectivePolicy();
+    const env = deps.installer.snapshot();
+    const avail = availability();
+    const role = resolvedRole(p, env);
+    const consoleEnvReady = isLegacyCustom() || env.status === 'ready';
+    const canStart = lifeRunning && p.enabled && deps.hasLifeStore
+      && (p.observeOnly || (consoleEnvReady && (!p.innerVoice || (p.audited && avail.available && Boolean(role)))));
+    if (!canStart) {
+      active?.stop();
+      active = undefined;
+      if (p.enabled && !avail.available && avail.reason) deps.faults.set('cfc', avail.reason);
+      else if (!isLegacyCustom() && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'ready') {
+        deps.faults.set('cfc', env.error ? `VA-CfC 本地环境未就绪：${env.error}` : 'VA-CfC 本地环境未就绪');
+      }
+      deps.onStateChange?.();
+      return;
+    }
+    if (active) {
+      active.setThresholds({ followup: p.followupThreshold, recall: p.recallThreshold });
+      deps.onStateChange?.();
+      return;
+    }
+    active = createWorldCfc({
+      worldId: deps.worldId, worldDir: deps.worldDir, timeZone: deps.timeZone,
+      observeOnly: p.observeOnly, moodPrompt: p.moodPrompt,
+      thresholds: { followup: p.followupThreshold, recall: p.recallThreshold },
+      alarm: deps.alarm,
+      role: !p.observeOnly && p.innerVoice ? role : undefined,
+      proactive: p.proactive && p.finalOnly ? deps.proactive : undefined,
+      dreamIdle: p.dream ? deps.dreamIdle : undefined,
+      clue: deps.clue, proof: deps.proof,
+      fault: op => deps.faults.set('cfc', `CfC 心境时钟异常（${op}），不影响生活线。`),
+    });
+    active.start();
+    deps.onStateChange?.();
+  }
+
+  const unsub = deps.installer.subscribe(() => { reconcile(lifeRunning); });
+
+  const cfc: WorldCfc = {
+    start() { reconcile(true); return undefined; },
+    stop() { reconcile(false); },
+    partnerArrived: busy => active?.partnerArrived(busy) ?? false,
+    event: (owner, event) => active?.event(owner, event) ?? false,
+    chatMood: () => active?.chatMood(),
+    roomEvent: (session, event) => active?.roomEvent(session, event),
+    reserveRoom: input => active?.reserveRoom(input),
+    channelMayQueue: (ch, id, target) => active?.channelMayQueue(ch, id, target) ?? false,
+    channelReceipt: (ch, id, target, status) => active?.channelReceipt(ch, id, target, status) ?? false,
+    cancelTrigger: id => active?.cancelTrigger(id),
+    seedClue: (id, minutes) => active?.seedClue(id, minutes) ?? false,
+    rollbackDream: () => active?.rollbackDream() ?? false,
+    dreamTargets: () => active?.dreamTargets() ?? [],
+    recordDreamFeedback: (id, val) => active?.recordDreamFeedback(id, val) ?? false,
+    setThresholds: next => active?.setThresholds(next),
+    snapshot: () => active?.snapshot() ?? { running: false },
+  };
+
+  return {
+    cfc,
+    host: baseHost as CfcPrivateHost | undefined,
+    hostActive,
+    toggle(input: { enabled: boolean; audited?: boolean }, running = lifeRunning): string | undefined {
+      const current = deps.power.cfcSettings();
+      const nextAudited = input.audited ?? current.audited;
+      if (input.enabled) {
+        const avail = availability();
+        if (!avail.available) return avail.reason;
+        if (!nextAudited) return '请先勾选确认私有独白隐私告知';
+        if (deps.installer.snapshot().status !== 'ready') return '请先完成 VA-CfC 本地环境安装';
+      }
+      deps.power.setCfcSettings({ enabled: input.enabled, ...(input.audited !== undefined ? { audited: input.audited } : {}) });
+      reconcile(running);
+      return undefined;
+    },
+    setThresholds(patch: { followup?: number | null; recall?: number | null }) {
+      const updated = deps.power.setCfcSettings({
+        ...(patch.followup !== undefined ? { followupThreshold: patch.followup } : {}),
+        ...(patch.recall !== undefined ? { recallThreshold: patch.recall } : {}),
+      });
+      active?.setThresholds({ followup: updated.followupThreshold, recall: updated.recallThreshold });
+      deps.onStateChange?.();
+    },
+    reconcile,
+    proactiveChannel: () => effectivePolicy().proactiveChannel,
+    features() {
+      const p = effectivePolicy();
+      return { proactive: Boolean(active && p.proactive), dream: Boolean(active && p.dream) };
+    },
+    snapshot(running = lifeRunning): CfcSnapshotView {
+      const sw = deps.power.cfcSettings();
+      const env = deps.installer.snapshot();
+      const avail = availability();
+      const legRoute = isLegacyCustom() ? deps.legacyConfig?.privateRoute : undefined;
+      const route = legRoute?.provider && legRoute.model ? { provider: legRoute.provider, model: legRoute.model } : deps.homeRoute();
+      return {
+        enabled: sw.enabled,
+        running: Boolean(running && active),
+        audited: sw.audited,
+        available: avail.available,
+        ...(avail.reason ? { reason: avail.reason } : {}),
+        followupThreshold: sw.followupThreshold,
+        recallThreshold: sw.recallThreshold,
+        ...(route?.provider || route?.model ? { route } : {}),
+        env,
+      };
+    },
+    dispose() { unsub(); active?.stop(); active = undefined; },
+  };
+}

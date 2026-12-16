@@ -70,6 +70,8 @@ export interface SnapshotDeps {
   computer?(): unknown;
   /** The OneBot channel she runs herself; null while it is off. */
   native?(): unknown;
+  /** Local VA-CfC affect runtime and environment state. */
+  cfc?(): unknown;
 }
 /** Read-only views for the console; repeated polling within a few seconds reuses one snapshot until `invalidate`. */
 export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidate(): void } {
@@ -115,6 +117,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,
       computer: deps.computer?.() ?? null,
+      cfc: deps.cfc?.() ?? null,
     };
   }
   return {

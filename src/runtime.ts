@@ -600,7 +600,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
         if (step === 1) alarmSnapshot(agent.session, state, head);
-        if (world?.cfcHost && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
+        if (world?.cfcHost && (world.cfcHostActive?.() ?? true) && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
           cfcInput.delete(agent.session);
           const users = decision.messages.filter(message => message.source.kind === 'user');
           const triggers = decision.messages.flatMap(message => message.source.kind === cfcTriggerSource &&
@@ -658,7 +658,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         }
         const state = agent && memory.get(agent.session);
         const input = agent && cfcInput.get(agent.session);
-        const host = world?.cfcHost;
+        const host = world && (world.cfcHostActive?.() ?? true) ? world.cfcHost : undefined;
         const fallback = input?.triggerId ? async function* () {
           yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'CfC 主动回合已撤回。' } } } satisfies StreamChunk;
         } : next;

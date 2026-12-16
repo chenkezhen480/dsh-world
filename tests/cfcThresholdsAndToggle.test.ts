@@ -122,3 +122,48 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
   legacy.setCfcSettings({ enabled: false });
   assert.equal(createWorldSwitch(legacyDir, 'workspace', '09:00', { cfc: { enabled: true } }).cfcSettings().enabled, false);
 });
+
+test('createWorldCfcController supports hot toggle on/off preserving state.json and dynamic home route matching', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-ctrl-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
+  const { createWorldCfcController } = await import('../src/senses/cfc/controller.ts');
+  const { Faults } = await import('../src/faults.ts');
+  const { existsSync, readFileSync } = await import('node:fs');
+  const power = createWorldSwitch(dir);
+  let envReady = false;
+  const fakeInstaller = {
+    snapshot: () => envReady
+      ? { status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'missing-model'), pythonPath: 'python' }
+      : { status: 'missing' as const, sharedDir: dir },
+    recheck: async () => fakeInstaller.snapshot(),
+    install: async () => fakeInstaller.snapshot(),
+    cancel: () => {},
+    subscribe: () => () => {},
+    dispose: () => {},
+  };
+  const faults = new Faults();
+  const fakeLlm = Object.create(LlmRuntime.prototype);
+  const ctrl = createWorldCfcController({
+    worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: false,
+    llm: fakeLlm, power, installer: fakeInstaller, faults,
+    homeRoute: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
+    alarm: () => ({}),
+  });
+  assert.match(ctrl.toggle({ enabled: true, audited: false }, true) ?? '', /隐私/);
+  assert.match(ctrl.toggle({ enabled: true, audited: true }, true) ?? '', /环境/);
+  envReady = true;
+  assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
+  assert.equal(ctrl.hostActive(), true);
+  assert.equal(ctrl.host?.supports('deepseek', 'deepseek-chat'), true);
+  assert.equal(ctrl.host?.supports('other', 'm'), false);
+  ctrl.cfc.partnerArrived();
+  const file = join(dir, 'cfc', 'state.json');
+  assert.equal(existsSync(file), true);
+  assert.equal(ctrl.toggle({ enabled: false }, true), undefined);
+  assert.equal(ctrl.hostActive(), false);
+  assert.ok(JSON.parse(readFileSync(file, 'utf8')).checkpoint.stoppedAt);
+  assert.equal(ctrl.toggle({ enabled: true }, true), undefined);
+  assert.equal(ctrl.hostActive(), true);
+  ctrl.dispose();
+});

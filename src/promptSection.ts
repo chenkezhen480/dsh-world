@@ -33,6 +33,7 @@ export interface WorldPromptSource {
   cfc?: Pick<import('./cfc/world.ts').WorldCfc, 'chatMood'>
     & Partial<Pick<import('./cfc/world.ts').WorldCfc, 'reserveRoom' | 'roomEvent' | 'cancelTrigger'>>;
   cfcHost?: import('./cfc/privateOutput.ts').CfcPrivateHost;
+  cfcHostActive?(): boolean;
   /** Her pending alarm as the plugin writes it, read at each turn's first step; absent or undefined, nothing is said. */
   alarmState?(): string | undefined;
   /** Read with the self file whenever the prompt is refreshed. */

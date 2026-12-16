@@ -2,7 +2,7 @@ import type { DreamFeedback } from '../cfc/dream.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
-import { validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
+import { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';
@@ -36,6 +36,10 @@ export interface ConsoleSources {
 export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
+  cfcActive?(): { proactive: boolean; dream: boolean };
+  cfcInstall?(action: 'install' | 'cancel' | 'recheck'): Promise<unknown>;
+  cfcToggle?(patch: { enabled: boolean; audited?: boolean }): Promise<string | undefined> | string | undefined;
+  cfcSetThresholds?(patch: { followup?: number | null; recall?: number | null }): Promise<string | undefined> | string | undefined;
   cfcClue?(ref: string, expiresMinutes: number): boolean;
   cfcRollback?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall'; deliveredAt: string }[];
@@ -117,18 +121,44 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
+    case '/console/cfc/install': {
+      if (!actions.cfcInstall) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      const action = body?.action ?? 'install';
+      if (action !== 'install' && action !== 'cancel' && action !== 'recheck') return bad('无效的 VA-CfC 安装操作');
+      try { return ok(await actions.cfcInstall(action)); }
+      catch (error) { return bad(errorText(error)); }
+    }
+    case '/console/cfc/toggle': {
+      if (!actions.cfcToggle) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      if (typeof body?.enabled !== 'boolean') return bad('需要明确指定 enabled 布尔值');
+      if (body.audited !== undefined && typeof body.audited !== 'boolean') return bad('audited 必须是布尔值');
+      const refused = await actions.cfcToggle({ enabled: body.enabled, ...(body.audited !== undefined ? { audited: body.audited } : {}) });
+      return refused ? bad(refused) : ok();
+    }
+    case '/console/cfc/thresholds': {
+      if (!actions.cfcSetThresholds) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      const followup = body?.followup, recall = body?.recall;
+      if (followup === undefined && recall === undefined) return bad('至少需要提供一个阈值参数');
+      if (followup !== undefined && followup !== null && !validCfcThreshold(followup)) return bad(`追问阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+      if (recall !== undefined && recall !== null && !validCfcThreshold(recall)) return bad(`回忆阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+      const refused = await actions.cfcSetThresholds({
+        ...(followup !== undefined ? { followup } : {}),
+        ...(recall !== undefined ? { recall } : {}),
+      });
+      return refused ? bad(refused) : ok();
+    }
     case '/console/cfc/clue': {
-      if (!actions.cfcClue) return { status: 404, body: { error: 'CfC 主动回忆未开启' } };
+      if (!actions.cfcClue || (actions.cfcActive && !actions.cfcActive().proactive)) return { status: 404, body: { error: 'CfC 主动回忆未开启' } };
       const ref = body?.ref, expiresMinutes = body?.expiresMinutes ?? 60;
       if (typeof ref !== 'string' || !ref.trim() || ref.length > 300 || typeof expiresMinutes !== 'number'
         || !Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 1440) return bad('需要有版本的聊天引用和 1–1440 分钟有效期');
       return actions.cfcClue(ref, expiresMinutes) ? ok() : { status: 409, body: { error: '线索不可见、已被使用或世界未运行' } };
     }
     case '/console/cfc/rollback':
-      if (!actions.cfcRollback) return { status: 404, body: { error: 'CfC 夜训未开启' } };
+      if (!actions.cfcRollback || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
       return actions.cfcRollback() ? ok() : { status: 409, body: { error: '世界未空闲或没有可回滚的权重' } };
     case '/console/cfc/feedback': {
-      if (!actions.cfcFeedback) return { status: 404, body: { error: 'CfC 夜训未开启' } };
+      if (!actions.cfcFeedback || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
       if (typeof body?.deliveryId !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.deliveryId)) return bad('需要准确的 CfC 投递编号');
       const axis = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1;
       const outcome = body.outcome;
@@ -268,7 +298,8 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
-    case '/console/cfc/feedback': return actions.cfcFeedbackTargets ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
+    case '/console/cfc/feedback': return actions.cfcFeedbackTargets && (!actions.cfcActive || actions.cfcActive().dream)
+      ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
     case '/console/activity': return ok(sources.activity(url.searchParams.get('day') ?? '', url.searchParams.get('outside') === '1'));
     case '/console/diary': {
