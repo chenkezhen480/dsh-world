@@ -101,3 +101,72 @@ test('downloadQwenEmbeddingModel falls back to mirror, verifies SHA-256, rejects
   }), /路径/);
   assert.ok(sharedCfcPaths(sharedCfcDir(root)).venvPython);
 });
+
+test('createCfcInstaller deduplicates concurrent installs across worlds, bootstraps uv when Python missing, and handles cancel cleanly', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-inst-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+  const sharedDir = sharedCfcDir(root);
+  const registry = new Map<string, ReturnType<typeof createCfcInstaller>>();
+
+  const steps: string[] = [];
+  let releaseDeps!: () => void;
+  const gate = new Promise<void>(r => { releaseDeps = r; });
+
+  let verifyCalls = 0;
+  const instA = createCfcInstaller({
+    sharedDir, registry,
+    probeSystemPython: async () => undefined,
+    ensureUv: async () => { steps.push('uv'); return '/mock/uv'; },
+    exec: async (cmd, args, opts) => {
+      steps.push(`${cmd}:${args[0]}`);
+      if (args[0] === 'pip') {
+        opts?.signal?.throwIfAborted();
+        await gate;
+        opts?.signal?.throwIfAborted();
+      }
+      return JSON.stringify({ ok: true });
+    },
+    downloadModel: async ({ onProgress }) => {
+      steps.push('model');
+      onProgress({ downloadedBytes: 50, totalBytes: 100, file: 'model.safetensors' });
+      onProgress({ downloadedBytes: 100, totalBytes: 100, file: 'model.safetensors' });
+    },
+    verifyReady: async () => verifyCalls++ === 0
+      ? { ready: false }
+      : { ready: true, modelPath: '/m', pythonPath: '/p', source: 'shared' },
+  });
+  const instB = createCfcInstaller({ sharedDir, registry });
+  assert.equal(instA, instB);
+
+  const p1 = instA.install();
+  const p2 = instB.install();
+  assert.equal(instA.snapshot().status, 'installing');
+  releaseDeps();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.status, 'ready');
+  assert.equal(r2.status, 'ready');
+  assert.equal(steps.filter(s => s === 'uv').length, 1);
+  assert.equal(steps.filter(s => s === 'model').length, 1);
+
+  // Cancellation aborts active install and clears ready state.
+  let aborted = false;
+  const instC = createCfcInstaller({
+    sharedDir: join(root, 'c'), registry,
+    probeSystemPython: async () => '/usr/bin/python3',
+    exec: async (_cmd, args, opts) => {
+      if (args.includes('pip')) {
+        await new Promise((_res, rej) => opts?.signal?.addEventListener('abort', () => { aborted = true; rej(new Error('操作已取消')); }));
+      }
+      return '';
+    },
+    verifyReady: async () => ({ ready: false }),
+  });
+  const pending = instC.install();
+  await new Promise(r => setTimeout(r, 20));
+  instC.cancel();
+  const cancelled = await pending;
+  assert.equal(aborted, true);
+  assert.equal(cancelled.status, 'failed');
+  assert.match(cancelled.error ?? '', /取消/);
+});

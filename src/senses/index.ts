@@ -34,3 +34,4 @@ export function createSenses(deps: { worldDir: string; roomDir: string; config?:
     status: () => ({ enabled: deps.enabled(), running: ready && deps.enabled(), checking: pending !== undefined }),
   };
 }
+export { createCfcInstaller, type CfcEnvSnapshot, type CfcInstaller } from './cfc/installer.ts';
