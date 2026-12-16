@@ -1187,3 +1187,52 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
   assert.match(tabText, /追问阈值/);
   assert.match(tabText, /回忆阈值/);
 });
+
+test('Health shows 运行中 for running legacy observeOnly world and VaCfc rejects blank thresholds before network calls', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  let fetches = 0;
+  let lastStatus = '';
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => {
+      const init = typeof v === 'function' ? (v as () => unknown)() : v;
+      if (init === '0.45') return ['   ', () => {}];
+      return [init, (next: unknown) => { if (typeof next === 'string' && next.includes('请填入')) lastStatus = next; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => { fetches++; return { ok: true, json: async () => ({}) }; }, window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { Health: unknown; VaCfc: unknown };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const legacyHealth = text(react.createElement(tested.Health as never, {
+    faults: [], running: true,
+    cfc: { enabled: true, running: true, audited: false, available: true, followupThreshold: 0.45, recallThreshold: 0.45, env: { status: 'missing', sharedDir: '/shared/cfc' } },
+  }));
+  assert.match(legacyHealth, /VA-CfC · 运行中/);
+
+  // Clicking 保存阈值 with blank draft must validate client-side without calling fetch.
+  const findSaveBtn = (node: unknown): { onClick?: () => void } | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) { for (const n of node) { const f = findSaveBtn(n); if (f) return f; } return undefined; }
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return findSaveBtn((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    if (el.type === 'button' && el.children.includes('保存阈值')) return el.props as { onClick?: () => void };
+    return findSaveBtn(el.children);
+  };
+  const vdom = react.createElement(tested.VaCfc as never, {
+    cfc: { enabled: true, running: true, audited: true, available: true, followupThreshold: 0.45, recallThreshold: 0.45, env: { status: 'ready', sharedDir: '/shared/cfc' } },
+    running: true, refresh: () => {},
+  });
+  findSaveBtn(vdom)?.onClick?.();
+  assert.equal(fetches, 0);
+  assert.match(lastStatus, /请填入/);
+});

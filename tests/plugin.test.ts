@@ -2151,3 +2151,35 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
   assert.ok(!rawState.includes(privateMarker));
   assert.ok(!JSON.stringify(home.session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(home.session.seq))).includes(privateMarker));
 });
+
+test('hot-disabling VA-CfC withdraws an already queued cfc trigger without calling the ordinary model', async t => {
+  const seenPrompts: string[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    seenPrompts.push(textOf(request));
+    yield* textResponse('ordinary');
+  });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
+    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true, proactive: true,
+    privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
+    embedding: { modelPath: join(root, 'missing-local-embedding') },
+  } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route for trigger guard');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  seenPrompts.length = 0;
+
+  // Toggle VA-CfC off via console while a proactive trigger message is dispatched to the home session.
+  await consolePost(routes, '/dsh-world/worlds/fish/console/cfc/toggle', { enabled: false });
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const secretTrigger = 'QUEUED-PROACTIVE-TRIGGER-MUST-BE-WITHDRAWN';
+  home.followup(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: 'fish', sessionId: homeSessionId!, triggerId: 'trig-1' },
+    content: [{ type: 'text', text: secretTrigger }],
+  }));
+  await home.whenIdle();
+  assert.equal(seenPrompts.some(p => p.includes(secretTrigger)), false);
+});

@@ -600,17 +600,19 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
         if (step === 1) alarmSnapshot(agent.session, state, head);
-        if (world?.cfcHost && (world.cfcHostActive?.() ?? true) && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
+        if (world && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
           cfcInput.delete(agent.session);
           const users = decision.messages.filter(message => message.source.kind === 'user');
           const triggers = decision.messages.flatMap(message => message.source.kind === cfcTriggerSource &&
             message.source.worldId === config.worldId && message.source.sessionId === agent.id ? [message.source.triggerId] : []);
-          if (users.length && triggers.length) {
+          const cfcLive = Boolean(world.cfcHost && (world.cfcHostActive?.() ?? true));
+          if ((users.length || !cfcLive) && triggers.length) {
             for (const trigger of triggers) world.cfc?.cancelTrigger?.(trigger);
             decision = { ...decision, messages: decision.messages.filter(message => message.source.kind !== cfcTriggerSource) };
           }
-          if (!users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
-          else if (users.length === 1 && !triggers.length && directPartnerInput(users[0]!.source)) {
+          if (cfcLive && !users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
+          else if (!cfcLive && !users.length && triggers.length >= 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
+          else if (cfcLive && users.length === 1 && !triggers.length && directPartnerInput(users[0]!.source)) {
             const userText = users[0]!.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
             if (userText) cfcInput.set(agent.session, { userText });
           }

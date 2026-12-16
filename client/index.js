@@ -1282,11 +1282,11 @@
         return '正在安装' + (env.stage ? ' · ' + env.stage : '') + pct
       }
       if (env.status === 'checking') return '检查环境中'
+      if (cfc.running) return '运行中'
       if (env.status === 'failed') return '环境未就绪：' + (env.error || '检查或安装失败')
       if (!cfc.available) return '不可用：' + (cfc.reason || '未满足运行条件')
       if (env.status !== 'ready') return '未安装环境'
       if (!cfc.enabled) return '已关闭'
-      if (cfc.running) return '运行中'
       return '已开启，世界启动后生效'
     }
     function VaCfc(props) {
@@ -1297,12 +1297,9 @@
       var auditedState = useState(Boolean(cfc && cfc.audited)), audited = auditedState[0], setAudited = auditedState[1]
       var fuState = useState(String((cfc && cfc.followupThreshold) != null ? cfc.followupThreshold : 0.45)), fu = fuState[0], setFu = fuState[1]
       var rcState = useState(String((cfc && cfc.recallThreshold) != null ? cfc.recallThreshold : 0.45)), rc = rcState[0], setRc = rcState[1]
-      useEffect(function () {
-        if (!cfc) return
-        setAudited(Boolean(cfc.audited))
-        if (cfc.followupThreshold != null) setFu(String(cfc.followupThreshold))
-        if (cfc.recallThreshold != null) setRc(String(cfc.recallThreshold))
-      }, [cfc && cfc.audited, cfc && cfc.followupThreshold, cfc && cfc.recallThreshold])
+      useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [cfc && cfc.audited])
+      useEffect(function () { if (cfc && cfc.followupThreshold != null) setFu(String(cfc.followupThreshold)) }, [cfc && cfc.followupThreshold])
+      useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界快照未包含 VA-CfC 状态。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking'
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
@@ -1315,11 +1312,17 @@
         post('cfc/toggle', { enabled: !cfc.enabled, audited: audited }).then(function () { setBusy(false); props.refresh() }, function (e) { setBusy(false); setMsg('切换失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
-        var fuVal = Number(fu), rcVal = Number(rc)
-        if (!reset && (!Number.isFinite(fuVal) || !Number.isFinite(rcVal))) { setThrMsg('保存失败：请填入 0.05 到 0.95 之间的数字'); return }
+        var fuText = String(fu || '').trim(), rcText = String(rc || '').trim()
+        var fuVal = Number(fuText), rcVal = Number(rcText)
+        if (!reset && (!fuText || !rcText || !Number.isFinite(fuVal) || !Number.isFinite(rcVal))) { setThrMsg('保存失败：请填入 0.05 到 0.95 之间的数字'); return }
         setBusy(true); setThrMsg('')
         var body = reset ? { followup: null, recall: null } : { followup: fuVal, recall: rcVal }
-        post('cfc/thresholds', body).then(function () { setBusy(false); setThrMsg(reset ? '已恢复默认 0.45' : '已保存'); props.refresh() }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
+        post('cfc/thresholds', body).then(function () {
+          setBusy(false)
+          if (reset) { setFu('0.45'); setRc('0.45') }
+          setThrMsg(reset ? '已恢复默认 0.45' : '已保存')
+          props.refresh()
+        }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
       return h('div', { className: 'dw-pane' },
         h(Card, { title: 'VA-CfC 总开关' },

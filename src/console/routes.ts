@@ -2,7 +2,7 @@ import type { DreamFeedback } from '../cfc/dream.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
-import { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
+import { MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
 import type { PhotoStore } from '../life/photos.ts';

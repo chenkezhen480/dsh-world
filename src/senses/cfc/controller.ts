@@ -40,6 +40,7 @@ export function createWorldCfcController(deps: {
   onStateChange?(): void;
 }) {
   let active: WorldCfc | undefined;
+  let activeHasRole = false;
   let lifeRunning = false;
 
   const hasCustomLegacy = Boolean(
@@ -78,7 +79,7 @@ export function createWorldCfcController(deps: {
         }
         const route = deps.homeRoute();
         return Boolean(route?.provider && route.model && provider === route.provider && model === route.model);
-      }, { finalOnly: isLegacyCustom() ? deps.legacyConfig?.privateRoute?.finalOnly : true })
+      }, { finalOnly: () => effectivePolicy().finalOnly })
     : undefined;
 
   const availability = (): { available: boolean; reason?: string } => {
@@ -98,7 +99,8 @@ export function createWorldCfcController(deps: {
     const p = effectivePolicy();
     const env = deps.installer.snapshot();
     const avail = availability();
-    return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && p.audited && resolvedRole(p, env));
+    const checkingRunning = Boolean(active && activeHasRole && env.status === 'checking');
+    return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && p.audited && (checkingRunning || resolvedRole(p, env)));
   }
 
   function reconcile(running = lifeRunning): void {
@@ -110,35 +112,47 @@ export function createWorldCfcController(deps: {
     const env = deps.installer.snapshot();
     const avail = availability();
     const role = resolvedRole(p, env);
-    const consoleEnvReady = isLegacyCustom() || env.status === 'ready';
+    const legacy = isLegacyCustom();
+    // Keep already-active WorldCfc alive while recheck runs; only stop if verification finishes non-ready.
+    const checkingAlive = Boolean(active && env.status === 'checking');
     const canStart = lifeRunning && p.enabled && deps.hasLifeStore
-      && (p.observeOnly || (consoleEnvReady && (!p.innerVoice || (p.audited && avail.available && Boolean(role)))));
+      && (p.observeOnly || legacy || checkingAlive || (env.status === 'ready' && (!p.innerVoice || (p.audited && avail.available && Boolean(role)))));
     if (!canStart) {
       active?.stop();
       active = undefined;
+      activeHasRole = false;
       if (p.enabled && !avail.available && avail.reason) deps.faults.set('cfc', avail.reason);
-      else if (!isLegacyCustom() && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'ready') {
+      else if (!legacy && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'ready') {
         deps.faults.set('cfc', env.error ? `VA-CfC 本地环境未就绪：${env.error}` : 'VA-CfC 本地环境未就绪');
       }
       deps.onStateChange?.();
       return;
+    }
+    const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && p.audited && avail.available && role);
+    if (legacy && p.innerVoice && !legacyHostOk) {
+      deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、本地向量模型和支持的 DSH 版本；启用旧阳台时不接管。');
+    }
+    if (legacy && p.proactive && !(legacyHostOk && p.finalOnly)) {
+      deps.faults.set('cfc-proactive', 'CfC 主动接话需要已审核的无工具模型出口。');
     }
     if (active) {
       active.setThresholds({ followup: p.followupThreshold, recall: p.recallThreshold });
       deps.onStateChange?.();
       return;
     }
+    const startRole = !p.observeOnly && p.innerVoice && (!legacy || legacyHostOk) ? role : undefined;
     active = createWorldCfc({
       worldId: deps.worldId, worldDir: deps.worldDir, timeZone: deps.timeZone,
       observeOnly: p.observeOnly, moodPrompt: p.moodPrompt,
       thresholds: { followup: p.followupThreshold, recall: p.recallThreshold },
       alarm: deps.alarm,
-      role: !p.observeOnly && p.innerVoice ? role : undefined,
-      proactive: p.proactive && p.finalOnly ? deps.proactive : undefined,
+      role: startRole,
+      proactive: p.proactive && p.finalOnly && (!legacy || legacyHostOk) ? deps.proactive : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
       clue: deps.clue, proof: deps.proof,
       fault: op => deps.faults.set('cfc', `CfC 心境时钟异常（${op}），不影响生活线。`),
     });
+    activeHasRole = Boolean(startRole);
     active.start();
     deps.onStateChange?.();
   }
@@ -193,7 +207,7 @@ export function createWorldCfcController(deps: {
     proactiveChannel: () => effectivePolicy().proactiveChannel,
     features() {
       const p = effectivePolicy();
-      return { proactive: Boolean(active && p.proactive), dream: Boolean(active && p.dream) };
+      return { proactive: Boolean(active && p.proactive && p.finalOnly && hostActive()), dream: Boolean(active && p.dream) };
     },
     snapshot(running = lifeRunning): CfcSnapshotView {
       const sw = deps.power.cfcSettings();

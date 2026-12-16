@@ -67,7 +67,7 @@ export const runCommand: ExecProbe = (command, args, options = {}) => {
     child.stdout.on('data', chunk => { out = (out + chunk).slice(-32_000); });
     child.stderr.on('data', chunk => { err = (err + chunk).slice(-16_000); });
     child.once('error', error => finish(error));
-    child.once('close', code => finish(code === 0 ? undefined : new Error((err || out || `退出码 ${code}`).trim().slice(-1500))));
+    child.once('close', code => finish(code === 0 ? undefined : new Error((err.trim() || out.trim() || `退出码 ${code}`).slice(-1500))));
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 };
@@ -107,6 +107,7 @@ export async function verifyModelDirectory(
     if (actual !== expectedSha256) return { ok: false, reason: 'model.safetensors SHA-256 校验不匹配' };
     return { ok: true };
   } catch (error) {
+    if (signal?.aborted) throw error;
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
 }
@@ -133,33 +134,47 @@ export async function smokeProbePython(
   if (parsed.ok !== true) throw new Error('离线向量探针未通过');
 }
 
+export interface ConfiguredCfcPaths {
+  modelPath?: string;
+  pythonPath?: string;
+}
+
 export async function probeCfcEnvironment(options: {
   sharedDir: string;
-  configured?: { modelPath?: string; pythonPath?: string };
+  configured?: ConfiguredCfcPaths | ReadonlyArray<ConfiguredCfcPaths>;
   expectedModelSha256?: string;
   runProbe?: ExecProbe;
   signal?: AbortSignal;
 }): Promise<{ ready: true; modelPath: string; pythonPath: string; source: 'shared' | 'configured' } | { ready: false; reason?: string }> {
   const paths = sharedCfcPaths(options.sharedDir);
+  const configuredList = Array.isArray(options.configured)
+    ? options.configured
+    : options.configured ? [options.configured] : [];
   const candidates: Array<{ modelPath: string; pythonPath: string; source: 'shared' | 'configured' }> = [];
-  if (options.configured?.modelPath?.trim()) {
-    candidates.push({
-      modelPath: resolve(options.configured.modelPath.trim()),
-      pythonPath: options.configured.pythonPath?.trim() || (process.platform === 'win32' ? 'python' : 'python3'),
-      source: 'configured',
-    });
+  const seen = new Set<string>();
+  for (const cfg of configuredList) {
+    if (!cfg?.modelPath?.trim()) continue;
+    const modelPath = resolve(cfg.modelPath.trim());
+    const pythonPath = cfg.pythonPath?.trim() || (process.platform === 'win32' ? 'python' : 'python3');
+    const key = `${modelPath}\0${pythonPath}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push({ modelPath, pythonPath, source: 'configured' });
+    }
   }
   if (existsSync(paths.modelDir) && existsSync(paths.venvPython)) {
     candidates.push({ modelPath: paths.modelDir, pythonPath: paths.venvPython, source: 'shared' });
   }
   let lastReason: string | undefined;
   for (const candidate of candidates) {
+    options.signal?.throwIfAborted();
     const verified = await verifyModelDirectory(candidate.modelPath, options.expectedModelSha256, options.signal);
     if (!verified.ok) { lastReason = verified.reason; continue; }
     try {
       await smokeProbePython(candidate.pythonPath, candidate.modelPath, options.signal, options.runProbe);
       return { ready: true, ...candidate };
     } catch (error) {
+      if (options.signal?.aborted) throw error;
       lastReason = error instanceof Error ? error.message : String(error);
     }
   }

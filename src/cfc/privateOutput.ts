@@ -24,13 +24,16 @@ export interface CfcPrivateHost {
 /** Verifies the internal adapterStream boundary directly on LlmRuntime without pinning a single package release string. */
 export function createLockedDshPrivateHost(
   runtime: unknown, allowsRoute: (provider: string, model: string) => boolean,
-  options: { finalOnly?: boolean } = {},
+  options: { finalOnly?: boolean | (() => boolean) } = {},
 ): CfcPrivateHost | undefined {
   if (!(runtime instanceof LlmRuntime)) return;
   const raw = Reflect.get(LlmRuntime.prototype, 'adapterStream');
   if (typeof raw !== 'function') return;
   return Object.freeze({
-    protocol: privateCapability, finalOnly: options.finalOnly === true,
+    protocol: privateCapability,
+    get finalOnly() {
+      return typeof options.finalOnly === 'function' ? options.finalOnly() === true : options.finalOnly === true;
+    },
     supports: allowsRoute,
     dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk> {
       const text = role.instruction === roleInstruction && role.schema === roleSchema

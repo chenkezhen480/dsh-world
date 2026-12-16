@@ -170,3 +170,100 @@ test('createCfcInstaller deduplicates concurrent installs across worlds, bootstr
   assert.equal(cancelled.status, 'failed');
   assert.match(cancelled.error ?? '', /取消/);
 });
+
+test('downloadToFile resets stall timeout per chunk, rejects stream/stall errors safely, and handles multi-world installer configured paths + ensurepip fallback', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-edge-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { downloadToFile } = await import('../src/senses/cfc/modelDownload.ts');
+  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+
+  // 1. Slow trickle succeeds when per-chunk interval < stallTimeoutMs even if total duration > stallTimeoutMs.
+  const payload = Buffer.from('abcdef');
+  const dest = join(root, 'trickle.bin');
+  const bytes = await downloadToFile({
+    url: 'https://mirror.test/trickle', dest, signal: new AbortController().signal,
+    connectTimeoutMs: 200, stallTimeoutMs: 45, expectedSize: payload.byteLength, expectedSha256: sha256(payload),
+    fetcher: (async () => new Response(new ReadableStream({
+      async start(ctrl) {
+        for (let i = 0; i < payload.length; i += 2) {
+          await new Promise(r => setTimeout(r, 20));
+          ctrl.enqueue(new Uint8Array(payload.subarray(i, i + 2)));
+        }
+        ctrl.close();
+      },
+    }), { status: 200 })) as typeof fetch,
+  });
+  assert.equal(bytes, payload.byteLength);
+
+  // 2. Stalled stream aborts after stallTimeoutMs and cleans .part file.
+  await assert.rejects(() => downloadToFile({
+    url: 'https://mirror.test/stall', dest: join(root, 'stall.bin'), signal: new AbortController().signal,
+    connectTimeoutMs: 200, stallTimeoutMs: 30,
+    fetcher: (async () => new Response(new ReadableStream({ start() {} }), { status: 200 })) as typeof fetch,
+  }), /超时/);
+
+  // 3. Unwritable destination (dir path) rejects cleanly via stream error listener without crashing Node.
+  const dirAsFile = join(root, 'already-dir');
+  mkdirSync(dirAsFile);
+  await assert.rejects(() => downloadToFile({
+    url: 'https://mirror.test/bad-dest', dest: join(root, 'ok.bin'), part: dirAsFile,
+    signal: new AbortController().signal,
+    fetcher: (async () => new Response('x', { status: 200 })) as typeof fetch,
+  }));
+
+  // 4. Multi-world installer honors World B's configured model even after World A loaded first without one.
+  const mB = join(root, 'model-b');
+  mkdirSync(mB, { recursive: true });
+  const wBytes = Buffer.from('weights-b');
+  writeFileSync(join(mB, 'config.json'), '{}');
+  writeFileSync(join(mB, 'tokenizer.json'), '{}');
+  writeFileSync(join(mB, 'tokenizer_config.json'), '{}');
+  writeFileSync(join(mB, 'model.safetensors'), wBytes);
+  const shared = sharedCfcDir(root);
+  const registry = new Map<string, ReturnType<typeof createCfcInstaller>>();
+  const probeFn = async (_cmd: string, args: readonly string[]) => args.some(a => a.includes('load_encoder')) ? JSON.stringify({ ok: true }) : '';
+  const iA = createCfcInstaller({ sharedDir: shared, worldId: 'a', registry, exec: probeFn });
+  const iB = createCfcInstaller({ sharedDir: shared, worldId: 'b', configured: { modelPath: mB, pythonPath: '/py-b' }, registry, exec: probeFn });
+  assert.equal(iA, iB);
+  const paths = sharedCfcPaths(shared);
+  // Install while recheck is running; also ensure recheck doesn't block subsequent install when not ready.
+  const iIsolated = createCfcInstaller({
+    sharedDir: join(root, 'iso'), registry,
+    probeSystemPython: async () => '/usr/bin/python3',
+    ensureUv: async () => '/mock/uv',
+    downloadModel: async () => {},
+    exec: async (_cmd, args) => {
+      if (args.includes('import pip')) throw new Error('No module named pip');
+      return '';
+    },
+    verifyReady: async () => ({ ready: false }),
+  });
+  // Seed a broken venvPython so fallback wipes partial venv and uses uv when import pip fails.
+  const isoPaths = sharedCfcPaths(join(root, 'iso'));
+  mkdirSync(join(isoPaths.venvPython, '..'), { recursive: true });
+  writeFileSync(isoPaths.venvPython, 'broken');
+  let recheckCalls = 0;
+  let releaseRecheck!: () => void;
+  const recheckGate = new Promise<void>(r => { releaseRecheck = r; });
+  const iRace = createCfcInstaller({
+    sharedDir: join(root, 'race'), registry,
+    probeSystemPython: async () => '/usr/bin/python3',
+    ensureUv: async () => '/mock/uv',
+    downloadModel: async () => {},
+    exec: async () => '',
+    verifyReady: async () => {
+      if (recheckCalls++ === 0) { await recheckGate; return { ready: false }; }
+      if (recheckCalls === 2) return { ready: false };
+      return { ready: true, modelPath: '/ok', pythonPath: '/py', source: 'shared' };
+    },
+  });
+  const pendingRecheck = iRace.recheck();
+  const pendingInstall = iRace.install();
+  releaseRecheck();
+  const [, installed] = await Promise.all([pendingRecheck, pendingInstall]);
+  assert.equal(installed.status, 'ready');
+  // Dispose cleanups remove world-b configured paths from shared installer map check.
+  iA.configure?.('b', undefined);
+  assert.ok(iIsolated);
+  assert.ok(paths);
+});

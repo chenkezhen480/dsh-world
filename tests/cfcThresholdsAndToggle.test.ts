@@ -167,3 +167,74 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
   assert.equal(ctrl.hostActive(), true);
   ctrl.dispose();
 });
+
+test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves active CfC during recheck, and matches legacy moodPrompt faults', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-legacy-takeover-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
+  const { createWorldCfcController } = await import('../src/senses/cfc/controller.ts');
+  const { Faults } = await import('../src/faults.ts');
+
+  let snap: { status: 'missing' | 'checking' | 'ready'; sharedDir: string; source?: 'shared'; modelPath?: string; pythonPath?: string } = {
+    status: 'ready', sharedDir: dir, source: 'shared', modelPath: join(dir, 'm'), pythonPath: 'py',
+  };
+  const subs = new Set<() => void>();
+  const fakeInstaller = {
+    snapshot: () => snap,
+    recheck: async () => snap,
+    install: async () => snap,
+    cancel: () => {},
+    subscribe: (fn: () => void) => { subs.add(fn); return () => subs.delete(fn); },
+    dispose: () => {},
+  };
+  const faults = new Faults();
+  const legacyCfg = {
+    enabled: true, observeOnly: false, moodPrompt: true, innerVoice: true, proactive: true,
+    privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: false },
+    embedding: { modelPath: join(dir, 'm') },
+  };
+  const power = createWorldSwitch(dir, 'workspace', '09:00', { cfc: legacyCfg });
+  const ctrl = createWorldCfcController({
+    worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: false,
+    legacyConfig: legacyCfg,
+    llm: Object.create(LlmRuntime.prototype), power, installer: fakeInstaller, faults,
+    homeRoute: () => ({ provider: 'deepseek', model: 'chat' }),
+    alarm: () => ({}),
+  });
+  ctrl.reconcile(true);
+  assert.equal(ctrl.snapshot(true).running, true);
+  assert.equal(ctrl.hostActive(), true);
+  assert.equal(ctrl.host?.finalOnly, false);
+  assert.equal(ctrl.features().proactive, false);
+
+  // Toggling via console immediately flips host.finalOnly = true without restart.
+  assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
+  assert.equal(ctrl.host?.finalOnly, true);
+  assert.equal(ctrl.features().proactive, true);
+  assert.equal(ctrl.snapshot(true).running, true);
+
+  // Switching installer into 'checking' must NOT stop the running WorldCfc.
+  snap = { status: 'checking', sharedDir: dir };
+  for (const fn of subs) fn();
+  assert.equal(ctrl.snapshot(true).running, true);
+  assert.equal(ctrl.hostActive(), true);
+  ctrl.dispose();
+
+  // Partial legacy config (innerVoice without audited/embedding) still starts moodPrompt and surfaces cfc-private fault.
+  const partialDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-legacy-partial-'));
+  t.after(() => rmSync(partialDir, { recursive: true, force: true }));
+  const partialFaults = new Faults();
+  const partialLegacy = { enabled: true, observeOnly: false, moodPrompt: true, innerVoice: true };
+  const partialCtrl = createWorldCfcController({
+    worldId: 'fish', worldDir: partialDir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: false,
+    legacyConfig: partialLegacy,
+    llm: Object.create(LlmRuntime.prototype), power: createWorldSwitch(partialDir, 'workspace', '09:00', { cfc: partialLegacy }),
+    installer: { snapshot: () => ({ status: 'missing', sharedDir: partialDir }), recheck: async () => ({ status: 'missing', sharedDir: partialDir }), install: async () => ({ status: 'missing', sharedDir: partialDir }), cancel: () => {}, subscribe: () => () => {}, dispose: () => {} },
+    faults: partialFaults, homeRoute: () => undefined, alarm: () => ({}),
+  });
+  partialCtrl.reconcile(true);
+  assert.equal(partialCtrl.snapshot(true).running, true);
+  assert.equal(partialCtrl.hostActive(), false);
+  assert.ok(partialFaults.list().some(f => /内心 OS/.test(f)));
+  partialCtrl.dispose();
+});

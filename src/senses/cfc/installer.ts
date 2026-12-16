@@ -1,9 +1,9 @@
-import { createWriteStream, existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { quotePowerShell } from '../../powershell.ts';
-import { detectSystemPython, probeCfcEnvironment, runCommand, sharedCfcPaths, type ExecProbe } from './env.ts';
-import { downloadQwenEmbeddingModel } from './modelDownload.ts';
+import { detectSystemPython, probeCfcEnvironment, runCommand, sharedCfcPaths, type ConfiguredCfcPaths, type ExecProbe } from './env.ts';
+import { downloadQwenEmbeddingModel, downloadToFile } from './modelDownload.ts';
 
 export interface CfcEnvSnapshot {
   status: 'missing' | 'checking' | 'installing' | 'ready' | 'failed';
@@ -19,6 +19,7 @@ export interface CfcEnvSnapshot {
 
 export interface CfcInstaller {
   snapshot(): CfcEnvSnapshot;
+  configure?(ownerId: string, cfg?: ConfiguredCfcPaths): void;
   recheck(): Promise<CfcEnvSnapshot>;
   install(): Promise<CfcEnvSnapshot>;
   cancel(): void;
@@ -76,21 +77,10 @@ async function defaultEnsureUv(
       const wheel = meta.urls?.find(u => u.packagetype === 'bdist_wheel' && u.filename?.includes(tag) && u.url);
       if (!wheel?.url) throw new Error(`未找到匹配架构 ${tag} 的 uv 包`);
       const wheelFile = join(paths.binDir, 'uv.whl');
-      const binRes = await fetcher(wheel.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });
-      if (!binRes.ok || !binRes.body) throw new Error(`HTTP ${binRes.status}`);
-      const out = createWriteStream(wheelFile);
-      const reader = binRes.body.getReader();
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done || !value) break;
-          signal.throwIfAborted();
-          if (!out.write(value)) await new Promise<void>((r, j) => { out.once('drain', r); out.once('error', j); });
-        }
-        await new Promise<void>((r, j) => { out.once('error', j); out.end(() => r()); });
-      } finally {
-        out.destroy();
-      }
+      await downloadToFile({
+        url: wheel.url, dest: wheelFile, label: 'uv', signal, fetcher,
+        connectTimeoutMs: 30_000, stallTimeoutMs: 60_000,
+      });
       const extractDir = join(paths.binDir, 'uv-extract');
       await rm(extractDir, { recursive: true, force: true });
       await mkdir(extractDir, { recursive: true });
@@ -127,7 +117,8 @@ async function pipInstallWithMirrors(
 
 export function createCfcInstaller(options: {
   sharedDir: string;
-  configured?: { modelPath?: string; pythonPath?: string };
+  configured?: ConfiguredCfcPaths;
+  worldId?: string;
   registry?: Map<string, CfcInstaller>;
   exec?: ExecProbe;
   probeSystemPython?: () => Promise<string | undefined>;
@@ -137,44 +128,78 @@ export function createCfcInstaller(options: {
 }): CfcInstaller {
   const key = resolve(options.sharedDir);
   const existing = options.registry?.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (options.worldId && options.configured?.modelPath) existing.configure?.(options.worldId, options.configured);
+    return existing;
+  }
 
   const paths = sharedCfcPaths(key);
   const exec = options.exec ?? runCommand;
   const listeners = new Set<() => void>();
+  const configuredMap = new Map<string, ConfiguredCfcPaths>();
+  if (options.configured?.modelPath?.trim()) {
+    configuredMap.set(options.worldId ?? '__default__', options.configured);
+  }
   let state: CfcEnvSnapshot = { status: 'missing', sharedDir: key };
   let inflight: Promise<CfcEnvSnapshot> | undefined;
+  let inflightKind: 'recheck' | 'install' | undefined;
   let controller: AbortController | undefined;
   let disposed = false;
 
   const emit = () => { for (const listener of listeners) listener(); };
-  const update = (next: CfcEnvSnapshot) => { state = next; emit(); return state; };
+  const update = (next: CfcEnvSnapshot) => {
+    if (disposed) return state;
+    state = next;
+    emit();
+    return state;
+  };
   const verify = (signal?: AbortSignal) => options.verifyReady
     ? options.verifyReady(signal)
-    : probeCfcEnvironment({ sharedDir: key, configured: options.configured, runProbe: exec, signal });
+    : probeCfcEnvironment({ sharedDir: key, configured: [...configuredMap.values()], runProbe: exec, signal });
+
+  function configure(ownerId: string, cfg?: ConfiguredCfcPaths): void {
+    if (cfg?.modelPath?.trim()) configuredMap.set(ownerId, cfg);
+    else configuredMap.delete(ownerId);
+  }
 
   async function recheck(): Promise<CfcEnvSnapshot> {
+    if (disposed) return state;
     if (inflight) return inflight;
+    const abort = controller = new AbortController();
+    const signal = abort.signal;
+    inflightKind = 'recheck';
     update({ status: 'checking', stage: '正在检查环境', sharedDir: key });
-    const run = (async () => {
+    let run: Promise<CfcEnvSnapshot> | undefined;
+    run = (async () => {
       try {
-        const res = await verify();
+        const res = await verify(signal);
+        if (disposed || signal.aborted) return state;
         return res.ready
           ? update({ status: 'ready', sharedDir: key, source: res.source, modelPath: res.modelPath, pythonPath: res.pythonPath })
           : update({ status: res.reason ? 'failed' : 'missing', ...(res.reason ? { error: res.reason } : {}), sharedDir: key });
       } catch (error) {
+        if (disposed || signal.aborted) return state;
         return update({ status: 'failed', error: error instanceof Error ? error.message : String(error), sharedDir: key });
-      } finally { inflight = undefined; }
+      } finally {
+        if (controller === abort) controller = undefined;
+        if (inflight === run) { inflight = undefined; inflightKind = undefined; }
+      }
     })();
     return inflight = run;
   }
 
   async function install(): Promise<CfcEnvSnapshot> {
-    if (inflight) return inflight;
     if (disposed) return state;
+    if (inflight) {
+      if (inflightKind === 'install') return inflight;
+      const checked = await inflight;
+      if (disposed || checked.status === 'ready') return checked;
+    }
     const abort = controller = new AbortController();
     const signal = abort.signal;
-    const run = (async () => {
+    inflightKind = 'install';
+    let run: Promise<CfcEnvSnapshot> | undefined;
+    run = (async () => {
       try {
         update({ status: 'installing', stage: '正在检查已有环境', sharedDir: key });
         const initial = await verify(signal);
@@ -184,23 +209,47 @@ export function createCfcInstaller(options: {
         const sysPy = await (options.probeSystemPython ? options.probeSystemPython() : detectSystemPython(exec, undefined, signal));
         let useUv = false;
         let uvPath: string | undefined;
-        if (sysPy && !existsSync(paths.venvPython)) {
-          await mkdir(paths.sharedDir, { recursive: true });
-          await exec(sysPy, ['-m', 'venv', paths.venvDir], { signal, timeoutMs: 120_000 });
-        } else if (!existsSync(paths.venvPython)) {
-          useUv = true;
-          update({ status: 'installing', stage: '正在准备独立 Python', sharedDir: key });
-          uvPath = await (options.ensureUv ? options.ensureUv(paths, signal) : defaultEnsureUv(paths, signal, exec));
-          await mkdir(paths.pythonDir, { recursive: true });
-          await exec(uvPath, ['python', 'install', '3.11'], { signal, timeoutMs: 300_000, env: { ...process.env, UV_PYTHON_INSTALL_DIR: paths.pythonDir } });
-          await exec(uvPath, ['venv', paths.venvDir, '--python', '3.11'], { signal, timeoutMs: 120_000, env: { ...process.env, UV_PYTHON_INSTALL_DIR: paths.pythonDir } });
+        const getUv = async () => uvPath ??= await (options.ensureUv ? options.ensureUv(paths, signal) : defaultEnsureUv(paths, signal, exec));
+
+        // Rebuild missing or broken venv cleanly so partial/ensurepip-less leftovers never wedge retries.
+        let venvUsable = existsSync(paths.venvPython);
+        if (venvUsable) {
+          try { await exec(paths.venvPython, ['-c', 'import sys'], { signal, timeoutMs: 10_000 }); }
+          catch (err) { if (signal.aborted) throw err; venvUsable = false; }
+        }
+        if (!venvUsable) {
+          await rm(paths.venvDir, { recursive: true, force: true });
+          if (sysPy) {
+            await mkdir(paths.sharedDir, { recursive: true });
+            try {
+              await exec(sysPy, ['-m', 'venv', '--clear', paths.venvDir], { signal, timeoutMs: 120_000 });
+              await exec(paths.venvPython, ['-c', 'import pip'], { signal, timeoutMs: 15_000 });
+            } catch (err) {
+              if (signal.aborted) throw err;
+              // System Python may lack ensurepip (e.g. Debian/Ubuntu): fall back cleanly to standalone uv + Python 3.11.
+              await rm(paths.venvDir, { recursive: true, force: true });
+              useUv = true;
+            }
+          } else {
+            useUv = true;
+          }
+          if (useUv) {
+            update({ status: 'installing', stage: '正在准备独立 Python', sharedDir: key });
+            const uv = await getUv();
+            await mkdir(paths.pythonDir, { recursive: true });
+            await exec(uv, ['python', 'install', '3.11'], { signal, timeoutMs: 300_000, env: { ...process.env, UV_PYTHON_INSTALL_DIR: paths.pythonDir } });
+            await exec(uv, ['venv', '--clear', paths.venvDir, '--python', '3.11'], { signal, timeoutMs: 120_000, env: { ...process.env, UV_PYTHON_INSTALL_DIR: paths.pythonDir } });
+          }
+        } else if (!existsSync(paths.uvBin)) {
+          try { await exec(paths.venvPython, ['-c', 'import pip'], { signal, timeoutMs: 15_000 }); }
+          catch (err) { if (signal.aborted) throw err; useUv = true; }
         }
 
         update({ status: 'installing', stage: '正在安装推理依赖（torch / transformers）', sharedDir: key });
         const pip = async (args: string[]) => {
           if (useUv || existsSync(paths.uvBin)) {
-            uvPath ??= options.ensureUv ? await options.ensureUv(paths, signal) : paths.uvBin;
-            await exec(uvPath, ['pip', 'install', '--python', paths.venvPython, ...args], { signal, timeoutMs: 900_000 });
+            const uv = options.ensureUv ? await getUv() : existsSync(paths.uvBin) ? paths.uvBin : await getUv();
+            await exec(uv, ['pip', 'install', '--python', paths.venvPython, ...args], { signal, timeoutMs: 900_000 });
           } else {
             await exec(paths.venvPython, ['-m', 'pip', 'install', ...args], { signal, timeoutMs: 900_000 });
           }
@@ -220,11 +269,12 @@ export function createCfcInstaller(options: {
         if (!finalCheck.ready) throw new Error(finalCheck.reason || '离线自检未通过');
         return update({ status: 'ready', sharedDir: key, source: finalCheck.source, modelPath: finalCheck.modelPath, pythonPath: finalCheck.pythonPath });
       } catch (error) {
+        if (disposed) return state;
         const message = signal.aborted ? '安装已取消' : error instanceof Error ? error.message : String(error);
         return update({ status: 'failed', error: message, sharedDir: key });
       } finally {
         if (controller === abort) controller = undefined;
-        inflight = undefined;
+        if (inflight === run) { inflight = undefined; inflightKind = undefined; }
       }
     })();
     return inflight = run;
@@ -232,9 +282,10 @@ export function createCfcInstaller(options: {
 
   const instance: CfcInstaller = {
     snapshot: () => state,
+    configure,
     recheck,
     install,
-    cancel: () => { controller?.abort(new Error('安装已取消')); },
+    cancel: () => { if (inflightKind === 'install') controller?.abort(new Error('安装已取消')); },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     dispose() { disposed = true; controller?.abort(new Error('插件已卸载')); options.registry?.delete(key); },
   };

@@ -248,7 +248,8 @@ export function apply(ctx: Context, config: Config): void {
   worlds.cfcInstallers ??= new Map();
   worlds.cfcInstallerRefs ??= new Map();
   const cfcSharedDir = resolve(sharedCfcDir(dshHome));
-  const cfcInstaller = createCfcInstaller({ sharedDir: cfcSharedDir, configured: config.cfc?.embedding, registry: worlds.cfcInstallers });
+  const cfcInstaller = createCfcInstaller({ sharedDir: cfcSharedDir, worldId, configured: config.cfc?.embedding, registry: worlds.cfcInstallers });
+  cfcInstaller.configure?.(worldId, config.cfc?.embedding);
   let cfcRefs = worlds.cfcInstallerRefs.get(cfcSharedDir);
   if (!cfcRefs) worlds.cfcInstallerRefs.set(cfcSharedDir, cfcRefs = new Set());
   cfcRefs.add(worldId);
@@ -286,6 +287,7 @@ export function apply(ctx: Context, config: Config): void {
   const cfcHost = cfcController.host;
   ctx.effect(() => () => {
     cfcController.dispose();
+    cfcInstaller.configure?.(worldId, undefined);
     cfcRefs.delete(worldId);
     if (!cfcRefs.size) {
       worlds.cfcInstallerRefs?.delete(cfcSharedDir);
