@@ -29,6 +29,10 @@ export interface WorldPromptSource {
   elsewhere?: import('./elsewhere.ts').Elsewhere;
   /** Optional console text, read at the first step of a conversation turn. */
   turnPrompt?(): string;
+  /** Only the rendered mood, never an inner voice or raw emotion state. */
+  cfc?: Pick<import('./cfc/world.ts').WorldCfc, 'chatMood'>
+    & Partial<Pick<import('./cfc/world.ts').WorldCfc, 'reserveRoom' | 'roomEvent' | 'cancelTrigger'>>;
+  cfcHost?: import('./cfc/privateOutput.ts').CfcPrivateHost;
   /** Her pending alarm as the plugin writes it, read at each turn's first step; absent or undefined, nothing is said. */
   alarmState?(): string | undefined;
   /** Read with the self file whenever the prompt is refreshed. */

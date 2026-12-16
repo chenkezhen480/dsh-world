@@ -55,6 +55,8 @@ declare module '@deepseek-ai/dsh-llm' {
     'dsh-world-life': { kind: 'dsh-world-life'; alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true };
     /** 她在 mood.md 里写的心情值（0.8.4 起不再有）：快照，不是谁说的话，不进归档；旧会话里留着的压缩时清掉。 */
     'dsh-world-mood': { kind: 'dsh-world-mood'; form: 'snapshot'; worldId: string };
+    'dsh-world-cfc-trigger': { kind: 'dsh-world-cfc-trigger'; worldId: string; sessionId: string; triggerId: string };
+    'dsh-world-cfc-mood': { kind: 'dsh-world-cfc-mood'; form: 'notice'; worldId: string; sessionId: string };
     /** 别处的动静：她不在场的地方攒下多少条、最后是谁，只是事实，不是谁说的话，不进归档。 */
     'dsh-world-elsewhere': { kind: 'dsh-world-elsewhere'; form: 'notice'; worldId: string };
     /** 控制台设置的提示，放在对方开口的每轮首步。 */

@@ -1,3 +1,4 @@
+import type { WorldCfc } from '../cfc/world.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -45,6 +46,7 @@ export interface AlarmContextResult { text: string; quiet: boolean; partnerFact?
 
 export interface LifeDeps {
   ctx: Context; config: WorldConfig; options: LifeOptions; store: LifeStore; host: LifeHost; clock?: () => Date; timers?: LifeTimers;
+  cfc?: Pick<WorldCfc, 'start' | 'stop'>;
   /** CNY her home may spend a day; undefined or absent is no limit. */
   dailyBudget?: () => number | undefined;
   selfMaxChars?: () => number;
@@ -245,6 +247,13 @@ export function createLifeRuntime(deps: LifeDeps) {
       ...(daily ? [{ kind: 'dayPlan' as const, at: daily.at, alarm: daily }] : []),
     ];
     return jobs.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+  }
+  function cfcAlarm(ts: string) {
+    const next = nextJob();
+    return {
+      ...(next && { minutesToAlarm: Math.max(0, (Date.parse(next.at) - Date.parse(ts)) / 60_000) }),
+      running: Boolean(state.delivering),
+    };
   }
   const timer = createAlarmTimer({ clock, timers, dueAlarm: () => nextJob()?.at, fire: () => void deliver() });
   const morning = (now: Date): Alarm => ({ at: nextLocalTime(now, wake(), timeZone).toISOString(), note: '', setAt: now.toISOString(), source: 'fallback' });
@@ -753,19 +762,28 @@ export function createLifeRuntime(deps: LifeDeps) {
       if (options.resumed && !state.greeting && state.alarm?.source !== 'plan') { state.greeting = { at: clock().toISOString(), kind: 'return' }; record(() => store.write(state)); }
       // A restart with nothing scheduled and no turn to end would otherwise never wake her again.
       if (agent.status !== 'running') fallbackAlarm();
+      deps.cfc?.start();
     } catch (error) { if (!stopped) { faults.set('home', `家打不开：${errorText(error)}`); ctx.logger.error(error); } }
     timer.arm();
   }
   function stop(): void {
     if (stopped) return;
     stopped = true;
+    deps.cfc?.stop();
     timer.stop();
     if (stallTimer !== undefined) { timers.clear(stallTimer); stallTimer = undefined; }
     for (const dispose of disposers.splice(0).reverse()) dispose();
     tools.clear();
   }
   return {
-    start, stop, planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
+    start, stop, cfcAlarm,
+    cfcCanWake: () => {
+      const gate = cfcAlarm(clock().toISOString());
+      const budget = deps.dailyBudget?.();
+      const spent = state.spend?.day === localDay(clock(), timeZone) ? state.spend.yuan : 0;
+      return !stopped && !gate.running && (gate.minutesToAlarm ?? Infinity) > 15 && (budget === undefined || spent < budget);
+    },
+    planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },

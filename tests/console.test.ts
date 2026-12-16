@@ -792,3 +792,31 @@ test('the cottage view reads only the running world and never reuses a cached ho
   assert.equal((await getView('/dsh-world/worlds/another/console/cottage-view')).status, 404);
   assert.deepEqual(calls, []);
 });
+
+test('CfC feedback and clue mutation require an authorized console owner and explicit numeric labels', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const writes: unknown[] = [];
+  const actions: ConsoleActions = { ...fakeActions().actions,
+    cfcClue(ref, expiry) { writes.push({ ref, expiry }); return true; },
+    cfcFeedback(id, value) { writes.push({ id, value }); return true; },
+  };
+  const route = consoleRoute(prefix, sources, actions);
+  async function post(path: string, body: object, owner: boolean, protectedWrite = true) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST', url: prefix + path, headers: { host: 'localhost', 'content-type': 'application/json', ...(protectedWrite && { 'x-dsh-world': '1' }) },
+    });
+    let status = 0;
+    await route.handler(req as never, { writeHead(code: number) { status = code; }, end() {} } as never,
+      { principal: { kind: owner ? 'owner' : 'guest' } });
+    return status;
+  }
+  const id = '12345678-1234-4234-8234-123456789abc';
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'welcomed' }, false), 403);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction', valence: .3 }, true, false), 403);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction' }, true), 400);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction', valence: .3 }, true), 200);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 30 }, false), 403);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 10000 }, true), 400);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 30 }, true), 200);
+  assert.deepEqual(writes, [{ id, value: { source: 'human-correction', outcome: 'correction', valence: .3 } }, { ref: 'c:r:v', expiry: 30 }]);
+});

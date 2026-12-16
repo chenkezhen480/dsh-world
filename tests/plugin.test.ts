@@ -2078,3 +2078,76 @@ test('pure review turns skip archiving assistant text while alarm turns and part
   closed.done = true; await world.stop(); store.close();
   assert.equal(errors.length, 0);
 });
+
+test('CfC observation follows the existing World console lifecycle without adding model context', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: { enabled: true, observeOnly: true, moodPrompt: true } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route');
+  const file = join(root, 'worlds/fish/cfc/state.json');
+  assert.equal(existsSync(file), false);
+
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  home.followup(user('真实的房间输入')); await home.whenIdle();
+  assert.equal(requests.some(request => textOf(request).includes('【此刻心境】')), false);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).checkpoint.stoppedAt, undefined);
+
+  await consolePost(routes, '/dsh-world/worlds/fish/console/stop');
+  const stopped = await readFile(file, 'utf8');
+  assert.ok(JSON.parse(stopped).checkpoint.stoppedAt.ts.endsWith('+09:00'));
+  home.followup(user('世界停止后不写 CfC')); await home.whenIdle();
+  assert.equal(await readFile(file, 'utf8'), stopped);
+});
+
+test('CfC native room writes exactly one pulse from a real private final DSH turn, never archives its role envelope', async t => {
+  const privateMarker = 'PRIVATE-CFC-INTEGRATION-NOT-VISIBLE';
+  let privateCalls = 0;
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    if (textOf(request).includes('JSON Schema:') && textOf(request).includes('innerVoice')) {
+      privateCalls++;
+      assert.equal(request.tools?.length ?? 0, 0);
+      yield* textResponse(JSON.stringify({ reply: '公开的房间答复', innerVoice: privateMarker, expectsReply: true }));
+      return;
+    }
+    yield* textResponse('ordinary');
+  });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const publicChunks: string[] = [];
+  ctx.on('llm/stream', async function* (_request, next) {
+    for await (const chunk of next()) { publicChunks.push(JSON.stringify(chunk)); yield chunk; }
+  }, { prepend: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
+    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true,
+    privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
+    // Missing local model exercises the verified zero-pulse fallback, not a paid provider.
+    embedding: { modelPath: join(root, 'missing-local-embedding') },
+  } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route with CfC lane');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  home.followup(user('这句话只应该出现一个角色回合。'));
+  await home.whenIdle();
+  await ctx.sessions.flush(home.session);
+  assert.equal(privateCalls, 1);
+  assert.ok(publicChunks.join('').includes('公开的房间答复'));
+  assert.ok(!publicChunks.join('').includes(privateMarker));
+  const file = join(root, 'worlds/fish/cfc/state.json');
+  const rawState = await readFile(file, 'utf8');
+  const state = JSON.parse(rawState);
+  assert.equal(state.pending.length, 0);
+  assert.equal(state.terminal.filter((r: { status: string }) => r.status === 'sent').length, 1);
+  assert.ok(state.waitingSince);
+  assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(!rawState.includes(privateMarker));
+  assert.ok(!JSON.stringify(home.session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(home.session.seq))).includes(privateMarker));
+});

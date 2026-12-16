@@ -1332,3 +1332,26 @@ for (const source of ['busid', 'url'] as const) {
     assert.equal(qq.asked.length, 1, '上传通知只入上下文，不单独开一轮');
   });
 }
+
+test('CfC QQ route requires the explicit whitelisted owner and never retries an ambiguous OneBot result', async t => {
+  let attempts = 0;
+  const addressed: unknown[] = [];
+  const { module, set } = await channel(t, 'unused', { ownerQQ: '100', allowPrivate: ['100', '101'] }, 0, {
+    transport: { async sendPrivate(target, parts) {
+      addressed.push({ target, parts });
+      if (++attempts === 1) throw new OneBotTimeoutError('fixture', 100);
+      return { messageId: 'qq-ack' };
+    } },
+  });
+  const { signal } = new AbortController();
+  assert.equal(module.cfcAvailable('101'), false);
+  assert.equal(await module.cfcSend('101', '不得发送', signal), 'failed');
+  assert.equal(await module.cfcSend('100', '看 [[at:101]] 原文', signal), 'unknown');
+  assert.equal(attempts, 1);
+  assert.equal(await module.cfcSend('100', '另一次投递', signal), 'sent');
+  assert.equal(attempts, 2);
+  assert.deepEqual(addressed[0], { target: '100', parts: [{ type: 'text', text: '看 [[at:101]] 原文' }] });
+  set({ mutedUntil: new Date(Date.now() + 60_000).toISOString() });
+  assert.equal(await module.cfcSend('100', '静默时不发', signal), 'failed');
+  assert.equal(attempts, 2);
+});

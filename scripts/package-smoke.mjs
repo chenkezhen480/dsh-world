@@ -14,6 +14,13 @@ assert.ok(require.resolve('dsh-world/package.json').startsWith(join(directory, '
 assert.equal(typeof plugin.apply, 'function');
 const updaterHelp = execFileSync(process.execPath, [join(directory, 'node_modules/dsh-world/scripts/update-world.mjs'), '--help'], { encoding: 'utf8' });
 assert.match(updaterHelp, /--profile/);
+// Use the installed SDK and both assets, not source files from the development checkout.
+const { createCfcSdk } = await import(new URL('./node_modules/dsh-world/lib/cfc/sdk.js', import.meta.url));
+const cfc = createCfcSdk(['00:00', '07:00']);
+cfc.engine.onEvent({ type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00' });
+assert.equal(cfc.engine.probe('2026-12-14T15:06:35+08:00').action, 'followup');
+assert.equal(cfc.dimension, 128);
+assert.ok(Number.isFinite(cfc.head.predictVA(new Array(cfc.dimension).fill(1)).pulse_v));
 const { createBridge } = await import(new URL('./node_modules/dsh-world/lib/ecosystem/qq-native/onebot.js', import.meta.url));
 const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
 await once(server, 'listening');
@@ -25,4 +32,4 @@ try {
   await bridge.stop();
   await new Promise(resolve => server.close(resolve));
 }
-process.stdout.write('Packed plugin entry and native OneBot QQ connection passed without external QQ SDK.\n');
+process.stdout.write('Packed plugin entry, CfC weights and native OneBot QQ connection passed without external QQ SDK.\n');

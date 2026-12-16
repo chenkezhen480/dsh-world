@@ -1,3 +1,4 @@
+import type { DreamFeedback } from '../cfc/dream.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
@@ -35,6 +36,10 @@ export interface ConsoleSources {
 export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
+  cfcClue?(ref: string, expiresMinutes: number): boolean;
+  cfcRollback?(): boolean;
+  cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall'; deliveredAt: string }[];
+  cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
   restoreCompactionPreset(): Promise<void>;
@@ -112,6 +117,31 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
+    case '/console/cfc/clue': {
+      if (!actions.cfcClue) return { status: 404, body: { error: 'CfC 主动回忆未开启' } };
+      const ref = body?.ref, expiresMinutes = body?.expiresMinutes ?? 60;
+      if (typeof ref !== 'string' || !ref.trim() || ref.length > 300 || typeof expiresMinutes !== 'number'
+        || !Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 1440) return bad('需要有版本的聊天引用和 1–1440 分钟有效期');
+      return actions.cfcClue(ref, expiresMinutes) ? ok() : { status: 409, body: { error: '线索不可见、已被使用或世界未运行' } };
+    }
+    case '/console/cfc/rollback':
+      if (!actions.cfcRollback) return { status: 404, body: { error: 'CfC 夜训未开启' } };
+      return actions.cfcRollback() ? ok() : { status: 409, body: { error: '世界未空闲或没有可回滚的权重' } };
+    case '/console/cfc/feedback': {
+      if (!actions.cfcFeedback) return { status: 404, body: { error: 'CfC 夜训未开启' } };
+      if (typeof body?.deliveryId !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.deliveryId)) return bad('需要准确的 CfC 投递编号');
+      const axis = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1;
+      const outcome = body.outcome;
+      if (outcome !== 'welcomed' && outcome !== 'rejected' && outcome !== 'correction') return bad('反馈类型无效');
+      const { valence, arousal } = body;
+      if (outcome === 'correction' && ((!axis(valence) && !axis(arousal)) ||
+          (valence !== undefined && !axis(valence)) || (arousal !== undefined && !axis(arousal)))) return bad('至少要给出一个 -1 到 1 的有效校正值');
+      if (outcome !== 'correction' && (valence !== undefined || arousal !== undefined)) return bad('只有人工校正能携带数值');
+      const accepted = actions.cfcFeedback(body.deliveryId, outcome === 'correction'
+        ? { source: 'human-correction', outcome, ...(axis(valence) && { valence }), ...(axis(arousal) && { arousal }) }
+        : { source: 'partner', outcome });
+      return accepted ? ok() : { status: 409, body: { error: '这条投递不可归因、已登记或世界未运行' } };
+    }
     case '/console/apply-home':
     case '/console/compact-home': {
       const refused = actions.applyHome(path === '/console/apply-home' ? 'apply' : 'compact');
@@ -238,6 +268,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
+    case '/console/cfc/feedback': return actions.cfcFeedbackTargets ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
     case '/console/activity': return ok(sources.activity(url.searchParams.get('day') ?? '', url.searchParams.get('outside') === '1'));
     case '/console/diary': {
@@ -273,7 +304,7 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
           if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res, peer);
-          if (method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) {
+          if ((method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) || url.pathname === prefix + '/console/cfc/feedback' || url.pathname === prefix + '/console/cfc/clue' || url.pathname === prefix + '/console/cfc/rollback') {
             const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);
           }

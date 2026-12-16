@@ -1584,6 +1584,22 @@ export function createQqNativeModule(deps: {
     status,
     launchClient,
     currentOwner: () => settings().ownerQQ,
+    cfcAvailable(target: string) {
+      const config = settings();
+      return !!target && target === config.ownerQQ && config.allowPrivate.includes(target)
+        && canDeliver({ kind: 'private', target, source: 'own' }) && client?.getState() === 'online';
+    },
+    async cfcSend(target: string, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'> {
+      const config = settings();
+      if (signal.aborted) return 'cancelled';
+      if (!target || target !== config.ownerQQ || !config.allowPrivate.includes(target) || !canDeliver({ kind: 'private', target, source: 'own' })
+        || client?.getState() !== 'online' || !text.trim() || [...text].length > 1800) return 'failed';
+      // This route is text-only; ambiguous OneBot outcomes must not reach the ordinary retry queue.
+      try {
+        const result = await sendNow({ kind: 'private', target, source: 'own', parts: [{ type: 'text', text }] });
+        return result ? 'sent' : 'unknown';
+      } catch (error) { return error instanceof OneBotApiError ? 'failed' : 'unknown'; }
+    },
     bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
     groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {

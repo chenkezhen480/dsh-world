@@ -55,7 +55,7 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   return { items, total: report.total };
 }
 
-export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void>; cfcReceipt?(receipt: WechatReceipt, target: string): void; cfcAllowed?(id: string, target: string): boolean }) {
   const worldId = deps.worldId ?? 'default';
   const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
@@ -175,6 +175,9 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
     }
   }
   return {
+    cfcAvailable: sending.cfcAvailable,
+    cfcSend: sending.cfcSend,
+    cfcProof: sending.cfcProof,
     groupSpokeSince: (now: Date, since: number) => !stopped && accountState === 'online' && presence.spokeSince(now, since),
     elsewhere: { look: session => deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'wechat') ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },

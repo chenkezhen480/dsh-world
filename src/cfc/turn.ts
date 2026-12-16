@@ -1,0 +1,152 @@
+import type { AffectEventV3, PureTSSemanticVAHead } from './engine.ts';
+import type { ActivePoint } from './lifecycle.ts';
+import { activeContext } from './mood.ts';
+
+// Supply this contract at the model boundary. Never use a provider's reasoning channel.
+export const roleInstruction = [
+  '请在同一次请求中生成角色对外说的话和一句角色感受，按指定 JSON 结构返回。',
+  'reply 是对方能看到的正文。如果这次选择沉默，填 null，并将 expectsReply 设为 false。',
+  'innerVoice 是此刻角色本人的简短情绪独白，用第一人称写感受及缘由，最多 64 个字。',
+  '不要写推理过程、行动计划、工具指令、评分或对方的隐私原文。不要重复旧独白。',
+  'expectsReply 表示发出这句话后是否真的在等对方接话。引用和反问里的问号不代表期待。',
+  '只输出 reply、innerVoice、expectsReply 三个字段。',
+].join('\n');
+
+export const roleSchema = {
+  type: 'object', additionalProperties: false, required: ['reply', 'innerVoice', 'expectsReply'],
+  properties: {
+    reply: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }] },
+    innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
+    expectsReply: { type: 'boolean' },
+  },
+} as const;
+
+export function parseRole(raw: unknown) {
+  if (typeof raw !== 'object' || !raw || Array.isArray(raw)) throw new TypeError('角色输出格式无效');
+  const { reply, innerVoice, expectsReply } = raw as Record<string, unknown>;
+  if (Object.keys(raw).length !== roleSchema.required.length ||
+      !roleSchema.required.every(key => Object.hasOwn(raw, key)) ||
+      (reply !== null && (typeof reply !== 'string' || !reply.trim())) ||
+      typeof innerVoice !== 'string' || !innerVoice.trim() ||
+      [...innerVoice].length > roleSchema.properties.innerVoice.maxLength ||
+      typeof expectsReply !== 'boolean' || (reply === null && expectsReply)) {
+    throw new TypeError('角色字段无效，禁止转发原始响应');
+  }
+  return { reply: reply?.trim() ?? null, innerVoice: innerVoice.replace(/\s+/gu, ' ').trim(), expectsReply };
+}
+
+type Binding = {
+  worldId: string; homeSessionId: string; conversationId: string;
+  turnId: string; revision: number;
+};
+export type Turn = Binding & (
+  | { kind: 'chat'; userText: string; intent?: 'busy' | 'closed' }
+  | { kind: 'followup'; triggerId: string; origin: ActivePoint }
+  | { kind: 'recall'; triggerId: string; clueId: string; origin: ActivePoint }
+);
+
+export type Pulse = ReturnType<PureTSSemanticVAHead['predictVA']>;
+type ScoringBase = {
+  head: Pick<PureTSSemanticVAHead, 'formatForEmbedding' | 'predictVA'>;
+  dimension: number;
+  reportEmbeddingFailure(): void;
+};
+export type Scoring = ScoringBase & (
+  | { embed(text: string): Promise<number[]> }
+  | { embedPair(prev: string, curr: string): Promise<number[]> }
+);
+
+// Only the visible field belongs on the public channel.
+// Keep this object private and short-lived. Do not serialize it into messages or logs.
+export interface Prepared {
+  visible: string | null;
+  feeling: string;
+  expectsReply: boolean;
+  pulse?: Pulse;
+}
+
+export async function prepareTurn(turn: Turn, raw: unknown, scoring: Scoring): Promise<Prepared> {
+  if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
+      (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
+    throw new Error('交接与推演点不匹配');
+  }
+  const { reply, innerVoice, expectsReply } = parseRole(raw);
+  const result: Prepared = {
+    visible: reply, feeling: innerVoice,
+    expectsReply: turn.kind === 'chat' && turn.intent ? false : expectsReply,
+  };
+  // No real partner input, no expression: do not feed a silent self-generated thought back.
+  if (turn.kind !== 'chat' && reply === null) return result;
+  const prev = turn.kind === 'chat' ? turn.userText : activeContext(turn.origin);
+  try {
+    const vector = 'embedPair' in scoring
+      ? await scoring.embedPair(prev, innerVoice)
+      : await scoring.embed(scoring.head.formatForEmbedding(prev, innerVoice));
+    const slice = vector.slice(0, scoring.dimension);
+    if (slice.length !== scoring.dimension || !slice.every(Number.isFinite) || Math.hypot(...slice) < 1e-12) {
+      throw new RangeError('向量无效');
+    }
+    const pulse = scoring.head.predictVA(slice);
+    if (![pulse.pulse_v, pulse.pulse_a].every(n => Number.isFinite(n) && Math.abs(n) <= 1)) {
+      throw new RangeError('情绪脉冲无效');
+    }
+    result.pulse = pulse;
+  } catch {
+    // The provider's exception may include prompt text. Report the failure without the payload.
+    scoring.reportEmbeddingFailure();
+  }
+  return result;
+}
+
+// No raw user text, reply or innerVoice in the pending receipt record.
+export type Pending = Binding & {
+  kind: Turn['kind']; triggerId?: string; clueId?: string; intent?: 'busy' | 'closed';
+  messageId: string | null; expectsReply: boolean; pulse?: Pulse;
+};
+
+export function bindDelivery(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, messageId: string | null): Pending {
+  if ((prepared.visible === null) !== (messageId === null) || messageId?.trim() === '') {
+    throw new Error('投递编号与正文不匹配');
+  }
+  const { worldId, homeSessionId, conversationId, turnId, revision, kind } = turn;
+  return {
+    worldId, homeSessionId, conversationId, turnId, revision, kind, messageId,
+    expectsReply: prepared.expectsReply, pulse: prepared.pulse,
+    ...(turn.kind === 'chat' ? { intent: turn.intent } : { triggerId: turn.triggerId }),
+    ...(turn.kind === 'recall' ? { clueId: turn.clueId } : {}),
+  };
+}
+
+export type Receipt = Binding & {
+  triggerId?: string; messageId: string | null;
+  status: 'sent' | 'silent' | 'failed' | 'cancelled' | 'unknown';
+  ts: string;
+};
+export type Settlement =
+  | { kind: 'ignore' | 'hold' }
+  | { kind: 'close'; event?: AffectEventV3 };
+
+// Pure reducer. Read pending, resolve, apply event and remove pending in the same host transaction.
+// A missing record means a duplicate or expired receipt. Never guess the current clue ID.
+export function settle(p: Pending | undefined, receipt: Receipt, currentRevision: number): Settlement {
+  if (!p || p.revision !== currentRevision || p.revision !== receipt.revision ||
+      p.worldId !== receipt.worldId || p.homeSessionId !== receipt.homeSessionId ||
+      p.conversationId !== receipt.conversationId || p.turnId !== receipt.turnId ||
+      p.triggerId !== receipt.triggerId || p.messageId !== receipt.messageId ||
+      (receipt.status === 'silent') !== (p.messageId === null)) return { kind: 'ignore' };
+  if (receipt.status === 'unknown') return { kind: 'hold' };
+  const ts = receipt.ts;
+  if (!Number.isFinite(Date.parse(ts)) || !/(Z|[+-]\d\d:\d\d)$/.test(ts)) throw new RangeError('回执时间无效');
+  if (p.kind === 'chat') {
+    const type = p.intent === 'busy' ? 'partner_declared_busy' : p.intent === 'closed' ? 'calm_chat_closed'
+      : receipt.status === 'sent' && p.expectsReply ? 'self_emotional_hook' : 'partner_reply';
+    // No embedding: preserve the factual event without inventing a warm partner reply.
+    const pulse = p.pulse ?? { pulse_v: 0, pulse_a: 0 };
+    return { kind: 'close', event: { ts, type, ...pulse } };
+  }
+  if (receipt.status !== 'sent') return { kind: 'close' };
+  const common = { ts, ...p.pulse, expectsReply: p.expectsReply };
+  if (p.kind === 'followup') return { kind: 'close', event: { ...common, type: 'self_followup_sent' } };
+  if (!p.clueId) throw new Error('缺少原始线索编号');
+  return { kind: 'close', event: { ...common, type: 'clue_handed_off', clue_id: p.clueId } };
+}

@@ -1,3 +1,9 @@
+import { roomDeliveryProof } from './cfc/roomProof.ts';
+import { formatLocalTime } from './timeContext.ts';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { createLockedDshPrivateHost } from './cfc/privateOutput.ts';
+import { createWorldCfc } from './cfc/world.ts';
+import { cfcPartnerInput } from './cfc/partnerInput.ts';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 // DSH's HMR reconciles the profile once at every start and drops, as failed imports, the profile modules whose import
@@ -80,6 +86,17 @@ export const Config = z.object({
   // Only a profile-level stock row can be switched automatically. Session presets own their compaction.
   replaceCompaction: z.boolean().default(true),
   life: z.boolean().default(true), diaryDir: z.string(), fallbackWakeTime: z.string().pattern(CLOCK_TIME).default('09:00'),
+  cfc: z.object({
+    enabled: z.boolean().default(false),
+    observeOnly: z.boolean().default(true),
+    moodPrompt: z.boolean().default(false),
+    innerVoice: z.boolean().default(false),
+    privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
+    embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }),
+    proactive: z.boolean().default(false),
+    proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
+    dream: z.object({ enabled: z.boolean().default(false) }),
+  }),
   selfFile: z.string(),
   selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入系统提示词的最大字符数'),
   wikiCatalogMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_WIKI_CATALOG_MAX_CHARS).description('「认识目录」读入会话记忆的最大字符数'),
@@ -219,6 +236,44 @@ export function apply(ctx: Context, config: Config): void {
     try { const current = createLifeStore(worldDir, config.timeZone); current.read(); return current; }
     catch (error) { faults.set('life', `生活线没能启动：${errorText(error)}`); ctx.logger.error(error); return undefined; }
   })();
+  let cfcAlarm: Parameters<typeof createWorldCfc>[0]['alarm'] = () => ({});
+  const cfcConfig = config.cfc;
+  const cfcRoute = cfcConfig?.privateRoute;
+  const cfcHost = cfcConfig?.enabled && cfcConfig.observeOnly === false && cfcConfig.innerVoice && cfcRoute?.audited && cfcRoute.provider && cfcRoute.model && cfcConfig.embedding?.modelPath && !config.bridge
+    ? createLockedDshPrivateHost(ctx.llm, (provider, model) => provider === cfcRoute.provider && model === cfcRoute.model, { finalOnly: cfcRoute.finalOnly })
+    : undefined;
+  let cfcWake: NonNullable<Parameters<typeof createWorldCfc>[0]['proactive']> = () => undefined;
+  let cfcDreamIdle = () => false;
+  let cfcExternalProof: NonNullable<Parameters<typeof createWorldCfc>[0]['proof']> = () => undefined;
+  const cfc = cfcConfig?.enabled && lifeStore ? createWorldCfc({
+    worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: cfcConfig.observeOnly !== false, moodPrompt: cfcConfig.moodPrompt === true,
+    alarm: ts => cfcAlarm(ts),
+    role: cfcHost ? cfcConfig.embedding : undefined,
+    proactive: cfcHost && cfcRoute?.finalOnly && cfcConfig.proactive ? () => cfcWake() : undefined,
+    dreamIdle: cfcConfig.dream?.enabled ? () => cfcDreamIdle() : undefined,
+    clue(ref) {
+      try {
+        const session = store.memory.refSession(ref);
+        if (!session || !archiveSession(session) || store.channelType(session) === 'group') return;
+        const item = store.memory.read(ref, archiveSession);
+        if (item.origin?.conversationType === 'group') return;
+        const excerpt = item.content.split(/\r?\n/).filter(line => !/^\s*\{"type":"(?:image|file)","attachment":/.test(line)).join(' ').trim();
+        return [...excerpt].slice(0, 160).join('') || undefined;
+      } catch { return undefined; }
+    },
+    proof(route) {
+      if (route.channel !== 'room') return cfcExternalProof(route);
+      const agent = ctx.agents.list().find(candidate => candidate.id === route.target);
+      if (!agent || !isHome(agent.id) || !inWorldSession(agent.session)) return;
+      const found = roomDeliveryProof(agent.session, route);
+      return found && { status: found.status, ts: formatLocalTime(new Date(found.at), config.timeZone) };
+    },
+    fault: op => faults.set('cfc', `CfC 心境时钟异常（${op}），不影响生活线。`),
+  }) : undefined;
+  if (cfcConfig?.enabled && !lifeStore) faults.set('cfc', 'CfC 需要已启用的生活线。');
+  if (cfc && cfcConfig?.innerVoice && !cfcHost) faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、本地向量模型和支持的 DSH 版本；启用旧阳台时不接管。');
+  if (cfc && cfcConfig?.proactive && !(cfcHost && cfcRoute?.finalOnly)) faults.set('cfc-proactive', 'CfC 主动接话需要已审核的无工具模型出口。');
   const storedHome = () => lifeStore?.read().homeSessionId;
   let isHome: (sessionId: string) => boolean = id => id === storedHome();
   /** Her alarm right now, told to every world session's first step; nothing while her life line is not running. */
@@ -245,7 +300,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, memory: memoryService, recallTriggers: createRecallTriggers(join(worldDir, 'memory-triggers.json')), notes, elsewhere, partnerAccounts, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, memory: memoryService, recallTriggers: createRecallTriggers(join(worldDir, 'memory-triggers.json')), notes, elsewhere, partnerAccounts, cfc, cfcHost, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -284,10 +339,18 @@ export function apply(ctx: Context, config: Config): void {
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
     let life: LifeRuntime | undefined;
+    const cfcArrivals = new Set<string>();
     lifeCtx.effect(() => lifeCtx.on('agent/inbox/inserted', ({ agent, message }) => {
-      if (!life || !power.running() || !directPartnerInput(message.source) || !inWorldSession(agent.session)) return;
+      if (!life || !power.running() || !inWorldSession(agent.session)) return;
       const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      life.contact?.receive(undefined, text, Date.now());
+      if (cfc && text.trim() && store.channelType(agent.id) !== 'group' && cfcPartnerInput(agent.id, message.source, { isHome: life.isHome, partnerAccounts })) {
+        const key = JSON.stringify([agent.id, message.id]);
+        if (!cfcArrivals.has(key) && cfc.partnerArrived()) {
+          cfcArrivals.add(key);
+          if (cfcArrivals.size > 128) cfcArrivals.delete(cfcArrivals.values().next().value!);
+        }
+      }
+      if (directPartnerInput(message.source)) life.contact?.receive(undefined, text, Date.now());
     }), 'dsh-world partner input');
     lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
@@ -459,6 +522,8 @@ export function apply(ctx: Context, config: Config): void {
         partnerMessage(identity, text, sentAt) {
           if (life === current) current.contact?.receive(identity, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
         },
+        cfcAllowed(id, target) { return cfc?.channelMayQueue('wechat', id, target) === true; },
+        cfcReceipt(receipt, target) { cfc?.channelReceipt('wechat', receipt.id, target, receipt.status === 'uncertain' ? 'unknown' : receipt.status); },
         async receipt(receipt) {
           await recorder.receipt(receipt);
           if (life === current) current.contact?.wechatReceipt(receipt.id, receipt.status, Date.now());
@@ -546,7 +611,7 @@ export function apply(ctx: Context, config: Config): void {
       try {
         await lifeStop;
         if (disposed || hostAbort.signal.aborted) return;
-        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, memoryFlash, reviewContext: () => memoryService.wiki.gaps(),
+        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, memoryFlash, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), archived: () => store.latestPartnerMessage(partnerAccounts(), new Date()), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           reviewConversations: (from, to, present, homeSessionId) => formatReviewConversations(memoryService.conversationsBetween(from, to), {
@@ -558,7 +623,48 @@ export function apply(ctx: Context, config: Config): void {
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
           }),
           toolCatalog, homeTools: { tools: () => cottage?.tools() ?? [], computer: agent => computer?.tools(agent) ?? [], listen: () => senses.tools(), revision: () => `${computer?.revision() ?? 'off'}|${cottage ? 'cottage' : 'off'}|${senses.revision()}` }, afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); } });
-        life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState;
+        life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState; cfcAlarm = runtime.cfcAlarm;
+        const hasRealQueuedInput = (agent: Agent) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => message.source.kind === 'user');
+        cfcExternalProof = route => {
+          const status = route.channel === 'wechat' ? wechat?.cfcProof(route.transportId, route.target) : undefined;
+          return status && { status, ts: formatLocalTime(new Date(), config.timeZone) };
+        };
+        cfcWake = () => {
+          const home = runtime.snapshot().homeSessionId;
+          const agent = home && lifeCtx.agents.list().find(value => value.id === home);
+          if (!agent || life !== runtime || !power.running() || !runtime.isHome(agent.id) || !inWorldSession(agent.session) || store.channelType(agent.id) === 'group') return;
+          const channel = cfcConfig?.proactiveChannel ?? 'room';
+          const target = channel === 'qq' ? qqNative?.currentOwner() : channel === 'wechat' ? power.wechatPartner() : undefined;
+          const available = () => channel === 'room' || !!target && (channel === 'qq'
+            ? qqNative?.cfcAvailable(target) === true
+            : power.wechatPartner() === target && wechat?.cfcAvailable(target) === true);
+          if (!available()) return;
+          const allow = (atDispatch: boolean) => available() && life === runtime && power.running() && runtime.isHome(agent.id) && inWorldSession(agent.session)
+            && store.channelType(agent.id) !== 'group' && !hasRealQueuedInput(agent) && (atDispatch || agent.status === 'idle') && runtime.cfcCanWake();
+          return {
+            homeSessionId: agent.id, allow,
+            ...(target && channel !== 'room' && { outlet: {
+              channel, target,
+              async send(route, text, signal) {
+                if (!available()) return 'failed';
+                if (channel === 'qq') return await qqNative?.cfcSend(target, text, signal) ?? 'failed';
+                await lifeCtx.sessions.flush(agent.session);
+                return wechat?.cfcSend(route.transportId, target, agent.id, text, signal) ?? 'failed';
+              },
+            } }),
+            enqueue(triggerId, prompt) {
+              if (!allow(false)) return false;
+              agent.followup(createUserMessage({ source: { kind: 'dsh-world-cfc-trigger', worldId, sessionId: agent.id, triggerId },
+                content: [{ type: 'text', text: prompt }] }));
+              return true;
+            },
+          };
+        };
+        cfcDreamIdle = () => {
+          const id = runtime.snapshot().homeSessionId;
+          const agent = id && lifeCtx.agents.list().find(value => value.id === id);
+          return life === runtime && power.running() && !!agent && agent.status === 'idle' && !hasRealQueuedInput(agent) && runtime.cfcCanWake();
+        };
         if (config.bridge) {
           const outlets = config.outlets.map(outlet => createOutlet(outlet, () => host.origin()));
           bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
@@ -578,6 +684,10 @@ export function apply(ctx: Context, config: Config): void {
       } catch (error) { await failed(error); }
     }
     function stopLife(): Promise<void> {
+      cfc?.stop();
+      cfcArrivals.clear();
+      cfcAlarm = () => ({});
+      cfcWake = () => undefined; cfcDreamIdle = () => false; cfcExternalProof = () => undefined;
       isHome = id => id === storedHome();
       alarmState = () => undefined;
       stopWorldInbox();
@@ -617,6 +727,10 @@ export function apply(ctx: Context, config: Config): void {
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
+      cfcClue: cfcHost && cfcConfig?.proactive ? (ref, minutes) => cfc?.seedClue(ref, minutes) === true : undefined,
+      cfcRollback: cfcConfig?.dream?.enabled ? () => cfc?.rollbackDream() === true : undefined,
+      cfcFeedbackTargets: cfcConfig?.dream?.enabled ? () => cfc?.dreamTargets() ?? [] : undefined,
+      cfcFeedback: cfcConfig?.dream?.enabled ? (id, value) => cfc?.recordDreamFeedback(id, value) === true : undefined,
       applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
       restoreCompactionPreset: () => editProfile(async () => {
         const dir = profileDir();
