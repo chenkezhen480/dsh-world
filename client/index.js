@@ -1282,7 +1282,15 @@
         return '正在安装' + (env.stage ? ' · ' + env.stage : '') + pct
       }
       if (env.status === 'checking') return '检查环境中'
-      if (cfc.running) return '运行中'
+      if (cfc.running) {
+        var st = cfc.state
+        if (st && typeof st.valence === 'number' && typeof st.arousal === 'number') {
+          var signed = function (n) { return Math.abs(n) < 0.005 ? '+0.00' : (n > 0 ? '+' : '') + Number(n).toFixed(2) }
+          return (st.moodLabel || '运行中') + ' · V ' + signed(st.valence) + ' · A ' + signed(st.arousal)
+            + ' · 追问 ' + Number(st.followupUrge || 0).toFixed(2) + ' · 回忆 ' + Number(st.recallUrge || 0).toFixed(2)
+        }
+        return '运行中'
+      }
       if (env.status === 'failed') return '环境未就绪：' + (env.error || '检查或安装失败')
       if (!cfc.available) return '不可用：' + (cfc.reason || '未满足运行条件')
       if (env.status !== 'ready') return '未安装环境'

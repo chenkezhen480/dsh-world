@@ -1,3 +1,4 @@
+import { moodLabelZh } from '../../cfc/mood.ts';
 import { createLockedDshPrivateHost, type CfcPrivateHost } from '../../cfc/privateOutput.ts';
 import { createWorldCfc, type WorldCfc } from '../../cfc/world.ts';
 import type { Faults } from '../../faults.ts';
@@ -8,6 +9,15 @@ import type { CfcEnvSnapshot, CfcInstaller } from './installer.ts';
 type WorldSwitch = ReturnType<typeof createWorldSwitch>;
 type CfcOptions = Parameters<typeof createWorldCfc>[0];
 
+export interface CfcLiveStateView {
+  moodLabel: string;
+  valence: number;
+  arousal: number;
+  followupUrge: number;
+  recallUrge: number;
+  ts: string;
+}
+
 export interface CfcSnapshotView {
   enabled: boolean;
   running: boolean;
@@ -17,6 +27,7 @@ export interface CfcSnapshotView {
   followupThreshold: number;
   recallThreshold: number;
   route?: { provider?: string; model?: string };
+  state?: CfcLiveStateView;
   env: CfcEnvSnapshot;
 }
 
@@ -215,6 +226,8 @@ export function createWorldCfcController(deps: {
       const avail = availability();
       const legRoute = isLegacyCustom() ? deps.legacyConfig?.privateRoute : undefined;
       const route = legRoute?.provider && legRoute.model ? { provider: legRoute.provider, model: legRoute.model } : deps.homeRoute();
+      const clockSnap = running && active ? active.snapshot() : undefined;
+      const point = clockSnap && 'current' in clockSnap ? clockSnap.current : undefined;
       return {
         enabled: sw.enabled,
         running: Boolean(running && active),
@@ -224,6 +237,16 @@ export function createWorldCfcController(deps: {
         followupThreshold: sw.followupThreshold,
         recallThreshold: sw.recallThreshold,
         ...(route?.provider || route?.model ? { route } : {}),
+        ...(point ? {
+          state: {
+            moodLabel: moodLabelZh(point.mood_label),
+            valence: point.valence,
+            arousal: point.arousal,
+            followupUrge: point.followup_urge,
+            recallUrge: point.recall_urge,
+            ts: point.ts,
+          },
+        } : {}),
         env,
       };
     },

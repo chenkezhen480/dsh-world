@@ -22,6 +22,10 @@ const moods: Record<string, string> = {
   quiet_pout: '委屈，想安静一会儿', restless: '坐不住', low_energy: '有些疲倦',
 };
 
+export function moodLabelZh(label: string): string {
+  return moods[label] ?? label;
+}
+
 // Wording bands only. Never use these thresholds to grant a wake.
 export const wording = { neutral: 0.14, noticeable: 0.35, strong: 0.7, trend: 0.08 };
 

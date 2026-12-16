@@ -1307,3 +1307,34 @@ test('Overview renders dayPlan under 今日安排 inside Home card instead of a 
   }));
   assert.match(noPlanText, /今日安排—/);
 });
+
+test('Health displays concrete VA-CfC live coordinates when cfc.state is present', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { Health: unknown };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const shown = text(react.createElement(tested.Health as never, {
+    faults: [], running: true,
+    cfc: {
+      enabled: true, running: true, audited: true, available: true,
+      followupThreshold: 0.45, recallThreshold: 0.45,
+      env: { status: 'ready', sharedDir: '/shared/cfc' },
+      state: { moodLabel: '平静', valence: 0.1234, arousal: -0.0512, followupUrge: 0.2345, recallUrge: 0.041, ts: '2026-12-16T14:00:00+09:00' },
+    },
+  }));
+  assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 追问 0\.23 · 回忆 0\.04/);
+});

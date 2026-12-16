@@ -158,9 +158,17 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
   assert.equal(ctrl.host?.supports('deepseek', 'deepseek-chat'), true);
   assert.equal(ctrl.host?.supports('other', 'm'), false);
   ctrl.cfc.partnerArrived();
+  const liveSnap = ctrl.snapshot(true);
+  assert.ok(liveSnap.state);
+  assert.equal(typeof liveSnap.state.valence, 'number');
+  assert.equal(typeof liveSnap.state.arousal, 'number');
+  assert.equal(typeof liveSnap.state.followupUrge, 'number');
+  assert.equal(typeof liveSnap.state.recallUrge, 'number');
+  assert.ok(liveSnap.state.moodLabel.length > 0 && liveSnap.state.ts.length > 0);
   const file = join(dir, 'cfc', 'state.json');
   assert.equal(existsSync(file), true);
   assert.equal(ctrl.toggle({ enabled: false }, true), undefined);
+  assert.equal(ctrl.snapshot(true).state, undefined);
   assert.equal(ctrl.hostActive(), false);
   assert.ok(JSON.parse(readFileSync(file, 'utf8')).checkpoint.stoppedAt);
   assert.equal(ctrl.toggle({ enabled: true }, true), undefined);
