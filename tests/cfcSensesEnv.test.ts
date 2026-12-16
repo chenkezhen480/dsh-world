@@ -267,3 +267,48 @@ test('downloadToFile resets stall timeout per chunk, rejects stream/stall errors
   assert.ok(iIsolated);
   assert.ok(paths);
 });
+
+test('extractBinaryFromWheel extracts uv executable from deflated wheel without unzip or powershell', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-whl-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { deflateRawSync } = await import('node:zlib');
+  const { extractBinaryFromWheel } = await import('../src/senses/cfc/installer.ts');
+
+  const name = Buffer.from('uv-0.1/uv.data/scripts/uv', 'utf8');
+  const raw = Buffer.from('#!/bin/sh\necho uv-ok\n', 'utf8');
+  const comp = deflateRawSync(raw);
+
+  const lfh = Buffer.alloc(30 + name.length);
+  lfh.writeUInt32LE(0x04034b50, 0);
+  lfh.writeUInt16LE(20, 4);
+  lfh.writeUInt16LE(8, 8);
+  lfh.writeUInt32LE(comp.length, 18);
+  lfh.writeUInt32LE(raw.length, 22);
+  lfh.writeUInt16LE(name.length, 26);
+  name.copy(lfh, 30);
+
+  const cdh = Buffer.alloc(46 + name.length);
+  cdh.writeUInt32LE(0x02014b50, 0);
+  cdh.writeUInt16LE(20, 4);
+  cdh.writeUInt16LE(20, 6);
+  cdh.writeUInt16LE(8, 10);
+  cdh.writeUInt32LE(comp.length, 20);
+  cdh.writeUInt32LE(raw.length, 24);
+  cdh.writeUInt16LE(name.length, 28);
+  cdh.writeUInt32LE(0, 42);
+  name.copy(cdh, 46);
+
+  const cdOffset = lfh.length + comp.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cdh.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  const whlPath = join(root, 'uv.whl');
+  const outPath = join(root, 'uv-bin');
+  writeFileSync(whlPath, Buffer.concat([lfh, comp, cdh, eocd]));
+  await extractBinaryFromWheel(whlPath, 'uv', outPath);
+  assert.equal(readFileSync(outPath).equals(raw), true);
+});

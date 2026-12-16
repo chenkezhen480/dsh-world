@@ -1,7 +1,7 @@
-import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { quotePowerShell } from '../../powershell.ts';
+import { inflateRawSync } from 'node:zlib';
 import { detectSystemPython, probeCfcEnvironment, runCommand, sharedCfcPaths, type ConfiguredCfcPaths, type ExecProbe } from './env.ts';
 import { downloadQwenEmbeddingModel, downloadToFile } from './modelDownload.ts';
 
@@ -49,20 +49,46 @@ function uvPlatformTag(): string {
   return process.arch === 'arm64' ? 'manylinux_2_17_aarch64' : 'manylinux_2_17_x86_64';
 }
 
-function findExecutable(dir: string, exeName: string): string | undefined {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const nested = findExecutable(full, exeName);
-      if (nested) return nested;
-    } else if (entry.name === exeName) {
-      return full;
+export async function extractBinaryFromWheel(wheelFile: string, exeName: string, destFile: string): Promise<void> {
+  const buf = await readFile(wheelFile);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50 && i + 22 + buf.readUInt16LE(i + 20) === buf.length) {
+      eocd = i;
+      break;
     }
   }
+  if (eocd < 0) throw new Error('uv 压缩包格式无效（未找到目录表）');
+  const cdCount = buf.readUInt16LE(eocd + 10);
+  let offset = buf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < cdCount; i++) {
+    if (buf.readUInt32LE(offset) !== 0x02014b50) throw new Error('uv 压缩包目录项损坏');
+    const method = buf.readUInt16LE(offset + 10);
+    const compSize = buf.readUInt32LE(offset + 20);
+    const uncompSize = buf.readUInt32LE(offset + 24);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const localOffset = buf.readUInt32LE(offset + 42);
+    const entryName = buf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+    offset += 46 + nameLen + extraLen + commentLen;
+    if (entryName !== exeName && !entryName.endsWith('/' + exeName)) continue;
+    if (buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('uv 压缩包本地文件头损坏');
+    const dataStart = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28);
+    const payload = buf.subarray(dataStart, dataStart + compSize);
+    const content = method === 0 ? payload : method === 8 ? inflateRawSync(payload) : (() => { throw new Error(`不支持的压缩方式 ${method}`); })();
+    if (content.length !== uncompSize) throw new Error('uv 二进制解压长度不匹配');
+    const tmp = `${destFile}.tmp`;
+    await writeFile(tmp, content);
+    if (process.platform !== 'win32') await chmod(tmp, 0o755);
+    await rename(tmp, destFile);
+    return;
+  }
+  throw new Error('解压 uv 失败，未找到可执行文件');
 }
 
 async function defaultEnsureUv(
-  paths: ReturnType<typeof sharedCfcPaths>, signal: AbortSignal, exec: ExecProbe, fetcher: typeof fetch = fetch,
+  paths: ReturnType<typeof sharedCfcPaths>, signal: AbortSignal, _exec: ExecProbe, fetcher: typeof fetch = fetch,
 ): Promise<string> {
   if (existsSync(paths.uvBin)) return paths.uvBin;
   await mkdir(paths.binDir, { recursive: true });
@@ -81,19 +107,8 @@ async function defaultEnsureUv(
         url: wheel.url, dest: wheelFile, label: 'uv', signal, fetcher,
         connectTimeoutMs: 30_000, stallTimeoutMs: 60_000,
       });
-      const extractDir = join(paths.binDir, 'uv-extract');
-      await rm(extractDir, { recursive: true, force: true });
-      await mkdir(extractDir, { recursive: true });
-      if (process.platform === 'win32') {
-        await exec('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath ${quotePowerShell(wheelFile)} -DestinationPath ${quotePowerShell(extractDir)} -Force`], { signal, timeoutMs: 30_000 });
-      } else {
-        await exec('unzip', ['-o', wheelFile, '-d', extractDir], { signal, timeoutMs: 30_000 });
-      }
-      const found = findExecutable(extractDir, process.platform === 'win32' ? 'uv.exe' : 'uv');
-      if (!found) throw new Error('解压 uv 失败，未找到可执行文件');
-      await rename(found, paths.uvBin);
+      await extractBinaryFromWheel(wheelFile, process.platform === 'win32' ? 'uv.exe' : 'uv', paths.uvBin);
       await rm(wheelFile, { force: true });
-      await rm(extractDir, { recursive: true, force: true });
       return paths.uvBin;
     } catch (error) {
       if (signal.aborted) throw signal.reason;
