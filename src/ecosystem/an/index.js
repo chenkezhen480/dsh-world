@@ -132,8 +132,12 @@ export function apply(ctx, config = {}) {
   function pageText() {
     const file = join(pluginDir, 'web', 'page.html')
     try {
-      const mtime = statSync(file).mtimeMs
-      if (mtime !== pageCache.at) pageCache = { at: mtime, text: readFileSync(file, 'utf8') }
+      const status = join(pluginDir, 'web', 'world-status.js')
+      const mtime = statSync(file).mtimeMs + ':' + statSync(status).mtimeMs
+      if (mtime !== pageCache.at) {
+        const text = readFileSync(file, 'utf8').replace('/* AN_WORLD_STATUS */', () => readFileSync(status, 'utf8'))
+        pageCache = { at: mtime, text }
+      }
       return pageCache.text
     } catch {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'

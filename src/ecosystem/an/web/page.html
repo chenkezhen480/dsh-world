@@ -39,6 +39,20 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
   #app { position: relative; display: flex; flex-direction: column; height: 100%; }
 
+  .world-status {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .world-status button {
+    min-height: 44px; padding: 0 4px; font: inherit; font-size: 13px; background: none;
+    color: var(--text); border: 0; cursor: pointer;
+  }
+  #world-status-refresh { display: flex; flex: 1; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #world-status-label { font-weight: 600; }
+  #world-status-cost { font-variant-numeric: tabular-nums; }
+  #world-status-stop { color: var(--err); font-weight: 600; }
+  #world-status-stop:disabled { opacity: .55; }
+
   /* ── 顶栏 ── */
   header {
     position: relative; z-index: 2; flex: none;
@@ -708,6 +722,15 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     <span class="spacer"></span>
     <span class="hint" id="hint"></span>
   </header>
+
+  <div class="world-status" role="group" aria-label="世界状态">
+    <button type="button" id="world-status-refresh" title="刷新世界状态">
+      <span id="world-status-label" aria-live="polite">读取状态…</span>
+      <span id="world-status-cost"></span>
+      <span aria-hidden="true">↻</span>
+    </button>
+    <button type="button" id="world-status-stop" data-management hidden>停止生活线</button>
+  </div>
 
   <div id="log"></div>
 
@@ -2423,8 +2446,12 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     loadDiary(isoOf(base));
   }
 
-  function postWorld(path, body) {
+  /* AN_WORLD_STATUS */
+  var phoneStatus = bindWorldStatus(selectedWorld, window.fetch, postWorld, toast);
+
+  function postWorld(path, body, signal) {
     return fetch('w/console/' + path, {
+      signal: signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-dsh-world': '1' },
       body: JSON.stringify(body || {})
@@ -2894,7 +2921,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     var on = document.getElementById('s-life').textContent === '开着';
     if (!on && !window.confirm('要把她的生活线开起来吗？（会开始按作息过自己的日子）')) return;
     if (on && !window.confirm('要把她的生活线停掉吗？停了家会话也会跟着收起来。')) return;
-    run(event.target, function () { return postWorld(on ? 'stop' : 'start', {}); }, on ? '生活线停了' : '生活线开了');
+    run(event.target, function () { return postWorld(on ? 'stop' : 'start', {}).finally(phoneStatus.update); }, on ? '生活线停了' : '生活线开了');
   });
 
   document.getElementById('b-budget').addEventListener('click', function (event) {
