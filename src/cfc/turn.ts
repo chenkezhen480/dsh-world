@@ -4,9 +4,10 @@ import { activeContext } from './mood.ts';
 
 // Supply this contract at the model boundary. Never use a provider's reasoning channel.
 export const roleInstruction = [
-  '请在同一次请求中生成角色对外说的话和一句角色感受，按指定 JSON 结构返回。',
-  'reply 是对方能看到的正文。如果这次选择沉默，填 null，并将 expectsReply 设为 false。',
-  'innerVoice 是此刻角色本人的简短情绪独白，用第一人称写感受及缘由，最多 64 个字。',
+  '【系统输出格式要求（覆盖上文的自然对话输出形式）】',
+  '请在同一次请求中生成角色对外说的话和一句角色感受，并将整条响应严格输出为单个合法 JSON 对象：必须以 `{` 开头、以 `}` 结尾，禁止在 JSON 前后添加任何正文、问候、解释或 Markdown 代码块。',
+  'reply 是对方能看到的正文（所有要对对方说的话都必须写进 reply 字段，不要写在 JSON 外面）。如果这次选择沉默，填 null，并将 expectsReply 设为 false。',
+  'innerVoice 是此刻角色本人的简短情绪独白，用第一人称写感受及缘由，最多 64 个字；不要把 innerVoice 原文照抄进 reply。',
   '不要写推理过程、行动计划、工具指令、评分或对方的隐私原文。不要重复旧独白。',
   'expectsReply 表示发出这句话后是否真的在等对方接话。引用和反问里的问号不代表期待。',
   '只输出 reply、innerVoice、expectsReply 三个字段。',

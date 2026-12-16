@@ -198,3 +198,35 @@ test('explicit final-only mode removes tools for that call, blocks unexpected to
   assert.equal(calls, 3);
   assert.equal(ranTool, 1);
 });
+
+test('role instruction overrides plain-text chat framing, accepts single markdown JSON fence, and still rejects surrounding prose', async t => {
+  let turn = 0;
+  const codes: string[] = [];
+  const roles: CfcRoleOutput[] = [];
+  const { ctx, root, errors } = await hostFixture(t, async function* (request) {
+    assert.equal(isolated(request), true);
+    assert.equal(request.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('以 `{` 开头') && b.text.includes('禁止在 JSON 前后'))), true);
+    turn++;
+    if (turn === 1) {
+      yield* textResponse('```json\n' + JSON.stringify({ reply: accepted, innerVoice: privateWords, expectsReply: true }) + '\n```');
+    } else {
+      yield* textResponse('先说一句闲话\n\n' + JSON.stringify({ reply: accepted, innerVoice: privateWords, expectsReply: true }));
+    }
+  });
+  const host = createLockedDshPrivateHost(ctx.llm, () => true);
+  assert.ok(host);
+  const world = new AbortController();
+  ctx.on('llm/stream', (request, next) => streamCfcPrivateOutput(request, next, host, () => ({
+    signal: world.signal, current: () => !world.signal.aborted, onRole: role => { roles.push(role); },
+  }), code => { codes.push(code); }));
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('fence-and-prose'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(user('包裹在代码块里')); await agent.whenIdle();
+  agent.followup(user('前面夹带正文')); await agent.whenIdle();
+  await ctx.sessionPersistence.flush();
+  assert.deepEqual(roles, [{ reply: accepted, innerVoice: privateWords, expectsReply: true }]);
+  assert.deepEqual(codes, ['output']);
+  assert.equal(errors.length, 1);
+  const persisted = await jsonl(root);
+  assert.ok(persisted.includes(accepted));
+  for (const forbidden of [privateWords, '```', '先说一句闲话']) assert.ok(!persisted.includes(forbidden), forbidden);
+});

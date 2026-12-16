@@ -66,8 +66,15 @@ const aborted = (): StreamChunk => ({ type: 'finish', reason: {
   kind: 'aborted', failure: { code: 'ABORTED', message: 'CfC 角色回合已过期，没有转发原始内容。' },
 } });
 
+function unwrapPrivateJson(raw: string): string {
+  const trimmed = raw.trim();
+  // Strip only one outer Markdown code fence wrapping the whole payload; surrounding prose must still fail JSON.parse.
+  const fenced = /^```(?:json)?(?:\s+|(?=\{))([\s\S]*?)\s*```$/i.exec(trimmed);
+  return fenced ? fenced[1]!.trim() : trimmed;
+}
+
 function normalizedPrivateResult(assembler: BlockAssembler): CfcRoleOutput {
-  const text = assembler.blocks().map(block => block.type === 'text' ? block.text : '').join('');
+  const text = unwrapPrivateJson(assembler.blocks().map(block => block.type === 'text' ? block.text : '').join(''));
   const result = parseRole(JSON.parse(text));
   // An otherwise valid reply must not simply copy the private field verbatim.
   if (result.reply?.replace(/\s+/gu, ' ').includes(result.innerVoice)) throw new Error('private field copied into reply');
