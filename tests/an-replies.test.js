@@ -22,19 +22,20 @@ function open(localStorage) {
   const timers = new Set(), shown = [];
   let clear;
   const ctx = {
-    localStorage, selectedWorld: 'home',
+    localStorage, currentWorld: () => 'scope:home', personName: '星遥',
     setTimeout(fn) { timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     paint(text) { shown.push(text); return {}; },
     window: { confirm: () => true, addEventListener() {} },
-    document: { documentElement: { dataset: { anScope: 'scope' } }, getElementById: () => ({ addEventListener(_, fn) { clear = fn; } }) },
+    document: { getElementById: () => ({ addEventListener(_, fn) { clear = fn; } }) },
     busy: false, reviewRow: null, loadOutbox: () => [],
     toast() {}, log: { replaceChildren() { shown.length = 0; } },
+    chatTools: { updateJump() {} }, showWelcome() {},
   };
   runInNewContext([
-    section('  var scope = document.documentElement.dataset.anScope', '  function hhmm'),
+    section('  var HISTORY_KEY', '  function hhmm'),
     section('  function bubble(', '  function restoreHistory'),
-    section('  function splitSpeech(', '  function notifyAway('),
+    section('  function splitSpeech(', '  // The mobile page'),
     section('  function sayAll(', '  function errorBubble('),
     section("  document.getElementById('b-clear').addEventListener", '  // 表情面板'),
   ].join('\n'), ctx);

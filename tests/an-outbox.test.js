@@ -6,22 +6,21 @@ import { runInNewContext } from 'node:vm';
 const html = readFileSync(new URL('../src/ecosystem/an/web/page.html', import.meta.url), 'utf8');
 const source = html.slice(html.indexOf('  var OUTBOX_PREFIX'), html.indexOf('  var memeData'));
 const storage = () => Object.create({
-  getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }, removeItem(k) { delete this[k]; },
+  getItem(k) { return this[k]; }, setItem(k, v) { this[k] = v; }, removeItem(k) { delete this[k]; },
 });
 function view(localStorage, fetch, poll) {
   const actions = {};
   const ctx = {
     selectedWorld: 'fish', localStorage, fetch, poll, AbortController, setTimeout, clearTimeout,
     busy: false, send: {}, hint: {}, fishState: 'ok', log: {}, input: { value: '', focus() {} },
-    autosize() {}, setFish() {}, toast() {}, crypto: globalThis.crypto,
+    autosize() {}, chatTools: { recoverDraft(text) { ctx.input.value = text; return true; }, updateJump() {} }, setFish() {}, toast() {}, crypto: globalThis.crypto,
     document: { documentElement: { dataset: { anScope: 'connection' } }, createElement: () => ({
       addEventListener(event, callback) { actions[this.textContent] = () => callback({ stopPropagation() {} }); },
     }) },
     bubble: () => ({ parentNode: { remove() {} } }),
     errorBubble: () => ({ parentNode: { remove() {} }, appendChild() {} }),
   };
-  ctx.scope = 'connection:fish';
-  runInNewContext(html.slice(html.indexOf('  var draftKey'), html.indexOf('  function autosize')) + source, ctx);
+  runInNewContext(source, ctx);
   return { ctx, actions };
 }
 test('an never reposts a lost receipt on reopen, including legacy drafts', async () => {
@@ -72,32 +71,22 @@ test('an leaves input intact on overflow and storage failure', () => {
   assert.equal(ctx.loadOutbox().length, 0);
 });
 
-test('an only drops the review copy after reading the draft back', async () => {
+test('an keeps the review copy until draft recovery succeeds', async () => {
   const store = storage();
   const { ctx, actions } = view(store);
   ctx.savePending({ id: 'lost', at: Date.now(), text: '把这封信留下', stage: 'posting' });
   await ctx.flushOutbox();
-  const put = store.setItem;
-  store.setItem = () => { throw Error('quota'); };
+  const restore = ctx.chatTools.recoverDraft;
+  ctx.chatTools.recoverDraft = () => false;
   actions['放回输入框']();
   assert.equal(ctx.input.value, '');
   assert.equal(view(store).ctx.loadOutbox()[0].text, '把这封信留下');
-  store.setItem = () => {};
-  actions['放回输入框']();
-  assert.equal(ctx.loadOutbox().length, 1);
-  store.setItem = put;
-  store.setItem(ctx.draftKey, '另一页');
-  actions['放回输入框']();
-  assert.equal(ctx.loadOutbox().length, 1);
-  assert.equal(store.getItem(ctx.draftKey), '另一页');
   let copied;
   ctx.copy = text => { copied = text; };
   actions['复制原文']();
   assert.equal(copied, '把这封信留下');
-  store.removeItem(ctx.draftKey);
+  ctx.chatTools.recoverDraft = restore;
   actions['放回输入框']();
-  const next = view(store).ctx;
-  next.restoreDraft();
-  assert.equal(next.input.value, copied);
-  assert.equal(next.loadOutbox().length, 0);
+  assert.equal(ctx.input.value, copied);
+  assert.equal(view(store).ctx.loadOutbox().length, 0);
 });

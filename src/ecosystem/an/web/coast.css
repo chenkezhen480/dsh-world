@@ -1,0 +1,31 @@
+#app .world-status{padding:0;gap:5px;border:none;background:none}
+#world-status-refresh{flex-direction:column;justify-content:center;align-items:flex-start;gap:0;color:var(--accent);line-height:1.35}
+#world-status-cost{font-size:11px;color:var(--dim)}
+#world-status-stop{background:#fff1e9;color:#9d3f2c;border-radius:14px;min-height:38px;padding:0 9px}
+#app #title{overflow:hidden;white-space:nowrap;min-width:0}
+#app #world-pick{min-width:36px;max-width:16vw}
+#app #dot{cursor:pointer}
+#app #dot img{object-fit:cover;border-radius:50%}
+#app #sea-friend{animation:fishBob 4.5s infinite ease-in-out}
+#app .custom-pet #sea-friend{display:none}
+#app #pet{cursor:pointer}
+#app .shore-links{display:grid;gap:10px}
+.shore-links button,dialog.portrait button{color:var(--accent);background:var(--soft);font-size:15px;min-height:43px;border:0;border-radius:16px;padding:8px}
+dialog.portrait{border:none;margin:auto;background:var(--panel);color:var(--text);border-radius:26px;padding:20px;width:min(90vw,360px);max-height:90dvh;overflow:auto;box-shadow:0 10px 60px #04192140}
+dialog.portrait[open]{display:grid;gap:9px;text-align:center}
+dialog.portrait::backdrop{background:#091f39a6;backdrop-filter:blur(5px)}
+dialog.portrait canvas{margin:auto;width:min(39vw,24dvh,174px);border-radius:50%;background:var(--soft);box-shadow:0 0 0 3px var(--accent-soft);touch-action:none;cursor:move}
+dialog.portrait input{accent-color:var(--accent)}
+dialog.portrait small{color:var(--dim)}
+dialog.portrait button.primary{background:var(--mine);color:white}
+dialog.portrait small:empty{display:none}
+@media(max-width:480px){#app header{gap:5px;padding-inline:10px}#app #hint{display:none}#app header .spacer{flex:1 1 0}#app #title{flex:0 1 auto}}
+@media(max-width:360px){#app #world-status-stop{font-size:12px;padding-inline:5px}#app #world-pick{max-width:42px}#app header{padding-inline:6px;gap:4px}#app #world-status-refresh{font-size:12px}}
+
+#app #title:has(+ #world-pick:not([hidden])){display:none}
+#app #world-pick{max-width:24vw;font-size:15px;font-weight:600;padding:5px 9px}
+#app #title{text-decoration:none}
+@media(max-width:360px){#app #world-pick{max-width:20vw;padding:4px}}
+[data-person],#menu-title,#s-name,.trip-place small,.card-from{overflow-wrap:anywhere;min-width:0}
+#world-pick,.cl-bar [data-person],.trip-any,.trip-go{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trip-where .trip-any{max-width:48%}

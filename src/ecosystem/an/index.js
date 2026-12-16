@@ -132,8 +132,31 @@ export function apply(ctx, config = {}) {
   function pageText() {
     const file = join(pluginDir, 'web', 'page.html')
     try {
-      const mtime = statSync(file).mtimeMs
-      if (mtime !== pageCache.at) pageCache = { at: mtime, text: readFileSync(file, 'utf8') }
+      const parts = {
+        AN_WORLD_STATUS: 'world-status.js',
+        AN_JOURNAL: 'journal.js',
+        AN_JOURNAL_VIEW: 'journal-view.js',
+        AN_JOURNAL_STYLE: 'journal.css',
+        AN_CHAT_TOOLS: 'chat-tools.js', AN_CHAT_CSS: 'chat-tools.css',
+        AN_SHORE_CSS: 'shore.css', AN_COAST_CSS: 'coast.css', AN_POST_CSS: 'post.css',
+        AN_COMPANION_CSS: 'companion.css', AN_TIDE_CSS: 'tide.css',
+        AN_COAST: 'coast.js', AN_PORTRAIT: 'portrait.js', AN_MAP: 'voyage-map.js',
+        AN_JOURNEY_STORE: 'journey-store.js', AN_POST: 'post.js', AN_ART: 'art.js',
+        AN_TIDE: 'tide.js', AN_COMPANION: 'companion.js', AN_KIT: 'companion-kit.js',
+        AN_ATLAS: 'atlas.json', AN_WHALE: 'bobo.glb',
+      }
+      const web = name => join(pluginDir, 'web', name)
+      const hasPet = existsSync(web('pet/idle/000.webp'))
+      const mtime = hasPet + ':' + [file, ...Object.values(parts).map(web)].map(path => statSync(path).mtimeMs).join(':')
+      if (mtime !== pageCache.at) {
+        const text = readFileSync(file, 'utf8')
+          .replace('/* AN_HAS_PET */false', String(hasPet))
+          .replace(/\/\* (AN_[A-Z_]+) \*\//g,
+            (mark, name) => Object.prototype.hasOwnProperty.call(parts, name) ? readFileSync(web(parts[name]), 'utf8') : mark)
+          .replace('/* AN_WHALE */', () => readFileSync(web(parts.AN_WHALE)).toString('base64'))
+          .replace('/* AN_ATLAS */null', () => readFileSync(web(parts.AN_ATLAS), 'utf8').trim())
+        pageCache = { at: mtime, text }
+      }
       return pageCache.text
     } catch {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'

@@ -100,6 +100,16 @@ test('an serves the phone page behind its secret and only streams configured hom
   assert.equal(page.status, 200);
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
   const html = await page.text();
+  assert.match(html, /function editAvatar\(/);
+  assert.match(html, /id="coast"/);
+  assert.doesNotMatch(html, /\/\* AN_[A-Z_]+ \*\//);
+  const client = html.split('<script>').at(-1).split('</script>')[0];
+  assert.doesNotThrow(() => new Function(client));
+  assert.match(html, /function bindWorldStatus\(/);
+  assert.match(html, /id="world-status-stop" data-management hidden/);
+  assert.doesNotMatch(html, /AN_WORLD_STATUS|AN_JOURNAL/);
+  assert.match(html, /function bindJournal\(/);
+  assert.match(html, /function createJournal\(/);
   assert.match(html, /'我是谁'/);
   assert.match(html, /data-world="default"/);
   assert.match(html, /data-an-scope="[a-f0-9]{24}" data-manage-world="false"/);
