@@ -54,14 +54,14 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   const owner = world.start()!;
   assert.equal(world.event(owner, { ts: nowTs, type: 'self_emotional_hook' }), true);
   const e = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
-  e.onEvent({ ts: nowTs, type: 'user_message', semantic_valence: -0.6, semantic_arousal: 0.7 });
+  e.onEvent({ ts: nowTs, type: 'partner_reply', pulse_v: -0.6, pulse_a: 0.7 });
   e.onEvent({ ts: '2026-12-16T10:02:00+08:00', type: 'self_emotional_hook' });
-  const twoHoursLater = '2026-12-16T12:00:00+08:00';
-  const highFollowup = e.probe(twoHoursLater);
+  const oneHourLater = '2026-12-16T11:00:00+08:00';
+  const highFollowup = e.probe(oneHourLater);
   assert.equal(highFollowup.followup_urge > 0.45 && highFollowup.followup_urge < 0.95, true);
   assert.equal(highFollowup.action, 'none');
   e.setThresholds({ followup: 0.45 });
-  assert.equal(e.probe(twoHoursLater).action, 'followup');
+  assert.equal(e.probe(oneHourLater).action, 'followup');
 
   const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.45 });
   r.onEvent({ ts: nowTs, type: 'memory_fragment_spark', clue_id: 'c1', clue_valence: -0.2, clue_urgency: 0.2 });
@@ -77,4 +77,48 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
     examples: [{ origin: { ts: '2026-12-14T15:15:00+08:00', anchor: e.dumpState() }, target: { valence: 0.2 } }],
   });
   assert.ok(candidate === null || Array.isArray(candidate.biases));
+});
+
+test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while honoring legacy config.cfc as initial default', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-switch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
+
+  const fresh = createWorldSwitch(dir);
+  assert.deepEqual(fresh.cfcSettings(), {
+    enabled: false, audited: false, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: false,
+  });
+
+  fresh.setCfcSettings({ audited: true, enabled: true, followupThreshold: 0.62, recallThreshold: 0.38 });
+  assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
+    enabled: true, audited: true, followupThreshold: 0.62, recallThreshold: 0.38, configuredOverride: true,
+  });
+
+  fresh.setCfcSettings({ followupThreshold: null, recallThreshold: null, enabled: false });
+  const reset = createWorldSwitch(dir).cfcSettings();
+  assert.equal(reset.followupThreshold, 0.45);
+  assert.equal(reset.recallThreshold, 0.45);
+  assert.equal(reset.enabled, false);
+  assert.equal(reset.audited, true);
+
+  // Hand-edited out-of-range values fall back safely to 0.45 without throwing.
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({
+    running: false, cfc: { enabled: true, audited: true, followupThreshold: 2.5, recallThreshold: 0.001 },
+  }));
+  assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
+    enabled: true, audited: true, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: true,
+  });
+
+  // Legacy config.cfc acts as initial default when world.json has no cfc block yet.
+  const legacyDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-legacy-'));
+  t.after(() => rmSync(legacyDir, { recursive: true, force: true }));
+  const legacy = createWorldSwitch(legacyDir, 'workspace', '09:00', {
+    cfc: { enabled: true, observeOnly: false, moodPrompt: true, innerVoice: true, privateRoute: { provider: 'p', model: 'm', audited: true, finalOnly: true } },
+  });
+  assert.deepEqual(legacy.cfcSettings(), {
+    enabled: true, audited: true, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: false,
+  });
+  legacy.setCfcSettings({ enabled: false });
+  assert.equal(createWorldSwitch(legacyDir, 'workspace', '09:00', { cfc: { enabled: true } }).cfcSettings().enabled, false);
 });

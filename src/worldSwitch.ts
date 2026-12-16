@@ -7,8 +7,20 @@ import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
 import { DEFAULT_SELF_MAX_CHARS, validMaxChars } from './self.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from './wiki.ts';
 import type { InboxMode } from './ecosystem/inbox/inbox.ts';
+import { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold } from './cfc/engine.ts';
+import type { WorldConfig } from './types.ts';
 
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[] }
+export { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold };
+export interface CfcSwitchSettings {
+  enabled: boolean;
+  audited: boolean;
+  followupThreshold: number;
+  recallThreshold: number;
+  /** True once the console explicitly persisted enabled in world.json. */
+  configuredOverride: boolean;
+}
+
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; followupThreshold?: number; recallThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -34,7 +46,7 @@ export const MAX_INBOX_NAMES = 50, MAX_INBOX_NAME = 100;
  * for its partner to press start.
  */
 /** Includes the legacy module flags for the one-time migration to console switches. */
-interface WorldSwitchConfig { selfMaxChars?: number; wikiCatalogMaxChars?: number; computer?: unknown; desktop?: unknown }
+interface WorldSwitchConfig { selfMaxChars?: number; wikiCatalogMaxChars?: number; computer?: unknown; desktop?: unknown; cfc?: WorldConfig['cfc'] }
 export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchiveScope = 'workspace', configuredWake = '09:00', configured: WorldSwitchConfig = {}) {
   const file = join(worldDir, 'world.json');
   const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Partial<WorldSettings> : undefined;
@@ -72,6 +84,17 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validInboxMode(stored?.inboxMode) ? { inboxMode: stored.inboxMode } : {}),
     ...(validInboxNames(stored?.inboxIgnore) ? { inboxIgnore: inboxNames(stored.inboxIgnore) } : {}),
     ...(validInboxNames(stored?.inboxAllow) ? { inboxAllow: inboxNames(stored.inboxAllow) } : {}),
+    ...(parseStoredCfc(stored?.cfc) ? { cfc: parseStoredCfc(stored?.cfc) } : {}),
+  };
+  const cfcSettings = (): CfcSwitchSettings => {
+    const storedCfc = settings.cfc;
+    return {
+      enabled: storedCfc?.enabled ?? (configured.cfc?.enabled === true),
+      audited: storedCfc?.audited ?? (configured.cfc?.privateRoute?.audited === true),
+      followupThreshold: storedCfc?.followupThreshold ?? DEFAULT_CFC_THRESHOLD,
+      recallThreshold: storedCfc?.recallThreshold ?? DEFAULT_CFC_THRESHOLD,
+      configuredOverride: storedCfc?.enabled !== undefined,
+    };
   };
   const activeScope = settings.archiveScope ?? configuredScope;
   const memoryTurns = () => settings.memoryTurns ?? DEFAULT_MEMORY_TURNS;
@@ -231,7 +254,40 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
         ...(mode === 'allowlist' ? { inboxMode: mode } : {}),
       });
     },
+    cfcSettings,
+    setCfcSettings(patch: { enabled?: boolean; audited?: boolean; followupThreshold?: number | null; recallThreshold?: number | null }): CfcSwitchSettings {
+      const { cfc: oldCfc, ...rest } = settings;
+      const next: NonNullable<WorldSettings['cfc']> = { ...oldCfc };
+      if (patch.enabled !== undefined) next.enabled = patch.enabled;
+      if (patch.audited !== undefined) next.audited = patch.audited;
+      if (patch.followupThreshold !== undefined) {
+        if (patch.followupThreshold === null || patch.followupThreshold === DEFAULT_CFC_THRESHOLD) delete next.followupThreshold;
+        else {
+          if (!validCfcThreshold(patch.followupThreshold)) throw new RangeError(`追问阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+          next.followupThreshold = patch.followupThreshold;
+        }
+      }
+      if (patch.recallThreshold !== undefined) {
+        if (patch.recallThreshold === null || patch.recallThreshold === DEFAULT_CFC_THRESHOLD) delete next.recallThreshold;
+        else {
+          if (!validCfcThreshold(patch.recallThreshold)) throw new RangeError(`回忆阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+          next.recallThreshold = patch.recallThreshold;
+        }
+      }
+      save(Object.keys(next).length ? { ...rest, cfc: next } : rest);
+      return cfcSettings();
+    },
   };
+}
+function parseStoredCfc(raw: unknown): WorldSettings['cfc'] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const candidate = raw as Record<string, unknown>;
+  const result: NonNullable<WorldSettings['cfc']> = {};
+  if (typeof candidate.enabled === 'boolean') result.enabled = candidate.enabled;
+  if (typeof candidate.audited === 'boolean') result.audited = candidate.audited;
+  if (validCfcThreshold(candidate.followupThreshold)) result.followupThreshold = candidate.followupThreshold;
+  if (validCfcThreshold(candidate.recallThreshold)) result.recallThreshold = candidate.recallThreshold;
+  return Object.keys(result).length ? result : undefined;
 }
 export const validTurns = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1;
 export const validColdHours = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_COLD_HOURS;
