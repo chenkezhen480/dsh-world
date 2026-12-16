@@ -139,6 +139,19 @@ export function apply(ctx, config = {}) {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'
     }
   }
+  let journalCache
+  function withJournal(template) {
+    const parts = { AN_JOURNAL: 'journal.js', AN_JOURNAL_VIEW: 'journal-view.js', AN_JOURNAL_STYLE: 'journal.css' }
+    const path = name => join(pluginDir, 'web', name)
+    const at = Object.values(parts).map(name => statSync(path(name)).mtimeMs).join(':')
+    if (journalCache?.template !== template || journalCache.at !== at) {
+      const text = template.replace(/\/\* (AN_JOURNAL[A-Z_]*) \*\//g, (mark, key) =>
+        Object.hasOwn(parts, key) ? readFileSync(path(parts[key]), 'utf8') : mark)
+      journalCache = { at, template, text }
+    }
+    return journalCache.text
+  }
+
   /**
    * 小屋低画质补丁（注入到 room-lite 页面 head 里的那段脚本）。
    * 同样按 mtime 重读：改 web/room-lite.js 不用重启 DSH，手机上重开一次小屋就是新的。
@@ -1186,7 +1199,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     }
     if (path === `${base}/chat` && req.method === 'GET') {
       const name = world.bridge(worldId())?.name ?? worldId()
-      const html = pageText().replace('__WORLD__', worldId()).replace('__AN_SCOPE__', storageScope)
+      const html = withJournal(pageText()).replace('__WORLD__', worldId()).replace('__AN_SCOPE__', storageScope)
         .replace('__MANAGE_WORLD__', String(opts.allowRemoteManagement === true))
         .replaceAll('__TITLE__', () => escapeHtml(name))
       return send(res, 200, html, 'text/html; charset=utf-8')

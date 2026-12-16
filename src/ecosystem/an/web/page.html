@@ -694,6 +694,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     .sheet-card { max-height: 94vh; }
     #log { padding-top: 12px; gap: 12px; }
   }
+  /* AN_JOURNAL_STYLE */
 </style>
 </head>
 <body>
@@ -770,6 +771,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
     <section class="pane" data-pane="menu">
       <h2 id="menu-title">__TITLE__</h2>
+      <button class="menu-item" data-go="journal"><b>岸边手账</b><span>信笺、约定、随笔和时间胶囊</span></button>
       <button class="menu-item" data-go="room"><b>她的小屋</b><span>三渲二的那个房间</span></button>
       <button class="menu-item" data-go="album"><b>相册</b><span>她拍的照片，点开看大图</span></button>
       <button class="menu-item" data-go="know"><b>她的认识</b><span>她自己写的那些页，按主题</span></button>
@@ -781,6 +783,12 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <button class="menu-item" data-go="bg"><b>背景</b><span>她相册里的图，或手机相册</span></button>
       <div class="rowbtn"><button class="big" id="b-close">关闭</button></div>
       <div class="tip" id="about-tip"></div>
+    </section>
+
+    <section class="pane" data-pane="journal" hidden>
+      <div class="pane-head"><button type="button" class="back" data-back aria-label="返回">←</button><h2>岸边手账</h2></div>
+      <div class="journal-hint" role="alert"></div>
+      <div class="journal-body"></div>
     </section>
 
     <section class="pane" data-pane="album" hidden>
@@ -2336,6 +2344,19 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   // ---- 抽屉分页 ----
+  /* AN_JOURNAL */
+  /* AN_JOURNAL_VIEW */
+  var openJournal = bindJournal(document.querySelector('[data-pane="journal"]'), selectedWorld,
+    function () { sheet.classList.remove('open'); }, function (text) {
+      if (loadOutbox().length >= OUTBOX_MAX) {
+        toast('发件箱已满，请稍后再试');
+        return false;
+      }
+      // Older an pages enqueue synchronously without returning a boolean.
+      var result = deliver(text);
+      return result === undefined || result === true;
+    }, toast);
+
   function showPane(name) {
     var panes = document.querySelectorAll('#sheet .pane');
     for (var i = 0; i < panes.length; i++) {
@@ -2343,6 +2364,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     }
     var card = document.querySelector('#sheet .sheet-card');
     if (card) card.scrollTop = 0;
+    if (name === 'journal') openJournal();
     if (name === 'habits') loadHabits();
     if (name === 'history') loadHistoryDays();
     if (name === 'know') loadKnow();
@@ -2857,6 +2879,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     menuItems[mi].addEventListener('click', function (event) {
       var go = (event.currentTarget.getAttribute('data-go') || '');
       if (go === 'room') return openRoom();
+      if (go === 'journal') return showPane(go);
       openSheet(go);
     });
   }

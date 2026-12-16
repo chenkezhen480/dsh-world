@@ -117,6 +117,10 @@ test('an serves the phone page behind its secret and only streams configured hom
   assert.match(html, /<title>青鱼<\/title>/);
   assert.match(html, /id="title">青鱼<\/span>/);
   assert.match(html, /<h2 id="menu-title">青鱼<\/h2>/);
+  assert.match(html, /function bindJournal\(/);
+  assert.match(html, /function createJournal\(/);
+  assert.doesNotMatch(html, /AN_JOURNAL/);
+  assert.doesNotThrow(() => new Function(html.split('<script>').at(-1).split('</script>')[0]));
   const otherPage = await (await fetch(`${origin}${base}/chat?world=other`)).text();
   assert.match(otherPage, /data-world="other"/);
   assert.match(otherPage, /<title>蓝鱼 &lt;&amp;&gt;<\/title>/);
