@@ -90,15 +90,15 @@ const filled = {
     enabled: true, connected: true, url: 'ws://127.0.0.1:3003', allowPrivate: 1, allowGroups: 1, autoReply: true,
     bindHomeSession: 'none', groupTrigger: 'mention', conversations: 2, answering: 0, sent: 3, failed: 0,
     blocked: 2, lastBlockedAt: '2026-10-26T10:05:00.000Z', lastEventAt: '2026-10-26T10:00:00.000Z', lastError: null,
-    bridge: {
-      serving: true, port: 3210, url: 'ws://127.0.0.1:3210', hasToken: true,
-      line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210 DSH_QQ_BRIDGE_TOKEN=<口令见本机或点下方复制> node qq-line.js 阳台 line-1',
-      lines: 1, threads: ['line-1'], received: 2, relayed: 2, spoken: 0, lastAt: null, lastError: null, quiet: [],
-    },
+  },
+  balcony: {
+    serving: true, port: 3210, url: 'ws://127.0.0.1:3210', hasToken: true,
+    line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210 DSH_QQ_BRIDGE_TOKEN=<口令见本机或点下方复制> node qq-line.js 阳台 line-1',
+    lines: 1, threads: ['line-1'], received: 2, relayed: 2, spoken: 0, lastAt: null, lastError: null, quiet: [],
   },
 };
 
-const components = ['Activity', 'Diary', 'Qq', 'View', 'Overview', 'PersonaEditor', 'PromptEditor', 'HomeApply', 'PhotoAlbum', 'Modules', 'Wechat', 'WorkspacePermission'] as const;
+const components = ['Activity', 'Diary', 'Qq', 'Balcony', 'View', 'Overview', 'PersonaEditor', 'PromptEditor', 'HomeApply', 'PhotoAlbum', 'Modules', 'Wechat', 'WorkspacePermission'] as const;
 
 for (const name of components) {
   test(`${name} 在两帧之间不会换 hook 顺序`, () => {

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { WebSocket, WebSocketServer } from 'ws';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { bridgePaths, createBridge, HomeUnavailable, REPLY_TIMEOUT_MS, type Bridge } from '../src/ecosystem/bridge/bridge.ts';
 import { bridgeRoute, compactRoute } from '../src/ecosystem/bridge/route.ts';
+import { createBalcony } from '../src/ecosystem/bridge/balcony.ts';
 import type { Push } from '../src/ecosystem/shared/outlets.ts';
 
 const { sayPath: BRIDGE_PATH, compactPath: COMPACT_PATH } = bridgePaths('/dsh-world/worlds/fish');
@@ -311,4 +314,54 @@ test('the compact route asks for nothing on a bad token, a cross-site request, a
   assert.equal((await callCompact(bridge, request, { method: 'GET', headers: ok })).status, 405);
   assert.equal((await callCompact(undefined, request, { headers: ok })).status, 503);
   assert.equal(asked, 0);
+});
+
+async function freePort(): Promise<number> {
+  const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => probe.once('listening', resolve));
+  const address = probe.address();
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  return typeof address === 'object' && address ? address.port : 0;
+}
+
+test('balcony switchTo & concurrent stop cleanly close old server and write qq-bridge.json', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('嗯'));
+  const dir = mkdtempSync(join(tmpdir(), 'dw-balcony-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p1 = await freePort();
+  const p2 = await freePort();
+  let port = p1;
+  const balcony = createBalcony({
+    ctx,
+    worldId: 'fish',
+    session: async () => { throw new Error('unused'); },
+    config: () => ({ port, token: '', title: '阳台', contextMessages: 4 }),
+    worldDir: dir,
+    script: join(dir, 'qq-line.js'),
+    log: () => {},
+  });
+  t.after(() => balcony.stop());
+  await balcony.start();
+  assert.equal(balcony.status().serving, true);
+  assert.equal(balcony.status().port, p1);
+  const tokenFile = join(dir, 'qq-bridge.json');
+  assert.equal(existsSync(tokenFile), true);
+  const saved = JSON.parse(await readFile(tokenFile, 'utf8'));
+  assert.equal(saved.port, p1);
+  assert.ok(typeof saved.token === 'string' && saved.token.length >= 16);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(tokenFile).mode & 0o777, 0o600);
+  }
+  const ws = new WebSocket(`ws://127.0.0.1:${p1}?token=${encodeURIComponent(saved.token)}`);
+  await new Promise<void>(resolve => ws.once('open', resolve));
+  const closed = new Promise<void>(resolve => ws.once('close', () => resolve()));
+
+  port = p2;
+  await Promise.all([balcony.switchTo(p2), balcony.switchTo(p2)]);
+  await closed;
+  assert.equal(balcony.status().serving, true);
+  assert.equal(balcony.status().port, p2);
+
+  await balcony.switchTo(0);
+  assert.equal(balcony.status().serving, false);
+  assert.deepEqual(JSON.parse(await readFile(tokenFile, 'utf8')), { token: saved.token, port: 0 });
 });

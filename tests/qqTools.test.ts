@@ -27,7 +27,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   forwardOwn: true,
   aliases: { '100': '小明', '200': '测试群' },
   bindHomeSession: 'none',
-  bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
   ...over,
 });
 

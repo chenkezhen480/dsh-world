@@ -844,3 +844,41 @@ test('CfC console endpoints validate write header, toggle preconditions, and thr
   assert.equal((await post('cfc/clue', { ref: 'c:r:v', expiresMinutes: 10 })).status, 404);
   assert.deepEqual(calls, ['install:install', 'toggle:{"enabled":true}', 'toggle:{"enabled":true,"audited":true}', 'thr:{"expression":0.6}', 'thr:{"expression":0.35,"recall":0.6}']);
 });
+
+test('POST /console/bridge validates port 0..65535 and POST /console/bridge/line requires write header', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-balcony-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const power = createWorldSwitch(dir);
+  power.setBalconyPort(3210);
+  assert.equal(createWorldSwitch(dir).balconyPort(), 3210);
+  assert.throws(() => power.setBalconyPort(70000));
+
+  const src = consoleSources({
+    ctx: { agents: new Map() },
+    config: { worldId: 'fish' },
+    names: () => ({ companion: '鱼' }),
+    archive: {},
+    life: () => undefined,
+    diaryDir: '/not-needed',
+    running: () => false,
+    balcony: () => ({ serving: true, port: 3210 }),
+  } as unknown as Parameters<typeof consoleSources>[0]);
+  const prefix = '/dsh-world/worlds/fish';
+  const { actions } = fakeActions();
+  let switchedPort: number | undefined;
+  actions.setBridge = async port => { switchedPort = port; return { serving: port > 0, port }; };
+  actions.bridgeLine = () => 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210';
+
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: false, body: { port: 3210 } })).status, 403);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: -1 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 65536 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 3210.5 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: '3210' } })).status, 400);
+
+  const okSet = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 3210 } });
+  assert.equal(okSet.status, 200);
+  assert.equal(switchedPort, 3210);
+
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: false })).status, 403);
+  const okLine = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: true });
+  assert.deepEqual(okLine, { status: 200, body: { line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210' } });
+});

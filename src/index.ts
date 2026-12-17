@@ -5,6 +5,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { cfcPartnerInput } from './cfc/partnerInput.ts';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 // DSH's HMR reconciles the profile once at every start and drops, as failed imports, the profile modules whose import
 // has not finished (dsh-hmr `reconcileProfile`). The QQ module is imported later and is the only way to `ws`, a CommonJS
 // package: dropped halfway, Node fails it with ERR_INTERNAL_ASSERTION and QQ switched on at boot never starts. Loaded
@@ -16,6 +17,8 @@ import type { Session } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
+import { createBalcony, type Balcony } from './ecosystem/bridge/balcony.ts';
+import { writePrivateJsonState } from './ecosystem/shared/privateJson.ts';
 import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
 import { consoleRoute, type ConsoleActions } from './console/routes.ts';
 import { installedRoom, ROOM_PACKAGE, roomRoute, roomStatus } from './console/room.ts';
@@ -55,7 +58,7 @@ import { createArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, roomTitle, worldNames } from './worldPrompt.ts';
 import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
-import { createWorldSwitch } from './worldSwitch.ts';
+import { createWorldSwitch, validBalconyPort } from './worldSwitch.ts';
 import { CLOCK_TIME, DEFAULT_REVIEW_TIME } from './life/alarm.ts';
 import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.ts';
 import { createWechatRecorder } from './ecosystem/wechat/archive.ts';
@@ -105,6 +108,11 @@ export const Config = z.object({
   outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach').hidden()])) })).default([]),
   // A local app reads bridge.json to send words to this world's home.
   bridge: z.boolean().default(false),
+  balcony: z.object({
+    token: z.string().default(''),
+    title: z.string().default('阳台'),
+    contextMessages: z.number().default(6),
+  }).default({ token: '', title: '阳台', contextMessages: 6 }),
   qqNative: z.object({
     wsUrl: z.string().default('ws://127.0.0.1:3003'),
     accessToken: z.string().default(''),
@@ -128,7 +136,7 @@ export const Config = z.object({
     // 谁和她的家会话共用一个入口。'owner'（默认）＝群各自独立、私聊用她的家；'all'＝都用她的家；
     // 'none'＝谁都不绑，每个入口各建一个 —— 开发测试 QQ 的时候填 none，回合就不会走进步话生活的家里。
     bindHomeSession: z.union([z.const('owner').description('只有主人私聊用我的家会话'), z.const('all').description('QQ 群和私聊都用我的家会话'), z.const('none').description('QQ 群和私聊各自用独立会话'), z.const('')]).default('owner'),
-    // 阳台：给这台机器上别的程序留的一条线。口令空着就由插件自己生成一条并存在世界目录里。
+    // Legacy balcony settings, read only when migrating the world's saved port.
     bridge: z.object({
       port: z.number().default(0),
       token: z.string().default(''),
@@ -391,7 +399,7 @@ export function apply(ctx: Context, config: Config): void {
     const editProfile = (edit: () => Promise<void>) => worlds.profileEdits = worlds.profileEdits.then(edit, edit);
     const permissions = createWorkspacePermissions(lifeCtx, options.roomDir, power);
     const unregisterQq = webServer.register(
-      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, () => qqNative?.bridgeLine() ?? '', rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
+      qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
     );
     lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
     const hostAbort = new AbortController();
@@ -414,6 +422,74 @@ export function apply(ctx: Context, config: Config): void {
       },
     });
     let bridge: Bridge | undefined;
+    let balcony: Balcony | undefined;
+    let balconyChannels: ReturnType<typeof createChannelSessions> | undefined;
+    let balconyOps: Promise<void> = Promise.resolve();
+    const runBalconyOp = <T>(fn: () => Promise<T>): Promise<T> => {
+      const next = balconyOps.then(fn, fn);
+      balconyOps = next.then(() => {}, () => {});
+      return next;
+    };
+    function legacyBalconyPort(): number | undefined {
+      try {
+        const raw = readFileSync(join(worldDir, 'qq-native.json'), 'utf8');
+        const parsed = JSON.parse(raw) as { bridge?: { port?: unknown } } | null;
+        const port = parsed?.bridge?.port;
+        return validBalconyPort(port) ? port : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    // Migrate the old port once; after that the world console owns it, including an explicit zero.
+    if (power.balconyPort() === undefined) {
+      const legacy = config.qqNative?.bridge;
+      const port = legacyBalconyPort() ?? (validBalconyPort(legacy?.port) ? legacy.port : 0);
+      if (legacy?.token && !config.balcony?.token) {
+        writePrivateJsonState(join(worldDir, 'qq-bridge.json'), { token: legacy.token, port: 0 }, true);
+      }
+      power.setBalconyPort(port);
+    }
+    const savedBalconyPort = () => power.balconyPort() ?? 0;
+    async function startBalcony(current: LifeRuntime, portOverride?: number): Promise<Balcony | undefined> {
+      if (balcony || life !== current || disposed || hostAbort.signal.aborted) return balcony;
+      const port = portOverride ?? savedBalconyPort();
+      if (!port) return undefined;
+      const channels = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+      const next = createBalcony({
+        ctx: lifeCtx,
+        worldId,
+        session: identity => channels.open(identity),
+        inWorld: inWorldSession,
+        config: () => ({ port, token: config.balcony?.token ?? '', title: config.balcony?.title ?? '阳台', contextMessages: config.balcony?.contextMessages ?? 6 }),
+        worldDir,
+        script: join(dirname(fileURLToPath(import.meta.url)), 'qq-line.js'),
+        log: message => lifeCtx.logger.info(message),
+      });
+      balconyChannels = channels;
+      balcony = next;
+      try {
+        await next.start();
+        faults.clear('balcony');
+        return next;
+      } catch (error) {
+        try { next.stop(); } catch {}
+        if (balcony === next) balcony = undefined;
+        channels.stop();
+        if (balconyChannels === channels) balconyChannels = undefined;
+        throw error;
+      }
+    }
+    async function stopBalcony(): Promise<void> {
+      const current = balcony;
+      balcony = undefined;
+      try {
+        await current?.stop();
+      } finally {
+        balconyChannels?.stop();
+        balconyChannels = undefined;
+        faults.clear('balcony');
+      }
+    }
     let wechat: WechatModule | undefined;
     const wechatFailure = () => {
       const pending = wechat?.status().pendingInbound;
@@ -595,12 +671,6 @@ export function apply(ctx: Context, config: Config): void {
             mutedUntil: q.mutedUntil ?? '',
             forwardOwn: q.forwardOwn ?? true,
             aliases: q.aliases ?? {},
-            bridge: {
-              port: q.bridge?.port ?? 0,
-              token: q.bridge?.token ?? '',
-              title: q.bridge?.title ?? '阳台',
-              contextMessages: q.bridge?.contextMessages ?? 6,
-            },
             bindHomeSession: q.bindHomeSession ?? 'owner',
           }),
         });
@@ -704,6 +774,10 @@ export function apply(ctx: Context, config: Config): void {
           bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
           bridge.start();
         }
+        void runBalconyOp(() => startBalcony(runtime)).catch(error => {
+          faults.set('balcony', `阳台没能开起来：${errorText(error)}`);
+          lifeCtx.logger.error(error);
+        }).finally(() => sources.invalidate());
         if (power.wechatEnabled()) await startWechat(runtime);
         if (power.qqEnabled()) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
@@ -727,12 +801,13 @@ export function apply(ctx: Context, config: Config): void {
       stopWorldInbox();
       bridge?.stop(); life?.stop();
       const closingWechat = stopWechat();
+      const closingBalcony = runBalconyOp(() => stopBalcony());
       stopQqNative();
       stopComputer();
       stopCottage();
       senses.stop();
       bridge = undefined; life = undefined;
-      return lifeStop = Promise.all([lifeStop, closingWechat, homeApply.cancel()]).then(() => {});
+      return lifeStop = Promise.all([lifeStop, closingWechat, closingBalcony, homeApply.cancel()]).then(() => {});
     }
     stopLifeLine = stopLife;
     lifeCtx.effect(() => () => {
@@ -744,7 +819,7 @@ export function apply(ctx: Context, config: Config): void {
     if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null,
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null, balcony: () => balcony?.status() ?? null, balconyPort: savedBalconyPort,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
@@ -815,6 +890,31 @@ export function apply(ctx: Context, config: Config): void {
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },
+      bridgeLine: () => balcony?.commandLine() ?? '',
+      setBridge: port => runBalconyOp(async () => {
+        if (!life || !power.running()) {
+          power.setBalconyPort(port);
+          sources.invalidate();
+          return null;
+        }
+        if (port === 0) {
+          power.setBalconyPort(0);
+          await stopBalcony();
+          sources.invalidate();
+          return null;
+        }
+        if (balcony) {
+          await balcony.switchTo(port);
+          power.setBalconyPort(port);
+          faults.clear('balcony');
+          sources.invalidate();
+          return balcony.status();
+        }
+        const startedBalcony = await startBalcony(life, port);
+        power.setBalconyPort(port);
+        sources.invalidate();
+        return startedBalcony?.status() ?? null;
+      }),
       async setModules(patch) {
         const limits = moduleLimits();
         if (patch.computer === true && limits.computer) return limits.computer;

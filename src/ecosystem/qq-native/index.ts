@@ -18,7 +18,6 @@ import type { NativePatch } from '../qq/route.ts';
 import { insideDir, reassembleOnChange, type InWorld } from '../../worldScope.ts';
 import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
 import type { ElsewhereSource } from '../../elsewhere.ts';
-import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
 import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
@@ -190,8 +189,6 @@ export interface QqNativeConfig {
   /** Who shares her home session: `owner` keeps it for the owner's private chat, `none` gives every
    *  conversation its own, empty follows whatever the bridge's own setting says. */
   bindHomeSession: 'owner' | 'all' | 'none' | '';
-  /** 阳台：让这台机器上别的程序能跟家里说话的那条线。`port` 为 0 就整块不开。 */
-  bridge: { port: number; token: string; title: string; contextMessages: number };
   /** OneBot 客户端本地启动路径（可选，供控制台按钮拉起）。 */
   clientPath?: string;
   /** OneBot 客户端 WebUI 地址（可选，供控制台一键打开）。 */
@@ -226,8 +223,6 @@ export interface QqNativeStatus {
   lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   /** 发不出去、在队里等重试的条数。 */
   outbox: number;
-  /** 阳台那条线现在什么样（没开就是 null）。 */
-  bridge: BridgeStatus | null;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -406,7 +401,6 @@ export function createQqNativeModule(deps: {
   const deferred = new Map<string, Gathered[]>();
   const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
-  let nativeBridge: NativeBridge | undefined;
   let started = false;
   let stopped = false;
   /** 每次 `say` 一个号，只用来把同一条回复的几段日志串起来。 */
@@ -623,7 +617,6 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
       clientPath: overrides.clientPath ?? base.clientPath ?? '',
       webuiUrl: overrides.webuiUrl ?? base.webuiUrl ?? '',
-      bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
   const mutedUntil = (config: QqNativeConfig): string | null => {
@@ -1294,31 +1287,6 @@ export function createQqNativeModule(deps: {
     });
   }
 
-  /**
-   * 阳台：给机器上别的程序留的一条线。
-   *
-   * 和 QQ 那条完全分开 —— 它是外面递话进来，不是 QQ 消息。一条线一间屋子（会话键里带着
-   * `qq-bridge`），所以它跟她别的会话互不打扰。口令落在世界目录（qq-bridge.json），
-   * 重启 DSH 对面那份配置不用改。
-   */
-  function startBridge(config: QqNativeConfig): void {
-    if (nativeBridge || !config.bridge.port) return;
-    nativeBridge = createNativeBridge({
-      ctx: deps.ctx,
-      worldId: deps.worldId,
-      session: identity => deps.home(identity),
-      inWorld: deps.inWorld,
-      config: () => {
-        const live = settings().bridge;
-        return { port: live.port, token: live.token, title: live.title, contextMessages: live.contextMessages };
-      },
-      worldDir: deps.stateFile ? dirname(deps.stateFile) : process.cwd(),
-      script: join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'qq-line.js'),
-      log: (message: string) => deps.logger.info(message),
-    });
-    void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
-  }
-
   let launchedPid = 0;
   let lastLaunchAt = 0;
   function isLaunchedClientRunning(): boolean {
@@ -1395,7 +1363,6 @@ export function createQqNativeModule(deps: {
       forwardOwn: config.forwardOwn,
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
-      bridge: nativeBridge?.status() ?? null,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],
@@ -1617,22 +1584,20 @@ export function createQqNativeModule(deps: {
         return result ? 'sent' : 'unknown';
       } catch (error) { return error instanceof OneBotApiError ? 'failed' : 'unknown'; }
     },
-    bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
     groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
       look: session => `${deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'qq') ? '先用 open_tool_group 打开 qq。' : ''}QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可`,
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
-     * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
+     * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）
+     * 以及连接配置热更新。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
       if (patch.mutedUntil !== undefined) overrides.mutedUntil = patch.mutedUntil;
       if (patch.allowPrivate !== undefined) overrides.allowPrivate = patch.allowPrivate;
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
-      if (patch.bridge) overrides.bridge = { port: patch.bridge.port };
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
       if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
@@ -1654,7 +1619,6 @@ export function createQqNativeModule(deps: {
         const nowAllowed = b.kind === 'group' ? next.allowGroups.includes(b.id) : next.allowPrivate.includes(b.id);
         if (nowAllowed) recentBlocked.splice(i, 1);
       }
-      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(next); }
       if (started && !stopped && (patch.wsUrl !== undefined || patch.accessToken !== undefined)) {
         void client?.stop();
         client = undefined;
@@ -1669,7 +1633,6 @@ export function createQqNativeModule(deps: {
       started = true;
       startClient(config);
       outbox.start();
-      startBridge(config);
       disposers.push(forwardOwnTurns());
       if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
     },
@@ -1684,7 +1647,6 @@ export function createQqNativeModule(deps: {
       batches.clear();
       outbox.stop();
       home.stop();
-      nativeBridge?.stop(); nativeBridge = undefined;
       void client?.stop();
       client = undefined;
       writeContextsNow();

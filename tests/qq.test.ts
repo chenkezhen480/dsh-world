@@ -20,7 +20,7 @@ const native = () => ({ connected: true, url: 'ws://127.0.0.1:3003', autoReply: 
 const WRITE = { [WRITE_HEADER]: '1' };
 
 test('QQ 前缀下：状态是 GET，已移除的门与未知路径均返回 404/405，GET /native 不暴露原始口令', async () => {
-  const route = qqRoute('/dsh-world/worlds/fish', [], native, () => ({ ok: true }), () => 'DSH_QQ_BRIDGE_TOKEN=secret');
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, () => ({ ok: true }));
   assert.deepEqual({ kind: route.kind, path: route.path }, { kind: 'prefix', path: '/dsh-world/worlds/fish/qq' });
   const answered = await call(route, request('GET', '/native'));
   assert.equal(answered.status, 200);
@@ -45,13 +45,10 @@ test('写操作必须带 x-dsh-world 头，跨站来的连读都不给', async (
   assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { autoReply: true } }))).status, 200);
 });
 
-test('复制阳台命令走 POST /bridge-line 且受写头保护', async () => {
-  const route = qqRoute('/dsh-world/worlds/fish', [], native, () => ({ ok: true }), () => 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210 DSH_QQ_BRIDGE_TOKEN=secret');
-  assert.equal((await call(route, request('GET', '/bridge-line'))).status, 405);
-  assert.equal((await call(route, request('POST', '/bridge-line', { body: {} }))).status, 400);
-  const res = await call(route, request('POST', '/bridge-line', { headers: WRITE, body: {} }));
-  assert.equal(res.status, 200);
-  assert.match(String(res.body.line), /DSH_QQ_BRIDGE_TOKEN=secret/);
+test('已移除 /qq/bridge-line 与 /qq/native.bridge 端口入口', async () => {
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, () => ({ ok: true }));
+  assert.equal((await call(route, request('POST', '/bridge-line', { headers: WRITE, body: {} }))).status, 404);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { bridge: { port: 3210 } } }))).status, 400);
 });
 
 test('面板的白名单与静默校验后一起交给通道', async () => {
@@ -166,7 +163,6 @@ test('OneBot 客户端路径保存与 POST /launch-client 接口校验', async (
     [],
     native,
     patch => { patches.push(patch); return { ok: true }; },
-    () => 'line',
     rawPath => {
       launches.push(rawPath);
       return rawPath === 'bad' ? { error: '找不到客户端文件：bad' } : { ok: true, message: '已启动 OneBot 客户端' };

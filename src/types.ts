@@ -39,6 +39,8 @@ export interface WorldConfig {
   outlets?: OutletConfig[];
   /** Runs the bridge: a local app may hand her partner's words to her home. */
   bridge?: boolean;
+  /** Independent balcony WebSocket channel (`src/ecosystem/bridge/balcony.ts`). */
+  balcony?: { token?: string; title?: string; contextMessages?: number };
   /** Local audio analysis environment and optional music root. */
   listen?: { python?: string; ffmpeg?: string; demucsPython?: string; musicDir?: string };
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
@@ -57,7 +59,7 @@ export interface WorldConfig {
     forwardOwn?: boolean;
     /** 白名单号码的备注（比如 { "100100100": "小林" }），只影响面板显示，不参与任何判定。 */
     aliases?: Record<string, string>;
-    /** 阳台：让这台机器上别的程序能跟家里说话（一行一条 JSON 的 WebSocket）。port 为 0 就不开。 */
+    /** Legacy balcony settings, read only during migration. */
     bridge?: { port?: number; token?: string; title?: string; contextMessages?: number };
   };
   /** Run the Windows adapter for as long as the WeChat module runs; naming both parameters here is the standing permission for it to send (`--allow-send`). */
