@@ -124,7 +124,7 @@ test('answer() 失败时将合批消息落回 contexts，下一轮不丢上下�
   const seenContexts: string[] = [];
   const { ctx, cleanup } = await hostFixture(t, req => {
     if (failTurn) throw new Error('upstream 500');
-    const ctxMsg = req.messages.find(m => m.role === 'user' && m.source?.kind === 'dsh-world-channel-context');
+    const ctxMsg = req.messages.findLast(m => m.role === 'user' && m.source?.kind === 'dsh-world-channel-context');
     if (ctxMsg) seenContexts.push(JSON.stringify(ctxMsg));
     return textResponse('这轮恢复了');
   });
