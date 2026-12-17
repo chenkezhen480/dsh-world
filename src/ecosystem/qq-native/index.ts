@@ -145,6 +145,8 @@ function safeInboundFileName(rawName: string, messageId: string): string {
  * module depends on, written out here so the wiring does not lean on that file's type names.
  */
 interface QqIncoming {
+  /** A notice, not a platform message that can be quoted. */
+  notice?: true;
   kind: 'group' | 'private';
   groupId: string | null;
   userId: string;
@@ -316,6 +318,7 @@ interface Gathered {
   who: string;
   images: QqImageSegment[];
   messageId: string;
+  quoteId?: string;
   quoted?: true;
   sentAt?: number;
   files?: Array<{ name: string; fileId: string; data?: Record<string, unknown> }>;
@@ -924,6 +927,7 @@ export function createQqNativeModule(deps: {
       }));
     batches.add(key, {
       text, identity, who: speakerName, images, messageId,
+      ...(!message.notice && messageId ? { quoteId: messageId } : {}),
       ...(files.length ? { files } : {}),
       ...(sentAt > 0 ? { sentAt } : {}),
       ...(message.segments ? { segments: message.segments } : {}),
@@ -1194,9 +1198,10 @@ export function createQqNativeModule(deps: {
       if (holdBatch(key, gathered, settings())) return;
       const kind = isGroup ? 'group' : 'private';
       const acknowledge = presence.acknowledge(kind, identity.conversationId);
+      const quoteSource = gathered.findLast(item => item.quoteId)?.quoteId;
       const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
         ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
-        : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
+        : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString(), Boolean(quoteSource));
       asked = true;
       acknowledge();
       const words = stripHostNoise(reply.text);
@@ -1220,8 +1225,7 @@ export function createQqNativeModule(deps: {
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
       // 她这一轮在回的是这一批里最后那句：[[quote]] 引用的就是它。
-      const quoteSource = gathered.findLast(item => item?.messageId)?.messageId;
-      if (await say(kind, identity.conversationId, words, 'reply', quoteSource ? String(quoteSource) : '') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
+      if (await say(kind, identity.conversationId, words, 'reply', quoteSource ?? '') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
         deps.partnerSent?.(words, Date.now(), false);
       }
       presence.record({
@@ -1491,6 +1495,7 @@ export function createQqNativeModule(deps: {
           groupId: isGroup ? groupId : null,
           userId,
           messageId: messageId || `poke:${time || Date.now()}:${userId}`,
+          notice: true,
           selfId,
           time,
           text: '[戳了戳你]',

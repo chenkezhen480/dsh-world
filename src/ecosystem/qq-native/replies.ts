@@ -17,7 +17,7 @@ export interface ReplyPlan {
 }
 
 const MARK = /\[\[(img|face|at|reply|voice|video|file):([^[\]]+)\]\]/g;
-const QUOTE_TAG = /\[\[quote(?::([^[\]]*))?\]\]/g;
+const QUOTE_TAG = /\[\[quote\]\]/g;
 const ACTION_MARK = /\[\[(sticker|qzone):([^[\]]+)\]\]/g;
 const FORWARD_MARK = /\[\[forward:([^[\]]*)\]\]/g;
 const SILENT_MARK = /\[\[(?:silent|noreply|不回|留空)\]\]/gi;
@@ -198,7 +198,8 @@ export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks
 export function planReply(raw: string): ReplyPlan {
   const code = shieldFencedCode(raw);
   const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
-  const stickers: string[] = [], qzone: string[] = [], quotes: string[] = [];
+  const stickers: string[] = [], qzone: string[] = [];
+  let quote = false;
   const body = masked
     .replace(ACTION_MARK, (_full, kind: string, value: string) => {
       const trimmed = value.trim();
@@ -208,8 +209,8 @@ export function planReply(raw: string): ReplyPlan {
       }
       return '';
     })
-    .replace(QUOTE_TAG, (_full, quoteRaw = '') => {
-      quotes.push(String(quoteRaw).trim());
+    .replace(QUOTE_TAG, () => {
+      quote = true;
       return '';
     });
   const messages: (string | QqPart[])[] = [];
@@ -286,11 +287,10 @@ export function planReply(raw: string): ReplyPlan {
   }
   // [[quote]] 只挂在第一条消息头上：一条消息只能引用一次，放在拆条之后以免超长首段拆出后丢失引用或重排。
   // 不带 id 的空串在这里占位，发送时由 say() 补成她正在回的那一条的消息 id；那一轮没有来源消息就把这个段去掉。
-  if (quotes.length && delivered.length) {
-    const id = quotes[0]!;
+  if (quote && delivered.length) {
     const head: QqPart[] = Array.isArray(delivered[0]) ? delivered[0]! : [{ type: 'text', text: delivered[0]! }];
     if (!head.some(part => part.type === 'reply')) {
-      delivered[0] = [{ type: 'reply', id }, ...head];
+      delivered[0] = [{ type: 'reply', id: '' }, ...head];
     }
   }
   return {

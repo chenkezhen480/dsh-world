@@ -439,7 +439,8 @@ test('a voice clip reaches her as what QQ heard, or as not understood; never as 
   qq.transport.private(incoming({ messageId: 'v1', text: '[语音 file=abc.silk]' }));
   await until(() => qq.asked.length === 1, 'the voice clip');
   assert.match(qq.asked[0]!, /\[语音：今天有点累\]$/);
-  assert.equal(qq.notes[0], '', 'no quote, no quote note');
+  assert.doesNotMatch(qq.notes[0]!, /【引用】标明/);
+  assert.match(qq.notes[0]!, /\[\[quote\]\]/);
   qq.transport.private(incoming({ messageId: 'v2', text: '[语音 file=def.silk]' }));
   await until(() => qq.asked.length === 2, 'the clip QQ could not read');
   assert.match(qq.asked[1]!, /\[语音（未识别）\]$/);
@@ -1346,4 +1347,11 @@ test('[[quote]] 在回复时引用该批最后一条消息 id，主动发言无�
   await qq.agent.whenIdle();
   await until(() => qq.transport.sent.length === 2, 'proactive turn strips empty quote');
   assert.deepEqual(qq.transport.sent[1]!.parts, [{ type: 'text', text: '主动找你' }]);
+});
+
+test('a poke notice is not an automatic quote target even when it supplies an id', async t => {
+  const qq = await channel(t, '[[quote]]在呀');
+  qq.transport.notice('poke', { userId: '100', targetId: '9', selfId: '9', time: 4, messageId: 'notice-1' });
+  await until(() => qq.transport.sent.length === 1, 'reply without notice quote');
+  assert.deepEqual(qq.transport.sent[0]!.parts, [{ type: 'text', text: '在呀' }]);
 });

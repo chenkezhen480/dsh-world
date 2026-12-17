@@ -1049,8 +1049,8 @@ test('[[quote]] 把引用挂到第一条消息头上；不带 id 时留空串，
   assert.equal(plan.messages[1], '收到啦');
 });
 
-test('[[quote:id]] 直接用给定的 id，不再等到发送时才补', () => {
-  const plan = planReply('[[quote:123456]]我回你这条');
+test('指定引用仍然使用已有的 [[reply:id]]', () => {
+  const plan = planReply('[[reply:123456]]我回你这条');
   assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '123456' }, { type: 'text', text: '我回你这条' }]);
 });
 
