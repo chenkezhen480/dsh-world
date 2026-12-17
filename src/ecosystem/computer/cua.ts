@@ -67,7 +67,7 @@ const INJECTED_TURN_NOISE: ReadonlySet<string> = new Set([
  * `run_code` environment notices.
  */
 export function isCuaPtcModeReminder(message: Pick<Message, 'source' | 'content'>): boolean {
-  if (message.source?.kind !== 'ptc-mode') return false;
+  if ((message.source?.kind as string | undefined) !== 'ptc-mode') return false;
   if (!message.content.length || !message.content.every(block => block.type === 'text')) return false;
   const text = message.content.map(block => block.text).join('\n').trim();
   return /^<system-reminder>\s*This session has a fresh persistent PTC environment for `cua_run_code`\./.test(text);

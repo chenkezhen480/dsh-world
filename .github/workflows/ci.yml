@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        dsh: [locked, 0.2.2-rc.1, 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2]
+        dsh: [locked, 0.2.2-rc.1, 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2, 0.3.0-rc.3]
     defaults:
       run:
         shell: bash
@@ -56,8 +56,8 @@ jobs:
             manifest.devDependencies['@deepseek-ai/dsh-tool-registry-native'] = version;
             manifest.devDependencies['@deepseek-ai/dsh-session-store'] = version;
             manifest.devDependencies['@deepseek-ai/dsh-session-data-persisted'] = version;
-            manifest.devDependencies['@deepseek-ai/cordis'] = '4.2.0';
-            manifest.devDependencies['@deepseek-ai/schemastery'] = '3.20.0';
+            manifest.devDependencies['@deepseek-ai/cordis'] = '4.2.1';
+            manifest.devDependencies['@deepseek-ai/schemastery'] = '3.20.1';
           } else {
             manifest.devDependencies['@deepseek-ai/dsh-tool-executor-native'] = version;
             manifest.devDependencies['@deepseek-ai/cordis'] = '4.1.0';
