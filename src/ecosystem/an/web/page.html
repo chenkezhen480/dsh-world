@@ -39,6 +39,20 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
   #app { position: relative; display: flex; flex-direction: column; height: 100%; }
 
+  .world-status {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .world-status button {
+    min-height: 44px; padding: 0 4px; font: inherit; font-size: 13px; background: none;
+    color: var(--text); border: 0; cursor: pointer;
+  }
+  #world-status-refresh { display: flex; flex: 1; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #world-status-label { font-weight: 600; }
+  #world-status-cost { font-variant-numeric: tabular-nums; }
+  #world-status-stop { color: var(--err); font-weight: 600; }
+  #world-status-stop:disabled { opacity: .55; }
+
   /* ── 顶栏 ── */
   header {
     position: relative; z-index: 2; flex: none;
@@ -694,12 +708,19 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     .sheet-card { max-height: 94vh; }
     #log { padding-top: 12px; gap: 12px; }
   }
+  /* AN_SHORE_CSS */
+  /* AN_POST_CSS */
+  /* AN_TIDE_CSS */
+  /* AN_COMPANION_CSS */
+  /* AN_COAST_CSS */
+  /* AN_JOURNAL_STYLE */
+  /* AN_CHAT_CSS */
 </style>
 </head>
 <body>
-<div id="app">
+<div id="app" data-tab="chat">
   <header>
-    <span class="fish ok" id="dot" aria-label="她的状态">
+    <span class="fish ok" id="dot" aria-label="人物状态">
       <img id="dot-img" src="avatar?state=ok" alt="">
       <i class="bubble-dot"></i>
     </span>
@@ -707,21 +728,53 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     <select id="world-pick" hidden aria-label="切换世界"></select>
     <span class="spacer"></span>
     <span class="hint" id="hint"></span>
-  </header>
+  <div class="world-status" role="group" aria-label="世界状态">
+    <button type="button" id="world-status-refresh" title="刷新世界状态">
+      <span id="world-status-label" aria-live="polite">读取状态…</span>
+      <span id="world-status-cost"></span>
 
-  <div id="log"></div>
+    </button>
+    <button type="button" id="world-status-stop" data-management hidden aria-label="停止生活线">停下</button>
+  </div>
+
+    <button type="button" id="write-card" aria-label="明信片信箱" title="明信片信箱"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/></svg></button>
+  </header>
+  <aside id="coast" aria-label="海岸时钟">
+    <div id="sky"><div id="sea-art" aria-hidden="true"></div>
+      <button type="button" id="clock-face" aria-label="查看今日安排"><span id="sea-date"></span><b id="sea-time">岸</b><span id="sea-next"></span></button>
+<div id="pet" role="button" tabindex="0" aria-label="打招呼">
+  <!-- 帧在导出时就抠好了透明（背景 alpha 1/255 归零），不用 video 也不用滤镜 -->
+  <canvas id="pet-canvas" width="264" height="314"></canvas>
+  <span class="pet-hint">点一下</span></div>
+    </div>
+    <section id="rail-plan"></section>
+  </aside>
+  <main id="journey" hidden></main>
+  <div id="log" role="log" aria-label="聊天记录"></div>
+
 
   <footer>
+    <button type="button" id="chat-latest" hidden>回到最新 ↓</button>
+    <span id="chat-count" role="status" hidden></span>
+    <button id="menu-btn" aria-label="更多功能">＋</button>
+
     <button id="meme-btn" aria-label="表情">😀</button>
     <button id="photo-btn" aria-label="发照片">📷</button>
     <button id="camera-btn" aria-label="拍照">📸</button>
     <button id="file-btn" aria-label="发文件">📎</button>
-    <textarea id="input" rows="1" placeholder="说点什么…"></textarea>
-    <button id="send" aria-label="发送">↑</button>
+    <textarea id="input" aria-label="聊天内容" rows="1" placeholder="说点什么…"></textarea>
+    <button id="send" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M21 3 3 10l7.5 3L14 21 21 3ZM10.5 13 21 3"/></svg></button>
     <input type="file" id="photo-file" accept="image/*" hidden>
     <input type="file" id="camera-file" accept="image/*" capture="environment" hidden>
     <input type="file" id="any-file" hidden>
   </footer>
+  <nav id="tabs" aria-label="主导航">
+    <button data-tab="chat" aria-current="page"><svg viewBox="0 0 24 24"><path d="M5 18a9 9 0 1 1 4 2L3 21zM8 10h8m-8 4h5"/></svg>聊天<span id="unread" hidden></span></button>
+    <button data-tab="day"><svg viewBox="0 0 24 24"><path d="M2 16h20M5 20h14M6 16a6 6 0 1 1 12 0M12 3v3M3 7l2 2M21 7l-2 2"/></svg>今天</button>
+    <button data-tab="memory"><svg viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>拾光</button>
+    <button data-tab="more"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>更多</button>
+  </nav>
+
 </div>
 
 <div id="quick-sheet">
@@ -746,7 +799,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 </div>
 
 <div id="room">
-  <iframe id="room-frame" title="她的小屋"></iframe>
+  <iframe id="room-frame" title="小屋"></iframe>
   <button class="closer" id="reload-room" style="left:15px;right:auto;top:calc(env(safe-area-inset-top) + 58px)">重载</button>
   <button class="closer" id="open-in-browser" style="left:15px;right:auto;top:calc(env(safe-area-inset-top) + 104px)">浏览器打开</button>
   <button class="closer" id="close-room">关掉</button>
@@ -755,32 +808,36 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   <div id="room-url"></div>
 </div>
 
-<div id="pet" aria-label="她">
-  <!-- 帧在导出时就抠好了透明（背景 alpha 1/255 归零），不用 video 也不用滤镜 -->
-  <canvas id="pet-canvas" width="264" height="314"></canvas>
-  <span class="pet-hint">点一下</span>
-</div>
-
-<button id="menu-btn" aria-label="菜单">
-  <span></span><span></span><span></span>
-</button>
-
 <div id="sheet">
   <div class="sheet-card">
 
     <section class="pane" data-pane="menu">
       <h2 id="menu-title">__TITLE__</h2>
-      <button class="menu-item" data-go="room"><b>她的小屋</b><span>三渲二的那个房间</span></button>
-      <button class="menu-item" data-go="album"><b>相册</b><span>她拍的照片，点开看大图</span></button>
-      <button class="menu-item" data-go="know"><b>她的认识</b><span>她自己写的那些页，按主题</span></button>
-      <button class="menu-item" data-go="habits"><b>她的习惯</b><span>作息、每天重复的小动作、这会儿在高峰还是空闲</span></button>
-      <button class="menu-item" data-go="history"><b>聊天记录</b><span>按天翻，存在她电脑上</span></button>
-      <button class="menu-item" data-go="diary"><b>她的日记</b><span>按日期翻</span></button>
-      <button class="menu-item" data-go="persona" data-management><b>她的人设</b><span>六层文字，改了要另存</span></button>
+      <button class="menu-item" id="tide-menu"><b>潮生</b><span>桌面伙伴、海景、影院与偏好</span></button>
+      <button class="menu-item" id="closet-menu"><b data-person="{name}的衣橱">衣橱</b><span>更换形象、导入和匹配动作</span></button>
+      <button class="menu-item" id="mail-menu"><b>出游信箱</b><span>邀请出游、查看行程和明信片</span></button>
+      <button class="menu-item" id="portrait-menu"><b>更换头像</b><span>从相册选图，或跟随当前形象</span></button>
+      <button class="menu-item" id="art-menu"><b>导入高清画册</b><span>本机选择岸 108 景 .anart 文件</span></button>
+      <button class="menu-item" id="voice-menu"><b>语音转草稿</b><span>使用设备的语音服务</span></button>
+      <button class="menu-item" id="open-stars"><b>消息收藏</b><span>搜索、引用或导出收藏的消息</span></button>
+      <button class="menu-item" data-go="journal"><b>岸边手账</b><span>信笺、约定、随笔和时间胶囊</span></button>
+      <button class="menu-item" data-go="room"><b data-person="{name}的小屋">小屋</b><span>三渲二的那个房间</span></button>
+      <button class="menu-item" data-go="album"><b>相册</b><span>点开照片看大图</span></button>
+      <button class="menu-item" data-go="know"><b data-person="{name}的认识">认识</b><span>按主题查看</span></button>
+      <button class="menu-item" data-go="habits"><b data-person="{name}的习惯">习惯</b><span>作息、每天重复的小动作、这会儿在高峰还是空闲</span></button>
+      <button class="menu-item" data-go="history"><b>聊天记录</b><span>按天翻，保存在电脑上</span></button>
+      <button class="menu-item" data-go="diary"><b data-person="{name}的日记">日记</b><span>按日期翻</span></button>
+      <button class="menu-item" data-go="persona" data-management><b data-person="{name}的人设">人设</b><span>六层文字，改了要另存</span></button>
       <button class="menu-item" data-go="settings"><b>设置</b><span>生活线、预算、作息、模块、地址</span></button>
-      <button class="menu-item" data-go="bg"><b>背景</b><span>她相册里的图，或手机相册</span></button>
+      <button class="menu-item" data-go="bg"><b>背景</b><span>从世界相册或手机相册选择</span></button>
       <div class="rowbtn"><button class="big" id="b-close">关闭</button></div>
       <div class="tip" id="about-tip"></div>
+    </section>
+
+    <section class="pane" data-pane="journal" hidden>
+      <div class="pane-head"><button type="button" class="back" data-back aria-label="返回">←</button><h2>岸边手账</h2></div>
+      <div class="journal-hint" role="alert"></div>
+      <div class="journal-body"></div>
     </section>
 
     <section class="pane" data-pane="album" hidden>
@@ -790,28 +847,28 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     </section>
 
     <section class="pane" data-pane="know" hidden>
-      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的认识</h2></div>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2 data-person="{name}的认识">认识</h2></div>
       <div id="know-list"></div>
       <div id="know-detail" hidden>
         <div class="pane-head"><button id="know-back" class="back" aria-label="返回">←</button><h2 id="know-title">—</h2></div>
         <div id="know-body" class="know-body"></div>
       </div>
-      <div class="tip" id="know-tip">她自己写的 <code>room\认识\</code>，一页一个主题，只读。</div>
+      <div class="tip" id="know-tip">来自 <code>room\认识\</code>，一页一个主题，只读。</div>
     </section>
 
     <section class="pane" data-pane="diary" hidden>
-      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的日记</h2></div>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2 data-person="{name}的日记">日记</h2></div>
       <div class="diary-bar">
         <button id="diary-prev" aria-label="前一天">←</button>
         <input id="diary-date" type="date">
         <button id="diary-next" aria-label="后一天">→</button>
       </div>
       <div class="diary" id="s-diary"></div>
-      <div class="tip">她自己写的，一天一篇。</div>
+      <div class="tip">每天一篇，按日期查看。</div>
     </section>
 
     <section class="pane" data-pane="habits" hidden>
-      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的习惯</h2></div>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2 data-person="{name}的习惯">习惯</h2></div>
       <div class="habit-now" id="h-now">读取中…</div>
       <h3>一天怎么过</h3>
       <ul class="habit-list" id="h-day"></ul>
@@ -819,7 +876,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <ol class="habit-list" id="h-rules"></ol>
       <h3>每天重复的小动作</h3>
       <ul class="habit-list" id="h-habits"></ul>
-      <div class="tip">都来自她自己写的 room\作息.md 和 room\我是谁.md；她改了，这边跟着变。</div>
+      <div class="tip">来自 room\作息.md 和 room\我是谁.md，内容随世界同步。</div>
     </section>
 
     <section class="pane" data-pane="history" hidden>
@@ -843,21 +900,21 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         <div id="h-log" class="h-log"></div>
       </div>
 
-      <div class="tip" id="h-tip">按天存在她电脑上的 conversations 里，从世界建起来那天开始。</div>
+      <div class="tip" id="h-tip">按天存在电脑上的 conversations 里，从世界建起来那天开始。</div>
     </section>
 
     <section class="pane" data-pane="persona" hidden>
-      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>她的人设</h2></div>
+      <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2 data-person="{name}的人设">人设</h2></div>
       <div class="persona" id="persona-form"></div>
       <div class="rowbtn"><button class="primary" id="b-persona">保存人设</button></div>
-      <div class="tip">保存会直接改写她的 persona.md。想让她下轮用上，到设置里点「仅应用已保存设置」。</div>
+      <div class="tip">保存会直接改写当前世界的 persona.md。想在下轮生效，到设置里点「仅应用已保存设置」。</div>
     </section>
 
     <section class="pane" data-pane="settings" hidden>
       <div class="pane-head"><button class="back" data-back aria-label="返回">←</button><h2>设置</h2></div>
 
-      <h3>她的世界</h3>
-      <div class="kv"><span class="k">她</span><span class="v" id="s-name">—</span></div>
+      <h3 data-person="{name}的世界">世界</h3>
+      <div class="kv"><span class="k">人物名</span><span class="v" id="s-name">—</span></div>
       <div class="kv"><span class="k">世界</span><span class="v" id="s-world">—</span></div>
       <div class="kv"><span class="k">此刻</span><span class="v" id="s-state">—</span></div>
       <div class="kv"><span class="k">今天花掉</span><span class="v" id="s-budget">—</span></div>
@@ -882,13 +939,14 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <div class="kv"><span class="k">夜间模式</span><span class="v">
         <select id="i-night"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
         </span></div>
-      <div class="kv"><span class="k">她主动说的</span><span class="v">
+      <div class="kv"><span class="k">主动消息</span><span class="v">
         <label class="chip"><input type="checkbox" id="i-listen"> 也推到手机上</label>
         </span></div>
       <div class="kv" data-management><span class="k">模块</span></div>
       <div class="chips" data-management id="s-modules"></div>
       <div class="rowbtn" data-management><button id="b-room-install">装/更新小屋</button><button id="b-apply-home">仅应用已保存设置</button><button id="b-compact-home">压缩家会话</button></div>
-      <div class="rowbtn"><button id="b-teach-meme">教她怎么发表情</button></div>
+      <div class="rowbtn"><button id="b-teach-meme">表情使用教学</button></div>
+      <label id="notify-choice" class="kv" hidden><span class="k">切到后台时提醒新消息</span><input id="notify-on" type="checkbox"></label>
       <div class="rowbtn"><button id="b-test-notify">测试通知</button></div>
 
       <h3>连接</h3>
@@ -902,8 +960,8 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         <button id="b-toggle">开/关跨网</button>
         <button id="b-restart">重连隧道</button>
       </div>
-      <div class="rowbtn"><button class="big" id="b-clear">清空这台手机的记录</button></div>
-      <div class="tip">跨网地址每次 DSH 重启都会换；App 里存的地址要改，得清一次 App 数据。</div>
+      <div class="rowbtn"><button class="big" id="b-clear">清除当前世界的本机聊天记录</button></div>
+      <div class="tip">仅清除此浏览器中当前连接、当前世界的聊天缓存。电脑记录、手账、收藏、草稿和出游信箱都会保留。</div>
     </section>
 
     <section class="pane" data-pane="bg" hidden>
@@ -912,7 +970,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       <label class="pick" for="bg-file">从手机相册选一张…</label>
       <input type="file" id="bg-file" accept="image/*" hidden>
       <div class="rowbtn"><button id="b-open-browser">点不动？复制地址用浏览器选</button></div>
-      <div class="tip" id="bg-tip">第一格「默认」是纯白。选她的照片会存在电脑上；选手机相册那张会上传到电脑上。</div>
+      <div class="tip" id="bg-tip">第一格「默认」是纯白。选世界相册的照片会存在电脑上；选手机相册那张会上传到电脑上。</div>
     </section>
 
   </div>
@@ -926,10 +984,14 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   </div>
 </div>
 
+<script>/* AN_KIT */</script>
 <script>
 (function () {
-  var WORLD_KEY = 'an.world';
+  // A legacy unscoped choice cannot be attributed to a particular connection.
+  var WORLD_KEY = 'an.world:' + document.documentElement.dataset.anScope;
   var selectedWorld = document.documentElement.dataset.world;
+  function currentWorld(){return document.documentElement.dataset.anScope + ':' + selectedWorld}
+  var sample=false, hasPet=/* AN_HAS_PET */false;
   var pageUrl = new URL(location.href);
   try {
     var savedWorld = localStorage.getItem(WORLD_KEY);
@@ -1013,10 +1075,11 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     fishState = next;
     dot.className = 'fish ' + next;
     dot.setAttribute('data-state', next);
+    if(wardrobe?.wearing()){wardrobe.refresh();return}
     // 换头像图（三张：通着 / 在想 / 连不上）
     try {
       var img = document.getElementById('dot-img');
-      if (img) img.src = 'avatar?state=' + next;
+      if (img) setPortrait('avatar?state=' + next);
     } catch (e) { /* 图换不了就先用旧的 */ }
     // 小窗里的动作跟着变（点一下之后会自己切回来）
     playPet(next === 'ok' ? 'idle' : next === 'thinking' ? 'thinking' : 'sleep');
@@ -1053,7 +1116,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
   var petBox = document.getElementById('pet');
   var petCanvas = document.getElementById('pet-canvas');
-  var petCtx = petCanvas ? petCanvas.getContext('2d') : null;
+  var petCtx = hasPet && petCanvas ? petCanvas.getContext('2d') : null;
   var petName = '';
   var petTimer = 0;
   var petCur = 0;
@@ -1141,18 +1204,43 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   if (petBox) {
-    petBox.addEventListener('click', pokePet);
+    petBox.addEventListener('click', ()=>{if(!wardrobe?.wearing())pokePet()});
     petBox.classList.toggle('off', fishState === 'off');
   }
   var hint = document.getElementById('hint');
-  var title = document.getElementById('title');
-  var menuTitle = document.getElementById('menu-title');
-  function showName(name) {
-    if (!name) return;
-    document.title = name;
-    title.textContent = name;
-    menuTitle.textContent = name;
+  // Bridge metadata is captured at startup. A live snapshot uses the current persona.
+  var personName = '', hasLiveName = false;
+  function personLabel(node, pattern) {
+    node.dataset.person = pattern;
+    node.textContent = pattern.replace('{name}', () => personName);
+    return node;
   }
+  function updateWorldLabels() {
+    var pick = document.getElementById('world-pick');
+    var names = Array.from(pick.options, option =>
+      option.value === selectedWorld ? personName : option.dataset.originalName);
+    Array.from(pick.options).forEach(function (option, i) {
+      var name = names[i];
+      var duplicate = names.indexOf(name) !== names.lastIndexOf(name);
+      option.textContent = name + (duplicate ? ' · ' + option.value : '') + (option.dataset.offline ? '（没开）' : '');
+    });
+    pick.title = personName + ' · ' + selectedWorld;
+  }
+  function showName(value, live) {
+    var name = typeof value === 'string' ? value.trim() : '';
+    if (!name || (hasLiveName && !live)) return;
+    if (live) hasLiveName = true;
+    if (name === personName) return;
+    personName = name;
+    document.title = name;
+    for (var id of ['title', 'menu-title', 's-name']) document.getElementById(id).textContent = name;
+    document.querySelectorAll('[data-person]').forEach(node => personLabel(node, node.dataset.person));
+    document.getElementById('room-frame').title = name + '的小屋';
+    for (var id of ['pet','sea-friend']) document.getElementById(id)?.setAttribute('aria-label','跟' + name + '打招呼');
+    if (mailState) mailState.name = name;
+    updateWorldLabels();
+  }
+  showName(document.getElementById('title').textContent || 'TA');
   var sheet = document.getElementById('sheet');
   var room = document.getElementById('room');
   var roomFrame = document.getElementById('room-frame');
@@ -1181,26 +1269,25 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   // ---- 聊天记录：只存在这台手机上，最近 120 条 ----
   // 以前一关 App 就清零，最烦的就是「刚才说到哪儿了」。
   // 按世界分开存：切到另一个世界不能把这边的话带过去。
-  var HISTORY_KEY = 'anHistory:' + selectedWorld;
+  var HISTORY_KEY = 'anHistory:' + currentWorld();
   var HISTORY_MAX = 120;
-  var history = loadHistory();
 
   function loadHistory() {
-    try {
-      var raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-      if (!Array.isArray(raw)) return [];
-      return raw.filter(function (one) { return one && typeof one.text === 'string' && one.text; });
-    } catch (e) { return []; }
+    var raw = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+    if (!Array.isArray(raw) || raw.some(one => !one || typeof one.text !== 'string')) {
+      throw Error('聊天缓存格式异常');
+    }
+    return raw.filter(one => one.text);
   }
-  function saveHistory() {
+  function appendHistory(items) {
     try {
-      if (history.length > HISTORY_MAX) history = history.slice(history.length - HISTORY_MAX);
+      // Another tab may have appended or cleared the cache while this page was idle.
+      var history = loadHistory().concat(items).slice(-HISTORY_MAX);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch (e) { /* 存不下就算了，不影响聊天 */ }
+    } catch (e) { toast('聊天缓存未保存，请先复制重要内容'); }
   }
   function remember(text, mine, at) {
-    history.push({ t: mine ? 'me' : 'her', text: text, at: at || Date.now() });
-    saveHistory();
+    appendHistory([{ t: mine ? 'me' : 'her', text: text, at: at || Date.now(), by: mine ? '我' : personName }]);
   }
 
   function hhmm(iso) {
@@ -1432,13 +1519,17 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   /** 只画到页面上、不落记录；恢复历史、翻聊天记录时用。target 不给就画到当前聊天区。 */
-  function paint(text, mine, cls, at, target) {
+  function paint(text, mine, cls, at, target, author) {
     var box = target || log;
+    var keepPlace = !target && !mine && !cls && !log.hidden && chatTools && !chatTools.nearEnd();
+    if(box===log && journeyState && journeyState.tab!=='chat' && !mine)document.getElementById("unread").hidden=false;
+    if(box===log)document.getElementById("welcome")?.remove();
     var row = document.createElement('div');
     row.className = 'row' + (mine ? ' me' : '');
     var b = document.createElement('div');
     b.className = 'bubble' + (cls ? ' ' + cls : '');
-    if (!cls && paintContent(b, text) === 'only') b.classList.add('meme-bubble');
+    if (cls) b.textContent = text;
+    else if (paintContent(b, text) === 'only') b.classList.add('meme-bubble');
     b.setAttribute('data-raw', text);
     b.addEventListener('click', function () {
       if (b.classList.contains('pending')) return;
@@ -1447,15 +1538,18 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     var ts = document.createElement('div');
     ts.className = 'ts';
     ts.textContent = fmt(at);
+    if (!cls && chatTools) chatTools.attach(b, ts, text, mine, at, author);
     row.appendChild(b);
     row.appendChild(ts);
     box.appendChild(row);
-    box.scrollTop = box.scrollHeight;
+    if (keepPlace) chatTools.received();
+    else box.scrollTop = box.scrollHeight;
     return b;
   }
 
   /** 正常消息：画出来并记下来。错误气泡和「…排队中」不算她说过的话，不进记录。 */
   function bubble(text, mine, cls, at) {
+    if (!cls) finishPlayback();
     var when = at || Date.now();
     var b = paint(text, mine, cls, when);
     if (!cls) remember(text, mine, when);
@@ -1464,8 +1558,11 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   /** 重开 App 时把上次的话接回来。 */
   function restoreHistory() {
+    var history;
+    try { history = loadHistory(); }
+    catch { return toast('无法读取本机聊天缓存，原记录已保留'); }
     if (!history.length) return;
-    history.forEach(function (one) { paint(one.text, one.t === 'me', null, one.at); });
+    history.forEach(function (one) { paint(one.text, one.t === 'me', null, one.at, null, one.by); });
     var d = document.createElement('div');
     d.className = 'sys';
     d.textContent = '· 以上是之前聊过的，存在这台手机上 ·';
@@ -1531,10 +1628,21 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     return merged.length > 1 ? merged : [text];
   }
 
+  // The mobile page never starts the legacy always-on watch service.
+  var notifyChoice = document.getElementById('notify-on');
+  var notifyKey = 'an.notify:' + currentWorld();
+  if (typeof window.anNative?.notify === 'function') {
+    document.getElementById('notify-choice').hidden = false;
+    try { notifyChoice.checked = localStorage.getItem(notifyKey) === 'on'; } catch {}
+    notifyChoice.onchange = function () {
+      try { localStorage.setItem(notifyKey, notifyChoice.checked ? 'on' : 'off'); }
+      catch { toast('本次选择仅在当前页面生效'); }
+    };
+  }
   /** 页面不在前台时，让她的话作为系统通知弹出来。 */
   function notifyAway(title, body) {
     try {
-      if (!document.hidden) return;                       // 人正看着，不用弹
+      if (!notifyChoice.checked || !document.hidden) return;
       if (!window.anNative || typeof window.anNative.notify !== 'function') return;
       var text = String(body || '').replace(/\s+/g, ' ').trim();
       window.anNative.notify(title || document.title, text.slice(0, 80));
@@ -1543,16 +1651,34 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   /** 一条一条放，中间留点间隔。每条都会进聊天记录，回放时还是分段的。 */
   function sayAll(text) {
-    if (!text) { bubble('（这轮没说话）', false); return; }
-    var parts = splitSpeech(text);
-    if (parts.length <= 1) { bubble(text, false); return; }
-    var at = 0;
-    (function step() {
-      if (at >= parts.length) return;
-      bubble(parts[at], false);
-      at++;
-      if (at < parts.length) setTimeout(step, 420);
-    })();
+    finishPlayback();
+    var at = Date.now();
+    var parts = splitSpeech(text || '（这轮没说话）');
+    // Persist a complete reply before starting the animation. Playback is display-only.
+    playback = parts.map(function (part, i) {
+      return { t: 'her', text: part, at: at + i, by: personName };
+    });
+    appendHistory(playback);
+    playNext();
+  }
+
+  var playback = [], playbackTimer;
+  function paintNext() {
+    var one = playback.shift();
+    paint(one.text, false, null, one.at, null, one.by);
+  }
+  function playNext() {
+    if (!playback.length) return;
+    paintNext();
+    if (playback.length) playbackTimer = setTimeout(playNext, 420);
+  }
+  function finishPlayback() {
+    clearTimeout(playbackTimer);
+    while (playback.length) paintNext();
+  }
+  function cancelPlayback() {
+    clearTimeout(playbackTimer);
+    playback = [];
   }
 
   function errorBubble(text, retry) {
@@ -1580,6 +1706,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   function autosize() {
+    if (chatTools) chatTools.changed();
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
   }
@@ -1598,7 +1725,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       });
   }
 
-  async function poll(id, holder) {
+  async function poll(id, holder, tripId) {
     for (var tick = 0; tick < 900; tick++) {
       await new Promise(function (resolve) { setTimeout(resolve, 1200); });
       var result;
@@ -1608,16 +1735,27 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       } catch (error) { continue; }
       if (result.status === 'done') {
         var said = String(result.text || '').trim();
+        if (tripId) {
+          try {
+            if (travel.seal(tripId,said)) {
+              await loadMail()
+              toast('回信已封好，等回程再拆')
+              return
+            }
+          } catch { toast('未能封存回信，已显示在聊天中') }
+        }
         sayAll(said);
+        tide?.reply(said);
         notifyAway(document.title, said);
         return;
       }
-      if (result.status === 'error' || result.status === 'unknown') {
+      if (result.status === 'unknown') return 'unknown';
+      if (result.status === 'error') {
         errorBubble('（' + (result.error || '找不到这条回话') + '）');
         return;
       }
-      holder.textContent = result.queued ? '… 排队中' : (result.busy ? '… 她在忙，忙完就回' : '… ' + (tick + 1) + 's');
-      hint.textContent = result.busy ? '她忙' : '在想';
+      holder.textContent = result.queued ? '… 排队中' : (result.busy ? '… ' + personName + '在忙，忙完就回' : '… ' + (tick + 1) + 's');
+      hint.textContent = result.busy ? '忙碌中' : '在想';
     }
     throw new Error('等太久了，点重试继续等');
   }
@@ -1628,7 +1766,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   var pendingInPage = new Map();
 
   function loadOutbox() {
-    var entries = new Map(pendingInPage);
+    var entries = new Map();
     try {
       for (var key of Object.keys(localStorage)) {
         if (!key.startsWith(OUTBOX_PREFIX)) continue;
@@ -1636,12 +1774,13 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         if (one && key === OUTBOX_PREFIX + one.id && one.text && Number.isFinite(one.at)) entries.set(one.id, one);
       }
     } catch (error) {}
+    pendingInPage.forEach(function (item, id) { entries.set(id, item); });
     return Array.from(entries.values()).sort(function (a, b) { return a.at - b.at; });
   }
 
   function savePending(entry) {
     pendingInPage.set(entry.id, entry);
-    try { localStorage.setItem(OUTBOX_PREFIX + entry.id, JSON.stringify(entry)); } catch (error) {}
+    try { localStorage.setItem(OUTBOX_PREFIX + entry.id, JSON.stringify(entry)); return true; } catch (error) { return false; }
   }
 
   function forgetPending(entry) {
@@ -1650,35 +1789,86 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   async function sendPending(entry) {
+    // An old entry without a job id might already have reached a previous host process.
+    if (!entry.jobId && (entry.stage !== 'ready' || Date.now() - entry.at >= OUTBOX_RETRY_MS)) {
+      return reviewPending(entry);
+    }
     var holder = bubble('… 排队中', false, 'pending');
     try {
       if (!entry.jobId) {
-        if (Date.now() - entry.at >= OUTBOX_RETRY_MS) {
-          errorBubble('（超过补发时限，送达情况未知）');
-          forgetPending(entry);
-          return;
+        entry.stage = 'posting';
+        if (!savePending(entry)) {
+          return reviewPending(entry, '手机无法保存发送状态，未发送');
         }
-        var response = await fetch('say', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text: entry.text, clientId: entry.id })
-        });
-        var result = await response.json();
-        if (!response.ok || !result.id) {
-          if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-            errorBubble('（' + (result.error || '没接上') + '）');
-            forgetPending(entry);
-            return;
+        var request = new AbortController();
+        var timeout = setTimeout(function () { request.abort(); }, 30000);
+        try {
+          var response = await fetch('say', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            signal: request.signal, body: JSON.stringify({ text: entry.text, clientId: entry.id })
+          });
+          var result = await response.json();
+          if (!response.ok || typeof result.id !== 'string' || !result.id) {
+            if (response.status >= 400 && response.status < 500) {
+              return reviewPending(entry, result.error || '请求被拒绝，未发送');
+            }
+            return reviewPending(entry);
           }
-          throw new Error(result.error || '没接上');
-        }
-        entry.jobId = result.id;
-        savePending(entry);
+          entry.jobId = result.id;
+          savePending(entry);
+        } catch (error) {
+          return reviewPending(entry);
+        } finally { clearTimeout(timeout); }
       }
-      await poll(entry.jobId, holder);
+      if (await poll(entry.jobId, holder, entry.tripId) === 'unknown') return reviewPending(entry);
       forgetPending(entry);
+      return true;
     } finally {
-      holder.remove();
+      holder.parentNode?.remove();
+      if (typeof chatTools !== 'undefined') chatTools.updateJump();
     }
+  }
+
+  var reviewRow;
+  function reviewPending(entry, reason) {
+    if (reviewRow) reviewRow.remove();
+    var preview = Array.from(entry.text).slice(0, 36).join('');
+    var b = errorBubble((reason || '送达未确认，请先核对聊天记录') + '。不会自动重发。\n「' + preview + (preview.length < entry.text.length ? '…' : '') + '」');
+    reviewRow = b.parentNode;
+    function action(title, copyBack) {
+      var btn = document.createElement('button');
+      btn.className = 'retry';
+      btn.textContent = title;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (busy) return;
+        if (copyBack && input.value) return toast('输入框里还有文字，请先保留');
+        if (!copyBack && !window.confirm('从本机发件箱移除这一条？不会撤回已发出的消息。')) return;
+        if (copyBack) {
+          if (!chatTools.recoverDraft(entry.text)) {
+            return toast('草稿未保存，原文仍在发件箱，可复制或稍后重试');
+          }
+          input.focus();
+        }
+        forgetPending(entry);
+        reviewRow.remove();
+        reviewRow = null;
+        void flushOutbox();
+      });
+      b.appendChild(btn);
+    }
+    action('放回输入框', true);
+    var copyOriginal = document.createElement('button');
+    copyOriginal.className = 'retry';
+    copyOriginal.textContent = '复制原文';
+    copyOriginal.addEventListener('click', function (e) {
+      e.stopPropagation();
+      copy(entry.text);
+    });
+    b.appendChild(copyOriginal);
+    action('移除', false);
+    log.scrollTop = log.scrollHeight;
+    return false;
   }
 
   async function flushOutbox() {
@@ -1689,7 +1879,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     setFish('thinking');
     try {
       do {
-        await sendPending(entry);
+        if (!await sendPending(entry)) break;
         entry = loadOutbox()[0];
       } while (entry);
     } catch (error) {
@@ -1702,24 +1892,34 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     }
   }
 
-  function deliver(text, shown) {
+  function deliver(text, shown, tripId) {
+    if (Array.from(text).length > 2000) {
+      toast('每条最多 2000 字，请精简后再发送');
+      return false;
+    }
+    if (reviewRow) { toast('请先处理待核对的消息'); log.scrollTop = log.scrollHeight; return false; }
     if (loadOutbox().length >= OUTBOX_MAX) {
       errorBubble('（待发消息太多，请先重试）', flushOutbox);
-      input.value = text; autosize();
-      return;
+      return false;
     }
     var bytes = crypto.getRandomValues(new Uint8Array(12));
     var id = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-    savePending({ id: id, text: text, at: Date.now() });
+    var entry = { id: id, text: text, at: Date.now(), stage: 'ready' };
+    if (tripId) entry.tripId=tripId;
+    if (!savePending(entry)) {
+      pendingInPage.delete(id);
+      toast('无法保存发件箱，未发送。请检查本机存储');
+      return false;
+    }
     bubble(shown || text, true);
     void flushOutbox();
+    return true;
   }
 
   function submit() {
     var text = input.value.trim();
     if (!text || busy) return;
-    input.value = ''; autosize();
-    deliver(text);
+    if (deliver(text)) { input.value = ''; autosize(); }
   }
 
   // ---- 表情包 ----
@@ -1865,10 +2065,15 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   // ---- 她主动说的话 ----
   // 插件把「她在别处真说出口的话」排在 /inbox；这里只取新的，不把历史倒灌一遍。
   var inboxCursor = null;
+  var inboxBusy = false;
   function pollInbox() {
+    if (inboxBusy) return;
+    inboxBusy = true;
+    const ctl = new AbortController();
+    const timeout = setTimeout(()=>ctl.abort(),12000);
     var url = 'inbox' + (inboxCursor === null ? '?since=999999999' : '?since=' + inboxCursor);
-    fetch(url, { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+    fetch(url, { cache: 'no-store', signal: ctl.signal })
+      .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (!j) return;
         if (inboxCursor === null) { inboxCursor = j.cursor || 0; return; }   // 第一次只对齐游标
@@ -1877,10 +2082,12 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
           if (!one || !one.text) return;
           var line = String(one.text).trim();
           bubble(line, false);
-          notifyAway('她找你', line);
+          tide?.reply(line);
+          notifyAway(personName, line);
         });
       })
-      .catch(function () { });
+      .catch(function () { })
+      .finally(()=>{clearTimeout(timeout); inboxBusy = false;});
   }
 
   // ---- 小屋 ----
@@ -2027,7 +2234,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     if (!list.length) {
       var empty = document.createElement('li');
       empty.className = 'empty';
-      empty.textContent = '（她还没写这一块）';
+      empty.textContent = '（' + personName + '还没写这一块）';
       box.appendChild(empty);
       return;
     }
@@ -2052,7 +2259,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         fillList('h-rules', j && j.rules);
         fillList('h-habits', j && j.habits);
       })
-      .catch(function () { if (now) now.textContent = '读不到她的习惯（可能没连上）'; });
+      .catch(function () { if (now) now.textContent = '读不到' + personName + '的习惯（可能没连上）'; });
   }
 
   // ---- 她的认识（room/认识/*.md，只读）----
@@ -2070,7 +2277,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       .then(function (j) {
         list.innerHTML = '';
         var pages = (j && j.pages) || [];
-        if (!pages.length) { list.textContent = '她还没写认识页'; return; }
+        if (!pages.length) { list.textContent = personName + '还没写认识页'; return; }
         pages.forEach(function (one) {
           var row = document.createElement('button');
           row.className = 'day-row';
@@ -2178,7 +2385,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       row.className = 'hit-row';
       var meta = document.createElement('div');
       meta.className = 'meta';
-      meta.textContent = one.day.slice(5) + ' · ' + (one.who === 'me' ? '我' : '她') + ' · ' + fmtHM(one.at);
+      meta.textContent = one.day.slice(5) + ' · ' + (one.who === 'me' ? '我' : personName) + ' · ' + fmtHM(one.at);
       var txt = document.createElement('div');
       txt.className = 'txt';
       txt.textContent = snippetOf(one.text, j.q);
@@ -2336,6 +2543,11 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   }
 
   // ---- 抽屉分页 ----
+  /* AN_JOURNAL */
+  /* AN_JOURNAL_VIEW */
+  var openJournal = bindJournal(document.querySelector('[data-pane="journal"]'), selectedWorld,
+    function () { sheet.classList.remove('open'); }, deliver, toast);
+
   function showPane(name) {
     var panes = document.querySelectorAll('#sheet .pane');
     for (var i = 0; i < panes.length; i++) {
@@ -2343,6 +2555,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     }
     var card = document.querySelector('#sheet .sheet-card');
     if (card) card.scrollTop = 0;
+    if (name === 'journal') openJournal();
     if (name === 'habits') loadHabits();
     if (name === 'history') loadHistoryDays();
     if (name === 'know') loadKnow();
@@ -2371,7 +2584,8 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     fetch('w/console/snapshot', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (snap) {
-        document.getElementById('s-name').textContent = snap.name || '—';
+        if (snap.worldId !== selectedWorld) return;
+        showName(snap.name, true);
         document.getElementById('s-world').textContent = snap.worldId || '—';
         var life = snap.life || {};
         document.getElementById('s-state').textContent = (snap.running ? '生活线开着' : '生活线停着') + (life.status ? ' · ' + life.status : '');
@@ -2423,8 +2637,15 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     loadDiary(isoOf(base));
   }
 
-  function postWorld(path, body) {
+  /* AN_WORLD_STATUS */
+  var phoneStatus = bindWorldStatus(selectedWorld, window.fetch, postWorld, toast, function (snapshot) {
+    if (snapshot) showName(snapshot.name, true);
+    updateCoast(snapshot);
+  });
+
+  function postWorld(path, body, signal) {
     return fetch('w/console/' + path, {
+      signal: signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-dsh-world': '1' },
       body: JSON.stringify(body || {})
@@ -2671,7 +2892,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     if (!box) return;
     box.innerHTML = '';
     if (!photoList.length) {
-      document.getElementById('album-tip').textContent = '她还没拍过照片。';
+      document.getElementById('album-tip').textContent = personName + '还没拍过照片。';
       return;
     }
     photoList.slice(0, photoShown).forEach(function (photo) { box.appendChild(photoCell(photo, false)); });
@@ -2712,7 +2933,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         renderBg();
       })
       .catch(function () {
-        document.getElementById('album-tip').textContent = '相册读不出来（她还没拍过照，或相册没装）。';
+        document.getElementById('album-tip').textContent = '暂时读不到照片，请检查相册是否可用。';
         document.getElementById('bg-grid').innerHTML = '<div class="tip">相册读不出来。</div>';
       });
   }
@@ -2857,6 +3078,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
     menuItems[mi].addEventListener('click', function (event) {
       var go = (event.currentTarget.getAttribute('data-go') || '');
       if (go === 'room') return openRoom();
+      if (go === 'journal') return showPane(go);
       openSheet(go);
     });
   }
@@ -2892,9 +3114,9 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   document.getElementById('b-life').addEventListener('click', function (event) {
     var on = document.getElementById('s-life').textContent === '开着';
-    if (!on && !window.confirm('要把她的生活线开起来吗？（会开始按作息过自己的日子）')) return;
-    if (on && !window.confirm('要把她的生活线停掉吗？停了家会话也会跟着收起来。')) return;
-    run(event.target, function () { return postWorld(on ? 'stop' : 'start', {}); }, on ? '生活线停了' : '生活线开了');
+    if (!on && !window.confirm('要把' + personName + '的生活线开起来吗？（会开始按作息过自己的日子）')) return;
+    if (on && !window.confirm('要把' + personName + '的生活线停掉吗？停了家会话也会跟着收起来。')) return;
+    run(event.target, function () { return postWorld(on ? 'stop' : 'start', {}).finally(phoneStatus.update); }, on ? '生活线停了' : '生活线开了');
   });
 
   document.getElementById('b-budget').addEventListener('click', function (event) {
@@ -2944,24 +3166,37 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       + '我手机上会直接把它显示成图。表情在 DSH 数据目录的 meme-packs 下，按 <库>/memes/<情绪>/<文件名> 分。'
       + '格式写错了我这边只会显示原文。';
     sheet.classList.remove('open');
-    deliver(text);
-    toast('把规矩递给她了');
+    if (deliver(text)) toast('已加入发件箱');
   });
 
   document.getElementById('b-persona').addEventListener('click', function (event) {
     var layers = {};
     var areas = document.querySelectorAll('#persona-form textarea');
     for (var i = 0; i < areas.length; i++) layers[areas[i].getAttribute('data-layer')] = areas[i].value;
-    if (!window.confirm('保存会直接改她的 persona.md，确定？')) return;
-    run(event.target, function () { return postWorld('persona', layers); }, '人格存好了');
+    if (!window.confirm('保存会直接修改当前世界的 persona.md，确定？')) return;
+    run(event.target, function () { return postWorld('persona', layers).then(phoneStatus.update); }, '人格存好了');
   });
 
   document.getElementById('b-clear').addEventListener('click', function () {
-    try { localStorage.clear(); } catch (e) { }
-    history = [];
-    inboxCursor = null;
-    log.innerHTML = '';
-    toast('已清空，重开 App 就是新的');
+    if (busy || reviewRow || loadOutbox().length) return toast('请先处理发件箱里的消息');
+    if (!window.confirm('清除「' + personName + '」在本机的聊天缓存？电脑上的记录、草稿、手账和收藏都会保留。')) return;
+    try { localStorage.removeItem(HISTORY_KEY); }
+    catch { return toast('清除失败，请检查本机存储'); }
+    cancelPlayback();
+    log.replaceChildren();
+    chatTools.updateJump();
+    showWelcome();
+    toast('已清除当前世界的本机聊天缓存');
+  });
+  window.addEventListener('storage', function (event) {
+    if (event.storageArea !== localStorage || event.key !== HISTORY_KEY || event.newValue !== null) return;
+    cancelPlayback();
+    // Keep pending/error rows and their recovery controls available.
+    for (var row of log.querySelectorAll('.row, .sys')) {
+      if (!row.querySelector('.pending, .error')) row.remove();
+    }
+    chatTools.updateJump();
+    showWelcome();
   });
 
   // 表情面板
@@ -3073,7 +3308,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
       }).then(function (r) { return r.json(); })
         .then(function (j) {
           if (!j || !j.ok) throw new Error((j && j.error) || '没存上');
-          toast(want ? '她主动说的会推过来' : '只推你问的');
+          toast(want ? '已开启主动消息' : '只推你问的');
         })
         .catch(function () { box.checked = !want; toast('没存上，可能没连上'); });
     });
@@ -3088,118 +3323,33 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
   // 开机前先把上次的话接回来、定好明暗、对齐「她主动说的」游标
   applyNight();
   setInterval(applyNight, 60000);
+  /* AN_CHAT_TOOLS */
+  var chatTools = bindChatTools();
+  document.getElementById('open-stars').onclick = function () { closeSheet(); chatTools.openStars(); };
   restoreHistory();
   pollInbox();
-  setInterval(pollInbox, 5000);
+  setInterval(pollInbox, 2500);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollInbox()});
 
-  // 把地址交给常驻服务：App 切到后台、WebView 被挂起时，靠它轮询并发通知
-  (function () {
-    try {
-      if (!window.anNative || typeof window.anNative.watch !== 'function') return;
-      var base = location.href.replace(/\/chat.*$/, '');
-      if (/^https?:\/\//.test(base)) window.anNative.watch(base);
-    } catch (e) { /* 起不来也还有页面自己的轮询 */ }
-  })();
-
-  // 小窗里先放个待机动作，等 setFish 接手；顺手预载一个反应，第一下点不至于空等
-  playPet('idle');
-  startPetLoop();
-  setTimeout(function () { petBankOf('wave'); }, 3000);
-
-  // ---- 可拖动：左下角菜单球、右下角小人 ----
-  // 位置记在 localStorage，下次打开还在那儿。拖完那一下不算点击。
-  function makeDraggable(el, key) {
-    if (!el) return;
-    var startX = 0, startY = 0, baseLeft = 0, baseBottom = 0;
-    var moved = false, dragging = false, lastTapAt = 0;
-
-    function begin(clientX, clientY) {
-      var r = el.getBoundingClientRect();
-      startX = clientX; startY = clientY;
-      baseLeft = r.left;
-      baseBottom = window.innerHeight - r.bottom;
-      moved = false; dragging = true;
-      el.style.transition = 'none';
-    }
-
-    function move(clientX, clientY, event) {
-      if (!dragging) return;
-      var dx = clientX - startX;
-      var dy = clientY - startY;
-      if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
-      moved = true;
-      if (event && event.cancelable) event.preventDefault();
-      var w = el.offsetWidth || 40;
-      var h = el.offsetHeight || 40;
-      var left = Math.min(Math.max(0, baseLeft + dx), Math.max(0, window.innerWidth - w));
-      var bottom = Math.min(Math.max(0, baseBottom - dy), Math.max(0, window.innerHeight - h));
-      el.style.left = left + 'px';
-      el.style.right = 'auto';
-      el.style.bottom = bottom + 'px';
-      el.style.top = 'auto';
-    }
-
-    function end() {
-      if (!dragging) return;
-      dragging = false;
-      el.style.transition = '';
-      if (!moved) return;
-      lastTapAt = Date.now();
-      try {
-        localStorage.setItem(key, JSON.stringify({ left: el.style.left, bottom: el.style.bottom }));
-      } catch (e) { /* 存不了就算了，下次从默认位置开始 */ }
-    }
-
-    // 拖完那一下不要当成点击（菜单会弹出来、点她会挥手）
-    el.addEventListener('click', function (event) {
-      if (Date.now() - lastTapAt < 350) {
-        event.stopPropagation();
-        event.preventDefault();
-      }
-    }, true);
-
-    el.addEventListener('touchstart', function (e) {
-      var t = e.touches[0];
-      if (t) begin(t.clientX, t.clientY);
-    }, { passive: true });
-    el.addEventListener('touchmove', function (e) {
-      var t = e.touches[0];
-      if (t) move(t.clientX, t.clientY, e);
-    }, { passive: false });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-
-    // 鼠标（桌面 / 投屏调试）
-    el.addEventListener('mousedown', function (e) {
-      begin(e.clientX, e.clientY);
-      function onMove(ev) { move(ev.clientX, ev.clientY, ev); }
-      function onUp() {
-        end();
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-      }
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-    });
-  }
-
-  function restoreDraggable(el, key) {
-    if (!el) return;
-    try {
-      var saved = JSON.parse(localStorage.getItem(key) || 'null');
-      if (saved && saved.left && saved.bottom) {
-        el.style.left = saved.left;
-        el.style.right = 'auto';
-        el.style.bottom = saved.bottom;
-        el.style.top = 'auto';
-      }
-    } catch (e) { /* 坏数据就当没存过 */ }
-  }
-
-  restoreDraggable(document.getElementById('menu-btn'), 'an.pos.menu');
-  restoreDraggable(document.getElementById('pet'), 'an.pos.pet');
-  makeDraggable(document.getElementById('menu-btn'), 'an.pos.menu');
-  makeDraggable(document.getElementById('pet'), 'an.pos.pet');
+  /* AN_COAST */
+  /* AN_PORTRAIT */
+  /* AN_MAP */
+  /* AN_JOURNEY_STORE */
+  /* AN_ART */
+  /* AN_POST */
+  /* AN_COMPANION */
+  /* AN_TIDE */
+  var travelKey='an.trips:'+currentWorld()
+  var travel=createJourneyStore(atlas,{
+    getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)
+  },travelKey)
+  document.getElementById('portrait-menu').onclick=()=>{closeSheet();editAvatar()}
+  mountCoast()
+  showWelcome()
+  if(hasPet){playPet('idle');startPetLoop()}
+  wardrobe.init()
+  startMail()
+  void tide.start().catch(()=>toast('未能载入海景偏好'));
 
   // 多世界：有多个世界才显示切换器；切了整页重载（每个世界的记录是分开的）
   (function () {
@@ -3211,16 +3361,18 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
         var list = (j && j.list) || [];
         if (!list.length) return;
         var active = list.find(function (one) { return one.id === j.current; });
-        if (active) showName(active.name);
+        if (active && active.id === selectedWorld && active.ready) showName(active.name);
         if (list.length < 2) return;   // 只有一个世界，不显示切换器
         pick.innerHTML = '';
         list.forEach(function (one) {
           var opt = document.createElement('option');
           opt.value = one.id;
-          opt.textContent = (one.name || one.id) + (one.ready ? '' : '（没开）');
-          if (one.id === j.current) opt.selected = true;
+          opt.dataset.originalName = one.name || one.id;
+          if (!one.ready) opt.dataset.offline = '1';
+          if (one.id === selectedWorld) opt.selected = true;
           pick.appendChild(opt);
         });
+        updateWorldLabels();
         pick.hidden = false;
         pick.addEventListener('change', function () {
           var next = new URL(location.href);
@@ -3233,7 +3385,7 @@ html[data-manage-world="false"] [data-management] { display: none !important; }
 
   check(2);
   setInterval(function () { check(2); }, 30000);
-  // 上次可能有消息没确认送达（比如发完就大退），进来先补发
+  // 继续查询已受理的消息。上次投递结果不明时交给用户核对。
   flushOutbox();
 
   // 这个壳到底什么版本：小屋/相册白屏时，这行字能立刻说明问题
