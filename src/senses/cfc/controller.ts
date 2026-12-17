@@ -15,6 +15,8 @@ export interface CfcLiveStateView {
   arousal: number;
   followupUrge: number;
   recallUrge: number;
+  reflectionUrge?: number;
+  expressionUrge?: number;
   ts: string;
 }
 
@@ -24,8 +26,8 @@ export interface CfcSnapshotView {
   audited: boolean;
   available: boolean;
   reason?: string;
-  followupThreshold: number;
   recallThreshold: number;
+  expressionThreshold: number;
   route?: { provider?: string; model?: string };
   state?: CfcLiveStateView;
   env: CfcEnvSnapshot;
@@ -45,6 +47,7 @@ export function createWorldCfcController(deps: {
   homeRoute(): { provider?: string; model?: string } | undefined;
   alarm: CfcOptions['alarm'];
   proactive?: CfcOptions['proactive'];
+  reflection?: CfcOptions['reflection'];
   dreamIdle?: CfcOptions['dreamIdle'];
   clue?: CfcOptions['clue'];
   proof?: CfcOptions['proof'];
@@ -76,8 +79,8 @@ export function createWorldCfcController(deps: {
       dream: leg ? leg.dream?.enabled === true : true,
       privateRoute: leg?.privateRoute,
       legacyEmbedding: leg?.embedding,
-      followupThreshold: sw.followupThreshold,
       recallThreshold: sw.recallThreshold,
+      expressionThreshold: sw.expressionThreshold,
     };
   };
 
@@ -147,21 +150,23 @@ export function createWorldCfcController(deps: {
       deps.faults.set('cfc-proactive', 'CfC 主动接话需要已审核的无工具模型出口。');
     }
     if (active) {
-      active.setThresholds({ followup: p.followupThreshold, recall: p.recallThreshold });
+      active.setThresholds({ recall: p.recallThreshold, expression: p.expressionThreshold });
       deps.onStateChange?.();
       return;
     }
     const startRole = !p.observeOnly && p.innerVoice && (!legacy || legacyHostOk) ? role : undefined;
     active = createWorldCfc({
-      worldId: deps.worldId, worldDir: deps.worldDir, timeZone: deps.timeZone,
+      worldId: deps.worldId, worldDir: deps.worldDir, weightsDir: env.weightsDir, timeZone: deps.timeZone,
       observeOnly: p.observeOnly, moodPrompt: p.moodPrompt,
-      thresholds: { followup: p.followupThreshold, recall: p.recallThreshold },
+      thresholds: { recall: p.recallThreshold, expression: p.expressionThreshold },
       alarm: deps.alarm,
       role: startRole,
       proactive: p.proactive && p.finalOnly && (!legacy || legacyHostOk) ? deps.proactive : undefined,
+      reflection: p.finalOnly && p.audited && startRole ? deps.reflection : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
       clue: deps.clue, proof: deps.proof,
       fault: op => deps.faults.set('cfc', `CfC 心境时钟异常（${op}），不影响生活线。`),
+      healthy: () => deps.faults.clear('cfc'),
     });
     activeHasRole = Boolean(startRole);
     active.start();
@@ -176,7 +181,10 @@ export function createWorldCfcController(deps: {
     partnerArrived: busy => active?.partnerArrived(busy) ?? false,
     event: (owner, event) => active?.event(owner, event) ?? false,
     chatMood: () => active?.chatMood(),
+    moodNotice: kind => active?.moodNotice(kind),
+    thoughtContext: kind => active?.thoughtContext(kind),
     roomEvent: (session, event) => active?.roomEvent(session, event),
+    observeOutput: input => active?.observeOutput(input) ?? false,
     reserveRoom: input => active?.reserveRoom(input),
     channelMayQueue: (ch, id, target) => active?.channelMayQueue(ch, id, target) ?? false,
     channelReceipt: (ch, id, target, status) => active?.channelReceipt(ch, id, target, status) ?? false,
@@ -206,12 +214,12 @@ export function createWorldCfcController(deps: {
       reconcile(running);
       return undefined;
     },
-    setThresholds(patch: { followup?: number | null; recall?: number | null }) {
+    setThresholds(patch: { recall?: number | null; expression?: number | null }) {
       const updated = deps.power.setCfcSettings({
-        ...(patch.followup !== undefined ? { followupThreshold: patch.followup } : {}),
         ...(patch.recall !== undefined ? { recallThreshold: patch.recall } : {}),
+        ...(patch.expression !== undefined ? { expressionThreshold: patch.expression } : {}),
       });
-      active?.setThresholds({ followup: updated.followupThreshold, recall: updated.recallThreshold });
+      active?.setThresholds({ recall: updated.recallThreshold, expression: updated.expressionThreshold });
       deps.onStateChange?.();
     },
     reconcile,
@@ -234,8 +242,8 @@ export function createWorldCfcController(deps: {
         audited: sw.audited,
         available: avail.available,
         ...(avail.reason ? { reason: avail.reason } : {}),
-        followupThreshold: sw.followupThreshold,
         recallThreshold: sw.recallThreshold,
+        expressionThreshold: sw.expressionThreshold,
         ...(route?.provider || route?.model ? { route } : {}),
         ...(point ? {
           state: {
@@ -244,6 +252,8 @@ export function createWorldCfcController(deps: {
             arousal: point.arousal,
             followupUrge: point.followup_urge,
             recallUrge: point.recall_urge,
+            reflectionUrge: point.reflection_urge,
+            expressionUrge: point.expression_urge,
             ts: point.ts,
           },
         } : {}),

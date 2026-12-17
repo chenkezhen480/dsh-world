@@ -45,17 +45,3 @@ export function recentDiaryCatalog(docs: readonly AuthorDoc[], dir: string): str
   const lastBreak = text.lastIndexOf('\n');
   return lastBreak > header.length ? text.slice(0, lastBreak) : undefined;
 }
-
-export function sampleDiaryMemory(docs: readonly AuthorDoc[], fromDate: string, toDate: string, random: () => number): { date: string; text: string } | undefined {
-  const days = datedDiaries(docs).filter(({ date }) => date >= fromDate && date <= toDate);
-  if (!days.length) return undefined;
-  const start = Math.floor(random() * days.length);
-  for (let offset = 0; offset < days.length; offset++) {
-    const { date, doc } = days[(start + offset) % days.length]!;
-    const paragraphs = diaryLines(doc.diaryIndex?.body ?? doc.content).map(line => prose(line) ? line.trim() : '').join('\n')
-      .split(/\n{2,}/).map(paragraph => paragraph.trim()).filter(Boolean);
-    const text = paragraphs[Math.floor(random() * paragraphs.length)];
-    if (text) return { date, text };
-  }
-  return undefined;
-}

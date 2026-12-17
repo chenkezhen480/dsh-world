@@ -20,6 +20,7 @@ export interface CfcDeliveryState {
   revision: number;
   waitingSince?: string;
   deliveredClues?: string[];
+  expressed?: string;
   pending: Entry[];
   terminal: Terminal[];
 }
@@ -34,6 +35,7 @@ interface Options {
   id?(): string;
   canWake(attempt: Reservation, stage: 'claim' | 'dispatch'): boolean;
   authorizeClue(clueId: string, at: string, binding: DeliveryBinding): boolean;
+  authorizeExpression?(point: ActivePoint): boolean;
   authorizeRoute(route: DeliveryRoute, binding: DeliveryBinding): boolean;
 }
 
@@ -58,7 +60,7 @@ function routeFrom(value: DeliveryRoute): DeliveryRoute {
 function terminal(entry: Entry, status: Receipt['status'], ts: string, stale = false): Terminal {
   const { attempt } = entry;
   return { id: entry.scope.id, status, ts, ...(stale && { stale: true }), ...(entry.route && { route: entry.route }),
-    ...(!stale && status === 'sent' && attempt?.originAnchor && { feedback: { conversationId: entry.scope.conversationId,
+    ...(!stale && status === 'sent' && attempt?.originAnchor && attempt.origin.action !== 'expression' && { feedback: { conversationId: entry.scope.conversationId,
       action: attempt.origin.action, origin: { ts: attempt.origin.ts, anchor: attempt.originAnchor } } }),
   };
 }
@@ -76,10 +78,29 @@ type ApplyEvent = (event: AffectEventV3) => boolean;
 export function createCfcDeliveryLedger(options: Options) {
   const { worldId, weightsId } = options;
   const old = options.load();
-  if (old && (old.worldId !== worldId || old.weightsId !== weightsId)) throw new Error('CfC delivery world or weights mismatch');
-  let state: CfcDeliveryState = old && 'version' in old
-    ? structuredClone(old)
-    : { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], terminal: [] };
+  if (old && old.worldId !== worldId) throw new Error('CfC delivery world mismatch');
+  let state: CfcDeliveryState;
+  if (old && 'version' in old) {
+    if (old.weightsId !== weightsId) {
+      const staleCancelled = (old.pending ?? []).map(entry => terminal(entry, 'cancelled', options.now(), true));
+      const cleanTerminal = (old.terminal ?? []).map(({ feedback: _drop, ...entry }) => entry);
+      state = {
+        version: 1,
+        worldId,
+        weightsId,
+        ...(old.checkpoint && { checkpoint: structuredClone(old.checkpoint) }),
+        revision: old.revision,
+        ...(old.deliveredClues && { deliveredClues: [...old.deliveredClues] }),
+        ...(old.expressed && { expressed: old.expressed }),
+        pending: [],
+        terminal: appendTerminal(cleanTerminal, ...staleCancelled),
+      };
+    } else {
+      state = structuredClone(old);
+    }
+  } else {
+    state = { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], terminal: [] };
+  }
   if (state.version !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 ||
       !Array.isArray(state.pending) || !Array.isArray(state.terminal)) throw new Error('Invalid CfC delivery ledger');
   let transaction: { next: CfcDeliveryState; committed: boolean } | undefined;
@@ -123,16 +144,18 @@ export function createCfcDeliveryLedger(options: Options) {
     const { origin } = attempt;
     return attempt.revision === state.revision && attempt.weightsId === weightsId &&
       !origin.blocked_by && options.canWake(attempt, stage) &&
-      (origin.action === 'followup' ? !!state.waitingSince
+      (origin.action === 'expression' ? options.authorizeExpression?.(origin) === true
+        : origin.action === 'followup' ? !!state.waitingSince
         : !!origin.clue_id && !state.deliveredClues?.includes(origin.clue_id) && options.authorizeClue(origin.clue_id, options.now(), attempt));
   }
 
   function close(entry: Entry, status: Receipt['status'], receiptTs: string, signal?: AbortSignal, apply?: ApplyEvent) {
     const { pending, attempt } = entry;
     const stale = entry.scope.revision !== state.revision ||
+      (status === 'sent' && attempt?.origin.action === 'expression' && !options.authorizeExpression?.(attempt.origin)) ||
       (status === 'sent' && attempt?.origin.action === 'recall' &&
         (!attempt.origin.clue_id || !options.authorizeClue(attempt.origin.clue_id, options.now(), attempt)));
-    const clue = status === 'sent' && attempt?.origin.action === 'recall' ? attempt.origin.clue_id : undefined;
+    const clue = status === 'sent' && attempt && attempt.origin.action !== 'followup' ? attempt.origin.clue_id : undefined;
     const next = {
       ...state,
       ...(clue && { deliveredClues: [...new Set([...(state.deliveredClues ?? []), clue])] }),
@@ -149,16 +172,18 @@ export function createCfcDeliveryLedger(options: Options) {
     if (!reduced.event) { persist(next); return 'committed'; }
     if (!signal || signal.aborted || !apply) return 'hold';
     if (status === 'sent' && (reduced.event.type === 'self_emotional_hook' ||
-        ((reduced.event.type === 'self_followup_sent' || reduced.event.type === 'clue_handed_off') && pending.expectsReply))) {
+        (pending.kind !== 'chat' && pending.expectsReply))) {
       next.waitingSince = date(receiptTs) <= date(now) ? receiptTs : now;
     }
-    if (status === 'sent' && !pending.expectsReply && (pending.kind === 'followup' || pending.kind === 'recall')) next.waitingSince = undefined;
+    if (status === 'sent' && !pending.expectsReply && pending.kind !== 'chat') next.waitingSince = undefined;
     const event = reduced.event;
     return atomically(next, () => apply(event)) ? 'committed' : 'hold';
   }
 
   return {
     revision: () => state.revision,
+    pending: () => state.pending.length > 0,
+    expressed: () => state.expressed,
     waitingSince: () => state.waitingSince,
     clueDelivered: (id: string) => state.deliveredClues?.includes(id) === true,
     mayQueue(channel: DeliveryRoute['channel'], transportId: string, target: string) {
@@ -192,14 +217,24 @@ export function createCfcDeliveryLedger(options: Options) {
       };
       return atomically(next, apply);
     },
+    /** Commit a post-turn observed chat event together with its waitingSince flag in one save. */
+    recordObservation(signal: AbortSignal, waitingSince: string | undefined, apply: () => boolean) {
+      if (signal.aborted) return false;
+      const next: CfcDeliveryState = { ...state };
+      if (waitingSince) next.waitingSince = waitingSince;
+      else delete next.waitingSince;
+      return atomically(next, apply);
+    },
     /** Claim durably before queueing model work. A frozen origin is never replaced by a newer tick. */
     claim(origin: ActivePoint, binding: DeliveryBinding, signal: AbortSignal): Reservation | undefined {
-      if (signal.aborted || state.pending.length || (origin.action !== 'followup' && origin.action !== 'recall')) return;
+      if (signal.aborted || state.pending.length || !['followup', 'recall', 'expression'].includes(origin.action)) return;
+      if (origin.action === 'expression' && (!origin.reflection_ts || origin.reflection_ts === state.expressed)) return;
       const scope = makeScope(binding);
       if (!scope) return;
       const attempt = Object.freeze({ ...scope, triggerId: scope.id, origin: Object.freeze({ ...origin }), originAnchor: state.checkpoint?.anchor && structuredClone(state.checkpoint.anchor) });
       if (!authorize(attempt, 'claim')) return;
-      persist({ ...state, pending: [...state.pending, { scope, attempt, phase: 'reserved' }] });
+      persist({ ...state, ...(origin.action === 'expression' && { expressed: origin.reflection_ts }),
+        pending: [...state.pending, { scope, attempt, phase: 'reserved' }] });
       return attempt;
     },
     reserveChat(binding: DeliveryBinding, signal: AbortSignal): Scope | undefined {
@@ -222,7 +257,9 @@ export function createCfcDeliveryLedger(options: Options) {
           turn.revision !== state.revision || entry.scope.revision !== turn.revision || !sameBinding(turn, entry.scope)) return;
       if (turn.kind === 'chat' ? !!entry.attempt : !entry.attempt || entry.attempt.triggerId !== turn.triggerId ||
           entry.attempt.origin.action !== turn.kind || entry.attempt.origin.ts !== turn.origin.ts ||
-          (turn.kind === 'recall' && entry.attempt.origin.clue_id !== turn.clueId)) return;
+          (turn.kind === 'recall' && entry.attempt.origin.clue_id !== turn.clueId) ||
+          (turn.kind === 'expression' && (entry.attempt.origin.reflection_ts !== turn.origin.reflection_ts ||
+            entry.attempt.origin.clue_id !== turn.origin.clue_id))) return;
       const bound = bindDelivery(turn, prepared, prepared.visible === null ? null : entry.scope.id);
       const pulse = bound.pulse;
       const cleanPulse = pulse && Number.isFinite(pulse.pulse_v) && Number.isFinite(pulse.pulse_a) &&

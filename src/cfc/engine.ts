@@ -1,8 +1,9 @@
 /**
- * DSH-World Dual-Axis Continuous-Time Affect CfC v3 Runtime (Zero-Dependency TypeScript).
+ * DSH-World Dual-Axis Continuous-Time Affect CfC v4 Runtime (Zero-Dependency TypeScript).
  *
  * Outputs live continuous emotional coordinates (valence, arousal) in [-1, +1]^2
- * + mood_label + action decision, with ZERO leaked decay formulas in input.
+ * + native unified expression_urge & reflection_urge + mood_label + action decision,
+ * with ZERO leaked decay formulas in input.
  */
 
 export interface VACfCWeightsV3 {
@@ -10,10 +11,11 @@ export interface VACfCWeightsV3 {
   input_dim: number;
   hidden_dim: number;
   backbone_units: number;
-  thr_followup: number;
-  thr_recall: number;
+  thr_expression?: number;
+  thr_reflection?: number;
+  thr_followup?: number;
+  thr_recall?: number;
   sleep_window_local: [string, string];
-  near_alarm_yield_min: number;
   weights: Record<string, number[] | number[][]>;
 }
 
@@ -28,6 +30,8 @@ export interface AffectEventV3 {
     | "time_phase_shift"
     | "schedule_reminder"
     | "memory_fragment_spark"
+    | "reflected"
+    | "expression_sent"
     | "clue_handed_off"
     | "alarm_started"
     | "alarm_ended";
@@ -45,9 +49,13 @@ export interface AffectProbeResultV3 {
   valence: number;
   arousal: number;
   mood_label: string;
+  expression_urge: number;
+  reflection_urge: number;
   followup_urge: number;
   recall_urge: number;
-  action: "none" | "followup" | "recall";
+  defer_reflection?: true;
+  reflection_ts?: string;
+  action: "none" | "followup" | "recall" | "expression" | "reflection";
   blocked_by: string | null;
   clue_id: string | null;
 }
@@ -133,10 +141,17 @@ export function mapVaToMoodLabel(v: number, a: number): string {
   return a > 0 ? "restless" : "low_energy";
 }
 
-// pv, pa, hook, reply, followup, hasClue, clueValence, clueUrgency, sinTod, cosTod
-const inputDim = 10;
+function clamp(val: number, lo: number, hi: number): number {
+  return val < lo ? lo : val > hi ? hi : val;
+}
+
+// pv, pa, isHook, isReplyOrClose, isExprSent, isReflected,
+// waitingReply, hasUnexpressedThought, contextValence, contextUrgency, sinTod, cosTod
+const inputDim = 12;
 
 export interface CfcState {
+  thought?: { ts: string; ref: string | null; pulseV: number; pulseA: number; valence?: number; urgency: number };
+  reflectedRefs?: string[];
   h: number[] | null;
   lastEventTs: string | null;
   activeClueId: string | null;
@@ -152,16 +167,24 @@ export interface CfcState {
 export const DEFAULT_CFC_THRESHOLD = 0.45;
 export const MIN_CFC_THRESHOLD = 0.05;
 export const MAX_CFC_THRESHOLD = 0.95;
-export interface CfcThresholds { followup?: number; recall?: number }
+export interface CfcThresholds { followup?: number; recall?: number; expression?: number }
+export interface ProbeContext {
+  expressed?: string;
+  waiting?: boolean;
+  considered?: boolean;
+  deferred?: boolean;
+  canRead?(ref: string): boolean;
+}
 export const validCfcThreshold = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= MIN_CFC_THRESHOLD && value <= MAX_CFC_THRESHOLD;
 
 export class VACfCEngineV3TS {
   private readonly hiddenDim: number;
-  private thrFollowup: number;
   private thrRecall: number;
+  private thrExpression: number;
+  private thought?: CfcState['thought'];
+  private reflectedRefs: string[] = [];
   private readonly sleepWindow: [string, string];
-  private readonly nearAlarmYieldMin: number;
   private w: Record<string, any>;
   private readonly factoryBiases: readonly [number, number, number, number];
 
@@ -178,32 +201,28 @@ export class VACfCEngineV3TS {
 
   constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string], thresholds?: CfcThresholds) {
     if (weightsJson.input_dim !== inputDim) {
-      throw new RangeError(`VA-CfC v3.2 expects input_dim=${inputDim}, got ${weightsJson.input_dim}`);
+      throw new RangeError(`VA-CfC v4 expects input_dim=${inputDim}, got ${weightsJson.input_dim}`);
     }
     this.hiddenDim = weightsJson.hidden_dim;
-    this.thrFollowup = weightsJson.thr_followup ?? DEFAULT_CFC_THRESHOLD;
-    this.thrRecall = weightsJson.thr_recall ?? DEFAULT_CFC_THRESHOLD;
+    this.thrExpression = weightsJson.thr_expression ?? weightsJson.thr_followup ?? DEFAULT_CFC_THRESHOLD;
+    this.thrRecall = weightsJson.thr_reflection ?? weightsJson.thr_recall ?? DEFAULT_CFC_THRESHOLD;
     if (thresholds) this.setThresholds(thresholds);
     this.sleepWindow = sleepWindowOverride ?? weightsJson.sleep_window_local ?? ["00:00", "07:00"];
-    this.nearAlarmYieldMin = weightsJson.near_alarm_yield_min ?? 20.0;
     this.w = weightsJson.weights;
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
     this.factoryBiases = [a[0], a[1], u[0], u[1]];
   }
 
-  thresholds(): { followup: number; recall: number } {
-    return { followup: this.thrFollowup, recall: this.thrRecall };
+  thresholds() {
+    return { recall: this.thrRecall, expression: this.thrExpression };
   }
 
   setThresholds(next: CfcThresholds): void {
-    if (next.followup !== undefined) {
-      if (!validCfcThreshold(next.followup)) throw new RangeError(`Invalid CfC followup threshold: ${next.followup}`);
-      this.thrFollowup = next.followup;
+    for (const key of ['followup', 'recall', 'expression'] as const) {
+      if (next[key] !== undefined && !validCfcThreshold(next[key])) throw new RangeError(`Invalid CfC ${key} threshold: ${next[key]}`);
     }
-    if (next.recall !== undefined) {
-      if (!validCfcThreshold(next.recall)) throw new RangeError(`Invalid CfC recall threshold: ${next.recall}`);
-      this.thrRecall = next.recall;
-    }
+    this.thrExpression = next.expression ?? next.followup ?? this.thrExpression;
+    this.thrRecall = next.recall ?? this.thrRecall;
   }
 
   // Only these output biases can change; hidden coordinates and their meaning stay unchanged.
@@ -216,6 +235,8 @@ export class VACfCEngineV3TS {
 
   dumpState(): CfcState {
     return {
+      ...(this.thought && { thought: { ...this.thought } }),
+      ...(this.reflectedRefs.length && { reflectedRefs: [...this.reflectedRefs] }),
       h: this.h?.slice() ?? null, lastEventTs: this.lastEventTs,
       activeClueId: this.activeClueId, activeClueExpiresTs: this.activeClueExpiresTs,
       activeClueValence: this.activeClueValence, activeClueUrgency: this.activeClueUrgency,
@@ -237,6 +258,16 @@ export class VACfCEngineV3TS {
         ![state.alarmInProgress, state.unansweredHookActive, state.partnerBusyActive].every(b => typeof b === "boolean")) {
       throw new TypeError("Invalid CfC checkpoint");
     }
+    const thought = state.thought;
+    if ((thought !== undefined && (!thought || !thought.ts || !validTime(thought.ts) || thought.ts !== state.lastEventTs ||
+        !(thought.ref === null || typeof thought.ref === 'string' && !!thought.ref.trim()) ||
+        ![thought.pulseV, thought.pulseA, thought.urgency].every(n => Number.isFinite(n) && Math.abs(n) <= 1) || thought.urgency < 0 ||
+        (thought.valence !== undefined && (!Number.isFinite(thought.valence) || Math.abs(thought.valence) > 1)))) ||
+        (state.reflectedRefs !== undefined && (!Array.isArray(state.reflectedRefs) || !state.reflectedRefs.every(id => typeof id === 'string')))) {
+      throw new TypeError('Invalid CfC reflection checkpoint');
+    }
+    this.thought = thought && { ...thought, valence: thought.valence ?? thought.pulseV };
+    this.reflectedRefs = [...(state.reflectedRefs ?? [])];
     this.h = state.h?.slice() ?? null;
     this.lastEventTs = state.lastEventTs;
     this.activeClueId = state.activeClueId;
@@ -267,6 +298,48 @@ export class VACfCEngineV3TS {
     return { valid: true, expired: false, alreadyDelivered: false };
   }
 
+  private thoughtContext(
+    curMs: number,
+    clueExpiresOverride?: string | null,
+    expressed?: string,
+    canRead?: (ref: string) => boolean
+  ) {
+    const { valid: hasClue, expired: clueExpired, alreadyDelivered } = this.clueStatus(curMs, clueExpiresOverride);
+    const th = this.thought;
+    const validThought = Boolean(th && expressed !== th.ts && (th.ref === null || !canRead || canRead(th.ref)));
+    if (validThought && th) {
+      return {
+        hasThought: true,
+        hasReflectionThought: true,
+        hasClue,
+        ctxV: clamp(th.valence ?? th.pulseV, -1.0, 1.0),
+        ctxU: clamp(th.urgency, 0.0, 1.0),
+        clueExpired,
+        alreadyDelivered,
+      };
+    }
+    if (hasClue) {
+      return {
+        hasThought: true,
+        hasReflectionThought: false,
+        hasClue: true,
+        ctxV: clamp(this.activeClueValence, -1.0, 1.0),
+        ctxU: clamp(this.activeClueUrgency, 0.0, 1.0),
+        clueExpired,
+        alreadyDelivered,
+      };
+    }
+    return {
+      hasThought: false,
+      hasReflectionThought: false,
+      hasClue: false,
+      ctxV: 0.0,
+      ctxU: 0.0,
+      clueExpired,
+      alreadyDelivered,
+    };
+  }
+
   private rawFeat(
     hour: number,
     minute: number,
@@ -274,19 +347,27 @@ export class VACfCEngineV3TS {
     pa: number,
     isHook: number,
     isReply: number,
-    isFu: number,
-    hasClue: number
+    isExpr: number,
+    isRefl: number,
+    waitingReply: number,
+    hasThought: number,
+    ctxV: number,
+    ctxU: number
   ): number[] {
     const hourF = hour + minute / 60.0;
+    const cv = hasThought > 0.5 ? clamp(ctxV, -1.0, 1.0) : 0.0;
+    const cu = hasThought > 0.5 ? clamp(ctxU, 0.0, 1.0) : 0.0;
     return [
-      Math.max(-1.0, Math.min(1.0, pv)),
-      Math.max(-1.0, Math.min(1.0, pa)),
+      clamp(pv, -1.0, 1.0),
+      clamp(pa, -1.0, 1.0),
       isHook,
       isReply,
-      isFu,
-      hasClue,
-      hasClue ? this.activeClueValence : 0,
-      hasClue ? this.activeClueUrgency : 0,
+      isExpr,
+      isRefl,
+      waitingReply,
+      hasThought,
+      cv,
+      cu,
       Math.sin((2.0 * Math.PI * hourF) / 24.0),
       Math.cos((2.0 * Math.PI * hourF) / 24.0),
     ];
@@ -296,7 +377,7 @@ export class VACfCEngineV3TS {
     feat: number[],
     hx: number[] | null,
     dtHours: number
-  ): { v: number; a: number; uf: number; ur: number; hNext: number[] } {
+  ): { v: number; a: number; uExpr: number; uRefl: number; hNext: number[] } {
     const hPrev = hx ?? new Array<number>(this.hiddenDim).fill(0.0);
     const dt = Math.max(0.0, dtHours);
     const w = this.w;
@@ -325,15 +406,20 @@ export class VACfCEngineV3TS {
     const v = Math.tanh(vaRaw[0]);
     const a = Math.tanh(vaRaw[1]);
 
-    let uh = linear(hNext.concat([v, a, feat[5], feat[6], feat[7]]), w["urge_head.0.weight"], w["urge_head.0.bias"]);
+    let uh = linear(
+      hNext.concat([v, a, feat[6], feat[7], feat[8], feat[9]]),
+      w["urge_head.0.weight"],
+      w["urge_head.0.bias"]
+    );
     uh = layerNorm(uh, w["urge_head.1.weight"], w["urge_head.1.bias"]);
     uh = gelu(uh);
     const uRaw = linear(uh, w["urge_head.3.weight"], w["urge_head.3.bias"]);
-    return { v, a, uf: sigmoid(uRaw[0]), ur: sigmoid(uRaw[1]), hNext };
+    return { v, a, uExpr: sigmoid(uRaw[0]), uRefl: sigmoid(uRaw[1]), hNext };
   }
 
   // Stop the old wait immediately, without a second recurrent step for this input.
   public partnerArrived(busy = false): void {
+    this.thought = undefined;
     this.unansweredHookActive = false;
     this.partnerBusyActive = busy;
   }
@@ -346,10 +432,42 @@ export class VACfCEngineV3TS {
     let pa = event.pulse_a ?? 0.0;
     let isHook = 0.0;
     let isReply = 0.0;
-    let isFu = 0.0;
+    let isExpr = 0.0;
+    let isRefl = 0.0;
 
-    if (event.type === "self_emotional_hook") {
+    if (event.type === 'reflected') {
+      isRefl = 1.0;
+      const urgency = event.clue_urgency ?? 0;
+      const cval = event.clue_valence;
+      if (![event.pulse_v, event.pulse_a].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1) ||
+          !Number.isFinite(urgency) || urgency < 0 || urgency > 1 ||
+          (cval != null && (!Number.isFinite(cval) || Math.abs(cval) > 1)) ||
+          (event.clue_id != null && !event.clue_id.trim())) {
+        throw new RangeError('Invalid reflection pulse');
+      }
+      const ref = event.clue_id?.trim() || null;
+      this.thought = {
+        ts: event.ts,
+        ref,
+        pulseV: clamp(pv, -1, 1),
+        pulseA: clamp(pa, -1, 1),
+        valence: clamp(cval ?? pv, -1, 1),
+        urgency: clamp(urgency, 0, 1),
+      };
+      if (ref) this.reflectedRefs = [...this.reflectedRefs, ref].slice(-64);
+      this.activeClueId = null;
+      this.activeClueExpiresTs = null;
+      this.activeClueValence = 0.25;
+      this.activeClueUrgency = 0.35;
+    } else if (event.type === 'expression_sent') {
+      isExpr = 1.0;
+      this.thought = undefined;
+      if (event.clue_id?.trim()) this.deliveredClueIds.add(event.clue_id.trim());
+      this.unansweredHookActive = !!event.expectsReply;
+      isHook = event.expectsReply ? 1.0 : 0.0;
+    } else if (event.type === "self_emotional_hook") {
       isHook = 1.0;
+      this.thought = undefined;
       this.unansweredHookActive = true;
       this.partnerBusyActive = false;
       pv = event.pulse_v ?? -0.22;
@@ -358,6 +476,7 @@ export class VACfCEngineV3TS {
       if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
     } else if (event.type === "partner_reply") {
       isReply = 1.0;
+      this.thought = undefined;
       this.unansweredHookActive = false;
       this.partnerBusyActive = false;
       pv = event.pulse_v ?? 0.45;
@@ -366,6 +485,7 @@ export class VACfCEngineV3TS {
       if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
     } else if (event.type === "calm_chat_closed") {
       isReply = 1.0;
+      this.thought = undefined;
       this.unansweredHookActive = false;
       this.partnerBusyActive = false;
       pv = event.pulse_v ?? 0.08;
@@ -373,12 +493,14 @@ export class VACfCEngineV3TS {
       if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
       if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
     } else if (event.type === "self_followup_sent") {
+      isExpr = 1.0;
+      this.thought = undefined;
       if (event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
-      isFu = 1.0;
       pv = event.pulse_v ?? -0.1;
       pa = event.pulse_a ?? -0.18;
     } else if (event.type === "partner_declared_busy") {
       isReply = 1.0;
+      this.thought = undefined;
       this.unansweredHookActive = false;
       this.partnerBusyActive = true;
       pv = event.pulse_v ?? -0.05;
@@ -388,6 +510,7 @@ export class VACfCEngineV3TS {
       event.type === "schedule_reminder" ||
       event.type === "memory_fragment_spark"
     ) {
+      this.thought = undefined;
       pv =
         event.pulse_v ??
         (event.type === "time_phase_shift" ? 0.08 : event.type === "schedule_reminder" ? 0.12 : 0.28);
@@ -397,6 +520,8 @@ export class VACfCEngineV3TS {
       if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
       if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
     } else if (event.type === "clue_handed_off") {
+      isExpr = 1.0;
+      this.thought = undefined;
       const cid = (event.clue_id || this.activeClueId || "").trim();
       if (cid) this.deliveredClueIds.add(cid);
       if (event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
@@ -408,10 +533,13 @@ export class VACfCEngineV3TS {
       this.alarmInProgress = false;
     }
 
-    if (event.clue_valence != null) this.activeClueValence = Math.max(-1, Math.min(1, event.clue_valence));
-    if (event.clue_urgency != null) this.activeClueUrgency = Math.max(0, Math.min(1, event.clue_urgency));
-    const { valid } = this.clueStatus(curMs);
-    const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isFu, valid ? 1.0 : 0.0);
+    if (event.type !== 'reflected') {
+      if (event.clue_valence != null) this.activeClueValence = clamp(event.clue_valence, -1, 1);
+      if (event.clue_urgency != null) this.activeClueUrgency = clamp(event.clue_urgency, 0, 1);
+    }
+    const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs);
+    const waiting = this.unansweredHookActive && !this.partnerBusyActive ? 1.0 : 0.0;
+    const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isExpr, isRefl, waiting, hasThought ? 1.0 : 0.0, ctxV, ctxU);
     const { hNext } = this.stepNet(feat, this.h, dtHours);
     this.h = hNext;
     this.lastEventTs = event.ts;
@@ -419,52 +547,107 @@ export class VACfCEngineV3TS {
 
   public probe(
     nowTs: string,
-    minutesToAlarm?: number | null,
+    _minutesToAlarm?: number | null, // Retain positional API for replay.
     clueExpiresTs?: string | null,
-    alarmRunning = false
+    alarmRunning = false,
+    ctx?: ProbeContext
   ): AffectProbeResultV3 {
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+    if (this.h === null) {
+      const blocked = inSleepWindow(hour, minute, this.sleepWindow)
+        ? "sleep_window"
+        : (this.alarmInProgress || alarmRunning)
+        ? "alarm_in_progress"
+        : this.partnerBusyActive
+        ? "partner_busy"
+        : null;
+      return {
+        valence: 0,
+        arousal: 0,
+        mood_label: "calm",
+        expression_urge: 0,
+        reflection_urge: 0,
+        followup_urge: 0,
+        recall_urge: 0,
+        action: "none",
+        blocked_by: blocked,
+        clue_id: null,
+      };
+    }
     const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
-    const { valid: hasClue, expired: clueExpired, alreadyDelivered } = this.clueStatus(curMs, clueExpiresTs);
-    const feat = this.rawFeat(hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, hasClue ? 1.0 : 0.0);
-    const { v, a, uf, ur } = this.stepNet(feat, this.h, dtHours);
+    const { hasThought, hasReflectionThought, hasClue, ctxV, ctxU } = this.thoughtContext(
+      curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead
+    );
+    const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const feat = this.rawFeat(
+      hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
+    );
+    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
     const r4 = (x: number) => Math.round(x * 10000) / 10000;
-
     const base = {
       valence: r4(v),
       arousal: r4(a),
       mood_label: mapVaToMoodLabel(v, a),
-      followup_urge: r4(uf),
-      recall_urge: r4(ur),
+      expression_urge: r4(uExpr),
+      reflection_urge: r4(uRefl),
+      followup_urge: r4(uExpr),
+      recall_urge: r4(uRefl),
+      ...(this.thought && { reflection_ts: this.thought.ts }),
     };
 
     if (inSleepWindow(hour, minute, this.sleepWindow)) {
       return { ...base, action: "none", blocked_by: "sleep_window", clue_id: null };
     }
+    const reflectionDue = Boolean(ctx?.deferred || uRefl >= this.thrRecall);
     if (this.alarmInProgress || alarmRunning) {
-      return { ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null };
+      return {
+        ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
+        ...(reflectionDue && !this.partnerBusyActive && { defer_reflection: true as const }),
+      };
     }
-    if (minutesToAlarm !== null && minutesToAlarm !== undefined && minutesToAlarm <= this.nearAlarmYieldMin) {
-      return { ...base, action: "none", blocked_by: "near_alarm", clue_id: null };
+    if (this.partnerBusyActive) {
+      return { ...base, action: "none", blocked_by: "partner_busy", clue_id: null };
     }
-    if (!this.partnerBusyActive && this.unansweredHookActive && uf >= this.thrFollowup) {
-      return { ...base, action: "followup", blocked_by: null, clue_id: null };
-    }
-    if (ur >= this.thrRecall) {
-      if (hasClue && this.activeClueId) {
+
+    const eligibleExpr = waitingReply || hasThought;
+    const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
+    if (eligibleExpr && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
+      if (hasReflectionThought && (!waitingReply || reflectionRef !== null)) {
+        return { ...base, action: "expression", blocked_by: null, clue_id: reflectionRef };
+      }
+      if (waitingReply) {
+        return { ...base, action: "followup", blocked_by: null, clue_id: null };
+      }
+      if (hasReflectionThought) {
+        return { ...base, action: "expression", blocked_by: null, clue_id: reflectionRef };
+      }
+      if (hasClue) {
         return { ...base, action: "recall", blocked_by: null, clue_id: this.activeClueId };
       }
-      const blocked = alreadyDelivered ? "clue_already_delivered" : clueExpired ? "clue_expired" : "no_valid_clue";
-      return { ...base, action: "none", blocked_by: blocked, clue_id: null };
     }
-    const blocked = this.partnerBusyActive
-      ? "partner_busy"
-      : alreadyDelivered
-      ? "clue_already_delivered"
-      : clueExpired
-      ? "clue_expired"
-      : null;
-    return { ...base, action: "none", blocked_by: blocked, clue_id: null };
+    if (reflectionDue) {
+      return { ...base, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };
+    }
+    return { ...base, action: "none", blocked_by: null, clue_id: null };
+  }
+
+  public probeRaw(
+    nowTs: string,
+    clueExpiresTs?: string | null,
+    ctx?: ProbeContext
+  ): readonly [number, number, number, number] {
+    if (this.h === null) return [0, 0, 0, 0];
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+    const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
+    const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
+    const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const feat = this.rawFeat(
+      hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
+    );
+    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
+    return [v, a, uExpr, uRefl];
   }
 }
 

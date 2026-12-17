@@ -14,13 +14,13 @@ export { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcTh
 export interface CfcSwitchSettings {
   enabled: boolean;
   audited: boolean;
-  followupThreshold: number;
   recallThreshold: number;
+  expressionThreshold: number;
   /** True once the console explicitly persisted enabled in world.json. */
   configuredOverride: boolean;
 }
 
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; followupThreshold?: number; recallThreshold?: number } }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -91,8 +91,8 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     return {
       enabled: storedCfc?.enabled ?? (configured.cfc?.enabled === true),
       audited: storedCfc?.audited ?? (configured.cfc?.privateRoute?.audited === true),
-      followupThreshold: storedCfc?.followupThreshold ?? DEFAULT_CFC_THRESHOLD,
       recallThreshold: storedCfc?.recallThreshold ?? DEFAULT_CFC_THRESHOLD,
+      expressionThreshold: storedCfc?.expressionThreshold ?? DEFAULT_CFC_THRESHOLD,
       configuredOverride: storedCfc?.enabled !== undefined,
     };
   };
@@ -255,23 +255,18 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       });
     },
     cfcSettings,
-    setCfcSettings(patch: { enabled?: boolean; audited?: boolean; followupThreshold?: number | null; recallThreshold?: number | null }): CfcSwitchSettings {
+    setCfcSettings(patch: { enabled?: boolean; audited?: boolean; recallThreshold?: number | null; expressionThreshold?: number | null }): CfcSwitchSettings {
       const { cfc: oldCfc, ...rest } = settings;
       const next: NonNullable<WorldSettings['cfc']> = { ...oldCfc };
       if (patch.enabled !== undefined) next.enabled = patch.enabled;
       if (patch.audited !== undefined) next.audited = patch.audited;
-      if (patch.followupThreshold !== undefined) {
-        if (patch.followupThreshold === null || patch.followupThreshold === DEFAULT_CFC_THRESHOLD) delete next.followupThreshold;
+      for (const key of ['recallThreshold', 'expressionThreshold'] as const) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        if (value === null || value === DEFAULT_CFC_THRESHOLD) delete next[key];
         else {
-          if (!validCfcThreshold(patch.followupThreshold)) throw new RangeError(`追问阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
-          next.followupThreshold = patch.followupThreshold;
-        }
-      }
-      if (patch.recallThreshold !== undefined) {
-        if (patch.recallThreshold === null || patch.recallThreshold === DEFAULT_CFC_THRESHOLD) delete next.recallThreshold;
-        else {
-          if (!validCfcThreshold(patch.recallThreshold)) throw new RangeError(`回忆阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
-          next.recallThreshold = patch.recallThreshold;
+          if (!validCfcThreshold(value)) throw new RangeError(`CfC 阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+          next[key] = value;
         }
       }
       save(Object.keys(next).length ? { ...rest, cfc: next } : rest);
@@ -285,8 +280,9 @@ function parseStoredCfc(raw: unknown): WorldSettings['cfc'] | undefined {
   const result: NonNullable<WorldSettings['cfc']> = {};
   if (typeof candidate.enabled === 'boolean') result.enabled = candidate.enabled;
   if (typeof candidate.audited === 'boolean') result.audited = candidate.audited;
-  if (validCfcThreshold(candidate.followupThreshold)) result.followupThreshold = candidate.followupThreshold;
   if (validCfcThreshold(candidate.recallThreshold)) result.recallThreshold = candidate.recallThreshold;
+  if (validCfcThreshold(candidate.expressionThreshold)) result.expressionThreshold = candidate.expressionThreshold;
+  else if (validCfcThreshold(candidate.followupThreshold)) result.expressionThreshold = candidate.followupThreshold;
   return Object.keys(result).length ? result : undefined;
 }
 export const validTurns = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1;

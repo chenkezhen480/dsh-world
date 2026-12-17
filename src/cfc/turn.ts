@@ -5,13 +5,13 @@ import { activeContext } from './mood.ts';
 // Supply this contract at the model boundary. Never use a provider's reasoning channel.
 export const roleInstruction = [
   '【系统输出格式要求（覆盖上文的自然对话与工具形式）】',
-  '请在同一次请求中生成角色对外说的话和一句角色感受，并将整条响应严格输出为单个合法 JSON 对象：必须以 `{` 开头、以 `}` 结尾（使用标准 ASCII 英文双引号）。',
-  '禁止在 JSON 前后输出任何对话正文、问候、解释、Markdown 代码块，也不要调用或模拟输出任何工具（如 memory_find、note_add、plan_next 等）。',
-  'reply 是对方能看到的正文（所有要对对方说的话与情况说明都写进 reply 字段）。如果这次选择沉默，填 null，并将 expectsReply 设为 false。',
-  'innerVoice 是此刻角色本人的简短情绪独白，用第一人称写感受及缘由，最多 64 个字；不要把 innerVoice 原文照抄进 reply。',
-  '不要写推理过程、行动计划、工具指令、评分或对方的隐私原文。不要重复旧独白。',
-  'expectsReply 表示发出这句话后是否真的在等对方接话。引用和反问里的问号不代表期待。',
-  '只输出 reply、innerVoice、expectsReply 三个字段。',
+  '我把想说的话和此刻的感受写在同一个合法 JSON 对象里，以 `{` 开头、以 `}` 结尾，使用标准 ASCII 英文双引号。',
+  '我不在 JSON 外写正文、问候、解释或 Markdown 代码块，也不调用或模拟任何工具。',
+  '我把对方能看到的正文写进 reply。如果我选择沉默，reply 填 null，expectsReply 填 false。',
+  'innerVoice 是我此刻的简短感受和缘由，用第一人称写，最多 64 个字。我不把独白或最近的念头原文照抄进 reply。',
+  '我不写推理过程、行动计划、工具指令、评分或对方的隐私原文，也不重复旧独白。',
+  'expectsReply 表示我发出这句话后是否真的在等对方接话。引用和反问里的问号不代表我在等回应。',
+  '我只输出 reply、innerVoice、expectsReply 三个字段。',
 ].join('\n');
 
 export const roleSchema = {
@@ -44,6 +44,7 @@ type Binding = {
 export type Turn = Binding & (
   | { kind: 'chat'; userText: string; intent?: 'busy' | 'closed' }
   | { kind: 'followup'; triggerId: string; origin: ActivePoint }
+  | { kind: 'expression'; triggerId: string; origin: ActivePoint }
   | { kind: 'recall'; triggerId: string; clueId: string; origin: ActivePoint }
 );
 
@@ -67,6 +68,21 @@ export interface Prepared {
   pulse?: Pulse;
 }
 
+export async function scoreFeeling(scoring: Scoring, prev: string, innerVoice: string) {
+  const vector = 'embedPair' in scoring
+    ? await scoring.embedPair(prev, innerVoice)
+    : await scoring.embed(scoring.head.formatForEmbedding(prev, innerVoice));
+  const slice = vector.slice(0, scoring.dimension);
+  if (slice.length !== scoring.dimension || !slice.every(Number.isFinite) || Math.hypot(...slice) < 1e-12) {
+    throw new RangeError('向量无效');
+  }
+  const pulse = scoring.head.predictVA(slice);
+  if (![pulse.pulse_v, pulse.pulse_a].every(n => Number.isFinite(n) && Math.abs(n) <= 1)) {
+    throw new RangeError('情绪脉冲无效');
+  }
+  return { pulse, vector: slice };
+}
+
 export async function prepareTurn(turn: Turn, raw: unknown, scoring: Scoring): Promise<Prepared> {
   if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
       (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
@@ -81,18 +97,7 @@ export async function prepareTurn(turn: Turn, raw: unknown, scoring: Scoring): P
   if (turn.kind !== 'chat' && reply === null) return result;
   const prev = turn.kind === 'chat' ? turn.userText : activeContext(turn.origin);
   try {
-    const vector = 'embedPair' in scoring
-      ? await scoring.embedPair(prev, innerVoice)
-      : await scoring.embed(scoring.head.formatForEmbedding(prev, innerVoice));
-    const slice = vector.slice(0, scoring.dimension);
-    if (slice.length !== scoring.dimension || !slice.every(Number.isFinite) || Math.hypot(...slice) < 1e-12) {
-      throw new RangeError('向量无效');
-    }
-    const pulse = scoring.head.predictVA(slice);
-    if (![pulse.pulse_v, pulse.pulse_a].every(n => Number.isFinite(n) && Math.abs(n) <= 1)) {
-      throw new RangeError('情绪脉冲无效');
-    }
-    result.pulse = pulse;
+    result.pulse = (await scoreFeeling(scoring, prev, innerVoice)).pulse;
   } catch {
     // The provider's exception may include prompt text. Report the failure without the payload.
     scoring.reportEmbeddingFailure();
@@ -116,6 +121,7 @@ export function bindDelivery(turn: Turn, prepared: Pick<Prepared, 'visible' | 'e
     expectsReply: prepared.expectsReply, pulse: prepared.pulse,
     ...(turn.kind === 'chat' ? { intent: turn.intent } : { triggerId: turn.triggerId }),
     ...(turn.kind === 'recall' ? { clueId: turn.clueId } : {}),
+    ...(turn.kind === 'expression' && turn.origin.clue_id ? { clueId: turn.origin.clue_id } : {}),
   };
 }
 
@@ -149,6 +155,7 @@ export function settle(p: Pending | undefined, receipt: Receipt, currentRevision
   if (receipt.status !== 'sent') return { kind: 'close' };
   const common = { ts, ...p.pulse, expectsReply: p.expectsReply };
   if (p.kind === 'followup') return { kind: 'close', event: { ...common, type: 'self_followup_sent' } };
+  if (p.kind === 'expression') return { kind: 'close', event: { ...common, type: 'expression_sent', clue_id: p.clueId } };
   if (!p.clueId) throw new Error('缺少原始线索编号');
   return { kind: 'close', event: { ...common, type: 'clue_handed_off', clue_id: p.clueId } };
 }

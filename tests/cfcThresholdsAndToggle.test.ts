@@ -7,7 +7,7 @@ import test from 'node:test';
 import { LlmRuntime } from '@deepseek-ai/dsh-llm';
 import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
 import { VACfCEngineV3TS, validCfcThreshold } from '../src/cfc/engine.ts';
-import { createCfcSdk } from '../src/cfc/sdk.ts';
+import { createCfcSdk, resolveCfcWeightFile } from '../src/cfc/sdk.ts';
 import { createWorldCfc } from '../src/cfc/world.ts';
 import { fitDream } from '../src/cfc/dreamTrainer.ts';
 
@@ -30,9 +30,9 @@ test('createLockedDshPrivateHost checks LlmRuntime capability without pinning ds
 test('VACfCEngineV3TS and createWorldCfc support configurable followup and recall thresholds without changing weightsId', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-thr-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const weights = JSON.parse(readFileSync(new URL('../assets/cfc/va_cfc_v3_2_weights.json', import.meta.url), 'utf8'));
+  const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
   const engine = new VACfCEngineV3TS(weights, undefined, { followup: 0.9, recall: 0.2 });
-  assert.deepEqual(engine.thresholds(), { followup: 0.9, recall: 0.2 });
+  assert.deepEqual(engine.thresholds(), { recall: 0.2, expression: 0.9 });
   assert.equal(validCfcThreshold(0.45), true);
   assert.equal(validCfcThreshold(0.04), false);
   assert.equal(validCfcThreshold(0.96), false);
@@ -54,22 +54,21 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   const owner = world.start()!;
   assert.equal(world.event(owner, { ts: nowTs, type: 'self_emotional_hook' }), true);
   const e = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
-  e.onEvent({ ts: nowTs, type: 'partner_reply', pulse_v: -0.6, pulse_a: 0.7 });
-  e.onEvent({ ts: '2026-12-16T10:02:00+08:00', type: 'self_emotional_hook' });
-  const oneHourLater = '2026-12-16T11:00:00+08:00';
-  const highFollowup = e.probe(oneHourLater);
-  assert.equal(highFollowup.followup_urge > 0.45 && highFollowup.followup_urge < 0.95, true);
-  assert.equal(highFollowup.action, 'none');
+  e.onEvent({ ts: nowTs, type: 'self_emotional_hook' });
+  const thirteenMinLater = '2026-12-16T10:13:00+08:00';
+  const midFollowup = e.probe(thirteenMinLater);
+  assert.equal(midFollowup.followup_urge > 0.45 && midFollowup.followup_urge < 0.95, true);
+  assert.equal(midFollowup.action, 'none');
   e.setThresholds({ followup: 0.45 });
-  assert.equal(e.probe(oneHourLater).action, 'followup');
+  assert.equal(e.probe(thirteenMinLater).action, 'followup');
 
-  const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.45 });
-  r.onEvent({ ts: nowTs, type: 'memory_fragment_spark', clue_id: 'c1', clue_valence: -0.2, clue_urgency: 0.2 });
-  const highRecall = r.probe(laterTs);
-  assert.equal(highRecall.recall_urge > 0.2 && highRecall.recall_urge < 0.45, true);
-  assert.equal(highRecall.action, 'none');
-  r.setThresholds({ recall: 0.2 });
-  assert.equal(r.probe(laterTs).action, 'recall');
+  const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
+  r.onEvent({ ts: nowTs, type: 'partner_reply' });
+  const twoHoursLater = '2026-12-16T12:00:00+08:00';
+  const highReflect = r.probe(twoHoursLater);
+  assert.equal(highReflect.recall_urge > 0.45, true);
+  r.setThresholds({ recall: 0.45 });
+  assert.equal(r.probe(twoHoursLater).action, 'reflection');
   world.setThresholds({ followup: 0.2, recall: 0.3 });
   world.stop();
 
@@ -86,18 +85,18 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
 
   const fresh = createWorldSwitch(dir);
   assert.deepEqual(fresh.cfcSettings(), {
-    enabled: false, audited: false, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: false,
+    enabled: false, audited: false, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
   });
 
-  fresh.setCfcSettings({ audited: true, enabled: true, followupThreshold: 0.62, recallThreshold: 0.38 });
+  fresh.setCfcSettings({ audited: true, enabled: true, recallThreshold: 0.38, expressionThreshold: 0.71 });
   assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
-    enabled: true, audited: true, followupThreshold: 0.62, recallThreshold: 0.38, configuredOverride: true,
+    enabled: true, audited: true, recallThreshold: 0.38, expressionThreshold: 0.71, configuredOverride: true,
   });
 
-  fresh.setCfcSettings({ followupThreshold: null, recallThreshold: null, enabled: false });
+  fresh.setCfcSettings({ recallThreshold: null, expressionThreshold: null, enabled: false });
   const reset = createWorldSwitch(dir).cfcSettings();
-  assert.equal(reset.followupThreshold, 0.45);
   assert.equal(reset.recallThreshold, 0.45);
+  assert.equal(reset.expressionThreshold, 0.45);
   assert.equal(reset.enabled, false);
   assert.equal(reset.audited, true);
 
@@ -107,8 +106,20 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
     running: false, cfc: { enabled: true, audited: true, followupThreshold: 2.5, recallThreshold: 0.001 },
   }));
   assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
-    enabled: true, audited: true, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: true,
+    enabled: true, audited: true, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: true,
   });
+
+  // Older worlds used a distinct follow-up threshold. Never resurrect it on reset.
+  const file = join(dir, 'world.json');
+  writeFileSync(file, JSON.stringify({ running: false, cfc: { followupThreshold: 0.35, recallThreshold: 0.55 } }));
+  const migrated = createWorldSwitch(dir);
+  assert.equal(migrated.cfcSettings().expressionThreshold, 0.35);
+  assert.equal(migrated.cfcSettings().recallThreshold, 0.55);
+  migrated.setCfcSettings({ expressionThreshold: null });
+  assert.equal(createWorldSwitch(dir).cfcSettings().expressionThreshold, 0.45);
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')).cfc, 'followupThreshold'), false);
+  writeFileSync(file, JSON.stringify({ running: false, cfc: { followupThreshold: 0.35, expressionThreshold: 0.74 } }));
+  assert.equal(createWorldSwitch(dir).cfcSettings().expressionThreshold, 0.74);
 
   // Legacy config.cfc acts as initial default when world.json has no cfc block yet.
   const legacyDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-legacy-'));
@@ -117,7 +128,7 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
     cfc: { enabled: true, observeOnly: false, moodPrompt: true, innerVoice: true, privateRoute: { provider: 'p', model: 'm', audited: true, finalOnly: true } },
   });
   assert.deepEqual(legacy.cfcSettings(), {
-    enabled: true, audited: true, followupThreshold: 0.45, recallThreshold: 0.45, configuredOverride: false,
+    enabled: true, audited: true, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
   });
   legacy.setCfcSettings({ enabled: false });
   assert.equal(createWorldSwitch(legacyDir, 'workspace', '09:00', { cfc: { enabled: true } }).cfcSettings().enabled, false);

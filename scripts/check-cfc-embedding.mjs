@@ -4,10 +4,11 @@ import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { createQwenEmbedding } from '../src/cfc/embedding.ts';
 import { PureTSSemanticVAHead } from '../src/cfc/engine.ts';
+import { resolveCfcWeightFile } from '../src/cfc/sdk.ts';
 
-const { values } = parseArgs({ options: { model: { type: 'string' }, python: { type: 'string' } } });
-if (!values.model) throw new Error('Use --model <local Qwen3-Embedding-0.6B directory> [--python <venv Python>]');
-const weights = new URL('../assets/cfc/semantic_va_head_v4_4_ctx_qwen3_mrl128.json', import.meta.url);
+const { values } = parseArgs({ options: { model: { type: 'string' }, python: { type: 'string' }, weights: { type: 'string' } } });
+if (!values.model) throw new Error('Use --model <local Qwen3-Embedding-0.6B directory> [--python <venv Python>] [--weights <weights dir>]');
+const weights = resolveCfcWeightFile('head', values.weights);
 const head = new PureTSSemanticVAHead(JSON.parse(readFileSync(weights, 'utf8')));
 const provider = createQwenEmbedding({ modelPath: values.model, pythonPath: values.python, timeoutMs: 120_000 });
 const format = head.formatForEmbedding.bind(head);

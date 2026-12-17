@@ -1,0 +1,368 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { createWorldCfc } from '../src/cfc/world.ts';
+import { createCfcSdk } from '../src/cfc/sdk.ts';
+import { createWorldClock } from '../src/cfc/lifecycle.ts';
+import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
+import { privateMemoryReader, reflect } from '../src/cfc/reflection.ts';
+import { createArchiveStore } from '../src/store.ts';
+import { createMemory } from '../src/memory.ts';
+import { record } from './fixtures.ts';
+import { hostFixture, textResponse } from './hostFixture.ts';
+
+const marker = 'PRIVATE-REFLECTION-TEST';
+const voice = { innerVoice: marker, summary: '我还惦记着那次散步。' };
+const original = '旧事原文，仅供私下阅读';
+const ts = '2026-12-15T12:00:00+08:00';
+const later = '2026-12-15T15:00:00+08:00';
+
+function competingUrges() {
+  const sdk = createCfcSdk();
+  const at = '2026-12-15T15:00:00Z';
+  const next = '2026-12-15T15:15:00Z';
+  sdk.engine.onEvent({ type: 'self_emotional_hook', ts: '2026-12-15T14:00:00Z' });
+  sdk.engine.onEvent({ type: 'reflected', ts: at, pulse_v: -.8, pulse_a: .4, clue_id: 'own', clue_urgency: .5 });
+  return { ...sdk, at, next };
+}
+
+test('unified v4 expression_urge routes to expression or followup by factual eligibility without duplicate wakes', () => {
+  const { engine, at, next } = competingUrges();
+  const probe = (t, patch = {}) => engine.probe(t, null, null, false, { waiting: true, ...patch });
+  const first = probe(at);
+  assert.equal(first.expression_urge, first.followup_urge);
+  assert.ok(first.expression_urge > .45);
+  assert.equal(first.action, 'expression');
+  assert.equal(first.clue_id, 'own');
+  assert.equal(probe(next, { waiting: false }).action, 'expression');
+  assert.equal(probe(at, { expressed: at }).action, 'followup');
+  assert.equal(probe(at, { canRead: () => false }).action, 'followup');
+  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'none');
+  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'none');
+  engine.setThresholds({ expression: .95 });
+  assert.equal(probe(next, { waiting: false }).action, 'expression');
+  engine.setThresholds({ expression: .45 });
+  assert.equal(probe(at).action, 'expression');
+  assert.equal(probe(at, { expressed: at }).action, 'followup');
+});
+
+test('a silent expression stays consumed across restart and a change in the leading cause', () => {
+  const { engine, weightsId, at, next } = competingUrges();
+  const claims = [];
+  let tick, now = at, canRead = true, checkpoint = { worldId: 'world', weightsId, anchor: engine.dumpState() };
+  const clock = createWorldClock({
+    worldId: 'world', engine, weightsId, tickMs: 1000, now: () => now, alarm: () => ({}),
+    timers: { set: fn => { tick = fn; }, clear() {} },
+    load: () => checkpoint, save: value => { checkpoint = value; },
+    reflection: { waiting: () => true, canRead: () => canRead, expressed: () => undefined, ready: () => false },
+    claim(point) { claims.push(point.action); return true; }, fault: assert.fail,
+  });
+  clock.start(); tick(); clock.stop();
+  canRead = false;
+  clock.start(); tick();
+  assert.equal(clock.snapshot().current.action, 'followup');
+  assert.deepEqual(claims, ['expression']);
+  clock.stop();
+});
+
+function fixture(t, results, lifecycle = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const worldDir = mkdtempSync(join(tmpdir(), 'cfc-reflection-'));
+  const file = join(worldDir, 'cfc', 'state.json');
+  const state = () => JSON.parse(readFileSync(file, 'utf8'));
+  const calls = [], searches = [], reads = [], usage = [], sends = [], faults = [], vectors = [];
+  let now = ts, available = true, canRead = true;
+  const room = {
+    begin: lifecycle.begin,
+    provider: 'test', model: 'test', identity: () => '角色',
+    allowed: () => available, spent: cost => usage.push(cost),
+    excerpt: ref => canRead && ref === 'own' ? '可见摘录' : undefined,
+    memory: {
+      async find(input) {
+        searches.push(input);
+        return { items: [{ ref: 'group', excerpt: 'FORBIDDEN' }, { ref: 'own', excerpt: '摘录' }] };
+      },
+      async read(input) { reads.push(input); return { ref: 'own', content: original }; },
+    },
+    host: {
+      supports: () => true,
+      async *dispatch(request) {
+        calls.push(request);
+        const text = JSON.stringify(await results.shift());
+        yield { type: 'block-start', blockType: 'text', index: 0 };
+        yield { type: 'text-delta', index: 0, text };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text } };
+        yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      },
+    },
+  };
+  const world = createWorldCfc({
+    worldId: 'world', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
+    alarm: lifecycle.alarm ?? (() => ({})), now: () => new Date(now), fault: code => faults.push(code),
+    role: { modelPath: 'test', embedding: () => ({
+      async embedPair(prev, curr) { vectors.push({ prev, curr }); return Array.from({ length: 128 }, (_, i) => i === 19 ? 1 : 0); }, close() {},
+    }) },
+    reflection: () => room,
+    thresholds: { expression: .95 },
+    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends.push({ id, prompt }); return true; } }),
+  });
+  const owner = world.start();
+  world.event(owner, { type: 'partner_reply', ts });
+  now = later;
+  t.after(() => { world.stop(); rmSync(worldDir, { recursive: true, force: true }); });
+  async function tick() { t.mock.timers.tick(1000); await setImmediate(); }
+  return { world, tick, calls, searches, reads, vectors, usage, sends, state, faults, block() { available = false; },
+    revoke() { canRead = false; }, advance(hours) { now = new Date(Date.parse(now) + hours * 3600000).toISOString(); } };
+}
+
+test('the clock defers one crossing through the alarm, then holds the timer until scoring commits', async t => {
+  const pending = Promise.withResolvers();
+  let running = true, starts = 0, finishes = 0;
+  const f = fixture(t, [pending.promise], {
+    alarm: () => ({ running }),
+    begin() {
+      starts++;
+      return () => { finishes++; };
+    },
+  });
+  await f.tick(); await f.tick();
+  assert.equal(f.world.snapshot().current.blocked_by, 'alarm_in_progress');
+  assert.equal(f.calls.length, 0);
+  assert.equal(starts, 0);
+  running = false;
+  await f.tick(); await f.tick();
+  assert.equal(f.calls.length, 1);
+  assert.ok((f.calls[0].maxTokens ?? 0) >= 1024, 'reflection must leave enough maxTokens headroom for reasoning models');
+  assert.equal(starts, 1);
+  assert.equal(finishes, 0);
+  pending.resolve(voice);
+  await setImmediate();
+  assert.equal(finishes, 1);
+  assert.equal(f.vectors.length, 1);
+  assert.ok(f.state().checkpoint.anchor.thought);
+  assert.equal(f.sends.length, 0);
+  assert.deepEqual(f.faults, []);
+});
+
+test('a failed reflection releases the alarm timer even when no pulse can be committed', async t => {
+  let releases = 0;
+  const f = fixture(t, [{ reply: 'invalid' }], { begin: () => () => { releases++; } });
+  await f.tick();
+  assert.deepEqual(f.faults, ['reflection']);
+  assert.equal(releases, 1);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+});
+
+test('reflection chooses scoped memory, changes VA privately and only expresses after an independent crossing', async t => {
+  const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 1 }, voice]);
+  const before = f.state().checkpoint.anchor;
+  await f.tick();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.usage.length, 3);
+  assert.equal(f.searches[0].query, '旧事');
+  assert.equal(f.reads[0].ref, 'own');
+  assert.doesNotMatch(JSON.stringify(f.calls), /FORBIDDEN/);
+  assert.deepEqual(f.vectors, [{ prev: original, curr: marker }]);
+  const after = f.state();
+  assert.equal(after.checkpoint.recentThoughts[0].summary, voice.summary);
+  assert.deepEqual(after.checkpoint.recentThoughts[0].memoryRefs, ['own']);
+  assert.notDeepEqual(after.checkpoint.anchor.h, before.h);
+  assert.equal(after.checkpoint.anchor.thought.ref, 'own');
+  assert.equal(after.pending.length, 0);
+  assert.equal(after.waitingSince, undefined);
+  assert.deepEqual(after.checkpoint.anchor.deliveredClueIds, []);
+  assert.equal(f.sends.length, 0);
+  assert.doesNotMatch(JSON.stringify(after), /PRIVATE-REFLECTION|旧事原文/);
+  f.world.stop(); f.world.start();
+  const alarmNotice = f.world.moodNotice('alarm');
+  assert.ok(alarmNotice.text.includes(voice.summary));
+  assert.match(alarmNotice.text, /【此刻心境】我/);
+  assert.ok(f.world.thoughtContext('active').includes(voice.summary));
+  // Consuming once clears pending thoughts for subsequent turns (including across restart), while keeping internal history for reflection.
+  alarmNotice.consume();
+  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
+  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+  f.world.stop(); f.world.start();
+  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
+  await f.tick();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.sends.length, 0);
+  f.world.setThresholds({ expression: .3 });
+  await f.tick();
+  assert.equal(f.sends.length, 1);
+  const [{ id, prompt }] = f.sends;
+  assert.match(prompt, /可见摘录/);
+  assert.doesNotMatch(prompt, /PRIVATE-REFLECTION/);
+  const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
+  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true }, scope.signal);
+  assert.equal(f.state().waitingSince, undefined);
+  const time = Date.parse(later);
+  f.world.roomEvent('home', { type: 'assistant/message', time, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '想和你聊聊。' }] } } });
+  f.world.roomEvent('home', { type: 'turn/end', time, data: { turn: 2, reason: { kind: 'completed' } } });
+  assert.ok(f.state().waitingSince);
+  assert.deepEqual(f.state().checkpoint.anchor.deliveredClueIds, ['own']);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+  assert.deepEqual(f.faults, []);
+});
+
+test('revoking memory permission hides an unconsumed thought from moodNotice and thoughtContext', async t => {
+  const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 1 }, voice]);
+  await f.tick();
+  assert.ok(f.world.moodNotice('chat').text.includes(voice.summary));
+  f.revoke();
+  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
+  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+});
+
+test('the next private reflection receives a separate summary without replaying the private voice', async t => {
+  const f = fixture(t, [voice, { innerVoice: marker, summary: '我想去看看黄昏的云。' }]);
+  await f.tick();
+  f.advance(4);
+  f.world.setThresholds({ recall: .05, expression: .95 });
+  await f.tick();
+  assert.equal(f.calls.length, 2);
+  assert.ok(JSON.stringify(f.calls[1]).includes(voice.summary));
+  assert.ok(!JSON.stringify(f.calls[1]).includes(marker));
+  assert.equal(f.state().checkpoint.recentThoughts.length, 2);
+});
+
+test('reflection needs no clue or lookup, a silent expression never repeats or creates a receipt for delivery', async t => {
+  const f = fixture(t, [voice]);
+  await f.tick();
+  assert.equal(f.state().checkpoint.anchor.thought.ref, null);
+  assert.equal(f.searches.length, 0);
+  f.world.setThresholds({ expression: .05 });
+  await f.tick();
+  const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: f.sends[0].id, current: () => true });
+  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false }, scope.signal);
+  f.world.roomEvent('home', { type: 'turn/end', time: Date.parse(later), data: { turn: 1, reason: { kind: 'completed' } } });
+  f.world.stop(); f.world.start();
+  await f.tick();
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.vectors.length, 1);
+  assert.equal(f.state().terminal[0].status, 'silent');
+  assert.equal(f.state().waitingSince, undefined);
+  assert.deepEqual(f.faults, []);
+});
+
+for (const cause of ['input', 'stop', 'busy']) test('discard late private work on ' + cause, async t => {
+  const wait = Promise.withResolvers();
+  const f = fixture(t, [wait.promise]);
+  await f.tick(); await f.tick();
+  assert.equal(f.calls.length, 1);
+  if (cause === 'input') f.world.partnerArrived();
+  if (cause === 'stop') f.world.stop();
+  if (cause === 'busy') f.block();
+  wait.resolve(voice);
+  await setImmediate();
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+  assert.equal(f.vectors.length, 0);
+  assert.equal(f.sends.length, 0);
+});
+
+test('unknown memory ordinal and public reply are rejected before any embedding', async t => {
+  const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 2, reply: '不应出现' }]);
+  await f.tick(); await f.tick();
+  assert.deepEqual(f.faults, ['reflection']);
+  assert.equal(f.vectors.length + f.sends.length + f.reads.length, 0);
+});
+
+test('time alone may awaken reflection, never expression, and existing priority gates still apply', () => {
+  const { engine } = createCfcSdk();
+  engine.onEvent({ type: 'partner_reply', ts });
+  const anchor = engine.dumpState();
+  assert.equal(engine.probe(later, null, null, false).action, 'reflection');
+  assert.equal(engine.probe(later, 1, null, false).action, 'reflection');
+  assert.equal(engine.probe(later, 0, null, true).blocked_by, 'alarm_in_progress');
+  assert.equal(engine.probe('2026-12-16T02:00:00+08:00', null, null, false).blocked_by, 'sleep_window');
+  assert.deepEqual(engine.dumpState(), anchor);
+  engine.partnerArrived(true);
+  assert.equal(engine.probe(later, null, null, false).blocked_by, 'partner_busy');
+});
+
+test('one private pulse can trigger expression without replaying the pulse, and partner arrival cancels it', () => {
+  const { engine } = createCfcSdk();
+  const start = '2026-12-15T15:00:00+08:00';
+  engine.onEvent({ type: 'partner_reply', ts: '2026-12-15T12:00:00+08:00' });
+  engine.onEvent({ type: 'reflected', ts: start, pulse_v: -.75, pulse_a: .45, clue_urgency: .7 });
+  const anchor = engine.dumpState();
+  const late = '2026-12-15T15:15:00+08:00';
+  assert.equal(engine.probe(late, null, null, false).action, 'expression');
+  assert.deepEqual(engine.dumpState(), anchor);
+  engine.partnerArrived();
+  assert.notEqual(engine.probe(late, null, null, false).action, 'expression');
+});
+
+test('DSH private adapter and SQLite only expose authorized partner records and do not open a public session', async t => {
+  const responses = [{ memory_find: '潮汐' }, { memory_read: 1 }, voice];
+  const calls = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => {
+    calls.push(request);
+    return textResponse(JSON.stringify(responses.shift()));
+  });
+  let publicCalls = 0;
+  ctx.on('llm/stream', (request, next) => { publicCalls++; return next(); });
+  const timeZone = 'Asia/Shanghai';
+  const store = createArchiveStore({ worldId: 'fish', root, timeZone, agentPreset: 'companion' });
+  cleanup.push(() => store.close());
+  const memory = createMemory({ store: store.memory, timeZone, sources: { diaryDir: join(root, 'diary') }, visible: () => true });
+  await store.commitRecords([
+    record('a1', { role: 'user', sourceSessionId: 'home', content: '潮汐公园的晚霞很美' }),
+    record('a2', { role: 'user', sourceSessionId: 'group', conversationType: 'group', content: '潮汐 GROUP-SECRET' }),
+    record('a3', { role: 'user', sourceSessionId: 'external', conversationType: 'private', speakerId: 'qq:other', content: '潮汐 PRIVATE-SECRET' }),
+  ]);
+  const result = await reflect({
+    provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
+    host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
+    excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner'])),
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  assert.equal(result.context, '潮汐公园的晚霞很美');
+  assert.equal(result.innerVoice, marker);
+  assert.equal(publicCalls, 0);
+  assert.equal(ctx.agents.list().length, 0);
+  assert.equal(calls.length, 3);
+  assert.ok(JSON.stringify(calls[0]).includes('不在原地反复咀嚼'));
+  assert.doesNotMatch(JSON.stringify(calls), /GROUP-SECRET|PRIVATE-SECRET/);
+});
+
+test('reflection receives diary and wiki catalogs and can find/read wiki & diary pages while still blocking group/stranger records', async t => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const responses = [{ memory_find: '章鱼' }, { memory_read: 1 }, voice];
+  const calls = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => {
+    calls.push(request);
+    return textResponse(JSON.stringify(responses.shift()));
+  });
+  const timeZone = 'Asia/Shanghai';
+  const diaryDir = join(root, 'diary');
+  const wikiDir = join(root, 'room', '认识');
+  mkdirSync(diaryDir, { recursive: true });
+  mkdirSync(wikiDir, { recursive: true });
+  writeFileSync(join(diaryDir, '2026-12-16.md'), '## 傍晚记事\n今天傍晚看了海面。');
+  writeFileSync(join(wikiDir, '章鱼的睡眠.md'), '## 活跃睡眠\n章鱼睡觉时皮肤会变色，像在做梦。');
+  const store = createArchiveStore({ worldId: 'fish', root, timeZone, agentPreset: 'companion' });
+  cleanup.push(() => store.close());
+  const memory = createMemory({ store: store.memory, timeZone, sources: { diaryDir, wikiDir }, visible: () => true });
+  await store.commitRecords([
+    record('g1', { role: 'user', sourceSessionId: 'group', conversationType: 'group', content: '章鱼 GROUP-SECRET' }),
+    record('s1', { role: 'user', sourceSessionId: 'external', conversationType: 'private', speakerId: 'qq:other', content: '章鱼 PRIVATE-SECRET' }),
+  ]);
+  const result = await reflect({
+    provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
+    host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
+    excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner']), { diaryDir, wikiDir }),
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  assert.ok(JSON.stringify(calls[0]).includes('2026-12-16'));
+  assert.ok(JSON.stringify(calls[0]).includes('章鱼的睡眠'));
+  assert.ok(result.context.includes('章鱼睡觉时皮肤会变色'));
+  assert.ok(result.ref);
+  assert.equal(calls.length, 3);
+  assert.doesNotMatch(JSON.stringify(calls), /GROUP-SECRET|PRIVATE-SECRET/);
+});

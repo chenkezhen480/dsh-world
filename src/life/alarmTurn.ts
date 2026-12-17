@@ -13,6 +13,7 @@ export function createAlarmTurnWatch() {
   return {
     /** The alarm's word started its step in the turn under way. */
     rang(): void { rang = true; },
+    running: () => rang,
     /** Someone's words came into the turn under way (her partner in DSH, or anyone through QQ or WeChat). */
     partnerSpoke(): void { spoken = true; },
     /** Whether this turn is still to be asked: an alarm's, nobody spoke in it, not asked yet. */

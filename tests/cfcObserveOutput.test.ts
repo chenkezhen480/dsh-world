@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { defineTool } from '@deepseek-ai/dsh-tools';
+import { hostFixture, textResponse } from './hostFixture.ts';
+import { createWorldRuntime } from '../src/runtime.ts';
+import { createArchiveStore } from '../src/store.ts';
+import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
+import { createWorldCfc } from '../src/cfc/world.ts';
+
+const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
+const content = (text: string) => [{ type: 'text' as const, text }];
+const native = (text: string) => createUserMessage({ source: { kind: 'user' }, content: content(text) });
+const isPostTurnInnerVoice = (req: GenerateOptions) =>
+  req.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('innerVoice') && !b.text.includes('只输出 reply、innerVoice、expectsReply')));
+
+async function waitFor(fn: () => boolean, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (fn()) return;
+    await new Promise(r => setTimeout(r, 15));
+  }
+  assert.fail('Timed out waiting for post-turn CfC observation');
+}
+
+test('home private chat keeps all tools and produces private innerVoice + pulse after final output', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-obs-chat-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const stateFile = join(worldDir, 'cfc', 'state.json');
+  const innerSecret = 'UNIQUE-CHAT-INNER-VOICE';
+  const publicReqs: GenerateOptions[] = [];
+  const privateReqs: GenerateOptions[] = [];
+  let toolRuns = 0;
+
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (isPostTurnInnerVoice(request)) {
+      privateReqs.push(request);
+      assert.equal(request.tools, undefined, 'post-turn innerVoice call must have no tools');
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, expectsReply: true }));
+      return;
+    }
+    publicReqs.push(request);
+    if (publicReqs.length === 1) {
+      assert.ok(request.tools?.some(tool => tool.name === 'check_note'), 'home chat must keep registered tools even with finalOnly host');
+      const block = { type: 'tool-call' as const, id: ToolCallId('c1'), name: 'check_note', arguments: '{}' };
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: '{}' };
+      yield { type: 'block-end', index: 0, block };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse('我帮你翻过笔记了，你忙完告诉我一声呀。');
+  });
+
+  ctx.tools.register(defineTool({
+    name: 'check_note', description: 'test', parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => content(v) },
+    execute: async () => { toolRuns++; return '笔记里写着明天降温'; },
+  }));
+
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const vectors: Array<{ prev: string; curr: string }> = [];
+  const faults: string[] = [];
+  let now = new Date('2026-12-17T03:00:00.000Z'); // 11:00+08:00
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, now: () => now, alarm: () => ({}),
+    role: {
+      modelPath: 'test',
+      embedding: () => ({
+        async embedPair(prev, curr) { vectors.push({ prev, curr }); return [1, ...Array(127).fill(0)]; },
+        close() {},
+      }),
+    },
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, spent() {},
+    }),
+    fault: code => faults.push(code),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } },
+    isHome: id => id === 'home',
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc,
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  cfc.partnerArrived();
+  agent.followup(native('帮我看看明天天气笔记'));
+  await agent.whenIdle();
+
+  await waitFor(() => vectors.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  assert.equal(toolRuns, 1);
+  assert.equal(publicReqs.length, 2);
+  assert.equal(privateReqs.length, 1);
+  assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
+  assert.equal(vectors[0]!.curr, innerSecret);
+
+  const rawState = readFileSync(stateFile, 'utf8');
+  assert.ok(!rawState.includes(innerSecret), 'innerVoice must never persist in state.json');
+  const voiceLog = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(voiceLog.length, 1);
+  assert.equal(voiceLog[0].kind, 'chat');
+  assert.equal(voiceLog[0].innerVoice, innerSecret);
+  assert.equal(voiceLog[0].expectsReply, true);
+  assert.equal(typeof voiceLog[0].valence, 'number');
+  const st = JSON.parse(rawState);
+  assert.equal(st.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince');
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
+  assert.deepEqual(faults, []);
+  assert.deepEqual(errors, []);
+});
+
+test('alarm wake keeps all tools and produces private innerVoice + schedule_reminder pulse without setting waitingSince', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-obs-alarm-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const stateFile = join(worldDir, 'cfc', 'state.json');
+  const innerSecret = 'UNIQUE-ALARM-INNER-VOICE';
+  const publicReqs: GenerateOptions[] = [];
+  const privateReqs: GenerateOptions[] = [];
+  let toolRuns = 0;
+
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (isPostTurnInnerVoice(request)) {
+      privateReqs.push(request);
+      assert.equal(request.tools, undefined);
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret }));
+      return;
+    }
+    publicReqs.push(request);
+    if (publicReqs.length === 1) {
+      const block = { type: 'tool-call' as const, id: ToolCallId('a1'), name: 'write_diary', arguments: '{}' };
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: '{}' };
+      yield { type: 'block-end', index: 0, block };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse('不早了，该关灯了。今天记了两页东西，晚安。');
+  });
+
+  ctx.tools.register(defineTool({
+    name: 'write_diary', description: 'test', parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => content(v) },
+    execute: async () => { toolRuns++; return '已写完日记'; },
+  }));
+
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const vectors: Array<{ prev: string; curr: string }> = [];
+  const faults: string[] = [];
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
+    role: {
+      modelPath: 'test',
+      embedding: () => ({
+        async embedPair(prev, curr) { vectors.push({ prev, curr }); return [-1, ...Array(127).fill(0)]; },
+        close() {},
+      }),
+    },
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, spent() {},
+    }),
+    fault: code => faults.push(code),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } },
+    isHome: id => id === 'home',
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc,
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(createUserMessage({
+    source: { kind: 'dsh-world-life', alarmWake: true },
+    content: content('这条通知触发了本轮回复。\n上次留的念头：「不早了，收拾一下准备睡」。'),
+  }));
+  await agent.whenIdle();
+
+  await waitFor(() => vectors.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  assert.equal(toolRuns, 1);
+  assert.equal(publicReqs.length, 2);
+  assert.equal(privateReqs.length, 1);
+  assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
+  assert.equal(vectors[0]!.curr, innerSecret);
+
+  const rawState = readFileSync(stateFile, 'utf8');
+  assert.ok(!rawState.includes(innerSecret));
+  const voiceLog = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(voiceLog.length, 1);
+  assert.equal(voiceLog[0].kind, 'alarm');
+  assert.equal(voiceLog[0].innerVoice, innerSecret);
+  assert.equal(voiceLog[0].expectsReply, false);
+  const st = JSON.parse(rawState);
+  assert.equal(st.checkpoint.anchor.unansweredHookActive, false, 'alarm self-talk must never create unanswered hook');
+  assert.equal(st.waitingSince, undefined, 'alarm self-talk must never set waitingSince');
+  assert.equal(st.checkpoint.recentThoughts, undefined, 'alarm innerVoice must not pollute recentThoughts');
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
+  assert.deepEqual(faults, []);
+  assert.deepEqual(errors, []);
+});
+
+test('evening review life turn updates CfC and transient observeOutput failure never breaks the chat reply', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-obs-err-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const stateFile = join(worldDir, 'cfc', 'state.json');
+  let failObserve = false;
+  let observeCalls = 0;
+
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (isPostTurnInnerVoice(request)) {
+      observeCalls++;
+      if (failObserve) {
+        yield* textResponse('not valid json');
+        return;
+      }
+      yield* textResponse(JSON.stringify(observeCalls === 1
+        ? { innerVoice: '今晚回顾完觉得踏实多了。' }
+        : { innerVoice: '早安打完招呼心里亮堂了一点。', expectsReply: false }));
+      return;
+    }
+    yield* textResponse('今晚记好了。');
+  });
+
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const faults: string[] = [];
+  let healthyCalls = 0;
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, now: () => new Date('2026-12-17T15:00:00.000Z'), alarm: () => ({}),
+    role: {
+      modelPath: 'test',
+      embedding: () => ({ async embedPair() { return [1, ...Array(127).fill(0)]; }, close() {} }),
+    },
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, spent() {},
+    }),
+    fault: code => { faults.push(code); },
+    healthy: () => { healthyCalls++; },
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } },
+    isHome: id => id === 'home',
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc,
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: content('每晚回顾时间到了。') }));
+  await agent.whenIdle();
+  await waitFor(() => observeCalls === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  assert.deepEqual(faults, []);
+
+  // Now simulate transient innerVoice failure during a normal chat turn: user reply succeeds and neutral fallback commits.
+  failObserve = true;
+  cfc.partnerArrived();
+  agent.followup(native('晚安'));
+  await agent.whenIdle();
+  await waitFor(() => observeCalls === 2 && faults.some(f => f === 'event'));
+  assert.deepEqual(errors, []);
+  const st = JSON.parse(readFileSync(stateFile, 'utf8'));
+  assert.equal(st.checkpoint.anchor.unansweredHookActive, false);
+  assert.equal(st.waitingSince, undefined);
+
+  // Next successful observation invokes healthy() so transient fault banners clear automatically.
+  const beforeHealthy = healthyCalls;
+  failObserve = false;
+  cfc.partnerArrived();
+  agent.followup(native('早安'));
+  await agent.whenIdle();
+  await waitFor(() => observeCalls === 3 && healthyCalls > beforeHealthy);
+});

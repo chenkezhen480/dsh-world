@@ -23,14 +23,13 @@ export interface Spend { day: string; yuan: number; reminded?: true; turns?: Spe
 export interface PendingWake {
   messageId: string; sessionId: string; sentAt: string; what: string;
   scheduledAt: string; source: WakeRecord['source'];
-  flash?: true;
   dayPrompt?: string;
   dayItems?: string[];
   day?: string;
   /** What goes back on the schedule if the turn never runs. */
   job: { alarm: Alarm } | { review: Review } | { greeting: Greeting } | { dayPlan: Alarm };
 }
-export interface LifeState extends PartnerProgress { version: 1; homeSessionId?: string; alarm?: Alarm; dayPlan?: DayPlan; dayPlanPrompted?: string; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake; lastFlashAt?: string }
+export interface LifeState extends PartnerProgress { version: 1; homeSessionId?: string; alarm?: Alarm; dayPlan?: DayPlan; dayPlanPrompted?: string; greeting?: Greeting; review?: Review; spend?: Spend; delivering?: PendingWake }
 /** `first` is a new home's first wake, `return` the word when her world starts again, `review` the daily look back, `silence` a historical quiet-room check-in (no longer scheduled). */
 export interface WakeRecord { scheduledAt: string; deliveredAt: string; source: AlarmSource | 'first' | 'return' | 'review' | 'silence'; lateMs: number }
 export interface ActivityRecord { time: string; sessionId: string; callId: string; tool: string; summary: string; outside: boolean; gapBefore?: true; status?: 'ok' | 'error' }

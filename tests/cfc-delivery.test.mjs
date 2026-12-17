@@ -124,8 +124,9 @@ test('failed public chat settles only the user stimulus; proactive silence never
 test('actual World clock rolls h back when saving the real ACK fails, then commits it once', async () => {
   const { readFileSync } = await import('node:fs');
   const { VACfCEngineV3TS } = await import('../src/cfc/engine.ts');
+  const { resolveCfcWeightFile } = await import('../src/cfc/sdk.ts');
   const { createWorldClock } = await import('../src/cfc/lifecycle.ts');
-  const weights = JSON.parse(readFileSync(new URL('../assets/cfc/va_cfc_v3_2_weights.json', import.meta.url), 'utf8'));
+  const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
   const engine = new VACfCEngineV3TS(weights);
   const h = harness();
   const { ledger } = h;

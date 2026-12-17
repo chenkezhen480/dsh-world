@@ -1184,8 +1184,10 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
     cfc: { ...cfcInstalling, env: { status: 'ready', sharedDir: '/shared/cfc' } }, running: true, refresh: () => {},
   }));
   assert.match(tabText, /开启 VA-CfC/);
-  assert.match(tabText, /追问阈值/);
+  assert.doesNotMatch(tabText, /追问阈值/);
+  assert.match(tabText, /表达阈值（追问与分享）/);
   assert.match(tabText, /回忆阈值/);
+  assert.match(tabText, /表达阈值/);
 });
 
 test('Health shows 运行中 for running legacy observeOnly world and VaCfc rejects blank thresholds before network calls', async () => {
@@ -1331,10 +1333,11 @@ test('Health displays concrete VA-CfC live coordinates when cfc.state is present
     faults: [], running: true,
     cfc: {
       enabled: true, running: true, audited: true, available: true,
-      followupThreshold: 0.45, recallThreshold: 0.45,
+      expressionThreshold: 0.45, recallThreshold: 0.45,
       env: { status: 'ready', sharedDir: '/shared/cfc' },
-      state: { moodLabel: '平静', valence: 0.1234, arousal: -0.0512, followupUrge: 0.2345, recallUrge: 0.041, ts: '2026-12-16T14:00:00+09:00' },
+      state: { moodLabel: '平静', valence: 0.1234, arousal: -0.0512, followupUrge: 0.2345, recallUrge: 0.041,
+        reflectionUrge: 0.345, expressionUrge: 0.678, ts: '2026-12-16T14:00:00+09:00' },
     },
   }));
-  assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 追问 0\.23 · 回忆 0\.04/);
+  assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678/);
 });

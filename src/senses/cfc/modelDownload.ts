@@ -250,3 +250,94 @@ export async function downloadQwenEmbeddingModel(options: {
   }
   if (movedOld) await rm(backup, { recursive: true, force: true }).catch(() => {});
 }
+
+export const VA_CFC_WEIGHTS_REPO = 'chenkezhen480/VA-CFC';
+export const VA_CFC_WEIGHTS_REVISION = 'v4.0.0';
+export const DEFAULT_WEIGHTS_BASES = [
+  `https://raw.githubusercontent.com/${VA_CFC_WEIGHTS_REPO}/${VA_CFC_WEIGHTS_REVISION}`,
+  `https://cdn.jsdelivr.net/gh/${VA_CFC_WEIGHTS_REPO}@${VA_CFC_WEIGHTS_REVISION}`,
+] as const;
+
+export interface WeightManifestEntry {
+  localName: string;
+  remotePath: string;
+  size: number;
+  sha256: string;
+}
+
+/** Immutable release manifest for chenkezhen480/VA-CFC@v4.0.0. */
+export const VA_CFC_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = [
+  {
+    localName: 'va_cfc_v4_weights.json',
+    remotePath: 'v4/data/va_cfc_v4.json',
+    size: 163_558,
+    sha256: 'b70856de6610b9bb6df9a81208c67757f61cfb7aad2f5a170b8d1a24cdc81efc',
+  },
+  {
+    localName: 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json',
+    remotePath: 'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json',
+    size: 144_788,
+    sha256: '66fc65df19fed39a5ff36b652f87c49c3b8b77fdbea6cd061b656aa1edd95633',
+  },
+  {
+    localName: 'dream-replay.jsonl',
+    remotePath: 'v4/data/trajectories_v4.jsonl',
+    size: 361_528,
+    sha256: '71f772b25816a48c98feac409b0fef4fbb21a9b9f850549dc0d886eabaea7907',
+  },
+];
+
+export async function downloadCfcWeights(options: {
+  weightsDir: string;
+  bases?: readonly string[];
+  manifest?: readonly WeightManifestEntry[];
+  fetch?: typeof fetch;
+  signal: AbortSignal;
+  connectTimeoutMs?: number;
+  stallTimeoutMs?: number;
+  onProgress?(progress: { downloadedBytes: number; totalBytes: number; file: string }): void;
+}): Promise<void> {
+  const bases = options.bases ?? DEFAULT_WEIGHTS_BASES;
+  const manifest = options.manifest ?? VA_CFC_WEIGHTS_MANIFEST;
+  const totalBytes = manifest.reduce((sum, entry) => sum + entry.size, 0);
+
+  for (const entry of manifest) safeModelTarget(options.weightsDir, entry.localName);
+  await mkdir(options.weightsDir, { recursive: true });
+
+  let completedBytes = 0;
+  for (const entry of manifest) {
+    options.signal.throwIfAborted();
+    const target = safeModelTarget(options.weightsDir, entry.localName);
+    if (await alreadyValid(target, { path: entry.localName, size: entry.size, sha256: entry.sha256 }, options.signal)) {
+      completedBytes += entry.size;
+      options.onProgress?.({ downloadedBytes: completedBytes, totalBytes, file: entry.localName });
+      continue;
+    }
+    await rm(target, { force: true });
+
+    let lastError: unknown;
+    let downloaded = false;
+    for (const base of bases) {
+      options.signal.throwIfAborted();
+      const url = `${base.replace(/\/+$/, '')}/${entry.remotePath.replace(/^\/+/, '')}`;
+      try {
+        const bytes = await downloadToFile({
+          url, dest: target, label: entry.localName, signal: options.signal,
+          fetcher: options.fetch,
+          connectTimeoutMs: options.connectTimeoutMs,
+          stallTimeoutMs: options.stallTimeoutMs,
+          expectedSize: entry.size,
+          expectedSha256: entry.sha256,
+          onBytes: fileBytes => options.onProgress?.({ downloadedBytes: completedBytes + fileBytes, totalBytes, file: entry.localName }),
+        });
+        completedBytes += bytes;
+        downloaded = true;
+        break;
+      } catch (error) {
+        if (options.signal.aborted) throw options.signal.reason;
+        lastError = error;
+      }
+    }
+    if (!downloaded) throw new Error(`下载 VA-CfC 权重 ${entry.localName} 失败：${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  }
+}

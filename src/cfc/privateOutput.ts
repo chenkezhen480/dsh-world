@@ -18,7 +18,17 @@ export interface CfcPrivateHost {
   readonly finalOnly?: boolean;
   supports(provider: string, model: string): boolean;
   /** Calls the same provider/model once, below public middleware. Must not log its request or raw response. */
-  dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk>;
+  dispatch(request: GenerateOptions, role: { instruction: string; schema: object }): AsyncIterable<StreamChunk>;
+  withContext?(request: GenerateOptions, text: string): AsyncIterable<StreamChunk>;
+}
+
+// Only the provider sees this copy. The frozen session surface and the inbox stay untouched.
+function withThoughts(request: GenerateOptions, text?: string): GenerateOptions {
+  if (!text) return request;
+  const messages = [...request.messages];
+  const lastInput = messages.findLastIndex(message => message.role === 'user');
+  messages.splice(lastInput < 0 ? messages.length : lastInput, 0, { role: 'user', content: [{ type: 'text', text }] });
+  return { ...request, messages };
 }
 
 /** Verifies the internal adapterStream boundary directly on LlmRuntime without pinning a single package release string. */
@@ -35,7 +45,18 @@ export function createLockedDshPrivateHost(
       return typeof options.finalOnly === 'function' ? options.finalOnly() === true : options.finalOnly === true;
     },
     supports: allowsRoute,
-    dispatch(request: GenerateOptions, role: { instruction: string; schema: typeof roleSchema }): AsyncIterable<StreamChunk> {
+    async *withContext(request: GenerateOptions, text: string): AsyncIterable<StreamChunk> {
+      if (!allowsRoute(request.provider, request.model) || request.signal?.aborted) { yield aborted(); return; }
+      // Ordinary alarm and private-channel steps keep their original tools and response format.
+      const chunks = Reflect.apply(raw, runtime, [withThoughts(request, text)]) as AsyncIterable<StreamChunk>;
+      for await (const chunk of chunks) {
+        if (chunk.type !== 'finish') { yield chunk; continue; }
+        if (chunk.reason.kind === 'error') { yield fail(); return; }
+        const { replayState: _replay, ...finish } = chunk;
+        yield finish;
+      }
+    },
+    dispatch(request: GenerateOptions, role: { instruction: string; schema: object }): AsyncIterable<StreamChunk> {
       const text = role.instruction === roleInstruction && role.schema === roleSchema
         ? instructions : `${role.instruction}\nJSON Schema: ${JSON.stringify(role.schema)}`;
       const privateRequest: GenerateOptions = { ...request, messages: [...request.messages, {
@@ -81,10 +102,57 @@ function normalizedPrivateResult(assembler: BlockAssembler): CfcRoleOutput {
   return result;
 }
 
+async function collectPrivate(chunks: AsyncIterable<StreamChunk>, valid: () => boolean) {
+  const assembler = new BlockAssembler();
+  let count = 0, chars = 0, finished = false;
+  for await (const chunk of chunks) {
+    if (!valid()) return;
+    if (++count > maxChunks || finished) throw new Error('invalid private stream');
+    switch (chunk.type) {
+      case 'usage': assembler.push(chunk); break;
+      case 'reasoning-delta': break;
+      case 'block-start':
+        if (chunk.blockType === 'text') assembler.push(chunk);
+        else if (chunk.blockType !== 'reasoning') throw new Error('unexpected private block');
+        break;
+      case 'block-end':
+        if (chunk.block.type === 'reasoning') break;
+        if (chunk.block.type !== 'text') throw new Error('unexpected private block');
+        chars += chunk.block.text.length;
+        if (chars > maxOutputChars) throw new Error('private response too long');
+        assembler.push(chunk);
+        break;
+      case 'text-delta':
+        chars += chunk.text.length;
+        if (chars > maxOutputChars) throw new Error('private response too long');
+        assembler.push(chunk);
+        break;
+      case 'finish':
+        if (chunk.reason.kind !== 'stop') throw new Error(`private response did not finish (${chunk.reason.kind})`);
+        finished = true;
+        break;
+      default: throw new Error('unexpected private stream event');
+    }
+  }
+  if (!finished) throw new Error('missing private stream finish');
+  return assembler;
+}
+
+export async function privateJson(host: CfcPrivateHost, request: GenerateOptions, instruction: string, schema: object,
+  valid: () => boolean, spent: (usage: TokenUsage, model: string) => void): Promise<unknown> {
+  if (!valid() || !host.supports(request.provider, request.model) || containsTools(request)) throw new Error('Private route unavailable');
+  const response = await collectPrivate(host.dispatch(request, { instruction, schema }), valid);
+  if (!response || !valid()) throw new Error('Expired private call');
+  const usage = publicUsage(response.usage);
+  if (usage) spent(usage, request.model);
+  return JSON.parse(unwrapPrivateJson(response.blocks().map(b => b.type === 'text' ? b.text : '').join('')));
+}
+
 /** Ordinary calls pass unchanged. Once a private call starts, never fall back to original chunks or a second generation. */
 export async function* streamCfcPrivateOutput(
   request: GenerateOptions, next: () => AsyncIterable<StreamChunk>, host: CfcPrivateHost | undefined,
   reserve: () => CfcPrivateReservation | undefined, fault: (code: CfcPrivateFault) => void,
+  recent?: string,
 ): AsyncIterable<StreamChunk> {
   if (!host || host.protocol !== privateCapability || !isAgentLoopRequest(request) || !request.signal ||
       (containsTools(request) && !host.finalOnly)) { yield* next(); return; }
@@ -97,44 +165,18 @@ export async function* streamCfcPrivateOutput(
   const signal = AbortSignal.any([request.signal, turn.signal]);
   const valid = () => !signal.aborted && turn.current();
   if (!valid()) { yield aborted(); return; }
-  const assembler = new BlockAssembler();
-  let role: CfcRoleOutput, count = 0, chars = 0, finished = false;
+  let assembler: BlockAssembler;
+  let role: CfcRoleOutput;
   let failure: CfcPrivateFault = 'dispatch';
   try {
     // With explicit final-only approval, strip tool declarations from this dispatch only.
     // A provider that returns a tool call anyway is rejected below before the host can execute it.
     const { tools: _tools, toolHistory: _history, ...privateRequest } = request;
-    for await (const chunk of host.dispatch({ ...privateRequest, signal }, { instruction: roleInstruction, schema: roleSchema })) {
-      if (!valid()) { yield aborted(); return; }
-      if (++count > maxChunks || finished) throw new Error('invalid private stream');
-      switch (chunk.type) {
-        case 'usage': assembler.push(chunk); break;
-        case 'reasoning-delta': break;
-        case 'block-start':
-          if (chunk.blockType === 'text') assembler.push(chunk);
-          else if (chunk.blockType !== 'reasoning') throw new Error('unexpected private block');
-          break;
-        case 'block-end':
-          if (chunk.block.type === 'reasoning') break;
-          if (chunk.block.type !== 'text') throw new Error('unexpected private block');
-          chars += chunk.block.text.length;
-          if (chars > maxOutputChars) throw new Error('private response too long');
-          assembler.push(chunk);
-          break;
-        case 'text-delta':
-          chars += chunk.text.length;
-          if (chars > maxOutputChars) throw new Error('private response too long');
-          assembler.push(chunk);
-          break;
-        case 'finish':
-          if (chunk.reason.kind !== 'stop') throw new Error('private response did not finish');
-          finished = true;
-          break;
-        default: throw new Error('unexpected private stream event');
-      }
-    }
+    const stream = host.dispatch(withThoughts({ ...privateRequest, signal }, recent), { instruction: roleInstruction, schema: roleSchema });
+    const result = await collectPrivate(stream, valid);
+    if (!result) { yield aborted(); return; }
+    assembler = result;
     failure = 'output';
-    if (!finished) throw new Error('missing private stream finish');
     role = normalizedPrivateResult(assembler);
     if (!valid()) { yield aborted(); return; }
     failure = 'callback';

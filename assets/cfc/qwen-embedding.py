@@ -36,12 +36,11 @@ def fit_prompt(tokenizer, prefix, previous, suffix, max_tokens=TOKENS):
 
 
 def load_encoder(model_path):
-    import torch
-    from transformers import AutoConfig, AutoModel, AutoTokenizer
-
     directory = Path(model_path).resolve(strict=True)
     if not directory.is_dir():
         raise ValueError("local model directory required")
+    import torch
+    from transformers import AutoConfig, AutoModel, AutoTokenizer
     options = {"local_files_only": True, "trust_remote_code": False}
     config = AutoConfig.from_pretrained(directory, **options)
     if (config.model_type, config.hidden_size, config.num_hidden_layers) != ("qwen3", 1024, 28):

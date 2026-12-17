@@ -5,9 +5,9 @@ import {
 } from './memoryStore.ts';
 import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
-import { bestMatch, matchingLines, queryTerms, sections, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
+import { bestMatch, matchingLines, queryTerms, sections, wikiMatchingLines, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
 import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
-import { recentDiaryCatalog, sampleDiaryMemory } from './diaryMemory.ts';
+import { recentDiaryCatalog } from './diaryMemory.ts';
 
 export { MEMORY_KINDS, MemoryError } from './memoryStore.ts';
 export { readStable } from './memoryFiles.ts';
@@ -41,7 +41,6 @@ export interface MemoryService {
   read(input: Record<string, unknown>): Promise<MemoryContent>;
   status(): MemoryStatus;
   catalogs(): Promise<{ wiki: CatalogResult; diary: CatalogResult }>;
-  diaryMemory(fromDate: string, toDate: string, random: () => number): Promise<{ date: string; text: string } | undefined>;
   /** Her wiki and the gaps her evening review is told about. */
   wiki: {
     dir?: string;
@@ -167,7 +166,9 @@ function chatCandidate(store: MemoryStore, record: ConversationRecord, terms: re
 function toolItem({ item, content, path, matchedSection }: Candidate, params: FindParams): MemoryTextItem {
   if (item.kind !== 'conversation') return {
     ...item, path,
-    ...(matchedSection && params.terms ? { matches: matchingLines(content, matchedSection, params.terms) } : item.matchedFeeling ? { excerpt: excerptOf(content) } : {}),
+    ...(matchedSection && params.terms
+      ? { matches: item.kind === 'wiki' ? wikiMatchingLines(content, params.terms) : matchingLines(content, matchedSection, params.terms) }
+      : item.matchedFeeling ? { excerpt: excerptOf(content) } : {}),
   };
   if (content.length <= TOOL_CHAT_CHARS) return { ...item, content };
   const chars = Array.from(content);
@@ -354,9 +355,6 @@ export function createMemory(deps: MemoryDeps): MemoryService {
         wiki: catalogResult('wiki', wikiDir ? wikiCatalog(wikiPages(all), wikiDir, deps.wikiCatalogMaxChars?.()) : undefined),
         diary: catalogResult('diary', diaryDir ? recentDiaryCatalog(all, diaryDir) : undefined),
       };
-    },
-    async diaryMemory(fromDate, toDate, random) {
-      return deps.sources.diaryDir ? sampleDiaryMemory(await docs(), fromDate, toDate, random) : undefined;
     },
     read, status, wiki,
   };

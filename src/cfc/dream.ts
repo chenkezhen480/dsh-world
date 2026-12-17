@@ -24,6 +24,7 @@ export interface DreamState {
 }
 interface Options {
   worldId:string;
+  weightsDir?:string;
   load():DreamState|undefined;
   /** One synchronous, atomic host checkpoint, including active pointer, h, cursor and snapshots. */
   save(next:DreamState):void;
@@ -34,12 +35,18 @@ interface Options {
 const empty = ():DreamState => ({ active:null,snapshots:[],pending:[],seen:[] });
 const validAxis = (x:number|undefined): x is number => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1;
 const validTs = (x:string): boolean => typeof x === 'string' && /(Z|[+-]\d{2}:\d{2})$/.test(x) && Number.isFinite(Date.parse(x));
-function sanitizeAnchor(anchor:CfcState): CfcState | undefined {
-  const verifier = new VACfCEngineV3TS(factoryWeights());
+function sanitizeAnchor(anchor:CfcState, weightsDir?:string): CfcState | undefined {
+  const verifier = new VACfCEngineV3TS(factoryWeights(weightsDir));
   try { verifier.loadState(anchor); } catch { return; }
   const result = verifier.dumpState();
   const delivered = result.activeClueId !== null && result.deliveredClueIds.includes(result.activeClueId);
-  return {...result,activeClueId:result.activeClueId ? 'clue' : null,deliveredClueIds:delivered ? ['clue'] : []};
+  return {
+    ...result,
+    ...(result.thought && { thought: { ...result.thought, ref: result.thought.ref ? 'clue' : null } }),
+    reflectedRefs: undefined,
+    activeClueId: result.activeClueId ? 'clue' : null,
+    deliveredClueIds: delivered ? ['clue'] : [],
+  };
 }
 
 /** Worker computes and gates a candidate, with no storage handles or publication permissions. */
@@ -93,7 +100,7 @@ export function createCfcDream(options:Options) {
       const key = createHash('sha256').update(JSON.stringify([options.worldId,evidence.conversationId,evidence.deliveryId])).digest('hex');
       const state = read();
       if (state.seen.includes(key) || state.pending.some(item=>item.key===key) || state.pending.length >= 128) return false;
-      const anchor = sanitizeAnchor(evidence.origin.anchor);
+      const anchor = sanitizeAnchor(evidence.origin.anchor, options.weightsDir);
       if (!anchor || !anchor.lastEventTs || Date.parse(anchor.lastEventTs)>Date.parse(evidence.origin.ts)) return false;
       options.save({...state,pending:[...state.pending,{key,target,origin:{ts:evidence.origin.ts,anchor}}],seen:[...state.seen,key].slice(-1024)});
       return true;
@@ -116,9 +123,10 @@ export function createCfcDream(options:Options) {
         try {
           options.save({...state,attemptedNight:nightId});
           const candidate = await (options.train ?? trainDream)({active:state.active?.biases,
+            ...(options.weightsDir ? { weightsDir: options.weightsDir } : {}),
             examples:selected.map(({origin,target})=>({origin,target}))},signal);
           if (signal.aborted || !sleepEligible || !options.idle()) return 'cancelled';
-          if (!candidate || !validDreamVersion(candidate)) return 'rejected';
+          if (!candidate || !validDreamVersion(candidate, options.weightsDir)) return 'rejected';
           const next = read();
           if (next.active?.id !== state.active?.id || next.attemptedNight !== nightId || candidate.id === next.active?.id) return 'cancelled';
           options.save({...next,active:candidate,snapshots:[...next.snapshots,next.active].slice(-7),
@@ -138,7 +146,7 @@ export function createCfcDream(options:Options) {
       const next = read();
       if (!next.snapshots.length) return false;
       const previous = next.snapshots[next.snapshots.length-1];
-      if (previous && !validDreamVersion(previous)) return false;
+      if (previous && !validDreamVersion(previous, options.weightsDir)) return false;
       options.save({...next,active:previous,snapshots:next.snapshots.slice(0,-1)});
       return true;
     },

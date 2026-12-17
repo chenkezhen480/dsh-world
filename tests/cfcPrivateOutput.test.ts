@@ -41,6 +41,7 @@ test('a real DSH AgentLoop emits only validated reply text across middleware, UI
   const host = createLockedDshPrivateHost(ctx.llm, (provider, model) => provider === 'test' && model === 'test');
   assert.ok(host);
   let publicRequests = 0;
+  const recent = '【最近的念头】我在想周末要不要看海。';
   const world = new AbortController();
   ctx.on('llm/stream', async function* (request, next) {
     publicRequests++;
@@ -49,19 +50,20 @@ test('a real DSH AgentLoop emits only validated reply text across middleware, UI
   }, { prepend: true });
   ctx.on('llm/stream', (request, next) => streamCfcPrivateOutput(request, next, host, () => ({
     signal: world.signal, current: () => !world.signal.aborted, onRole: role => { roles.push(role); },
-  }), code => { faults.push(code); }));
+  }), code => { faults.push(code); }, recent));
   ctx.on('agent/assistant-stream', ({ frame }) => { frames.push(frame); });
   const { agent } = await ctx.agents.create({ sessionId: SessionId('private'), agentOptions: { provider: 'test', model: 'test' } });
   agent.followup(user('我还要加班')); await agent.whenIdle();
   await ctx.sessionPersistence.flush();
   assert.equal(calls.length, 1);
+  assert.ok(JSON.stringify(calls[0]!.messages).includes(recent));
   assert.equal(publicRequests, 1);
   assert.deepEqual(roles, [{ reply: accepted, innerVoice: privateWords, expectsReply: true }]);
   const persisted = await jsonl(root);
   assert.ok(persisted.includes(accepted));
   assert.ok(JSON.stringify(frames).includes(accepted));
   assert.ok(JSON.stringify(telemetry).includes(accepted));
-  for (const forbidden of [privateWords, reasoning, replay, 'innerVoice', 'expectsReply']) {
+  for (const forbidden of [privateWords, recent, reasoning, replay, 'innerVoice', 'expectsReply']) {
     for (const output of [persisted, JSON.stringify(frames), JSON.stringify(telemetry)]) assert.ok(!output.includes(forbidden), forbidden);
   }
   assert.deepEqual(telemetry.filter(x => x.type === 'usage'), [{ type: 'usage', usage: { inputTokens: 4, outputTokens: 6 } }]);
@@ -205,7 +207,7 @@ test('role instruction overrides plain-text chat framing, accepts single markdow
   const roles: CfcRoleOutput[] = [];
   const { ctx, root, errors } = await hostFixture(t, async function* (request) {
     assert.equal(isolated(request), true);
-    assert.equal(request.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('以 `{` 开头') && b.text.includes('禁止在 JSON 前后') && b.text.includes('不要调用或模拟输出任何工具'))), true);
+    assert.equal(request.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('以 `{` 开头') && b.text.includes('我不在 JSON 外') && b.text.includes('也不调用或模拟任何工具'))), true);
     turn++;
     if (turn === 1) {
       yield* textResponse('```json\n' + JSON.stringify({ reply: accepted, innerVoice: privateWords, expectsReply: true }) + '\n```');

@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { detectSystemPython, probeCfcEnvironment, sharedCfcDir, sharedCfcPaths, verifyModelDirectory } from '../src/senses/cfc/env.ts';
-import { downloadQwenEmbeddingModel, type ModelManifestEntry } from '../src/senses/cfc/modelDownload.ts';
+import { detectSystemPython, probeCfcEnvironment, sharedCfcDir, sharedCfcPaths, verifyModelDirectory, verifyWeightsDirectory } from '../src/senses/cfc/env.ts';
+import { downloadCfcWeights, downloadQwenEmbeddingModel, type ModelManifestEntry, type WeightManifestEntry } from '../src/senses/cfc/modelDownload.ts';
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 
@@ -20,14 +20,41 @@ test('probeCfcEnvironment reuses valid legacy configured paths before downloadin
   writeFileSync(join(legacyModel, 'tokenizer_config.json'), '{}');
   writeFileSync(join(legacyModel, 'model.safetensors'), safetensors);
 
-  const probeCalls: string[][] = [];
-  const res = await probeCfcEnvironment({
-    sharedDir: sharedCfcDir(root),
+  const shared = sharedCfcDir(root);
+  const weightsDir = sharedCfcPaths(shared).weightsDir;
+  mkdirSync(weightsDir, { recursive: true });
+  const wEngine = Buffer.from('{"engine":1}');
+  const wHead = Buffer.from('{"head":1}');
+  const wReplay = Buffer.from('{}\n');
+  const weightsManifest: WeightManifestEntry[] = [
+    { localName: 'va_cfc_v4_weights.json', remotePath: 'v4/data/va_cfc_v4.json', size: wEngine.byteLength, sha256: sha256(wEngine) },
+    { localName: 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json', remotePath: 'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json', size: wHead.byteLength, sha256: sha256(wHead) },
+    { localName: 'dream-replay.jsonl', remotePath: 'v4/data/trajectories_v4.jsonl', size: wReplay.byteLength, sha256: sha256(wReplay) },
+  ];
+
+  // Without weights files, probeCfcEnvironment reports missing weights instead of ready.
+  const missingWeights = await probeCfcEnvironment({
+    sharedDir: shared,
     configured: { modelPath: legacyModel, pythonPath: '/legacy/python' },
     expectedModelSha256: sha256(safetensors),
+    expectedWeightsManifest: weightsManifest,
+    runProbe: async () => JSON.stringify({ ok: true }),
+  });
+  assert.equal(missingWeights.ready, false);
+
+  writeFileSync(join(weightsDir, 'va_cfc_v4_weights.json'), wEngine);
+  writeFileSync(join(weightsDir, 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json'), wHead);
+  writeFileSync(join(weightsDir, 'dream-replay.jsonl'), wReplay);
+
+  const probeCalls: string[][] = [];
+  const res = await probeCfcEnvironment({
+    sharedDir: shared,
+    configured: { modelPath: legacyModel, pythonPath: '/legacy/python' },
+    expectedModelSha256: sha256(safetensors),
+    expectedWeightsManifest: weightsManifest,
     runProbe: async (cmd, args) => { probeCalls.push([cmd, ...args]); return JSON.stringify({ ok: true }); },
   });
-  assert.deepEqual(res, { ready: true, modelPath: legacyModel, pythonPath: '/legacy/python', source: 'configured' });
+  assert.deepEqual(res, { ready: true, modelPath: legacyModel, pythonPath: '/legacy/python', weightsDir, source: 'configured' });
   assert.equal(probeCalls[0]?.[0], '/legacy/python');
 });
 
@@ -132,9 +159,13 @@ test('createCfcInstaller deduplicates concurrent installs across worlds, bootstr
       onProgress({ downloadedBytes: 50, totalBytes: 100, file: 'model.safetensors' });
       onProgress({ downloadedBytes: 100, totalBytes: 100, file: 'model.safetensors' });
     },
+    downloadWeights: async ({ onProgress }) => {
+      steps.push('weights');
+      onProgress({ downloadedBytes: 10, totalBytes: 10, file: 'va_cfc_v4_weights.json' });
+    },
     verifyReady: async () => verifyCalls++ === 0
       ? { ready: false }
-      : { ready: true, modelPath: '/m', pythonPath: '/p', source: 'shared' },
+      : { ready: true, modelPath: '/m', pythonPath: '/p', weightsDir: '/w', source: 'shared' },
   });
   const instB = createCfcInstaller({ sharedDir, registry });
   assert.equal(instA, instB);
@@ -145,9 +176,11 @@ test('createCfcInstaller deduplicates concurrent installs across worlds, bootstr
   releaseDeps();
   const [r1, r2] = await Promise.all([p1, p2]);
   assert.equal(r1.status, 'ready');
+  assert.equal(r1.weightsDir, '/w');
   assert.equal(r2.status, 'ready');
   assert.equal(steps.filter(s => s === 'uv').length, 1);
   assert.equal(steps.filter(s => s === 'model').length, 1);
+  assert.equal(steps.filter(s => s === 'weights').length, 1);
 
   // Cancellation aborts active install and clears ready state.
   let aborted = false;
@@ -232,6 +265,7 @@ test('downloadToFile resets stall timeout per chunk, rejects stream/stall errors
     probeSystemPython: async () => '/usr/bin/python3',
     ensureUv: async () => '/mock/uv',
     downloadModel: async () => {},
+    downloadWeights: async () => {},
     exec: async (_cmd, args) => {
       if (args.includes('import pip')) throw new Error('No module named pip');
       return '';
@@ -250,11 +284,12 @@ test('downloadToFile resets stall timeout per chunk, rejects stream/stall errors
     probeSystemPython: async () => '/usr/bin/python3',
     ensureUv: async () => '/mock/uv',
     downloadModel: async () => {},
+    downloadWeights: async () => {},
     exec: async () => '',
     verifyReady: async () => {
       if (recheckCalls++ === 0) { await recheckGate; return { ready: false }; }
       if (recheckCalls === 2) return { ready: false };
-      return { ready: true, modelPath: '/ok', pythonPath: '/py', source: 'shared' };
+      return { ready: true, modelPath: '/ok', pythonPath: '/py', weightsDir: '/w', source: 'shared' };
     },
   });
   const pendingRecheck = iRace.recheck();
@@ -311,4 +346,47 @@ test('extractBinaryFromWheel extracts uv executable from deflated wheel without 
   writeFileSync(whlPath, Buffer.concat([lfh, comp, cdh, eocd]));
   await extractBinaryFromWheel(whlPath, 'uv', outPath);
   assert.equal(readFileSync(outPath).equals(raw), true);
+});
+
+test('downloadCfcWeights falls back to mirror, verifies SHA-256, and rejects corrupt or escaping entries', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-weights-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const weightsDir = join(root, 'weights');
+  const engineBuf = Buffer.from('{"version":"v4"}');
+  const headBuf = Buffer.from('{"mrl_dim":128}');
+  const replayBuf = Buffer.from('{"split_hint":"test"}\n');
+  const manifest: WeightManifestEntry[] = [
+    { localName: 'va_cfc_v4_weights.json', remotePath: 'v4/data/va_cfc_v4.json', size: engineBuf.byteLength, sha256: sha256(engineBuf) },
+    { localName: 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json', remotePath: 'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json', size: headBuf.byteLength, sha256: sha256(headBuf) },
+    { localName: 'dream-replay.jsonl', remotePath: 'v4/data/trajectories_v4.jsonl', size: replayBuf.byteLength, sha256: sha256(replayBuf) },
+  ];
+  const remoteFiles: Record<string, Buffer> = {
+    'v4/data/va_cfc_v4.json': engineBuf,
+    'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json': headBuf,
+    'v4/data/trajectories_v4.jsonl': replayBuf,
+  };
+  await downloadCfcWeights({
+    weightsDir, manifest, bases: ['https://primary.test', 'https://mirror.test'],
+    signal: new AbortController().signal,
+    fetch: (async (url: string | URL | Request) => {
+      const s = String(url);
+      if (s.startsWith('https://primary.test')) return new Response('not found', { status: 404 });
+      const rel = s.slice('https://mirror.test/'.length);
+      return new Response(new Uint8Array(remoteFiles[rel]!), { status: 200 });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(await verifyWeightsDirectory(weightsDir, manifest), { ok: true });
+
+  await assert.rejects(() => downloadCfcWeights({
+    weightsDir: join(root, 'bad'), manifest, bases: ['https://mirror.test'],
+    signal: new AbortController().signal,
+    fetch: (async () => new Response('corrupt', { status: 200 })) as typeof fetch,
+  }), /大小|SHA-256|失败/);
+
+  await assert.rejects(() => downloadCfcWeights({
+    weightsDir: join(root, 'escape'),
+    manifest: [{ localName: '../evil.json', remotePath: 'x', size: 1, sha256: sha256('x') }],
+    bases: ['https://mirror.test'], signal: new AbortController().signal,
+    fetch: (async () => new Response('x', { status: 200 })) as typeof fetch,
+  }), /路径/);
 });

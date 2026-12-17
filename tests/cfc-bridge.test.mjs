@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { VACfCEngineV3TS, PureTSSemanticVAHead } from '../src/cfc/engine.ts';
+import { resolveCfcWeightFile } from '../src/cfc/sdk.ts';
 import { prepareTurn, bindDelivery, settle } from '../src/cfc/turn.ts';
 import { activeContext, renderMood } from '../src/cfc/mood.ts';
 
-const load = name => JSON.parse(readFileSync(new URL('../assets/cfc/' + name, import.meta.url), 'utf8'));
-const weights = load('va_cfc_v3_2_weights.json');
-const semantic = load('semantic_va_head_v4_4_ctx_qwen3_mrl128.json');
+const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
+const semantic = JSON.parse(readFileSync(resolveCfcWeightFile('head'), 'utf8'));
 const head = new PureTSSemanticVAHead(semantic);
 const ts = '2026-12-14T15:00:00+08:00';
 const later = '2026-12-14T15:15:00+08:00';
@@ -89,7 +89,9 @@ test('回执严格核对世界、家、对话、回合、版本、触发和消�
   assert.match(renderMood(snapshot, context), /那天的约定/);
   assert.throws(() => renderMood(snapshot, { ...context, moment: { ...context.moment, clueId: 'B' } }));
   e.onEvent({ ...event, ts: later });
-  assert.equal(e.probe(later).blocked_by, 'clue_already_delivered');
+  const afterHandoff = e.probe(later);
+  assert.equal(afterHandoff.action, 'none');
+  assert.equal(afterHandoff.clue_id, null);
 });
 
 test('主动表达没有伪造新用户消息，追问成功后允许明确结束等待', async () => {
@@ -134,9 +136,11 @@ test('真实 CfC 推演、趋势、闹钟避让和插话撤销，probe 不回写
   const snapshot = e.probe(later);
   assert.match(renderMood(snapshot, context), /约 15 分钟/);
   assert.match(renderMood(snapshot, context), /相比/);
-  assert.throws(() => renderMood(e.probe(later, 10), context));
+  assert.equal(renderMood(e.probe(later, 10), context), renderMood(snapshot, context));
+  assert.throws(() => renderMood(e.probe(later, 0, undefined, true), context));
   assert.deepEqual(e.probe(later), snapshot);
+  const anchorH = e.dumpState().h;
   e.partnerArrived();
   assert.equal(e.probe(later).action, 'none');
-  assert.equal(e.probe(later).valence, snapshot.valence);
+  assert.deepEqual(e.dumpState().h, anchorH);
 });

@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { detectSystemPython, probeCfcEnvironment, runCommand, sharedCfcPaths, type ConfiguredCfcPaths, type ExecProbe } from './env.ts';
-import { downloadQwenEmbeddingModel, downloadToFile } from './modelDownload.ts';
+import { downloadCfcWeights, downloadQwenEmbeddingModel, downloadToFile } from './modelDownload.ts';
 
 export interface CfcEnvSnapshot {
   status: 'missing' | 'checking' | 'installing' | 'ready' | 'failed';
@@ -15,6 +15,7 @@ export interface CfcEnvSnapshot {
   source?: 'shared' | 'configured';
   modelPath?: string;
   pythonPath?: string;
+  weightsDir?: string;
 }
 
 export interface CfcInstaller {
@@ -139,6 +140,7 @@ export function createCfcInstaller(options: {
   probeSystemPython?: () => Promise<string | undefined>;
   ensureUv?: (paths: ReturnType<typeof sharedCfcPaths>, signal: AbortSignal) => Promise<string>;
   downloadModel?: (opts: { modelDir: string; tmpDir: string; signal: AbortSignal; onProgress(p: { downloadedBytes: number; totalBytes: number; file: string }): void }) => Promise<void>;
+  downloadWeights?: (opts: { weightsDir: string; signal: AbortSignal; onProgress(p: { downloadedBytes: number; totalBytes: number; file: string }): void }) => Promise<void>;
   verifyReady?: (signal?: AbortSignal) => Promise<Awaited<ReturnType<typeof probeCfcEnvironment>>>;
 }): CfcInstaller {
   const key = resolve(options.sharedDir);
@@ -190,7 +192,7 @@ export function createCfcInstaller(options: {
         const res = await verify(signal);
         if (disposed || signal.aborted) return state;
         return res.ready
-          ? update({ status: 'ready', sharedDir: key, source: res.source, modelPath: res.modelPath, pythonPath: res.pythonPath })
+          ? update({ status: 'ready', sharedDir: key, source: res.source, modelPath: res.modelPath, pythonPath: res.pythonPath, weightsDir: res.weightsDir })
           : update({ status: res.reason ? 'failed' : 'missing', ...(res.reason ? { error: res.reason } : {}), sharedDir: key });
       } catch (error) {
         if (disposed || signal.aborted) return state;
@@ -218,7 +220,7 @@ export function createCfcInstaller(options: {
       try {
         update({ status: 'installing', stage: '正在检查已有环境', sharedDir: key });
         const initial = await verify(signal);
-        if (initial.ready) return update({ status: 'ready', sharedDir: key, source: initial.source, modelPath: initial.modelPath, pythonPath: initial.pythonPath });
+        if (initial.ready) return update({ status: 'ready', sharedDir: key, source: initial.source, modelPath: initial.modelPath, pythonPath: initial.pythonPath, weightsDir: initial.weightsDir });
 
         update({ status: 'installing', stage: '正在探测 Python', sharedDir: key });
         const sysPy = await (options.probeSystemPython ? options.probeSystemPython() : detectSystemPython(exec, undefined, signal));
@@ -279,10 +281,17 @@ export function createCfcInstaller(options: {
           onProgress: p => update({ status: 'installing', stage: `正在下载向量模型（${p.file}）`, downloadedBytes: p.downloadedBytes, totalBytes: p.totalBytes, sharedDir: key }),
         });
 
+        update({ status: 'installing', stage: '正在下载 VA-CfC 权重', downloadedBytes: 0, sharedDir: key });
+        const weightsDownloader = options.downloadWeights ?? (opts => downloadCfcWeights(opts));
+        await weightsDownloader({
+          weightsDir: paths.weightsDir, signal,
+          onProgress: p => update({ status: 'installing', stage: `正在下载 VA-CfC 权重（${p.file}）`, downloadedBytes: p.downloadedBytes, totalBytes: p.totalBytes, sharedDir: key }),
+        });
+
         update({ status: 'installing', stage: '正在离线自检', sharedDir: key });
         const finalCheck = await verify(signal);
         if (!finalCheck.ready) throw new Error(finalCheck.reason || '离线自检未通过');
-        return update({ status: 'ready', sharedDir: key, source: finalCheck.source, modelPath: finalCheck.modelPath, pythonPath: finalCheck.pythonPath });
+        return update({ status: 'ready', sharedDir: key, source: finalCheck.source, modelPath: finalCheck.modelPath, pythonPath: finalCheck.pythonPath, weightsDir: finalCheck.weightsDir });
       } catch (error) {
         if (disposed) return state;
         const message = signal.aborted ? '安装已取消' : error instanceof Error ? error.message : String(error);

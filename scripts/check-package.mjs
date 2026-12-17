@@ -20,8 +20,15 @@ try {
   execFileSync(process.execPath, [process.env.npm_execpath, ...install, archive, '--omit=dev'], { cwd: consumer, stdio: 'inherit', timeout: 120_000 });
   await assert.rejects(lstat(join(consumer, 'node_modules', '@snowluma', 'sdk')), { code: 'ENOENT' });
   await assert.rejects(lstat(join(consumer, 'node_modules', 'dsh-world-room')), { code: 'ENOENT' });
+  for (const excluded of ['va_cfc_v4_weights.json', 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json', 'dream-replay.jsonl']) {
+    await assert.rejects(lstat(join(consumer, 'node_modules', 'dsh-world', 'assets', 'cfc', excluded)), { code: 'ENOENT' });
+  }
   execFileSync(process.execPath, ['--input-type=module', '--eval', "await import('dsh-world')"], { cwd: consumer, stdio: 'inherit', timeout: 15_000 });
-  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(consumer, 'smoke.mjs')], { cwd: consumer, stdio: 'inherit', timeout: 15_000 });
+  const externalWeights = process.env.DSH_CFC_WEIGHTS_DIR || join(root, '..', 'va-cfc');
+  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(consumer, 'smoke.mjs')], {
+    cwd: consumer, stdio: 'inherit', timeout: 15_000,
+    env: { ...process.env, DSH_SMOKE_EXTERNAL_WEIGHTS: externalWeights },
+  });
 } finally {
   assert.equal(dirname(consumer), scratch, 'Only remove the temporary consumer under this checkout');
   await rm(consumer, { recursive: true, force: true });

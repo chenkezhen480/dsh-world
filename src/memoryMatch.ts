@@ -67,3 +67,28 @@ export function matchingLines(content: string, unit: MatchUnit, terms: readonly 
   }
   return results.sort((a, b) => a.line - b.line);
 }
+
+/** Matching lines across an entire wiki page (with 1-based line numbers); falls back to the first non-empty line on a title-only hit. */
+export function wikiMatchingLines(content: string, terms: readonly string[], limit = 5): MemoryMatchLine[] {
+  const lines = content.split('\n');
+  const results: MemoryMatchLine[] = [];
+  for (let i = 0; i < lines.length && results.length < limit; i++) {
+    const source = lines[i]!.replace(/\r$/, '');
+    let at = -1;
+    for (const term of terms) {
+      const idx = source.indexOf(term);
+      if (idx >= 0 && (at < 0 || idx < at)) at = idx;
+    }
+    if (at < 0) continue;
+    results.push({ line: i + 1, text: source.length > EXCERPT_CHARS ? excerptOf(source, at) : source });
+  }
+  if (!results.length) {
+    for (let i = 0; i < lines.length; i++) {
+      const source = lines[i]!.replace(/\r$/, '');
+      if (!source.trim()) continue;
+      results.push({ line: i + 1, text: source.length > EXCERPT_CHARS ? excerptOf(source, 0) : source });
+      break;
+    }
+  }
+  return results;
+}

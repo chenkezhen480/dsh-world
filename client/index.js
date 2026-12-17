@@ -1287,7 +1287,9 @@
         if (st && typeof st.valence === 'number' && typeof st.arousal === 'number') {
           var signed = function (n) { return Math.abs(n) < 0.005 ? '+0.00' : (n > 0 ? '+' : '') + Number(n).toFixed(2) }
           return (st.moodLabel || '运行中') + ' · V ' + signed(st.valence) + ' · A ' + signed(st.arousal)
-            + ' · 追问 ' + Number(st.followupUrge || 0).toFixed(2) + ' · 回忆 ' + Number(st.recallUrge || 0).toFixed(2)
+            + (typeof st.reflectionUrge === 'number' && typeof st.expressionUrge === 'number'
+              ? ' · 思考 ' + st.reflectionUrge.toFixed(3) + ' · 表达 ' + st.expressionUrge.toFixed(3)
+              : ' · 追问 ' + Number(st.followupUrge || 0).toFixed(2) + ' · 回忆 ' + Number(st.recallUrge || 0).toFixed(2))
         }
         return '运行中'
       }
@@ -1303,11 +1305,11 @@
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var thrMsgState = useState(''), thrMsg = thrMsgState[0], setThrMsg = thrMsgState[1]
       var auditedState = useState(Boolean(cfc && cfc.audited)), audited = auditedState[0], setAudited = auditedState[1]
-      var fuState = useState(String((cfc && cfc.followupThreshold) != null ? cfc.followupThreshold : 0.45)), fu = fuState[0], setFu = fuState[1]
       var rcState = useState(String((cfc && cfc.recallThreshold) != null ? cfc.recallThreshold : 0.45)), rc = rcState[0], setRc = rcState[1]
+      var exState = useState(String((cfc && cfc.expressionThreshold) != null ? cfc.expressionThreshold : 0.45)), ex = exState[0], setEx = exState[1]
       useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [cfc && cfc.audited])
-      useEffect(function () { if (cfc && cfc.followupThreshold != null) setFu(String(cfc.followupThreshold)) }, [cfc && cfc.followupThreshold])
       useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
+      useEffect(function () { if (cfc && cfc.expressionThreshold != null) setEx(String(cfc.expressionThreshold)) }, [cfc && cfc.expressionThreshold])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界快照未包含 VA-CfC 状态。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking'
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
@@ -1320,14 +1322,13 @@
         post('cfc/toggle', { enabled: !cfc.enabled, audited: audited }).then(function () { setBusy(false); props.refresh() }, function (e) { setBusy(false); setMsg('切换失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
-        var fuText = String(fu || '').trim(), rcText = String(rc || '').trim()
-        var fuVal = Number(fuText), rcVal = Number(rcText)
-        if (!reset && (!fuText || !rcText || !Number.isFinite(fuVal) || !Number.isFinite(rcVal))) { setThrMsg('保存失败：请填入 0.05 到 0.95 之间的数字'); return }
+        var rcVal = Number(rc), exVal = Number(ex)
+        if (!reset && ![rcVal, exVal].every(function (n) { return Number.isFinite(n) && n >= 0.05 && n <= 0.95 })) { setThrMsg('保存失败：请填入 0.05 到 0.95 之间的数字'); return }
         setBusy(true); setThrMsg('')
-        var body = reset ? { followup: null, recall: null } : { followup: fuVal, recall: rcVal }
+        var body = reset ? { recall: null, expression: null } : { recall: rcVal, expression: exVal }
         post('cfc/thresholds', body).then(function () {
           setBusy(false)
-          if (reset) { setFu('0.45'); setRc('0.45') }
+          if (reset) { setRc('0.45'); setEx('0.45') }
           setThrMsg(reset ? '已恢复默认 0.45' : '已保存')
           props.refresh()
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
@@ -1337,7 +1338,7 @@
           h('div', { className: 'dw-muted' }, '开启后统一启用情绪心境、私有内心 OS、主动表达与夜训。' + (cfc.route && cfc.route.provider && cfc.route.model ? ' 当前绑定路由：' + cfc.route.provider + ' / ' + cfc.route.model + '。' : '')),
           h('label', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10 } },
             h('input', { type: 'checkbox', checked: audited, disabled: busy, onChange: function (e) { setAudited(e.target.checked) } }),
-            h('span', null, '我已确认当前家会话模型服务商及本机不会留存私有独白原始请求（内心 OS 仅在进程内短暂存在，不落盘、不进聊天历史）')),
+            h('span', null, '我已确认当前家会话模型服务商及本机不会留存私有独白原始请求。内心 OS 原文不落盘。世界私有状态会保存最近 3 条感受摘要，供后续思考、私聊、主动表达和闹钟使用。')),
           h('div', { className: 'dw-setting' },
             h('span', null, h('b', null, cfcStatusText(cfc))),
             h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || env.status !== 'ready' || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),
@@ -1351,10 +1352,11 @@
             installing
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { runInstall('cancel') } }, '取消安装')
               : h('button', { className: 'dw-btn primary', disabled: busy || checking, onClick: function () { runInstall(env.status === 'ready' ? 'recheck' : 'install') } }, env.status === 'ready' ? '重新检查' : env.status === 'failed' ? '重试安装' : '安装环境'))),
-        h(Card, { title: '出口阈值（0.05 – 0.95，默认 0.45）' },
+        h(Card, { title: '思考与表达阈值（0.05 – 0.95，默认 0.45）' },
+          h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。追问和分享共用一个表达阈值，达到阈值后仍可保持沉默。'),
           h('div', { className: 'dw-block-limits' },
-            h('label', null, h('span', null, '追问阈值（想再说一句）'), h('input', { type: 'text', value: fu, disabled: busy, onChange: function (e) { setFu(e.target.value) } })),
-            h('label', null, h('span', null, '回忆阈值（聊起旧事线索）'), h('input', { type: 'text', value: rc, disabled: busy, onChange: function (e) { setRc(e.target.value) } }))),
+            h('label', null, h('span', null, '思考与回忆阈值（仅内部唤醒）'), h('input', { type: 'text', value: rc, disabled: busy, onChange: function (e) { setRc(e.target.value) } })),
+            h('label', null, h('span', null, '表达阈值（追问与分享）'), h('input', { type: 'text', value: ex, disabled: busy, onChange: function (e) { setEx(e.target.value) } }))),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { saveThresholds(false) } }, '保存阈值'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { saveThresholds(true) } }, '恢复默认')),

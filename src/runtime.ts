@@ -1,5 +1,5 @@
 import { streamCfcPrivateOutput } from './cfc/privateOutput.ts';
-import { directPartnerInput } from './life/partner.ts';
+import { assistantInterrupted } from './assistantStream.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
@@ -241,6 +241,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const prompts = world && createPromptSections(config, world, scopeToken, { logger: ctx.logger });
   const memory = new WeakMap<Session, MemoryState>();
   const cfcInput = new WeakMap<Session, { userText?: string; triggerId?: string }>();
+  const cfcTurn = new WeakMap<Session, { kind: 'chat' | 'alarm'; triggerText: string; replyText?: string }>();
+  const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
   const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
@@ -380,17 +382,30 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
     if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
   }
-  function cfcChatMood(session: Session, state: MemoryState, step: number, messages: readonly UserMessage[], head: UserMessage[]): boolean {
+  function cfcMoodNotice(session: Session, state: MemoryState, step: number, messages: readonly UserMessage[], tail: UserMessage[]): boolean {
     const inputs = messages.filter(message => message.source.kind === 'user');
+    const alarmWake = !inputs.length && Boolean(world?.isHome(session.id))
+      && messages.some(message => message.source.kind === 'dsh-world-life' && message.source.alarmWake);
     // A group or unknown participant may enter a shared home while the model waits on a tool.
-    const privateChat = world && !inGroup(session) && inputs.every(message => cfcPartnerInput(session.id, message.source, world));
-    if (step !== 1 && privateChat) return false;
+    const privateChat = Boolean(world && !inGroup(session) && inputs.every(message => cfcPartnerInput(session.id, message.source, world)));
+    if (step !== 1 && privateChat && !alarmWake) return false;
+    pendingMoodConsume.delete(session);
     const old = recallNodes(session, source => source.kind === cfcMoodSource);
     if (old.length) state.retiring = [...new Set([...state.retiring, ...old])];
-    const text = step === 1 && inputs.length && privateChat ? world?.cfc?.chatMood() : undefined;
-    if (text) head.push(createUserMessage({ content: [{ type: 'text', text }], source: {
-      kind: cfcMoodSource, form: 'notice', worldId: config.worldId, sessionId: session.id,
-    } }));
+    const kind = step === 1 && inputs.length && privateChat ? 'chat'
+      : alarmWake && world && !inGroup(session) ? 'alarm' : undefined;
+    if (!kind) return old.length > 0;
+    const notice: { text: string; consume?: () => void } | undefined = world?.cfc?.moodNotice?.(kind) ?? (kind === 'chat' ? (() => {
+      const text = world?.cfc?.chatMood();
+      return text ? { text } : undefined;
+    })() : undefined);
+    if (notice?.text) {
+      const message = createUserMessage({ content: [{ type: 'text', text: notice.text }], source: {
+        kind: cfcMoodSource, form: 'notice', worldId: config.worldId, sessionId: session.id,
+      } });
+      tail.push(message);
+      if (notice.consume) pendingMoodConsume.set(session, { id: message.id, consume: notice.consume });
+    }
     return old.length > 0;
   }
   /** The turn is already open when the first pre-step runs. Do not find words from that same turn. */
@@ -508,10 +523,36 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       }));
       disposers.push(ctx.on('session/event', (session, event) => {
         world?.cfc?.roomEvent?.(session.id, event);
+        if (event.type === 'user/message') {
+          const pending = pendingMoodConsume.get(session);
+          if (pending?.id === event.data.id) {
+            pendingMoodConsume.delete(session);
+            pending.consume();
+          }
+          const tracked = cfcTurn.get(session);
+          if (tracked && world && world.isHome(session.id) && !inGroup(session) && cfcPartnerInput(session.id, event.data.source, world)) {
+            const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+            tracked.kind = 'chat';
+            if (text) tracked.triggerText = text;
+          }
+        }
+        if (event.type === 'assistant/message') {
+          const tracked = cfcTurn.get(session);
+          if (tracked && !assistantInterrupted(event.data) && !event.data.message.content.some(block => block.type === 'tool-call')) {
+            const text = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+            if (text) tracked.replyText = text;
+          }
+        }
         if (event.type === 'turn/end') {
           const trigger = cfcInput.get(session)?.triggerId;
+          const tracked = cfcTurn.get(session);
           if (trigger) world?.cfc?.cancelTrigger?.(trigger);
           cfcInput.delete(session);
+          cfcTurn.delete(session);
+          pendingMoodConsume.delete(session);
+          if (!trigger && tracked?.replyText && event.data.reason.kind === 'completed' && !stopped && included(session)) {
+            world?.cfc?.observeOutput?.({ kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText });
+          }
         }
         if (event.type === 'agent-preset/selected') {
           const agent = ctx.agents.get(session.id);
@@ -600,9 +641,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
         if (step === 1) alarmSnapshot(agent.session, state, head);
+        const users = decision.messages.filter(message => message.source.kind === 'user');
         if (world && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
           cfcInput.delete(agent.session);
-          const users = decision.messages.filter(message => message.source.kind === 'user');
+          cfcTurn.delete(agent.session);
           const triggers = decision.messages.flatMap(message => message.source.kind === cfcTriggerSource &&
             message.source.worldId === config.worldId && message.source.sessionId === agent.id ? [message.source.triggerId] : []);
           const cfcLive = Boolean(world.cfcHost && (world.cfcHostActive?.() ?? true));
@@ -612,9 +654,15 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           }
           if (cfcLive && !users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
           else if (!cfcLive && !users.length && triggers.length >= 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
-          else if (cfcLive && users.length === 1 && !triggers.length && directPartnerInput(users[0]!.source)) {
-            const userText = users[0]!.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
-            if (userText) cfcInput.set(agent.session, { userText });
+          else if (cfcLive && users.length >= 1 && !triggers.length && users.every(message => cfcPartnerInput(agent.id, message.source, world))) {
+            const userText = users.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n').trim();
+            cfcTurn.set(agent.session, { kind: 'chat', triggerText: userText });
+          } else if (cfcLive && !users.length && !triggers.length && decision.messages.some(message => message.source.kind === 'dsh-world-life')) {
+            const alarmText = decision.messages
+              .filter(message => message.source.kind === 'dsh-world-life')
+              .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
+              .join('\n').trim();
+            cfcTurn.set(agent.session, { kind: 'alarm', triggerText: alarmText });
           }
           const previous = recallNodes(agent.session, source => source.kind === cfcTriggerSource);
           if (previous.length) {
@@ -622,8 +670,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             decision = { ...decision, startsRequestSeries: true };
           }
         }
-        if (cfcChatMood(agent.session, state, step, decision.messages, head)) decision = { ...decision, startsRequestSeries: true };
-        const tail = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
+        const tail: UserMessage[] = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
+        if (cfcMoodNotice(agent.session, state, step, decision.messages, tail)) decision = { ...decision, startsRequestSeries: true };
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) return withRecall(decision);
         // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.

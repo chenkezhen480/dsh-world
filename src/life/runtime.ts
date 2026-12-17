@@ -31,7 +31,6 @@ import { stepCost } from './pricing.ts';
 import { addStep, openTurn, turnTrigger } from './turnCost.ts';
 import type { LifeStore } from './lifeStore.ts';
 import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages } from './messages.ts';
-import { FLASH_CHANCE, FLASH_COOLDOWN_MS, memoryFlashText, type MemoryFlashSource } from './memoryFlash.ts';
 import { createToolRegistry, type HomeTools } from './toolRegistry.ts';
 import { alarmDescriptions, dayPlanTool, lifeTools } from './tools.ts';
 import type { PhotoStore } from './photos.ts';
@@ -57,8 +56,6 @@ export interface LifeDeps {
   afterReview?: (agent: Agent) => void;
   /** Facts gathered from the last alarm or when this reminder was set, whichever was earlier. */
   alarmContext?: (now: Date, agent: Agent, sinceISO: string) => AlarmContextResult | string | undefined | Promise<AlarmContextResult | string | undefined>;
-  memoryFlash?: (now: Date, agent: Agent, random: () => number) => MemoryFlashSource | undefined | Promise<MemoryFlashSource | undefined>;
-  flashRandom?: () => number;
   /** Read-only facts appended after the evening review is rendered: what her wiki is missing. */
   reviewContext?: () => string | undefined | Promise<string | undefined>;
   /** Whether the archive has readable chat in this half-open range. */
@@ -94,6 +91,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   delete legacy.roomSilence;
   let stopped = false;
   let delivery: Promise<void> | undefined;
+  let reflecting: AbortSignal | undefined;
   let lastAlarmAt: string | undefined;
   let reviewCheckSession: string | undefined;
   let reviewHint: { agentId: string; id: UserMessage['id'] } | undefined;
@@ -164,7 +162,6 @@ export function createLifeRuntime(deps: LifeDeps) {
     if (pending.dayItems && state.dayPlan && state.dayPlan.day === pending.day) {
       state.dayPlan.delivered = [...new Set([...state.dayPlan.delivered, ...pending.dayItems])];
     }
-    if (pending.flash) state.lastFlashAt = now.toISOString();
     faults.clear('delivery');
     record(() => { store.write(state); store.appendWake({ scheduledAt: pending.scheduledAt, deliveredAt: now.toISOString(), source: pending.source, lateMs: Math.max(0, now.getTime() - Date.parse(pending.scheduledAt)) }); });
     timer.reset();
@@ -222,8 +219,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
   }
   /** Written before the steer, so a crash right after it still finds the word; unsaved, it is still sent and watched. */
-  function expect(agent: Agent, message: UserMessage, what: string, scheduledAt: string, source: PendingWake['source'], job: PendingWake['job'], now: Date, flash?: true, daily?: { dayPrompt?: string; dayItems?: string[]; day?: string }): void {
-    const pending: PendingWake = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job, ...daily, ...(flash ? { flash } : {}) };
+  function expect(agent: Agent, message: UserMessage, what: string, scheduledAt: string, source: PendingWake['source'], job: PendingWake['job'], now: Date, daily?: { dayPrompt?: string; dayItems?: string[]; day?: string }): void {
+    const pending: PendingWake = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job, ...daily };
     state.delivering = pending;
     record(() => store.write(state));
     watchStall(pending);
@@ -248,14 +245,32 @@ export function createLifeRuntime(deps: LifeDeps) {
     ];
     return jobs.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   }
-  function cfcAlarm(ts: string) {
-    const next = nextJob();
-    return {
-      ...(next && { minutesToAlarm: Math.max(0, (Date.parse(next.at) - Date.parse(ts)) / 60_000) }),
-      running: Boolean(state.delivering),
-    };
+  function cfcAlarm() {
+    // A wake is still running after its inbox receipt, until the home turn closes.
+    return { running: Boolean(delivery || state.delivering || alarmTurn.running()) };
   }
-  const timer = createAlarmTimer({ clock, timers, dueAlarm: () => nextJob()?.at, fire: () => void deliver() });
+  function cfcCanWake() {
+    const budget = deps.dailyBudget?.();
+    const spent = state.spend?.day === localDay(clock(), timeZone) ? state.spend.yuan : 0;
+    return !stopped && !cfcAlarm().running && (budget === undefined || spent < budget);
+  }
+  const timer = createAlarmTimer({ clock, timers, dueAlarm: () => reflecting ? undefined : nextJob()?.at, fire: () => void deliver() });
+
+  // Pause the timer, not the schedule. Re-arm against the latest plan, including edits
+  // and cancellations during reflection. An overdue alarm then fires at once.
+  function beginReflection(signal: AbortSignal) {
+    if (signal.aborted || reflecting || !cfcCanWake()) return;
+    reflecting = signal;
+    timer.arm();
+    function release() {
+      signal.removeEventListener('abort', release);
+      if (reflecting !== signal) return;
+      reflecting = undefined;
+      if (!stopped) timer.arm();
+    }
+    signal.addEventListener('abort', release, { once: true });
+    return release;
+  }
   const morning = (now: Date): Alarm => ({ at: nextLocalTime(now, wake(), timeZone).toISOString(), note: '', setAt: now.toISOString(), source: 'fallback' });
   /** A new alarm replaces a failing one, so its backoff and fault go with it. Saved or not, it is armed. */
   function setAlarm(alarm: Alarm): void {
@@ -338,7 +353,7 @@ export function createLifeRuntime(deps: LifeDeps) {
   // Delivery: one at a time, the next only once the last started a step; a failure backs off, and a newer alarm keeps its own time.
   function deliver(): Promise<void> {
     const job = nextJob();
-    if (stopped || !job || state.delivering) return delivery ?? Promise.resolve();
+    if (stopped || reflecting || !job || state.delivering) return delivery ?? Promise.resolve();
     return delivery ??= (job.kind === 'alarm' ? send(job.alarm) : job.kind === 'dayPlan' ? sendDay(job.alarm) : job.kind === 'review' ? lookBack(job.review) : greet(job.greeting)).finally(() => { delivery = undefined; });
   }
   /**
@@ -440,8 +455,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     isOverwritten(): boolean;
     job(): PendingWake['job'];
     quiet?(context: AlarmContextResult | string | undefined): boolean;
-    buildText(now: Date, context: AlarmContextResult | string | undefined, flash?: string): string;
-    allowFlash?: boolean;
+    buildText(now: Date): string;
     dayItems?(now: Date): string[];
     morningPrompt?: boolean;
   }): Promise<void> {
@@ -450,30 +464,22 @@ export function createLifeRuntime(deps: LifeDeps) {
       const agent = await home.open();
       if (stopped) return;
       if (!opts.stillPending(agent.id)) { timer.arm(); return; }
-      const { alarmContext, memoryFlash } = deps;
+      const { alarmContext } = deps;
       const since = lastAlarmAt && Date.parse(lastAlarmAt) < Date.parse(opts.setAt) ? lastAlarmAt : opts.setAt;
       const context = await optionalFacts(alarmContext && (() => alarmContext(clock(), agent, since)), 'alarm-facts', '闹钟附加的信息');
       if (stopped) return;
       if (!opts.stillPending(agent.id)) { timer.arm(); return; }
       const quiet = Boolean(opts.quiet?.(context));
-      const lastFlash = Date.parse(state.lastFlashAt ?? '');
-      const flashRandom = deps.flashRandom ?? Math.random;
-      let flash: string | undefined;
-      if (opts.allowFlash && quiet && memoryFlash && (!Number.isFinite(lastFlash) || clock().getTime() - lastFlash >= FLASH_COOLDOWN_MS) && flashRandom() < FLASH_CHANCE) {
-        const startedAt = clock();
-        const source = await optionalFacts(() => memoryFlash(startedAt, agent, flashRandom), 'memory-flash', '脑海一闪');
-        if (stopped) return;
-        if (!opts.stillPending(agent.id)) { timer.arm(); return; }
-        if (source && (contact?.latest(clock().getTime())?.at ?? -Infinity) < startedAt.getTime()) flash = memoryFlashText(source);
-      }
       opts.take();
       const now = clock();
       const day = localDay(now, timeZone);
       const dayPrompt = opts.morningPrompt && dayBounds(now, timeZone, options.schedule()).open && state.dayPlan?.day !== day && state.dayPlanPrompted !== day ? day : undefined;
       const prompt = dayPrompt ? fillMessage(alarmMessages(), '晨间安排', templateValues()) : '';
       const dayItems = opts.dayItems?.(now);
-      const message = lifeMessage([opts.buildText(now, context, flash), prompt].filter(Boolean).join('\n\n'), { alarmWake: true, ...(quiet ? { quietWake: true } : {}) });
-      expect(agent, message, '闹钟', opts.scheduledAt, opts.source, opts.job(), now, flash ? true : undefined, { ...(dayPrompt ? { dayPrompt } : {}), ...(dayItems?.length ? { day, dayItems } : {}) });
+      const facts = typeof context === 'string' ? context : context?.text;
+      const partnerFact = typeof context === 'object' ? context.partnerFact?.() : undefined;
+      const message = lifeMessage([opts.buildText(now), facts, partnerFact, prompt].filter(Boolean).join('\n\n'), { alarmWake: true, ...(quiet ? { quietWake: true } : {}) });
+      expect(agent, message, '闹钟', opts.scheduledAt, opts.source, opts.job(), now, { ...(dayPrompt ? { dayPrompt } : {}), ...(dayItems?.length ? { day, dayItems } : {}) });
       await sendWake(agent, message, typeof context === 'object' ? context.commit : undefined);
     } catch (error) {
       ctx.logger.error(error);
@@ -495,7 +501,6 @@ export function createLifeRuntime(deps: LifeDeps) {
     setAt: alarm.setAt,
     scheduledAt: alarm.at,
     source: alarm.source,
-    allowFlash: true,
     morningPrompt: true,
     dayItems: now => dayPlanRows(state.dayPlan, now, timeZone, options.schedule(), alarm).filter(item => item.status === 'overridden').map(item => item.at),
     quiet: context => alarm.source === 'plan' && typeof context === 'object' && context.quiet,
@@ -506,12 +511,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     restore: () => { state.alarm = alarm; },
     isOverwritten: () => Boolean(state.alarm && state.alarm !== alarm),
     job: () => ({ alarm }),
-    buildText: (now, context, flash) => {
-      const text = wakeText(alarm, now, timeZone, wake(), alarmMessages(), templateValues());
-      const facts = typeof context === 'string' ? context : context?.text;
-      const partnerFact = typeof context === 'object' ? context.partnerFact?.() : undefined;
-      return [text, facts, partnerFact, flash].filter(Boolean).join('\n\n');
-    },
+    buildText: now => wakeText(alarm, now, timeZone, wake(), alarmMessages(), templateValues()),
   });
   const sendDay = (alarm: Alarm) => {
     // Coalesce overdue daily nodes, but never consume a node claimed by a temporary alarm.
@@ -520,16 +520,14 @@ export function createLifeRuntime(deps: LifeDeps) {
     return deliverWake({
       stillPending: agentId => agentId === state.homeSessionId && due().some(item => item.at === alarm.at),
       setAt: alarm.setAt, scheduledAt: alarm.at, source: 'plan',
-      allowFlash: true,
       quiet: context => typeof context === 'object' && context.quiet,
       take: () => { items = due(); },
       restore: () => {}, isOverwritten: () => false,
       job: () => ({ dayPlan: alarm }),
       dayItems: () => items.map(item => item.at),
-      buildText: (now, context, flash) => {
+      buildText: now => {
         const note = items.length > 1 ? items.map(item => formatLocalTime(new Date(item.at), timeZone).slice(11,16) + '：' + item.note).join('；') : alarm.note;
-        const text = wakeText({ ...alarm, note }, now, timeZone, wake(), alarmMessages(), templateValues());
-        return [text, typeof context === 'string' ? context : context?.text, typeof context === 'object' ? context.partnerFact?.() : undefined, flash].filter(Boolean).join('\n\n');
+        return wakeText({ ...alarm, note }, now, timeZone, wake(), alarmMessages(), templateValues());
       },
     });
   };
@@ -555,20 +553,22 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
     if (event.type === 'turn/end' && turn) { turn.ended = true; turn = undefined; record(() => store.write(state)); }
   }
-  function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[]): void {
+  function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[], privateStep = false): void {
     const spend = today();
     const yuan = stepCost(usage, model, clock());
     spend.yuan += yuan;
     // A step with no turn seen opening (the plugin started mid-turn) still belongs somewhere on the list.
-    if (!turn || turnDay !== spend.day) {
+    if (!privateStep && (!turn || turnDay !== spend.day)) {
       const trigger = turn?.trigger;
       turn = openTurn(spend, clock());
       if (trigger) turn.trigger = trigger;
       turnDay = spend.day;
     }
-    addStep(turn, { yuan, hit: usage.cacheReadTokens ?? 0, miss: usage.inputTokens, out: usage.outputTokens, tools });
+    const step = privateStep ? openTurn(spend, clock()) : turn!;
+    if (privateStep) { step.trigger = '自主思考'; step.ended = true; }
+    addStep(step, { yuan, hit: usage.cacheReadTokens ?? 0, miss: usage.inputTokens, out: usage.outputTokens, tools });
     const budget = deps.dailyBudget?.();
-    const remind = budget !== undefined && spend.yuan >= budget && !spend.reminded;
+    const remind = !privateStep && budget !== undefined && spend.yuan >= budget && !spend.reminded;
     if (remind) spend.reminded = true;
     record(() => store.write(state));
     if (!remind) return;
@@ -776,13 +776,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools.clear();
   }
   return {
-    start, stop, cfcAlarm,
-    cfcCanWake: () => {
-      const gate = cfcAlarm(clock().toISOString());
-      const budget = deps.dailyBudget?.();
-      const spent = state.spend?.day === localDay(clock(), timeZone) ? state.spend.yuan : 0;
-      return !stopped && !gate.running && (gate.minutesToAlarm ?? Infinity) > 15 && (budget === undefined || spent < budget);
-    },
+    start, stop, cfcAlarm, cfcCanWake, beginReflection,
+    cfcReflectionSpent: (usage: Parameters<typeof stepCost>[0], model: string) => spent(usage, model, [], true),
     planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */

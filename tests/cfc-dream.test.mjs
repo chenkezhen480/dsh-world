@@ -6,14 +6,14 @@ import { VACfCEngineV3TS } from '../src/cfc/engine.ts';
 
 const day = '2026-12-14';
 const ts = `${day}T15:00:00+08:00`;
-const origin = `${day}T15:06:35+08:00`;
+const origin = `${day}T15:15:00+08:00`;
 const night = '2026-12-15T03:00:00+08:00';
 const engine = new VACfCEngineV3TS(factoryWeights());
 engine.onEvent({ts, type:'self_emotional_hook'});
 const anchor = engine.dumpState();
 const shared = {worldId:'world', conversationId:'home', deliveryId:'first'};
-const evidence = {...shared, status:'delivered', action:'followup', deliveredAt: `${day}T15:10:00+08:00`, origin:{ts:origin,anchor}};
-const feedback = {...shared, source:'partner', outcome:'rejected', at:`${day}T15:11:00+08:00`, text:'never persisted'};
+const evidence = {...shared, status:'delivered', action:'followup', deliveredAt: `${day}T15:16:00+08:00`, origin:{ts:origin,anchor}};
+const feedback = {...shared, source:'partner', outcome:'rejected', at:`${day}T15:17:00+08:00`, text:'never persisted'};
 const deferred = () => { let resolve; const promise=new Promise(r=>resolve=r); return {promise,resolve}; };
 function harness(train=trainDream) {
   let state, idle=true;

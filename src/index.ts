@@ -31,7 +31,6 @@ import { createLifeStore, durableWrite } from './life/lifeStore.ts';
 import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
 import { formatReviewConversations, parseChannelKey } from './life/reviewConversations.ts';
-import { memoryFlashRange, type MemoryFlashSource } from './life/memoryFlash.ts';
 import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
@@ -46,6 +45,7 @@ import { usesQqHome } from './ecosystem/qq-native/routing.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
 import { createMemory } from './memory.ts';
 import { createRecallTriggers } from './memoryRecall.ts';
+import { privateMemoryReader } from './cfc/reflection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import { createToolCatalog } from './toolCatalog.ts';
 import { createSenses, createCfcInstaller, createWorldCfcController, type CfcInstaller } from './senses/index.ts';
@@ -240,6 +240,7 @@ export function apply(ctx: Context, config: Config): void {
   })();
   let cfcAlarm: Parameters<typeof createWorldCfc>[0]['alarm'] = () => ({});
   let cfcWake: NonNullable<Parameters<typeof createWorldCfc>[0]['proactive']> = () => undefined;
+  let cfcReflection: NonNullable<Parameters<typeof createWorldCfc>[0]['reflection']> = () => undefined;
   let cfcDreamIdle = () => false;
   let cfcExternalProof: NonNullable<Parameters<typeof createWorldCfc>[0]['proof']> = () => undefined;
   let invalidateConsole: (() => void) | undefined;
@@ -261,8 +262,9 @@ export function apply(ctx: Context, config: Config): void {
       const home = ctx.agents.list().find(candidate => isHome(candidate.id) || (id !== undefined && candidate.id === id));
       return home?.options ? { provider: home.options.provider, model: home.options.model } : undefined;
     },
-    alarm: ts => cfcAlarm(ts),
+    alarm: () => cfcAlarm(),
     proactive: () => cfcWake(),
+    reflection: () => cfcReflection(),
     dreamIdle: () => cfcDreamIdle(),
     clue(ref) {
       try {
@@ -464,15 +466,6 @@ export function apply(ctx: Context, config: Config): void {
         commit: news.commit,
       };
     }
-    async function memoryFlash(now: Date, agent: Agent, random: () => number): Promise<MemoryFlashSource | undefined> {
-      const { from, to, fromDate, toDate } = memoryFlashRange(now, config.timeZone);
-      const diary = async (): Promise<MemoryFlashSource | undefined> => {
-        const entry = await memoryService.diaryMemory(fromDate, toDate, random);
-        return entry ? { kind: 'diary', ...entry } : undefined;
-      };
-      const chat = () => store.samplePartnerMessage(agent.id, partnerAccounts(), new Set(store.memory.sessionIds().filter(archiveSession)), from, to, now);
-      return random() < 0.5 ? (await diary()) ?? chat() : chat() ?? diary();
-    }
     function stopComputer(): void { computer?.stop(); computer = undefined; faults.clear('computer-module'); faults.clear('computer-alarm'); }
     let inbox: ReturnType<typeof startInbox> | undefined;
     function stopWorldInbox(): void {
@@ -633,7 +626,7 @@ export function apply(ctx: Context, config: Config): void {
       try {
         await lifeStop;
         if (disposed || hostAbort.signal.aborted) return;
-        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, memoryFlash, reviewContext: () => memoryService.wiki.gaps(),
+        const runtime = createLifeRuntime({ ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc, dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars, inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), archived: () => store.latestPartnerMessage(partnerAccounts(), new Date()), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           reviewConversations: (from, to, present, homeSessionId) => formatReviewConversations(memoryService.conversationsBetween(from, to), {
@@ -682,6 +675,27 @@ export function apply(ctx: Context, config: Config): void {
             },
           };
         };
+        cfcReflection = () => {
+          const homeId = runtime.snapshot().homeSessionId;
+          const agent = homeId && lifeCtx.agents.list().find(value => value.id === homeId);
+          if (!homeId || !agent || !cfcHost) return;
+          const { provider, model } = agent.options ?? {};
+          if (!provider || !model || !cfcHost.supports(provider, model)) return;
+          return {
+            provider, model, host: cfcHost, memory: memoryService,
+            allowed: () => life === runtime && power.running() && runtime.isHome(homeId) && inWorldSession(agent.session)
+              && store.channelType(homeId) !== 'group' && agent.status === 'idle' && !hasRealQueuedInput(agent)
+              && cfcHost.supports(provider, model) && runtime.cfcCanWake(),
+            begin: runtime.beginReflection,
+            identity() {
+              const persona = readPersona(personaFile);
+              const { companion, partner } = names();
+              return [`我是${companion}，我的伴侣是${partner}。`, persona.我是谁, persona.性格, persona.愿景].join('\n').slice(0, 2048);
+            },
+            spent: runtime.cfcReflectionSpent,
+            excerpt: privateMemoryReader(store.memory, homeId, id => archiveSession(id) && store.channelType(id) !== 'group', partnerAccounts, { diaryDir: options.diaryDir, wikiDir }),
+          };
+        };
         cfcDreamIdle = () => {
           const id = runtime.snapshot().homeSessionId;
           const agent = id && lifeCtx.agents.list().find(value => value.id === id);
@@ -709,7 +723,7 @@ export function apply(ctx: Context, config: Config): void {
       cfc?.stop();
       cfcArrivals.clear();
       cfcAlarm = () => ({});
-      cfcWake = () => undefined; cfcDreamIdle = () => false; cfcExternalProof = () => undefined;
+      cfcWake = () => undefined; cfcReflection = () => undefined; cfcDreamIdle = () => false; cfcExternalProof = () => undefined;
       isHome = id => id === storedHome();
       alarmState = () => undefined;
       stopWorldInbox();

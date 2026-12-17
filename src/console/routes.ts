@@ -39,7 +39,7 @@ export interface ConsoleActions {
   cfcActive?(): { proactive: boolean; dream: boolean };
   cfcInstall?(action: 'install' | 'cancel' | 'recheck'): Promise<unknown>;
   cfcToggle?(patch: { enabled: boolean; audited?: boolean }): Promise<string | undefined> | string | undefined;
-  cfcSetThresholds?(patch: { followup?: number | null; recall?: number | null }): Promise<string | undefined> | string | undefined;
+  cfcSetThresholds?(patch: { recall?: number | null; expression?: number | null }): Promise<string | undefined> | string | undefined;
   cfcClue?(ref: string, expiresMinutes: number): boolean;
   cfcRollback?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall'; deliveredAt: string }[];
@@ -137,12 +137,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/cfc/thresholds': {
       if (!actions.cfcSetThresholds) return { status: 404, body: { error: 'VA-CfC 不可用' } };
-      const followup = body?.followup, recall = body?.recall;
-      if (followup === undefined && recall === undefined) return bad('至少需要提供一个阈值参数');
-      if (followup !== undefined && followup !== null && !validCfcThreshold(followup)) return bad(`追问阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+      const recall = body?.recall;
+      const expression = body?.expression === undefined ? body?.followup : body.expression;
+      if (recall === undefined && expression === undefined) return bad('至少需要提供一个阈值参数');
       if (recall !== undefined && recall !== null && !validCfcThreshold(recall)) return bad(`回忆阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
+      if (expression !== undefined && expression !== null && !validCfcThreshold(expression)) return bad(`表达阈值必须在 ${MIN_CFC_THRESHOLD} 到 ${MAX_CFC_THRESHOLD} 之间`);
       const refused = await actions.cfcSetThresholds({
-        ...(followup !== undefined ? { followup } : {}),
+        ...(expression !== undefined ? { expression } : {}),
         ...(recall !== undefined ? { recall } : {}),
       });
       return refused ? bad(refused) : ok();

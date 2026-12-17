@@ -1,7 +1,16 @@
 import type { AffectEventV3, AffectProbeResultV3, CfcState, VACfCEngineV3TS } from './engine.ts';
 
 export type Point = Readonly<AffectProbeResultV3 & { ts: string }>;
-export type ActivePoint = Point & { action: 'followup' | 'recall' };
+export type ActivePoint = Point & { action: 'followup' | 'recall' | 'expression' };
+export interface ThoughtSummary {
+  createdAt: string;
+  summary: string;
+  memoryRefs: string[];
+  valence: number;
+  arousal: number;
+  consumed?: true;
+}
+const recentLimit = 3;
 export interface Checkpoint {
   worldId: string;
   weightsId: string;
@@ -9,6 +18,8 @@ export interface Checkpoint {
   afterEvent?: Point;
   stoppedAt?: Point;
   considered?: string;
+  reflectionSince?: string;
+  recentThoughts?: ThoughtSummary[];
 }
 interface Options {
   worldId: string;
@@ -16,7 +27,7 @@ interface Options {
   engine: VACfCEngineV3TS;
   tickMs: number;
   now(): string; // World local ISO with offset
-  alarm(ts: string): { minutesToAlarm?: number; running?: boolean };
+  alarm(): { running?: boolean };
   load(): Checkpoint | undefined;
   save(checkpoint: Checkpoint): void; // sync atomic commit; throw on failure
   timers: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
@@ -24,6 +35,13 @@ interface Options {
   claim(point: ActivePoint, signal: AbortSignal): boolean;
   fault(error: unknown): void;
   observe?(point: Point, signal: AbortSignal): void;
+  reflection?: {
+    expressed(): string | undefined;
+    waiting(): boolean;
+    canRead(ref: string): boolean;
+    ready(): boolean;
+    start(point: Point, signal: AbortSignal): void;
+  };
 }
 
 function epoch(ts: string) {
@@ -42,16 +60,23 @@ export function createWorldClock(options: Options) {
   let current: Point | undefined;
   let offlineMs: number | undefined;
   let lastTs: string | null = null;
+  let recentThoughts: ThoughtSummary[] = [];
+  let deferred = false;
+  let reflectionBackoffUntil = 0;
 
   function read(ts: string): Point {
     const time = epoch(ts);
     if (lastTs && time < epoch(lastTs)) throw new RangeError('事件时间不能倒退');
-    const { minutesToAlarm, running } = options.alarm(ts);
-    return Object.freeze({ ts, ...engine.probe(ts, minutesToAlarm, undefined, running) });
+    const { running } = options.alarm();
+    const policy = options.reflection;
+    return Object.freeze({ ts, ...engine.probe(ts, undefined, undefined, running,
+      policy && { expressed: policy.expressed(), waiting: policy.waiting(),
+        considered: !!considered, deferred, canRead: policy.canRead }) });
   }
 
   function save(stoppedAt?: Point) {
-    options.save({ worldId, weightsId, anchor: engine.dumpState(), afterEvent, considered, stoppedAt });
+    options.save({ worldId, weightsId, anchor: engine.dumpState(), afterEvent, considered, stoppedAt,
+      ...(recentThoughts.length && { recentThoughts }) });
   }
 
   function schedule(owner: AbortController) {
@@ -61,13 +86,22 @@ export function createWorldClock(options: Options) {
       try {
         const point = current = read(now());
         options.observe?.(point, owner.signal);
-        if (point.action === 'none') {
+        if (point !== current) return; // Receipt reconciliation may have replaced the anchor.
+        if (point.blocked_by) deferred = !!point.defer_reflection;
+        if (point.action === 'reflection') {
+          if (epoch(point.ts) >= reflectionBackoffUntil && options.reflection?.ready()) {
+            reflectionBackoffUntil = epoch(point.ts) + 30 * 60_000;
+            deferred = false;
+            options.reflection.start(point, owner.signal);
+          }
+        } else if (point.action === 'none') {
           if (considered && !point.blocked_by) {
             considered = undefined;
             save();
           }
         } else {
-          const key = JSON.stringify([point.action, point.clue_id]);
+          // A change in which score leads does not create another opportunity to speak.
+          const key = options.reflection ? 'expression' : JSON.stringify([point.action, point.clue_id]);
           if (considered !== key && options.claim(point as ActivePoint, owner.signal) && run === owner) {
             considered = key;
             save();
@@ -79,17 +113,27 @@ export function createWorldClock(options: Options) {
   }
 
   // The caller serializes writes, including pending receipts, per world.
-  function commit(signal: AbortSignal, ts: string, change: () => void, realStep: boolean) {
+  function commit(signal: AbortSignal, ts: string, change: () => void, realStep: boolean,
+    thought?: Pick<ThoughtSummary, 'summary' | 'memoryRefs'>) {
     if (!run || run.signal !== signal || signal.aborted) return false;
     if (lastTs && epoch(ts) < epoch(lastTs)) throw new RangeError('收到过期事件');
     const previous = engine.dumpState();
     const reference = afterEvent;
     const claim = considered;
+    const queued = deferred;
+    const previousThoughts = recentThoughts;
     try {
+      deferred = false; // A new stimulus supersedes the pre-alarm thought.
       change();
       const sample = read(ts);
+      if (thought) {
+        const entry = { createdAt: ts, summary: thought.summary, memoryRefs: [...thought.memoryRefs],
+          valence: sample.valence, arousal: sample.arousal };
+        recentThoughts = [...recentThoughts, entry].slice(-recentLimit);
+      }
       if (realStep) afterEvent = sample;
       considered = undefined;
+      reflectionBackoffUntil = 0;
       save();
       lastTs = ts;
       current = sample;
@@ -98,6 +142,8 @@ export function createWorldClock(options: Options) {
       engine.loadState(previous);
       afterEvent = reference;
       considered = claim;
+      deferred = queued;
+      recentThoughts = previousThoughts;
       throw error;
     }
   }
@@ -106,12 +152,59 @@ export function createWorldClock(options: Options) {
     start() {
       if (run) return run.signal;
       const saved = options.load();
+      deferred = false;
+      reflectionBackoffUntil = 0;
       if (saved) {
-        if (saved.worldId !== worldId || saved.weightsId !== weightsId) throw new Error('世界或权重版本不匹配');
+        if (saved.worldId !== worldId) throw new Error('世界版本不匹配');
+        if (saved.weightsId !== weightsId) {
+          const delivered = Array.isArray(saved.anchor?.deliveredClueIds)
+            ? saved.anchor.deliveredClueIds.filter(id => typeof id === 'string') : [];
+          const reflected = Array.isArray(saved.anchor?.reflectedRefs)
+            ? saved.anchor.reflectedRefs.filter(id => typeof id === 'string') : [];
+          engine.loadState({
+            h: null,
+            lastEventTs: null,
+            activeClueId: null,
+            activeClueExpiresTs: null,
+            activeClueValence: 0.25,
+            activeClueUrgency: 0.35,
+            deliveredClueIds: delivered,
+            ...(reflected.length ? { reflectedRefs: reflected } : {}),
+            alarmInProgress: false,
+            unansweredHookActive: false,
+            partnerBusyActive: false,
+          });
+          afterEvent = undefined;
+          recentThoughts = saved.recentThoughts?.slice(-recentLimit) ?? [];
+          considered = undefined;
+          offlineMs = undefined;
+          const ts = now();
+          const legacyTs = typeof saved.anchor?.lastEventTs === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(saved.anchor.lastEventTs)
+            && Number.isFinite(Date.parse(saved.anchor.lastEventTs))
+            ? (Date.parse(saved.anchor.lastEventTs) <= epoch(ts) ? saved.anchor.lastEventTs : ts)
+            : undefined;
+          if (legacyTs) {
+            const ref = saved.stoppedAt ?? saved.afterEvent ?? recentThoughts.at(-1);
+            const clampAxis = (x: unknown) => typeof x === 'number' && Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+            engine.onEvent({
+              type: saved.anchor?.partnerBusyActive ? 'partner_declared_busy' : 'calm_chat_closed',
+              ts: legacyTs,
+              pulse_v: clampAxis(ref?.valence),
+              pulse_a: clampAxis(ref?.arousal),
+            });
+          }
+          lastTs = engine.dumpState().lastEventTs;
+          current = read(ts);
+          save();
+          run = new AbortController();
+          schedule(run);
+          return run.signal;
+        }
         engine.loadState(saved.anchor);
       }
       afterEvent = saved?.afterEvent;
-      considered = saved?.considered;
+      recentThoughts = saved?.recentThoughts?.slice(-recentLimit) ?? [];
+      considered = options.reflection && saved?.considered ? 'expression' : saved?.considered;
       lastTs = saved?.anchor.lastEventTs ?? null;
       const ts = now();
       const point = read(ts);
@@ -138,6 +231,23 @@ export function createWorldClock(options: Options) {
     },
     event(signal: AbortSignal, event: AffectEventV3) {
       return commit(signal, event.ts, () => engine.onEvent(event), true);
+    },
+    reflect(signal: AbortSignal, event: AffectEventV3 & { type: 'reflected' }, thought: Pick<ThoughtSummary, 'summary' | 'memoryRefs'>) {
+      return commit(signal, event.ts, () => engine.onEvent(event), true, thought);
+    },
+    recentThoughts: () => structuredClone(recentThoughts),
+    pendingThoughts: () => structuredClone(recentThoughts.filter(entry => !entry.consumed)),
+    consumeThoughts(createdAts: readonly string[]) {
+      if (!run || !createdAts.length) return false;
+      const ids = new Set(createdAts);
+      let changed = false;
+      const next = recentThoughts.map(entry => !entry.consumed && ids.has(entry.createdAt)
+        ? (changed = true, { ...entry, consumed: true as const }) : entry);
+      if (!changed) return false;
+      const previous = recentThoughts;
+      recentThoughts = next;
+      try { save(); return true; }
+      catch (error) { recentThoughts = previous; throw error; }
     },
     // Candidate parameters and the unchanged recurrent anchor publish in one host save.
     rebaseReadout(signal: AbortSignal, activate: () => void, rollback: () => void) {

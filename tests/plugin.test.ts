@@ -2107,15 +2107,20 @@ test('CfC observation follows the existing World console lifecycle without addin
 
 test('CfC native room writes exactly one pulse from a real private final DSH turn, never archives its role envelope', async t => {
   const privateMarker = 'PRIVATE-CFC-INTEGRATION-NOT-VISIBLE';
-  let privateCalls = 0;
+  let chatPrivateCalls = 0;
   const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
-    if (textOf(request).includes('JSON Schema:') && textOf(request).includes('innerVoice')) {
-      privateCalls++;
+    const prompt = textOf(request);
+    if (prompt.includes('JSON Schema:') && prompt.includes('innerVoice')) {
       assert.equal(request.tools?.length ?? 0, 0);
-      yield* textResponse(JSON.stringify({ reply: '公开的房间答复', innerVoice: privateMarker, expectsReply: true }));
+      if (prompt.includes('expectsReply')) {
+        chatPrivateCalls++;
+        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, expectsReply: true }));
+      } else {
+        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。' }));
+      }
       return;
     }
-    yield* textResponse('ordinary');
+    yield* textResponse('公开的房间答复');
   });
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
@@ -2135,17 +2140,22 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const { homeSessionId } = await firstWakeDone(ctx, root);
   const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const file = join(root, 'worlds/fish/cfc/state.json');
   home.followup(user('这句话只应该出现一个角色回合。'));
   await home.whenIdle();
   await ctx.sessions.flush(home.session);
-  assert.equal(privateCalls, 1);
+  await until(async () => {
+    try {
+      const state = JSON.parse(await readFile(file, 'utf8'));
+      return chatPrivateCalls === 1 && Boolean(state.waitingSince);
+    } catch { return false; }
+  }, 'post-turn CfC observation to commit');
+  assert.equal(chatPrivateCalls, 1);
   assert.ok(publicChunks.join('').includes('公开的房间答复'));
   assert.ok(!publicChunks.join('').includes(privateMarker));
-  const file = join(root, 'worlds/fish/cfc/state.json');
   const rawState = await readFile(file, 'utf8');
   const state = JSON.parse(rawState);
   assert.equal(state.pending.length, 0);
-  assert.equal(state.terminal.filter((r: { status: string }) => r.status === 'sent').length, 1);
   assert.ok(state.waitingSince);
   assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
   assert.ok(!rawState.includes(privateMarker));

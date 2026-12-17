@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fileSha256, QWEN_MODEL_SAFETENSORS_SHA256 } from './modelDownload.ts';
+import { fileSha256, QWEN_MODEL_SAFETENSORS_SHA256, VA_CFC_WEIGHTS_MANIFEST, type WeightManifestEntry } from './modelDownload.ts';
 
 export type ExecProbe = (
   command: string, args: readonly string[], options?: { signal?: AbortSignal; timeoutMs?: number; env?: NodeJS.ProcessEnv },
@@ -27,6 +27,7 @@ export function sharedCfcPaths(sharedDir: string) {
     uvBin: join(sharedDir, 'bin', win ? 'uv.exe' : 'uv'),
     modelDir: join(sharedDir, 'models', 'Qwen3-Embedding-0.6B'),
     modelTmpDir: join(sharedDir, 'models', 'Qwen3-Embedding-0.6B.tmp'),
+    weightsDir: join(sharedDir, 'weights'),
   };
 }
 
@@ -112,6 +113,26 @@ export async function verifyModelDirectory(
   }
 }
 
+export async function verifyWeightsDirectory(
+  dir: string, manifest: readonly WeightManifestEntry[] = VA_CFC_WEIGHTS_MANIFEST, signal?: AbortSignal,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    const rootInfo = await stat(dir);
+    if (!rootInfo.isDirectory()) return { ok: false, reason: 'VA-CfC 权重目录不存在' };
+    for (const entry of manifest) {
+      const file = join(dir, entry.localName);
+      const info = await stat(file);
+      if (!info.isFile() || info.size !== entry.size) return { ok: false, reason: `VA-CfC 权重 ${entry.localName} 缺失或大小不匹配` };
+      const actual = await fileSha256(file, signal);
+      if (actual !== entry.sha256) return { ok: false, reason: `VA-CfC 权重 ${entry.localName} SHA-256 校验不匹配` };
+    }
+    return { ok: true };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export async function smokeProbePython(
   pythonPath: string, modelPath: string, signal?: AbortSignal, exec: ExecProbe = runCommand,
 ): Promise<void> {
@@ -143,10 +164,13 @@ export async function probeCfcEnvironment(options: {
   sharedDir: string;
   configured?: ConfiguredCfcPaths | ReadonlyArray<ConfiguredCfcPaths>;
   expectedModelSha256?: string;
+  expectedWeightsManifest?: readonly WeightManifestEntry[];
+  weightsDir?: string;
   runProbe?: ExecProbe;
   signal?: AbortSignal;
-}): Promise<{ ready: true; modelPath: string; pythonPath: string; source: 'shared' | 'configured' } | { ready: false; reason?: string }> {
+}): Promise<{ ready: true; modelPath: string; pythonPath: string; weightsDir: string; source: 'shared' | 'configured' } | { ready: false; reason?: string }> {
   const paths = sharedCfcPaths(options.sharedDir);
+  const weightsDir = resolve(options.weightsDir?.trim() || process.env.DSH_CFC_WEIGHTS_DIR?.trim() || paths.weightsDir);
   const configuredList = Array.isArray(options.configured)
     ? options.configured
     : options.configured ? [options.configured] : [];
@@ -170,9 +194,11 @@ export async function probeCfcEnvironment(options: {
     options.signal?.throwIfAborted();
     const verified = await verifyModelDirectory(candidate.modelPath, options.expectedModelSha256, options.signal);
     if (!verified.ok) { lastReason = verified.reason; continue; }
+    const weightsOk = await verifyWeightsDirectory(weightsDir, options.expectedWeightsManifest, options.signal);
+    if (!weightsOk.ok) { lastReason = weightsOk.reason; continue; }
     try {
       await smokeProbePython(candidate.pythonPath, candidate.modelPath, options.signal, options.runProbe);
-      return { ready: true, ...candidate };
+      return { ready: true, ...candidate, weightsDir };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       lastReason = error instanceof Error ? error.message : String(error);
