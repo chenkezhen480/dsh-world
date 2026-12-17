@@ -106,7 +106,6 @@ export const Config = z.object({
   // A local app reads bridge.json to send words to this world's home.
   bridge: z.boolean().default(false),
   qqNative: z.object({
-    enabled: z.boolean().default(false),
     wsUrl: z.string().default('ws://127.0.0.1:3003'),
     accessToken: z.string().default(''),
     allowPrivate: z.array(z.string()).default([]),
@@ -138,7 +137,6 @@ export const Config = z.object({
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
   listen: z.object({ python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string() }).description('听歌的本地分析环境和可选音乐目录'),
-  wechat: z.boolean().default(false),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
   // The console and the bridge answer only this machine by name, plus these (a LAN address or domain behind a proxy).
@@ -507,7 +505,7 @@ export function apply(ctx: Context, config: Config): void {
     let wechatClosing: Promise<void> = Promise.resolve();
     /** Starts the WeChat module (its tools, route and, when configured, the adapter) against the running life line. */
     async function startWechat(current: LifeRuntime): Promise<void> {
-      if (wechat || !config.wechat) return;
+      if (wechat) return;
       await wechatClosing;
       if (wechat || life !== current || disposed || hostAbort.signal.aborted || !power.running() || !power.wechatEnabled()) return;
       const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
@@ -543,8 +541,8 @@ export function apply(ctx: Context, config: Config): void {
     }
     /** QQ talks to her through the same home the WeChat channel uses; only the transport differs. */
     async function startQqNative(current: LifeRuntime): Promise<void> {
-      const q = config.qqNative;
-      if (qqNative || !q?.enabled || !power.qqEnabled()) return;
+      const q: NonNullable<WorldConfig['qqNative']> = config.qqNative ?? {};
+      if (qqNative || !power.qqEnabled()) return;
       try {
         const { createQqNativeModule } = await import('./ecosystem/qq-native/index.ts');
         if (qqNative || life !== current || disposed || hostAbort.signal.aborted || !power.running() || !power.qqEnabled()) return;
@@ -567,7 +565,7 @@ export function apply(ctx: Context, config: Config): void {
           logger: lifeCtx.logger,
           stateFile: join(options.roomDir, '..', 'qq-native.json'),
           config: () => ({
-            enabled: q.enabled ?? false,
+            enabled: power.qqEnabled(),
             wsUrl: q.wsUrl ?? 'ws://127.0.0.1:3003',
             accessToken: q.accessToken ?? '',
             allowPrivate: q.allowPrivate ?? [],
@@ -670,8 +668,8 @@ export function apply(ctx: Context, config: Config): void {
           bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
           bridge.start();
         }
-        if (config.wechat && power.wechatEnabled()) await startWechat(runtime);
-        if (config.qqNative?.enabled && power.qqEnabled()) await startQqNative(runtime);
+        if (power.wechatEnabled()) await startWechat(runtime);
+        if (power.qqEnabled()) await startQqNative(runtime);
         if (disposed || hostAbort.signal.aborted) return;
         startComputer();
         reconcileInbox();
@@ -714,7 +712,7 @@ export function apply(ctx: Context, config: Config): void {
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      modules: () => ({ ...localModuleRows(moduleLimits()), listen: config.life ? senses.status() : undefined, wechat: { available: config.wechat, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: Boolean(config.qqNative?.enabled), enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
+      modules: () => ({ ...localModuleRows(moduleLimits()), listen: config.life ? senses.status() : undefined, wechat: { available: true, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: true, enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     const actions: ConsoleActions = {
       start: () => changeWorld(async () => {
         if (disposed || power.running()) return;
@@ -756,8 +754,6 @@ export function apply(ctx: Context, config: Config): void {
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },
       async setModules(patch) {
-        if (patch.wechat !== undefined && !config.wechat) return '没有配置微信模块（配置里 wechat: true）';
-        if (patch.qq !== undefined && !config.qqNative?.enabled) return '没有配置原生 QQ 通道（配置里 qqNative.enabled）';
         const limits = moduleLimits();
         if (patch.computer === true && limits.computer) return limits.computer;
         if (patch.desktop === true && limits.desktop) return limits.desktop;

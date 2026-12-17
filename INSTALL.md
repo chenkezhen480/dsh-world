@@ -115,7 +115,6 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
       name: dsh-world
       config:
         qqNative:
-          enabled: true
           wsUrl: ws://127.0.0.1:3003            # OneBot 的 WS 服务端口（不是 HTTP 那个）
           accessToken: '<OneBot 的 WS 服务端自己的 token>'
           allowPrivate: [ '3475994805' ]        # 谁能私聊她，留空 = 谁都不理
@@ -129,8 +128,7 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 ```
 
 > 这一段**先照抄**：token、白名单、端口这些真值要等第二步人把 OneBot 实现装好才有，第五步再填。
-> `qqNative.enabled` 写 `false`（或者整段不写）= 不接 QQ，控制台「QQ」页提示通道未开启。
-> 写 `true` 也只是**允许**接 QQ：还要在控制台「概览 → 接入」把 QQ 拨开。
+> QQ 默认关闭，直接在控制台「概览 → 接入」开启，YAML 只保存连接参数。
 > 示例里 `bindHomeSession` 写了 `none`，是为了第一次联调不往她真正生活着的家会话里写东西；通道顺了以后改回默认的 `owner`（群各自独立、主人私聊用她的家会话）。
 > 路径写 Windows 绝对路径，用正斜杠或单反斜杠都行。
 
@@ -171,9 +169,9 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 所以现在**重启 DSH**。重启后验证两件事：
 
 1. 打开 DSH 设置里的「世界控制台」，能看到世界卡——说明 dsh-world 起来了
-2. 按一次「开始」，在「概览 → 接入」开启 QQ，再切到顶部 **QQ 页面**。状态是 `● 她自己的通道没连上`——说明 `qqNative.enabled` 生效了，只是还没填对参数（第五步才填）
+2. 按一次「开始」，在「概览 → 接入」开启 QQ，再切到顶部 **QQ 页面**。状态是 `● 她自己的通道没连上`——说明 QQ 模块已开启，只是还没填对参数（第五步才填）
 
-> QQ 页在 `qqNative.enabled: true`、接入开关已开启且世界已经开始时展示详细状态；其他时候页面提示未开启。
+> QQ 页在接入开关已开启且世界已经开始时展示详细状态；其他时候页面提示未开启。
 
 ---
 
@@ -199,7 +197,6 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 
 ```yaml
         qqNative:
-          enabled: true
           wsUrl: ws://127.0.0.1:3003
           accessToken: '<第二步拿到的 WS 服务端 token，没有就留空>'
           allowPrivate: [ '3475994805' ]        # 谁能私聊她；没填 ownerQQ 时，她自己开口的话推给这里面的第一个人
@@ -274,7 +271,7 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 
 这些都是**活的**：改完下一条消息就生效，不用重启。临时覆盖存在 `~/.dsh/worlds/<世界>/qq-native.json`；profile 里的值仍然是最底下的默认。
 
-「概览 → 接入」里的 QQ 那一行管的是**通道本身**：关掉就断开这条 OneBot 连接，QQ 页提示未开启；再打开就恢复。状态记在 `world.json`。配置里没写 `qqNative.enabled: true` 时，这个开关按不动（控制台会明说）。
+「概览 → 接入」里的 QQ 那一行管的是**通道本身**：关掉就断开这条 OneBot 连接，QQ 页提示未开启；再打开就恢复。状态记在 `world.json`。无需额外修改 YAML。
 
 ### 阳台：让本机别的程序也能跟她说上话
 
@@ -307,7 +304,7 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 
 | 现象 | 真正的原因 |
 |---|---|
-| QQ 页提示通道未开启 | 检查 `qqNative.enabled: true` 是否位于正确的 `config:` 下、世界是否已开始，以及「概览 → 接入」的 QQ 开关是否已开启；若连 QQ 页入口都没有，再核对安装版本 |
+| QQ 页提示通道未开启 | 检查世界是否已开始，以及「概览 → 接入」的 QQ 开关是否已开启；若连 QQ 页入口都没有，再核对安装版本 |
 | 卡上写 `WS 错误: Unexpected server response: 401` | `accessToken` 填成了 HTTP 服务的 token。要用 **WS 服务端自己那个**：SnowLuma 的 `config/onebot_*.json` 里 `enableWebSocket` 为真的那个文件 |
 | 一直连不上，日志刷重连 | `wsUrl` 的端口填成了 HTTP API 那个。要填 WebSocket 服务端的端口，端口号以 SnowLuma 页面上显示的为准 |
 | 私聊发了没反应，卡上「挡下 N」在涨 | 那个 QQ 号不在 `allowPrivate` 里。白名单留空 = 谁都不理，抬手加上去 |
@@ -315,7 +312,6 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 | 她收得到但一个字不回 | `autoReply` 关着（卡上写着「只看不回」），或者卡上那个勾被拨掉了 |
 | 她自己开口的话没推到 QQ | `ownerQQ` 和 `allowPrivate` 都空着（没处发）；或者正在静默；或者那一轮是在回别人的话 |
 | 卡上写着「排队待发」 | 发送失败的消息在队里，每 3 秒重试一次，最多留 5 分钟；通道连回来就会发出去 |
-| 设置页「模块」里的 QQ 开关按不动 | 配置里没写 `qqNative.enabled: true`，控制台不会凭空打开一个没配的模块 |
 
 ---
 
