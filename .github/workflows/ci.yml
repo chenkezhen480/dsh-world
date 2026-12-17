@@ -31,6 +31,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out external VA-CfC weights
+        uses: actions/checkout@v7
+        with:
+          repository: chenkezhen480/VA-CFC
+          ref: b1f6b8945e13ced9ec3323f858a5e628397994a1
+          path: .external/VA-CFC
+          persist-credentials: false
+
+      - name: Expose VA-CfC weights beside this checkout
+        shell: bash
+        run: cp -R .external/VA-CFC ../va-cfc
+
       - uses: actions/setup-node@v7
         with:
           node-version: '24.22.3'
