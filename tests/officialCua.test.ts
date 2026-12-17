@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createSystemMessage, createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { Faults } from '../src/faults.ts';
@@ -20,6 +20,7 @@ import { createDesktopDriver, defaultHelperCommand, kdeWaylandBinary } from '../
 import { executable } from '../src/ecosystem/computer/desktop/programs.ts';
 import { createWorldRuntime, guardWorldContext } from '../src/runtime.ts';
 import type { WorldPromptAssemblies } from '../src/promptSection.ts';
+import { localCuaGuidance } from '../src/ecosystem/computer/cuaGuidance.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { createToolCatalog } from '../src/toolCatalog.ts';
 import { createToolRegistry } from '../src/life/toolRegistry.ts';
@@ -839,7 +840,7 @@ test('back-to-back official CUA releases keep barrier held until LAST release se
   module.stop();
 });
 
-test('prompt allowlist passes computer-use:dsh-cua only when allowed, guards 0.2.x mixed & 0.3 incremental system messages, and preserves ptc-mode images (P1-04 & P1-05)', async t => {
+test('complete world prompt uses local CUA guidance only when allowed and preserves ptc-mode images', async t => {
   const requests: GenerateOptions[] = [];
   let pendingCall: { name: string; id: string; args: Record<string, unknown> } | undefined;
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('ok'), { includeHarnessIdentity: true });
@@ -937,7 +938,7 @@ test('prompt allowlist passes computer-use:dsh-cua only when allowed, guards 0.2
   home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] }));
   await home.whenIdle();
   const sys1 = requests.at(-1)!.messages.filter(m => m.role === 'system').flatMap(m => m.content).map(b => b.type === 'text' ? b.text : '').join('\n');
-  assert.doesNotMatch(sys1, /OFFICIAL_CUA_API_DOCS/, 'CUA section hidden when disallowed');
+  assert.doesNotMatch(sys1, /OFFICIAL_CUA_API_DOCS|官方电脑控制（cua_run_code）/, 'host and local CUA guidance hidden when disallowed');
   assert.doesNotMatch(sys1, /DeepSeek Harness/, 'host identity still isolated');
   const userBlocks1 = requests.at(-1)!.messages.filter(m => m.role === 'user').flatMap(m => m.content);
   const userText1 = userBlocks1.map(b => b.type === 'text' ? b.text : '').join('\n');
@@ -948,12 +949,14 @@ test('prompt allowlist passes computer-use:dsh-cua only when allowed, guards 0.2
   assert.equal(denied?.isError, true);
   assert.equal(cuaExecuted, 0);
 
-  // Turn 2: allow official CUA -> CUA prompt section passes through, 0.2.x concatenated system prompt updates cleanly.
+  // Turn 2: enable local CUA guidance while keeping the host prompt fully isolated.
   cuaAllowed = true;
   home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '帮我操作电脑' }] }));
   await home.whenIdle();
   const sys2 = requests.at(-1)!.messages.filter(m => m.role === 'system').flatMap(m => m.content).map(b => b.type === 'text' ? b.text : '').join('\n');
-  assert.match(sys2, /OFFICIAL_CUA_API_DOCS/, 'CUA section passes through when allowed');
+  assert.match(sys2, /官方电脑控制（cua_run_code）/, 'local guidance appears when allowed');
+  assert.match(sys2, /cua\.getCapabilities\(\)/);
+  assert.doesNotMatch(sys2, /OFFICIAL_CUA_API_DOCS/, 'host CUA section never passes through');
   assert.doesNotMatch(sys2, /DeepSeek Harness/, 'host identity remains isolated even when CUA is allowed');
 
   // Turn 3 (consecutive step with identical persona+CUA sections): must NOT trigger redundant retirement/series reset.
@@ -967,28 +970,27 @@ test('prompt allowlist passes computer-use:dsh-cua only when allowed, guards 0.2
     .filter(ev => ev?.type === 'system/message').length;
   assert.equal(sysNodesAfter, sysNodesBefore, 'steady-state persona+CUA prompt does not repeatedly rebuild system/message on consecutive turns');
 
-  // Append a simulated DSH 0.3 incremental CUA system message (sections without deployment:persona-prefix)
-  // and verify guardWorldContext does NOT falsely retire it on the next turn.
-  const incCuaMsg = {
-    ...createSystemMessage('INCREMENTAL_CUA_SECTION'),
-    source: {
-      kind: 'system-prompt' as const,
-      sections: [{ name: CUA_PROMPT_SECTION, order: 3000, state: 'active', contentIndex: 0 }],
-    },
-  };
-  home.session.append('system/message', { turn: 3, step: 1, message: incCuaMsg as never }, { surfaceOp: 'append' });
+  // The tool still runs normally when allowed.
   pendingCall = { name: 'cua_run_code', id: 'c2', args: { code: '1+1' } };
   home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '再看一眼' }] }));
   await home.whenIdle();
 
-  const surfaceCuaNodes = home.session.surface.nodes
-    .map(seq => home.session.eventAt(seq))
-    .filter(ev => ev?.type === 'system/message' && ev.data.message.content.some(b => b.type === 'text' && b.text === 'INCREMENTAL_CUA_SECTION'));
-  assert.equal(surfaceCuaNodes.length, 1, 'guardWorldContext preserves incremental 0.3 CUA system/message on session surface');
-
   const allowed = requests.at(-1)!.messages.findLast((m): m is Extract<typeof m, { role: 'tool' }> => m.role === 'tool' && m.toolCallId === 'c2');
   assert.equal(allowed?.isError, false);
   assert.equal(cuaExecuted, 1);
+
+  cuaAllowed = false;
+  home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '关闭电脑控制' }] }));
+  await home.whenIdle();
+  const sys3 = requests.at(-1)!.messages.filter(m => m.role === 'system').flatMap(m => m.content).map(b => b.type === 'text' ? b.text : '').join('\n');
+  assert.doesNotMatch(sys3, /官方电脑控制（cua_run_code）|OFFICIAL_CUA_API_DOCS|DeepSeek Harness/);
+});
+
+test('local CUA guidance follows the actual agent tool', () => {
+  assert.equal(localCuaGuidance(fakeAgent('no-cua', [])), undefined);
+  assert.match(localCuaGuidance(fakeAgent('raw', ['cua'])) ?? '', /官方电脑控制（cua）/);
+  assert.doesNotMatch(localCuaGuidance(fakeAgent('raw', ['cua'])) ?? '', /官方电脑控制（cua_run_code）/);
+  assert.match(localCuaGuidance(fakeAgent('program', ['cua_run_code'])) ?? '', /官方电脑控制（cua_run_code）/);
 });
 
 test('compaction excludes CUA text reminders & runtime notices while preserving ptc-mode image messages (P1-05)', () => {

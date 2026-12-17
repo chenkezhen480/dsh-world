@@ -41,7 +41,7 @@ const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) =
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
 const legacyPromptReset = 'plugin:dsh-world/legacy-prompt-reset';
-interface WorldPromptIdentity { worldId: string; digest: string; renderedDigest?: string }
+interface WorldPromptIdentity { worldId: string; digest: string }
 interface PromptRecord extends WorldPromptIdentity, RequestPosition {}
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -50,22 +50,12 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 const digestPrompt = (text: string) => createHash('sha256').update(text).digest('hex');
-function worldPromptDigest(message: SystemMessage): { kind: 'section' | 'whole'; digest: string } | undefined {
-  // On 0.3 a whole-prompt update may have a host notice before the actual persona section,
-  // and incremental section appends/retirements (e.g. `computer-use:dsh-cua`) carry `sections`
-  // without `deployment:persona-prefix` and must never be mistaken for the world prompt itself.
+function worldPromptDigest(message: SystemMessage): string | undefined {
+  // On 0.3 a whole-prompt update may have a host notice before the actual persona section.
   const { sections } = message.source as { sections?: readonly { name: string; contentIndex?: number }[] };
-  if (Array.isArray(sections)) {
-    const section = sections.find(entry => entry.name === 'deployment:persona-prefix' && entry.contentIndex !== undefined);
-    if (!section) return undefined;
-    const block = message.content[section.contentIndex!];
-    return block?.type === 'text' ? { kind: 'section', digest: digestPrompt(block.text.trim()) } : undefined;
-  }
-  const block = message.content[0];
-  return block?.type === 'text' ? { kind: 'whole', digest: digestPrompt(block.text.trim()) } : undefined;
-}
-function expectedDigest(identity: WorldPromptIdentity, kind: 'section' | 'whole'): string {
-  return kind === 'whole' ? (identity.renderedDigest ?? identity.digest) : identity.digest;
+  const section = sections?.find(entry => entry.name === 'deployment:persona-prefix' && entry.contentIndex !== undefined);
+  const block = message.content[section?.contentIndex ?? 0];
+  return block?.type === 'text' ? digestPrompt(block.text) : undefined;
 }
 type ChannelSource = Extract<UserMessage['source'], { kind: 'dsh-world-channel-context' | 'dsh-world-wechat-outgoing' | 'dsh-world-wechat-delivery' }>;
 const isChannelSource = (source: UserMessage['source'] | undefined): source is ChannelSource =>
@@ -102,13 +92,8 @@ export function guardWorldContext(
       for (const event of session.snapshotEvents(SessionLogOffset(from), SessionLogOffset(Math.min(from + 128, end)))) {
         if (event.type === 'step/start') delete log.pending;
         if (event.type === 'system/message' && log.pending && event.data.turn === log.pending.turn && event.data.step === log.pending.step) {
-          const parsed = worldPromptDigest(event.data.message);
-          if (parsed && parsed.digest === expectedDigest(log.pending, parsed.kind)) {
-            log.owners.set(event.data.message.id, {
-              worldId: log.pending.worldId,
-              digest: log.pending.digest,
-              ...(log.pending.renderedDigest ? { renderedDigest: log.pending.renderedDigest } : {}),
-            });
+          if (worldPromptDigest(event.data.message) === log.pending.digest) {
+            log.owners.set(event.data.message.id, { worldId: log.pending.worldId, digest: log.pending.digest });
           }
         }
         if (!log.reset && event.type === 'user/message') {
@@ -119,13 +104,7 @@ export function guardWorldContext(
         if (event.type !== promptRecord as string) continue;
         const data = pluginRecordOf(event)?.data as Partial<PromptRecord> | null | undefined;
         if (typeof data?.worldId === 'string' && typeof data.digest === 'string' && typeof data.turn === 'number' && typeof data.step === 'number') {
-          log.pending = {
-            worldId: data.worldId,
-            digest: data.digest,
-            ...(typeof data.renderedDigest === 'string' ? { renderedDigest: data.renderedDigest } : {}),
-            turn: data.turn,
-            step: data.step,
-          };
+          log.pending = { worldId: data.worldId, digest: data.digest, turn: data.turn, step: data.step };
           log.reset = true;
         }
       }
@@ -142,14 +121,11 @@ export function guardWorldContext(
     return session.surface.nodes.filter(seq => {
       const event = session.eventAt(seq);
       if (event?.type !== 'system/message') return false;
-      const parsed = worldPromptDigest(event.data.message);
-      if (parsed === undefined) return false;
+      const digest = worldPromptDigest(event.data.message);
+      if (digest === undefined) return false;
       if (reset) return true;
       const owner = log.owners.get(event.data.message.id);
-      if (!current) return !!owner;
-      const targetDigest = expectedDigest(current, parsed.kind);
-      const actualDigest = owner ? expectedDigest(owner, parsed.kind) : parsed.digest;
-      return actualDigest !== targetDigest || (!!owner && owner.worldId !== current.worldId);
+      return current ? (owner?.digest ?? digest) !== current.digest || (!!owner && owner.worldId !== current.worldId) : !!owner;
     });
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
@@ -164,11 +140,7 @@ export function guardWorldContext(
     const result = await next();
     if (context.signal && context.agent) {
       const prompt = promptAssemblies.get(context);
-      if (prompt) {
-        const digest = digestPrompt(prompt.text.trim());
-        const renderedDigest = prompt.renderedText !== undefined ? digestPrompt(prompt.renderedText.trim()) : digest;
-        assemblies.set(context.signal, { worldId: prompt.worldId, token: prompt.token, digest, renderedDigest });
-      }
+      if (prompt) assemblies.set(context.signal, { worldId: prompt.worldId, token: prompt.token, digest: digestPrompt(prompt.text.trim()) });
       else assemblies.delete(context.signal);
     }
     return result;
@@ -189,7 +161,7 @@ export function guardWorldContext(
     const reset = needsLegacyReset(session, log);
     retireContext(session, [...retiredPrompts(session, log, prompt, reset), ...recallNodes(session, source => revoked(source, session))], { turn, step });
     // Record ownership before DSH commits the projected system message, including attempts that never reach a provider.
-    if (prompt) appendPluginRecord(session, promptRecord, { worldId: prompt.worldId, digest: prompt.digest, ...(prompt.renderedDigest && prompt.renderedDigest !== prompt.digest ? { renderedDigest: prompt.renderedDigest } : {}), turn, step });
+    if (prompt) appendPluginRecord(session, promptRecord, { worldId: prompt.worldId, digest: prompt.digest, turn, step });
     else if (reset) appendPluginRecord(session, legacyPromptReset, {});
     return next();
   });
