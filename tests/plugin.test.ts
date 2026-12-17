@@ -2078,3 +2078,26 @@ test('pure review turns skip archiving assistant text while alarm turns and part
   closed.done = true; await world.stop(); store.close();
   assert.equal(errors.length, 0);
 });
+
+
+test('balcony port is independently saved and visible while the world is stopped', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const worldDir = join(root, 'worlds/fish');
+  await mkdir(worldDir, { recursive: true });
+  await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: false }));
+  await writeFile(join(worldDir, 'qq-native.json'), JSON.stringify({ bridge: { port: 17790 } }));
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const base = '/dsh-world/worlds/fish/console/';
+  const view = async () => await consoleGet(routes, base + 'snapshot');
+  assert.equal((await view()).balconyPort, 17790);
+  assert.equal((await view()).balcony, null);
+  await consolePost(routes, base + 'bridge', { port: 17791 });
+  assert.equal((await view()).balconyPort, 17791);
+  await consolePost(routes, base + 'bridge', { port: 0 });
+  assert.equal((await view()).balconyPort, 0);
+  assert.equal(JSON.parse(await readFile(join(worldDir, 'world.json'), 'utf8')).balconyPort, 0);
+});

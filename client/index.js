@@ -1285,18 +1285,18 @@
       return null
     }
     function Balcony(props) {
-      var b = props.balcony
+      var b = props.balcony, saved = props.port || 0
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      var portState = useState(b && b.port ? String(b.port) : '3210'), port = portState[0], setPort = portState[1]
-      var lastPort = useRef(b && b.port ? String(b.port) : '3210')
+      var portState = useState(saved ? String(saved) : '3210'), port = portState[0], setPort = portState[1]
+      var lastPort = useRef(saved ? String(saved) : '3210')
       useEffect(function () {
-        var next = b && b.port ? String(b.port) : ''
+        var next = saved ? String(saved) : '3210'
         if (next && next !== lastPort.current) {
           if (port === lastPort.current || port === '3210') setPort(next)
           lastPort.current = next
         }
-      }, [b && b.port])
+      }, [saved])
       function setBridgePort(nextPort) {
         var num = Number(nextPort)
         if (!Number.isInteger(num) || num < 0 || num > 65535) { setMsg('端口必须是 0 到 65535 之间的整数'); return }
@@ -1323,12 +1323,12 @@
               + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、我开口 ' + (b.spoken || 0) + ' 次'),
           b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
           h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
-        ]) : h('div', { key: 'off', className: 'dw-muted' }, props.running ? '阳台：关着（独立生态通道，不依赖 QQ 开关）' : '阳台：世界未启动（可先预设端口）'),
+        ]) : h('div', { key: 'off', className: 'dw-muted' }, saved ? '阳台：已保存端口 ' + saved + (props.running ? '（尚未监听）' : '（世界启动后生效）') : '阳台：关着'),
         h('div', { key: 'ctrl', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
           h('input', { key: 'p', type: 'number', min: 1, max: 65535, 'aria-label': '阳台端口', value: port, disabled: busy, style: { width: 100 }, onChange: function (e) { setPort(e.target.value) } }),
-          h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(port || 3210) } }, b ? '切换端口' : '开这条线'),
+          h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(port || 3210) } }, saved ? '切换端口' : '开这条线'),
           b ? h('button', { key: 'cp', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令') : null,
-          b ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(0) } }, '关掉这条线') : null,
+          saved || b ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(0) } }, '关掉这条线') : null,
         ]),
         h(Status, { key: 'msg', msg: msg }),
       ])
@@ -1372,7 +1372,7 @@
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           // Always listed, even with nothing allowed yet: a missing card leaves a new user nowhere to start.
           snap.modules ? h(Modules, { modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null,
-          h(Balcony, { balcony: snap.balcony, running: snap.running, onSaved: props.refresh })))
+          h(Balcony, { balcony: snap.balcony, port: snap.balconyPort, running: snap.running, onSaved: props.refresh })))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)

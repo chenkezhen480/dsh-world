@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { durableWrite, writePrivateFile } from '../../life/lifeStore.ts';
+import { durableWrite } from '../../life/lifeStore.ts';
 
 export type JsonLoadResult<T> =
   | { ok: true; found: false }
@@ -38,11 +38,4 @@ export function writeJsonState(file: string, value: unknown, pretty = false): vo
   mkdirSync(dirname(file), { recursive: true });
   const text = `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`;
   durableWrite(file, text);
-}
-
-/** 同 writeJsonState，但收紧权限到 0600（Windows 上只给本人 ACL），适合存放口令等凭据。 */
-export function writePrivateJsonState(file: string, value: unknown, pretty = false): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const text = `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`;
-  writePrivateFile(file, text);
 }

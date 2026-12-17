@@ -72,6 +72,7 @@ export interface SnapshotDeps {
   native?(): unknown;
   /** The independent balcony WebSocket channel; null while it is off. */
   balcony?(): unknown;
+  balconyPort?(): number;
 }
 /** Read-only views for the console; repeated polling within a few seconds reuses one snapshot until `invalidate`. */
 export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidate(): void } {
@@ -115,6 +116,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       activityDays: lifeStore?.activityDays() ?? [],
       native,
       balcony,
+      balconyPort: deps.balconyPort?.() ?? 0,
       update: deps.update?.() ?? null,
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,

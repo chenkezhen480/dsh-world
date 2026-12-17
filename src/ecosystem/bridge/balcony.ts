@@ -9,8 +9,8 @@ import type {} from '@deepseek-ai/dsh-session';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
 import { CONTEXT_END_NOTE } from '../shared/context.ts';
 import { askTurn } from '../shared/turn.ts';
-import { stripHostNoise } from '../qq-native/replies.ts';
-import { writePrivateJsonState } from '../qq-native/jsonFile.ts';
+import { stripHostNoise } from '../shared/replyText.ts';
+import { writePrivateJsonState } from '../shared/privateJson.ts';
 import { admit, type InWorld } from '../../worldScope.ts';
 import '../../hostContract.ts';
 
@@ -327,11 +327,13 @@ export function createBalcony(deps: {
   }
 
   function stopNow(): void {
+    if (stopped) return;
     stopped = true;
     for (const ws of lines) { try { ws.close(); } catch { /* 已经断了 */ } }
     lines.clear();
     server?.close();
     server = undefined;
+    if (token) publish(0);
   }
 
   let starting: Promise<void> = Promise.resolve();

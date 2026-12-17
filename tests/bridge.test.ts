@@ -351,7 +351,7 @@ test('balcony switchTo & concurrent stop cleanly close old server and write qq-b
   if (process.platform !== 'win32') {
     assert.equal(statSync(tokenFile).mode & 0o777, 0o600);
   }
-  const ws = new WebSocket(`ws://127.0.0.1:${p1}`, { headers: { authorization: `Bearer ${saved.token}` } });
+  const ws = new WebSocket(`ws://127.0.0.1:${p1}?token=${encodeURIComponent(saved.token)}`);
   await new Promise<void>(resolve => ws.once('open', resolve));
   const closed = new Promise<void>(resolve => ws.once('close', () => resolve()));
 
@@ -363,4 +363,5 @@ test('balcony switchTo & concurrent stop cleanly close old server and write qq-b
 
   await balcony.switchTo(0);
   assert.equal(balcony.status().serving, false);
+  assert.deepEqual(JSON.parse(await readFile(tokenFile, 'utf8')), { token: saved.token, port: 0 });
 });
