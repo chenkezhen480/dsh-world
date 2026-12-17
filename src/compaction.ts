@@ -10,6 +10,7 @@ import { visibleText } from './archive.ts';
 import { assertNoActiveCompaction, compactSurfaceRegion, selectWholeRange, type RegionAgent, type RegionDependencies, type SummaryResult } from './compactionRegion.ts';
 import { formatTimeContext, isTimeContextSource } from './timeContext.ts';
 import { appendPluginRecord } from './hostContract.ts';
+import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 const summaryInstruction = [
   '现在暂停对话，改为执行上下文压缩：把上面这段会话中双方的交流整理成一段精炼的中文摘要，供你之后接着对话使用。',
@@ -24,7 +25,12 @@ const leadEcho = /^以下是此前交流的摘要[^：:]{0,40}[：:]\s*/;
 const checkpointLead ='以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：';
 // Re-injected after every successful compaction by the memory runtime (her mood snapshots, gone since 0.8.4, only linger in
 // older sessions); replayed only as cacheable prefix.
-export const injectedSources: ReadonlySet<string> = new Set(['time-context', 'dsh-world-history', 'dsh-world-mood', 'dsh-world-cfc-mood', 'dsh-world-cfc-trigger', 'dsh-world-elsewhere', 'dsh-world-look-back', 'dsh-world-auto-recall', 'dsh-world-turn-prompt', 'dsh-world-alarm-state']);
+export const injectedSources: ReadonlySet<string> = new Set([
+  'time-context', 'dsh-world-history', 'dsh-world-mood', 'dsh-world-cfc-mood', 'dsh-world-cfc-trigger', 'dsh-world-elsewhere', 'dsh-world-look-back',
+  'dsh-world-auto-recall', 'dsh-world-turn-prompt', 'dsh-world-alarm-state',
+  'cua-activity', 'cua-held-inputs', 'cua-inputs-released',
+]);
+export const isInjectedRuntimeMessage = (message: Message): boolean => injectedSources.has(message.source.kind) || isCuaPtcModeReminder(message);
 
 type SummaryStage = 'fragment' | 'merge';
 interface SummaryAudit { policyVersion: 2; provider: string; model: string; maxTokens: number; instruction: string; timeContext: string; replayedMessageIds: string[]; stage?: SummaryStage }
@@ -63,7 +69,7 @@ export function foldQuietWakes(messages: readonly Message[]): readonly Message[]
       current = index;
       count++;
     } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && source.wakeClosing)) {
-      if (!injectedSources.has(source.kind) || source.kind === 'dsh-world-elsewhere') finish(index, source.kind !== 'dsh-world-elsewhere');
+      if (!isInjectedRuntimeMessage(message) || source.kind === 'dsh-world-elsewhere') finish(index, source.kind !== 'dsh-world-elsewhere');
     } else if (count && message.role === 'assistant' && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) {
       finish(index, false);
     }
@@ -111,7 +117,7 @@ export function toolsUsed(messages: readonly Message[]): string | undefined {
 }
 
 export function hasConversation(messages: readonly Message[]): boolean {
-  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !isTimeContextSource(message.source) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
+  return messages.some(message => (message.role === 'user' || message.role === 'assistant') && !isInjectedRuntimeMessage(message) && !isTimeContextSource(message.source) && !(message.role === 'user' && isCompactCheckpointSource(message.source)) && visibleText(message.content).trim());
 }
 
 function routedTarget(session: Session): Target | undefined {
@@ -422,7 +428,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     try { result = await requestSummary(replayed); }
     catch (error) {
       if (signal?.aborted || !exceedsContextWindow(error)) throw error;
-      const visible = replayed.filter(message => (message.role === 'user' || message.role === 'assistant') && !injectedSources.has(message.source.kind) && !isTimeContextSource(message.source));
+      const visible = replayed.filter(message => (message.role === 'user' || message.role === 'assistant') && !isInjectedRuntimeMessage(message) && !isTimeContextSource(message.source));
       const parts = splitSummaryMessages(visible, estimate);
       if (!parts) throw error;
       result = await combine(parts);

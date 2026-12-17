@@ -36,6 +36,7 @@
     "src/ecosystem/computer/README.md",
     "src/ecosystem/computer/NOTICE.md",
     "src/ecosystem/computer/desktop/win32.ps1",
+    "src/ecosystem/computer/desktop/kde-wayland",
     "templates",
     "cordis.patch.yml",
     "README.md",

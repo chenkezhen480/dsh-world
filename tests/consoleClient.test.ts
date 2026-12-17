@@ -688,8 +688,8 @@ test('the module switches say what is on and what is off', async () => {
   };
   const render = (modules: unknown, running = true) => text(react.createElement(Modules, { modules, running }));
   const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: true, enabled: true, running: true } });
-  // Nothing to write in the config: her browser is the console's switch alone, and says what her use of the computer needs.
-  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。/);
+  // Nothing to write in the config: her browser is the console's switch alone, independent of her use of the computer.
+  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true } }), /我的浏览器 · 运行中/);
   const elsewhere = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: { available: false, reason: '我用电脑目前只支持 Windows。', enabled: false, running: false } });
   assert.match(elsewhere, /我用电脑 · 这台电脑用不了我用电脑目前只支持 Windows。/, 'not Windows: listed, and why it cannot be used');

@@ -27,6 +27,7 @@ import type { WorldConfig } from './types.ts';
 import { worldNames } from './worldPrompt.ts';
 import { reassembleOnChange } from './worldScope.ts';
 import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_BLOCK } from './worldSwitch.ts';
+import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
 const memorySource = 'dsh-world-history';
@@ -247,16 +248,24 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
   const notes = world?.notes;
-  const tools = service ? createWorldToolRegistry({
-    tools: (inside, agent) => [...memoryTools(service, inside, {
-      worldId: config.worldId,
-      looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
-      images: () => ctx.get('attachments') as AttachmentStore | undefined,
-      inGroup: () => inGroup(agent.session),
-      // A tool runs inside the request that called it, so the latest request's turn is the one under way.
-      turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
-    }), ...(notes ? noteTools(notes, inside) : []), ...(world?.recallTriggers ? [recallTriggerTool(world.recallTriggers, inside)] : [])],
-    ...(notes ? { guard: ({ name, arguments: args, agent }) => noteRefusal(name, args, notes.file, agent?.session.header.cwd ?? dirname(notes.file)) } : {}),
+  const tools = (service || world?.toolGuard) ? createWorldToolRegistry({
+    tools: (inside, agent) => [
+      ...(service ? memoryTools(service, inside, {
+        worldId: config.worldId,
+        looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
+        images: () => ctx.get('attachments') as AttachmentStore | undefined,
+        inGroup: () => inGroup(agent.session),
+        // A tool runs inside the request that called it, so the latest request's turn is the one under way.
+        turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
+      }) : []),
+      ...(service && notes ? noteTools(notes, inside) : []),
+      ...(service && world?.recallTriggers ? [recallTriggerTool(world.recallTriggers, inside)] : []),
+    ],
+    ...((notes || world?.toolGuard) ? {
+      guard: execution =>
+        (notes ? noteRefusal(execution.name, execution.arguments, notes.file, execution.agent?.session.header.cwd ?? dirname(notes.file)) : undefined)
+        ?? world?.toolGuard?.(execution),
+    } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
   }) : undefined;
   /** The world's memory tools follow world membership, whatever the life line does. */
@@ -501,7 +510,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     disposeTimeNotice = ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
       const decision = await next();
       if (stopped || decision.kind !== 'enter' || signal.aborted || !included(agent.session)) return decision;
-      const messages = decision.messages.filter(message => !isTimeContextSource(message.source));
+      const messages = decision.messages.filter(message => {
+        if (isTimeContextSource(message.source)) return false;
+        // Narrowly suppress only the `cua_run_code` resumed-session reminder when official CUA is disallowed;
+        // preserve all other `ptc-mode` messages (images, tool spill results, generic run_code notices).
+        if (isCuaPtcModeReminder(message) && world?.allowOfficialCua?.(agent) !== true) return false;
+        return true;
+      });
       if (step !== 1 || !messages.length) return messages.length === decision.messages.length ? decision : { ...decision, messages };
       const sample = decision.messages.find(message => isTimeContextSource(message.source));
       const time = sample ? timeNotice(sample) : createTimeNoticeMessage(new Date(now()), config.timeZone);

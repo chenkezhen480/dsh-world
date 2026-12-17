@@ -13,7 +13,7 @@ export interface HomeTools {
   tools(agent: Agent): readonly ToolDefinition[];
   computer?(agent: Agent): readonly ToolDefinition[];
   listen?(agent: Agent): readonly ToolDefinition[];
-  revision(): string;
+  revision(agent?: Agent): string;
 }
 
 /** Disposes in reverse; a disposer whose agent scope is already gone may throw and is skipped. */
@@ -65,7 +65,7 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
           }
         }
         // After the fixed groups, so a failing extras source never keeps them away.
-        const revision = isHome ? deps.extras?.revision() : undefined;
+        const revision = isHome ? deps.extras?.revision(agent) : undefined;
         if (revision !== undefined && extras.get(agent)?.revision !== revision) {
           dropExtras(agent);
           const computer = deps.extras!.computer?.(agent) ?? [];

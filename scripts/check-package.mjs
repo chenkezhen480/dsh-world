@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,30 @@ try {
     cwd: consumer, stdio: 'inherit', timeout: 15_000,
     env: { ...process.env, DSH_SMOKE_EXTERNAL_WEIGHTS: externalWeights },
   });
+  const kdeDir = join(consumer, 'node_modules', 'dsh-world', 'src', 'ecosystem', 'computer', 'desktop', 'kde-wayland');
+  assert.ok((await stat(join(kdeDir, 'src', 'go.mod'))).isFile(), 'KDE Wayland Go source dir must be packed');
+  assert.ok((await stat(join(kdeDir, 'src', 'main.go'))).isFile(), 'KDE Wayland Go main.go must be packed');
+  const sumsText = await readFile(join(kdeDir, 'bin', 'SHA256SUMS'), 'utf8');
+  const expectedSums = new Map(sumsText.trim().split(/\r?\n/).map(line => {
+    const [hash, file] = line.trim().split(/\s+/);
+    return [file, hash];
+  }));
+  for (const binName of ['dsh-kde-wayland-linux-amd64', 'dsh-kde-wayland-linux-arm64']) {
+    const binPath = join(kdeDir, 'bin', binName);
+    const info = await stat(binPath);
+    assert.ok(info.isFile(), `${binName} must be packed`);
+    const actualHash = createHash('sha256').update(await readFile(binPath)).digest('hex');
+    assert.equal(actualHash, expectedSums.get(binName), `${binName} must match bin/SHA256SUMS`);
+    if (process.platform === 'linux') {
+      assert.notEqual(info.mode & 0o111, 0, `${binName} must preserve executable permission bits after npm install`);
+    }
+  }
+  if (process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64')) {
+    const goArch = process.arch === 'x64' ? 'amd64' : 'arm64';
+    const helper = join(kdeDir, 'bin', `dsh-kde-wayland-linux-${goArch}`);
+    const versionOut = execFileSync(helper, ['--version'], { encoding: 'utf8', timeout: 5_000 }).trim();
+    assert.match(versionOut, /^dsh-kde-wayland \d+\.\d+\.\d+$/);
+  }
 } finally {
   assert.equal(dirname(consumer), scratch, 'Only remove the temporary consumer under this checkout');
   await rm(consumer, { recursive: true, force: true });

@@ -1169,30 +1169,49 @@
        */
       function desktopRow() {
         var d = m.desktop, f = m.foreground || {}
-        // Not Windows: still listed, so nobody wonders where it went.
+        // Unsupported platform without official CUA: still listed, and let the partner clear a saved `enabled` switch.
         if (!d.available) return h('div', { key: 'desktop', className: 'dw-setting' },
-          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · 这台电脑用不了')),
+          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, d.enabled ? ' · 当前不可用（开关仍为开启）' : ' · 这台电脑用不了')),
+          d.enabled ? h('button', { className: 'dw-btn', disabled: !!busy, onClick: function () { steps('desktop', [{ desktop: false }]) } }, '关闭') : null,
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, d.reason))
+        var officialReady = d.official === 'ready' || d.backend === 'official'
+        var officialStarting = d.official === 'starting' || d.backend === 'starting'
+        var canFront = d.foregroundAvailable !== false
         var mode = !d.enabled ? 'off' : f.enabled ? 'front' : 'back'
         function choose(next) {
           if (next === mode) return
           if (next === 'off') return steps('desktop', [{ desktop: false }])
           if (next === 'back') return steps('desktop', mode === 'off' ? [{ desktop: true }] : [{ foreground: false }])
-          steps('front', mode === 'off' ? [{ desktop: true }, { foreground: true }] : [{ foreground: true }])
+          // Send `{ desktop: true, foreground: true }` atomically so a declined UAC prompt rolls back cleanly.
+          steps('front', [mode === 'off' ? { desktop: true, foreground: true } : { foreground: true }])
         }
         var state = busy === 'front' ? '等你在弹出的 Windows 窗口里点「是」，确认管理员权限…' : busy === 'desktop' ? '切换中…'
-          : mode === 'off' ? '已关闭' : !d.running ? (props.running ? '启动中' : '已开启，世界启动后生效') : mode === 'front' ? '前台模式' : '后台模式'
-        var about = {
-          off: '我用不了你的电脑。',
-          back: '后台模式下，我每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑我也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。',
-          front: '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。',
-        }[mode]
+          : mode === 'off' ? '已关闭'
+          : !d.running ? (props.running ? '启动中' : '已开启，世界启动后生效')
+          : mode === 'front' ? '前台模式'
+          : officialReady ? '官方电脑使用（增强）'
+          : officialStarting ? '官方电脑使用启动中'
+          : canFront ? '后台模式' : '窗口聚焦模式'
+        var options = canFront
+          ? [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '后台'], ['front', '前台']]
+          : [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '开启']]
+        var about = mode === 'off'
+          ? '我用不了你的电脑。' + (officialReady ? '（已检测到 DSH 官方「电脑使用」开启，打开这里即可在我的家会话中启用增强模式。）' : '')
+          : mode === 'front'
+            ? '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
+            : officialReady
+              ? '当前由 DSH 官方「电脑使用」接管（增强模式）：保留官方无障碍树与后台操作，由世界控制台统一总开关、限制仅家会话可用，并防止无人回合审批卡死。关闭官方「电脑使用」后会自动回退到内置模式。'
+              : officialStarting
+                ? 'DSH 官方「电脑使用」正在启动或切换准备中，就绪后自动接管。'
+                : !canFront
+                  ? '当前使用轻量化内置控制（KDE Wayland 窗口聚焦模式）：截图和操作会将目标窗口提到前台并移动鼠标，请避免同时抢占键鼠。'
+                  : '后台模式下，我每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑我也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
         return h('div', { key: 'desktop', className: 'dw-setting' },
           h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · ' + state)),
-          h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, [['off', '关闭'], ['back', '后台'], ['front', '前台']].map(function (option) {
+          h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, options.map(function (option) {
             return h('button', { key: option[0], className: mode === option[0] ? 'on' : '', disabled: !!busy, 'aria-pressed': mode === option[0], onClick: function () { choose(option[0]) } }, option[1])
           })),
-          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about + (mode === 'off' ? '' : '我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。')))
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about))
       }
       /**
        * Every row is always listed; only its button follows what the config and this machine allow. `setup` says what is
@@ -1211,7 +1230,7 @@
           '微信需要 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
           'OneBot 的连接参数在 QQ 页设置。'),
-        m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。') : null,
+        m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。') : null,
         m.desktop ? desktopRow() : null,
         m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,
         m.cottage ? row('cottage', '我住进小屋', m.cottage, '我有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，我下一次醒着时会在「别处的动静」里看到（不会叫醒我）。我在哪、在忙什么，小屋里看得到。只在我的家里能用。', '小屋只是画面，我自己看不到也用不了。开启后我才住进去，我的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
@@ -1233,8 +1252,13 @@
     /** 她用电脑：驱动在不在跑，和她最近做的几个动作（不含她输入的文字）。 */
     function ComputerDesktop(desktop, zone) {
       var recent = list(desktop.recent)
+      var label = desktop.backend === 'official'
+        ? (desktop.running ? ' · 官方电脑使用运行中' : ' · 官方电脑使用未就绪')
+        : desktop.backend === 'starting'
+          ? ' · 官方电脑使用启动中'
+          : desktop.running ? ' · 驱动运行中' : ' · 还没开始用'
       return h('div', { key: 'desktop', style: { marginTop: 8 } },
-        h('div', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, desktop.running ? ' · 驱动运行中' : ' · 还没开始用')),
+        h('div', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, label)),
         recent.map(function (a, i) { return h('div', { key: i, className: a.ok ? 'dw-muted' : 'dw-bad' }, clock(a.at, zone) + ' ' + a.action + (a.app ? ' · ' + a.app : '') + (a.ok ? '' : ' · 没做成')) }))
     }
     function ComputerCategory(category) {
