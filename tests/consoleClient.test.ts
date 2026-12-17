@@ -671,7 +671,7 @@ test('today\'s spend lists three conversations a page, newest first', async () =
   assert.equal(tree.some(el => el.type === 'button' && text(el) === '下一页'), false, 'one page needs no pager');
 });
 
-test('the module switches say what is on, what is off and what the config does not provide', async () => {
+test('the module switches say what is on and what is off', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { Modules: unknown } } } | undefined;
   const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
@@ -687,7 +687,7 @@ test('the module switches say what is on, what is off and what the config does n
     return text(el.children);
   };
   const render = (modules: unknown, running = true) => text(react.createElement(Modules, { modules, running }));
-  const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false } });
+  const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: true, enabled: true, running: true } });
   // Nothing to write in the config: her browser is the console's switch alone, and says what her use of the computer needs.
   assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true } }), /我的浏览器 · 运行中/);
@@ -702,8 +702,7 @@ test('the module switches say what is on, what is off and what the config does n
   assert.match(desktop({ available: true, enabled: true, running: true }), /我用电脑 · 后台模式关闭后台前台后台模式下，我每次只看一个窗口的截图[^]*连按两下 Esc/);
   assert.match(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /我用电脑 · 前台模式[^]*前台模式下，我看整个屏幕[^]*确认一次管理员权限/);
   assert.doesNotMatch(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /前台模式 · /, 'no second row for it');
-  assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 未配置关闭配置里还没允许 QQ：[^]*qqNative[^]*重启 DSH 后这里就能开/);
-  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } }), /微信 · 未配置开启配置里还没允许微信：[^]*wechat: true/, 'not configured: what to write, not what the switch would do');
+  assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 运行中/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } }), /我住进小屋 · 未安装开启小屋还没装：先在顶部「小屋」标签里安装/, 'the cottage row is listed before the room is installed');
   const off = render({ wechat: { available: true, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } });
   assert.match(off, /微信 · 已关闭/); assert.match(off, /QQ · 已关闭/); assert.match(off, /工具未注册/);

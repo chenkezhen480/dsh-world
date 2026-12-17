@@ -941,7 +941,7 @@
             h('span', { key: 'b', className: 'dw-muted' }, ' · 收 ' + (n.conversations || 0) + ' 个会话 · 发 ' + (n.sent || 0) + ' 条' + (n.failed ? ' · 失败 ' + n.failed : '') + (n.rejected ? ' · 排满被拒 ' + n.rejected : '') + (n.dropped ? ' · 放弃 ' + n.dropped + (n.lastDroppedReason === 'stop' ? '（通道关掉）' : n.lastDroppedReason === 'ttl' ? '（等太久）' : n.lastDroppedReason === 'cancelled' ? '（开关已变取消）' : '') : '') + (n.outbox ? ' · 排队待发 ' + n.outbox : '') + (n.blocked ? ' · 挡下 ' + n.blocked : '') + (n.autoReply ? ' · 会自己回' : ' · 只看不回')),
             n.lastError ? h('span', { key: 'c', className: 'dw-bad' }, ' · ' + n.lastError) : null,
           ])
-        })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（配置项 qqNative.enabled）'),
+        })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（在概览 → 接入开启 QQ，并开始世界）'),
         props.native ? (function (n) {
           return h('div', { key: 'launch', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
             h('span', { key: 'l', className: 'dw-muted' }, 'OneBot 客户端：'),
@@ -1231,7 +1231,7 @@
        */
       function row(name, label, info, onText, offText, setup, missing) {
         // Unavailable for a reason this machine gives (no browser) or because the config does not have it.
-        var state = busy === name ? (name === 'qq' ? '正在检查或安装 SDK…' : '切换中…') : !info.available ? (info.reason ? '这台电脑用不了' : missing || '未配置') : info.restartRequired ? 'SDK 已安装，请重启 DSH' : !info.enabled ? '已关闭' : info.running ? '运行中' : props.running ? '启动中' : '已开启，世界启动后生效'
+        var state = busy === name ? '切换中…' : !info.available ? (info.reason ? '这台电脑用不了' : missing || '未配置') : !info.enabled ? '已关闭' : info.running ? '运行中' : props.running ? '启动中' : '已开启，世界启动后生效'
         return h('div', { key: name, className: 'dw-setting' },
           h('span', null, h('b', null, label), h('span', { className: 'dw-muted' }, ' · ' + state)),
           h('button', { className: 'dw-btn', disabled: !info.available || busy === name, onClick: function () { flip(name, !info.enabled) } }, info.enabled ? '关闭' : '开启'),
@@ -1239,9 +1239,9 @@
       }
       return h(Card, { title: '接入', delay: 270 },
         row('wechat', '微信', m.wechat, '可用 wechat_chats、wechat_history、wechat_image 和 wechat_send 看群聊和发消息。发不出去时会另行通知。关闭后会停掉微信适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
-          '配置里还没允许微信：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 wechat: true，重启 DSH 后这里就能开。微信还要另外准备 Windows 适配器，见 README 的微信一节。'),
-        row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启时检查 SDK；缺少时按需安装并提示重启 DSH。',
-          '配置里还没允许 QQ：在 profile 的 cordis.patch.yml 里，dsh-world 的 config 下写 qqNative（enabled: true，再填 OneBot 的 wsUrl 和 accessToken，见 INSTALL.md），重启 DSH 后这里就能开。'),
+          '微信需要 Windows 适配器，见 README 的微信一节。'),
+        row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
+          'OneBot 的连接参数在 QQ 页设置。'),
         m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。') : null,
         m.desktop ? desktopRow() : null,
         m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,

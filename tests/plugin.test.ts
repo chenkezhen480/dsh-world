@@ -1467,7 +1467,7 @@ test('the independent WeChat module follows the world start/stop lifecycle', asy
   isolateHome(t, root);
   await mkdir(join(root, 'worlds/fish'), { recursive: true }); await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: false, wechatEnabled: true }));
   const { routes, unregistered } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1486,7 +1486,7 @@ test('the console switch takes the WeChat module down and up again while the wor
   isolateHome(t, root);
   await mkdir(join(root, 'worlds/fish'), { recursive: true }); await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: false, wechatEnabled: true }));
   const { routes, unregistered } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1508,7 +1508,7 @@ test('a configured WeChat module stays off until the console switch is turned on
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1543,7 +1543,7 @@ test('the world keeps an opened tool group across turns and closes it on compact
   await ctx.plugin(TokenMeter).await();
   await ctx.plugin(ToolFreeCompaction, { auto: false, headroomTokens: 0, maxTokens: 128 }).await();
   const { routes } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true, updateCheck: false });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, updateCheck: false });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const world = '/dsh-world/worlds/fish';
@@ -1575,7 +1575,7 @@ test('the world keeps an opened tool group across turns and closes it on compact
   assert.equal(errors.length, 0);
 });
 
-test('a module the config does not provide cannot be switched on from the console', async t => {
+test('WeChat and QQ can be switched on without channel configuration', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
@@ -1583,11 +1583,18 @@ test('a module the config does not provide cannot be switched on from the consol
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const result = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ wechat: true }));
-  assert.equal(result.status, 400);
+  assert.equal(result.status, 200);
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
-  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 200);
+  const worldSettings = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
+  assert.equal(worldSettings.wechatEnabled, true);
+  assert.equal(worldSettings.qqEnabled, true);
+  await consolePost(routes, '/dsh-world/worlds/fish/console/modules', { wechat: false, qq: false });
+  const switchedOff = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
+  assert.equal(switchedOff.wechatEnabled, false);
+  assert.notEqual(switchedOff.qqEnabled, true);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
   assert.equal(desktopAlone.status, 400);
   assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「我的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
@@ -1671,7 +1678,7 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   server.on('connection', () => { connections++; });
   const port = (server.address() as AddressInfo).port;
   const { routes } = provideLifeHost(ctx);
-  const options = { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${port}` } };
+  const options = { ...config, life: true, qqNative: { wsUrl: `ws://127.0.0.1:${port}` } };
   let plugin = ctx.plugin(worldPlugin, options); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   await consolePost(routes, '/dsh-world/worlds/fish/console/start'); await firstWakeDone(ctx, root);
@@ -1716,7 +1723,7 @@ test('QQ owner mode uses the current explicit owner and never promotes the first
   const { routes } = provideLifeHost(ctx);
   const world = '/dsh-world/worlds/fish';
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: {
-    enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
     allowPrivate: ['100', '200'], batchQuietMs: 0, forwardOwn: false, bindHomeSession: 'owner',
   } });
   cleanup.push(() => plugin.dispose());
@@ -1756,7 +1763,7 @@ test('the bridge is off by default and the config still accepts older outlet kin
   assert.equal(worldPlugin.Config({ ...config, archiveScope: 'world' } as never).archiveScope, 'workspace');
   assert.throws(() => worldPlugin.Config({ ...config, archiveScope: 'all' } as never));
   assert.equal(worldPlugin.Config.dict!.archiveScope.list!.filter(choice => !choice.meta.hidden).length, 2);
-  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false); assert.equal(parsed.wechat, false);
+  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false);
   const outlets = [{ name: '桌面应用', urlFile: 'C:/app/running.json', path: '/hook', kinds: ['reply', 'reach'] }, { name: '网页', url: '{origin}/x' }];
   assert.deepEqual(worldPlugin.Config({ ...config, outlets } as never).outlets, [outlets[0], { ...outlets[1], kinds: [] }], 'no kinds is an empty list, read as every kind');
   assert.throws(() => worldPlugin.Config({ ...config, outlets: [{ url: 'http://x' }] } as never), /name/);
