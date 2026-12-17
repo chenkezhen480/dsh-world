@@ -175,6 +175,11 @@ test('her alarm opens each turn as it actually is, replaced when it moves, and n
   assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
   assert.equal(textOf(snapshots(moved)[0]!), snapshot);
   assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+  const retirements = home.session.snapshotEvents().flatMap(event => event.type === 'system/message' && event.data.message.content.length === 0 ? [event.data.message] : []);
+  assert.ok(retirements.length >= 1, 'retiring the old alarm snapshot writes an empty system node');
+  for (const message of retirements) {
+    assert.deepEqual((message.source as { sections?: unknown }).sections, [], 'retiring a user notice must carry sections: [] so DSH 0.3 does not rebuild the system prompt (#168)');
+  }
 
   const elsewhere = await say(await open('qq'), user('在群里说了句'));
   assert.equal(textOf(snapshots(elsewhere)[0]!), snapshot, 'every world session reads the same state');

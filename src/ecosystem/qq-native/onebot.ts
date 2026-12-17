@@ -192,6 +192,8 @@ export function createBridge(options: Loose) {
   let client: OneBotWsClient | null = null;
   // 仅用于标准 OneBot heartbeat 的在线态变化去重，避免每次心跳重复刷 notice。
   let lastHeartbeatOnline: boolean | undefined;
+  let historyUsesMessageId = false;
+  const seqToMsgId = new Map<string, number>();
 
   const safeInvoke = (label: string, fn: Loose, ...args: unknown[]) => {
     try {
@@ -567,22 +569,47 @@ export function createBridge(options: Loose) {
       if (!Number.isFinite(gid)) throw new Error(`getGroupHistory: 无效的群号 ${JSON.stringify(groupId ?? null)}`);
       const n = Math.max(1, Math.min(20, Math.trunc(count || 10)));
       const seqNum = messageSeq !== undefined && messageSeq !== '' ? Number(messageSeq) : NaN;
-      const params: Record<string, unknown> = { group_id: gid, count: n };
-      if (Number.isFinite(seqNum)) params.message_seq = seqNum;
-      const data = await withTimeout(client.call('get_group_msg_history', params), SEND_TIMEOUT_MS, '拉群历史记录') as Loose;
-      const list = Array.isArray(data?.messages) ? data.messages as Loose[] : [];
-      return list.map(m => {
-        const sender = (m?.sender && typeof m.sender === 'object') ? m.sender : {};
-        const seq = Number(m?.message_seq ?? m?.seq);
-        return {
-          id: String(m?.message_id ?? ''),
-          ...(Number.isSafeInteger(seq) && seq > 0 ? { seq } : {}),
-          userId: String(m?.user_id ?? sender?.user_id ?? ''),
-          name: String(sender?.card || sender?.nickname || ''),
-          time: Number(m?.time ?? 0),
-          text: segmentsToText(m?.message ?? m?.raw_message ?? '').replace(/\s+/g, ' ').trim(),
-        };
-      });
+      const mapRows = (data: Loose): QqHistoryRow[] => {
+        const list = Array.isArray(data?.messages) ? data.messages as Loose[] : [];
+        return list.map(m => {
+          const sender = (m?.sender && typeof m.sender === 'object') ? m.sender : {};
+          const seq = Number(m?.message_seq ?? m?.seq);
+          const id = String(m?.message_id ?? '');
+          const idNum = Number(m?.message_id);
+          if (Number.isSafeInteger(seq) && seq > 0 && Number.isFinite(idNum) && id) {
+            const key = `${gid}:${seq}`;
+            if (seqToMsgId.size >= 1000 && !seqToMsgId.has(key)) {
+              const first = seqToMsgId.keys().next().value;
+              if (first !== undefined) seqToMsgId.delete(first);
+            }
+            seqToMsgId.set(key, idNum);
+          }
+          return {
+            id,
+            ...(Number.isSafeInteger(seq) && seq > 0 ? { seq } : {}),
+            userId: String(m?.user_id ?? sender?.user_id ?? ''),
+            name: String(sender?.card || sender?.nickname || ''),
+            time: Number(m?.time ?? 0),
+            text: segmentsToText(m?.message ?? m?.raw_message ?? '').replace(/\s+/g, ' ').trim(),
+          };
+        });
+      };
+      const fetchBy = async (anchor?: { key: 'message_seq' | 'message_id'; value: number }): Promise<QqHistoryRow[]> => {
+        const params: Record<string, unknown> = { group_id: gid, count: n };
+        if (anchor) params[anchor.key] = anchor.value;
+        const data = await withTimeout(client!.call('get_group_msg_history', params), SEND_TIMEOUT_MS, '拉群历史记录') as Loose;
+        return mapRows(data);
+      };
+      if (!Number.isFinite(seqNum)) return fetchBy();
+      const msgIdAnchor = seqToMsgId.get(`${gid}:${seqNum}`) ?? seqNum;
+      if (historyUsesMessageId) return fetchBy({ key: 'message_id', value: msgIdAnchor });
+      const rows = await fetchBy({ key: 'message_seq', value: seqNum });
+      // Adapters such as SnowLuma 2.4.2 ignore `message_seq` and return the latest page (including rows newer than seqNum);
+      // detect that immediately and retry with `message_id` (#168).
+      const ignoredSeq = rows.some(row => row.seq !== undefined && row.seq > seqNum);
+      if (!ignoredSeq) return rows;
+      historyUsesMessageId = true;
+      return fetchBy({ key: 'message_id', value: msgIdAnchor });
     },
 
     async sendPoke(target: { groupId?: string; userId: string }): Promise<void> {

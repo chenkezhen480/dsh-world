@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createSystemMessage, createUserMessage, isAgentLoopRequest, type MessageId, type StreamChunk, type SystemMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
+import { createMessage, createSystemMessage, createUserMessage, isAgentLoopRequest, type MessageId, type StreamChunk, type SystemMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionLogOffset, SessionSeq, type Session } from '@deepseek-ai/dsh-session';
 import { appendPluginRecord, pluginRecordOf } from './hostContract.ts';
 import { cfcPartnerInput } from './cfc/partnerInput.ts';
@@ -73,11 +73,20 @@ function recallNodes(session: Session, match: (source: UserMessage['source']) =>
   });
 }
 
-/** Empty system nodes retire old context from the model's view and preserve the original events. */
+/**
+ * Empty system nodes retire old context from the model's view and preserve the original events.
+ * On DSH 0.3+, a `system/message` whose `source.sections` is undefined marks the session's system prompt
+ * for full rebuild, invalidating the prompt cache (#168). Only retiring an actual `system/message` should
+ * trigger a rebuild; retiring non-system runtime notices passes `sections: []` (a no-op in DSH 0.3's projection).
+ */
 function retireContext(session: Session, retiring: readonly SessionSeq[], position: RequestPosition): void {
   for (const seq of retiring) {
     if (!session.surface.nodes.includes(seq)) continue;
-    session.append('system/message', { ...position, message: createSystemMessage('') }, { surfaceOp: { op: 'replace', startSeq: seq, endSeq: seq }, sourceEventSeqs: [seq] });
+    const retiringSystem = session.eventAt(seq)?.type === 'system/message';
+    const message = retiringSystem
+      ? createSystemMessage('')
+      : createMessage({ role: 'system', content: [], source: { kind: 'system-prompt', sections: [] } as SystemMessage['source'] });
+    session.append('system/message', { ...position, message }, { surfaceOp: { op: 'replace', startSeq: seq, endSeq: seq }, sourceEventSeqs: [seq] });
   }
 }
 
