@@ -390,3 +390,38 @@ test('downloadCfcWeights falls back to mirror, verifies SHA-256, and rejects cor
     fetch: (async () => new Response('x', { status: 200 })) as typeof fetch,
   }), /路径/);
 });
+
+test('createCfcInstaller.uninstall aborts active work, notifies subscribers before deleting sharedDir, preserves world state, and resets status to missing', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-uninst-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+  const sharedDir = sharedCfcDir(root);
+  const paths = sharedCfcPaths(sharedDir);
+  mkdirSync(paths.modelDir, { recursive: true });
+  mkdirSync(paths.weightsDir, { recursive: true });
+  writeFileSync(join(paths.modelDir, 'model.safetensors'), 'big-model');
+  writeFileSync(join(paths.weightsDir, 'va_cfc_v4_weights.json'), '{}');
+
+  // Sibling world CfC state must never be touched by uninstalling the shared runtime.
+  const worldStateFile = join(root, 'worlds', 'fish', 'cfc', 'state.json');
+  mkdirSync(join(root, 'worlds', 'fish', 'cfc'), { recursive: true });
+  writeFileSync(worldStateFile, '{"version":1}');
+
+  const seenStatuses: string[] = [];
+  let dirExistedDuringUninstalling = false;
+  const inst = createCfcInstaller({ sharedDir });
+  inst.subscribe(() => {
+    const snap = inst.snapshot();
+    seenStatuses.push(snap.status);
+    if (snap.status === 'uninstalling') {
+      dirExistedDuringUninstalling = existsSync(sharedDir);
+    }
+  });
+
+  const result = await inst.uninstall();
+  assert.equal(dirExistedDuringUninstalling, true, 'subscribers must be notified with uninstalling before sharedDir is deleted so active workers can stop');
+  assert.deepEqual(seenStatuses.slice(0, 2), ['uninstalling', 'missing']);
+  assert.equal(result.status, 'missing');
+  assert.equal(existsSync(sharedDir), false);
+  assert.equal(existsSync(worldStateFile), true);
+});

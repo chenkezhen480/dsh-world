@@ -37,7 +37,7 @@ export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
   cfcActive?(): { proactive: boolean; dream: boolean };
-  cfcInstall?(action: 'install' | 'cancel' | 'recheck'): Promise<unknown>;
+  cfcInstall?(action: 'install' | 'cancel' | 'recheck' | 'uninstall'): Promise<unknown>;
   cfcToggle?(patch: { enabled: boolean; audited?: boolean }): Promise<string | undefined> | string | undefined;
   cfcSetThresholds?(patch: { recall?: number | null; expression?: number | null }): Promise<string | undefined> | string | undefined;
   cfcClue?(ref: string, expiresMinutes: number): boolean;
@@ -126,7 +126,7 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/cfc/install': {
       if (!actions.cfcInstall) return { status: 404, body: { error: 'VA-CfC 不可用' } };
       const action = body?.action ?? 'install';
-      if (action !== 'install' && action !== 'cancel' && action !== 'recheck') return bad('无效的 VA-CfC 安装操作');
+      if (action !== 'install' && action !== 'cancel' && action !== 'recheck' && action !== 'uninstall') return bad('无效的 VA-CfC 安装操作');
       try { return ok(await actions.cfcInstall(action)); }
       catch (error) { return bad(errorText(error)); }
     }

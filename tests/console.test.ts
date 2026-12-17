@@ -835,6 +835,7 @@ test('CfC console endpoints validate write header, toggle preconditions, and thr
     handleConsole(prefix, sources, actions, { method: 'POST', url: `${prefix}/console/${path}`, write, body });
   assert.equal((await post('cfc/install', {}, false)).status, 403);
   assert.equal((await post('cfc/install', { action: 'install' })).status, 200);
+  assert.equal((await post('cfc/install', { action: 'uninstall' })).status, 200);
   assert.equal((await post('cfc/toggle', { enabled: true })).status, 400);
   assert.equal((await post('cfc/toggle', { enabled: true, audited: true })).status, 200);
   assert.equal((await post('cfc/thresholds', { followup: 1.5 })).status, 400);
@@ -842,7 +843,7 @@ test('CfC console endpoints validate write header, toggle preconditions, and thr
   assert.equal((await post('cfc/thresholds', { expression: 0.6 })).status, 200);
   assert.equal((await post('cfc/thresholds', { followup: 0.35, recall: 0.6 })).status, 200);
   assert.equal((await post('cfc/clue', { ref: 'c:r:v', expiresMinutes: 10 })).status, 404);
-  assert.deepEqual(calls, ['install:install', 'toggle:{"enabled":true}', 'toggle:{"enabled":true,"audited":true}', 'thr:{"expression":0.6}', 'thr:{"expression":0.35,"recall":0.6}']);
+  assert.deepEqual(calls, ['install:install', 'install:uninstall', 'toggle:{"enabled":true}', 'toggle:{"enabled":true,"audited":true}', 'thr:{"expression":0.6}', 'thr:{"expression":0.35,"recall":0.6}']);
 });
 
 test('POST /console/bridge validates port 0..65535 and POST /console/bridge/line requires write header', async t => {

@@ -6,7 +6,7 @@ import { detectSystemPython, probeCfcEnvironment, runCommand, sharedCfcPaths, ty
 import { downloadCfcWeights, downloadQwenEmbeddingModel, downloadToFile } from './modelDownload.ts';
 
 export interface CfcEnvSnapshot {
-  status: 'missing' | 'checking' | 'installing' | 'ready' | 'failed';
+  status: 'missing' | 'checking' | 'installing' | 'uninstalling' | 'ready' | 'failed';
   stage?: string;
   downloadedBytes?: number;
   totalBytes?: number;
@@ -23,6 +23,7 @@ export interface CfcInstaller {
   configure?(ownerId: string, cfg?: ConfiguredCfcPaths): void;
   recheck(): Promise<CfcEnvSnapshot>;
   install(): Promise<CfcEnvSnapshot>;
+  uninstall(): Promise<CfcEnvSnapshot>;
   cancel(): void;
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -159,7 +160,7 @@ export function createCfcInstaller(options: {
   }
   let state: CfcEnvSnapshot = { status: 'missing', sharedDir: key };
   let inflight: Promise<CfcEnvSnapshot> | undefined;
-  let inflightKind: 'recheck' | 'install' | undefined;
+  let inflightKind: 'recheck' | 'install' | 'uninstall' | undefined;
   let controller: AbortController | undefined;
   let disposed = false;
 
@@ -304,11 +305,52 @@ export function createCfcInstaller(options: {
     return inflight = run;
   }
 
+  async function uninstall(): Promise<CfcEnvSnapshot> {
+    if (disposed) return state;
+    if (inflight) {
+      if (inflightKind === 'uninstall') return inflight;
+      controller?.abort(new Error('正在卸载'));
+      await inflight.catch(() => {});
+      if (disposed) return state;
+    }
+    const abort = controller = new AbortController();
+    const signal = abort.signal;
+    inflightKind = 'uninstall';
+    // Notify subscribers first so all worlds stop active CfC clocks and release qwen-embedding.py file handles.
+    update({ status: 'uninstalling', stage: '正在停止服务并清理本地环境', sharedDir: key });
+    let run: Promise<CfcEnvSnapshot> | undefined;
+    run = (async () => {
+      try {
+        if (existsSync(key)) {
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 100));
+          await rm(key, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        }
+        if (disposed || signal.aborted) return state;
+        if (configuredMap.size > 0) {
+          const res = await verify(signal);
+          if (disposed || signal.aborted) return state;
+          if (res.ready) {
+            return update({ status: 'ready', sharedDir: key, source: res.source, modelPath: res.modelPath, pythonPath: res.pythonPath, weightsDir: res.weightsDir });
+          }
+        }
+        return update({ status: 'missing', sharedDir: key });
+      } catch (error) {
+        if (disposed) return state;
+        return update({ status: 'failed', error: `卸载失败：${error instanceof Error ? error.message : String(error)}`, sharedDir: key });
+      } finally {
+        if (controller === abort) controller = undefined;
+        if (inflight === run) { inflight = undefined; inflightKind = undefined; }
+      }
+    })();
+    return inflight = run;
+  }
+
   const instance: CfcInstaller = {
     snapshot: () => state,
     configure,
     recheck,
     install,
+    uninstall,
     cancel: () => { if (inflightKind === 'install') controller?.abort(new Error('安装已取消')); },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     dispose() { disposed = true; controller?.abort(new Error('插件已卸载')); options.registry?.delete(key); },

@@ -1187,6 +1187,12 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
   assert.match(tabText, /表达阈值（追问与分享）/);
   assert.match(tabText, /回忆阈值/);
   assert.match(tabText, /表达阈值/);
+  assert.match(tabText, /卸载服务/);
+
+  const uninstallingText = text(react.createElement(tested.VaCfc as never, {
+    cfc: { ...cfcInstalling, env: { status: 'uninstalling', sharedDir: '/shared/cfc' } }, running: true, refresh: () => {},
+  }));
+  assert.match(uninstallingText, /正在卸载本地环境/);
 });
 
 test('Health shows 运行中 for running legacy observeOnly world and VaCfc rejects blank thresholds before network calls', async () => {

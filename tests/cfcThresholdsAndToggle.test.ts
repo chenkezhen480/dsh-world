@@ -149,6 +149,7 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
       : { status: 'missing' as const, sharedDir: dir },
     recheck: async () => fakeInstaller.snapshot(),
     install: async () => fakeInstaller.snapshot(),
+    uninstall: async () => { envReady = false; return fakeInstaller.snapshot(); },
     cancel: () => {},
     subscribe: () => () => {},
     dispose: () => {},
@@ -194,7 +195,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   const { createWorldCfcController } = await import('../src/senses/cfc/controller.ts');
   const { Faults } = await import('../src/faults.ts');
 
-  let snap: { status: 'missing' | 'checking' | 'ready'; sharedDir: string; source?: 'shared'; modelPath?: string; pythonPath?: string } = {
+  let snap: { status: 'missing' | 'checking' | 'uninstalling' | 'ready'; sharedDir: string; source?: 'shared'; modelPath?: string; pythonPath?: string } = {
     status: 'ready', sharedDir: dir, source: 'shared', modelPath: join(dir, 'm'), pythonPath: 'py',
   };
   const subs = new Set<() => void>();
@@ -202,6 +203,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
     snapshot: () => snap,
     recheck: async () => snap,
     install: async () => snap,
+    uninstall: async () => { snap = { status: 'missing', sharedDir: dir }; return snap; },
     cancel: () => {},
     subscribe: (fn: () => void) => { subs.add(fn); return () => subs.delete(fn); },
     dispose: () => {},
@@ -237,6 +239,13 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   for (const fn of subs) fn();
   assert.equal(ctrl.snapshot(true).running, true);
   assert.equal(ctrl.hostActive(), true);
+
+  // Switching installer into 'uninstalling' MUST immediately stop WorldCfc without flashing a fault.
+  snap = { status: 'uninstalling', sharedDir: dir };
+  for (const fn of subs) fn();
+  assert.equal(ctrl.snapshot(true).running, false);
+  assert.equal(ctrl.hostActive(), false);
+  assert.deepEqual(faults.list(), []);
   ctrl.dispose();
 
   // Partial legacy config (innerVoice without audited/embedding) still starts moodPrompt and surfaces cfc-private fault.
@@ -248,7 +257,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
     worldId: 'fish', worldDir: partialDir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: false,
     legacyConfig: partialLegacy,
     llm: Object.create(LlmRuntime.prototype), power: createWorldSwitch(partialDir, 'workspace', '09:00', { cfc: partialLegacy }),
-    installer: { snapshot: () => ({ status: 'missing', sharedDir: partialDir }), recheck: async () => ({ status: 'missing', sharedDir: partialDir }), install: async () => ({ status: 'missing', sharedDir: partialDir }), cancel: () => {}, subscribe: () => () => {}, dispose: () => {} },
+    installer: { snapshot: () => ({ status: 'missing', sharedDir: partialDir }), recheck: async () => ({ status: 'missing', sharedDir: partialDir }), install: async () => ({ status: 'missing', sharedDir: partialDir }), uninstall: async () => ({ status: 'missing', sharedDir: partialDir }), cancel: () => {}, subscribe: () => () => {}, dispose: () => {} },
     faults: partialFaults, homeRoute: () => undefined, alarm: () => ({}),
   });
   partialCtrl.reconcile(true);

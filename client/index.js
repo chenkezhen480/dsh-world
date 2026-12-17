@@ -678,6 +678,7 @@
     /** QQ：她自己那条 OneBot 通道（原生）。 */
     function Qq(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       /** 改通道的开关：一次给的几项一起生效；`done` 拿到通道的新状态，说一句结果。 */
       function change(body, done) {
@@ -1274,6 +1275,7 @@
         var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? ' · ' + Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) + '%' : ''
         return '正在安装' + (env.stage ? ' · ' + env.stage : '') + pct
       }
+      if (env.status === 'uninstalling') return '正在卸载本地环境'
       if (env.status === 'checking') return '检查环境中'
       if (cfc.running) {
         var st = cfc.state
@@ -1295,6 +1297,7 @@
     function VaCfc(props) {
       var cfc = props.cfc
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var thrMsgState = useState(''), thrMsg = thrMsgState[0], setThrMsg = thrMsgState[1]
       var auditedState = useState(Boolean(cfc && cfc.audited)), audited = auditedState[0], setAudited = auditedState[1]
@@ -1304,10 +1307,11 @@
       useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
       useEffect(function () { if (cfc && cfc.expressionThreshold != null) setEx(String(cfc.expressionThreshold)) }, [cfc && cfc.expressionThreshold])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界快照未包含 VA-CfC 状态。')))
-      var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking'
+      var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
+      var canUninstall = !installing && !checking && !uninstalling && (env.status === 'ready' || env.status === 'failed')
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
       function runInstall(action) {
-        setBusy(true); setMsg('')
+        setBusy(true); setMsg(''); setConfirmUninstall(false)
         post('cfc/install', { action: action }).then(function () { setBusy(false); props.refresh() }, function (e) { setBusy(false); setMsg('操作失败：' + (e.message || e)) })
       }
       function toggle() {
@@ -1344,7 +1348,17 @@
           h('div', { className: 'dw-setting' },
             installing
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { runInstall('cancel') } }, '取消安装')
-              : h('button', { className: 'dw-btn primary', disabled: busy || checking, onClick: function () { runInstall(env.status === 'ready' ? 'recheck' : 'install') } }, env.status === 'ready' ? '重新检查' : env.status === 'failed' ? '重试安装' : '安装环境'))),
+              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(env.status === 'ready' ? 'recheck' : 'install') } }, env.status === 'ready' ? '重新检查' : env.status === 'failed' ? '重试安装' : '安装环境'),
+            canUninstall && !confirmUninstall
+              ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true) } }, '卸载服务')
+              : null),
+          canUninstall && confirmUninstall
+            ? h('div', { style: { marginTop: 8 } },
+                h('div', { className: 'dw-muted' }, '确认卸载 VA-CfC 本地环境？将停止服务并删除共享目录内的 Python、向量模型与权重（保留心境存档）。'),
+                h('div', { className: 'dw-setting', style: { marginTop: 6 } },
+                  h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { runInstall('uninstall') } }, '确认卸载'),
+                  h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))
+            : null),
         h(Card, { title: '思考与表达阈值（0.05 – 0.95，默认 0.45）' },
           h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。追问和分享共用一个表达阈值，达到阈值后仍可保持沉默。'),
           h('div', { className: 'dw-block-limits' },
@@ -1358,6 +1372,7 @@
     function Health(props) {
       var faults = list(props.faults), listen = props.listen, cfc = props.cfc, sensesOpen = Boolean(listen || cfc)
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       function flip(value) {
         setBusy(true); setMsg('')
@@ -1401,6 +1416,7 @@
     function Balcony(props) {
       var b = props.balcony, saved = props.port || 0
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var portState = useState(saved ? String(saved) : '3210'), port = portState[0], setPort = portState[1]
       var lastPort = useRef(saved ? String(saved) : '3210')
@@ -1628,6 +1644,7 @@
      */
     function Weather(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var now = props.now || 'sunny'
       function choose(next) {
@@ -1652,6 +1669,7 @@
       var frame = useRef(null)
       var releaseFrame = useRef(null), presence = useRef({ client: null, lastAt: -Infinity, sequence: 0 })
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       function activity(event) {
         if (!(event.nativeEvent || event).isTrusted || document.visibilityState !== 'visible') return

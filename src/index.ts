@@ -931,7 +931,11 @@ export function apply(ctx: Context, config: Config): void {
       cfcInstall: async action => {
         if (action === 'cancel') cfcInstaller.cancel();
         else if (action === 'recheck') void cfcInstaller.recheck();
-        else void cfcInstaller.install();
+        else if (action === 'uninstall') {
+          if (power.cfcSettings().enabled) power.setCfcSettings({ enabled: false });
+          cfcController.reconcile(Boolean(life && power.running()));
+          await cfcInstaller.uninstall();
+        } else void cfcInstaller.install();
         sources.invalidate();
         return cfcInstaller.snapshot();
       },

@@ -136,7 +136,7 @@ export function createWorldCfcController(deps: {
       active = undefined;
       activeHasRole = false;
       if (p.enabled && !avail.available && avail.reason) deps.faults.set('cfc', avail.reason);
-      else if (!legacy && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'ready') {
+      else if (!legacy && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && env.status !== 'ready') {
         deps.faults.set('cfc', env.error ? `VA-CfC 本地环境未就绪：${env.error}` : 'VA-CfC 本地环境未就绪');
       }
       deps.onStateChange?.();
