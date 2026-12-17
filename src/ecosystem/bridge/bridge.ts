@@ -24,7 +24,7 @@ export interface BridgeDeps {
   outlets: readonly Outlet[];
   origin(): string;
   /** `<world>/bridge.json`, where a local app finds the bridge. */
-  file: string;
+  file?: string;
   timers?: LifeTimers;
   clock?: () => Date;
   /** Her name, in the busy notice and the console's faults; TA when unnamed. */
@@ -94,6 +94,7 @@ export function createBridge(deps: BridgeDeps) {
         if (reply.text || reply.images) send(reply);
       }
     }));
+    if (!deps.file) return;
     try {
       writePrivateFile(deps.file, JSON.stringify({ origin: deps.origin(), ...bridgePaths(deps.prefix), token, pid: process.pid, startedAt: clock().toISOString(), name }, null, 2));
       faults.clear('file');
@@ -106,7 +107,7 @@ export function createBridge(deps: BridgeDeps) {
     untrack();
     for (const dispose of disposers.splice(0).reverse()) dispose();
     // A newer start (a reload) may already have written its own token; that file is not ours to remove.
-    try { if (JSON.parse(readFileSync(deps.file, 'utf8')).token === token) rmSync(deps.file, { force: true }); } catch { /* gone or unreadable */ }
+    try { if (deps.file && JSON.parse(readFileSync(deps.file, 'utf8')).token === token) rmSync(deps.file, { force: true }); } catch { /* gone or unreadable */ }
   }
   function checkToken(value: string | undefined): boolean {
     if (typeof value !== 'string') return false;

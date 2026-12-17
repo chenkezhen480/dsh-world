@@ -12,6 +12,8 @@ const directory = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 assert.ok(require.resolve('dsh-world/package.json').startsWith(join(directory, 'node_modules') + sep), 'dsh-world must come from the freshly installed package');
 assert.equal(typeof plugin.apply, 'function');
+const anModule = await import(new URL('./node_modules/dsh-world/src/ecosystem/an/index.js', import.meta.url));
+assert.equal(typeof anModule.startManagedAn, 'function');
 const updaterHelp = execFileSync(process.execPath, [join(directory, 'node_modules/dsh-world/scripts/update-world.mjs'), '--help'], { encoding: 'utf8' });
 assert.match(updaterHelp, /--profile/);
 // Packed dsh-world must not bundle VA-CfC weights; verify clean error without weights and full SDK with external weights.

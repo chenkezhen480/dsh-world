@@ -84,6 +84,8 @@ export interface ConsoleActions {
   restartWechatAdapter(): Promise<boolean>;
   setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
   setInboxSettings(settings: InboxSettingsPatch): void;
+  setAn?(patch: { enabled: boolean; management: boolean; port: number }): Promise<unknown>;
+  anAddress?(): string[];
   setBridge?(port: number): Promise<unknown>;
   bridgeLine?(): string;
 }
@@ -285,6 +287,18 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       catch (error) { return bad(error instanceof Error ? error.message : String(error)); }
     }
     case '/console/world-prompt': { if (typeof body?.text !== 'string') return bad('text must be a string'); actions.saveWorldPrompt(body.text); return ok(); }
+    case '/console/an': {
+      if (!actions.setAn) return bad('潮生不可用');
+      const { enabled, management, port } = body ?? {};
+      if (typeof enabled !== 'boolean' || typeof management !== 'boolean' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return bad('潮生配置无效');
+      try { return ok({ an: await actions.setAn({ enabled, management, port }) }); }
+      catch (error) { return bad(errorText(error)); }
+    }
+    case '/console/an/address': {
+      if (!actions.anAddress) return bad('潮生不可用');
+      try { return ok({ urls: actions.anAddress() }); }
+      catch (error) { return bad(errorText(error)); }
+    }
     case '/console/bridge': {
       if (!validBalconyPort(body?.port)) return bad('port 必须是 0 到 65535 之间的整数');
       if (!actions.setBridge) return bad('阳台不可用');

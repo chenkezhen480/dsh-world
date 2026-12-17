@@ -92,7 +92,9 @@ const RESULT_KEEP_MS = 30 * 60_000
 const MAX_QUEUE_PER_WORLD = 20
 const MAX_EARLY_TURNS = 20
 
-export function apply(ctx, config = {}) {
+export function apply(ctx, config = {}) { setup(ctx, config) }
+
+function setup(ctx, config = {}, managed) {
   const opts = { ...DEFAULTS, ...(config ?? {}) }
   if (opts.port == null || opts.port === 0) return
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535 ||
@@ -119,7 +121,10 @@ export function apply(ctx, config = {}) {
     return { info: wrap(rawLog.info), warn: wrap(rawLog.warn), error: wrap(rawLog.error) }
   })()
 
-  const world = createWorldProbe()
+  const probe = createWorldProbe(managed?.dshHome)
+  const world = managed ? { ...probe, homeSessionId: managed.homeSessionId, bridge: id => managed.ready(id) ? managed.door(id) : undefined } : probe
+  const canManage = () => managed ? managed.canManage(worldId()) : opts.allowRemoteManagement === true
+  const mayAccess = id => configuredWorlds().includes(id)
   /**
    * 多世界：请求里用 ?world=<worldId> 指定，没给就用配置里的默认那个。
    * 用 AsyncLocalStorage 存，省得把 worldId 顺着二十来个函数签名一路传下去。
@@ -127,7 +132,7 @@ export function apply(ctx, config = {}) {
   const worldCtx = new AsyncLocalStorage()
   function worldId() {
     const picked = worldCtx.getStore()
-    return typeof picked === 'string' && picked ? picked : opts.worldId
+    return typeof picked === 'string' && picked ? picked : (managed ? configuredWorlds()[0] : opts.worldId)
   }
   const pluginDir = dirname(fileURLToPath(import.meta.url))
   /**
@@ -209,6 +214,7 @@ export function apply(ctx, config = {}) {
 
   /** 配置里所有世界的 id（默认世界永远在里面）。 */
   function configuredWorlds() {
+    if (managed) return managed.worldIds().filter(validWorldId)
     const extra = Array.isArray(opts.worldIds) ? opts.worldIds : []
     return Array.from(new Set([opts.worldId, ...extra])).filter((id) => validWorldId(id))
   }
@@ -240,11 +246,11 @@ export function apply(ctx, config = {}) {
    * 能从手机上改的设置：静态配置是默认值，改了之后落一份到
    * $DSH_HOME/an-shore-settings.json，下次启动以文件为准。
    */
-  const SETTINGS_FILE = join(world.dshHome, 'an-shore-settings.json')
+  const SETTINGS_FILE = managed?.settingsFile ?? join(world.dshHome, 'an-shore-settings.json')
   const settings = { tunnel: opts.tunnel, background: '', listen: false }
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
-    if (saved?.tunnel === '' || saved?.tunnel === 'cloudflare') settings.tunnel = saved.tunnel
+    if (!managed && (saved?.tunnel === '' || saved?.tunnel === 'cloudflare')) settings.tunnel = saved.tunnel
     if (typeof saved?.background === 'string') settings.background = saved.background
     // 她在别处（QQ、生活线唤醒）真正说出口的话，要不要也推到手机上
     if (typeof saved?.listen === 'boolean') settings.listen = saved.listen
@@ -318,6 +324,10 @@ export function apply(ctx, config = {}) {
 
   /** 递一句进她的家。返回 dsh-world 给的 words.id。 */
   async function hand(text, wid = worldId()) {
+    if (managed) {
+      if (!mayAccess(wid)) throw new Error('该世界的手机入口已关闭')
+      return String((await managed.hand(wid, text)).id)
+    }
     const door = world.bridge(wid)
     if (!door) throw new Error('找不到 bridge.json：她的世界生活线没开，或 dsh-world 没开 bridge')
     const res = await fetch(new URL(door.sayPath, door.origin), {
@@ -340,6 +350,7 @@ export function apply(ctx, config = {}) {
   }
 
   async function pump(wid = worldId()) {
+    if (disposed || (managed && !mayAccess(wid))) return
     const lane = laneOf(wid)
     if (lane.inflight || !lane.queue.length) return
     if (disposed) return
@@ -351,7 +362,8 @@ export function apply(ctx, config = {}) {
     job.early = { turns: new Map(), current: undefined }
     try {
       job.wordsId = await hand(job.text, wid)
-      if (disposed) {
+      if (job.status !== 'sent') return
+      if (disposed || (managed && !mayAccess(wid))) {
         settle(job, { status: 'error', error: '手机端已关闭，回话结果未确认' })
         return
       }
@@ -374,6 +386,7 @@ export function apply(ctx, config = {}) {
 
   function enqueue(raw, clientId) {
     const wid = worldId()
+    if (disposed || (managed && !mayAccess(wid))) throw Object.assign(new Error('该世界的手机入口已关闭'), { status: 403 })
     const lane = laneOf(wid)
     const receipt = clientId && lane.receipts.get(clientId)
     if (receipt) {
@@ -425,7 +438,7 @@ export function apply(ctx, config = {}) {
   const heardElsewhere = new Map()
 
   function onSessionEvent(session, event) {
-    if (!event || typeof event.type !== 'string') return
+    if (disposed || !event || typeof event.type !== 'string') return
     const sid = session?.id
     const wid = worldOfSession(sid)
     if (!wid) return
@@ -673,12 +686,12 @@ export function apply(ctx, config = {}) {
       if (new RegExp('^/(room|room-lite)/?' + '$').test(rest)) return true
       return new RegExp('^/(room|room-lite)/(?:' + seg + '/)*' + seg + '$').test(rest)
     }
-    return opts.allowRemoteManagement === true && method === 'POST' && WORLD_WRITE.has(rest)
+    return canManage() && method === 'POST' && WORLD_WRITE.has(rest)
   }
 
   async function proxyWorld(req, res, rest, search = '') {
     if (!worldAllowed(req.method, rest)) return send(res, 403, { error: '这个接口不对手机开放' })
-    const door = world.bridge(worldId())
+    const door = managed ? managed.door(worldId()) : world.bridge(worldId())
     if (!door) return send(res, 503, { error: '找不到 bridge.json：她的世界生活线没开' })
     const worldPrefix = door.sayPath.replace(/\/bridge\/say$/, '') || `/dsh-world/worlds/${worldId()}`
     // 低画质版本：手机上直接跑原画质会卡，这里注入一点改动，路径仍映射到 /room/
@@ -704,11 +717,19 @@ export function apply(ctx, config = {}) {
         return send(res, error?.tooBig ? 413 : 400, { error: 'body 太大或读不出来' })
       }
     }
+    if (managed && (!mayAccess(worldId()) || !worldAllowed(req.method, rest))) return send(res, 403, { error: '手机访问权限已关闭' })
     let upstream
     try {
-      upstream = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(30_000) })
+      upstream = await fetch(target, { method: req.method, headers, body, redirect: managed ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) })
     } catch (error) {
       return send(res, 502, { error: `转不出去：${error?.message ?? error}` })
+    }
+    if (managed && !mayAccess(worldId())) return send(res, 403, { error: '手机访问权限已关闭' })
+    if (managed && rest === '/console/snapshot' && req.method === 'GET' && upstream.ok) {
+      const snapshot = await upstream.json()
+      // CfC is private to the world. The phone only needs public life status, cost, and persona.
+      delete snapshot.cfc
+      return send(res, upstream.status, snapshot)
     }
     // 静态资源（脚本、她的立绘和视频）给一小段缓存：手机上每次重开小屋不用把 three.js
     // 那 678 KB 再下一遍。页面本身和接口仍然不缓存，改完刷新就能看见。
@@ -1186,17 +1207,19 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
+    if (managed && (disposed || (path !== base && !path.startsWith(base + '/')))) return send(res, 404, { error: 'not found' })
     // 这个请求属于哪个世界：手机上切换世界时所有请求都会带上 ?world=<worldId>
     // 用 world 而不是 w，是因为 /file?w=480 里的 w 是图片宽度，会撞。
     // 兜底必须用 opts.worldId，不能用 worldId()——那会读到上一个请求的世界。
     // 也不认配置里没有的 id：手机上存过一个后来被删掉的世界时，退回默认。
     const wantWorld = url.searchParams.get('world')
-    const knownWorld = wantWorld !== null && configuredWorlds().includes(wantWorld)
-    if (wantWorld !== null && !knownWorld &&
-        (req.method === 'POST' || path === `${base}/result`)) {
+    const allowed = configuredWorlds()
+    const knownWorld = wantWorld !== null && allowed.includes(wantWorld)
+    if ((managed && !allowed.length) || (wantWorld !== null && !knownWorld &&
+        (managed || req.method === 'POST' || path === `${base}/result`))) {
       return send(res, 404, { error: '这个世界未配置', status: 'unknown' })
     }
-    worldCtx.enterWith(knownWorld ? wantWorld : opts.worldId)
+    worldCtx.enterWith(knownWorld ? wantWorld : (managed ? allowed[0] : opts.worldId))
 
     // 把 dsh-world 自己的页面和接口原样转给手机：/an/<secret>/w/<rest> → {她的 origin}{世界前缀}/<rest>
     // 小屋（room）、快照、相册、日记都靠这一条，不用改 dsh-world 一行代码。
@@ -1223,7 +1246,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     if (path === `${base}/chat` && req.method === 'GET') {
       const name = world.bridge(worldId())?.name ?? worldId()
       const html = pageText().replace('__WORLD__', worldId()).replace('__AN_SCOPE__', storageScope)
-        .replace('__MANAGE_WORLD__', String(opts.allowRemoteManagement === true))
+        .replace('__MANAGE_WORLD__', String(canManage()))
         .replaceAll('__TITLE__', () => escapeHtml(name))
       return send(res, 200, html, 'text/html; charset=utf-8')
     }
@@ -1273,8 +1296,9 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       void (async () => {
         try {
           const body = JSON.parse((await readBody(req, 8192)) || '{}')
+          if (managed && !mayAccess(worldId())) return send(res, 403, { error: '手机访问权限已关闭' })
           if (body?.tunnel !== undefined) {
-            if (opts.allowRemoteManagement !== true) return send(res, 403, { error: '手机管理未开启' })
+            if (managed || !canManage()) return send(res, 403, { error: '手机管理未开启' })
             if (body.tunnel !== '' && body.tunnel !== 'cloudflare') return send(res, 400, { error: "tunnel 只能是 '' 或 'cloudflare'" })
             settings.tunnel = body.tunnel
             settings.tunnel === 'cloudflare' ? startTunnel() : stopTunnel()
@@ -1294,7 +1318,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
       return
     }
     if (path === `${base}/tunnel` && req.method === 'POST') {
-      if (opts.allowRemoteManagement !== true) return send(res, 403, { error: '手机管理未开启' })
+      if (managed || !canManage()) return send(res, 403, { error: '手机管理未开启' })
       void (async () => {
         try {
           stopTunnel()
@@ -1721,6 +1745,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
         clearTimeout(job.busyTimer)
       }
       server.close()
+      if (managed) server.closeAllConnections?.()
     }
   }, 'dsh-an-shore 手机口')
 
@@ -1751,7 +1776,7 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
   }
 
   function startTunnel() {
-    if (disposed || settings.tunnel !== 'cloudflare') return
+    if (managed || disposed || settings.tunnel !== 'cloudflare') return
     // 没设口令就不开公网隧道：quick tunnel 的地址谁扫到谁进，等于把门开到整个互联网。
     if (!opts.secret) {
       tunnel.on = false
@@ -1865,6 +1890,47 @@ const AUDIO_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg:
     timer.unref?.()
     return () => clearInterval(timer)
   }, 'dsh-an-shore 清理过期消息')
+  return { server, revoke(wid) {
+    for (const [id, job] of jobs) if (job.world === wid) {
+      if (job.status === 'queued' || job.status === 'sent') settle(job, { status: 'error', error: '该世界的手机入口已关闭' })
+      jobs.delete(id)
+    }
+    lanes.delete(wid)
+    inboxes.delete(wid)
+    heardElsewhere.clear()
+  } }
+}
+
+/** The World profile owns this service, not a second Cordis plugin entry. */
+export function startManagedAn(ctx, config, access) {
+  const disposers = []
+  const local = {
+    logger: ctx.logger,
+    effect(start) { const dispose = start(); if (typeof dispose === 'function') disposers.push(dispose) },
+    on(name, handler) { const dispose = ctx.on(name, handler); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
+  }
+  let instance
+  try { instance = setup(local, config, access) }
+  catch (error) { for (const dispose of disposers.reverse()) dispose(); throw error }
+  if (!instance) throw new Error('手机服务配置无效')
+  const { server } = instance
+  const ready = new Promise((resolve, reject) => {
+    const listening = () => { server.off('error', failed); resolve() }
+    const failed = error => { server.off('listening', listening); reject(error) }
+    server.once('listening', listening)
+    server.once('error', failed)
+  })
+  let stopping
+  return {
+    ready, listening: () => server.listening, revoke: instance.revoke,
+    stop() {
+      if (stopping) return stopping
+      const closed = server.listening ? new Promise(resolve => server.once('close', resolve)) : Promise.resolve()
+      stopping = closed
+      for (const dispose of disposers.splice(0).reverse()) dispose()
+      return closed
+    },
+  }
 }
 
 function escapeHtml(text) {
