@@ -1,0 +1,203 @@
+/* 远信 · 花岬邮局 */
+body.starting{background:radial-gradient(ellipse at 22% 10%,#c3e6ed,transparent 68%),linear-gradient(125deg,#d5ebe8,#fff6e2);background-attachment:fixed}
+#startup.connect{padding:20px max(14px,env(safe-area-inset-left,0px));grid-template-columns:minmax(0,1fr)}
+#connect-form{border:0;box-shadow:0 22px 60px #24526924,0 1px 1px #274c5512}
+#connect-form .cover{position:relative;aspect-ratio:1.88;isolation:isolate;margin-bottom:21px}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 14%}
+.cover:after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 61%,#002b4075)}
+.cover span,.cover small{position:absolute;z-index:1;bottom:15px;left:22px;color:white;font-size:16px;letter-spacing:4px;font-weight:600}
+.cover small{left:auto;right:20px;font-size:12px;bottom:17px;letter-spacing:1.4px}
+#connect-form h1{font-size:25px;margin-bottom:6px}
+#connect-form>p{margin-bottom:20px}
+#connect-form #preview{color:#006967}
+#connect-form details{margin-top:15px}
+@media(max-height:550px) and (min-width:620px){#connect-form .cover{aspect-ratio:auto;margin-bottom:-22px}.cover small{display:none}#connect-form>p{margin-bottom:10px}}
+#write-card{position:relative}
+#write-card.has-new:after{content:'';position:absolute;right:1px;top:0;height:9px;width:9px;border-radius:50%;background:#d45535;border:2px solid var(--panel)}
+.mail-arrival{display:flex;align-items:center;position:absolute;right:16px;top:calc(62px + env(safe-area-inset-top,0px));gap:10px;color:#1e4148;font-size:13px;padding:7px 13px 7px 8px;border-radius:12px;background:#fffbf2;box-shadow:0 5px 22px #12364829;z-index:5;border:1px solid #e3dcca;max-width:calc(100% - 32px)}
+.mail-arrival img{width:45px;height:34px;border-radius:3px;transform:rotate(-4deg);object-fit:cover}
+.mail-arrival b{color:#ac4e35}
+.typing .mail-arrival,#app:not([data-tab=chat]) .mail-arrival,.short .mail-arrival{display:none}
+.mail-shade{display:grid;position:absolute;inset:0;z-index:1100;place-items:center;background:#0b263767;backdrop-filter:blur(9px);padding:max(12px,env(safe-area-inset-top,0px)) 12px max(12px,var(--bottom))}
+.mail-panel{position:relative;background:var(--panel);color:var(--text);width:min(100%,540px);min-width:0;max-height:100%;border-radius:22px;overflow:auto;overscroll-behavior:contain;padding:0 18px 18px;box-shadow:0 20px 45px #04253e35;scrollbar-width:thin}
+.mail-shade{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+.mail-panel:before{content:'';display:block;height:5px;margin:0 -20px;background:repeating-linear-gradient(120deg,#b9573d 0 12px,#fdf2dc 12px 24px,#227781 24px 36px,#fdf2dc 36px 48px)}
+.mail-top,.mail-controls,.mail-tabs,.mail-location{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.mail-top{position:sticky;top:0;z-index:3;padding:9px 0;background:var(--panel)}
+.mail-top h2{margin:0 auto 0 0;font-size:20px;letter-spacing:1px}
+.mail-panel button,#alerts{min-height:42px;font-size:14px;font-weight:500;background:var(--soft);border:0;color:var(--accent);border-radius:12px;padding:8px 13px}
+.mail-tabs button{border-radius:30px;color:var(--dim)}
+.mail-tabs [aria-pressed=true],.mail-controls .primary{background:var(--mine);color:white}
+.mail-tabs .mail-compose{margin-left:auto;color:var(--warm);background:var(--panel);padding:6px}
+.mail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.mail-grid .mail-tile{position:relative;display:flex;flex-direction:column;padding:6px 6px 9px;border-radius:5px;box-shadow:0 4px 14px #163c5112;background:#fffcf5;border:1px solid #e6dfd0;color:#25454d;text-align:left}
+.mail-tile img{width:100%;aspect-ratio:1.5;object-fit:cover;display:block;background:#dcebe9;border-radius:2px}
+.mail-tile strong{font-size:15px;letter-spacing:1px;margin:9px 5px 3px}
+.mail-tile small{font-size:12px;color:#766351;margin-left:5px;letter-spacing:.5px}
+.mail-new{position:absolute;left:1px;top:13px;font-size:11px;letter-spacing:1px;color:#fff;padding:3px 7px;border-radius:0 3px 3px 0;background:#b6462c}
+.mail-grid p{grid-column:1/-1}
+.mail-panel .quiet,.mail-fine{font-size:12px;color:var(--dim);line-height:1.7;margin:0}
+.mail-error{color:var(--err);font-size:14px}
+.mail-paper{background:#fffbf0;color:#21434b;box-shadow:0 4px 18px #163c511a;border:1px solid #eadfc7;border-radius:5px;padding:8px;margin:3px 0 16px;overflow:hidden}
+.mail-scene img{display:block;width:100%;aspect-ratio:1.5;background:#dcebe9;object-fit:cover}
+.mail-ink{padding:14px 12px 4px}
+.mail-location h3{font-size:21px;letter-spacing:2px;margin:0 auto 0 0}
+.mail-location time{font-size:12px;color:#7b6454;letter-spacing:1px}
+.mail-ink p{font:16px/1.95 'Songti SC',SimSun,serif;white-space:pre-line;letter-spacing:.6px;margin:10px 0 9px;background:repeating-linear-gradient(transparent 0,transparent calc(1.95em - 1px),#d6cbb780 calc(1.95em - 1px),#d6cbb780 1.95em)}
+.postmark{margin:9px 0 7px auto;width:fit-content;letter-spacing:2px;border:3px double #b5553d;color:#ad4933;border-radius:50%;padding:7px 13px;font-size:13px;font-weight:600;transform:rotate(-7deg)}
+.mail-controls button{flex:auto;padding:8px 7px}
+.letter-panel .memory-kinds{display:flex;flex-wrap:wrap}
+@media(max-width:360px),(max-height:500px){
+  .mail-shade{padding-inline:5px}.mail-panel{padding:0 11px 12px;border-radius:14px}.mail-grid{gap:9px}
+  .mail-panel button,.mail-panel select{font-size:13px;padding-inline:9px}.mail-controls button{padding-inline:5px}.mail-ink{padding:10px 5px}
+}
+@media(min-width:740px) and (max-height:600px){
+  .mail-panel{width:min(95%,820px)}.mail-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .mail-paper{display:grid;grid-template-columns:1.25fr 1fr;align-items:center}.mail-ink{padding:5px 10px}.mail-ink p{font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes ashore{from{opacity:.15;transform:translateY(12px)}to{opacity:1;transform:none}}
+  @keyframes cape-arrives{from{transform:scale(1.085)}to{transform:none}}
+  @keyframes open-letter{from{opacity:.2;transform:translateY(22px) rotate(-2.5deg)}to{opacity:1;transform:none}}
+  @keyframes ebb{0%{transform:translateY(0)}100%{transform:translateY(-110%)}}
+  @keyframes mail-alert{0%,8%{opacity:0;transform:translateY(-10px)}15%,91%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-10px)}}
+  #connect-form,.arriving #coast,.arriving #log,.arriving footer{animation:ashore .52s ease-out backwards}
+  #connect-form .cover img{animation:cape-arrives 1.4s ease-out both}
+  .arriving #log{animation-delay:75ms}.arriving footer{animation-delay:125ms}
+  #app.arriving:before{content:'';position:absolute;inset:-24% -20% 0;z-index:7;background:linear-gradient(160deg,#fcf7e9,#aadfdf 84%,#faf9f1 85%);border-radius:0 0 51% 39%;pointer-events:none;animation:ebb .56s cubic-bezier(.58,.02,.18,1) forwards}
+  .mail-arrival{animation:mail-alert 5.5s ease both}
+  .mail-panel,.mail-paper{animation:open-letter .35s cubic-bezier(.25,.69,.28,1) both}
+  .mail-tile{transition:transform .2s ease}.mail-tile:hover{transform:translateY(-3px) rotate(-1deg)}
+}
+
+@media(min-width:740px) and (max-height:600px){
+ .mail-panel:has(.mail-paper){width:min(95%,780px);padding-bottom:10px}
+ .mail-paper{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 8px}
+ .mail-ink p{margin-block:4px}.mail-ink{padding-block:0}.postmark{margin-block:3px;padding:4px 10px}
+ .mail-scene{max-width:calc(var(--view) * 1.5 - 277.5px);justify-self:center;width:100%}.mail-scene img{max-height:calc(var(--view) - 185px);object-fit:contain;background:transparent}
+}
+
+.mail-scene{position:relative}.mail-scene img{cursor:zoom-in}
+.mail-panel .view-art,.mail-zoom button{position:absolute;right:8px;bottom:8px;color:white;background:#082d44aa;border:1px solid #fff6;font-weight:500;line-height:1.3;border-radius:24px;padding:7px 13px;min-height:34px;backdrop-filter:blur(6px)}
+.mail-panel .view-art{font-size:12px}
+.mail-zoom{position:absolute;inset:0;background:#061421f7;z-index:12;display:flex;align-items:center;justify-content:center}
+.mail-zoom img{width:100%;height:100%;object-fit:contain;cursor:zoom-out}
+.mail-zoom button{bottom:max(15px,var(--bottom));right:15px;min-height:44px;font-size:14px}
+
+/* 旅行票与返程信箱 */
+#invite-trip{position:absolute;right:11px;top:10px;z-index:4;min-height:34px;padding:6px 13px 6px 10px;color:#fff8ed;background:#123648ad;border:1px solid #ffffff70;backdrop-filter:blur(9px);border-radius:30px;font-size:13px;letter-spacing:.5px;font-weight:600}
+#invite-trip:before{content:'✈';font:16px/1 system-ui;display:inline-block;transform:rotate(-24deg);margin-right:6px}
+#sky.on-tour #sea-friend,#sky.on-tour #pet{visibility:hidden}
+#sky.on-tour #invite-trip{background:#fffaf0;color:#214d55;border-color:transparent}
+#sky.on-tour:after{content:'✈';position:absolute;right:12%;bottom:13%;color:white;font-size:36px;text-shadow:0 4px 12px #12334775;transform:rotate(-23deg);pointer-events:none}
+.mail-top h2{min-width:0;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.mail-top:has(button+h2) h2{flex:1}
+.trip-where,.trip-labels,.trip-home,.plan-more{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.trip-where b{font-size:15px}
+.mail-panel .trip-any{font-size:13px;padding:6px 11px;background:var(--panel);border:1px dashed var(--line);min-height:36px;border-radius:24px}
+.mail-panel .trip-any[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.trip-any[aria-pressed=true]:before{content:'✓  '}
+.trip-stations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:11px 0 17px}
+.mail-panel .station{min-width:0;position:relative;aspect-ratio:1.52;display:flex;align-items:flex-end;justify-content:space-between;gap:3px;border-radius:12px;padding:8px 10px;color:#fff;overflow:hidden;background:#1d5165;text-shadow:0 1px 4px #071b32aa}
+.station img,.station:after{content:'';position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.station:after{background:linear-gradient(transparent 32%,#021d2daa)}
+.station strong,.station small{position:relative;z-index:1;white-space:nowrap}
+.station strong{font-size:16px;letter-spacing:1px}.station small{font-size:11px;margin-bottom:2px;color:#fff8e9}
+.station[aria-pressed=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+.station[aria-pressed=true]:before{content:'✓';position:absolute;z-index:2;top:8px;right:8px;color:white;font-size:15px;background:#047879;border:2px solid white;border-radius:50%;width:22px;line-height:22px}
+.trip-line{margin-top:14px}
+.trip-line b{font-size:14px;display:block;margin-bottom:7px}
+.trip-choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.trip-choice button{min-width:0;padding:8px 2px;font-size:14px;background:var(--soft);color:var(--dim);border:1px solid transparent}
+.trip-choice button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent);font-weight:650}
+.trip-ticket{padding-top:13px;margin-top:16px;border-top:1px dashed var(--line)}
+.trip-note{font-size:12px;color:var(--dim);line-height:1.65}
+.trip-writer{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:0 0 5px;min-height:32px;overflow-wrap:anywhere}
+.trip-writer input{width:18px;height:18px;margin:0;accent-color:var(--mine)}
+.mail-panel .trip-go{margin-top:12px;width:100%;background:var(--mine);color:white;font-weight:650;letter-spacing:2px;min-height:48px;font-size:16px}
+.trip-go:after{content:' →';margin-left:4px}
+.mail-panel .plan-more,.mail-panel .trip-home{width:100%;text-align:left;flex-wrap:nowrap;margin:4px 0 15px;padding:14px 16px;background:var(--accent-soft);color:var(--accent)}
+.plan-more span{font-size:13px;letter-spacing:1px}
+.plan-more strong{font-size:16px}
+.mail-panel .trip-home{background:#fff4db;color:#974021;border:1px solid #efdabe}
+.trip-home strong,.trip-home small{display:block}
+.trip-home strong{font-size:17px;margin-bottom:3px;overflow-wrap:anywhere}.trip-home b{white-space:nowrap}
+.trip-inflight{background:#fcf8ed;box-shadow:0 8px 14px #0d334509;border:1px solid #e4dbca;color:#1c4448;border-radius:15px;margin:2px 0 19px;overflow:hidden}
+.trip-hero{position:relative}
+.trip-hero img{width:100%;aspect-ratio:1.7;display:block;object-fit:cover;object-position:50% 22%}
+.trip-place{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:17px 19px;color:white;background:linear-gradient(transparent 29%,#0b283bca);letter-spacing:1px}
+.trip-place small{font-size:13px}.trip-place strong{font-size:28px;letter-spacing:4px;line-height:1.3}
+.trip-meter{border-top:2px dashed #bfad91;padding:16px 16px 15px}
+.trip-meter time{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;color:#ad482f;font-weight:650}
+.trip-labels small{font-size:12px;color:#63706b}
+.trip-path{margin:23px 10px;position:relative;background:#daceb6;height:3px;border-radius:2px}
+.trip-path:before{content:'';display:block;height:3px;width:var(--done);background:#147f7e}
+.trip-path:after,.trip-path span{content:'';position:absolute;right:-3px;top:-3px;border:2px solid #378080;width:6px;height:6px;border-radius:50%;background:#fcf8ed}
+.trip-path span{right:auto;left:-5px;background:#378080}
+.trip-path i{position:absolute;top:1px;left:var(--done);transform:translate(-50%,-50%);font:24px/1 system-ui;color:#ae4d33;text-shadow:1px 1px #fff;z-index:1}
+.card-from{font-size:12px;letter-spacing:.4px;color:#7b6454;overflow-wrap:anywhere}
+.mail-paper:has(.card-from) .mail-ink p{overflow-wrap:anywhere}
+.mail-grid{margin-bottom:7px}.mail-fine{font-size:12px;color:var(--dim)}
+@media(prefers-reduced-motion:no-preference){.trip-path i{transition:left .8s linear}.trip-inflight,.trip-home{animation:ashore .38s ease backwards}}
+@media(max-width:360px){
+  #invite-trip{top:6px;right:7px;min-height:30px;padding:4px 8px;font-size:12px}
+  .mail-panel .station{padding:6px 7px}.station strong{font-size:14px}
+  .trip-choice button{padding-inline:2px;font-size:13px}.trip-meter{padding:12px 9px}.trip-labels strong{font-size:14px}
+  .mail-top h2{font-size:17px}
+}
+@media(min-width:740px) and (max-height:600px){
+  .booking{display:grid;grid-template-columns:1fr 1fr;gap:3px 20px;align-items:start}
+  .trip-where,.trip-stations{grid-column:1}.trip-stations{margin-top:2px;grid-row:2/5}
+  .trip-line,.trip-ticket{grid-column:2;margin:0}.trip-line:nth-child(3){grid-row:1/3}
+  .trip-line b{margin-bottom:3px}.trip-choice button{min-height:35px}
+  .trip-ticket{padding-top:5px}.mail-panel .trip-go{min-height:40px;margin-top:7px}
+  .trip-inflight{display:grid;grid-template-columns:40% 1fr;align-items:center;margin-bottom:8px}
+  .trip-meter{border-top:none}.trip-hero img{aspect-ratio:1.9}.trip-place strong{font-size:21px}
+  #invite-trip{top:5px;right:6px;min-height:29px;padding:4px 8px;font-size:12px}
+}
+.sealed-icon{font-size:24px;line-height:1;color:#b45232}
+.sealed-tile,.trip-hero.incognito{position:relative;width:100%;aspect-ratio:1.68;overflow:hidden;background:radial-gradient(ellipse at 90% 0,#559b99,transparent 65%),linear-gradient(145deg,#10395a,#116366);color:#f8e9c5}
+.sealed-tile{display:grid;place-items:center;font-size:41px;aspect-ratio:1.5}
+.trip-hero.incognito:before{content:'';position:absolute;width:89%;height:48%;top:18%;left:-9%;transform:rotate(-16deg);border-radius:50%;border-top:2px dashed #fff6d885}
+.trip-hero.incognito:after{content:'✈';position:absolute;left:48%;top:6%;transform:rotate(18deg);font-size:28px;color:#fff6d8}
+.tour-seal{position:absolute;top:19%;right:6%;width:28%;aspect-ratio:1;display:grid;place-content:center;text-align:center;border:4px double #fff4d3b0;color:#fff4d3;transform:rotate(13deg);border-radius:50%;z-index:1}
+.tour-seal b{font:600 35px/1 serif;padding-left:8px}.tour-seal small{font-size:12px;letter-spacing:1px}
+@media(max-width:360px){.trip-place strong{font-size:22px}.tour-seal small{font-size:10px}}
+
+@media(min-width:740px) and (max-height:600px){
+  .booking{align-content:start;grid-template-rows:auto auto auto 1fr}
+  .booking .trip-stations{align-items:center;margin-bottom:2px;gap:8px}
+  .booking .station{max-height:min(120px,calc((var(--view) - 156px)/2));width:100%}
+  .booking .trip-line{padding-bottom:6px}
+  .trip-hero.incognito{aspect-ratio:1.9}
+}
+@media(max-height:350px){.booking .station{max-height:none}}
+
+/* 六册旅行手账 */
+.trip-map{min-width:0;grid-column:1}
+.region-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:7px 0;gap:1px;border-radius:12px;padding:3px;background:var(--accent-soft)}
+.mail-panel .region-nav button{padding:5px 0;min-width:0;font-size:13px;background:none;white-space:nowrap;min-height:34px;border-radius:9px;color:var(--accent)}
+.mail-panel .region-nav [aria-pressed=true]{background:var(--panel);box-shadow:0 2px 6px #1246591a;font-weight:bold}
+.secret-stop,.missing-stamp{display:grid;place-content:center;text-align:center;gap:7px;border:1px dashed #a88e5c88;border-radius:12px;color:#88642e;background:repeating-linear-gradient(130deg,#fff7e6,#fff7e6 6px,#fcf1db 6px,#fcf1db 8px)}
+.secret-stop small{font-size:12px}.trip-writer+.trip-writer{margin-top:6px}
+.ticket-gold,.travel-gift{background:#fff0d3;color:#785728;border-radius:6px;padding:6px 9px}
+.travel-gift{font-size:13px;display:inline-block;margin-bottom:8px}
+.mail-tabs .open-journal{color:var(--accent);font-weight:bold}
+.field-book{border-radius:4px 15px 15px 4px;border-left:6px double #cabb97;padding:12px;color:#254858;background:linear-gradient(90deg,#e9dec5,transparent 5%),repeating-linear-gradient(0deg,#537a7d0d,#537a7d0d 1px,transparent 1px,transparent 22px),#fff9eb;box-shadow:inset 0 -3px #d7c7a3,0 6px 18px #102f4120;transform-origin:left center}
+@media(prefers-reduced-motion:no-preference){.field-book{animation:folio-in .32s ease-out}@keyframes folio-in{from{opacity:.5;transform:perspective(800px) rotateY(-32deg)}}}
+.folio{display:flex;justify-content:space-between;align-items:center;font:13px Georgia,serif;color:#886440;padding:6px 2px}
+.folio b{color:#244553;letter-spacing:2px;font-size:18px}
+.mail-panel .folio button{color:#175c5c;background:none;padding:8px 3px;font-size:14px}
+.stamps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;padding:14px 0;border-block:1px dashed #b0997488;margin:5px 0}
+.mail-panel .stamp-slot{position:relative;min-width:0;padding:6px;background:#fffef8;border:1px solid #cebc914d;border-radius:2px;box-shadow:0 2px 6px #3f30161a;display:grid;gap:4px;color:#244553;text-align:center;transform:rotate(-1.5deg);font-size:14px}
+.mail-panel .stamp-slot:nth-child(even){transform:rotate(1.5deg)}
+.stamp-slot img,.missing-stamp{width:100%;aspect-ratio:1.8;object-fit:cover;border-radius:0}
+.missing-stamp{font-size:25px;color:#bc9d67}.stamp-slot small{color:#986746;font-size:12px}
+.stamp-count{position:absolute;right:3px;top:4px;font:700 11px Georgia;transform:rotate(18deg);border:3px double #b95036;background:#fff1dfda;color:#903d27;border-radius:50%;padding:12px 3px}
+.letter-scenery{max-width:110px;border:0;border-radius:8px;color:var(--accent);background:var(--accent-soft);font:inherit}
+@media(max-width:365px){.mail-panel .station{flex-direction:column;justify-content:flex-end;gap:0;align-items:start}.mail-tabs{gap:2px}.mail-panel .mail-tabs button{font-size:13px;padding:6px}.secret-stop small{font-size:11px}}
+@media(min-width:640px) and (max-height:550px){.booking .trip-map{grid-row:2/6}.booking .trip-stations{grid-template-columns:repeat(3,minmax(0,1fr))}.booking .station{flex-direction:column;align-items:start;justify-content:end;gap:0}.booking .station strong{font-size:13px}.booking .station small{display:none}.secret-stop{font-size:11px;gap:2px;aspect-ratio:1.52;width:100%}.secret-stop small{font-size:10px}.stamps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.waypoints{display:flex;overflow-x:auto;gap:10px;padding:10px}.waypoints figure{flex:0 0 54%;margin:0;background:#fff;padding:6px;color:#164256;font-size:12px}.waypoints img{width:100%;display:block;margin-bottom:6px}.mail-panel .region-nav{display:flex;overflow-x:auto}.mail-panel .region-nav button{flex:0 0 16%}
+
+.t-volumes{border:0;color:var(--accent);background:transparent;font:600 14px/1.4 system-ui;max-width:58%;height:38px}

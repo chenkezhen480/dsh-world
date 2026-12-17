@@ -44,7 +44,12 @@ try {
 }
 let Schema
 try {
-  const loaded = pluginRequire('schemastery')
+  let loaded
+  try {
+    loaded = pluginRequire('@deepseek-ai/schemastery')
+  } catch {
+    loaded = pluginRequire('schemastery')
+  }
   Schema = loaded?.default ?? loaded
 } catch {
   Schema = undefined
@@ -132,8 +137,35 @@ export function apply(ctx, config = {}) {
   function pageText() {
     const file = join(pluginDir, 'web', 'page.html')
     try {
-      const mtime = statSync(file).mtimeMs
-      if (mtime !== pageCache.at) pageCache = { at: mtime, text: readFileSync(file, 'utf8') }
+      const parts = {
+        AN_WORLD_STATUS: 'world-status.js',
+        AN_JOURNAL: 'journal.js',
+        AN_JOURNAL_VIEW: 'journal-view.js',
+        AN_JOURNAL_STYLE: 'journal.css',
+        AN_CHAT_TOOLS: 'chat-tools.js', AN_CHAT_CSS: 'chat-tools.css',
+        AN_SHORE_CSS: 'shore.css', AN_COAST_CSS: 'coast.css', AN_POST_CSS: 'post.css',
+        AN_COMPANION_CSS: 'companion.css', AN_TIDE_CSS: 'tide.css',
+        AN_COAST: 'coast.js', AN_PORTRAIT: 'portrait.js', AN_MAP: 'voyage-map.js',
+        AN_JOURNEY_STORE: 'journey-store.js', AN_POST: 'post.js', AN_ART: 'art.js',
+        AN_TIDE: 'tide.js', AN_COMPANION: 'companion.js', AN_KIT: 'companion-kit.js',
+        AN_ATLAS: 'atlas.json', AN_WHALE: 'bobo.glb',
+      }
+      const web = name => join(pluginDir, 'web', name)
+      const hasPet = existsSync(web('pet/idle/000.webp'))
+      const optional = new Set(['companion-kit.js', 'atlas.json', 'bobo.glb'])
+      const stamp = path => existsSync(path) ? statSync(path).mtimeMs : 'absent'
+      const optionalText = (name, fallback) => existsSync(web(name)) ? readFileSync(web(name), 'utf8') : fallback
+      const mtime = hasPet + ':' + [file, ...Object.values(parts).map(web)].map(stamp).join(':')
+      if (mtime !== pageCache.at) {
+        const text = readFileSync(file, 'utf8')
+          .replace('/* AN_HAS_PET */false', String(hasPet))
+          .replace(/\/\* (AN_[A-Z_]+) \*\//g,
+            (mark, name) => Object.prototype.hasOwnProperty.call(parts, name)
+              ? optional.has(parts[name]) ? optionalText(parts[name], '') : readFileSync(web(parts[name]), 'utf8') : mark)
+          .replaceAll('/* AN_WHALE */', () => existsSync(web(parts.AN_WHALE)) ? readFileSync(web(parts.AN_WHALE)).toString('base64') : '')
+          .replace('/* AN_ATLAS */null', () => optionalText(parts.AN_ATLAS, '{}').trim())
+        pageCache = { at: mtime, text }
+      }
       return pageCache.text
     } catch {
       return '<!doctype html><meta charset="utf-8"><body style="background:#0b1018;color:#d6e2ef;font:15px sans-serif;padding:24px">页面文件读不出来：web/page.html</body>'
@@ -348,12 +380,16 @@ export function apply(ctx, config = {}) {
       if (receipt.raw === raw) return receipt
       throw Object.assign(new Error('这条发送编号已用于另一条消息'), { status: 409 })
     }
+    const text = memeToSpeech(raw)
+    if (Array.from(text).length > 2000) {
+      throw Object.assign(new Error('每条最多 2000 字，请精简后再发送'), { status: 413 })
+    }
     if (lane.queue.length >= MAX_QUEUE_PER_WORLD) {
       throw Object.assign(new Error('排队的消息太多了（' + MAX_QUEUE_PER_WORLD + ' 条），等她回完再发'), { status: 429 })
     }
     // id 带上世界前缀：两个世界的 seq 各自从 1 开始，不加会撞
     const id = `${wid}-${++lane.seq}-${Date.now().toString(36)}`
-    const job = { id, raw, clientId, text: memeToSpeech(raw), status: 'queued', at: Date.now(), busy: false, world: wid }
+    const job = { id, raw, clientId, text, status: 'queued', at: Date.now(), busy: false, world: wid }
     jobs.set(id, job)
     if (clientId) lane.receipts.set(clientId, job)
     lane.queue.push(job)
