@@ -20,7 +20,7 @@ export interface CfcSwitchSettings {
   configuredOverride: boolean;
 }
 
-interface WorldSettings { running: boolean; anEnabled?: boolean; anManagement?: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -73,8 +73,6 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(typeof stored?.wechatEnabled === 'boolean' ? { wechatEnabled: stored.wechatEnabled } : {}),
     ...(typeof stored?.qqEnabled === 'boolean' ? { qqEnabled: stored.qqEnabled } : {}),
     ...(validBalconyPort(stored?.balconyPort) ? { balconyPort: stored.balconyPort } : {}),
-    ...(stored?.anEnabled === true ? { anEnabled: true } : {}),
-    ...(stored?.anManagement === true ? { anManagement: true } : {}),
     ...(typeof stored?.computerEnabled === 'boolean' ? { computerEnabled: stored.computerEnabled } : {}),
     ...(typeof stored?.desktopEnabled === 'boolean' ? { desktopEnabled: stored.desktopEnabled } : {}),
     ...(typeof stored?.cottageEnabled === 'boolean' ? { cottageEnabled: stored.cottageEnabled } : {}),
@@ -216,10 +214,6 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     setBalconyPort(port: number): void {
       if (!validBalconyPort(port)) throw new Error('阳台端口必须为 0-65535 的整数');
       save({ ...settings, balconyPort: port });
-    },
-    anAccess: () => ({ enabled: settings.anEnabled === true, management: settings.anManagement === true }),
-    setAnAccess(next: { enabled: boolean; management: boolean }): void {
-      save({ ...settings, anEnabled: next.enabled, anManagement: next.management });
     },
     setModules(next: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
       const { listenEnabled, wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
