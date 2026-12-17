@@ -20,6 +20,7 @@ import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTra
 import { createElsewhere } from '../src/elsewhere.ts';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
+import { MAX_MESSAGE_CHARS, planReply } from '../src/ecosystem/qq-native/replies.ts';
 import { createNativeBridge } from '../src/ecosystem/qq-native/native-bridge.ts';
 import { WebSocket, WebSocketServer } from 'ws';
 import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
@@ -402,7 +403,10 @@ test('她把聊天记录原样念了一遍、没说别的：不往群里发，�
   assert.match(channel.status().lastError!, /过滤后仍没有能发的正文/);
   // 每句各问一次、提醒一次：第二句的第一次请求是第三个。
   assert.equal(requests.length, 4);
-  const recalls = (JSON.parse(requests[2]!) as { source?: { kind?: string } }[]).filter(message => message.source?.kind === 'dsh-world-channel-context');
+  const recalls = (JSON.parse(requests[2]!) as { source?: { kind?: string }; content?: Array<{ text?: string }> }[])
+    .filter(message => message.source?.kind === 'dsh-world-channel-context')
+    .flatMap(message => (message.content ?? []).map(block => block.text ?? ''))
+    .filter(text => text.includes('聊天记录'));
   assert.deepEqual(recalls, [], 'her echo did not go back into the chat context as something she said, so the next ask recalls none of it');
 });
 
@@ -641,8 +645,9 @@ test('她回过的话记成她自己说的：下一轮的上下文里那几句�
   wire.emitGroup(incoming({ ...at, messageId: '8102', text: '@大肥鱼 刚才聊到哪了' }));
   await settle(600);
 
-  assert.equal(injected.length, 1, '第二条进群消息带上了上下文');
-  assert.match(injected[0], /"role":"assistant"/, '她说过的那句是 assistant，不是对方说的');
+  const historyRecalls = injected.filter(text => text.includes('聊天记录'));
+  assert.equal(historyRecalls.length, 1, '第二条进群消息带上了上下文');
+  assert.match(historyRecalls[0]!, /"role":"assistant"/, '她说过的那句是 assistant，不是对方说的');
 });
 
 test('阳台等待空闲期间移出工作区，不再注入上下文或敲门消息', async t => {
@@ -750,7 +755,6 @@ test('阳台：外面递一句话进来，她把原话吐回那条线；口令�
   assert.match(status.line, /DSH_QQ_BRIDGE_TOKEN=/);
   ws.close();
 });
-
 
 test('阳台：口令写在 URL 里时，对面再发 hello 也收得到 ready', async t => {
   const { ctx, cleanup } = await hostFixture(t, () => textResponse('嗯。'));
@@ -1041,4 +1045,60 @@ test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进�
   assert.doesNotMatch(recallText, /第二句独立话/);
 
   ws.close();
+});
+
+test('[[quote]] 把引用挂到第一条消息头上；不带 id 时留空串，等发送时再补', () => {
+  const plan = planReply('好的，我看一下\n\n[[quote]]\n\n收到啦');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '好的，我看一下' }]);
+  assert.equal(plan.messages[1], '收到啦');
+});
+
+test('指定引用仍然使用已有的 [[reply:id]]', () => {
+  const plan = planReply('[[reply:123456]]我回你这条');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '123456' }, { type: 'text', text: '我回你这条' }]);
+});
+
+test('只有 [[quote]] 没有正文时不凑出一条只有引用的空消息', () => {
+  const plan = planReply('[[quote]]');
+  assert.deepEqual(plan.messages, []);
+});
+
+test('一句里写两次 [[quote]] 也只引用一次', () => {
+  const plan = planReply('[[quote]]\n\n[[quote]]两遍');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '两遍' }]);
+});
+
+test('代码块里的 [[quote]] 原样留着，不当标记解析', () => {
+  const plan = planReply('看这段：\n\n```\n[[quote]] 不该被解析\n```\n\n[[quote]]真的引用');
+  const flat = JSON.stringify(plan.messages);
+  assert.match(flat, /不该被解析/, '代码块内容保留');
+  const quoted = plan.messages.filter(m => Array.isArray(m) && m.some(p => p.type === 'reply'));
+  assert.equal(quoted.length, 1, '只有真正那条带引用');
+});
+
+test('[[quote]] 和图片标记能同段共存，引用排在段首', () => {
+  const plan = planReply('[[quote]][[img:C:\\a\\b.jpg]]看图');
+  assert.deepEqual(plan.messages[0], [
+    { type: 'reply', id: '' },
+    { type: 'image', file: 'C:\\a\\b.jpg' },
+    { type: 'text', text: '看图' },
+  ]);
+});
+
+test('没写 [[quote]] 的回复完全不受影响', () => {
+  const plan = planReply('没有标记的回复\n\n第二段');
+  assert.deepEqual(plan.messages, ['没有标记的回复', '第二段']);
+});
+
+test('[[quote]] 与 [[reply:999]] 同段时不产生重复 reply 段，超长首段拆条后仍只在第一条带引用', () => {
+  const dup = planReply('[[quote]][[reply:999]]指定优先');
+  assert.deepEqual(dup.messages[0], [{ type: 'reply', id: '999' }, { type: 'text', text: '指定优先' }]);
+
+  const long = Array.from({ length: 120 }, (_, i) => `第${i}行：超长文本首段拆条测试。`).join('\n');
+  assert.ok(Array.from(long).length > MAX_MESSAGE_CHARS);
+  const splitQuoted = planReply(`[[quote]]${long}`);
+  assert.ok(splitQuoted.messages.length >= 2);
+  assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.type, 'reply');
+  assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.id, '');
+  assert.equal(typeof splitQuoted.messages[1], 'string');
 });
