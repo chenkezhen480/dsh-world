@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const repoRoot = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const coreRoot = join(repoRoot, 'packages', 'core');
@@ -62,5 +63,52 @@ test('packages/core/package.json stays lean with zero channel dependencies or he
     join(coreRoot, 'cordis.patch.yml'),
   ]) {
     assert.ok(existsSync(required), `missing required core asset: ${relative(coreRoot, required)}`);
+  }
+});
+
+test('packages/core/client/index.js registers dsh-world-core with only the 7 core console tabs and no cottage slots', () => {
+  const clientFile = join(coreRoot, 'client', 'index.js');
+  assert.ok(existsSync(clientFile), 'packages/core/client/index.js must be built');
+  const source = readFileSync(clientFile, 'utf8');
+  let loaded: { id: string; factory: (require: (name: string) => unknown) => { inject: string[]; apply(ctx: unknown): void; __test(id: string): { View: unknown } } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (value: unknown) => [typeof value === 'function' ? (value as () => unknown)() : value, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, {
+    fetch: async () => { throw new Error('unexpected fetch'); },
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+  });
+  assert.equal(loaded?.id, 'dsh-world-core');
+  const plugin = loaded!.factory(name => { assert.equal(name, 'react'); return react; });
+  const registered: { meta: Record<string, unknown> }[] = [];
+  plugin.apply({
+    slots: {
+      inject: (_name: string, register: () => unknown) => register(),
+      register: (meta: Record<string, unknown>) => { registered.push({ meta }); return () => {}; },
+    },
+  });
+  assert.deepEqual(registered.map(item => item.meta.id), ['world-console'], 'core client registers only settings world-console slot');
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join(' ');
+    if (typeof node !== 'object') return String(node);
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const view = text(react.createElement(plugin.__test('solo').View, {
+    snap: { worldId: 'solo', timeZone: 'UTC', now: '2026-12-18T00:00:00.000Z', running: false, name: '小核', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
+    error: null,
+    tick: 0,
+    refresh: () => {},
+  }));
+  for (const coreTab of ['概览', '人设', '世界提示词', '记录', '档案', '相册', 'VA-CfC']) {
+    assert.ok(view.includes(coreTab), `core console must include tab: ${coreTab}`);
+  }
+  for (const excluded of ['小屋', 'QQ', '微信', '手机端', '我的电脑', '信箱', '阳台']) {
+    assert.ok(!view.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
   }
 });
