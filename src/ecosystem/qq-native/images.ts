@@ -9,8 +9,8 @@ export const MAX_BATCH_IMAGES = 4;
 /** Pictures of one batch that are fetched and kept: QQ's links expire, so one not fetched on arrival is gone. */
 export const MAX_KEPT_IMAGES = 12;
 const DOWNLOAD_TIMEOUT_MS = 10_000;
-// QQ's own image hosts: the CDN behind get_image (multimedia.nt.qq.com.cn) and the sticker shop (gxh.vip.qq.com) (#44).
-const QQ_IMAGE_DOMAINS = ['qq.com', 'qq.com.cn'];
+// QQ's own image hosts: the CDN behind get_image (multimedia.nt.qq.com.cn, gchat.qpic.cn) and the sticker shop (gxh.vip.qq.com) (#44, #173).
+const QQ_IMAGE_DOMAINS = ['qq.com', 'qq.com.cn', 'qpic.cn'];
 
 /** One image segment as QQ sent it: the id get_image takes, and the link some images (shop stickers, animated ones) carry instead. */
 export interface QqImageSegment { file: unknown; url: unknown }
@@ -19,8 +19,13 @@ export interface QqImage extends QqImageSegment { identity: SpeakerIdentity }
 const onQqHost = (url: URL) => QQ_IMAGE_DOMAINS.some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
 
 async function downloadImage(link: string, limits: ImageAttachmentLimits) {
-  const url = new URL(link);
-  if (url.protocol !== 'https:' || url.port || !onQqHost(url) || url.username || url.password) throw new Error('QQ 图片链接不受支持');
+  let url: URL;
+  try { url = new URL(link); } catch { throw new Error('QQ 图片链接格式无效'); }
+  const originalProtocol = url.protocol;
+  if (url.protocol === 'http:') url.protocol = 'https:';
+  if (url.protocol !== 'https:' || url.port || !onQqHost(url) || url.username || url.password) {
+    throw new Error(`QQ 图片链接不受支持（protocol=${originalProtocol}, host=${url.hostname}${url.port ? `:${url.port}` : ''}）`);
+  }
   const controller = new AbortController();
   try {
     const response = await fetch(url, {
@@ -29,7 +34,9 @@ async function downloadImage(link: string, limits: ImageAttachmentLimits) {
     });
     const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
     const mediaType = limits.mediaTypes.find(type => type === contentType);
-    if (!response.ok || !response.body || !mediaType) throw new Error('QQ 图片响应无效');
+    if (!response.ok || !response.body || !mediaType) {
+      throw new Error(`QQ 图片响应无效（host=${url.hostname}, status=${response.status}, content-type=${contentType ?? 'none'}）`);
+    }
     if (Number(response.headers.get('content-length')) > limits.maxImageBytes) throw new Error('QQ 图片超过大小限制');
     const chunks: Uint8Array[] = [];
     let bytes = 0;
@@ -52,11 +59,19 @@ async function fetchQqImage({ file, url }: QqImageSegment, limits: ImageAttachme
   });
 }
 
-export async function admitQqImages(ctx: Context, images: readonly QqImage[], getImage?: (file: string) => Promise<string>): Promise<ContentBlock[]> {
+export async function admitQqImages(
+  ctx: Context,
+  images: readonly QqImage[],
+  getImage?: (file: string) => Promise<string>,
+  warn?: (message: string) => void,
+): Promise<ContentBlock[]> {
   if (!images.length) return [];
   const unavailable: ContentBlock = { type: 'text', text: '本次有 QQ 图片未能读取，请勿假装看过。' };
   const store = ctx.get('attachments') as AttachmentStore | undefined;
   if (!store) return [unavailable];
+  const logWarn = warn ?? ((message: string) => {
+    (ctx as { logger?: { warn?: (m: string) => void } }).logger?.warn?.(message);
+  });
 
   const limits = store.imageLimits;
   const selected = images.slice(0, MAX_KEPT_IMAGES), shownMax = Math.min(MAX_BATCH_IMAGES, limits.maxImagesPerMessage);
@@ -66,7 +81,10 @@ export async function admitQqImages(ctx: Context, images: readonly QqImage[], ge
   let remainingBytes = limits.maxMessageImageBytes;
   let saved = 0, shown = 0;
   for (const [index, result] of downloads.entries()) {
-    if (result.status === 'rejected') continue;
+    if (result.status === 'rejected') {
+      logWarn(`QQ 图片下载失败（第 ${index + 1}/${selected.length} 张）：${result.reason instanceof Error ? result.reason.message : String(result.reason)}`);
+      continue;
+    }
     try {
       const [attachment] = await keepImages(store, [result.value]);
       if (!attachment) continue;
@@ -77,7 +95,10 @@ export async function admitQqImages(ctx: Context, images: readonly QqImage[], ge
       content.push(...shownImage(`下面是本次收到的第 ${index + 1} 张 QQ 图片，来源：${JSON.stringify({ messageId: platformMessageId, speakerId, speakerName })}。`, attachment));
       remainingBytes -= result.value.data.byteLength;
       shown++;
-    } catch { /* 一张无法保存时仍交付同批的其他图片和文字。 */ }
+    } catch (error) {
+      /* 一张无法保存时仍交付同批的其他图片和文字。 */
+      logWarn(`QQ 图片保存失败（第 ${index + 1}/${selected.length} 张）：${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   content.push(...keptLines(`这次还有 ${kept.length} 张 QQ 图片存下了，没有直接附上：`, kept));
   if (saved < images.length) content.push(unavailable);

@@ -1193,7 +1193,7 @@ export function createQqNativeModule(deps: {
       const acknowledge = presence.acknowledge(kind, identity.conversationId);
       const quoteSource = gathered.findLast(item => item.quoteId)?.quoteId;
       const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
-        ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
+        ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client), message => deps.logger.warn(message))
         : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString(), Boolean(quoteSource));
       asked = true;
       acknowledge();

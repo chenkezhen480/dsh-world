@@ -55,3 +55,42 @@ test('get_image stays first, and links outside QQ hosts are never fetched', asyn
   assert.equal(saved.length, 1);
   assert.ok(content.some(block => block.type === 'text' && block.text.includes('未能读取')));
 });
+
+test('http://gchat.qpic.cn 自动升级为 https 并放行下载，同时拒绝仿冒域名/非默认端口并记录脱敏日志 (#173)', async t => {
+  const fetched: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    fetched.push(url.href);
+    if (url.hostname === 'c2cpicdw.qpic.cn') {
+      return new Response('nope', { status: 403, headers: { 'content-type': 'text/plain' } });
+    }
+    return new Response(gif, { headers: { 'content-type': 'image/gif' } });
+  });
+  const warnings: string[] = [];
+  const { ctx, saved } = storeCtx();
+  const content = await admitQqImages(ctx, [
+    { file: 'pic1.png', url: undefined, identity },
+    { file: undefined, url: 'http://gchat.qpic.cn/gchatpic_new/2/3/0?term=255&rkey=secret2', identity },
+    { file: undefined, url: 'https://evilqpic.cn/x.gif?rkey=secret3', identity },
+    { file: undefined, url: 'https://qpic.cn.example.net/x.gif?rkey=secret4', identity },
+    { file: undefined, url: 'http://gchat.qpic.cn:8080/x.gif?rkey=secret5', identity },
+    { file: undefined, url: 'ftp://gchat.qpic.cn/x.gif?rkey=secret6', identity },
+    { file: undefined, url: 'https://c2cpicdw.qpic.cn/fail.gif?rkey=secret7', identity },
+  ], async () => 'http://gchat.qpic.cn/gchatpic_new/1/2/0?term=255&rkey=secret1', msg => warnings.push(msg));
+
+  assert.deepEqual(fetched, [
+    'https://gchat.qpic.cn/gchatpic_new/1/2/0?term=255&rkey=secret1',
+    'https://gchat.qpic.cn/gchatpic_new/2/3/0?term=255&rkey=secret2',
+    'https://c2cpicdw.qpic.cn/fail.gif?rkey=secret7',
+  ]);
+  assert.equal(saved.length, 2);
+  assert.equal(content.filter(block => block.type === 'image').length, 2);
+  assert.ok(content.some(block => block.type === 'text' && block.text.includes('未能读取')));
+  assert.equal(warnings.length, 5);
+  assert.ok(warnings.some(w => w.includes('evilqpic.cn')));
+  assert.ok(warnings.some(w => w.includes('gchat.qpic.cn:8080')));
+  assert.ok(warnings.some(w => w.includes('protocol=ftp:')));
+  assert.ok(warnings.some(w => w.includes('status=403') && w.includes('content-type=text/plain')));
+  for (const w of warnings) {
+    assert.ok(!w.includes('secret'), `warning leaked query secret: ${w}`);
+  }
+});
