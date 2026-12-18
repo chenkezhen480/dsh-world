@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCfcSdk } from '../src/cfc/sdk.ts';
+import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
 
 const start = '2026-12-14T15:00:00+08:00';
 const followup = '2026-12-14T15:15:00+08:00';

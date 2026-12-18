@@ -5,9 +5,9 @@ import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-a
 import { SessionId, type Session } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createElsewhere, ELSEWHERE_HEADER, type ElsewhereNews } from '../src/elsewhere.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
+import { createElsewhere, ELSEWHERE_HEADER, type ElsewhereNews } from 'dsh-world-core/internal/elsewhere';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const user = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
@@ -124,7 +124,7 @@ test('warm sessions append newly archived turns from other sessions at step 1 wi
   hostTime(ctx);
   ctx.tools.register(defineTool({ name: 'noop', description: 'test', parameters: {}, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => 'ok' }));
   const store = createArchiveStore({ ...config, root });
-  const { createMemory } = await import('../src/memory.ts');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: root }, visible: () => true });
   const elsewhere = createElsewhere();
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', elsewhere, memory });
@@ -215,7 +215,7 @@ test('history delta caps burst turns, skips backfilled old records, respects arc
     yield* textResponse('好');
   });
   const store = createArchiveStore({ ...config, root });
-  const { createMemory } = await import('../src/memory.ts');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: root }, visible: () => true });
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home', memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));

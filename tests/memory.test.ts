@@ -3,8 +3,8 @@ import test from 'node:test';
 import { appendFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory, MemoryError, readStable, type MemoryDeps } from '../src/memory.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory, MemoryError, readStable, type MemoryDeps } from 'dsh-world-core/internal/memory';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext, visible: (id: string) => boolean = () => true) {

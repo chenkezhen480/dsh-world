@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createWechatReading } from '../src/ecosystem/wechat/reading.ts';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerId: 'wechat:bot', conversationId: 'family@chatroom', conversationType: 'group', conversationName: '家人' });

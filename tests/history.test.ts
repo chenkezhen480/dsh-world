@@ -3,8 +3,8 @@ import test from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createArchiveStore } from '../src/store.ts';
-import { createHistory, renderHistory, excludePresentMessages } from '../src/history.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createHistory, renderHistory, excludePresentMessages } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {

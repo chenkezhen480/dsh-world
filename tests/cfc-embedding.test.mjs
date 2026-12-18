@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createQwenEmbedding } from '../src/cfc/embedding.ts';
+import { createQwenEmbedding } from 'dsh-world-core/internal/cfc/embedding';
 
 const pythonPath = process.platform === 'win32' ? 'python' : 'python3';
 const python = spawnSync(pythonPath, ['--version']).status === 0;
@@ -45,7 +45,7 @@ test('world stop and timeout interrupt the encoder instead of waiting for it', {
 });
 
 test('token budget clips only Prev, retokenizes without losing Curr, and rejects an impossible budget', { skip: !python }, () => {
-  const worker = fileURLToPath(new URL('../assets/cfc/qwen-embedding.py', import.meta.url));
+  const worker = fileURLToPath(new URL('../packages/core/assets/cfc/qwen-embedding.py', import.meta.url));
   const fixture = fileURLToPath(new URL('./fixtures/cfc-qwen-budget.py', import.meta.url));
   const result = spawnSync(pythonPath, ['-B', fixture, worker], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);

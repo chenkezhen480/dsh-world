@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AttachmentId, type AttachmentStore, type ImageAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
-import { imagePlaceholder, keptLines, placeholderImage, shortenArchivedImages, storedImage } from '../src/images.ts';
-import { visibleText } from '../src/archive.ts';
-import { memoryTools } from '../src/memoryTools.ts';
+import { imagePlaceholder, keptLines, placeholderImage, shortenArchivedImages, storedImage } from 'dsh-world-core/internal/images';
+import { visibleText } from 'dsh-world-core/internal/archive';
+import { memoryTools } from 'dsh-world-core/internal/memoryTools';
 import { admitQqImages } from '../src/ecosystem/qq-native/images.ts';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
-import type { MemoryService } from '../src/memory.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { MemoryService } from 'dsh-world-core/internal/memory';
 
 const id = (n: number) => AttachmentId(`sha256:${String(n).padStart(64, '0')}`);
 const REF: ImageAttachmentRef = { attachmentId: id(7), mediaType: 'image/jpeg', width: 180, height: 176, bytes: 10022, name: '猫.webp' };

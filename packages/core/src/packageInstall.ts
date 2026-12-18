@@ -103,8 +103,8 @@ async function moveIfPresent(from: string, to: string): Promise<boolean> {
  * `label` names the package for the partner. `needsRestart()`: this process installed it, so code imported from it only
  * loads after a restart (files read from disk on each request, like the room page, do not wait for one).
  */
-export function createPackageInstaller(deps: { name: string; label: string; available(): boolean; profile(): ProfileContext | undefined; signal: AbortSignal; loadHost?: () => Promise<HostInstaller> }) {
-  const range = peerRange(deps.name);
+export function createPackageInstaller(deps: { name: string; label: string; range?: string; peers?: Record<string, string>; available(): boolean; profile(): ProfileContext | undefined; signal: AbortSignal; loadHost?: () => Promise<HostInstaller> }) {
+  const range = deps.range ?? peerRange(deps.name, deps.peers);
   // A space only where the label meets Chinese with a Latin letter: 安装 SnowLuma SDK, 安装小屋.
   const lead = /^[A-Za-z]/.test(deps.label) ? ' ' : '', tail = /[A-Za-z]$/.test(deps.label) ? ' ' : '';
   const manual = `${lead}${deps.label}（${deps.name}）`;

@@ -3,7 +3,7 @@ import { formatLocalTime } from './timeContext.ts';
 import type { ArchiveCursor, ArchiveReader, ConversationRecord, ConversationTurn } from './types.ts';
 import { homeTitle, type WorldNames } from './worldPrompt.ts';
 import { replyWords } from './channelDelivery.ts';
-import { appName, chatLabel, chatName } from './ecosystem/shared/identity.ts';
+import { appName, chatLabel, chatName } from './channelIdentity.ts';
 
 const pageSize = 128;
 function newestFirst(a: ConversationTurn, b: ConversationTurn): number {

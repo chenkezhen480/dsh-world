@@ -1,7 +1,7 @@
-import { errorText, type Faults } from '../faults.ts';
+import { errorText, type Faults } from 'dsh-world-core/internal/faults';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { createListenModule as builtin } from './listen_song/index.ts';
-import type { WorldConfig } from '../types.ts';
+import type { WorldConfig } from 'dsh-world-core/internal/types';
 import type { Run } from './listen_song/backend.ts';
 
 interface Options {
@@ -76,5 +76,5 @@ export function createSenses(deps: Options & { enabled(): boolean; faults: Fault
     }),
   };
 }
-export { createCfcInstaller, type CfcEnvSnapshot, type CfcInstaller } from './cfc/installer.ts';
-export { createWorldCfcController, type CfcSnapshotView } from './cfc/controller.ts';
+export { createCfcInstaller, type CfcEnvSnapshot, type CfcInstaller } from 'dsh-world-core/internal/senses/cfc/installer';
+export { createWorldCfcController, type CfcSnapshotView } from 'dsh-world-core/internal/senses/cfc/controller';

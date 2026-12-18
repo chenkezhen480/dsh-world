@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createComputerModule, moduleLimits } from '../src/ecosystem/computer/index.ts';
 
 test('the module offers her tools, keeps its tool list as she learns, and reports its state', async t => {

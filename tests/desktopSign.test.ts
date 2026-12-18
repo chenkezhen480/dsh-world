@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createDesktop, STOPPED } from '../src/ecosystem/computer/desktop/desktop.ts';
 import { createComputerModule } from '../src/ecosystem/computer/index.ts';
 

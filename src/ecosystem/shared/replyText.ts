@@ -1,5 +1,5 @@
-import { IDENTITY_HEADER_LINE } from './identity.ts';
-import { isTimeNotice } from '../../timeContext.ts';
+import { IDENTITY_HEADER_LINE } from 'dsh-world-core/internal/channelIdentity';
+import { isTimeNotice } from 'dsh-world-core/internal/timeContext';
 
 export const INVISIBLE_ONLY = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
 

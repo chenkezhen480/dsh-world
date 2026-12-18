@@ -3,10 +3,10 @@ import { readFileSync, rmSync } from 'node:fs';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
-import { speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import { writePrivateFile } from '../../life/lifeStore.ts';
-import { errorText } from '../../faults.ts';
+import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from 'dsh-world-core/internal/http';
+import { speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { writePrivateFile } from 'dsh-world-core/internal/life/lifeStore';
+import { errorText } from 'dsh-world-core/internal/faults';
 import { createWechatHome, WechatHomeBusy } from './home.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
 import { channelContext, channelMedia, channelReference, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
@@ -17,11 +17,11 @@ import { createWechatReading } from './reading.ts';
 import { createStickerLibrary } from './stickerLibrary.ts';
 import { createStickerTools } from './stickerTools.ts';
 import { createWechatPresence } from './presence.ts';
-import type { ElsewhereSource } from '../../elsewhere.ts';
-import { reassembleOnChange, type InWorld } from '../../worldScope.ts';
-import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
+import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
+import { reassembleOnChange, type InWorld } from 'dsh-world-core/internal/worldScope';
+import { offerToolGroup, type ToolCatalog } from 'dsh-world-core/internal/toolCatalog';
 
-import { worldPath } from '../../worldRoutes.ts';
+import { worldPath } from 'dsh-world-core/internal/worldRoutes';
 
 interface PendingInbound { chatId: string; messageId: string; error?: string; retrying?: true }
 interface PendingInboundReport { items: PendingInbound[]; total: number }

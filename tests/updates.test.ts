@@ -3,8 +3,8 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { setImmediate as nextImmediate } from 'node:timers/promises';
-import { createUpdateCheck, upgradeCommand, upgradeTools } from '../src/console/updates.ts';
-import { isNewerVersion, meetsRange } from '../src/packageInstall.ts';
+import { createUpdateCheck, upgradeCommand, upgradeTools } from 'dsh-world-core/internal/console/updates';
+import { isNewerVersion, meetsRange } from 'dsh-world-core/internal/packageInstall';
 
 test('a newer release is one with a larger number; a pre-release comes before the version it leads up to', () => {
   assert.equal(isNewerVersion('0.8.1', '0.8.0'), true);

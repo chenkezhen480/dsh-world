@@ -10,12 +10,12 @@ import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createLifeRuntime, type LifeDeps } from '../src/life/runtime.ts';
-import { createLifeStore, type LifeStore } from '../src/life/lifeStore.ts';
-import * as alarm from '../src/life/alarm.ts';
-import { hostLife, type LifeHost } from '../src/life/host.ts';
+import { createLifeRuntime, type LifeDeps } from 'dsh-world-core/internal/life/runtime';
+import { createLifeStore, type LifeStore } from 'dsh-world-core/internal/life/lifeStore';
+import * as alarm from 'dsh-world-core/internal/life/alarm';
+import { hostLife, type LifeHost } from 'dsh-world-core/internal/life/host';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { stepCost } from '../src/life/pricing.ts';
+import { stepCost } from 'dsh-world-core/internal/life/pricing';
 import { askTurn } from '../src/ecosystem/shared/turn.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul', companionName: '鲸鲸' };

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { VACfCEngineV3TS } from '../src/cfc/engine.ts';
-import { createCfcSdk, resolveCfcWeightFile } from '../src/cfc/sdk.ts';
+import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
+import { createCfcSdk, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 
 const weightsPath = resolveCfcWeightFile('engine');
 const replayPath = resolveCfcWeightFile('replay');

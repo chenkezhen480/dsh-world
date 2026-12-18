@@ -3,8 +3,8 @@ import test from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createDiaryReader, selfWriteRefusal, wikiRefusal } from '../src/life/diary.ts';
-import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../src/wiki.ts';
+import { createDiaryReader, selfWriteRefusal, wikiRefusal } from 'dsh-world-core/internal/life/diary';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from 'dsh-world-core/internal/wiki';
 
 async function diaryDir(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-diary-')); t.after(() => rm(root, { recursive: true, force: true }));

@@ -1,6 +1,6 @@
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { replyMessages, replyText, type ChannelOutgoingMessage } from '../../channelDelivery.ts';
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import { replyMessages, replyText, type ChannelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 export { replyMessages, replyText };
 export const wechatTextOutput = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };

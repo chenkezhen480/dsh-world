@@ -31,6 +31,8 @@ function candidateDirs(weightsDir?: string): string[] {
   // Local sibling VA-CFC checkout fallback for development and tests without bundling weights in dsh-world.
   push(join(packageRoot, '..', 'va-cfc'));
   push(join(packageRoot, '..', 'VA-CFC'));
+  push(join(packageRoot, '..', '..', '..', 'va-cfc'));
+  push(join(packageRoot, '..', '..', '..', 'VA-CFC'));
   return dirs;
 }
 

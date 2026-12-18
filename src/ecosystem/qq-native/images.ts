@@ -1,8 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { AttachmentStore, ImageAttachmentLimits, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
-import { keepImages, keptLines, shownImage } from '../../images.ts';
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import { keepImages, keptLines, shownImage } from 'dsh-world-core/internal/images';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 /** Pictures of one batch put in front of her at once. */
 export const MAX_BATCH_IMAGES = 4;

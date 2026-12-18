@@ -7,11 +7,11 @@ import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk, 
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
-import { createMemory } from '../src/memory.ts';
-import { createNotes } from '../src/notes.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { GROUP_PRIVACY } from '../src/history.ts';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import { createNotes } from 'dsh-world-core/internal/notes';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { GROUP_PRIVACY } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };

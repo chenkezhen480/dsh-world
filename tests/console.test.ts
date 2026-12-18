@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Readable } from 'node:stream';
-import { consoleSources, estimateTokens } from '../src/console/snapshot.ts';
-import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from '../src/console/routes.ts';
-import { PERSONA_LAYERS, type Persona } from '../src/persona.ts';
+import { consoleSources, estimateTokens } from 'dsh-world-core/internal/console/snapshot';
+import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from 'dsh-world-core/internal/console/routes';
+import { PERSONA_LAYERS, type Persona } from 'dsh-world-core/internal/persona';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
+import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from 'dsh-world-core/internal/worldSwitch';
 
 const sources: ConsoleSources = {
   snapshot: async () => ({ worldId: 'jingjing' }),
@@ -596,8 +596,8 @@ test('archived memory passes through the same owner gate as the star map before 
 });
 
 test('memory lookups reach the console through the same service as the tools: parameters, paging, errors and the health of her files', async t => {
-  const { createArchiveStore } = await import('../src/store.ts');
-  const { createMemory } = await import('../src/memory.ts');
+  const { createArchiveStore } = await import('dsh-world-core/internal/store');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const { record } = await import('./fixtures.ts');
   const root = mkdtempSync(join(tmpdir(), 'dw-console-memory-'));
   const store = createArchiveStore({ root, worldId: 'w', timeZone: 'Asia/Seoul', agentPreset: 'companion' });

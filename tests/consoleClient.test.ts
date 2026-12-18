@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { renderPersona } from '../src/persona.ts';
+import { renderPersona } from 'dsh-world-core/internal/persona';
 
 test('the client registers the world console settings section under the bundle id', async () => {
   const source = await readFile('client/index.js', 'utf8');

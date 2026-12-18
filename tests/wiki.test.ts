@@ -3,13 +3,13 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory } from '../src/memory.ts';
-import type { AuthorDoc } from '../src/memoryFiles.ts';
-import { extractPageLinks } from '../src/memoryStore.ts';
-import { DEFAULT_WIKI_CATALOG_MAX_CHARS, pageRelations, wikiCatalog, wikiGaps } from '../src/wiki.ts';
-import { wikiRefusal } from '../src/life/diary.ts';
-import { memoryTools } from '../src/memoryTools.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import type { AuthorDoc } from 'dsh-world-core/internal/memoryFiles';
+import { extractPageLinks } from 'dsh-world-core/internal/memoryStore';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS, pageRelations, wikiCatalog, wikiGaps } from 'dsh-world-core/internal/wiki';
+import { wikiRefusal } from 'dsh-world-core/internal/life/diary';
+import { memoryTools } from 'dsh-world-core/internal/memoryTools';
 import { record } from './fixtures.ts';
 
 /** A page as the file source gives it: only what the wiki functions read. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCfcDeliveryLedger } from '../src/cfc/delivery.ts';
+import { createCfcDeliveryLedger } from 'dsh-world-core/internal/cfc/delivery';
 
 const worldId = 'world', weightsId = 'w1';
 const binding = { homeSessionId: 'home', conversationId: 'private', turnId: 'turn' };
@@ -123,9 +123,9 @@ test('failed public chat settles only the user stimulus; proactive silence never
 
 test('actual World clock rolls h back when saving the real ACK fails, then commits it once', async () => {
   const { readFileSync } = await import('node:fs');
-  const { VACfCEngineV3TS } = await import('../src/cfc/engine.ts');
-  const { resolveCfcWeightFile } = await import('../src/cfc/sdk.ts');
-  const { createWorldClock } = await import('../src/cfc/lifecycle.ts');
+  const { VACfCEngineV3TS } = await import('dsh-world-core/internal/cfc/engine');
+  const { resolveCfcWeightFile } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createWorldClock } = await import('dsh-world-core/internal/cfc/lifecycle');
   const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
   const engine = new VACfCEngineV3TS(weights);
   const h = harness();

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { VACfCEngineV3TS } from '../src/cfc/engine.ts';
-import { resolveCfcWeightFile } from '../src/cfc/sdk.ts';
-import { createWorldClock } from '../src/cfc/lifecycle.ts';
+import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
+import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
+import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 
 const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
 const start = '2026-12-14T15:00:00+08:00';

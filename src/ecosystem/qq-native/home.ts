@@ -1,12 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
-import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import type { LifeTimers } from '../../life/alarmTimer.ts';
+import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
 import { channelContext, CONTEXT_END_NOTE, CONTEXT_IDENTITY_NOTE, contextJson, lateNote, QUOTED_NOTE, type ChannelContextMessage } from '../shared/context.ts';
 import { askTurn, createChannelQueue } from '../shared/turn.ts';
 import { stripHostNoise } from './replies.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 
 /** A first turn also gets snapshots, the skill catalog, her persona and recall, and often runs past three minutes. */
 export const QQ_REPLY_TIMEOUT_MS = 10 * 60_000;

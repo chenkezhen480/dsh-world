@@ -5,7 +5,7 @@ import { durableWrite } from './life/lifeStore.ts';
 import type { MemoryService } from './memory.ts';
 import { shortenArchivedImages } from './images.ts';
 import { GROUP_PRIVACY } from './history.ts';
-import { IDENTITY_HEADER_LINE } from './ecosystem/shared/identity.ts';
+import { IDENTITY_HEADER_LINE } from './channelIdentity.ts';
 import { MAX_TERMS } from './memoryMatch.ts';
 import { MAX_QUERY_CHARS } from './memoryStore.ts';
 import { OutsideWorldError } from './worldScope.ts';

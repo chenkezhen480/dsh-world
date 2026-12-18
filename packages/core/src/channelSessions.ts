@@ -1,9 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-session';
-import { conversationKey, type SpeakerIdentity } from './identity.ts';
-import type { LifeHost } from '../../life/host.ts';
-import type { ArchiveStore } from '../../store.ts';
+import { conversationKey, type SpeakerIdentity } from './channelIdentity.ts';
+import type { LifeHost } from './life/host.ts';
+import type { ArchiveStore } from './store.ts';
 
 export function createChannelSessions(deps: { ctx: Context; host: LifeHost; store: Pick<ArchiveStore, 'channelSession' | 'bindChannelSession'>; roomDir: string; roomTitle: string; agentPreset: string }) {
   const opening = new Map<string, Promise<Agent>>();

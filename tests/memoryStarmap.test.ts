@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createMemoryStarmap, memoryStarmapRoute } from '../src/console/memoryStarmap.ts';
-import { createMemory, type MemoryService } from '../src/memory.ts';
-import type { MemoryItem, MemoryKind } from '../src/memoryStore.ts';
-import { createNotes } from '../src/notes.ts';
-import type { Persona } from '../src/persona.ts';
-import { createArchiveStore } from '../src/store.ts';
+import { createMemory, type MemoryService } from 'dsh-world-core/internal/memory';
+import type { MemoryItem, MemoryKind } from 'dsh-world-core/internal/memoryStore';
+import { createNotes } from 'dsh-world-core/internal/notes';
+import type { Persona } from 'dsh-world-core/internal/persona';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { record } from './fixtures.ts';
 
 const persona: Persona = { 名字: '小鱼', 我是谁: '海里的记录员', 性格: '好奇', 说话方式: '', 愿景: '', 补充: '' };

@@ -11,20 +11,20 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { foldQuietWakes, hasConversation, injectedSources, isInjectedRuntimeMessage } from '../src/compaction.ts';
 import { createBrowser } from '../src/ecosystem/computer/browser/browser.ts';
 import { createComputerModule, desktopSupported, isKdeWayland, moduleLimits } from '../src/ecosystem/computer/index.ts';
 import { CUA_PROMPT_SECTION, createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, isInteractiveTurn, type OfficialCuaState } from '../src/ecosystem/computer/cua.ts';
 import { createDesktopDriver, defaultHelperCommand, kdeWaylandBinary } from '../src/ecosystem/computer/desktop/driver.ts';
 import { executable } from '../src/ecosystem/computer/desktop/programs.ts';
-import { createWorldRuntime, guardWorldContext } from '../src/runtime.ts';
-import type { WorldPromptAssemblies } from '../src/promptSection.ts';
+import { createWorldRuntime, guardWorldContext } from 'dsh-world-core/internal/runtime';
+import type { WorldPromptAssemblies } from 'dsh-world-core/internal/promptSection';
 import { localCuaGuidance } from '../src/ecosystem/computer/cuaGuidance.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createToolCatalog } from '../src/toolCatalog.ts';
-import { createToolRegistry } from '../src/life/toolRegistry.ts';
-import { DEFAULT_TEMPLATE_FILE, worldNames } from '../src/worldPrompt.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createToolCatalog } from 'dsh-world-core/internal/toolCatalog';
+import { createToolRegistry } from 'dsh-world-core/internal/life/toolRegistry';
+import { DEFAULT_TEMPLATE_FILE, worldNames } from 'dsh-world-core/internal/worldPrompt';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const toolCall = (name: string, id: string, args: Record<string, unknown> = {}) => async function* () {

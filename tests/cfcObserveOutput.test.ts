@@ -7,10 +7,10 @@ import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
-import { createWorldCfc } from '../src/cfc/world.ts';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
+import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
 const content = (text: string) => [{ type: 'text' as const, text }];

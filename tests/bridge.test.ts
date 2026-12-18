@@ -13,7 +13,7 @@ import { hostFixture, textResponse } from './hostFixture.ts';
 import { bridgePaths, createBridge, HomeUnavailable, REPLY_TIMEOUT_MS, type Bridge } from '../src/ecosystem/bridge/bridge.ts';
 import { bridgeRoute, compactRoute } from '../src/ecosystem/bridge/route.ts';
 import { createBalcony } from '../src/ecosystem/bridge/balcony.ts';
-import type { Push } from '../src/ecosystem/shared/outlets.ts';
+import type { Push } from 'dsh-world-core/internal/outlets';
 
 const { sayPath: BRIDGE_PATH, compactPath: COMPACT_PATH } = bridgePaths('/dsh-world/worlds/fish');
 const tick = () => new Promise(resolve => setImmediate(resolve));

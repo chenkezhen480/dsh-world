@@ -3,12 +3,12 @@ import type { Context } from '@deepseek-ai/cordis';
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { conversationRecordId } from '../../archive.ts';
-import { replyingToWechat } from '../../life/partner.ts';
-import { chatLabel, speakerIdentity } from '../shared/identity.ts';
+import { conversationRecordId } from 'dsh-world-core/internal/archive';
+import { replyingToWechat } from 'dsh-world-core/internal/life/partner';
+import { chatLabel, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 
 interface Target { id: string; name: string }
 interface Job { id: string; accountId: string; chatId: string; messages: ReturnType<typeof replyMessages> }

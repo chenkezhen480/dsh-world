@@ -26,6 +26,9 @@
     "./client": "./client/index.js",
     "./package.json": "./package.json"
   },
+  "workspaces": [
+    "packages/core"
+  ],
   "files": [
     "lib",
     "client",
@@ -36,14 +39,13 @@
     "src/ecosystem/computer/NOTICE.md",
     "src/ecosystem/computer/desktop/win32.ps1",
     "src/ecosystem/computer/desktop/kde-wayland",
-    "templates",
     "cordis.patch.yml",
     "README.md",
     "INSTALL.md",
     "CONTRIBUTING.md",
     "CHANGELOG.md",
     "NOTES.md",
-    "assets",
+    "assets/memory-starmap",
     "scripts/enable-tool-free-compaction.ps1",
     "scripts/update-world.mjs",
     "scripts/import-stickers.mjs",
@@ -54,8 +56,9 @@
     "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build:core": "npm run build -w packages/core",
+    "build": "npm run build:core && node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "npm run typecheck -w packages/core && tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/**/*.test.{js,mjs,ts}\"",
     "test:package": "node scripts/check-package.mjs",
     "prepack": "npm run typecheck && npm run build"
@@ -90,6 +93,7 @@
   },
   "dependencies": {
     "date-holidays": "^3.40.0",
+    "dsh-world-core": "0.8.11",
     "js-yaml": "5.5.0",
     "ws": "^8.18.0"
   },

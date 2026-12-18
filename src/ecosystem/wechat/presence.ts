@@ -1,4 +1,4 @@
-import { ago, type ElsewhereNews } from '../../elsewhere.ts';
+import { ago, type ElsewhereNews } from 'dsh-world-core/internal/elsewhere';
 
 interface Group { chatId: string; name: string; count: number; lastSpeaker: string; lastAt: number; lastSelf: boolean }
 const clean = (value: string) => [...value.replace(/[\r\n\u0000-\u001f「」]/g, ' ')].slice(0, 40).join('');

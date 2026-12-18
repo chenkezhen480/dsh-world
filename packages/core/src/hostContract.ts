@@ -71,7 +71,7 @@ declare module '@deepseek-ai/dsh-llm' {
     /** 她现在的闹钟：设没设、定在什么时候、留了什么念头。每轮首步放一次当前状态，不是谁说的话，不进归档，压缩时清掉。 */
     'dsh-world-alarm-state': { kind: 'dsh-world-alarm-state'; form: 'notice'; worldId: string };
     'dsh-world-channel-context': { kind: 'dsh-world-channel-context'; form: 'recall'; worldId?: string; forMessageId?: import('@deepseek-ai/dsh-llm').MessageId };
-    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; worldId?: string; identity: import('./ecosystem/shared/identity.ts').SpeakerIdentity; messages: import('./channelDelivery.ts').ChannelOutgoingMessage[] };
+    'dsh-world-wechat-outgoing': { kind: 'dsh-world-wechat-outgoing'; form: 'recall'; worldId?: string; identity: import('./channelIdentity.ts').SpeakerIdentity; messages: import('./channelDelivery.ts').ChannelOutgoingMessage[] };
     'dsh-world-wechat-delivery': { kind: 'dsh-world-wechat-delivery'; worldId?: string };
     /** 门外有程序敲了一下门（阳台那条线）：「外面有人等着」，不是谁发来的话。 */
     'dsh-world-outside': { kind: 'dsh-world-outside'; form: 'ring' };

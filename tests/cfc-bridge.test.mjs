@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { VACfCEngineV3TS, PureTSSemanticVAHead } from '../src/cfc/engine.ts';
-import { resolveCfcWeightFile } from '../src/cfc/sdk.ts';
-import { prepareTurn, bindDelivery, settle } from '../src/cfc/turn.ts';
-import { activeContext, renderMood } from '../src/cfc/mood.ts';
+import { VACfCEngineV3TS, PureTSSemanticVAHead } from 'dsh-world-core/internal/cfc/engine';
+import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
+import { prepareTurn, bindDelivery, settle } from 'dsh-world-core/internal/cfc/turn';
+import { activeContext, renderMood } from 'dsh-world-core/internal/cfc/mood';
 
 const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
 const semantic = JSON.parse(readFileSync(resolveCfcWeightFile('head'), 'utf8'));

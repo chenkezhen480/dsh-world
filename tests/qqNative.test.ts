@@ -17,13 +17,13 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { createElsewhere } from '../src/elsewhere.ts';
+import { createElsewhere } from 'dsh-world-core/internal/elsewhere';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
 import { MAX_MESSAGE_CHARS, planReply } from '../src/ecosystem/qq-native/replies.ts';
 import { createNativeBridge } from '../src/ecosystem/bridge/balcony.ts';
 import { WebSocket, WebSocketServer } from 'ws';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 

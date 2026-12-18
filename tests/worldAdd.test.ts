@@ -9,8 +9,8 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { load } from 'js-yaml';
-import { addWorldEntry } from '../src/worldAdd.ts';
-import { worldListRoute } from '../src/worldRoutes.ts';
+import { addWorldEntry } from 'dsh-world-core/internal/worldAdd';
+import { worldListRoute } from 'dsh-world-core/internal/worldRoutes';
 
 const PATCH = `# my patch layer\n- id: ui-chat\n  name: "@deepseek-ai/dsh-client-ui-chat"\n  config:\n    transcriptView: standard\n\n# dsh-world: 鲸鲸\n- id: dsh-world\n  name: dsh-world\n  config:\n    worldId: jingjing\n    companionName: 鲸鲸\n`;
 const ROW = (id: string, name?: string) => `# dsh-world：从世界控制台新增的世界。\n- insert:\n    - id: dsh-world-${id}\n      name: dsh-world\n      config:\n        worldId: ${id}\n${name ? `        companionName: ${JSON.stringify(name)}\n` : ''}`;

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCfcDream, trainDream } from '../src/cfc/dream.ts';
-import { factoryWeights } from '../src/cfc/dreamTrainer.ts';
-import { VACfCEngineV3TS } from '../src/cfc/engine.ts';
+import { createCfcDream, trainDream } from 'dsh-world-core/internal/cfc/dream';
+import { factoryWeights } from 'dsh-world-core/internal/cfc/dreamTrainer';
+import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 
 const day = '2026-12-14';
 const ts = `${day}T15:00:00+08:00`;

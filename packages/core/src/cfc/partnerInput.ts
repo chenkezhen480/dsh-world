@@ -1,5 +1,5 @@
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
-import { speakerIdentity } from '../ecosystem/shared/identity.ts';
+import { speakerIdentity } from '../channelIdentity.ts';
 import { directPartnerInput } from '../life/partner.ts';
 
 interface PartnerScope {

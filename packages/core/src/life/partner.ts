@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { assistantInterrupted } from '../assistantStream.ts';
 import { SessionLogOffset, isAppendSurfaceEvent, type Session } from '@deepseek-ai/dsh-session';
-import type { SpeakerIdentity } from '../ecosystem/shared/identity.ts';
-import { plainMessage } from '../ecosystem/shared/outlets.ts';
+import type { SpeakerIdentity } from '../channelIdentity.ts';
+import { plainMessage } from '../outlets.ts';
 import { ago } from '../elsewhere.ts';
 import { isDaytime } from './alarm.ts';
 import type { DailySchedule } from './types.ts';

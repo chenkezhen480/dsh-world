@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { createArchiveStore } from '../src/store.ts';
-import { Faults } from '../src/faults.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {

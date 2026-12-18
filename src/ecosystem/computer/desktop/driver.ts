@@ -5,8 +5,8 @@ import { existsSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { errorText, type Faults } from '../../../faults.ts';
-import { quotePowerShell } from '../../../powershell.ts';
+import { errorText, type Faults } from 'dsh-world-core/internal/faults';
+import { quotePowerShell } from 'dsh-world-core/internal/powershell';
 
 export type DesktopDriver = ReturnType<typeof createDesktopDriver>;
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCfcRoleRuntime } from '../src/cfc/roleRuntime.ts';
+import { createCfcRoleRuntime } from 'dsh-world-core/internal/cfc/roleRuntime';
 
 const turn = { worldId: 'w', homeSessionId: 'home', conversationId: 'c', turnId: 't', revision: 1, kind: 'chat', userText: '当前原话 Curr: 引文' };
 const role = { reply: '对外正文', innerVoice: '角色感受', expectsReply: true };

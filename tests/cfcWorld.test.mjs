@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorldCfc } from '../src/cfc/world.ts';
+import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 
 test('World CfC saves the stop view without moving the anchor and resumes the same curve', t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-'));
@@ -43,7 +43,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const { mkdirSync, writeFileSync } = await import('node:fs');
   mkdirSync(join(worldDir, 'cfc'));
-  const { createCfcSdk } = await import('../src/cfc/sdk.ts');
+  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
   const { engine, weightsId } = createCfcSdk();
   const ts = '2026-12-14T15:00:00+08:00';
   engine.onEvent({ ts, type: 'self_emotional_hook' });
@@ -87,10 +87,10 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
 test('room restart accepts an exact persisted visible proof, ignores uncertain receipts and does not redispatch', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-recover-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
-  const { createCfcSdk } = await import('../src/cfc/sdk.ts');
-  const { createCfcDeliveryLedger } = await import('../src/cfc/delivery.ts');
-  const { contentDigest } = await import('../src/cfc/nativeChat.ts');
-  const { roomDeliveryProof } = await import('../src/cfc/roomProof.ts');
+  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createCfcDeliveryLedger } = await import('dsh-world-core/internal/cfc/delivery');
+  const { contentDigest } = await import('dsh-world-core/internal/cfc/nativeChat');
+  const { roomDeliveryProof } = await import('dsh-world-core/internal/cfc/roomProof');
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const dir = join(worldDir, 'cfc'); mkdirSync(dir);
   const file = join(dir, 'state.json');
@@ -129,7 +129,7 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-migrate-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const { mkdirSync, writeFileSync } = await import('node:fs');
-  const { createCfcSdk } = await import('../src/cfc/sdk.ts');
+  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
   const { weightsId } = createCfcSdk();
   mkdirSync(join(worldDir, 'cfc'));
   const file = join(worldDir, 'cfc', 'state.json');

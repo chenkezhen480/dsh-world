@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { LlmRuntime } from '@deepseek-ai/dsh-llm';
-import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
-import { VACfCEngineV3TS, validCfcThreshold } from '../src/cfc/engine.ts';
-import { createCfcSdk, resolveCfcWeightFile } from '../src/cfc/sdk.ts';
-import { createWorldCfc } from '../src/cfc/world.ts';
-import { fitDream } from '../src/cfc/dreamTrainer.ts';
+import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
+import { VACfCEngineV3TS, validCfcThreshold } from 'dsh-world-core/internal/cfc/engine';
+import { createCfcSdk, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
+import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
+import { fitDream } from 'dsh-world-core/internal/cfc/dreamTrainer';
 
 test('createLockedDshPrivateHost checks LlmRuntime capability without pinning dsh-llm package version', () => {
   const pkgRequire = createRequire(import.meta.url);
@@ -81,7 +81,7 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
 test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while honoring legacy config.cfc as initial default', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-switch-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
+  const { createWorldSwitch } = await import('dsh-world-core/internal/worldSwitch');
 
   const fresh = createWorldSwitch(dir);
   assert.deepEqual(fresh.cfcSettings(), {
@@ -137,9 +137,9 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
 test('createWorldCfcController supports hot toggle on/off preserving state.json and dynamic home route matching', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-ctrl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
-  const { createWorldCfcController } = await import('../src/senses/cfc/controller.ts');
-  const { Faults } = await import('../src/faults.ts');
+  const { createWorldSwitch } = await import('dsh-world-core/internal/worldSwitch');
+  const { createWorldCfcController } = await import('dsh-world-core/internal/senses/cfc/controller');
+  const { Faults } = await import('dsh-world-core/internal/faults');
   const { existsSync, readFileSync } = await import('node:fs');
   const power = createWorldSwitch(dir);
   let envReady = false;
@@ -191,9 +191,9 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
 test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves active CfC during recheck, and matches legacy moodPrompt faults', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-legacy-takeover-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const { createWorldSwitch } = await import('../src/worldSwitch.ts');
-  const { createWorldCfcController } = await import('../src/senses/cfc/controller.ts');
-  const { Faults } = await import('../src/faults.ts');
+  const { createWorldSwitch } = await import('dsh-world-core/internal/worldSwitch');
+  const { createWorldCfcController } = await import('dsh-world-core/internal/senses/cfc/controller');
+  const { Faults } = await import('dsh-world-core/internal/faults');
 
   let snap: { status: 'missing' | 'checking' | 'uninstalling' | 'ready'; sharedDir: string; source?: 'shared'; modelPath?: string; pythonPath?: string } = {
     status: 'ready', sharedDir: dir, source: 'shared', modelPath: join(dir, 'm'), pythonPath: 'py',

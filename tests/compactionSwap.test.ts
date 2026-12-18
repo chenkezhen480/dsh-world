@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactionPresetOverride, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, swapStockCompaction, type ConfigEditor } from '../src/compactionSwap.ts';
+import { compactionPresetOverride, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, swapStockCompaction, type ConfigEditor } from 'dsh-world-core/internal/compactionSwap';
 
 const stockRow = (quote = "'") => `      - id: compaction-basic\n        name: ${quote}@deepseek-ai/dsh-compaction-basic${quote}\n`;
 const patch = (rows: string) => `- id: compaction\n  name: cordis:group\n  config:\n${rows}      - id: command-compact\n        name: '@deepseek-ai/dsh-command-compact'\n`;

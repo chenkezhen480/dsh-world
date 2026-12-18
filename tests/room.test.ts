@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { byteRange, roomRoute, roomStatus, ROOM_PACKAGE } from '../src/console/room.ts';
-import { meetsRange } from '../src/packageInstall.ts';
-import { worldPath } from '../src/worldRoutes.ts';
+import { meetsRange } from 'dsh-world-core/internal/packageInstall';
+import { worldPath } from 'dsh-world-core/internal/worldRoutes';
 // @ts-expect-error plain browser module, no types
 import { clockText, daylight, localHour, roomState, weathered, yardChanges } from '../packages/dsh-world-room/js/state.js';
 // @ts-expect-error plain browser module, no types

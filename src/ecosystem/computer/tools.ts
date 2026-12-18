@@ -2,8 +2,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentStore, ImageMediaType } from '@deepseek-ai/dsh-attachment';
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { errorText } from '../../faults.ts';
-import { imagesMessage, keepImages, shownImage } from '../../images.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
+import { imagesMessage, keepImages, shownImage } from 'dsh-world-core/internal/images';
 import { PAGE_KEYS, type Page, type Row } from './browser/page.ts';
 import type { Browser } from './browser/browser.ts';
 import type { ComputerRecorder } from './procedures/archive.ts';

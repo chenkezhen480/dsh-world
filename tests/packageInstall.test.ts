@@ -3,10 +3,11 @@ import test from 'node:test';
 import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createPackageInstaller, meetsRange, type HostInstaller } from '../src/packageInstall.ts';
+import { createPackageInstaller, meetsRange, readPackageManifest, type HostInstaller } from 'dsh-world-core/internal/packageInstall';
 import { installedRoom, roomStatus } from '../src/console/room.ts';
 
-const PKG = { name: 'dsh-world-room', label: '小屋' };
+const worldPeers = readPackageManifest(new URL('../package.json', import.meta.url)).peerDependencies;
+const PKG = { name: 'dsh-world-room', label: '小屋', peers: worldPeers };
 
 test('package availability needs no package operation, while a missing package is installed only once and needs restart', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -154,12 +155,12 @@ test('the room page installs the same way, at the version range dsh-world asks f
   const args: string[][] = [];
   let available = false;
   const host: HostInstaller = { withFileLock: async (_path, work) => work(), writeFileAtomic: async () => {}, runProfilePnpm: async (_profile, values) => { args.push(values); if (values[0] === 'add') available = true; return { exitCode: 0, output: '' }; } };
-  const room = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
+  const room = createPackageInstaller({ ...PKG, available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
   assert.equal(await room.ensure(), true);
   assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
-  const missing = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });
+  const missing = createPackageInstaller({ ...PKG, available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });
   await assert.rejects(missing.ensure(), /请手动安装小屋（dsh-world-room）/, 'no space before a Chinese label');
-  assert.throws(() => createPackageInstaller({ name: 'left-pad', label: 'x', available: () => true, profile: () => undefined, signal: new AbortController().signal }), /not a peer dependency/);
+  assert.throws(() => createPackageInstaller({ name: 'left-pad', label: 'x', peers: worldPeers, available: () => true, profile: () => undefined, signal: new AbortController().signal }), /not a peer dependency/);
 });
 
 test('a caret range takes what npm would take', () => {

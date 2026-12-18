@@ -4,8 +4,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Message } from '@deepseek-ai/dsh-llm';
 import { SessionSeq, type Session } from '@deepseek-ai/dsh-session';
 import { isPtcModeReminder } from '../../compaction.ts';
-import { errorText } from '../../faults.ts';
-import { isTimeContextSource } from '../../timeContext.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
+import { isTimeContextSource } from 'dsh-world-core/internal/timeContext';
 
 /** Prompt section registered by DSH's official Computer Use provider (`@deepseek-ai/dsh-cua`). */
 export const CUA_PROMPT_SECTION = 'computer-use:dsh-cua';

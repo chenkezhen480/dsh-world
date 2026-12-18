@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import test from 'node:test';
-import { privateMemoryAccess } from '../src/console/memoryAccess.ts';
+import { privateMemoryAccess } from 'dsh-world-core/internal/console/memoryAccess';
 
 const request = (headers: IncomingMessage['headers'] = { host: 'localhost' }, localAddress = '::1', remoteAddress = '::1') =>
   ({ headers, socket: { localAddress, remoteAddress } }) as IncomingMessage;

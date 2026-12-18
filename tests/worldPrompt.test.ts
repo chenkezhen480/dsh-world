@@ -9,19 +9,19 @@ import { createUserMessage, LlmAdapter, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from '../src/runtime.ts';
-import type { WorldPromptAssemblies } from '../src/promptSection.ts';
-import { inWorld } from '../src/sourceArchive.ts';
-import { DEFAULT_COLD_HOURS } from '../src/worldSwitch.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from '../src/self.ts';
-import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from '../src/worldPrompt.ts';
+import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from 'dsh-world-core/internal/runtime';
+import type { WorldPromptAssemblies } from 'dsh-world-core/internal/promptSection';
+import { inWorld } from 'dsh-world-core/internal/sourceArchive';
+import { DEFAULT_COLD_HOURS } from 'dsh-world-core/internal/worldSwitch';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from 'dsh-world-core/internal/self';
+import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from 'dsh-world-core/internal/worldPrompt';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { readPersona, renderPersona, writePersona } from '../src/persona.ts';
+import { readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
 import { record } from './fixtures.ts';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope';
-import { createHomeApply } from '../src/console/homeApply.ts';
+import { createHomeApply } from 'dsh-world-core/internal/console/homeApply';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const life = { worldDir: 'W', roomDir: 'R', diaryDir: 'D', selfFile: 'S', schedule: () => ({ review: '23:00', wake: '07:30' }), timeZone: 'UTC' };

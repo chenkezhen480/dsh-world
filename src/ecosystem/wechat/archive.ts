@@ -1,10 +1,10 @@
-import type { ArchiveStore } from '../../store.ts';
-import { conversationRecordId } from '../../archive.ts';
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import type { ArchiveStore } from 'dsh-world-core/internal/store';
+import { conversationRecordId } from 'dsh-world-core/internal/archive';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { WechatMessage } from './messages.ts';
 import { replyText } from './messages.ts';
-import { replyWords, wechatDeliveryPatch } from '../../channelDelivery.ts';
-import type { ConversationRecord, DeliveryState } from '../../types.ts';
+import { replyWords, wechatDeliveryPatch } from 'dsh-world-core/internal/channelDelivery';
+import type { ConversationRecord, DeliveryState } from 'dsh-world-core/internal/types';
 
 export { replyWords, wechatDeliveryPatch };
 export interface WechatReceipt { id: string; confirmed: number; status: 'sent' | 'uncertain' | 'failed' }

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
-import { Faults } from '../src/faults.ts';
-import { createToolRegistry } from '../src/life/toolRegistry.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
+import { createToolRegistry } from 'dsh-world-core/internal/life/toolRegistry';
 
 const tool = (name: string) => ({ name, description: name, parameters: {}, output: { schema: { type: 'string' }, render: () => [] }, execute: async () => '' }) as unknown as ToolDefinition;
 

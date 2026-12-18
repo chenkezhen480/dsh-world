@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import { admitQqImages } from '../src/ecosystem/qq-native/images.ts';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 const identity = speakerIdentity({ channel: 'qq', accountId: '1', conversationType: 'private', conversationId: '42', speakerId: 'qq:42' });
 const gif = Buffer.from('GIF89a');

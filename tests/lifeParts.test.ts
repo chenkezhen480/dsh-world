@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAlarmTimer, type LifeTimers } from '../src/life/alarmTimer.ts';
+import { createAlarmTimer, type LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
 
 function manualTimers(clock: { now: number }) {
   let pending: { fn: () => void; at: number }[] = [];

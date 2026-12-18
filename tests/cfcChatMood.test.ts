@@ -6,15 +6,15 @@ import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createLockedDshPrivateHost } from '../src/cfc/privateOutput.ts';
-import { renderMood, renderThoughts } from '../src/cfc/mood.ts';
-import { createCfcSdk } from '../src/cfc/sdk.ts';
-import { createWorldCfc } from '../src/cfc/world.ts';
-import { createLifeRuntime } from '../src/life/runtime.ts';
-import { createLifeStore } from '../src/life/lifeStore.ts';
-import { isTimeContextSource } from '../src/timeContext.ts';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
+import { renderMood, renderThoughts } from 'dsh-world-core/internal/cfc/mood';
+import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
+import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
+import { createLifeRuntime } from 'dsh-world-core/internal/life/runtime';
+import { createLifeStore } from 'dsh-world-core/internal/life/lifeStore';
+import { isTimeContextSource } from 'dsh-world-core/internal/timeContext';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const mood = '【此刻心境】有些安静。';

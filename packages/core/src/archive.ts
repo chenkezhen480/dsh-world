@@ -3,7 +3,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { assistantInterrupted } from './assistantStream.ts';
 import { isAppendSurfaceEvent, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
 import type { ArchiveScope, ConversationRecord } from './types.ts';
-import { identityPrefix, legacyIdentityPrefix, speakerIdentity } from './ecosystem/shared/identity.ts';
+import { identityPrefix, legacyIdentityPrefix, speakerIdentity } from './channelIdentity.ts';
 import { replyMessages, replyText } from './channelDelivery.ts';
 
 export const conversationRecordId = (worldId: string, sessionId: string, messageId: string) =>

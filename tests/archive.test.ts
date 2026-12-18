@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { freezeMessage, MessageId } from '@deepseek-ai/dsh-llm';
 import { SessionId, SessionSeq, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
-import { extractConversationRecords } from '../src/archive.ts';
-import { identityPrefix, speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { extractConversationRecords } from 'dsh-world-core/internal/archive';
+import { identityPrefix, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 const header: SessionHeader = { id: SessionId('a'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
 const scope = { worldId: 'fish', agentPreset: 'companion', header, inheritedEventCount: 0, turn: 1 };

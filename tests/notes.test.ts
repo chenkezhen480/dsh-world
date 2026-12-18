@@ -3,9 +3,9 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { noteRefusal } from '../src/life/diary.ts';
-import { blockShares, createNotes, NOTE_LINES } from '../src/notes.ts';
-import { noteTools } from '../src/memoryTools.ts';
+import { noteRefusal } from 'dsh-world-core/internal/life/diary';
+import { blockShares, createNotes, NOTE_LINES } from 'dsh-world-core/internal/notes';
+import { noteTools } from 'dsh-world-core/internal/memoryTools';
 
 async function place(t: test.TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-world-note-'));

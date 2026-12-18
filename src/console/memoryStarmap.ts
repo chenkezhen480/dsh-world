@@ -4,12 +4,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { knownHost, sendJson } from '../http.ts';
-import type { MemoryService } from '../memory.ts';
-import { MemoryError, sha, type MemoryItem, type MemoryKind } from '../memoryStore.ts';
-import { PERSONA_LAYERS, type Persona } from '../persona.ts';
+import { knownHost, sendJson } from 'dsh-world-core/internal/http';
+import type { MemoryService } from 'dsh-world-core/internal/memory';
+import { MemoryError, sha, type MemoryItem, type MemoryKind } from 'dsh-world-core/internal/memoryStore';
+import { PERSONA_LAYERS, type Persona } from 'dsh-world-core/internal/persona';
 import { byteRange } from './room.ts';
-import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from './memoryAccess.ts';
+import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from 'dsh-world-core/internal/console/memoryAccess';
 
 type Node = { id: string; date: string; title: string; text: string; ref?: string };
 interface MemoryStarmapDeps {

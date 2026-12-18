@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createSenses } from '../src/senses/index.ts';
 import { createListenModule } from '../src/senses/listen_song/index.ts';
 import { createAudioBackend, type Run } from '../src/senses/listen_song/backend.ts';
-import { createWorldSwitch } from '../src/worldSwitch.ts';
+import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 async function fixture() {

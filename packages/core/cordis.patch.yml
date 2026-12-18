@@ -1,0 +1,4 @@
+# Inserts the standalone dsh-world-core row enabled: pure digital-life core without external channels.
+- insert:
+    - id: dsh-world-core
+      name: dsh-world-core

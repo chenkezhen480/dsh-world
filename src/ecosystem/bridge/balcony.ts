@@ -6,13 +6,13 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
-import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
+import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { CONTEXT_END_NOTE } from '../shared/context.ts';
 import { askTurn } from '../shared/turn.ts';
 import { stripHostNoise } from '../shared/replyText.ts';
-import { writePrivateJsonState } from '../shared/privateJson.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
-import '../../hostContract.ts';
+import { writePrivateJsonState } from 'dsh-world-core/internal/privateJson';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
+import 'dsh-world-core/internal/hostContract';
 
 /**
  * 阳台：让这台机器上别的程序能跟这个家里的人说话（WebSocket + 口令握手通道）。

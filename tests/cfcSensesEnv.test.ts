@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { detectSystemPython, probeCfcEnvironment, sharedCfcDir, sharedCfcPaths, verifyModelDirectory, verifyWeightsDirectory } from '../src/senses/cfc/env.ts';
-import { downloadCfcWeights, downloadQwenEmbeddingModel, type ModelManifestEntry, type WeightManifestEntry } from '../src/senses/cfc/modelDownload.ts';
+import { detectSystemPython, probeCfcEnvironment, sharedCfcDir, sharedCfcPaths, verifyModelDirectory, verifyWeightsDirectory } from 'dsh-world-core/internal/senses/cfc/env';
+import { downloadCfcWeights, downloadQwenEmbeddingModel, type ModelManifestEntry, type WeightManifestEntry } from 'dsh-world-core/internal/senses/cfc/modelDownload';
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 
@@ -132,7 +132,7 @@ test('downloadQwenEmbeddingModel falls back to mirror, verifies SHA-256, rejects
 test('createCfcInstaller deduplicates concurrent installs across worlds, bootstraps uv when Python missing, and handles cancel cleanly', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-inst-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+  const { createCfcInstaller } = await import('dsh-world-core/internal/senses/cfc/installer');
   const sharedDir = sharedCfcDir(root);
   const registry = new Map<string, ReturnType<typeof createCfcInstaller>>();
 
@@ -207,8 +207,8 @@ test('createCfcInstaller deduplicates concurrent installs across worlds, bootstr
 test('downloadToFile resets stall timeout per chunk, rejects stream/stall errors safely, and handles multi-world installer configured paths + ensurepip fallback', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-edge-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { downloadToFile } = await import('../src/senses/cfc/modelDownload.ts');
-  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+  const { downloadToFile } = await import('dsh-world-core/internal/senses/cfc/modelDownload');
+  const { createCfcInstaller } = await import('dsh-world-core/internal/senses/cfc/installer');
 
   // 1. Slow trickle succeeds when per-chunk interval < stallTimeoutMs even if total duration > stallTimeoutMs.
   const payload = Buffer.from('abcdef');
@@ -307,7 +307,7 @@ test('extractBinaryFromWheel extracts uv executable from deflated wheel without 
   const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-whl-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { deflateRawSync } = await import('node:zlib');
-  const { extractBinaryFromWheel } = await import('../src/senses/cfc/installer.ts');
+  const { extractBinaryFromWheel } = await import('dsh-world-core/internal/senses/cfc/installer');
 
   const name = Buffer.from('uv-0.1/uv.data/scripts/uv', 'utf8');
   const raw = Buffer.from('#!/bin/sh\necho uv-ok\n', 'utf8');
@@ -394,7 +394,7 @@ test('downloadCfcWeights falls back to mirror, verifies SHA-256, and rejects cor
 test('createCfcInstaller.uninstall aborts active work, notifies subscribers before deleting sharedDir, preserves world state, and resets status to missing', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-uninst-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { createCfcInstaller } = await import('../src/senses/cfc/installer.ts');
+  const { createCfcInstaller } = await import('dsh-world-core/internal/senses/cfc/installer');
   const sharedDir = sharedCfcDir(root);
   const paths = sharedCfcPaths(sharedDir);
   mkdirSync(paths.modelDir, { recursive: true });

@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
-import type { ElsewhereSource } from '../elsewhere.ts';
-import { durableWrite } from '../life/lifeStore.ts';
+import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
+import { durableWrite } from 'dsh-world-core/internal/life/lifeStore';
 import { act, changeWeather, describe, describePlace, goTo, newCottage, news, parseCottage, cottageView, ACTION_NAMES, type Layout, type CottageState, type Weather } from './life.ts';
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };

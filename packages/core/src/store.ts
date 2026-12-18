@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ArchiveCursor, ConversationRecord, DeliveryState, PageQuery, RecordPage, WorldConfig } from './types.ts';
 import { formatLocalTime } from './timeContext.ts';
 import { partnerChannel, type PartnerWords } from './life/partner.ts';
-import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
+import type { SpeakerIdentity } from './channelIdentity.ts';
 import { createMemoryStore } from './memoryStore.ts';
 import { NON_BLANK_CONTENT } from './archiveContent.ts';
 import { validWorldId } from './worldRoutes.ts';

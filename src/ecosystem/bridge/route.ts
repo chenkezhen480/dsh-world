@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
+import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from 'dsh-world-core/internal/http';
 import { bridgePaths, HomeUnavailable, type Bridge } from './bridge.ts';
 
 const MAX_BODY_BYTES = 32 * 1024;

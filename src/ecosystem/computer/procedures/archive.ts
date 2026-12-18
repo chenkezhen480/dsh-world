@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { SessionSeq } from '@deepseek-ai/dsh-session';
-import { speakerIdentity, type SpeakerIdentity } from '../../shared/identity.ts';
-import type { ArchiveStore } from '../../../store.ts';
-import type { ConversationRecord } from '../../../types.ts';
+import { speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { ArchiveStore } from 'dsh-world-core/internal/store';
+import type { ConversationRecord } from 'dsh-world-core/internal/types';
 import type { Row } from '../browser/page.ts';
 import { substitute, type MessageMap } from './format.ts';
 import type { Args } from './run.ts';

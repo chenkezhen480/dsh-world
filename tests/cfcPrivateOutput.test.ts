@@ -5,7 +5,7 @@ import test from 'node:test';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { createLockedDshPrivateHost, streamCfcPrivateOutput, type CfcRoleOutput } from '../src/cfc/privateOutput.ts';
+import { createLockedDshPrivateHost, streamCfcPrivateOutput, type CfcRoleOutput } from 'dsh-world-core/internal/cfc/privateOutput';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const privateWords = 'UNIQUE-CFC-INNER-VOICE';

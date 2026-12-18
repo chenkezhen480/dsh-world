@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createDesktopDriver } from '../src/ecosystem/computer/desktop/driver.ts';
 
 const fixture = (name: string) => [process.execPath, fileURLToPath(new URL(`./fixtures/desktop/${name}.mjs`, import.meta.url))];

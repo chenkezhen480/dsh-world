@@ -10,7 +10,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { createStickerLibrary } from '../src/ecosystem/wechat/stickerLibrary.ts';
 import { createStickerTools } from '../src/ecosystem/wechat/stickerTools.ts';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const identity = speakerIdentity({ channel: 'wechat', accountId: 'bot', speakerId: 'wechat:bot', conversationId: 'family@chatroom', conversationType: 'group', conversationName: '家人' });

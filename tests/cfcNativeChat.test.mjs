@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNativeCfcChat } from '../src/cfc/nativeChat.ts';
+import { createNativeCfcChat } from 'dsh-world-core/internal/cfc/nativeChat';
 
 const ctx = { kind: 'chat', worldId: 'w', homeSessionId: 'h', conversationId: 'h', turnId: '7', revision: 1, userText: 'partner message' };
 const role = { reply: 'visible text', innerVoice: 'kept private', expectsReply: true };

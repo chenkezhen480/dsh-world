@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AttachmentId } from '@deepseek-ai/dsh-attachment';
 import { DatabaseSync } from 'node:sqlite';
-import { createPhotoStore } from '../src/life/photos.ts';
+import { createPhotoStore } from 'dsh-world-core/internal/life/photos';
 
 const image = { ref: { attachmentId: AttachmentId('image-1'), mediaType: 'image/png' as const, bytes: 4, width: 2, height: 2 }, data: new Uint8Array([1, 2, 3, 4]) };
 test('album persists images and metadata together, deduplicates and pages without loading image bytes', t => {

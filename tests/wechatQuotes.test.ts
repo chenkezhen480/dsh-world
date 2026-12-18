@@ -9,13 +9,13 @@ import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachm
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
 import { admitContextImages } from '../src/ecosystem/wechat/images.ts';
-import { conversationKey } from '../src/ecosystem/shared/identity.ts';
-import { extractConversationRecords } from '../src/archive.ts';
+import { conversationKey } from 'dsh-world-core/internal/channelIdentity';
+import { extractConversationRecords } from 'dsh-world-core/internal/archive';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createWechatModule } from '../src/ecosystem/wechat/index.ts';
 import { createWechatReading } from '../src/ecosystem/wechat/reading.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 
 const identity = { channel: 'wechat', accountId: 'bot', conversationType: 'private' as const, conversationId: 'owner', speakerId: 'wechat:owner' };
 const reference = { id: '9007199254740993', speakerId: 'wechat:bot', speakerName: '她', type: 'text' as const, text: '原来的话' };

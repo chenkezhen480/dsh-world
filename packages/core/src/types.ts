@@ -1,6 +1,6 @@
-import type { OutletConfig } from './ecosystem/shared/outlets.ts';
+import type { OutletConfig } from './outlets.ts';
 import type { SessionHeader } from '@deepseek-ai/dsh-session';
-import type { SpeakerIdentity } from './ecosystem/shared/identity.ts';
+import type { SpeakerIdentity } from './channelIdentity.ts';
 import type { MemoryArchiveScope } from './archiveSelection.ts';
 
 export interface WorldConfig {

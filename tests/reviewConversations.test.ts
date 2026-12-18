@@ -6,16 +6,16 @@ import { tmpdir } from 'node:os';
 import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { formatReviewConversations, parseChannelKey } from '../src/life/reviewConversations.ts';
-import { reviewWindow } from '../src/life/alarm.ts';
-import { type LifeHost } from '../src/life/host.ts';
-import { createLifeRuntime } from '../src/life/runtime.ts';
-import { createLifeStore } from '../src/life/lifeStore.ts';
-import { createMemory } from '../src/memory.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createSourceArchive } from '../src/sourceArchive.ts';
-import { formatLocalTime } from '../src/timeContext.ts';
-import type { ConversationRecord, WorldConfig } from '../src/types.ts';
+import { formatReviewConversations, parseChannelKey } from 'dsh-world-core/internal/life/reviewConversations';
+import { reviewWindow } from 'dsh-world-core/internal/life/alarm';
+import { type LifeHost } from 'dsh-world-core/internal/life/host';
+import { createLifeRuntime } from 'dsh-world-core/internal/life/runtime';
+import { createLifeStore } from 'dsh-world-core/internal/life/lifeStore';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createSourceArchive } from 'dsh-world-core/internal/sourceArchive';
+import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
+import type { ConversationRecord, WorldConfig } from 'dsh-world-core/internal/types';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 
 function fakeTimers(clock: { value: Date }) {

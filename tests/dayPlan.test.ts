@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dayPlanRows, makeDayPlan, nextDayItem, pendingDayItems, sameMinute } from '../src/life/dayPlan.ts';
+import { dayPlanRows, makeDayPlan, nextDayItem, pendingDayItems, sameMinute } from 'dsh-world-core/internal/life/dayPlan';
 
 const now = new Date('2026-10-23T00:00:00Z');
 const zone = 'Asia/Seoul';

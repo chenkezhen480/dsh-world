@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createScreen } from '../src/ecosystem/computer/desktop/screen.ts';
 import { STOPPED } from '../src/ecosystem/computer/desktop/turns.ts';
 import { createComputerModule } from '../src/ecosystem/computer/index.ts';

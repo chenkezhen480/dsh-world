@@ -1,11 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
-import { assistantInterrupted } from '../../assistantStream.ts';
+import { assistantInterrupted } from 'dsh-world-core/internal/assistantStream';
 import type {} from '@deepseek-ai/dsh-session';
-import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
-import '../../hostContract.ts';
+import { realTimers, type LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
+import 'dsh-world-core/internal/hostContract';
 
 /**
  * A channel's requests, one at a time: each gets a `cancelled` promise that rejects when it runs out of time or the

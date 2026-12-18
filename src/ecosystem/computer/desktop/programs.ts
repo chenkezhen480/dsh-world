@@ -1,7 +1,7 @@
 // src/ecosystem/computer/desktop/programs.ts
 import { execFile } from 'node:child_process';
 import { setTimeout as pause } from 'node:timers/promises';
-import { errorText } from '../../../faults.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
 
 /**
  * A top-level window as the helper lists it. `owner` is the window it belongs to (0 for a main window): dialogs and
