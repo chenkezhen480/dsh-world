@@ -9,7 +9,7 @@ import { hostFixture, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
-import { renderMood, renderThoughts } from 'dsh-world-core/internal/cfc/mood';
+import { moodLabelZh, renderMood, renderThoughts } from 'dsh-world-core/internal/cfc/mood';
 import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 import { createLifeRuntime } from 'dsh-world-core/internal/life/runtime';
@@ -21,6 +21,15 @@ const mood = '【此刻心境】有些安静。';
 const moods = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-cfc-mood');
 const content = (text: string) => [{ type: 'text' as const, text }];
 const native = (text: string) => createUserMessage({ source: { kind: 'user' }, content: content(text) });
+
+test('low valence alone does not attribute hurt or a wish to stop chatting', () => {
+  const ts = '2026-12-16T14:15:00+08:00';
+  const probe = { ...createCfcSdk().engine.probe(ts), mood_label: 'quiet_pout', valence: -.23, arousal: -.02 };
+  const text = renderMood(probe, { now: Date.parse(ts), moment: { kind: 'chat' } });
+  assert.ok(text.includes(moodLabelZh(probe.mood_label)));
+  assert.doesNotMatch(text, /委屈|想安静一会儿/);
+  assert.match(text, /难受/);
+});
 
 test('a scheduled wake keeps the entire original notice and tools, injects dsh-world-cfc-mood once, and consumes pending thoughts', async t => {
   const notice = '这条通知触发了本轮回复。\n\n【我的时间】周三 22:30\n上次留的念头：「不早了，收拾一下准备睡」。\n\n【TA这边】\n距上次收到TA的话过了 14 小时，前面发的话还没回音，屋里挺安静的。';

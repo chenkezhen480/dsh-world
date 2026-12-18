@@ -20,7 +20,7 @@ const moods: Record<string, string> = {
   calm: '平静', anxious_urgent: '焦急', slightly_uneasy: '不安',
   excited_sharing: '兴奋，想分享', warm_engaged: '亲近，聊得投入',
   warm_content: '温暖满足', disappointed_fading: '失落，提不起精神',
-  quiet_pout: '委屈，想安静一会儿', restless: '坐不住', low_energy: '有些疲倦',
+  quiet_pout: '有点闷', restless: '坐不住', low_energy: '有些提不起劲',
 };
 
 export function moodLabelZh(label: string): string {

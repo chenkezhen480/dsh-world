@@ -5,14 +5,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PureTSSemanticVAHead, VACfCEngineV3TS } from './engine.ts';
 import type { CfcThresholds, SemanticVAHeadWeights, VACfCWeightsV3 } from './engine.ts';
+import { cfcWeightFiles, cfcWeightsDir } from './weights.ts';
 
-export type CfcWeightKind = 'engine' | 'head' | 'replay';
-
-const WEIGHT_CANDIDATES: Record<CfcWeightKind, readonly string[]> = {
-  engine: ['va_cfc_v4_weights.json', 'v4/data/va_cfc_v4.json', 'va_cfc_v4.json'],
-  head: ['semantic_va_head_v4_4_ctx_qwen3_mrl128.json', 'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json'],
-  replay: ['dream-replay.jsonl', 'v4/data/trajectories_v4.jsonl', 'trajectories_v4.jsonl'],
-};
+export type CfcWeightKind = keyof typeof cfcWeightFiles;
 
 const packageRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -27,7 +22,7 @@ function candidateDirs(weightsDir?: string): string[] {
   push(weightsDir);
   push(process.env.DSH_CFC_WEIGHTS_DIR);
   const dshHome = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
-  push(join(dshHome, 'worlds', '.senses', 'cfc', 'weights'));
+  push(cfcWeightsDir(join(dshHome, 'worlds', '.senses', 'cfc')));
   // Local sibling VA-CFC checkout fallback for development and tests without bundling weights in dsh-world.
   push(join(packageRoot, '..', 'va-cfc'));
   push(join(packageRoot, '..', 'VA-CFC'));
@@ -37,15 +32,15 @@ function candidateDirs(weightsDir?: string): string[] {
 }
 
 export function resolveCfcWeightFile(kind: CfcWeightKind, weightsDir?: string): string {
-  const names = WEIGHT_CANDIDATES[kind];
+  const { localName, remotePath } = cfcWeightFiles[kind];
   for (const dir of candidateDirs(weightsDir)) {
-    for (const rel of names) {
+    for (const rel of [localName, remotePath]) {
       const candidate = join(dir, rel);
       if (existsSync(candidate)) return candidate;
     }
   }
   throw new Error(
-    `找不到 VA-CfC 权重文件（${names[0]}）；请在控制台安装 VA-CfC 本地环境，或设置 DSH_CFC_WEIGHTS_DIR 指向 VA-CFC 权重目录。`,
+    `找不到 VA-CfC 权重文件（${localName}）；请在控制台安装 VA-CfC 本地环境，或设置 DSH_CFC_WEIGHTS_DIR 指向 VA-CFC 权重目录。`,
   );
 }
 

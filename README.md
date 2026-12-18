@@ -53,8 +53,9 @@ flowchart LR
 - **统一表达欲与沉默否决**：追问与分享合并为同一个表达欲输出（避免重复唤醒），触发主动表达时模型仍保留“决定保持沉默”的否决权；控制台支持随时调节思考与表达阈值（`0.05 – 0.95`）及实时热开关。
 - **夜间安全微调**：睡眠窗口空闲时，基于真实已送达的交互反馈，在隔离 Worker 中对最终 4 维读出偏置做微幅校准，并经金丝雀门控与回放集校验，随时可一键回滚。
 - **一键安装 / 卸载与权重解耦**：
-  - `dsh-world` 插件包内**不再内置权重 JSON 与回放数据**，所有训练代码、评测报告与 `v4.0.0` 不可变权重均独立公开托管于研究仓库 **[chenkezhen480/VA-CFC](https://github.com/chenkezhen480/VA-CFC)**（附预印本论文 [Zenodo DOI: 10.5281/zenodo.25276087](https://doi.org/10.5281/zenodo.25276087)）。
-  - 在控制台「VA-CfC」页可一键安装共享本地环境（`~/.dsh/worlds/.senses/cfc/`，多世界共用一份，自动安装独立 Python / CPU 版 PyTorch 零显存占用 / `Qwen3-Embedding-0.6B` / 从 `VA-CFC@v4.0.0` 拉取并 SHA-256 校验权重；也支持 `DSH_CFC_WEIGHTS_DIR` 本地目录覆盖）。
+  - `dsh-world` 插件包内**不再内置权重 JSON 与回放数据**，训练代码、评测报告与 [v4.1.0 权重说明](https://github.com/chenkezhen480/VA-CFC/blob/v4.1.0/v4_1/README.md) 公开托管于研究仓库 **[chenkezhen480/VA-CFC](https://github.com/chenkezhen480/VA-CFC)**（附预印本论文 [Zenodo DOI: 10.5281/zenodo.25276087](https://doi.org/10.5281/zenodo.25276087)）。
+  - **升级权重**：v4.1.0 分开学习连续互动、自然沉默和等待回应。升级插件后，在「VA-CfC」页再点一次安装，复用已校验的 Qwen，权重单独存到 `weights/v4.1.0/`，原有 v4.0.0 文件保留。首次切换会按最近的心境重新初始化隐藏状态，旧夜训偏置不再使用。自定义权重目录需包含同版的两份权重和夜训回放。
+  - 在控制台「VA-CfC」页可一键安装共享本地环境（`~/.dsh/worlds/.senses/cfc/`，多世界共用一份，自动安装独立 Python / CPU 版 PyTorch 零显存占用 / `Qwen3-Embedding-0.6B` / 从 `VA-CFC@v4.1.0` 拉取并 SHA-256 校验权重；也支持 `DSH_CFC_WEIGHTS_DIR` 本地目录覆盖）。
   - 随时可点 **「卸载服务」**（带内联二次确认）：自动停服并清理全部共享环境与模型（释放约 2 GB 磁盘），**保留各世界的 `cfc/state.json` 心境存档**。
   - **资源参考**：VA-CfC 引擎本体在 Node 内占用 `< 2 MB` 内存；默认一键安装使用 CPU 版 PyTorch（**0 MB 显存**），开启 VA-CfC 的世界在首次计算向量后懒启动 `qwen-embedding.py`，约占 `1.6 – 2.2 GB` 内存。
 
@@ -389,7 +390,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 | `activity/`、`photos/album.sqlite`、`stickers/` | 工具活动记录、收藏相册与表情库 |
 | `browser/`、`procedures/` | 她的独立 Edge 配置与学会的网页/桌面操作 |
 | `wechat.json`、`wechat-outbox.sqlite`、`qq-native.json` | 微信与 QQ 通道本地配置与发送队列（含令牌，勿公开） |
-| `../.senses/cfc/`（跨世界共享） | VA-CfC 一键安装产物：`venv/`、`models/Qwen3-Embedding-0.6B/`、`weights/`（来自 `VA-CFC@v4.0.0`）与独立 `uv`；点「卸载服务」只删此处，不删世界数据 |
+| `../.senses/cfc/`（跨世界共享） | VA-CfC 一键安装产物：`venv/`、`models/Qwen3-Embedding-0.6B/`、`weights/v4.1.0/`（来自 `VA-CFC@v4.1.0`）与独立 `uv`；点「卸载服务」只删此处，不删世界数据 |
 
 备份时建议先退出 DSH，打包整个 `<DSH_HOME>/worlds/<worldId>/` 即可（若要保留历史图片请一并备份 `<DSH_HOME>/attachments/`，见 [NOTES · 图片](NOTES.md#图片)）。
 

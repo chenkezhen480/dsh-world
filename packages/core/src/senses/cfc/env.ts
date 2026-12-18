@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cfcWeightsDir } from '../../cfc/weights.ts';
 import { fileSha256, QWEN_MODEL_SAFETENSORS_SHA256, VA_CFC_WEIGHTS_MANIFEST, type WeightManifestEntry } from './modelDownload.ts';
 
 export type ExecProbe = (
@@ -27,7 +28,7 @@ export function sharedCfcPaths(sharedDir: string) {
     uvBin: join(sharedDir, 'bin', win ? 'uv.exe' : 'uv'),
     modelDir: join(sharedDir, 'models', 'Qwen3-Embedding-0.6B'),
     modelTmpDir: join(sharedDir, 'models', 'Qwen3-Embedding-0.6B.tmp'),
-    weightsDir: join(sharedDir, 'weights'),
+    weightsDir: cfcWeightsDir(sharedDir),
   };
 }
 
