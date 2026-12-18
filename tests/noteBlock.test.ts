@@ -170,11 +170,14 @@ test('her alarm opens each turn as it actually is, replaced when it moves, and n
   assert.deepEqual(same.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
   assert.equal(snapshots(same).length, 1, 'what has not moved is not written a second time');
 
+  const systemPromptsBefore = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
   snapshot = '【我的闹钟】\n下次提醒：2026-12-09 22:30\n留下的念头：回来看看有没有回信。';
   const moved = await say(home, user('那我晚点再回来'));
   assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
   assert.equal(textOf(snapshots(moved)[0]!), snapshot);
   assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+  const systemPromptsAfter = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
+  assert.equal(systemPromptsAfter, systemPromptsBefore, 'retiring an alarm notice must not trigger a DSH 0.3 system prompt rebuild (#168)');
   const retirements = home.session.snapshotEvents().flatMap(event => event.type === 'system/message' && event.data.message.content.length === 0 ? [event.data.message] : []);
   assert.ok(retirements.length >= 1, 'retiring the old alarm snapshot writes an empty system node');
   for (const message of retirements) {
