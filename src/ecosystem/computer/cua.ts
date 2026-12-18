@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Message } from '@deepseek-ai/dsh-llm';
 import { SessionSeq, type Session } from '@deepseek-ai/dsh-session';
+import { isPtcModeReminder } from '../../compaction.ts';
 import { errorText } from '../../faults.ts';
 import { isTimeContextSource } from '../../timeContext.ts';
 
@@ -66,12 +67,7 @@ const INJECTED_TURN_NOISE: ReadonlySet<string> = new Set([
  * on resumed sessions. Preserves all `ptc-mode` messages carrying images, tool spill output, or generic
  * `run_code` environment notices.
  */
-export function isCuaPtcModeReminder(message: Pick<Message, 'source' | 'content'>): boolean {
-  if ((message.source?.kind as string | undefined) !== 'ptc-mode') return false;
-  if (!message.content.length || !message.content.every(block => block.type === 'text')) return false;
-  const text = message.content.map(block => block.text).join('\n').trim();
-  return /^<system-reminder>\s*This session has a fresh persistent PTC environment for `cua_run_code`\./.test(text);
-}
+export const isCuaPtcModeReminder = isPtcModeReminder;
 
 /**
  * Inspects which official CUA tool (if any) is actually registered on this specific Agent.

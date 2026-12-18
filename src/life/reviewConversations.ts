@@ -4,7 +4,7 @@ import { formatLocalTime } from '../timeContext.ts';
 import type { ConversationRecord } from '../types.ts';
 import type { WorldNames } from '../worldPrompt.ts';
 import { appName, chatLabel, IDENTITY_HEADER_LINE } from '../ecosystem/shared/identity.ts';
-import { replyWords } from '../ecosystem/wechat/archive.ts';
+import { replyWords } from '../channelDelivery.ts';
 import { ALARM_MARK } from './messages.ts';
 
 export const DEFAULT_REVIEW_CHAT_MAX_CHARS = 18_000;

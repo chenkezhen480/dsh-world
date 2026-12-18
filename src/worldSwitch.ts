@@ -6,7 +6,7 @@ import { DEFAULT_REVIEW_TIME, validClockTime } from './life/alarm.ts';
 import { validMemoryBlockLimits, type MemoryBlockLimits } from './notes.ts';
 import { DEFAULT_SELF_MAX_CHARS, validMaxChars } from './self.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from './wiki.ts';
-import type { InboxMode } from './ecosystem/inbox/inbox.ts';
+export type InboxMode = 'blocklist' | 'allowlist';
 import { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcThreshold } from './cfc/engine.ts';
 import type { WorldConfig } from './types.ts';
 

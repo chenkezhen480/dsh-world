@@ -4,7 +4,7 @@ import { assistantInterrupted } from './assistantStream.ts';
 import { isAppendSurfaceEvent, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
 import type { ArchiveScope, ConversationRecord } from './types.ts';
 import { identityPrefix, legacyIdentityPrefix, speakerIdentity } from './ecosystem/shared/identity.ts';
-import { replyMessages, replyText } from './ecosystem/wechat/messages.ts';
+import { replyMessages, replyText } from './channelDelivery.ts';
 
 export const conversationRecordId = (worldId: string, sessionId: string, messageId: string) =>
   createHash('sha256').update(JSON.stringify([worldId, sessionId, messageId])).digest('hex');

@@ -10,7 +10,6 @@ import { visibleText } from './archive.ts';
 import { assertNoActiveCompaction, compactSurfaceRegion, selectWholeRange, type RegionAgent, type RegionDependencies, type SummaryResult } from './compactionRegion.ts';
 import { formatTimeContext, isTimeContextSource } from './timeContext.ts';
 import { appendPluginRecord } from './hostContract.ts';
-import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 const summaryInstruction = [
   '现在暂停对话，改为执行上下文压缩：把上面这段会话中双方的交流整理成一段精炼的中文摘要，供你之后接着对话使用。',
@@ -30,7 +29,14 @@ export const injectedSources: ReadonlySet<string> = new Set([
   'dsh-world-auto-recall', 'dsh-world-turn-prompt', 'dsh-world-alarm-state',
   'cua-activity', 'cua-held-inputs', 'cua-inputs-released',
 ]);
-export const isInjectedRuntimeMessage = (message: Message): boolean => injectedSources.has(message.source.kind) || isCuaPtcModeReminder(message);
+/** Narrowly identifies the English `<system-reminder>` emitted by host `PtcToolRegistry` for `cua_run_code` on resumed sessions. */
+export function isPtcModeReminder(message: Pick<Message, 'source' | 'content'>): boolean {
+  if ((message.source?.kind as string | undefined) !== 'ptc-mode') return false;
+  if (!message.content.length || !message.content.every(block => block.type === 'text')) return false;
+  const text = message.content.map(block => block.text).join('\n').trim();
+  return /^<system-reminder>\s*This session has a fresh persistent PTC environment for `cua_run_code`\./.test(text);
+}
+export const isInjectedRuntimeMessage = (message: Message): boolean => injectedSources.has(message.source.kind) || isPtcModeReminder(message);
 
 type SummaryStage = 'fragment' | 'merge';
 interface SummaryAudit { policyVersion: 2; provider: string; model: string; maxTokens: number; instruction: string; timeContext: string; replayedMessageIds: string[]; stage?: SummaryStage }

@@ -27,7 +27,6 @@ import type { WorldConfig } from './types.ts';
 import { worldNames } from './worldPrompt.ts';
 import { reassembleOnChange } from './worldScope.ts';
 import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_BLOCK } from './worldSwitch.ts';
-import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
 const memorySource = 'dsh-world-history';
@@ -548,9 +547,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       if (stopped || decision.kind !== 'enter' || signal.aborted || !included(agent.session)) return decision;
       const messages = decision.messages.filter(message => {
         if (isTimeContextSource(message.source)) return false;
-        // Narrowly suppress only the `cua_run_code` resumed-session reminder when official CUA is disallowed;
-        // preserve all other `ptc-mode` messages (images, tool spill results, generic run_code notices).
-        if (isCuaPtcModeReminder(message) && world?.allowOfficialCua?.(agent) !== true) return false;
+        if (world?.suppressStepMessage?.(agent, message) === true) return false;
         return true;
       });
       if (step !== 1 || !messages.length) return messages.length === decision.messages.length ? decision : { ...decision, messages };

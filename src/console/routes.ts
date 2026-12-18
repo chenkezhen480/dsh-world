@@ -13,10 +13,13 @@ import { errorText } from '../faults.ts';
 import { validMaxChars } from '../self.ts';
 
 import { WRITE_HEADER } from '../worldRoutes.ts';
-import { isWeather, WEATHERS, type Weather } from '../cottage/life.ts';
 import type { HomeAction } from './homeApply.ts';
-import { memoryStarmapRoute, type createMemoryStarmap } from './memoryStarmap.ts';
 import { privateMemoryAccess, type MemoryAccess, type MemoryPeer } from './memoryAccess.ts';
+
+export interface ExtraConsoleRoute {
+  path: string;
+  handler(req: IncomingMessage, res: ServerResponse, peer?: MemoryPeer): Promise<void> | void;
+}
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
@@ -75,20 +78,21 @@ export interface ConsoleActions {
    * Turns the WeChat, QQ, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules(modules: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules?(modules: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
-  showComputer(): Promise<string | undefined>;
+  showComputer?(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
-  installRoom(): Promise<string | undefined>;
-  /** Sets the weather at her cottage; returns why it cannot (she does not live there now), or nothing. */
-  setCottageWeather(weather: Weather): string | undefined;
+  installRoom?(): Promise<string | undefined>;
+  /** Sets the weather at her cottage; returns why it cannot (invalid weather or not living there), or nothing. */
+  setCottageWeather?(weather: unknown): string | undefined;
   /** Restarts the adapter the plugin manages; false when it does not manage one. */
-  restartWechatAdapter(): Promise<boolean>;
-  setWechatSettings(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
-  setInboxSettings(settings: InboxSettingsPatch): void;
+  restartWechatAdapter?(): Promise<boolean>;
+  setWechatSettings?(settings: { context?: number | null; bufferSeconds?: number | null; partner?: string | null }): void;
+  setInboxSettings?(settings: InboxSettingsPatch): void;
   setBridge?(port: number): Promise<unknown>;
   bridgeLine?(): string;
 }
+const COTTAGE_WEATHERS = new Set(['sunny', 'cloudy', 'rain']);
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
@@ -232,6 +236,7 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       return ok();
     }
     case '/console/wechat': {
+      if (!actions.setWechatSettings) return { status: 404, body: { error: '微信扩展未启用' } };
       const context = body?.contextMessages, bufferSeconds = body?.bufferSeconds, partner = body?.partner;
       if (context !== undefined && context !== null && !validWechatContext(context)) return bad(`contextMessages must be a whole number from 1 to ${MAX_WECHAT_CONTEXT}, or null`);
       if (bufferSeconds !== undefined && bufferSeconds !== null && !validWechatBuffer(bufferSeconds)) return bad(`bufferSeconds must be a number from 0 to ${MAX_WECHAT_BUFFER_SECONDS}, or null`);
@@ -240,11 +245,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       actions.setWechatSettings({ ...(context === undefined ? {} : { context }), ...(bufferSeconds === undefined ? {} : { bufferSeconds }), ...(partner === undefined ? {} : { partner }) }); return ok();
     }
     case '/console/inbox-ignore': {
+      if (!actions.setInboxSettings) return { status: 404, body: { error: '信箱扩展未启用' } };
       const names = body?.names;
       if (names !== null && !validInboxNames(names)) return bad(`names 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
       actions.setInboxSettings({ ignore: names }); return ok();
     }
     case '/console/inbox': {
+      if (!actions.setInboxSettings) return { status: 404, body: { error: '信箱扩展未启用' } };
       const { mode, ignore, allow } = body ?? {};
       if (mode !== undefined && !validInboxMode(mode)) return bad('mode 必须是 blocklist 或 allowlist');
       if (ignore !== undefined && ignore !== null && !validInboxNames(ignore)) return bad(`ignore 必须是名字列表，或 null 恢复默认。${inboxListHelp}`);
@@ -254,21 +261,32 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       return ok();
     }
     case '/console/modules': {
+      if (!actions.setModules) return { status: 404, body: { error: '当前版本未启用外部渠道模块' } };
       const { listen, wechat, qq, computer, desktop, foreground, inbox, cottage } = body ?? {};
       if (!optionalFlag(listen) || !optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
       if ([listen, wechat, qq, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
       const refused = await actions.setModules({ ...(listen === undefined ? {} : { listen }), ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
-    case '/console/computer/open': { const refused = await actions.showComputer(); return refused ? bad(refused) : ok(); }
-    case '/console/room/install': { const refused = await actions.installRoom(); return refused ? bad(refused) : ok(); }
+    case '/console/computer/open': {
+      if (!actions.showComputer) return { status: 404, body: { error: '浏览器模块未启用' } };
+      const refused = await actions.showComputer(); return refused ? bad(refused) : ok();
+    }
+    case '/console/room/install': {
+      if (!actions.installRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
+      const refused = await actions.installRoom(); return refused ? bad(refused) : ok();
+    }
     case '/console/cottage/weather': {
+      if (!actions.setCottageWeather) return { status: 404, body: { error: '小屋扩展未启用' } };
       const weather = body?.weather;
-      if (!isWeather(weather)) return bad(`weather 只能是 ${Object.keys(WEATHERS).join('、')}`);
+      if (typeof weather !== 'string' || !COTTAGE_WEATHERS.has(weather)) return bad(`weather 只能是 ${[...COTTAGE_WEATHERS].join('、')}`);
       const refused = actions.setCottageWeather(weather);
       return refused ? bad(refused) : ok();
     }
-    case '/console/wechat-adapter': return await actions.restartWechatAdapter() ? ok() : bad('适配器不是由插件管理的，请在配置里写 wechatAdapter');
+    case '/console/wechat-adapter': {
+      if (!actions.restartWechatAdapter) return { status: 404, body: { error: '微信扩展未启用' } };
+      return await actions.restartWechatAdapter() ? ok() : bad('适配器不是由插件管理的，请在配置里写 wechatAdapter');
+    }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');
       return ok({ ok: true, restartRequired: actions.setArchiveScope(body.scope) });
@@ -340,8 +358,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
-export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], starmap?: ReturnType<typeof createMemoryStarmap>, memoryAccess: MemoryAccess = privateMemoryAccess()) {
-  const map = starmap && memoryStarmapRoute(prefix, allowedHosts, starmap, undefined, memoryAccess);
+export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], extraRoute?: ExtraConsoleRoute, memoryAccess: MemoryAccess = privateMemoryAccess()) {
   return {
     kind: 'prefix' as const, path: prefix,
     handler: async (req: IncomingMessage, res: ServerResponse, peer?: MemoryPeer) => {
@@ -351,7 +368,7 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
         else {
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
-          if (map && (url.pathname === map.path || url.pathname.startsWith(map.path + '/'))) return map.handler(req, res, peer);
+          if (extraRoute && (url.pathname === extraRoute.path || url.pathname.startsWith(extraRoute.path + '/'))) return extraRoute.handler(req, res, peer);
           if ((method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) || url.pathname === prefix + '/console/cfc/feedback' || url.pathname === prefix + '/console/cfc/clue' || url.pathname === prefix + '/console/cfc/rollback') {
             const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);

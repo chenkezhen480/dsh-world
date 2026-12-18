@@ -2,7 +2,7 @@ import { shortenArchivedImages } from './images.ts';
 import { formatLocalTime } from './timeContext.ts';
 import type { ArchiveCursor, ArchiveReader, ConversationRecord, ConversationTurn } from './types.ts';
 import { homeTitle, type WorldNames } from './worldPrompt.ts';
-import { replyWords } from './ecosystem/wechat/archive.ts';
+import { replyWords } from './channelDelivery.ts';
 import { appName, chatLabel, chatName } from './ecosystem/shared/identity.ts';
 
 const pageSize = 128;

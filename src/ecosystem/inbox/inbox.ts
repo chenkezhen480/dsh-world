@@ -4,8 +4,9 @@ import { formatLocalTime } from '../../timeContext.ts';
 import type { DesktopDriver } from '../computer/desktop/driver.ts';
 import { executable } from '../computer/desktop/programs.ts';
 
+import type { InboxMode } from '../../worldSwitch.ts';
+export type { InboxMode };
 export type Inbox = ReturnType<typeof createInbox>;
-export type InboxMode = 'blocklist' | 'allowlist';
 
 interface Posted { id: number; app: string; appId: string; at: string; texts: string[] }
 interface Flashed { app: string; exe: string; at: string }

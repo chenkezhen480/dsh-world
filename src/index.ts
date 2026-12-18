@@ -22,9 +22,10 @@ import { writePrivateJsonState } from './ecosystem/shared/privateJson.ts';
 import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
 import { consoleRoute, type ConsoleActions } from './console/routes.ts';
 import { installedRoom, ROOM_PACKAGE, roomRoute, roomStatus } from './console/room.ts';
-import { createMemoryStarmap } from './console/memoryStarmap.ts';
+import { createMemoryStarmap, memoryStarmapRoute } from './console/memoryStarmap.ts';
 import { privateMemoryAccess } from './console/memoryAccess.ts';
 import { createCottageModule, loadLayout, type CottageModule } from './cottage/index.ts';
+import { isWeather, WEATHERS } from './cottage/life.ts';
 import { consoleSources } from './console/snapshot.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
@@ -38,7 +39,8 @@ import type { LifeOptions } from './life/types.ts';
 import { createOutlet } from './ecosystem/shared/outlets.ts';
 import { readPersona, writePersona } from './persona.ts';
 import { createComputerModule, foregroundSupported, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
-import { createOfficialCua, cuaToolRefusal, type OfficialCuaState } from './ecosystem/computer/cua.ts';
+import { createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, type OfficialCuaState } from './ecosystem/computer/cua.ts';
+import { localCuaGuidance } from './ecosystem/computer/cuaGuidance.ts';
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
@@ -369,7 +371,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, allowOfficialCua, toolGuard: worldToolGuard, memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere, partnerAccounts, cfc, cfcHost, cfcHostActive: cfcController.hostActive, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, extraPrompt: agent => allowOfficialCua(agent) ? localCuaGuidance(agent) : undefined, suppressStepMessage: (agent, message) => isCuaPtcModeReminder(message) && !allowOfficialCua(agent), toolGuard: worldToolGuard, memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere, partnerAccounts, cfc, cfcHost, cfcHostActive: cfcController.hostActive, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -1071,6 +1073,7 @@ export function apply(ctx: Context, config: Config): void {
         finally { sources.invalidate(); }
       },
       setCottageWeather: (weather) => {
+        if (!isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}`;
         if (!cottage) return '我还没住进小屋（在「接入」里打开「我住进小屋」，世界要在运行）';
         try { cottage.setWeather(weather); return undefined; } finally { sources.invalidate(); }
       },
@@ -1098,7 +1101,8 @@ export function apply(ctx: Context, config: Config): void {
       return () => { if (hostConnection === connection) hostConnection = undefined; };
     });
     const memoryAccess = privateMemoryAccess(() => hostConnection);
-    lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts, starmap, memoryAccess)), 'dsh-world console routes');
+    const starmapRoute = memoryStarmapRoute(prefix, config.allowedHosts, starmap, undefined, memoryAccess);
+    lifeCtx.effect(() => webServer.register(consoleRoute(prefix, sources, actions, config.allowedHosts, starmapRoute, memoryAccess)), 'dsh-world console routes');
     lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
     lifeCtx.effect(() => {
       // Profile-wide like the list itself, so it hangs on the root: the world that registered it may be the first to go.

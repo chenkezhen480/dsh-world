@@ -4,11 +4,19 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { insideDir } from './worldScope.ts';
 import { load } from 'js-yaml';
 
+export interface PackageManifest {
+  name?: string;
+  version: string;
+  repository: { url: string };
+  peerDependencies: Record<string, string>;
+}
+export function readPackageManifest(manifestUrl: URL): PackageManifest {
+  return JSON.parse(readFileSync(manifestUrl, 'utf8')) as PackageManifest;
+}
 /** This plugin's own package.json, the same file from `src/` and from the built `lib/`. */
-export const ownPackage: { version: string; repository: { url: string }; peerDependencies: Record<string, string> } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+export const ownPackage: PackageManifest = readPackageManifest(new URL('../package.json', import.meta.url));
 /** Optional packages are this plugin's optional peer dependencies: package.json holds the one range for each. */
-const peers = ownPackage.peerDependencies;
-export function peerRange(name: string): string {
+export function peerRange(name: string, peers: Record<string, string> = ownPackage.peerDependencies): string {
   const range = peers[name];
   if (!range) throw new Error(`${name} is not a peer dependency of dsh-world`);
   return range;

@@ -5,7 +5,7 @@ import { abortable } from './abortable.ts';
 import { conversationRecordId, extractConversationRecords, isOrdinarySession } from './archive.ts';
 import type { ArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
-import { wechatDeliveryPatch } from './ecosystem/wechat/archive.ts';
+import { wechatDeliveryPatch } from './channelDelivery.ts';
 import { errorText, Faults } from './faults.ts';
 
 const pageSize = 128;

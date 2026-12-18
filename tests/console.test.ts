@@ -571,10 +571,11 @@ test('archived memory passes through the same owner gate as the star map before 
   const prefix = '/dsh-world/worlds/fish';
   let reads = 0;
   const refuse = () => ({ status: 401, body: { error: 'owner required' } });
+  const { memoryStarmapRoute } = await import('../src/console/memoryStarmap.ts');
   const route = consoleRoute(prefix, { ...sources,
     memoryFind: async () => { reads++; throw new Error('unexpected archive read'); },
     memoryRead: async () => { reads++; throw new Error('unexpected original read'); },
-  }, fakeActions().actions, [], async () => { reads++; throw new Error('unexpected star map read'); }, refuse);
+  }, fakeActions().actions, [], memoryStarmapRoute(prefix, [], async () => { reads++; throw new Error('unexpected star map read'); }, undefined, refuse), refuse);
   const server = createServer((req, res) => { void route.handler(req, res); });
   t.after(() => { server.closeAllConnections(); server.close(); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

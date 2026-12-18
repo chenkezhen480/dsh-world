@@ -3,22 +3,15 @@ import { conversationRecordId } from '../../archive.ts';
 import type { SpeakerIdentity } from '../shared/identity.ts';
 import type { WechatMessage } from './messages.ts';
 import { replyText } from './messages.ts';
+import { replyWords, wechatDeliveryPatch } from '../../channelDelivery.ts';
 import type { ConversationRecord, DeliveryState } from '../../types.ts';
 
+export { replyWords, wechatDeliveryPatch };
 export interface WechatReceipt { id: string; confirmed: number; status: 'sent' | 'uncertain' | 'failed' }
 
 export interface PreparedReply {
   sessionId: string; messageId: string; seq: number; turn: number; time: number;
   identity: SpeakerIdentity; messages: WechatMessage[];
-}
-
-/** A stored WeChat reply is its delivery line, then the words she sent. */
-export const replyWords = (record: Pick<ConversationRecord, 'content'>) => record.content.slice(record.content.indexOf('\n') + 1);
-
-export function wechatDeliveryPatch(record: ConversationRecord, delivery: DeliveryState): Pick<ConversationRecord, 'content' | 'wechatDelivery'> {
-  if (delivery.status === 'pending') return { content: record.content, wechatDelivery: delivery };
-  const detail = delivery.status === 'sent' ? '整批已确认' : delivery.status === 'failed' ? '整批未发送' : `第 ${delivery.confirmed + 1} 条结果不明，后续未发送`;
-  return { content: `微信回复给 ${record.conversationId}（已确认发送 ${delivery.confirmed}/${delivery.total}；${detail}）：\n${replyWords(record)}`, wechatDelivery: delivery };
 }
 
 /** Preserve the generated words, not the tool protocol; delivery is confirmed separately by the adapter. */

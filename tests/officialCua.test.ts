@@ -880,7 +880,8 @@ test('complete world prompt uses local CUA guidance only when allowed and preser
       promptAssemblies,
       isHome: id => id === homeId,
       inWorkspace: id => ctx.agents.get(SessionId(id))?.session.header.cwd === room,
-      allowOfficialCua: agent => cuaAllowed && agent.id === homeId,
+      extraPrompt: agent => (cuaAllowed && agent.id === homeId) ? localCuaGuidance(agent) : undefined,
+      suppressStepMessage: (agent, message) => isCuaPtcModeReminder(message) && !(cuaAllowed && agent.id === homeId),
       toolGuard: ({ name, agent }) => cuaToolRefusal({
         name,
         isHome: agent?.id === homeId,

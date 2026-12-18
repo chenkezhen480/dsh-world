@@ -7,7 +7,6 @@ import { belongsToWorld, inWorld } from './sourceArchive.ts';
 import type { WorldConfig } from './types.ts';
 import { readTemplate, renderWorldPrompt, type WorldNames, type WorldPrompt, type WorldSelfPrompt } from './worldPrompt.ts';
 import { syncBetweenSteps } from './worldScope.ts';
-import { localCuaGuidance } from './ecosystem/computer/cuaGuidance.ts';
 
 // The complete prompt uses DSH's section name, so the request guard reads ownership from the assembly context.
 export type WorldPromptAssemblies = WeakMap<AssembleContext, { worldId: string; token: symbol; text: string }>;
@@ -20,8 +19,10 @@ export interface WorldPromptSource {
   names?(): WorldNames;
   /** Her room's workspace; her world and persona reach only its sessions. Absent, every session of hers. */
   inWorkspace?(sessionId: string): boolean;
-  /** Whether the world permits official CUA for this agent. */
-  allowOfficialCua?(agent: Agent): boolean;
+  /** Optional extra system prompt section supplied by an outer extension (e.g. local CUA guidance). */
+  extraPrompt?(agent: Agent): string | undefined;
+  /** Optional predicate to suppress a step message before dispatch (e.g. disallowed host PTC reminders). */
+  suppressStepMessage?(agent: Agent, message: import('@deepseek-ai/dsh-llm').UserMessage): boolean;
   /** Additional tool guard applied to world sessions. */
   toolGuard?: import('@deepseek-ai/dsh-tools').ToolGuard;
   /** Long-term memory; its two tools are registered on world sessions. */
@@ -77,7 +78,7 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
     const { persona, names, template, self } = entry.sources;
     const body = renderWorldPrompt({ ...world.prompt, names }, template, self, world.isHome(agent.id));
     // Her self-description leads, followed by the world prompt and the base persona.
-    return [self?.text, body, persona, world.allowOfficialCua?.(agent) === true ? localCuaGuidance(agent) : undefined].filter(Boolean).join('\n\n');
+    return [self?.text, body, persona, world.extraPrompt?.(agent)].filter(Boolean).join('\n\n');
   }
 
   function sync(agent: Agent, entry: Entry): void {
