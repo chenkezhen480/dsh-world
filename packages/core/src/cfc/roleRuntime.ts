@@ -26,7 +26,7 @@ export function createCfcRoleRuntime({ head, dimension, embedding, fault }: Opti
       if (closed || signal.aborted) throw cancellation();
       return { ...pulse, ...(hasMemory && head.predictClueTone(vector)) };
     },
-    async feel(context: string, feeling: string, signal: AbortSignal) {
+    async feel(context: string, feeling: string, signal: AbortSignal, onFailure?: () => void) {
       if (closed || signal.aborted) throw cancellation();
       try {
         const { pulse } = await scoreFeeling(scoring(signal), context, feeling);
@@ -34,6 +34,7 @@ export function createCfcRoleRuntime({ head, dimension, embedding, fault }: Opti
         return pulse;
       } catch (error) {
         if (closed || signal.aborted) throw cancellation();
+        onFailure?.();
         if (!closed && !signal.aborted) fault();
         return { pulse_v: 0, pulse_a: 0 };
       }

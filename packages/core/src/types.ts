@@ -11,9 +11,47 @@ export interface WorldConfig {
   archiveScope?: MemoryArchiveScope;
   /** The life line (home session, alarm, tools, console); on by default. */
   life?: boolean;
-  /** CfC v2 is opt-in and does not enable private model output or proactive delivery. */
-  cfc?: { enabled?: boolean; observeOnly?: boolean; moodPrompt?: boolean; innerVoice?: boolean; privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
-    embedding?: { modelPath: string; pythonPath?: string }; proactive?: boolean; proactiveChannel?: 'room' | 'qq' | 'wechat'; dream?: { enabled?: boolean } };
+  /** Experimental VA-CfC affect runtime. Only activates when `experimental: true` is set in config. */
+  cfc?: {
+    experimental?: boolean;
+    enabled?: boolean;
+    observeOnly?: boolean;
+    moodPrompt?: boolean;
+    innerVoice?: boolean;
+    diagnosticLog?: boolean;
+    privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
+    embedding?: { modelPath: string; pythonPath?: string };
+    proactive?: boolean;
+    proactiveChannel?: 'room' | 'qq' | 'wechat';
+    dream?: { enabled?: boolean };
+    llm?: {
+      reasoning?: { observe?: string; reflect?: string };
+      maxTokens?: { observe?: number; reflect?: number };
+    };
+    scorer?: {
+      type?: 'local-qwen';
+      localQwen?: {
+        modelPath?: string;
+        pythonPath?: string;
+        device?: 'auto' | 'cpu' | 'cuda';
+        cpuDtype?: 'float32' | 'bfloat16';
+        maxTokens?: number;
+        idleTimeoutMinutes?: number;
+      };
+    };
+    engine?: {
+      type?: 'va-cfc-v4';
+      weightsDir?: string;
+    };
+    policy?: {
+      sleepWindow?: 'follow-life' | [string, string];
+      reflectionMinCooldownMinutes?: number;
+      reflectionRecoveryMinutes?: number;
+      unansweredDecay?: number;
+      maxUnanswered?: number;
+      unknownAckTimeoutMinutes?: number;
+    };
+  };
   /** On the first start in a profile, switch its stock compaction row to the tool-free one (restart to load it); on by default. */
   replaceCompaction?: boolean;
   /** Her diary directory; defaults to `<world>/diary`. */

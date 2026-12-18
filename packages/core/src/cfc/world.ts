@@ -1,23 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
+import type { AffectPolicyConfig } from './backends.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
 import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { validDreamVersion } from './dreamTrainer.ts';
-import { createQwenEmbedding, type QwenEmbedding } from './embedding.ts';
+import { acquireSharedQwenEmbedding, type QwenEmbedding } from './embedding.ts';
 import { validCfcThreshold, type AffectEventV3, type CfcThresholds } from './engine.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
-import { privateJson } from './privateOutput.ts';
+import { privateJson, resolvePrivateCallControls } from './privateOutput.ts';
 import { createCfcRoleRuntime } from './roleRuntime.ts';
 import { createCfcSdk } from './sdk.ts';
 import { parseRole, type Turn } from './turn.ts';
 
+export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'embedding' | 'delivery' | 'recovery' | 'dream' | 'reflection';
 type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
 type CfcOutlet = {
   channel: 'qq' | 'wechat'; target: string;
@@ -36,22 +38,37 @@ interface Options {
   timeZone: string;
   observeOnly: boolean;
   moodPrompt: boolean;
+  /** Opt-in diagnostic JSONL log for innerVoice. Off by default to match console privacy notice. */
+  diagnosticLog?: boolean;
+  sleepWindow?: [string, string];
+  policy?: Readonly<AffectPolicyConfig>;
+  unknownAckTimeoutMs?: number;
   now?: () => Date;
   alarm(): { running?: boolean };
-  role?: { modelPath: string; pythonPath?: string; embedding?: () => QwenEmbedding };
+  role?: {
+    modelPath: string;
+    pythonPath?: string;
+    device?: 'auto' | 'cpu' | 'cuda';
+    cpuDtype?: 'float32' | 'bfloat16';
+    maxTokens?: number;
+    idleTimeoutMinutes?: number;
+    embedding?: () => QwenEmbedding;
+  };
   proactive?: () => RoomWake | undefined;
   reflection?: () => ReflectionRoom | undefined;
   dreamIdle?: () => boolean;
   clue?(id: string): string | undefined;
   proof?(route: DeliveryRoute): Pick<DeliveryAck, 'status' | 'ts'> | undefined;
   thresholds?: CfcThresholds;
-  fault(code: 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'embedding' | 'delivery' | 'recovery' | 'dream' | 'reflection'): void;
-  healthy?(): void;
+  fault(code: CfcFaultSlot): void;
+  healthy?(slot?: CfcFaultSlot): void;
 }
 type Stored = CfcDeliveryState & { dream?: DreamState };
 type Active = { attempt: Reservation; room: RoomWake };
 type RoomInput = { homeSessionId: string; turn: number; userText?: string; triggerId?: string; current(): boolean };
-export interface OutputObservation { kind: 'chat' | 'alarm'; triggerText: string; replyText: string }
+export interface OutputObservation { kind: 'chat' | 'alarm'; triggerText: string; replyText: string; provider?: string; model?: string }
+
+const MAX_DIAGNOSTIC_LOG_BYTES = 2 * 1024 * 1024;
 
 const clipText = (text: string, max: number) => [...text.replace(/\s+/gu, ' ').trim()].slice(0, max).join('');
 const chatObserveSchema = {
@@ -86,14 +103,29 @@ export function createWorldCfc(options: Options) {
   const file = join(options.worldDir, 'cfc', 'state.json');
   const voiceLogFile = join(options.worldDir, 'cfc', 'inner-voice.jsonl');
   const logInnerVoice = (entry: Record<string, unknown>) => {
+    if (options.diagnosticLog !== true) return;
     try {
       mkdirSync(dirname(voiceLogFile), { recursive: true, mode: 0o700 });
-      appendFileSync(voiceLogFile, JSON.stringify(entry) + '\n', { mode: 0o600 });
+      const line = JSON.stringify(entry) + '\n';
+      const lineBytes = Buffer.byteLength(line, 'utf8');
+      if (existsSync(voiceLogFile)) {
+        const info = statSync(voiceLogFile);
+        if (info.size + lineBytes > MAX_DIAGNOSTIC_LOG_BYTES) {
+          const rotated = `${voiceLogFile}.1`;
+          renameSync(voiceLogFile, rotated);
+          if (process.platform !== 'win32') chmodSync(rotated, 0o600);
+        } else if (process.platform !== 'win32' && (info.mode & 0o777) !== 0o600) {
+          chmodSync(voiceLogFile, 0o600);
+        }
+      }
+      appendFileSync(voiceLogFile, line, { mode: 0o600 });
+      if (process.platform !== 'win32') chmodSync(voiceLogFile, 0o600);
     } catch { /* Never fail CfC updates because of diagnostic logging. */ }
   };
   const now = () => formatLocalTime(options.now?.() ?? new Date(), options.timeZone);
   let run: ReturnType<typeof startRun> | undefined;
   const currentThresholds: CfcThresholds = { ...options.thresholds };
+  let currentSleepWindow: [string, string] | undefined = options.sleepWindow ? [...options.sleepWindow] : undefined;
   const pausedAcks = new Map<string, DeliveryAck>();
   function rememberAck(ack: DeliveryAck) {
     if (ack.status === 'unknown') return;
@@ -103,14 +135,17 @@ export function createWorldCfc(options: Options) {
 
   function startRun() {
     const saved = readState(file);
-    const { engine, weightsId, head, dimension } = createCfcSdk(undefined, currentThresholds, options.weightsDir);
+    const { engine, weightsId, legacyWeightsIds, head, dimension } = createCfcSdk(
+      currentSleepWindow, currentThresholds, options.weightsDir, { timeZone: options.timeZone },
+    );
     let thinking: AbortController | undefined;
     let observing: AbortController | undefined;
     let dreamState = saved && 'dream' in saved ? saved.dream : undefined;
     if (dreamState) {
-      const migratedWeights = Boolean(saved && saved.weightsId !== weightsId);
-      const validActive = !migratedWeights && dreamState.active && validDreamVersion(dreamState.active, options.weightsDir) ? dreamState.active : null;
-      const validSnaps = migratedWeights ? [] : (dreamState.snapshots ?? []).filter(s => s === null || validDreamVersion(s, options.weightsDir));
+      const losslessCompatible = Boolean(saved && saved.weightsId !== weightsId && legacyWeightsIds.has(saved.weightsId));
+      const migratedWeights = Boolean(saved && saved.weightsId !== weightsId && !losslessCompatible);
+      const validActive = !migratedWeights && dreamState.active && validDreamVersion(dreamState.active, options.weightsDir, weightsId) ? dreamState.active : null;
+      const validSnaps = migratedWeights ? [] : (dreamState.snapshots ?? []).filter(s => s === null || validDreamVersion(s, options.weightsDir, weightsId));
       if (migratedWeights || validActive !== dreamState.active || validSnaps.length !== (dreamState.snapshots?.length ?? 0)) {
         dreamState = {
           ...dreamState,
@@ -131,11 +166,13 @@ export function createWorldCfc(options: Options) {
     const reservations = new Map<string, string>();
     const role = !options.observeOnly && options.role && createCfcRoleRuntime({
       head, dimension,
-      embedding: options.role.embedding?.() ?? createQwenEmbedding(options.role),
+      embedding: options.role.embedding?.() ?? acquireSharedQwenEmbedding(options.role),
       fault: () => options.fault('embedding'),
     });
     const ledger = createCfcDeliveryLedger({
-      worldId: options.worldId, weightsId, now, load: () => saved,
+      worldId: options.worldId, weightsId, compatibleWeightsIds: legacyWeightsIds,
+      unknownAckTimeoutMs: options.unknownAckTimeoutMs,
+      now, load: () => saved,
       save(state) {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         writePrivateFile(file, JSON.stringify({ ...state, ...(dreamState && { dream: dreamState }) }));
@@ -161,7 +198,7 @@ export function createWorldCfc(options: Options) {
       },
     });
     const dream = options.dreamIdle && createCfcDream({
-      worldId: options.worldId, weightsDir: options.weightsDir, idle: options.dreamIdle,
+      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, idle: options.dreamIdle,
       load: () => dreamState,
       save(next) {
         const checkpoint = ledger.loadCheckpoint();
@@ -178,7 +215,9 @@ export function createWorldCfc(options: Options) {
       fault: () => options.fault('dream'),
     });
     const clock = createWorldClock({
-      worldId: options.worldId, weightsId, engine, tickMs: 1000, now, alarm: options.alarm,
+      worldId: options.worldId, weightsId, compatibleWeightsIds: legacyWeightsIds, engine, tickMs: 1000, now, alarm: options.alarm,
+      policy: options.policy,
+      policyState: () => ledger.policyState(),
       load: ledger.loadCheckpoint, save: ledger.saveCheckpoint,
       timers: { set: (fn, ms) => setTimeout(fn, ms).unref(), clear: id => clearTimeout(id as NodeJS.Timeout) },
       claim(point, signal) { return claim(point, signal); },
@@ -194,6 +233,7 @@ export function createWorldCfc(options: Options) {
         if (dream) void dream.tick(signal, point.ts, point.blocked_by === 'sleep_window');
         if (Date.parse(point.ts) - lastProofCheck >= 5000) {
           lastProofCheck = Date.parse(point.ts);
+          // Reconcile explicit receipts and host proofs FIRST before expiring still-unproved quarantined items.
           for (const [id, receipt] of pausedAcks) {
             if (ledger.receive(receipt, signal, apply) !== 'hold') pausedAcks.delete(id);
           }
@@ -202,6 +242,7 @@ export function createWorldCfc(options: Options) {
             const proved = receipt ?? options.proof?.(route);
             return !proved || ledger.receive({ id, ...route, ...proved }, signal, apply) === 'hold';
           });
+          ledger.expireQuarantined(point.ts);
         }
       },
     });
@@ -223,6 +264,7 @@ export function createWorldCfc(options: Options) {
     function observeOutput(input: OutputObservation): boolean {
       const room = role ? options.reflection?.() : undefined;
       if (!role || !room || owner.aborted) return false;
+      if (room.observeAllowed && !room.observeAllowed()) return false;
       const trigger = clipText(input.triggerText, 400);
       const reply = clipText(input.replyText, 400);
       if (!reply) return false;
@@ -232,7 +274,8 @@ export function createWorldCfc(options: Options) {
       observing = controller;
       const call = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(45_000)]);
       const revision = ledger.revision();
-      const current = () => !call.aborted && ledger.revision() === revision && !ledger.pending();
+      const current = () => !call.aborted && ledger.revision() === revision && !ledger.pending()
+        && (!room.observeAllowed || room.observeAllowed());
       const nextTs = () => {
         const cur = now();
         const last = ledger.loadCheckpoint()?.anchor.lastEventTs;
@@ -241,15 +284,24 @@ export function createWorldCfc(options: Options) {
       const prompt = input.kind === 'chat'
         ? `对方刚才说：${trigger || '（无文字）'}\n我刚刚回复：${reply}`
         : `本轮唤醒：${trigger || '（闹钟/日程唤醒）'}\n我刚刚写下或说了：${reply}`;
+      const provider = input.provider || room.provider;
+      const model = input.model || room.model;
       void (async () => {
         try {
+          const controls = await resolvePrivateCallControls(room.host, provider, model, {
+            preset: room.reasoningPreset?.observe,
+            requestedMaxTokens: room.maxTokens?.observe,
+            fallbackMaxTokens: 4096,
+            signal: call,
+          });
+          if (!current()) return;
           const raw = await privateJson(
             room.host,
             {
-              provider: room.provider,
-              model: room.model,
+              provider,
+              model,
               signal: call,
-              maxTokens: 2048,
+              ...controls,
               system: room.identity(),
               messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
             },
@@ -258,16 +310,19 @@ export function createWorldCfc(options: Options) {
             current,
             room.spent,
           );
-          if (!current() || !raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+          if (!current()) return;
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError('Invalid observation payload');
           const rec = raw as Record<string, unknown>;
           const expectedKeys = input.kind === 'chat' ? 2 : 1;
           if (Object.keys(rec).length !== expectedKeys) throw new TypeError('Invalid observation keys');
+          const rawVoice = typeof rec.innerVoice === 'string' ? clipText(rec.innerVoice, 64) : rec.innerVoice;
           const { innerVoice, expectsReply } = parseRole({
             reply: 'ok',
-            innerVoice: rec.innerVoice,
+            innerVoice: rawVoice,
             expectsReply: input.kind === 'chat' ? rec.expectsReply : false,
           });
-          const pulse = await role.feel(trigger || reply, innerVoice, call);
+          let embedFailed = false;
+          const pulse = await role.feel(trigger || reply, innerVoice, call, () => { embedFailed = true; });
           if (!current()) return;
           const ts = nextTs();
           if (input.kind === 'alarm') {
@@ -287,16 +342,11 @@ export function createWorldCfc(options: Options) {
             pulse,
             ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
           });
-          options.healthy?.();
+          options.healthy?.('event');
+          if (!embedFailed) options.healthy?.('embedding');
         } catch {
           if (!owner.aborted && !controller.signal.aborted) {
             options.fault('event');
-            if (input.kind === 'chat' && current()) {
-              try {
-                const ts = nextTs();
-                ledger.recordObservation(owner, undefined, () => clock.event(owner, { ts, type: 'partner_reply', pulse_v: 0, pulse_a: 0 }));
-              } catch { options.fault('event'); }
-            }
           }
         } finally {
           if (observing === controller) observing = undefined;
@@ -342,7 +392,8 @@ export function createWorldCfc(options: Options) {
           pulse: { pulse_v: pulse.pulse_v, pulse_a: pulse.pulse_a },
           ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
         });
-        options.healthy?.();
+        options.healthy?.('reflection');
+        options.healthy?.('embedding');
       } catch {
         if (!signal.aborted && !controller.signal.aborted) options.fault('reflection');
       } finally {
@@ -594,6 +645,18 @@ export function createWorldCfc(options: Options) {
       const expression = next.expression ?? next.followup;
       if (expression !== undefined) currentThresholds.expression = expression;
       run?.engine.setThresholds(next);
+    },
+    setSleepWindow(window: [string, string]) {
+      currentSleepWindow = [window[0], window[1]];
+      run?.engine.setSleepWindow(currentSleepWindow);
+    },
+    quarantinedCount: () => run?.ledger.quarantinedCount() ?? 0,
+    clearQuarantined(id?: string) {
+      try {
+        const cleared = run?.ledger.clearQuarantined(id) ?? 0;
+        if (cleared > 0) options.healthy?.('delivery');
+        return cleared;
+      } catch { options.fault('delivery'); return 0; }
     },
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };

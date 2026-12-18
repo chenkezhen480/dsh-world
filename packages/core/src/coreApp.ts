@@ -70,15 +70,44 @@ export const coreConfigFields = {
   diaryDir: z.string(),
   fallbackWakeTime: z.string().pattern(CLOCK_TIME).default('09:00'),
   cfc: z.object({
-    enabled: z.boolean().default(false),
-    observeOnly: z.boolean().default(true),
-    moodPrompt: z.boolean().default(false),
-    innerVoice: z.boolean().default(false),
+    experimental: z.boolean().default(false).description('实验性 VA-CfC 流动情绪总门控，仅可在此配置文件中显式设为 true 启用'),
+    enabled: z.boolean(),
+    observeOnly: z.boolean(),
+    moodPrompt: z.boolean(),
+    innerVoice: z.boolean(),
+    diagnosticLog: z.boolean().default(false),
     privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
     embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }),
-    proactive: z.boolean().default(false),
+    proactive: z.boolean(),
     proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
-    dream: z.object({ enabled: z.boolean().default(false) }),
+    dream: z.object({ enabled: z.boolean() }),
+    llm: z.object({
+      reasoning: z.object({ observe: z.string(), reflect: z.string() }),
+      maxTokens: z.object({ observe: z.number(), reflect: z.number() }),
+    }),
+    scorer: z.object({
+      type: z.const('local-qwen'),
+      localQwen: z.object({
+        modelPath: z.string(),
+        pythonPath: z.string(),
+        device: z.union([z.const('auto'), z.const('cpu'), z.const('cuda')]),
+        cpuDtype: z.union([z.const('float32'), z.const('bfloat16')]),
+        maxTokens: z.number(),
+        idleTimeoutMinutes: z.number(),
+      }),
+    }),
+    engine: z.object({
+      type: z.const('va-cfc-v4'),
+      weightsDir: z.string(),
+    }),
+    policy: z.object({
+      sleepWindow: z.union([z.const('follow-life'), z.tuple([z.string().pattern(CLOCK_TIME), z.string().pattern(CLOCK_TIME)])]).default('follow-life'),
+      reflectionMinCooldownMinutes: z.number(),
+      reflectionRecoveryMinutes: z.number(),
+      unansweredDecay: z.number(),
+      maxUnanswered: z.number(),
+      unknownAckTimeoutMinutes: z.number(),
+    }),
   }),
   selfFile: z.string(),
   selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入系统提示词的最大字符数'),
@@ -150,8 +179,8 @@ export interface WorldCoreHandle {
   readonly elsewhere: Elsewhere;
   readonly memory: MemoryService;
   readonly notes: Notes;
-  readonly cfc: ReturnType<typeof createWorldCfcController>['cfc'];
-  readonly cfcController: ReturnType<typeof createWorldCfcController>;
+  readonly cfc?: ReturnType<typeof createWorldCfcController>['cfc'];
+  readonly cfcController?: ReturnType<typeof createWorldCfcController>;
   readonly names: () => WorldNames;
   readonly readPersona: () => Persona;
   readonly isHome: (sessionId: string) => boolean;
@@ -196,7 +225,7 @@ export interface WorldCoreLifeExtension {
   cfcOutlet?(channel: 'qq' | 'wechat', agent: Agent): {
     target: string;
     available(): boolean;
-    send(route: { transportId: string; target: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
+    send(route: { transportId: string; target: string; bodyDigest?: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
   } | undefined;
   cfcProof?(route: { channel: 'room' | 'qq' | 'wechat'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
   snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
@@ -281,67 +310,95 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   let isHome: (sessionId: string) => boolean = id => id === storedHome();
   let disposed = false;
 
-  worlds.cfcInstallers ??= new Map();
-  worlds.cfcInstallerRefs ??= new Map();
-  const cfcSharedDir = resolve(sharedCfcDir(dshHome));
-  const cfcInstaller = createCfcInstaller({ sharedDir: cfcSharedDir, worldId, configured: config.cfc?.embedding, registry: worlds.cfcInstallers });
-  cfcInstaller.configure?.(worldId, config.cfc?.embedding);
-  let cfcRefs = worlds.cfcInstallerRefs.get(cfcSharedDir);
-  if (!cfcRefs) worlds.cfcInstallerRefs.set(cfcSharedDir, cfcRefs = new Set());
-  cfcRefs.add(worldId);
+  const cfcExperimental = config.cfc?.experimental === true;
+  const resolveAgentRoute = (agent?: Agent): { provider?: string; model?: string } | undefined => {
+    if (!agent) return undefined;
+    const headerCfg = agent.session.requestHeader()?.config;
+    if (headerCfg?.provider && headerCfg.model) return { provider: headerCfg.provider, model: headerCfg.model };
+    if (agent.options?.provider && agent.options?.model) return { provider: agent.options.provider, model: agent.options.model };
+    return undefined;
+  };
+  const deriveSleepWindow = (): [string, string] => {
+    const configuredSw = config.cfc?.policy?.sleepWindow;
+    if (Array.isArray(configuredSw) && configuredSw.length === 2) return [configuredSw[0], configuredSw[1]];
+    // Default follow-life: start sleep 60 minutes after reviewTime (so review itself isn't blocked) until wakeTime.
+    const [rh, rm] = power.reviewTime().split(':').map(Number);
+    const startTotal = ((Number.isFinite(rh) ? rh : 22) * 60 + (Number.isFinite(rm) ? rm : 30) + 60) % (24 * 60);
+    const sh = String(Math.floor(startTotal / 60)).padStart(2, '0');
+    const sm = String(startTotal % 60).padStart(2, '0');
+    return [`${sh}:${sm}`, power.wakeTime()];
+  };
 
+  let cfcInstaller: CfcInstaller | undefined;
+  let cfcController: ReturnType<typeof createWorldCfcController> | undefined;
   const inWorkspace = createWorkspaceMembership(ctx, roomDir, () => Array.from(worlds.rooms.values(), room => room.path));
   const archiveSession = createArchiveSelection(power.archiveScope(), id => isHome(id), inWorkspace);
   const inWorldSession = (session: Session) => inWorld(session, config, inWorkspace);
   const memoryService = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: options.diaryDir, wikiDir }, visible: id => archiveSession(id), wikiCatalogMaxChars: power.wikiCatalogMaxChars });
   const memoryHealth = (): string[] => memoryService.status().failures.map(failure => `记忆来源 ${failure.sourceId}：${failure.message}`);
 
-  const cfcController = createWorldCfcController({
-    worldId, worldDir, timeZone: config.timeZone, hasLifeStore: Boolean(lifeStore), bridge: Boolean(extOptions.bridge),
-    legacyConfig: config.cfc, llm: ctx.llm, power, installer: cfcInstaller, faults,
-    homeRoute: () => {
-      const id = storedHome();
-      const home = ctx.agents.list().find(candidate => isHome(candidate.id) || (id !== undefined && candidate.id === id));
-      return home?.options ? { provider: home.options.provider, model: home.options.model } : undefined;
-    },
-    alarm: () => cfcAlarm(),
-    proactive: () => cfcWake(),
-    reflection: () => cfcReflection(),
-    dreamIdle: () => cfcDreamIdle(),
-    clue(ref) {
-      try {
-        const session = store.memory.refSession(ref);
-        if (!session || !archiveSession(session) || store.channelType(session) === 'group') return;
-        const item = store.memory.read(ref, archiveSession);
-        if (item.origin?.conversationType === 'group') return;
-        const excerpt = item.content.split(/\r?\n/).filter(line => !/^\s*\{"type":"(?:image|file)","attachment":/.test(line)).join(' ').trim();
-        return [...excerpt].slice(0, 160).join('') || undefined;
-      } catch { return undefined; }
-    },
-    proof(route) {
-      if (route.channel !== 'room') return cfcExternalProof(route);
-      const agent = ctx.agents.list().find(candidate => candidate.id === route.target);
-      if (!agent || !isHome(agent.id) || !inWorldSession(agent.session)) return;
-      const found = roomDeliveryProof(agent.session, route);
-      return found && { status: found.status, ts: formatLocalTime(new Date(found.at), config.timeZone) };
-    },
-    onStateChange: () => invalidateConsole?.(),
-  });
-  const cfc = cfcController.cfc;
-  const cfcHost = cfcController.host;
-  ctx.effect(() => () => {
-    cfcController.dispose();
-    cfcInstaller.configure?.(worldId, undefined);
-    cfcRefs.delete(worldId);
-    if (!cfcRefs.size) {
-      worlds.cfcInstallerRefs?.delete(cfcSharedDir);
-      cfcInstaller.dispose();
+  if (cfcExperimental) {
+    worlds.cfcInstallers ??= new Map();
+    worlds.cfcInstallerRefs ??= new Map();
+    const cfcSharedDir = resolve(sharedCfcDir(dshHome));
+    cfcInstaller = createCfcInstaller({ sharedDir: cfcSharedDir, worldId, configured: config.cfc?.embedding, registry: worlds.cfcInstallers });
+    cfcInstaller.configure?.(worldId, config.cfc?.embedding);
+    let cfcRefs = worlds.cfcInstallerRefs.get(cfcSharedDir);
+    if (!cfcRefs) worlds.cfcInstallerRefs.set(cfcSharedDir, cfcRefs = new Set());
+    cfcRefs.add(worldId);
+
+    cfcController = createWorldCfcController({
+      worldId, worldDir, timeZone: config.timeZone, hasLifeStore: Boolean(lifeStore), experimental: true, bridge: Boolean(extOptions.bridge),
+      legacyConfig: config.cfc, llm: ctx.llm, power, installer: cfcInstaller, faults,
+      homeRoute: () => {
+        const id = storedHome();
+        const home = ctx.agents.list().find(candidate => isHome(candidate.id) || (id !== undefined && candidate.id === id));
+        return resolveAgentRoute(home);
+      },
+      sleepWindow: deriveSleepWindow,
+      alarm: () => cfcAlarm(),
+      proactive: () => cfcWake(),
+      reflection: () => cfcReflection(),
+      dreamIdle: () => cfcDreamIdle(),
+      clue(ref) {
+        try {
+          const session = store.memory.refSession(ref);
+          if (!session || !archiveSession(session) || store.channelType(session) === 'group') return;
+          const item = store.memory.read(ref, archiveSession);
+          if (item.origin?.conversationType === 'group') return;
+          const excerpt = item.content.split(/\r?\n/).filter(line => !/^\s*\{"type":"(?:image|file)","attachment":/.test(line)).join(' ').trim();
+          return [...excerpt].slice(0, 160).join('') || undefined;
+        } catch { return undefined; }
+      },
+      proof(route) {
+        if (route.channel !== 'room') return cfcExternalProof(route);
+        const agent = ctx.agents.list().find(candidate => candidate.id === route.target);
+        if (!agent || !isHome(agent.id) || !inWorldSession(agent.session)) return;
+        const found = roomDeliveryProof(agent.session, route);
+        return found && { status: found.status, ts: formatLocalTime(new Date(found.at), config.timeZone) };
+      },
+      onStateChange: () => invalidateConsole?.(),
+    });
+    const installerRef = cfcInstaller;
+    const controllerRef = cfcController;
+    ctx.effect(() => () => {
+      controllerRef.dispose();
+      installerRef.configure?.(worldId, undefined);
+      cfcRefs.delete(worldId);
+      if (!cfcRefs.size) {
+        worlds.cfcInstallerRefs?.delete(cfcSharedDir);
+        installerRef.dispose();
+      }
+    }, 'dsh-world cfc');
+    const sharedPaths = sharedCfcPaths(cfcSharedDir);
+    if (power.cfcSettings().enabled || config.cfc?.enabled || (existsSync(sharedPaths.modelDir) && existsSync(sharedPaths.venvPython))) {
+      void cfcInstaller.recheck().catch(() => {});
     }
-  }, 'dsh-world cfc');
-  const sharedPaths = sharedCfcPaths(cfcSharedDir);
-  if (power.cfcSettings().enabled || config.cfc?.enabled || (existsSync(sharedPaths.modelDir) && existsSync(sharedPaths.venvPython))) {
-    void cfcInstaller.recheck().catch(() => {});
+  } else if (power.cfcSettings().enabled || config.cfc?.enabled) {
+    ctx.logger.info(`dsh-world(${worldId}): VA-CfC 已收敛为实验性功能，当前静默暂停（保留 cfc/state.json）；如需启用请在配置文件中显式添加 cfc.experimental: true`);
   }
+  const cfc = cfcController?.cfc;
+  const cfcHost = cfcController?.host;
 
   let alarmState: () => string | undefined = () => undefined;
 
@@ -380,7 +437,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         ...(runtimeHooks.suppressStepMessage ? { suppressStepMessage: runtimeHooks.suppressStepMessage } : {}),
         ...(runtimeHooks.toolGuard ? { toolGuard: runtimeHooks.toolGuard } : {}),
         memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
-        partnerAccounts, cfc, cfcHost, cfcHostActive: cfcController.hostActive, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
+        partnerAccounts, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
       }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
@@ -544,6 +601,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         const hasRealQueuedInput = (agent: Agent) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => message.source.kind === 'user');
         cfcExternalProof = route => ext.cfcProof?.(route);
         cfcWake = () => {
+          if (!cfcController) return;
           const home = runtime.snapshot().homeSessionId;
           const agent = home && lifeCtx.agents.list().find(value => value.id === home);
           if (!agent || life !== runtime || !power.running() || !runtime.isHome(agent.id) || !inWorldSession(agent.session) || store.channelType(agent.id) === 'group') return;
@@ -578,13 +636,23 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           const homeId = runtime.snapshot().homeSessionId;
           const agent = homeId && lifeCtx.agents.list().find(value => value.id === homeId);
           if (!homeId || !agent || !cfcHost) return;
-          const { provider, model } = agent.options ?? {};
+          const live = resolveAgentRoute(agent);
+          const provider = live?.provider;
+          const model = live?.model;
           if (!provider || !model || !cfcHost.supports(provider, model)) return;
           return {
             provider, model, host: cfcHost, memory: memoryService,
+            reasoningPreset: config.cfc?.llm?.reasoning ? {
+              ...(config.cfc.llm.reasoning.observe ? { observe: config.cfc.llm.reasoning.observe } : {}),
+              ...(config.cfc.llm.reasoning.reflect ? { reflect: config.cfc.llm.reasoning.reflect } : {}),
+            } : undefined,
+            maxTokens: config.cfc?.llm?.maxTokens,
             allowed: () => life === runtime && power.running() && runtime.isHome(homeId) && inWorldSession(agent.session)
               && store.channelType(homeId) !== 'group' && agent.status === 'idle' && !hasRealQueuedInput(agent)
               && cfcHost.supports(provider, model) && runtime.cfcCanWake(),
+            observeAllowed: () => life === runtime && power.running() && runtime.isHome(homeId) && inWorldSession(agent.session)
+              && store.channelType(homeId) !== 'group' && !hasRealQueuedInput(agent)
+              && cfcHost.supports(provider, model) && runtime.cfcCanObserve(),
             begin: runtime.beginReflection,
             identity() {
               const persona = readPersona(personaFile);
@@ -641,15 +709,21 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
-      cfc: () => cfcController.snapshot(Boolean(life && power.running())),
+      cfc: () => cfcController ? cfcController.snapshot(Boolean(life && power.running())) : null,
       ...(ext.snapshotExtras ?? {}),
       faults: () => [...faults.list(), ...(ext.extraFaults?.() ?? []), ...(memory?.faults() ?? []), ...memoryHealth()],
     });
     invalidateConsole = () => sources.invalidate();
     lifeCtx.effect(() => {
-      const unsubCfc = cfcInstaller.subscribe(() => sources.invalidate());
+      const unsubCfc = cfcInstaller?.subscribe(() => {
+        if (cfcInstaller?.snapshot().status === 'uninstalling' && power.cfcSettings().enabled) {
+          power.setCfcSettings({ enabled: false });
+          cfcController?.reconcile(Boolean(life && power.running()));
+        }
+        sources.invalidate();
+      });
       return () => {
-        unsubCfc();
+        unsubCfc?.();
         invalidateConsole = undefined;
       };
     }, 'dsh-world cfc console');
@@ -666,32 +740,39 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         try { await stopLife(); }
         finally { await stopMemory().finally(() => sources.invalidate()); }
       }),
-      cfcActive: cfcController.features,
-      cfcInstall: async action => {
-        if (action === 'cancel') cfcInstaller.cancel();
-        else if (action === 'recheck') void cfcInstaller.recheck();
-        else if (action === 'uninstall') {
-          if (power.cfcSettings().enabled) power.setCfcSettings({ enabled: false });
-          cfcController.reconcile(Boolean(life && power.running()));
-          await cfcInstaller.uninstall();
-        } else void cfcInstaller.install();
-        sources.invalidate();
-        return cfcInstaller.snapshot();
-      },
-      cfcToggle: patch => {
-        const err = cfcController.toggle(patch, Boolean(life && power.running()));
-        sources.invalidate();
-        return err;
-      },
-      cfcSetThresholds: patch => {
-        cfcController.setThresholds(patch);
-        sources.invalidate();
-        return undefined;
-      },
-      cfcClue: (ref, minutes) => cfc.seedClue(ref, minutes),
-      cfcRollback: () => cfc.rollbackDream(),
-      cfcFeedbackTargets: () => cfc.dreamTargets(),
-      cfcFeedback: (id, value) => cfc.recordDreamFeedback(id, value),
+      ...(cfcController && cfcInstaller && cfc ? {
+        cfcActive: cfcController.features,
+        cfcInstall: async action => {
+          if (action === 'cancel') cfcInstaller!.cancel();
+          else if (action === 'recheck') void cfcInstaller!.recheck();
+          else if (action === 'uninstall') {
+            if (power.cfcSettings().enabled) power.setCfcSettings({ enabled: false });
+            cfcController!.reconcile(Boolean(life && power.running()));
+            await cfcInstaller!.uninstall();
+          } else void cfcInstaller!.install();
+          sources.invalidate();
+          return cfcInstaller!.snapshot();
+        },
+        cfcToggle: patch => {
+          const err = cfcController!.toggle(patch, Boolean(life && power.running()));
+          sources.invalidate();
+          return err;
+        },
+        cfcSetThresholds: patch => {
+          cfcController!.setThresholds(patch);
+          sources.invalidate();
+          return undefined;
+        },
+        cfcClue: (ref, minutes) => cfc!.seedClue(ref, minutes),
+        cfcRollback: () => cfc!.rollbackDream(),
+        cfcFeedbackTargets: () => cfc!.dreamTargets(),
+        cfcFeedback: (id, value) => cfc!.recordDreamFeedback(id, value),
+        cfcClearQuarantine: id => {
+          const cleared = cfcController!.clearQuarantined(id);
+          sources.invalidate();
+          return cleared;
+        },
+      } : {}),
       applyHome: action => !power.running() || !life ? '请先启动世界生活线' : homeApply.request(action),
       restoreCompactionPreset: () => editProfile(async () => {
         const dir = profileDir();
@@ -715,7 +796,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       setAutoRecall: on => { power.setAutoRecall(on); sources.invalidate(); },
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
-      setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },
+      setSchedule: next => { power.setSchedule(next); life?.reschedule(); cfcController?.setSleepWindow(deriveSleepWindow()); sources.invalidate(); },
       setArchiveScope: scope => { power.setArchiveScope(scope); sources.invalidate(); return power.restartRequired(); },
       saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
       ...(ext.consoleActions ?? {}),

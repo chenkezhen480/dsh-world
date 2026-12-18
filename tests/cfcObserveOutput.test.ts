@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -115,12 +115,7 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret), 'innerVoice must never persist in state.json');
-  const voiceLog = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
-  assert.equal(voiceLog.length, 1);
-  assert.equal(voiceLog[0].kind, 'chat');
-  assert.equal(voiceLog[0].innerVoice, innerSecret);
-  assert.equal(voiceLog[0].expectsReply, true);
-  assert.equal(typeof voiceLog[0].valence, 'number');
+  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false, 'diagnostic inner-voice.jsonl must stay off by default');
   const st = JSON.parse(rawState);
   assert.equal(st.checkpoint.anchor.unansweredHookActive, true);
   assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince');
@@ -217,11 +212,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret));
-  const voiceLog = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
-  assert.equal(voiceLog.length, 1);
-  assert.equal(voiceLog[0].kind, 'alarm');
-  assert.equal(voiceLog[0].innerVoice, innerSecret);
-  assert.equal(voiceLog[0].expectsReply, false);
+  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false, 'diagnostic inner-voice.jsonl must stay off by default');
   const st = JSON.parse(rawState);
   assert.equal(st.checkpoint.anchor.unansweredHookActive, false, 'alarm self-talk must never create unanswered hook');
   assert.equal(st.waitingSince, undefined, 'alarm self-talk must never set waitingSince');
@@ -313,4 +304,70 @@ test('evening review life turn updates CfC and transient observeOutput failure n
   agent.followup(native('早安'));
   await agent.whenIdle();
   await waitFor(() => observeCalls === 3 && healthyCalls > beforeHealthy);
+});
+
+test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted permissions', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-obs-diag-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const innerSecret = 'DIAGNOSTIC-OPT-IN-VOICE';
+
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    if (isPostTurnInnerVoice(request)) {
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret }));
+      return;
+    }
+    yield* textResponse('好，记下来了。');
+  });
+
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, diagnosticLog: true,
+    now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
+    role: {
+      modelPath: 'test',
+      embedding: () => ({ async embedPair() { return [0.5, ...Array(127).fill(0)]; }, close() {} }),
+    },
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, spent() {},
+    }),
+    fault() {},
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } },
+    isHome: id => id === 'home',
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc,
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(createUserMessage({
+    source: { kind: 'dsh-world-life', alarmWake: true },
+    content: content('这条通知触发了本轮回复。'),
+  }));
+  await agent.whenIdle();
+
+  const logFile = join(worldDir, 'cfc', 'inner-voice.jsonl');
+  await waitFor(() => existsSync(logFile));
+  const voiceLog = readFileSync(logFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(voiceLog.length, 1);
+  assert.equal(voiceLog[0].kind, 'alarm');
+  assert.equal(voiceLog[0].innerVoice, innerSecret);
+  assert.equal(voiceLog[0].expectsReply, false);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(logFile).mode & 0o777, 0o600);
+  }
 });

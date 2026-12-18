@@ -5,7 +5,7 @@ import type { MemoryService } from '../memory.ts';
 import { decodeRef, fileRef, type MemoryStore } from '../memoryStore.ts';
 import type { Point } from './lifecycle.ts';
 import { moodLabelZh } from './mood.ts';
-import { privateJson, type CfcPrivateHost } from './privateOutput.ts';
+import { privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { parseRole } from './turn.ts';
 
 export interface ReflectionRoom {
@@ -16,8 +16,12 @@ export interface ReflectionRoom {
   memory: Pick<MemoryService, 'find' | 'read'> & Partial<Pick<MemoryService, 'catalogs'>>;
   excerpt(ref: string): string | undefined;
   allowed(): boolean;
+  /** Separate admission check for post-turn observation (runs at turn/end, does not require idle/alarm-free). */
+  observeAllowed?(): boolean;
+  reasoningPreset?: { observe?: ReasoningPreset; reflect?: ReasoningPreset };
+  maxTokens?: { observe?: number; reflect?: number };
   begin?(signal: AbortSignal): (() => void) | undefined;
-  spent(usage: TokenUsage, model: string): void;
+  spent(usage: TokenUsage, model: string, provider?: string): void;
 }
 
 const normPath = (p: string) => process.platform === 'win32' ? p.toLowerCase() : p;
@@ -94,9 +98,18 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
   }
   const memoryRefs = new Set<string>();
   const identity = room.identity();
+  const controls: PrivateCallControls = await resolvePrivateCallControls(room.host, provider, model, {
+    preset: room.reasoningPreset?.reflect,
+    requestedMaxTokens: room.maxTokens?.reflect,
+    fallbackMaxTokens: 4096,
+    signal,
+  });
+  check();
   const ask = async (choices: object[]) => {
     check();
-    const result = await privateJson(room.host, { provider, model, signal, maxTokens: 2048,
+    const result = await privateJson(room.host, {
+      provider, model, signal,
+      ...controls,
       system: identity, messages: [{ role: 'user', content: [{ type: 'text', text: facts.join('\n') }] }],
     }, instruction, { oneOf: [finish, ...choices] }, current, room.spent);
     check();

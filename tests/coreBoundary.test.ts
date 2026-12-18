@@ -103,16 +103,25 @@ test('packages/core/client/index.js registers dsh-world-core with only the 7 cor
     if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
     return text(el.children);
   };
-  const view = text(react.createElement(plugin.__test('solo').View, {
-    snap: { worldId: 'solo', timeZone: 'UTC', now: '2026-12-18T00:00:00.000Z', running: false, name: '小核', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
+  const baseSnap = { worldId: 'solo', timeZone: 'UTC', now: '2026-12-18T00:00:00.000Z', running: false, name: '小核', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } };
+  const defaultView = text(react.createElement(plugin.__test('solo').View, {
+    snap: baseSnap,
     error: null,
     tick: 0,
     refresh: () => {},
   }));
-  for (const coreTab of ['概览', '人设', '世界提示词', '记录', '档案', '相册', 'VA-CfC']) {
-    assert.ok(view.includes(coreTab), `core console must include tab: ${coreTab}`);
+  for (const coreTab of ['概览', '人设', '世界提示词', '记录', '档案', '相册']) {
+    assert.ok(defaultView.includes(coreTab), `core console must include tab: ${coreTab}`);
   }
+  assert.ok(!defaultView.includes('VA-CfC'), 'VA-CfC tab must stay hidden when cfc.experimental is off');
+  const expView = text(react.createElement(plugin.__test('solo').View, {
+    snap: { ...baseSnap, cfc: { experimental: true, enabled: false, running: false, audited: false, routeAudited: false, available: true, recallThreshold: 0.45, expressionThreshold: 0.45, env: { status: 'missing', sharedDir: '/tmp' } } },
+    error: null,
+    tick: 0,
+    refresh: () => {},
+  }));
+  assert.ok(expView.includes('VA-CfC'), 'VA-CfC tab must render when cfc.experimental is enabled');
   for (const excluded of ['小屋', 'QQ', '微信', '手机端', '我的电脑', '信箱', '阳台']) {
-    assert.ok(!view.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
+    assert.ok(!expView.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
   }
 });

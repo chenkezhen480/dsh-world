@@ -124,13 +124,14 @@ test('dsh-world-core runs standalone with memory, delta sync, persona, life, pho
   const home = ctx.agents.get(SessionId(homeSessionId))!;
   await home.whenIdle();
 
-  // Snapshot carries core fields (life, memory, cfc, workspace) and omits ecosystem modules.
+  // Snapshot carries core fields (life, memory, workspace), keeps experimental cfc hidden by default, and omits ecosystem modules.
   const snap = await callConsole(routes, '/dsh-world/worlds/solo/console/snapshot');
   assert.equal(snap.status, 200);
   assert.equal(snap.body?.name, '小核');
   assert.equal(snap.body?.running, true);
   assert.ok(snap.body?.memory && typeof snap.body.memory === 'object');
-  assert.ok(snap.body?.cfc && typeof snap.body.cfc === 'object');
+  assert.equal(snap.body?.cfc ?? null, null);
+  assert.equal((await callConsole(routes, '/dsh-world/worlds/solo/console/cfc/toggle', 'POST', { enabled: true })).status, 404);
   assert.equal(snap.body?.wechat, null);
   assert.equal(snap.body?.native, null);
   assert.equal(snap.body?.modules, null);

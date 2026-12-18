@@ -598,7 +598,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           cfcTurn.delete(session);
           pendingMoodConsume.delete(session);
           if (!trigger && tracked?.replyText && event.data.reason.kind === 'completed' && !stopped && included(session)) {
-            world?.cfc?.observeOutput?.({ kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText });
+            const routed = session.requestHeader()?.config;
+            world?.cfc?.observeOutput?.({
+              kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
+              ...(routed?.provider && routed.model ? { provider: routed.provider, model: routed.model } : {}),
+            });
           }
         }
         if (event.type === 'agent-preset/selected') {

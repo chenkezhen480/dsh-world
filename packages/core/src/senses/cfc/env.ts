@@ -120,7 +120,10 @@ export async function verifyWeightsDirectory(
     const rootInfo = await stat(dir);
     if (!rootInfo.isDirectory()) return { ok: false, reason: 'VA-CfC 权重目录不存在' };
     for (const entry of manifest) {
-      const file = join(dir, entry.localName);
+      // Support both flat installed layout (`localName`) and upstream VA-CFC repo layout (`remotePath`).
+      const flatFile = join(dir, entry.localName);
+      const repoFile = join(dir, entry.remotePath);
+      const file = existsSync(flatFile) ? flatFile : existsSync(repoFile) ? repoFile : flatFile;
       const info = await stat(file);
       if (!info.isFile() || info.size !== entry.size) return { ok: false, reason: `VA-CfC 权重 ${entry.localName} 缺失或大小不匹配` };
       const actual = await fileSha256(file, signal);
@@ -138,13 +141,16 @@ export async function smokeProbePython(
 ): Promise<void> {
   const script = fileURLToPath(new URL('../../../assets/cfc/qwen-embedding.py', import.meta.url));
   const code = [
-    'import importlib.util, json, sys',
+    'import importlib.util, json, math, sys',
     'spec = importlib.util.spec_from_file_location("qwen_probe", sys.argv[1])',
     'mod = importlib.util.module_from_spec(spec)',
     'spec.loader.exec_module(mod)',
     'enc = mod.load_encoder(sys.argv[2])',
     'vec = enc("Instruct: Check\\nQuery: Prev: a\\nCurr: ", "b", "")',
     'assert isinstance(vec, list) and len(vec) == 128',
+    'assert all(isinstance(v, (int, float)) and math.isfinite(v) for v in vec)',
+    'norm = math.sqrt(sum(v * v for v in vec))',
+    'assert abs(norm - 1.0) <= 1e-3',
     'print(json.dumps({"ok": True}))',
   ].join('; ');
   const out = await exec(pythonPath, ['-B', '-X', 'utf8', '-c', code, script, resolve(modelPath)], {
