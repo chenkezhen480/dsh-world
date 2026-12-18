@@ -17,7 +17,6 @@ import { SessionId, type Session } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
-import { createAnManager } from './ecosystem/an/managed.ts';
 import { createBalcony, type Balcony } from './ecosystem/bridge/balcony.ts';
 import { writePrivateJsonState } from './ecosystem/shared/privateJson.ts';
 import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
@@ -159,7 +158,6 @@ interface ProfileWorlds {
   consoles: Map<string, readonly string[]>;
   profileEdits: Promise<void>;
   unregisterList?: () => void;
-  an?: ReturnType<typeof createAnManager>;
   cfcInstallers?: Map<string, CfcInstaller>;
   cfcInstallerRefs?: Map<string, Set<string>>;
 }
@@ -403,8 +401,6 @@ export function apply(ctx: Context, config: Config): void {
     const senses = createSenses({ worldDir, roomDir, config: config.listen, enabled: power.listenEnabled, faults });
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
-    const patchPath = (root.get('profileContext') as { patchPath?: string } | undefined)?.patchPath;
-    const an = worlds.an ??= createAnManager(root, dshHome, patchPath ? dirname(patchPath) : join(dshHome, 'worlds'));
     let life: LifeRuntime | undefined;
     const cfcArrivals = new Set<string>();
     lifeCtx.effect(() => lifeCtx.on('agent/inbox/inserted', ({ agent, message }) => {
@@ -459,17 +455,6 @@ export function apply(ctx: Context, config: Config): void {
       },
     });
     let bridge: Bridge | undefined;
-    let phoneBridge: Bridge | undefined;
-    function reconcilePhoneBridge(): void {
-      if (!life || !power.running() || !power.anAccess().enabled || disposed || hostAbort.signal.aborted) {
-        phoneBridge?.stop(); phoneBridge = undefined; return;
-      }
-      if (phoneBridge) return;
-      const runtime = life;
-      // Internal delivery uses the original Bridge admission; no bridge.json, token route, or additional port.
-      phoneBridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets: [], origin: () => host.origin(), name: names().companion });
-      phoneBridge.start();
-    }
     let balcony: Balcony | undefined;
     let balconyChannels: ReturnType<typeof createChannelSessions> | undefined;
     let balconyOps: Promise<void> = Promise.resolve();
@@ -857,7 +842,6 @@ export function apply(ctx: Context, config: Config): void {
           bridge = createBridge({ ctx: lifeCtx, prefix, home: () => runtime.home(), inWorld: inWorldSession, outlets, origin: () => host.origin(), file: join(worldDir, 'bridge.json'), name: names().companion });
           bridge.start();
         }
-        reconcilePhoneBridge();
         void runBalconyOp(() => startBalcony(runtime)).catch(error => {
           faults.set('balcony', `阳台没能开起来：${errorText(error)}`);
           lifeCtx.logger.error(error);
@@ -883,7 +867,7 @@ export function apply(ctx: Context, config: Config): void {
       isHome = id => id === storedHome();
       alarmState = () => undefined;
       stopWorldInbox();
-      bridge?.stop(); phoneBridge?.stop(); phoneBridge = undefined; life?.stop();
+      bridge?.stop(); life?.stop();
       const closingWechat = stopWechat();
       const closingBalcony = runBalconyOp(() => stopBalcony());
       stopQqNative();
@@ -905,24 +889,12 @@ export function apply(ctx: Context, config: Config): void {
     if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, autoRecall: power.autoRecall, recallTriggers: () => { try { return recallTriggers.all(); } catch { return [...DEFAULT_RECALL_TRIGGERS]; } }, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null, balcony: () => balcony?.status() ?? null, balconyPort: savedBalconyPort, an: () => an.status(worldId),
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, autoRecall: power.autoRecall, recallTriggers: () => { try { return recallTriggers.all(); } catch { return [...DEFAULT_RECALL_TRIGGERS]; } }, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null, balcony: () => balcony?.status() ?? null, balconyPort: savedBalconyPort,
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
       modules: () => ({ ...localModuleRows(moduleLimits(undefined, undefined, { officialCua: officialCua.state() })), listen: config.life ? senses.status() : undefined, wechat: { available: true, enabled: power.wechatEnabled(), running: wechat !== undefined }, qq: { available: true, enabled: power.qqEnabled(), running: qqNative !== undefined }, cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined }, foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true } }), room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }), computer: () => computer?.status(), cfc: () => cfcController.snapshot(Boolean(life && power.running())), faults: () => [...faults.list(), ...(adapter?.status().error ? [`微信适配器：${adapter.status().error}`] : []), ...wechatFailure(), ...(memory?.faults() ?? []), ...(bridge?.faults() ?? []), ...memoryHealth()] });
     invalidateConsole = () => sources.invalidate();
-    lifeCtx.effect(() => an.register(worldId, {
-      access: power.anAccess,
-      setAccess: next => { power.setAnAccess(next); reconcilePhoneBridge(); sources.invalidate(); },
-      ready: () => Boolean(phoneBridge && life && power.running() && !disposed && !hostAbort.signal.aborted),
-      homeSessionId: () => phoneBridge && life ? life.snapshot().homeSessionId : undefined,
-      origin: () => host.origin(), name: () => names().companion,
-      async say(text) {
-        if (!phoneBridge || !power.anAccess().enabled || !power.running()) throw new Error('潮生手机入口未就绪');
-        return phoneBridge.say(text);
-      },
-      changed: () => sources.invalidate(),
-    }), 'dsh-world shared an service');
     lifeCtx.effect(() => {
       const unsubCfc = cfcInstaller.subscribe(() => sources.invalidate());
       return () => {
@@ -1007,12 +979,6 @@ export function apply(ctx: Context, config: Config): void {
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },
-      setAn: async patch => {
-        let result: unknown;
-        await changeWorld(async () => { if (disposed || hostAbort.signal.aborted) throw new Error('世界已卸载'); result = await an.configure(worldId, patch); });
-        return result;
-      },
-      anAddress: () => an.address(worldId),
       bridgeLine: () => balcony?.commandLine() ?? '',
       setBridge: port => runBalconyOp(async () => {
         if (!life || !power.running()) {
@@ -1150,7 +1116,6 @@ export function apply(ctx: Context, config: Config): void {
     }, 'dsh-world world list');
     const ready = () => {
       if (disposed || hostAbort.signal.aborted) return;
-      void an.reconcile().catch(error => lifeCtx.logger.error(error));
       void editProfile(async () => { try { swap(); } finally { await repair(); } }).catch(error => lifeCtx.logger.error(error));
       if (power.running()) void changeWorld(async () => { if (power.running()) await startLife(false); }).catch(error => lifeCtx.logger.error(error));
     };

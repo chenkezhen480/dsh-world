@@ -1496,47 +1496,6 @@
         h(Status, { key: 'msg', msg: msg }),
       ])
     }
-    function AnAccess(props) {
-      var info = props.an || {}, saved = info.port || 8899
-      var portState = useState(String(saved)), port = portState[0], setPort = portState[1]
-      var manageState = useState(!!info.management), manage = manageState[0], setManage = manageState[1]
-      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      useEffect(function () { setPort(String(saved)); setManage(!!info.management) }, [saved, info.management])
-      function apply(enabled) {
-        var num = Number(port)
-        if (!Number.isInteger(num) || num < 1 || num > 65535) { setMsg('端口必须是 1 到 65535 的整数'); return }
-        setBusy(true); setMsg('')
-        post('an', { enabled: enabled, management: manage, port: num }).then(function (res) {
-          var current = res && res.an
-          setMsg(!enabled ? '本世界手机入口已关闭' : current && current.error ? current.error : '已保存')
-          if (props.onSaved) props.onSaved()
-        }, failedTo(setMsg)).then(function () { setBusy(false) })
-      }
-      function copyAddress() {
-        setBusy(true); setMsg('')
-        post('an/address', {}).then(function (res) {
-          var addresses = res && res.urls || []
-          if (!addresses.length) { setMsg('手机入口尚未就绪'); return }
-          // The complete bearer URL is only returned by the desktop console write route.
-          if (!navigator.clipboard) { setMsg(addresses[0]); return }
-          return navigator.clipboard.writeText(addresses[0]).then(function () { setMsg('手机地址已复制，勿公开分享') }, function () { setMsg(addresses[0]) })
-        }, failedTo(setMsg)).then(function () { setBusy(false) })
-      }
-      return h(Card, { title: '潮生 · 手机端', delay: 250 }, [
-        h('div', { key: 'status', className: info.listening ? 'dw-ok' : 'dw-muted' }, info.enabled ? info.listening ? (info.ready ? '● 手机入口已开启' : '● 入口开启，等待世界生活线') : '已保存，尚未监听' : '默认关闭'),
-        info.error ? h('div', { key: 'error', className: 'dw-bad' }, info.error) : null,
-        h('div', { key: 'desc', className: 'dw-muted' }, '同一宿主共享局域网端口，只有手动开启的世界可以访问。手机地址含随机口令，请勿公开；不要直接暴露到公网。'),
-        h('div', { key: 'ctrl', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
-          h('input', { key: 'port', type: 'number', min: 1, max: 65535, value: port, disabled: busy || info.activeWorlds > 0, 'aria-label': '潮生共享端口', style: { width: 100 }, onChange: function (e) { setPort(e.target.value) } }),
-          h('label', { key: 'manage' }, [h('input', { key: 'check', type: 'checkbox', checked: manage, disabled: busy, onChange: function (e) { setManage(e.target.checked) } }), ' 允许手机管理世界']),
-          h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { apply(true) } }, info.enabled ? '保存 / 重试' : '开启'),
-          info.enabled ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { apply(false) } }, '关闭') : null,
-          info.listening ? h('button', { key: 'copy', className: 'dw-btn', disabled: busy, onClick: copyAddress }, '复制手机地址') : null
-        ]),
-        h(Status, { key: 'msg', msg: msg }),
-      ])
-    }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
@@ -1573,8 +1532,7 @@
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           // Always listed, even with nothing allowed yet: a missing card leaves a new user nowhere to start.
           snap.modules ? h(Modules, { modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null,
-          h(Balcony, { balcony: snap.balcony, port: snap.balconyPort, running: snap.running, onSaved: props.refresh }),
-          snap.an ? h(AnAccess, { an: snap.an, onSaved: props.refresh }) : null))
+          h(Balcony, { balcony: snap.balcony, port: snap.balconyPort, running: snap.running, onSaved: props.refresh })))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
