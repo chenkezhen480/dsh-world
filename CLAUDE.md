@@ -39,6 +39,8 @@
 
 ## 渠道入站消息与元数据边界
 
+- 内核位于 `packages/core`（独立包 `dsh-world-core`），包含记忆整套架构、世界提示词与人设卡、VA-CfC、`plan-next` 生活线、相册及 7 页签内核控制台；根目录 `dsh-world` 依赖 `dsh-world-core` 并挂载所有外部渠道（QQ、微信、阳台、电脑/CUA、信箱、小屋、听歌、记忆星图）。**严禁 `packages/core/` 反向引用任何 `src/ecosystem/`、`src/cottage/`、`src/senses/listen_song/`、`memoryStarmap`、`dsh-world-room` 或 `ws`**（由 `tests/coreBoundary.test.ts` 自动守门）。浏览器控制台采用单源构建：修改内核控制台改 `packages/core/client/core.js`，修改渠道页签改 `client/ecosystem.js`，运行 `npm run build:client` 生成两份 `client/index.js`。
+
 - 外部渠道（微信、原生 QQ、阳台、外置桥等）投递进会话时，附加的聊天上下文、工具提示、引用说明与状态信息应放在 `dsh-world-channel-context` 等独立非 `user` 消息里，不要把大段格式化模板或状态文案塞进 `source.kind === 'user'`。
 - 若渠道协议或既有格式必须在 `user` 消息文本中携带来源头（如 `IDENTITY_HEADER_LINE`：`【微信/QQ/阳台…，chatId …】`）、引用块（`【引用 {...}】\n> ...`）、纯媒体占位（如 `【收到微信图片】`）或外置桥快照包装（如 `【本次消息快照】`），这些包装只供模型阅读，**不属于人类发言正文**。
 - 所有消费人类正文的下游链路（归档、自动联想 `memoryRecall.ts` 的触发判定与检索词生成、情绪/事件观察等）必须先剥离渠道包装与引用元数据，绝不能把来源头、群名、引用 JSON 或唤醒模板文案直接参与关键词触发或字面检索（否则会出现误触发、用归档中不存在的 `chatId` 污染查询、或撞上 `memory_find` 的 5 词 / 800 字上限）。

@@ -33,7 +33,7 @@
   },
   "files": [
     "lib",
-    "client",
+    "client/index.js",
     "templates",
     "assets/cfc/qwen-embedding.py",
     "cordis.patch.yml",

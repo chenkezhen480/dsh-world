@@ -14,8 +14,8 @@ assert.ok(require.resolve('dsh-world/package.json').startsWith(join(directory, '
 assert.equal(typeof plugin.apply, 'function');
 const updaterHelp = execFileSync(process.execPath, [join(directory, 'node_modules/dsh-world/scripts/update-world.mjs'), '--help'], { encoding: 'utf8' });
 assert.match(updaterHelp, /--profile/);
-// Packed dsh-world must not bundle VA-CfC weights; verify clean error without weights and full SDK with external weights.
-const { createCfcSdk } = await import(new URL('./node_modules/dsh-world/lib/cfc/sdk.js', import.meta.url));
+// Packed dsh-world-core must not bundle VA-CfC weights; verify clean error without weights and full SDK with external weights.
+const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
 const { existsSync } = await import('node:fs');
 const savedWeightsEnv = process.env.DSH_CFC_WEIGHTS_DIR;
 const savedDshHome = process.env.DSH_HOME;

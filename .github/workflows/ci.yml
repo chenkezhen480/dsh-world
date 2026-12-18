@@ -79,6 +79,9 @@ jobs:
           NODE
           npm install --ignore-scripts --no-audit --no-fund
 
+      - name: Build core workspace
+        run: npm run build:core
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -107,6 +110,7 @@ jobs:
       - name: Pack checked build
         run: |
           mkdir -p artifacts
+          npm pack -w packages/core --ignore-scripts --pack-destination artifacts
           npm pack --ignore-scripts --pack-destination artifacts
 
       - name: Install and smoke-test the packed plugin
@@ -132,4 +136,5 @@ jobs:
           node-version: '22.16.0'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:core
       - run: node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/entry.test.ts
