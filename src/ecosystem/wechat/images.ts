@@ -4,9 +4,9 @@ import { join, relative } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { AttachmentStore, SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
-import { keepImages, shownImage } from '../../images.ts';
+import { keepImages, shownImage } from 'dsh-world-core/internal/images';
 import { channelContext, channelMedia, channelReference, messageTime, type ChannelContextMessage, type ChannelImage, type ChannelReference } from '../shared/context.ts';
-import { conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
+import { conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 export async function admitContextImages(ctx: Context, incomingDir: string, identity: SpeakerIdentity, context: ChannelContextMessage[], suppliedReference?: ChannelReference, timeZone?: string): Promise<ContentBlock[]> {
   const messages = identity.conversationType === 'private' ? channelMedia(context, identity) : channelContext(context, identity);

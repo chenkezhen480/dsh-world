@@ -1,10 +1,10 @@
 // tests/inbox.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { startInbox } from '../src/ecosystem/inbox/index.ts';
 import { createInbox, ELSEWHERE, senderName, UNNAMED } from '../src/ecosystem/inbox/inbox.ts';
-import { DEFAULT_INBOX_IGNORE } from '../src/worldSwitch.ts';
+import { DEFAULT_INBOX_IGNORE } from 'dsh-world-core/internal/worldSwitch';
 
 const posted = (id: number, app: string, texts: string[], at = '2026-11-16T10:20:00.000Z') => ({ id, app, appId: `${app}.App`, at, texts });
 const flash = (app: string, exe = app) => ({ app, exe, at: '2026-11-16T10:00:00.000Z' });

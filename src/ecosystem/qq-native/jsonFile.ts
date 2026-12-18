@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { durableWrite } from '../../life/lifeStore.ts';
+import { durableWrite } from 'dsh-world-core/internal/life/lifeStore';
 
 export type JsonLoadResult<T> =
   | { ok: true; found: false }

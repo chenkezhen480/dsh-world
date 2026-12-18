@@ -4,11 +4,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
-import { writePrivateFile } from '../../life/lifeStore.ts';
-import { errorText, Faults } from '../../faults.ts';
-import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
-import { busyText, pushOf, type Outlet, type Push, type PushKind } from '../shared/outlets.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
+import { writePrivateFile } from 'dsh-world-core/internal/life/lifeStore';
+import { errorText, Faults } from 'dsh-world-core/internal/faults';
+import { realTimers, type LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
+import { busyText, pushOf, type Outlet, type Push, type PushKind } from 'dsh-world-core/internal/outlets';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 
 export const bridgePaths = (prefix: string) => ({ sayPath: prefix + '/bridge/say', compactPath: prefix + '/bridge/compact' });
 export const REPLY_TIMEOUT_MS = 3 * 60_000;

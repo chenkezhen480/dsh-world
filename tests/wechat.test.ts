@@ -14,8 +14,8 @@ import { createWechatHome, WechatHomeBusy } from '../src/ecosystem/wechat/home.t
 import { createWechatModule } from '../src/ecosystem/wechat/index.ts';
 import { replyMessages } from '../src/ecosystem/wechat/messages.ts';
 import { createWechatRecorder } from '../src/ecosystem/wechat/archive.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { extractConversationRecords } from '../src/archive.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { extractConversationRecords } from 'dsh-world-core/internal/archive';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { channelContext, contextJson } from '../src/ecosystem/shared/context.ts';
 

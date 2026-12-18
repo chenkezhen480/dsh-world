@@ -7,12 +7,25 @@ import { validDebuggerUrl } from './cdp.ts';
  * Edge first: every Windows has it, and it speaks the same DevTools protocol as Chrome. Machine-wide installs live
  * under Program Files, per-user ones under LocalAppData. Ported from dsh-inner-browser-use (MIT, see ../NOTICE.md).
  */
-export function browserCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
+export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string[] {
   const roots = [env['PROGRAMFILES(X86)'], env['PROGRAMFILES'], env['LOCALAPPDATA']].filter((root): root is string => typeof root === 'string' && root !== '');
-  return [
-    ...roots.map(root => join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
-    ...roots.map(root => join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')),
-  ];
+  if (roots.length > 0 || platform === 'win32') {
+    return [
+      ...roots.map(root => join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
+      ...roots.map(root => join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    ];
+  }
+  if (platform === 'linux') {
+    return [
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/microsoft-edge-stable',
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+    ];
+  }
+  return [];
 }
 
 export const findBrowser = (candidates = browserCandidates(), exists: (path: string) => boolean = existsSync) => candidates.find(path => exists(path));

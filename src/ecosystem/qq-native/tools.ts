@@ -129,7 +129,8 @@ export function createQqTools(deps: QqToolsDeps) {
             // Leave room for adapters that include the cursor message in the response.
             const count = beforeSeq === undefined ? limit : Math.min(limit + 1, 20);
             const rows = await deps.getGroupHistory(targetId, count, beforeSeq);
-            const page = (beforeSeq === undefined ? rows : rows.filter(row => row.seq !== undefined && row.seq < Number(beforeSeq))).slice(-limit);
+            const ordered = rows.every(row => row.seq !== undefined) ? [...rows].sort((a, b) => a.seq! - b.seq!) : rows;
+            const page = (beforeSeq === undefined ? ordered : ordered.filter(row => row.seq !== undefined && row.seq < Number(beforeSeq))).slice(-limit);
             const earliest = Math.min(...page.flatMap(row => row.seq === undefined ? [] : [row.seq]));
             if (rows.length >= count && Number.isFinite(earliest) && earliest > 0) nextBeforeSeq = String(earliest);
             source = 'onebot';

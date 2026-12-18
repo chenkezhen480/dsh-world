@@ -14,6 +14,8 @@ test('Edge is looked for before Chrome, machine-wide before per-user', () => {
   assert.match(list[3]!, /X86.*Google.*chrome\.exe$/);
   assert.equal(findBrowser(list, path => path === list[4]), list[4]);
   assert.equal(findBrowser(list, () => false), undefined);
+  const linuxList = browserCandidates({}, 'linux');
+  assert.ok(linuxList.includes('/usr/bin/microsoft-edge') && linuxList.includes('/usr/bin/google-chrome') && linuxList.includes('/usr/bin/chromium'));
 });
 
 test('her browser runs on its own profile, with no origin allowed to the debugging port', () => {

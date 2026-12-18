@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SessionId, type Session } from '@deepseek-ai/dsh-session';
-import { createWorkspacePermissions } from '../src/workspacePermissions.ts';
+import { createWorkspacePermissions } from 'dsh-world-core/internal/workspacePermissions';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 test('workspace defaults apply only to new ordinary sessions and preserve manual choices on resume', async t => {

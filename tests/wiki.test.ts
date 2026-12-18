@@ -3,13 +3,13 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory } from '../src/memory.ts';
-import type { AuthorDoc } from '../src/memoryFiles.ts';
-import { extractPageLinks } from '../src/memoryStore.ts';
-import { DEFAULT_WIKI_CATALOG_MAX_CHARS, pageRelations, wikiCatalog, wikiGaps } from '../src/wiki.ts';
-import { wikiRefusal } from '../src/life/diary.ts';
-import { memoryTools } from '../src/memoryTools.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import type { AuthorDoc } from 'dsh-world-core/internal/memoryFiles';
+import { extractPageLinks } from 'dsh-world-core/internal/memoryStore';
+import { DEFAULT_WIKI_CATALOG_MAX_CHARS, pageRelations, wikiCatalog, wikiGaps } from 'dsh-world-core/internal/wiki';
+import { wikiRefusal } from 'dsh-world-core/internal/life/diary';
+import { memoryTools } from 'dsh-world-core/internal/memoryTools';
 import { record } from './fixtures.ts';
 
 /** A page as the file source gives it: only what the wiki functions read. */
@@ -177,13 +177,34 @@ test('recent diary catalog keeps the newest dates and caps the whole block witho
   assert.match(bounded, /：(?:鲸🐋){16}$/u, 'the final row still contains its complete title');
 });
 
-test('diary memories use paragraphs from the dated range and skip headings and fenced examples', async t => {
+test('diary catalog uses section titles and skips fenced examples', async t => {
   const s = await setup(t);
   await writeFile(join(s.paths.diaryDir, '2026-11-18.md'), '# 2026-11-18\n\n## 旧游戏\n第一段讲夜航街机。\n\n```md\n## 只是示例\n这段是例子。\n```\n\n### 小事\n第二段是晚饭后散步。');
-  await writeFile(join(s.paths.diaryDir, '2026-11-30.md'), '这篇太近了');
-  await writeFile(join(s.paths.diaryDir, '2026-08-01.md'), '这篇太早了');
   const catalog = (await s.memory.catalogs()).diary.text!;
   assert.match(catalog, /2026-11-18：旧游戏 \/ 小事/);
   assert.doesNotMatch(catalog, /只是示例/);
-  assert.deepEqual(await s.memory.diaryMemory('2026-10-01', '2026-11-24', () => 0.9), { date: '2026-11-18', text: '第二段是晚饭后散步。' });
+});
+
+test('memory_find returns exact line numbers across sections for wiki content and a leading line for title-only hits', async t => {
+  const s = await setup(t);
+  await writeFile(join(s.paths.wikiDir, '章鱼的睡眠.md'), [
+    '## 浅眠阶段',
+    '安静时肤色苍白，像在海底发呆。',
+    '',
+    '## 活跃睡眠',
+    '约一分钟皮肤会剧烈变色，海底梦境般闪烁。',
+    '这也是科学家怀疑它们会做梦的原因。',
+  ].join('\n'));
+  const bodyHits = await s.memory.findText({ query: '海底', kinds: ['wiki'] });
+  assert.equal(bodyHits.items.length, 1);
+  assert.deepEqual(bodyHits.items[0]!.matches, [
+    { line: 2, text: '安静时肤色苍白，像在海底发呆。' },
+    { line: 5, text: '约一分钟皮肤会剧烈变色，海底梦境般闪烁。' },
+  ]);
+
+  const titleOnly = await s.memory.findText({ query: '章鱼的睡眠', kinds: ['wiki'] });
+  assert.equal(titleOnly.items.length, 1);
+  assert.deepEqual(titleOnly.items[0]!.matches, [
+    { line: 1, text: '## 浅眠阶段' },
+  ]);
 });

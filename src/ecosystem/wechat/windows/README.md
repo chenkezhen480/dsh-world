@@ -51,7 +51,7 @@ DSH 端代码在 `src/ecosystem/wechat/`，此目录只负责 Windows 微信收�
 
 1. 电脑端手动登录她的独立微信账号。不要把自己的账号填进配置。
 2. 运行 `./src/ecosystem/wechat/windows/wechat.ps1 Install`，依赖只安装到 `.host/wechat/.venv`。然后运行 `./src/ecosystem/wechat/windows/wechat.ps1 Build`，需要本机 Visual Studio C++ x64 构建工具。原生桥仅编译到 `.host/wechat/engine`，不改微信安装文件。
-3. 在 DSH 的 dsh-world 插件配置开启 `wechat: true`，重载插件/重启宿主并开始世界。模块会写 `<world>/wechat.json`，适配器每次请求都会读取最新地址和令牌。这个文件不得公开。
+3. 在世界控制台「概览 → 接入」开启微信，并开始世界。模块会写 `<world>/wechat.json`，适配器每次请求都会读取最新地址和令牌。这个文件不得公开。
 4. 新建 `.host/wechat/config.json`，按实际登录填写账号、数据库路径和目标聊天；进程自动核对。配置与运行状态不打进发布包。
 
 ```json
@@ -100,7 +100,7 @@ DSH 端代码在 `src/ecosystem/wechat/`，此目录只负责 Windows 微信收�
 ./src/ecosystem/wechat/windows/wechat.ps1 Stop
 ```
 
-**让插件管理适配器（可选）**：在 dsh-world 配置里与 `wechat: true` 并列写入
+**让插件管理适配器（可选）**：在 dsh-world 配置里写入
 
 ```yaml
 wechatAdapter:

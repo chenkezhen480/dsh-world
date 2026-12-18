@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lifeTools } from '../src/life/tools.ts';
+import { lifeTools } from 'dsh-world-core/internal/life/tools';
 
 const ctx = {} as never;
 

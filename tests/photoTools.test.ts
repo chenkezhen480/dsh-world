@@ -7,8 +7,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { AttachmentId } from '@deepseek-ai/dsh-attachment';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createPhotoStore } from '../src/life/photos.ts';
-import { photoTools } from '../src/life/photoTools.ts';
+import { createPhotoStore } from 'dsh-world-core/internal/life/photos';
+import { photoTools } from 'dsh-world-core/internal/life/photoTools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

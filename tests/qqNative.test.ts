@@ -17,12 +17,13 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
-import { createElsewhere } from '../src/elsewhere.ts';
+import { createElsewhere } from 'dsh-world-core/internal/elsewhere';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
-import { createNativeBridge } from '../src/ecosystem/qq-native/native-bridge.ts';
+import { MAX_MESSAGE_CHARS, MAX_MESSAGE_CHUNKS, planReply, splitIntoSentences } from '../src/ecosystem/qq-native/replies.ts';
+import { createNativeBridge } from '../src/ecosystem/bridge/balcony.ts';
 import { WebSocket, WebSocketServer } from 'ws';
-import { speakerIdentity } from '../src/ecosystem/shared/identity.ts';
+import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -73,8 +74,6 @@ const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   groupTrigger: 'mention',
   groupTriggers: {},
   groupKeywords: [],
-  // 阳台默认关着（端口 0）：绝大多数用例不该顺手起一个服务器。
-  bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 },
   ...over,
 });
 
@@ -402,7 +401,10 @@ test('她把聊天记录原样念了一遍、没说别的：不往群里发，�
   assert.match(channel.status().lastError!, /过滤后仍没有能发的正文/);
   // 每句各问一次、提醒一次：第二句的第一次请求是第三个。
   assert.equal(requests.length, 4);
-  const recalls = (JSON.parse(requests[2]!) as { source?: { kind?: string } }[]).filter(message => message.source?.kind === 'dsh-world-channel-context');
+  const recalls = (JSON.parse(requests[2]!) as { source?: { kind?: string }; content?: Array<{ text?: string }> }[])
+    .filter(message => message.source?.kind === 'dsh-world-channel-context')
+    .flatMap(message => (message.content ?? []).map(block => block.text ?? ''))
+    .filter(text => text.includes('聊天记录'));
   assert.deepEqual(recalls, [], 'her echo did not go back into the chat context as something she said, so the next ask recalls none of it');
 });
 
@@ -641,8 +643,9 @@ test('她回过的话记成她自己说的：下一轮的上下文里那几句�
   wire.emitGroup(incoming({ ...at, messageId: '8102', text: '@大肥鱼 刚才聊到哪了' }));
   await settle(600);
 
-  assert.equal(injected.length, 1, '第二条进群消息带上了上下文');
-  assert.match(injected[0], /"role":"assistant"/, '她说过的那句是 assistant，不是对方说的');
+  const historyRecalls = injected.filter(text => text.includes('聊天记录'));
+  assert.equal(historyRecalls.length, 1, '第二条进群消息带上了上下文');
+  assert.match(historyRecalls[0]!, /"role":"assistant"/, '她说过的那句是 assistant，不是对方说的');
 });
 
 test('阳台等待空闲期间移出工作区，不再注入上下文或敲门消息', async t => {
@@ -751,7 +754,6 @@ test('阳台：外面递一句话进来，她把原话吐回那条线；口令�
   ws.close();
 });
 
-
 test('阳台：口令写在 URL 里时，对面再发 hello 也收得到 ready', async t => {
   const { ctx, cleanup } = await hostFixture(t, () => textResponse('嗯。'));
   const agent = (await ctx.agents.create({ sessionId: SessionId('outside2'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -848,17 +850,6 @@ test('面板存的唤醒词落盘，重载后还在；mention 群里带词就算
   await settle(800);
   assert.equal(wire.sent.length, 1, '命中唤醒词，开口');
   assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { groupKeywords: ['大肥鱼'] });
-});
-
-test('面板先改阳台端口，也不会丢掉之前存下的自动回复开关', async t => {
-  const { ctx } = await hostFixture(t, () => textResponse('嗯'));
-  const dir = mkdtempSync(join(tmpdir(), 'dw-qq-state-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const stateFile = join(dir, 'qq-native.json');
-  const make = () => createQqNativeModule({ ctx, home: async () => { throw new Error('unused'); }, config: () => configOf(), stateFile, logger: quiet, transport: fakeTransport().factory });
-  make().update({ autoReply: false });
-  make().update({ bridge: { port: 0 } });
-  assert.equal(make().status().autoReply, false);
-  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { autoReply: false, bridge: { port: 0 } });
 });
 
 test('面板改的合批窗口存下来，重载后还在；没改过的就是配置里的', async t => {
@@ -1041,4 +1032,183 @@ test('阳台 WS 收到 null JSON 原始值不崩溃，且当前话不重复进�
   assert.doesNotMatch(recallText, /第二句独立话/);
 
   ws.close();
+});
+
+test('[[quote]] 把引用挂到第一条消息头上；不带 id 时留空串，等发送时再补', () => {
+  const plan = planReply('好的，我看一下\n\n[[quote]]\n\n收到啦');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '好的，我看一下' }]);
+  assert.equal(plan.messages[1], '收到啦');
+});
+
+test('指定引用仍然使用已有的 [[reply:id]]', () => {
+  const plan = planReply('[[reply:123456]]我回你这条');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '123456' }, { type: 'text', text: '我回你这条' }]);
+});
+
+test('只有 [[quote]] 没有正文时不凑出一条只有引用的空消息', () => {
+  const plan = planReply('[[quote]]');
+  assert.deepEqual(plan.messages, []);
+});
+
+test('一句里写两次 [[quote]] 也只引用一次', () => {
+  const plan = planReply('[[quote]]\n\n[[quote]]两遍');
+  assert.deepEqual(plan.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '两遍' }]);
+});
+
+test('代码块里的 [[quote]] 原样留着，不当标记解析', () => {
+  const plan = planReply('看这段：\n\n```\n[[quote]] 不该被解析\n```\n\n[[quote]]真的引用');
+  const flat = JSON.stringify(plan.messages);
+  assert.match(flat, /不该被解析/, '代码块内容保留');
+  const quoted = plan.messages.filter(m => Array.isArray(m) && m.some(p => p.type === 'reply'));
+  assert.equal(quoted.length, 1, '只有真正那条带引用');
+});
+
+test('[[quote]] 和图片标记能同段共存，引用排在段首', () => {
+  const plan = planReply('[[quote]][[img:C:\\a\\b.jpg]]看图');
+  assert.deepEqual(plan.messages[0], [
+    { type: 'reply', id: '' },
+    { type: 'image', file: 'C:\\a\\b.jpg' },
+    { type: 'text', text: '看图' },
+  ]);
+});
+
+test('没写 [[quote]] 的回复完全不受影响', () => {
+  const plan = planReply('没有标记的回复\n\n第二段');
+  assert.deepEqual(plan.messages, ['没有标记的回复', '第二段']);
+});
+
+test('[[quote]] 与 [[reply:999]] 同段时不产生重复 reply 段，超长首段拆条后仍只在第一条带引用', () => {
+  const dup = planReply('[[quote]][[reply:999]]指定优先');
+  assert.deepEqual(dup.messages[0], [{ type: 'reply', id: '999' }, { type: 'text', text: '指定优先' }]);
+
+  const long = Array.from({ length: 120 }, (_, i) => `第${i}行：超长文本首段拆条测试。`).join('\n');
+  assert.ok(Array.from(long).length > MAX_MESSAGE_CHARS);
+  const splitQuoted = planReply(`[[quote]]${long}`);
+  assert.ok(splitQuoted.messages.length >= 2);
+  assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.type, 'reply');
+  assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.id, '');
+  assert.equal(typeof splitQuoted.messages[1], 'string');
+});
+
+test('ownerAlwaysReply：群里显式 ownerQQ 说话不用 @ 也必接，默认关，且不拿 allowPrivate[0] 顶替（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('来了'));
+  const groupAgent = (await ctx.agents.create({ sessionId: SessionId('group-owner'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const dir = mkdtempSync(join(tmpdir(), 'dw-qq-owner-reply-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stateFile = join(dir, 'qq-native.json');
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => groupAgent,
+    config: () => configOf({ ownerQQ: '10001', allowPrivate: ['20002'], allowGroups: ['681528723'], groupTrigger: 'mention' }),
+    stateFile,
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  // 默认关：ownerQQ 在群里没 @ 她时不接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-off-1', text: '在干嘛' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+
+  // 面板开启 ownerAlwaysReply 并落盘
+  const updated = channel.update({ ownerAlwaysReply: true, splitSentences: true });
+  assert.equal(updated.ownerAlwaysReply, true);
+  assert.equal(updated.splitSentences, true);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { ownerAlwaysReply: true, splitSentences: true });
+
+  // 非 owner（哪怕在 allowPrivate[0]）没 @ 依然不接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '20002', messageId: 'g-other-1', text: '我也说一句' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+
+  // 显式 ownerQQ 没 @ 直接必接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-on-1', text: '主人喊你呢' }));
+  await settle(100);
+  await waitForReply(channel);
+  assert.equal(wire.sent.length, 1);
+  assert.equal(wire.sent[0]?.kind, 'group');
+  assert.equal(wire.sent[0]?.to, '681528723');
+
+  // autoReply: false 时依然不回
+  channel.update({ autoReply: false });
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-muted-1', text: '关着自动回复' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 1);
+});
+
+test('ownerAlwaysReply 开启但 ownerQQ 为空时，不拿 allowPrivate[0] 顶替（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const groupAgent = (await ctx.agents.create({ sessionId: SessionId('group-no-owner'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => groupAgent,
+    config: () => configOf({ ownerQQ: '', allowPrivate: ['20002'], allowGroups: ['681528723'], ownerAlwaysReply: true }),
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '20002', messageId: 'g-priv-1', text: '测试' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+});
+
+test('splitSentences：按句末标点拆泡，合并短句，屏蔽代码块/URL/小数点，限制最多 12 条（#165）', () => {
+  // 默认不开启时保持单段
+  const raw = '今天版本升级到 0.8.11 啦！看看 https://example.com/?a=1!b=2 吧。嗯！还有一件事。';
+  assert.deepEqual(planReply(raw).messages, [raw]);
+
+  // 开启后按句拆开，小数点与 URL 不切，少于 6 字的「嗯！」并回上一条
+  assert.deepEqual(planReply(raw, { splitSentences: true }).messages, [
+    '今天版本升级到 0.8.11 啦！',
+    '看看 https://example.com/?a=1!b=2 吧。嗯！',
+    '还有一件事。',
+  ]);
+
+  // 含结束引号的句末不拆碎引号
+  assert.deepEqual(splitIntoSentences('她说：“今天真开心。”然后就走了！'), [
+    '她说：“今天真开心。”',
+    '然后就走了！',
+  ]);
+
+  // 围栏代码块保持完整，不被按句拆散
+  const withCode = '看这段代码：\n\n```\nconst a = 1; // 第一句。第二句！\n```\n\n现在可以跑了吗？应该没问题了！';
+  assert.deepEqual(planReply(withCode, { splitSentences: true }).messages, [
+    '看这段代码：',
+    '```\nconst a = 1; // 第一句。第二句！\n```',
+    '现在可以跑了吗？',
+    '应该没问题了！',
+  ]);
+
+  // 超过 MAX_MESSAGE_CHUNKS (12) 条时合并进最后一条，不无限刷屏
+  const many = Array.from({ length: 18 }, (_, i) => `第${i + 1}条比较长的句子内容。`).join('');
+  const capped = planReply(many, { splitSentences: true }).messages;
+  assert.equal(capped.length, MAX_MESSAGE_CHUNKS);
+  assert.match(String(capped[MAX_MESSAGE_CHUNKS - 1]), /第18条比较长的句子内容。/);
+
+  // 与 [[quote]] 配合时仍只在第一条带引用
+  const quoted = planReply('[[quote]]第一句比较长的话。\n第二句比较长的话！', { splitSentences: true });
+  assert.deepEqual(quoted.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '第一句比较长的话。' }]);
+  assert.equal(quoted.messages[1], '第二句比较长的话！');
+});
+
+test('splitSentences 端到端：开启后一次回复分多条发往 QQ（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('第一句长一点的回复。第二句长一点的回复！'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('split-e2e'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => agent,
+    config: () => configOf({ splitSentences: true }),
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emit(incoming({ messageId: 'm-split-1', text: '说说看' }));
+  await settle(100);
+  await waitForReply(channel);
+  assert.deepEqual(wire.sent.map(item => item.text), ['第一句长一点的回复。', '第二句长一点的回复！']);
 });

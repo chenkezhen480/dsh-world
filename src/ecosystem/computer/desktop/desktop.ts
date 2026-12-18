@@ -27,6 +27,8 @@ interface Window { hwnd: number; pid: number; app: string }
  */
 export function createDesktop(deps: {
   driver: Pick<DesktopDriver, 'call'>; running?(executable: string): Promise<boolean>; settleMs?: number; appearMs?: number; secondMs?: number;
+  /** True on Wayland focus-based helpers (e.g. KDE Wayland), where capture/input brings the target window to focus. */
+  focusMode?: boolean;
   /** Her name on the banner the partner sees while she acts; without it there is no banner. */
   companion?(): string;
   /** A banner that could not be drawn: said in the console's health, never a failed action of hers. */
@@ -142,14 +144,20 @@ export function createDesktop(deps: {
     let told = '';
     if (reached.via === 'tray') {
       const moved = JSON.stringify(pointer.after) !== JSON.stringify(pointer.before) ? '（伙伴的鼠标位置变了，可能是伙伴自己在动。）' : '';
-      told = `它收在托盘里，已经从托盘图标点开；${await giveBack(foreground, check)}${moved}\n`;
+      told = deps.focusMode
+        ? `它收在托盘里，已经从托盘图标点开。${moved}\n`
+        : `它收在托盘里，已经从托盘图标点开；${await giveBack(foreground, check)}${moved}\n`;
     }
-    if (reached.via === 'launch') told = `${reached.name} 没开，已经启动；${await giveBack(foreground, check)}\n`;
+    if (reached.via === 'launch') {
+      told = deps.focusMode
+        ? `${reached.name} 没开，已经启动。\n`
+        : `${reached.name} 没开，已经启动；${await giveBack(foreground, check)}\n`;
+    }
     check();
     const chosen = pick(reached.windows, name);
     if (chosen.minimized) {
       if ((await call('restore', { hwnd: chosen.hwnd })).restored !== true) throw new Error(`${name} 最小化着，还原不出来`);
-      told += '它原来最小化着，已经还原，没有抢伙伴的焦点。\n';
+      told += deps.focusMode ? '它原来最小化着，已经还原。\n' : '它原来最小化着，已经还原，没有抢伙伴的焦点。\n';
     }
     // Switching between one program's windows keeps what was seen; another program starts afresh.
     if (window?.pid !== chosen.pid) known = undefined;
@@ -181,6 +189,19 @@ export function createDesktop(deps: {
   });
   return {
     actions: turns.actions, act: turns.act, recent: turns.recent, halt: turns.halt, signal: turns.signal,
+    /**
+     * When the helper process exits and will restart: clear cached window handles, screenshot mapping, and stop any
+     * active recording so its timer never targets a reused numeric hwnd on the new helper (keeping captured frames
+     * for review without triggering a permanent emergency halt).
+     */
+    forgetWindow(): void {
+      window = undefined;
+      actions.forget();
+      known = undefined;
+      acted = undefined;
+      recording.touched();
+      if (recording.running()) void recording.stop(true);
+    },
     /** When the switch goes off: nothing she opened stays "current" for a later turn, and what she recorded is deleted. */
     reset(): void { window = undefined; actions.forget(); known = undefined; acted = undefined; recording.clear(); turns.reset(); },
   };

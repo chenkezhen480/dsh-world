@@ -3,9 +3,9 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory, MemoryError } from '../src/memory.ts';
-import { bestMatch, queryTerms, sections } from '../src/memoryMatch.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory, MemoryError } from 'dsh-world-core/internal/memory';
+import { bestMatch, queryTerms, sections } from 'dsh-world-core/internal/memoryMatch';
 import { record } from './fixtures.ts';
 
 const code = (expected: string) => (error: unknown) => error instanceof MemoryError && error.code === expected;

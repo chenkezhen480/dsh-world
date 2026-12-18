@@ -4,7 +4,7 @@ import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk }
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { registerScopedTool } from '../src/worldScope.ts';
+import { registerScopedTool } from 'dsh-world-core/internal/worldScope';
 
 test('step admission follows scope changes and execution rechecks an in-flight request', async t => {
   let inside = false, calls = 0;

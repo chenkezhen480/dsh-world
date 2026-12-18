@@ -3,7 +3,7 @@
 // content is printed: only sizes and the plugin's own words.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createDesktop } from '../src/ecosystem/computer/desktop/desktop.ts';
 import { createDesktopDriver } from '../src/ecosystem/computer/desktop/driver.ts';
 

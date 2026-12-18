@@ -4,9 +4,9 @@ import test from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { ConversationRecord } from '../src/types.ts';
+import type { ConversationRecord } from 'dsh-world-core/internal/types';
 import { createComputerRecorder, messageRecords } from '../src/ecosystem/computer/procedures/archive.ts';
 import type { MessageMap } from '../src/ecosystem/computer/procedures/format.ts';
 

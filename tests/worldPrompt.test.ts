@@ -9,19 +9,19 @@ import { createUserMessage, LlmAdapter, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from '../src/runtime.ts';
-import type { WorldPromptAssemblies } from '../src/promptSection.ts';
-import { inWorld } from '../src/sourceArchive.ts';
-import { DEFAULT_COLD_HOURS } from '../src/worldSwitch.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from '../src/self.ts';
-import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from '../src/worldPrompt.ts';
+import { createWorldRuntime as makeWorldRuntime, guardWorldContext } from 'dsh-world-core/internal/runtime';
+import type { WorldPromptAssemblies } from 'dsh-world-core/internal/promptSection';
+import { inWorld } from 'dsh-world-core/internal/sourceArchive';
+import { DEFAULT_COLD_HOURS } from 'dsh-world-core/internal/worldSwitch';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from 'dsh-world-core/internal/self';
+import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from 'dsh-world-core/internal/worldPrompt';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { readPersona, renderPersona, writePersona } from '../src/persona.ts';
+import { readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
 import { record } from './fixtures.ts';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope';
-import { createHomeApply } from '../src/console/homeApply.ts';
+import { createHomeApply } from 'dsh-world-core/internal/console/homeApply';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const life = { worldDir: 'W', roomDir: 'R', diaryDir: 'D', selfFile: 'S', schedule: () => ({ review: '23:00', wake: '07:30' }), timeZone: 'UTC' };
@@ -421,7 +421,9 @@ test('Markdown headings inside vision and supplement remain part of those person
   const persona = readPersona(file);
   assert.equal(persona.愿景, vision); assert.equal(persona.补充, supplement);
   assert.match(renderPersona(persona), /## 一起完成的事\n完整保留这段愿景/);
-  assert.match(renderPersona(persona), /## 其他约定\n完整保留这段补充/);
+  assert.match(renderPersona(persona), /# 补充\n补充开头\n\n## 其他约定\n完整保留这段补充/);
+  assert.equal(renderPersona({ 名字: '', 我是谁: '', 性格: '', 说话方式: '', 愿景: '自由', 补充: '### 自己立下的规矩\n早睡' }), '# 愿景\n自由\n\n# 补充\n### 自己立下的规矩\n早睡');
+  assert.equal(renderPersona({ 名字: '', 我是谁: '', 性格: '', 说话方式: '', 愿景: '自由', 补充: '# 自己立下的规矩\n早睡' }), '# 愿景\n自由\n\n# 自己立下的规矩\n早睡', 'existing H1 heading in supplement is not doubled');
 });
 test('a supplement headed 我是谁 does not replace the stored persona during an edit', async t => {
   const file = join(await tempDir(t), 'persona.md');
@@ -483,7 +485,7 @@ for (const complete of [false, true]) test(`world replaces the entire ${complete
   assert.equal(outside.includes('HOST PLAN AND CODING INSTRUCTIONS'), !complete);
   membership = true;
   const inside = await say('inside now');
-  assert.equal(systemOf(inside), '世界正文\n\n我是小鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\nVISION_IN_SYSTEM\n\n{{literal}}');
+  assert.equal(systemOf(inside), '世界正文\n\n我是小鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\nVISION_IN_SYSTEM\n\n# 补充\n{{literal}}');
   assert.match(textOf(inside.messages), /ordinary chat before joining/);
   assert.doesNotMatch(textOf(inside.messages.filter(message => message.role !== 'system')), /VISION_IN_SYSTEM/);
   membership = false;

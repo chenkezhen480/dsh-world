@@ -1,11 +1,12 @@
-import { errorText, type Faults } from '../../faults.ts';
-import { realTimers, type LifeTimers } from '../../life/alarmTimer.ts';
-import { formatLocalTime } from '../../timeContext.ts';
+import { errorText, type Faults } from 'dsh-world-core/internal/faults';
+import { realTimers, type LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
+import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
 import type { DesktopDriver } from '../computer/desktop/driver.ts';
 import { executable } from '../computer/desktop/programs.ts';
 
+import type { InboxMode } from 'dsh-world-core/internal/worldSwitch';
+export type { InboxMode };
 export type Inbox = ReturnType<typeof createInbox>;
-export type InboxMode = 'blocklist' | 'allowlist';
 
 interface Posted { id: number; app: string; appId: string; at: string; texts: string[] }
 interface Flashed { app: string; exe: string; at: string }

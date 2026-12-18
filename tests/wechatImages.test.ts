@@ -10,10 +10,10 @@ import { admitContextImages } from '../src/ecosystem/wechat/images.ts';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
 import { createWechatModule } from '../src/ecosystem/wechat/index.ts';
 import { channelContext } from '../src/ecosystem/shared/context.ts';
-import { conversationKey } from '../src/ecosystem/shared/identity.ts';
-import { extractConversationRecords } from '../src/archive.ts';
-import { createPhotoStore } from '../src/life/photos.ts';
-import { photoTools } from '../src/life/photoTools.ts';
+import { conversationKey } from 'dsh-world-core/internal/channelIdentity';
+import { extractConversationRecords } from 'dsh-world-core/internal/archive';
+import { createPhotoStore } from 'dsh-world-core/internal/life/photos';
+import { photoTools } from 'dsh-world-core/internal/life/photoTools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 

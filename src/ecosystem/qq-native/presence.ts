@@ -1,4 +1,4 @@
-import { ago, type ElsewhereNews } from '../../elsewhere.ts';
+import { ago, type ElsewhereNews } from 'dsh-world-core/internal/elsewhere';
 
 type Kind = 'group' | 'private';
 interface Activity { name: string; speaker: string; at: number; self?: boolean }

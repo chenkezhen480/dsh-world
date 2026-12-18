@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactionPresetOverride, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, swapStockCompaction, type ConfigEditor } from '../src/compactionSwap.ts';
+import { compactionPresetOverride, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, swapStockCompaction, type ConfigEditor } from 'dsh-world-core/internal/compactionSwap';
 
 const stockRow = (quote = "'") => `      - id: compaction-basic\n        name: ${quote}@deepseek-ai/dsh-compaction-basic${quote}\n`;
 const patch = (rows: string) => `- id: compaction\n  name: cordis:group\n  config:\n${rows}      - id: command-compact\n        name: '@deepseek-ai/dsh-command-compact'\n`;
@@ -202,4 +202,34 @@ test('a failed repair is reported with the manual fix and never rejects the star
   const reports = await repair(p, repairEditor(copiedOn021(), shippedBy(), { fail: 'Configuration entry is no longer available' }).editor);
   assert.equal(reports.length, 1);
   assert.match(reports[0]!, /没能迁移[\s\S]*Configuration entry is no longer available[\s\S]*cordis\.patch\.yml/);
+});
+
+test('standalone dsh-world-core swaps to dsh-world-core/compaction and detects its preset overrides', t => {
+  const p = profile(t, patch(stockRow()));
+  const swapped = swapStockCompaction(p.dir, 'dsh-world-core/compaction');
+  assert.equal(swapped.status, 'swapped');
+  assert.match(p.read(), /name: 'dsh-world-core\/compaction'/);
+  assert.deepEqual(swapStockCompaction(p.dir, 'dsh-world-core/compaction'), { status: 'already' });
+  assert.deepEqual(swapStockCompaction(p.dir), { status: 'already' }, 'either world compaction satisfies already-swapped');
+
+  const config = webPreset('dsh-world-core/compaction');
+  const inherited = webPreset();
+  const entry = { options: { id: 'preset-standard', name: '@deepseek-ai/dsh-agent-preset', config } };
+  const editor: ConfigEditor = {
+    entries: () => [entry],
+    configuration: () => [{ entry, inherited, override: config }],
+    edit: async () => {},
+  };
+  assert.deepEqual(compactionPresetOverride(editor, 'standard', p.dir), { preset: 'standard', canRestore: true });
+
+  const onceProfile = profile(t, patch(stockRow()));
+  let done = false;
+  const reports: string[] = [];
+  swapCompactionOnce({
+    enabled: true, profileDir: onceProfile.dir, compactionName: 'dsh-world-core/compaction',
+    done: () => done, markDone: () => { done = true; }, report: msg => { reports.push(msg); },
+  });
+  assert.equal(done, true);
+  assert.match(onceProfile.read(), /name: 'dsh-world-core\/compaction'/);
+  assert.match(reports[0]!, /dsh-world-core/);
 });

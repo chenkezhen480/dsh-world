@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createCfcDream, trainDream } from 'dsh-world-core/internal/cfc/dream';
+import { factoryWeights } from 'dsh-world-core/internal/cfc/dreamTrainer';
+import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
+
+const day = '2026-12-14';
+const ts = `${day}T15:00:00+08:00`;
+const origin = `${day}T15:15:00+08:00`;
+const night = '2026-12-15T03:00:00+08:00';
+const engine = new VACfCEngineV3TS(factoryWeights());
+engine.onEvent({ts, type:'self_emotional_hook'});
+const anchor = engine.dumpState();
+const shared = {worldId:'world', conversationId:'home', deliveryId:'first'};
+const evidence = {...shared, status:'delivered', action:'followup', deliveredAt: `${day}T15:16:00+08:00`, origin:{ts:origin,anchor}};
+const feedback = {...shared, source:'partner', outcome:'rejected', at:`${day}T15:17:00+08:00`, text:'never persisted'};
+const deferred = () => { let resolve; const promise=new Promise(r=>resolve=r); return {promise,resolve}; };
+function harness(train=trainDream) {
+  let state, idle=true;
+  const c = createCfcDream({worldId:'world', load:()=>state, save:next=>{state=structuredClone(next);}, idle:()=>idle, fault:()=>assert.fail('unexpected fault'), train});
+  return {c, state:()=>state, busy:()=>{idle=false;}};
+}
+
+test('only confirmed, uniquely attributed human feedback contributes masked numeric labels', () => {
+  const f=harness();
+  for (const e of [{...evidence,status:'unknown'},{...evidence,conversationId:'other'},{...evidence,ambiguous:true}]) assert.equal(f.c.recordFeedback(feedback,e),false);
+  assert.equal(f.c.recordFeedback({...feedback,outcome:'silence'},evidence),false);
+  assert.equal(f.c.recordFeedback({...feedback,source:'model'},evidence),false);
+  assert.equal(f.c.recordFeedback(feedback,evidence),true);
+  assert.equal(f.c.recordFeedback(feedback,evidence),false);
+  assert.deepEqual(f.state().pending[0].target,{followup:0});
+  assert.equal(JSON.stringify(f.state()).includes('never persisted'), false);
+});
+
+test('actual isolated training improves the attributed objective without altering hidden state architecture', async () => {
+  const f=harness();
+  const owner=new AbortController();
+  assert.equal(f.c.recordFeedback(feedback,evidence),true);
+  assert.equal(await f.c.tick(owner.signal,night,false),'skip');
+  assert.equal(await f.c.tick(owner.signal,night,true),'published');
+  assert.ok(f.state().active?.id);
+  assert.deepEqual(f.state().pending,[]);
+  assert.equal(await f.c.tick(owner.signal,night,true),'skip');
+  assert.equal(f.c.rollback(owner.signal),true);
+  assert.equal(f.state().active,null);
+});
+
+test('stop wins against a valid completed candidate; pending labels are not lost', async () => {
+  const d=deferred();
+  const f=harness(()=>d.promise);
+  const owner=new AbortController();
+  assert.equal(f.c.recordFeedback(feedback,evidence),true);
+  const sample=f.state().pending[0];
+  const candidate=await trainDream({examples:[sample]},owner.signal);
+  assert.ok(candidate);
+  const job=f.c.tick(owner.signal,night,true);
+  owner.abort();
+  d.resolve(candidate);
+  assert.equal(await job,'cancelled');
+  assert.equal(f.state().active,null);
+  assert.equal(f.state().pending.length,1);
+  assert.equal(f.c.rollback(owner.signal),false);
+});
+
+test('candidate publication and rollback write pointer, cursor and capped snapshots together', async () => {
+  const f=harness();
+  const owner=new AbortController();
+  for (let i=0; i<8; i++) {
+    const nextId=String(i);
+    assert.equal(f.c.recordFeedback({...feedback,deliveryId:nextId},{...evidence,deliveryId:nextId}),true);
+    assert.equal(await f.c.tick(owner.signal,`2026-12-${15+i}T03:00:00+08:00`,true),'published');
+    assert.deepEqual(f.state().pending,[]);
+    assert.equal(f.state().snapshots.length,Math.min(7,i+1));
+  }
+  assert.equal(f.state().snapshots.length,7);
+  assert.equal(f.state().attemptedNight,'2026-12-22');
+  const previous=f.state().snapshots.at(-1);
+  assert.equal(f.c.rollback(owner.signal),true);
+  assert.deepEqual(f.state().active,previous);
+  assert.equal(f.state().attemptedNight,'2026-12-22');
+});
+
+test('unsafe or unvalidated candidates never change the active weights or consume feedback', async () => {
+  const f=harness(async()=>({id:'forged',biases:[0,0,0,0]}));
+  const owner=new AbortController();
+  assert.equal(f.c.recordFeedback(feedback,evidence),true);
+  assert.equal(await f.c.tick(owner.signal,night,true),'rejected');
+  assert.equal(f.state().active,null);
+  assert.equal(f.state().pending.length,1);
+  assert.equal(await f.c.tick(owner.signal,night,true),'skip');
+});
+
+test('engine readout hot restore does not change hidden state, flags, or other worlds', () => {
+  const first = new VACfCEngineV3TS(factoryWeights());
+  const second = new VACfCEngineV3TS(factoryWeights());
+  first.onEvent({ts,type:'self_emotional_hook'});
+  second.onEvent({ts,type:'self_emotional_hook'});
+  const before=first.dumpState(), base=second.probe(origin);
+  const weights=factoryWeights().weights;
+  const a=weights['affect_head.3.bias'], u=weights['urge_head.3.bias'];
+  first.setDreamBiases([a[0]+0.02,a[1],u[0],u[1]]);
+  assert.notEqual(first.probe(origin).valence,base.valence);
+  assert.deepEqual(first.dumpState(),before);
+  assert.deepEqual(second.probe(origin),base);
+  first.setDreamBiases();
+  assert.deepEqual(first.probe(origin),base);
+});

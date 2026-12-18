@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { errorText } from '../../../faults.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
 import { desktopKey, DRAG_MS, DRAG_PAUSE_MS, dragged, holdMs, MAX_SWIPE_POINTS, NOTCHES, pressed, SWIPE_PAUSE_MS, swipeMs, type DesktopInput, type Point } from './input.ts';
 import type { DesktopResult } from './turns.ts';
 

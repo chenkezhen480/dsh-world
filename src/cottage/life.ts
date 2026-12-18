@@ -1,4 +1,4 @@
-import { ago, type ElsewhereNews } from '../elsewhere.ts';
+import { ago, type ElsewhereNews } from 'dsh-world-core/internal/elsewhere';
 
 /**
  * Her life in the cottage, as data: where she is, what is on the stove, on the line and in the garden bed, what she

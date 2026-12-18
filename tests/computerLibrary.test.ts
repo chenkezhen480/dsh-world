@@ -4,7 +4,7 @@ import test from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createProcedureLibrary } from '../src/ecosystem/computer/procedures/library.ts';
 
 const tool = (description: string, extra: object = {}) => JSON.stringify({ name: '发送消息', category: 'wechat', description, params: {}, steps: [{ open: 'https://example.com/' }], ...extra });

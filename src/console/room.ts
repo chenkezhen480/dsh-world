@@ -3,10 +3,10 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { errorText } from '../faults.ts';
-import { knownHost, sendJson } from '../http.ts';
-import { meetsRange, peerRange } from '../packageInstall.ts';
-import { insideDir } from '../worldScope.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
+import { knownHost, sendJson } from 'dsh-world-core/internal/http';
+import { meetsRange, peerRange, readPackageManifest } from 'dsh-world-core/internal/packageInstall';
+import { insideDir } from 'dsh-world-core/internal/worldScope';
 
 /**
  * Her cottage: a static page the console shows in a frame, one copy under each world's prefix. It only reads that
@@ -16,6 +16,7 @@ import { insideDir } from '../worldScope.ts';
  * The page lives in its own package, installed into the profile only when the partner asks for it from the console,
  * so the plugin itself stays small. It is looked up on every request: an install needs no restart.
  */
+const worldPackage = readPackageManifest(new URL('../../package.json', import.meta.url));
 export const ROOM_PACKAGE = 'dsh-world-room';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webm': 'video/webm' };
 /** Its own scripts, pictures and clips, and the snapshot only; framed by the console alone. The import map and the page styles are inline. */
@@ -43,7 +44,7 @@ export function installedRoom(profileDir?: string): { dir: string; version: stri
 export interface RoomStatus { installed: boolean; version?: string; wanted: string; current: boolean; error?: string }
 /** What the console shows: whether the room is installed, and whether that version is one this plugin works with. */
 export function roomStatus(find: () => ReturnType<typeof installedRoom> = installedRoom): RoomStatus {
-  const wanted = peerRange(ROOM_PACKAGE);
+  const wanted = peerRange(ROOM_PACKAGE, worldPackage.peerDependencies);
   try {
     const found = find();
     return found ? { installed: true, version: found.version, wanted, current: meetsRange(found.version, wanted) } : { installed: false, wanted, current: false };

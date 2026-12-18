@@ -450,3 +450,53 @@ test('the close event from a stopped OneBot connection cannot change the restart
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(bridge.getState(), 'online');
 });
+
+test('getGroupHistory falls back from ignored message_seq to mapped message_id for SnowLuma pagination (#168)', { timeout: 5000 }, async t => {
+  const all = [
+    { message_id: 9001, message_seq: 101, user_id: 1, sender: { nickname: 'A' }, time: 1001, message: 'p3-a' },
+    { message_id: 9002, message_seq: 102, user_id: 1, sender: { nickname: 'A' }, time: 1002, message: 'p3-b' },
+    { message_id: 9003, message_seq: 103, user_id: 1, sender: { nickname: 'A' }, time: 1003, message: 'p2-a' },
+    { message_id: 9004, message_seq: 104, user_id: 1, sender: { nickname: 'A' }, time: 1004, message: 'p2-b' },
+    { message_id: 9005, message_seq: 105, user_id: 1, sender: { nickname: 'A' }, time: 1005, message: 'p1-a' },
+    { message_id: 9006, message_seq: 106, user_id: 1, sender: { nickname: 'A' }, time: 1006, message: 'p1-b' },
+  ];
+  const calls: Loose[] = [];
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', raw => {
+    const { action, params, echo } = JSON.parse(String(raw));
+    if (action !== 'get_group_msg_history') return;
+    calls.push(params);
+    // Simulate SnowLuma 2.4.2: ignores message_seq, honors message_id (inclusive anchor).
+    const count = Number(params.count ?? 2);
+    let end = all.length;
+    if (params.message_id !== undefined) {
+      const idx = all.findIndex(m => m.message_id === Number(params.message_id));
+      if (idx !== -1) end = idx + 1;
+    }
+    const messages = all.slice(Math.max(0, end - count), end);
+    socket.send(JSON.stringify({ status: 'ok', retcode: 0, data: { messages }, echo }));
+  }));
+  const bridge = createBridge({ wsUrl: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/` });
+  t.after(async () => {
+    await bridge.stop();
+    server.close();
+  });
+  await bridge.start();
+
+  const page1 = await bridge.getGroupHistory('7001', 2);
+  assert.deepEqual(page1.map(r => r.seq), [105, 106]);
+
+  // Page 2 probes message_seq (gets latest [105,106]), detects ignored message_seq, retries with mapped message_id 9005.
+  const page2 = await bridge.getGroupHistory('7001', 3, '105');
+  assert.deepEqual(page2.map(r => r.seq), [103, 104, 105]);
+  assert.equal(calls[1]?.message_seq, 105);
+  assert.equal(calls[2]?.message_id, 9005);
+
+  // Page 3 goes straight to message_id 9003 in a single call.
+  const page3 = await bridge.getGroupHistory('7001', 3, '103');
+  assert.deepEqual(page3.map(r => r.seq), [101, 102, 103]);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3]?.message_id, 9003);
+  assert.equal(calls[3]?.message_seq, undefined);
+});

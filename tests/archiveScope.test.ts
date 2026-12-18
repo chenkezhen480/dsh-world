@@ -4,15 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
-import { createWorldSwitch } from '../src/worldSwitch.ts';
-import { createArchiveSelection, createWorkspaceMembership } from '../src/archiveSelection.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createHistory } from '../src/history.ts';
+import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
+import { createArchiveSelection, createWorkspaceMembership } from 'dsh-world-core/internal/archiveSelection';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createHistory } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 
 test('saving archive scope requires restart and preserves the active scope until then', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-scope-')); t.after(() => rmSync(dir, { recursive: true, force: true }));

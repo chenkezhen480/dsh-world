@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { quotePowerShell } from '../src/powershell.ts';
+import { quotePowerShell } from 'dsh-world-core/internal/powershell';
 
 const samples = ["C:\\Users\\O'Neil\\.dsh", 'C:\\Users\\O\u2019Neil\\.dsh', 'a\u2018b\u201Ac\u201Bd', "end\u2019; Write-Output INJECTED; '", '$env:TEMP `n'];
 

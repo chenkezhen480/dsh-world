@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, changeWeather, cropNow, describe, goTo, newCottage, news, parseCottage, cottageView, COOK_MINUTES, type Layout, type CottageState } from '../src/cottage/life.ts';
 import { createCottageModule, loadLayout } from '../src/cottage/index.ts';
-import { createWorldSwitch } from '../src/worldSwitch.ts';
+import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 // @ts-expect-error plain browser module, no types
 import { HOUSE, createWorld } from '../packages/dsh-world-room/js/world.js';
 

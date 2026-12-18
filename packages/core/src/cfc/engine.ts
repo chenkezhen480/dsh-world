@@ -1,0 +1,725 @@
+/**
+ * DSH-World Dual-Axis Continuous-Time Affect CfC v4 Runtime (Zero-Dependency TypeScript).
+ *
+ * Outputs live continuous emotional coordinates (valence, arousal) in [-1, +1]^2
+ * + native unified expression_urge & reflection_urge + mood_label + action decision,
+ * with ZERO leaked decay formulas in input.
+ */
+
+export interface VACfCWeightsV3 {
+  version: string;
+  input_dim: number;
+  hidden_dim: number;
+  backbone_units: number;
+  thr_expression?: number;
+  thr_reflection?: number;
+  thr_followup?: number;
+  thr_recall?: number;
+  sleep_window_local: [string, string];
+  weights: Record<string, number[] | number[][]>;
+}
+
+export interface AffectEventV3 {
+  ts: string;
+  type:
+    | "self_emotional_hook"
+    | "calm_chat_closed"
+    | "partner_reply"
+    | "partner_declared_busy"
+    | "self_followup_sent"
+    | "time_phase_shift"
+    | "schedule_reminder"
+    | "memory_fragment_spark"
+    | "reflected"
+    | "expression_sent"
+    | "clue_handed_off"
+    | "alarm_started"
+    | "alarm_ended";
+  pulse_v?: number;
+  pulse_a?: number;
+  clue_valence?: number | null;
+  clue_urgency?: number | null;
+  // v2: the recipient of a delivered proactive message may still owe a reply.
+  expectsReply?: boolean;
+  clue_id?: string | null;
+  expires_ts?: string | null;
+}
+
+export interface AffectProbeResultV3 {
+  valence: number;
+  arousal: number;
+  mood_label: string;
+  expression_urge: number;
+  reflection_urge: number;
+  followup_urge: number;
+  recall_urge: number;
+  defer_reflection?: true;
+  reflection_ts?: string;
+  action: "none" | "followup" | "recall" | "expression" | "reflection";
+  blocked_by: string | null;
+  clue_id: string | null;
+}
+
+function linear(x: number[], weight: number[][], bias: number[]): number[] {
+  const out = new Array<number>(weight.length);
+  for (let i = 0; i < weight.length; i++) {
+    const row = weight[i];
+    if (row.length !== x.length) {
+      throw new RangeError(`Linear layer expects ${row.length} inputs, got ${x.length}`);
+    }
+    let s = bias[i];
+    for (let j = 0; j < x.length; j++) s += row[j] * x[j];
+    out[i] = s;
+  }
+  return out;
+}
+
+function layerNorm(x: number[], weight: number[], bias: number[], eps = 1e-5): number[] {
+  const n = x.length;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += x[i];
+  mean /= n;
+  let variance = 0;
+  for (let i = 0; i < n; i++) variance += (x[i] - mean) * (x[i] - mean);
+  variance /= n;
+  const inv = 1.0 / Math.sqrt(variance + eps);
+  const out = new Array<number>(n);
+  for (let i = 0; i < n; i++) out[i] = (x[i] - mean) * inv * weight[i] + bias[i];
+  return out;
+}
+
+function sigmoid(v: number): number {
+  return v >= 0 ? 1.0 / (1.0 + Math.exp(-v)) : Math.exp(v) / (1.0 + Math.exp(v));
+}
+
+function softplus(v: number): number {
+  return v > 0 ? v + Math.log1p(Math.exp(-v)) : Math.log1p(Math.exp(v));
+}
+
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1.0 / (1.0 + 0.3275911 * ax);
+  const y =
+    1.0 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) *
+      Math.exp(-ax * ax);
+  return sign * y;
+}
+
+function gelu(x: number[]): number[] {
+  const c = Math.sqrt(0.5);
+  return x.map((v) => 0.5 * v * (1.0 + erfApprox(v * c)));
+}
+
+function silu(x: number[]): number[] {
+  return x.map((v) => v * sigmoid(v));
+}
+
+function parseLocalHourMin(isoTs: string): { hour: number; minute: number; epochMs: number } {
+  const m = isoTs.match(/T(\d{2}):(\d{2})/);
+  const hour = m ? parseInt(m[1], 10) : new Date(isoTs).getHours();
+  const minute = m ? parseInt(m[2], 10) : new Date(isoTs).getMinutes();
+  return { hour, minute, epochMs: Date.parse(isoTs) };
+}
+
+function inSleepWindow(hour: number, minute: number, sw: [string, string]): boolean {
+  const [sh, sm] = sw[0].split(":").map(Number);
+  const [eh, em] = sw[1].split(":").map(Number);
+  const cur = hour * 60 + minute;
+  const st = sh * 60 + sm;
+  const en = eh * 60 + em;
+  return st > en ? cur >= st || cur <= en : cur >= st && cur <= en;
+}
+
+export function mapVaToMoodLabel(v: number, a: number): string {
+  if (Math.abs(v) < 0.14 && Math.abs(a) < 0.14) return "calm";
+  if (v <= -0.14 && a >= 0.14) return a >= 0.32 ? "anxious_urgent" : "slightly_uneasy";
+  if (v >= 0.14 && a >= 0.14) return a >= 0.3 ? "excited_sharing" : "warm_engaged";
+  if (v <= -0.14 && a < 0.14) return a <= -0.15 ? "disappointed_fading" : "quiet_pout";
+  if (v >= 0.14 && a < 0.14) return "warm_content";
+  return a > 0 ? "restless" : "low_energy";
+}
+
+function clamp(val: number, lo: number, hi: number): number {
+  return val < lo ? lo : val > hi ? hi : val;
+}
+
+// pv, pa, isHook, isReplyOrClose, isExprSent, isReflected,
+// waitingReply, hasUnexpressedThought, contextValence, contextUrgency, sinTod, cosTod
+const inputDim = 12;
+
+export interface CfcState {
+  thought?: { ts: string; ref: string | null; pulseV: number; pulseA: number; valence?: number; urgency: number };
+  reflectedRefs?: string[];
+  h: number[] | null;
+  lastEventTs: string | null;
+  activeClueId: string | null;
+  activeClueExpiresTs: string | null;
+  activeClueValence: number;
+  activeClueUrgency: number;
+  deliveredClueIds: string[];
+  alarmInProgress: boolean;
+  unansweredHookActive: boolean;
+  partnerBusyActive: boolean;
+}
+
+export const DEFAULT_CFC_THRESHOLD = 0.45;
+export const MIN_CFC_THRESHOLD = 0.05;
+export const MAX_CFC_THRESHOLD = 0.95;
+export interface CfcThresholds { followup?: number; recall?: number; expression?: number }
+export interface ProbeContext {
+  expressed?: string;
+  waiting?: boolean;
+  considered?: boolean;
+  deferred?: boolean;
+  canRead?(ref: string): boolean;
+}
+export const validCfcThreshold = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= MIN_CFC_THRESHOLD && value <= MAX_CFC_THRESHOLD;
+
+export class VACfCEngineV3TS {
+  private readonly hiddenDim: number;
+  private thrRecall: number;
+  private thrExpression: number;
+  private thought?: CfcState['thought'];
+  private reflectedRefs: string[] = [];
+  private readonly sleepWindow: [string, string];
+  private w: Record<string, any>;
+  private readonly factoryBiases: readonly [number, number, number, number];
+
+  private h: number[] | null = null;
+  private lastEventTs: string | null = null;
+  private activeClueId: string | null = null;
+  private activeClueExpiresTs: string | null = null;
+  private activeClueValence = 0.25;
+  private activeClueUrgency = 0.35;
+  private deliveredClueIds: Set<string> = new Set();
+  private alarmInProgress = false;
+  private unansweredHookActive = false;
+  private partnerBusyActive = false;
+
+  constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string], thresholds?: CfcThresholds) {
+    if (weightsJson.input_dim !== inputDim) {
+      throw new RangeError(`VA-CfC v4 expects input_dim=${inputDim}, got ${weightsJson.input_dim}`);
+    }
+    this.hiddenDim = weightsJson.hidden_dim;
+    this.thrExpression = weightsJson.thr_expression ?? weightsJson.thr_followup ?? DEFAULT_CFC_THRESHOLD;
+    this.thrRecall = weightsJson.thr_reflection ?? weightsJson.thr_recall ?? DEFAULT_CFC_THRESHOLD;
+    if (thresholds) this.setThresholds(thresholds);
+    this.sleepWindow = sleepWindowOverride ?? weightsJson.sleep_window_local ?? ["00:00", "07:00"];
+    this.w = weightsJson.weights;
+    const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
+    this.factoryBiases = [a[0], a[1], u[0], u[1]];
+  }
+
+  thresholds() {
+    return { recall: this.thrRecall, expression: this.thrExpression };
+  }
+
+  setThresholds(next: CfcThresholds): void {
+    for (const key of ['followup', 'recall', 'expression'] as const) {
+      if (next[key] !== undefined && !validCfcThreshold(next[key])) throw new RangeError(`Invalid CfC ${key} threshold: ${next[key]}`);
+    }
+    this.thrExpression = next.expression ?? next.followup ?? this.thrExpression;
+    this.thrRecall = next.recall ?? this.thrRecall;
+  }
+
+  // Only these output biases can change; hidden coordinates and their meaning stay unchanged.
+  setDreamBiases(biases = this.factoryBiases): void {
+    if (biases.length !== 4 || !biases.every((value, i) => Number.isFinite(value) && Math.abs(value-this.factoryBiases[i]) <= 0.075)) {
+      throw new RangeError('Invalid CfC dream readout biases');
+    }
+    this.w = { ...this.w, 'affect_head.3.bias': [biases[0], biases[1]], 'urge_head.3.bias': [biases[2], biases[3]] };
+  }
+
+  dumpState(): CfcState {
+    return {
+      ...(this.thought && { thought: { ...this.thought } }),
+      ...(this.reflectedRefs.length && { reflectedRefs: [...this.reflectedRefs] }),
+      h: this.h?.slice() ?? null, lastEventTs: this.lastEventTs,
+      activeClueId: this.activeClueId, activeClueExpiresTs: this.activeClueExpiresTs,
+      activeClueValence: this.activeClueValence, activeClueUrgency: this.activeClueUrgency,
+      deliveredClueIds: [...this.deliveredClueIds], alarmInProgress: this.alarmInProgress,
+      unansweredHookActive: this.unansweredHookActive, partnerBusyActive: this.partnerBusyActive,
+    };
+  }
+
+  loadState(state: CfcState): void {
+    const validTime = (value: string | null) =>
+      value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
+    if ((state.h !== null && (!Array.isArray(state.h) || state.h.length !== this.hiddenDim || !state.h.every(Number.isFinite))) ||
+        (state.h === null) !== (state.lastEventTs === null) ||
+        !validTime(state.lastEventTs) || !validTime(state.activeClueExpiresTs) ||
+        (state.activeClueId !== null && typeof state.activeClueId !== "string") ||
+        !Number.isFinite(state.activeClueValence) || Math.abs(state.activeClueValence) > 1 ||
+        !Number.isFinite(state.activeClueUrgency) || state.activeClueUrgency < 0 || state.activeClueUrgency > 1 ||
+        !Array.isArray(state.deliveredClueIds) || !state.deliveredClueIds.every(id => typeof id === "string") ||
+        ![state.alarmInProgress, state.unansweredHookActive, state.partnerBusyActive].every(b => typeof b === "boolean")) {
+      throw new TypeError("Invalid CfC checkpoint");
+    }
+    const thought = state.thought;
+    if ((thought !== undefined && (!thought || !thought.ts || !validTime(thought.ts) || thought.ts !== state.lastEventTs ||
+        !(thought.ref === null || typeof thought.ref === 'string' && !!thought.ref.trim()) ||
+        ![thought.pulseV, thought.pulseA, thought.urgency].every(n => Number.isFinite(n) && Math.abs(n) <= 1) || thought.urgency < 0 ||
+        (thought.valence !== undefined && (!Number.isFinite(thought.valence) || Math.abs(thought.valence) > 1)))) ||
+        (state.reflectedRefs !== undefined && (!Array.isArray(state.reflectedRefs) || !state.reflectedRefs.every(id => typeof id === 'string')))) {
+      throw new TypeError('Invalid CfC reflection checkpoint');
+    }
+    this.thought = thought && { ...thought, valence: thought.valence ?? thought.pulseV };
+    this.reflectedRefs = [...(state.reflectedRefs ?? [])];
+    this.h = state.h?.slice() ?? null;
+    this.lastEventTs = state.lastEventTs;
+    this.activeClueId = state.activeClueId;
+    this.activeClueExpiresTs = state.activeClueExpiresTs;
+    this.activeClueValence = state.activeClueValence;
+    this.activeClueUrgency = state.activeClueUrgency;
+    this.deliveredClueIds = new Set(state.deliveredClueIds);
+    this.alarmInProgress = state.alarmInProgress;
+    this.unansweredHookActive = state.unansweredHookActive;
+    this.partnerBusyActive = state.partnerBusyActive;
+  }
+
+  private clueStatus(
+    curMs: number,
+    clueExpiresOverride?: string | null
+  ): { valid: boolean; expired: boolean; alreadyDelivered: boolean } {
+    if (!this.activeClueId || !this.activeClueId.trim()) {
+      return { valid: false, expired: false, alreadyDelivered: false };
+    }
+    if (this.deliveredClueIds.has(this.activeClueId)) {
+      return { valid: false, expired: false, alreadyDelivered: true };
+    }
+    const expStr =
+      clueExpiresOverride && clueExpiresOverride.trim() ? clueExpiresOverride : this.activeClueExpiresTs;
+    if (expStr && curMs > Date.parse(expStr)) {
+      return { valid: false, expired: true, alreadyDelivered: false };
+    }
+    return { valid: true, expired: false, alreadyDelivered: false };
+  }
+
+  private thoughtContext(
+    curMs: number,
+    clueExpiresOverride?: string | null,
+    expressed?: string,
+    canRead?: (ref: string) => boolean
+  ) {
+    const { valid: hasClue, expired: clueExpired, alreadyDelivered } = this.clueStatus(curMs, clueExpiresOverride);
+    const th = this.thought;
+    const validThought = Boolean(th && expressed !== th.ts && (th.ref === null || !canRead || canRead(th.ref)));
+    if (validThought && th) {
+      return {
+        hasThought: true,
+        hasReflectionThought: true,
+        hasClue,
+        ctxV: clamp(th.valence ?? th.pulseV, -1.0, 1.0),
+        ctxU: clamp(th.urgency, 0.0, 1.0),
+        clueExpired,
+        alreadyDelivered,
+      };
+    }
+    if (hasClue) {
+      return {
+        hasThought: true,
+        hasReflectionThought: false,
+        hasClue: true,
+        ctxV: clamp(this.activeClueValence, -1.0, 1.0),
+        ctxU: clamp(this.activeClueUrgency, 0.0, 1.0),
+        clueExpired,
+        alreadyDelivered,
+      };
+    }
+    return {
+      hasThought: false,
+      hasReflectionThought: false,
+      hasClue: false,
+      ctxV: 0.0,
+      ctxU: 0.0,
+      clueExpired,
+      alreadyDelivered,
+    };
+  }
+
+  private rawFeat(
+    hour: number,
+    minute: number,
+    pv: number,
+    pa: number,
+    isHook: number,
+    isReply: number,
+    isExpr: number,
+    isRefl: number,
+    waitingReply: number,
+    hasThought: number,
+    ctxV: number,
+    ctxU: number
+  ): number[] {
+    const hourF = hour + minute / 60.0;
+    const cv = hasThought > 0.5 ? clamp(ctxV, -1.0, 1.0) : 0.0;
+    const cu = hasThought > 0.5 ? clamp(ctxU, 0.0, 1.0) : 0.0;
+    return [
+      clamp(pv, -1.0, 1.0),
+      clamp(pa, -1.0, 1.0),
+      isHook,
+      isReply,
+      isExpr,
+      isRefl,
+      waitingReply,
+      hasThought,
+      cv,
+      cu,
+      Math.sin((2.0 * Math.PI * hourF) / 24.0),
+      Math.cos((2.0 * Math.PI * hourF) / 24.0),
+    ];
+  }
+
+  private stepNet(
+    feat: number[],
+    hx: number[] | null,
+    dtHours: number
+  ): { v: number; a: number; uExpr: number; uRefl: number; hNext: number[] } {
+    const hPrev = hx ?? new Array<number>(this.hiddenDim).fill(0.0);
+    const dt = Math.max(0.0, dtHours);
+    const w = this.w;
+
+    let z = linear(feat.concat(hPrev), w["cell.backbone.0.weight"], w["cell.backbone.0.bias"]);
+    z = layerNorm(z, w["cell.backbone.1.weight"], w["cell.backbone.1.bias"]);
+    z = silu(z);
+
+    const f1 = linear(z, w["cell.ff1.weight"], w["cell.ff1.bias"]).map(Math.tanh);
+    const f2 = linear(z, w["cell.ff2.weight"], w["cell.ff2.bias"]).map(Math.tanh);
+    const ta = linear(z, w["cell.time_a.weight"], w["cell.time_a.bias"]);
+    const tb = linear(z, w["cell.time_b.weight"], w["cell.time_b.bias"]);
+
+    const hNext = new Array<number>(this.hiddenDim);
+    for (let i = 0; i < this.hiddenDim; i++) {
+      const rate = softplus(ta[i]);
+      const tInterp = sigmoid(rate * dt + tb[i]);
+      const decay = Math.exp(-rate * dt);
+      hNext[i] = decay * hPrev[i] + (1.0 - decay) * (f1[i] * (1.0 - tInterp) + f2[i] * tInterp);
+    }
+
+    let ah = linear(hNext, w["affect_head.0.weight"], w["affect_head.0.bias"]);
+    ah = layerNorm(ah, w["affect_head.1.weight"], w["affect_head.1.bias"]);
+    ah = gelu(ah);
+    const vaRaw = linear(ah, w["affect_head.3.weight"], w["affect_head.3.bias"]);
+    const v = Math.tanh(vaRaw[0]);
+    const a = Math.tanh(vaRaw[1]);
+
+    let uh = linear(
+      hNext.concat([v, a, feat[6], feat[7], feat[8], feat[9]]),
+      w["urge_head.0.weight"],
+      w["urge_head.0.bias"]
+    );
+    uh = layerNorm(uh, w["urge_head.1.weight"], w["urge_head.1.bias"]);
+    uh = gelu(uh);
+    const uRaw = linear(uh, w["urge_head.3.weight"], w["urge_head.3.bias"]);
+    return { v, a, uExpr: sigmoid(uRaw[0]), uRefl: sigmoid(uRaw[1]), hNext };
+  }
+
+  // Stop the old wait immediately, without a second recurrent step for this input.
+  public partnerArrived(busy = false): void {
+    this.thought = undefined;
+    this.unansweredHookActive = false;
+    this.partnerBusyActive = busy;
+  }
+
+  public onEvent(event: AffectEventV3): void {
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(event.ts);
+    const rawDt = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.25;
+    const dtHours = Math.max(0.25, rawDt);
+    let pv = event.pulse_v ?? 0.0;
+    let pa = event.pulse_a ?? 0.0;
+    let isHook = 0.0;
+    let isReply = 0.0;
+    let isExpr = 0.0;
+    let isRefl = 0.0;
+
+    if (event.type === 'reflected') {
+      isRefl = 1.0;
+      const urgency = event.clue_urgency ?? 0;
+      const cval = event.clue_valence;
+      if (![event.pulse_v, event.pulse_a].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1) ||
+          !Number.isFinite(urgency) || urgency < 0 || urgency > 1 ||
+          (cval != null && (!Number.isFinite(cval) || Math.abs(cval) > 1)) ||
+          (event.clue_id != null && !event.clue_id.trim())) {
+        throw new RangeError('Invalid reflection pulse');
+      }
+      const ref = event.clue_id?.trim() || null;
+      this.thought = {
+        ts: event.ts,
+        ref,
+        pulseV: clamp(pv, -1, 1),
+        pulseA: clamp(pa, -1, 1),
+        valence: clamp(cval ?? pv, -1, 1),
+        urgency: clamp(urgency, 0, 1),
+      };
+      if (ref) this.reflectedRefs = [...this.reflectedRefs, ref].slice(-64);
+      this.activeClueId = null;
+      this.activeClueExpiresTs = null;
+      this.activeClueValence = 0.25;
+      this.activeClueUrgency = 0.35;
+    } else if (event.type === 'expression_sent') {
+      isExpr = 1.0;
+      this.thought = undefined;
+      if (event.clue_id?.trim()) this.deliveredClueIds.add(event.clue_id.trim());
+      this.unansweredHookActive = !!event.expectsReply;
+      isHook = event.expectsReply ? 1.0 : 0.0;
+    } else if (event.type === "self_emotional_hook") {
+      isHook = 1.0;
+      this.thought = undefined;
+      this.unansweredHookActive = true;
+      this.partnerBusyActive = false;
+      pv = event.pulse_v ?? -0.22;
+      pa = event.pulse_a ?? 0.55;
+      if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
+      if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
+    } else if (event.type === "partner_reply") {
+      isReply = 1.0;
+      this.thought = undefined;
+      this.unansweredHookActive = false;
+      this.partnerBusyActive = false;
+      pv = event.pulse_v ?? 0.45;
+      pa = event.pulse_a ?? -0.35;
+      if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
+      if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
+    } else if (event.type === "calm_chat_closed") {
+      isReply = 1.0;
+      this.thought = undefined;
+      this.unansweredHookActive = false;
+      this.partnerBusyActive = false;
+      pv = event.pulse_v ?? 0.08;
+      pa = event.pulse_a ?? -0.05;
+      if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
+      if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
+    } else if (event.type === "self_followup_sent") {
+      isExpr = 1.0;
+      this.thought = undefined;
+      if (event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
+      pv = event.pulse_v ?? -0.1;
+      pa = event.pulse_a ?? -0.18;
+    } else if (event.type === "partner_declared_busy") {
+      isReply = 1.0;
+      this.thought = undefined;
+      this.unansweredHookActive = false;
+      this.partnerBusyActive = true;
+      pv = event.pulse_v ?? -0.05;
+      pa = event.pulse_a ?? -0.5;
+    } else if (
+      event.type === "time_phase_shift" ||
+      event.type === "schedule_reminder" ||
+      event.type === "memory_fragment_spark"
+    ) {
+      this.thought = undefined;
+      pv =
+        event.pulse_v ??
+        (event.type === "time_phase_shift" ? 0.08 : event.type === "schedule_reminder" ? 0.12 : 0.28);
+      pa =
+        event.pulse_a ??
+        (event.type === "time_phase_shift" ? 0.12 : event.type === "schedule_reminder" ? 0.22 : 0.36);
+      if (event.clue_id !== undefined) this.activeClueId = event.clue_id || null;
+      if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
+    } else if (event.type === "clue_handed_off") {
+      isExpr = 1.0;
+      this.thought = undefined;
+      const cid = (event.clue_id || this.activeClueId || "").trim();
+      if (cid) this.deliveredClueIds.add(cid);
+      if (event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
+      pv = event.pulse_v ?? 0.05;
+      pa = event.pulse_a ?? -0.2;
+    } else if (event.type === "alarm_started") {
+      this.alarmInProgress = true;
+    } else if (event.type === "alarm_ended") {
+      this.alarmInProgress = false;
+    }
+
+    if (event.type !== 'reflected') {
+      if (event.clue_valence != null) this.activeClueValence = clamp(event.clue_valence, -1, 1);
+      if (event.clue_urgency != null) this.activeClueUrgency = clamp(event.clue_urgency, 0, 1);
+    }
+    const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs);
+    const waiting = this.unansweredHookActive && !this.partnerBusyActive ? 1.0 : 0.0;
+    const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isExpr, isRefl, waiting, hasThought ? 1.0 : 0.0, ctxV, ctxU);
+    const { hNext } = this.stepNet(feat, this.h, dtHours);
+    this.h = hNext;
+    this.lastEventTs = event.ts;
+  }
+
+  public probe(
+    nowTs: string,
+    _minutesToAlarm?: number | null, // Retain positional API for replay.
+    clueExpiresTs?: string | null,
+    alarmRunning = false,
+    ctx?: ProbeContext
+  ): AffectProbeResultV3 {
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+    if (this.h === null) {
+      const blocked = inSleepWindow(hour, minute, this.sleepWindow)
+        ? "sleep_window"
+        : (this.alarmInProgress || alarmRunning)
+        ? "alarm_in_progress"
+        : this.partnerBusyActive
+        ? "partner_busy"
+        : null;
+      return {
+        valence: 0,
+        arousal: 0,
+        mood_label: "calm",
+        expression_urge: 0,
+        reflection_urge: 0,
+        followup_urge: 0,
+        recall_urge: 0,
+        action: "none",
+        blocked_by: blocked,
+        clue_id: null,
+      };
+    }
+    const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
+    const { hasThought, hasReflectionThought, hasClue, ctxV, ctxU } = this.thoughtContext(
+      curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead
+    );
+    const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const feat = this.rawFeat(
+      hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
+    );
+    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
+    const r4 = (x: number) => Math.round(x * 10000) / 10000;
+    const base = {
+      valence: r4(v),
+      arousal: r4(a),
+      mood_label: mapVaToMoodLabel(v, a),
+      expression_urge: r4(uExpr),
+      reflection_urge: r4(uRefl),
+      followup_urge: r4(uExpr),
+      recall_urge: r4(uRefl),
+      ...(this.thought && { reflection_ts: this.thought.ts }),
+    };
+
+    if (inSleepWindow(hour, minute, this.sleepWindow)) {
+      return { ...base, action: "none", blocked_by: "sleep_window", clue_id: null };
+    }
+    const reflectionDue = Boolean(ctx?.deferred || uRefl >= this.thrRecall);
+    if (this.alarmInProgress || alarmRunning) {
+      return {
+        ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
+        ...(reflectionDue && !this.partnerBusyActive && { defer_reflection: true as const }),
+      };
+    }
+    if (this.partnerBusyActive) {
+      return { ...base, action: "none", blocked_by: "partner_busy", clue_id: null };
+    }
+
+    const eligibleExpr = waitingReply || hasThought;
+    const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
+    if (eligibleExpr && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
+      if (hasReflectionThought && (!waitingReply || reflectionRef !== null)) {
+        return { ...base, action: "expression", blocked_by: null, clue_id: reflectionRef };
+      }
+      if (waitingReply) {
+        return { ...base, action: "followup", blocked_by: null, clue_id: null };
+      }
+      if (hasReflectionThought) {
+        return { ...base, action: "expression", blocked_by: null, clue_id: reflectionRef };
+      }
+      if (hasClue) {
+        return { ...base, action: "recall", blocked_by: null, clue_id: this.activeClueId };
+      }
+    }
+    if (reflectionDue) {
+      return { ...base, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };
+    }
+    return { ...base, action: "none", blocked_by: null, clue_id: null };
+  }
+
+  public probeRaw(
+    nowTs: string,
+    clueExpiresTs?: string | null,
+    ctx?: ProbeContext
+  ): readonly [number, number, number, number] {
+    if (this.h === null) return [0, 0, 0, 0];
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+    const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
+    const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
+    const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const feat = this.rawFeat(
+      hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
+    );
+    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
+    return [v, a, uExpr, uRefl];
+  }
+}
+
+
+export interface SemanticVAHeadWeights {
+  version: string;
+  backbone: string;
+  mrl_dim: number;
+  instruction: string;
+  clue_tone_prototypes?: { lighthearted: number[]; caring_urgent: number[] };
+  weights: {
+    "net.0.weight": number[][];
+    "net.0.bias": number[];
+    "net.1.weight": number[];
+    "net.1.bias": number[];
+    "net.4.weight": number[][];
+    "net.4.bias": number[];
+  };
+}
+
+export class PureTSSemanticVAHead {
+  private readonly cfg: SemanticVAHeadWeights;
+  constructor(weights: SemanticVAHeadWeights) {
+    this.cfg = weights;
+  }
+
+  formatForEmbedding(prevText: string | null | undefined, currText: string): string {
+    const p = prevText && prevText.trim().length > 0 ? prevText.trim() : "(none)";
+    return `${this.cfg.instruction}Prev: ${p}\nCurr: ${currText.trim()}`;
+  }
+
+  predictVA(embedding: number[]): { pulse_v: number; pulse_a: number } {
+    const d = this.cfg.mrl_dim || 128;
+    if (embedding.length < d) {
+      throw new Error(`Expected embedding dim >= ${d}, got ${embedding.length}`);
+    }
+    const vec = embedding.slice(0, d);
+    let normSq = 0;
+    for (let i = 0; i < d; i++) normSq += vec[i] * vec[i];
+    const norm = Math.sqrt(normSq);
+    if (norm > 1e-12) {
+      for (let i = 0; i < d; i++) vec[i] /= norm;
+    }
+    const w = this.cfg.weights;
+    let h = linear(vec, w["net.0.weight"], w["net.0.bias"]);
+    h = layerNorm(h, w["net.1.weight"], w["net.1.bias"]);
+    h = gelu(h);
+    const out = linear(h, w["net.4.weight"], w["net.4.bias"]);
+    return { pulse_v: Math.tanh(out[0]), pulse_a: Math.tanh(out[1]) };
+  }
+
+  predictClueTone(embedding: number[]): { clue_valence: number; clue_urgency: number } {
+    const d = this.cfg.mrl_dim || 128;
+    const vec = embedding.slice(0, d);
+    let normSq = 0;
+    for (let i = 0; i < d; i++) normSq += vec[i] * vec[i];
+    const norm = Math.sqrt(normSq);
+    if (norm > 1e-12) for (let i = 0; i < d; i++) vec[i] /= norm;
+    const protos = this.cfg.clue_tone_prototypes;
+    if (protos && protos.lighthearted && protos.caring_urgent) {
+      let dotL = 0, dotC = 0;
+      for (let i = 0; i < d; i++) {
+        dotL += vec[i] * protos.lighthearted[i];
+        dotC += vec[i] * protos.caring_urgent[i];
+      }
+      const diff = dotL - dotC;
+      const clue_valence = Math.max(-0.8, Math.min(0.8, Math.tanh(diff * 5.0)));
+      const clue_urgency = Math.max(0.12, Math.min(0.95, 0.5 - 0.45 * Math.tanh(diff * 6.0)));
+      return { clue_valence, clue_urgency };
+    }
+    const { pulse_v, pulse_a } = this.predictVA(vec);
+    const clue_urgency = Math.max(0.12, Math.min(0.95, pulse_v < 0 ? 0.55 + 0.4 * Math.abs(pulse_v) : 0.2 + 0.15 * Math.max(0, pulse_a)));
+    return { clue_valence: pulse_v, clue_urgency };
+  }
+}

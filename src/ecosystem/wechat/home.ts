@@ -1,12 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm';
-import { errorText } from '../../faults.ts';
-import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import type { LifeTimers } from '../../life/alarmTimer.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
+import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
 import { channelContext, channelMedia, channelReference, CONTEXT_IDENTITY_NOTE, contextJson, inMessageTime, lateNote, QUOTED_NOTE, quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createChannelQueue } from '../shared/turn.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 import { createWechatInbox } from './inbox.ts';
 
 export const WECHAT_REPLY_TIMEOUT_MS = 3 * 60_000;

@@ -1,5 +1,5 @@
-import { IDENTITY_HEADER_LINE } from '../shared/identity.ts';
-import { isTimeNotice } from '../../timeContext.ts';
+import { INVISIBLE_ONLY, stripHostNoise } from '../shared/replyText.ts';
+export { stripHostNoise } from '../shared/replyText.ts';
 
 /** One piece of a QQ message: text, reply, @, an image, a QQ face, a voice clip or a video (the segments `onebot-codec.ts` builds). A `file` part is not a segment: it is uploaded on its own. */
 export type QqPart = { type: 'text'; text: string } | { type: 'reply'; id: string } | { type: 'at'; qq: string } | { type: 'image'; file: string } | { type: 'face'; id: string } | { type: 'record'; file: string } | { type: 'video'; file: string } | { type: 'file'; path: string };
@@ -17,95 +17,10 @@ export interface ReplyPlan {
 }
 
 const MARK = /\[\[(img|face|at|reply|voice|video|file):([^[\]]+)\]\]/g;
+const QUOTE_TAG = /\[\[quote\]\]/g;
 const ACTION_MARK = /\[\[(sticker|qzone):([^[\]]+)\]\]/g;
 const FORWARD_MARK = /\[\[forward:([^[\]]*)\]\]/g;
 const SILENT_MARK = /\[\[(?:silent|noreply|不回|留空)\]\]/gi;
-const INVISIBLE_ONLY = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
-
-/**
- * Lines the host injects into a turn that must never reach QQ: the time sample, the browser time-zone note and the
- * elapsed-time note. Matched by line prefix only, so a sentence of hers that merely mentions 时间 is left alone.
- */
-const HOST_LINE = /^\s*(?:Time sampled|Browser time zone|Elapsed since|Elapsed from)\b/;
-const HOST_REMINDER = /^[ \t]*<system-reminder>[ \t]*\n([\s\S]*?)^[ \t]*<\/system-reminder>[ \t]*(?:\n|$)/gm;
-
-/** Transport refs that leak into her prose: `text">m00123` anywhere, a bare `m00123` at the end of a line. */
-const HOST_FRAGMENT = /[ \t]*text">m\d{5}\b|[ \t]*\bm\d{5}[ \t]*$/gm;
-
-/**
- * A tool call the model wrote out as text instead of calling (DeepSeek's `<｜DSML｜…>` markup, #35).
- * Complete closed blocks, self-closing tags and stray closing tags are removed individually so real prose
- * after a leaked block survives; only an unclosed opening tag cuts through to the end.
- */
-const DSML_TAG = /<(\/?)[|｜]+\s*DSML\s*[|｜]+(?:\s*([a-z_][\w-]*)([^<>]*)>)?/gi;
-
-function stripToolMarkup(text: string): string {
-  const open: string[] = [];
-  const prose: string[] = [];
-  let offset = 0;
-  for (const match of text.matchAll(DSML_TAG)) {
-    if (!open.length) prose.push(text.slice(offset, match.index));
-    offset = match.index + match[0].length;
-    const [, closing, tag, attributes] = match;
-    if (!tag) return prose.join('');
-    const name = tag.toLowerCase();
-    if (closing) {
-      if (open.at(-1) === name) open.pop();
-    } else if (!attributes?.trimEnd().endsWith('/')) {
-      open.push(name);
-    }
-  }
-  if (!open.length) prose.push(text.slice(offset));
-  return prose.join('');
-}
-
-/**
- * The plugin's own recalled chat read back aloud (#35): a framing line (each carries 仅作引用数据) or a line that is
- * the recalled JSON (a role or a speakerId inside brackets).
- */
-const RECALL_LINE = /仅作引用数据|^\s*[[{].*"(?:role|speakerId)"\s*:.*[}\]]\s*$/;
-
-/**
- * A bare transcript role label. Stripped only when it stands inside a block of recall lines: standing alone, `user` or
- * `assistant` may be something she actually wrote, and dropping a line she meant to say is worse than letting a stray
- * label through (#35 的边界).
- */
-const ROLE_LABEL = /^\s*(?:user|assistant)\s*$/;
-
-/**
- * Drops the host's own bookkeeping, any copy of an incoming message's source header, a recalled chat read back, and
- * tool markup from an answer before it is sent. The paragraphs it empties are removed, so a reply that was only
- * plumbing sends nothing instead of a blank message.
- */
-export function stripHostNoise(text: string): string {
-  const lines = stripToolMarkup(text.replace(/\r\n/g, '\n')).replace(HOST_FRAGMENT, '')
-    .replace(HOST_REMINDER, (block, body: string) => {
-      const lines = body.trim().split('\n');
-      return lines.every(line => HOST_LINE.test(line) || isTimeNotice(line)) ? '' : block;
-    }).split('\n');
-  const effects = lines.map(line => RECALL_LINE.test(line));
-  // 复述出来的那份记录带着来源头（【消息来源 {…}】），它跟记录是一块儿的，算进同一段。
-  const recall = lines.map((line, index) => effects[index] || IDENTITY_HEADER_LINE.test(line.trim()));
-  const nearRecall = (index: number): boolean => {
-    for (let back = index - 1; back >= 0; back--) {
-      if (!lines[back]!.trim()) break;
-      if (recall[back]) return true;
-    }
-    for (let ahead = index + 1; ahead < lines.length; ahead++) {
-      if (!lines[ahead]!.trim()) break;
-      if (recall[ahead]) return true;
-    }
-    return false;
-  };
-  const kept = lines.filter((line, index) => {
-    if (HOST_LINE.test(line) || isTimeNotice(line) || IDENTITY_HEADER_LINE.test(line.trim()) || recall[index]) return false;
-    // 孤零零一行 user / assistant 可能是她自己写的，只有紧挨着复述记录时才当成记录里的角色标签。
-    return !ROLE_LABEL.test(line) || !nearRecall(index);
-  });
-  const cleaned = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  return INVISIBLE_ONLY.test(cleaned) ? '' : cleaned;
-}
-
 /** True when she explicitly asked to end this QQ turn silently without sending a text bubble. */
 export function isSilentReply(raw: string): boolean {
   const text = stripHostNoise(raw);
@@ -189,23 +104,86 @@ export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks
   return chunks;
 }
 
+export interface PlanReplyOptions {
+  /** 按句末标点拆成多条短消息（屏蔽代码块与 URL，短句合并，上限 `MAX_MESSAGE_CHUNKS`）。 */
+  splitSentences?: boolean;
+}
+
+const SENTENCE_PIECE_RE = /[^。！？!?…\n]+(?:[。！？!?…]+[”’」』》】）)"']*|$)/g;
+
+/**
+ * 把一段普通文本按换行与句末标点（`。！？!?…`，不切小数点与 URL）拆成多条短消息：
+ * - 含围栏代码块占位符时不拆，保持代码完整；
+ * - 少于 6 个字符的短句并回上一条，避免「嗯！」「好的。」单独刷屏；
+ * - 总条数不超过 `maxChunks`，超出部分用换行合并进最后一条。
+ */
+export function splitIntoSentences(text: string, maxChunks = MAX_MESSAGE_CHUNKS): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (/\uE000+\d+\uE001/.test(trimmed)) return [trimmed];
+
+  const urls: string[] = [];
+  let uPrefix = '\uE002';
+  while (trimmed.includes(uPrefix)) uPrefix += '\uE002';
+  const masked = trimmed.replace(/https?:\/\/[^\s]+/g, url => {
+    const token = `${uPrefix}${urls.length}\uE003`;
+    urls.push(url);
+    return token;
+  });
+  const urlTokenRe = new RegExp(`${uPrefix}(\\d+)\uE003`, 'g');
+  const restoreUrls = (value: string) => value.replace(urlTokenRe, (_m, idx: string) => urls[Number(idx)]!);
+
+  const rawPieces: string[] = [];
+  for (const line of masked.split('\n')) {
+    const cleanLine = line.trim();
+    if (!cleanLine) continue;
+    SENTENCE_PIECE_RE.lastIndex = 0;
+    for (const match of cleanLine.matchAll(SENTENCE_PIECE_RE)) {
+      const piece = restoreUrls(match[0]).trim();
+      if (piece) rawPieces.push(piece);
+    }
+  }
+  if (!rawPieces.length) return [trimmed];
+
+  const merged: string[] = [];
+  for (const piece of rawPieces) {
+    if (merged.length > 0 && Array.from(piece).length < 6) {
+      const prev = merged[merged.length - 1]!;
+      const sep = /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(piece) ? ' ' : '';
+      merged[merged.length - 1] = prev + sep + piece;
+    } else {
+      merged.push(piece);
+    }
+  }
+  if (merged.length <= maxChunks) return merged;
+  const head = merged.slice(0, maxChunks - 1);
+  head.push(merged.slice(maxChunks - 1).join('\n'));
+  return head;
+}
+
 /**
  * 读她的回答。先摘出单独发送的 `[[sticker:…]]` 与 `[[qzone:…]]`，再按空行拆段；
  * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
-export function planReply(raw: string): ReplyPlan {
+export function planReply(raw: string, options?: PlanReplyOptions): ReplyPlan {
   const code = shieldFencedCode(raw);
   const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
   const stickers: string[] = [], qzone: string[] = [];
-  const body = masked.replace(ACTION_MARK, (_full, kind: string, value: string) => {
-    const trimmed = value.trim();
-    if (trimmed) {
-      if (kind === 'sticker') stickers.push(trimmed);
-      else qzone.push(trimmed);
-    }
-    return '';
-  });
+  let quote = false;
+  const body = masked
+    .replace(ACTION_MARK, (_full, kind: string, value: string) => {
+      const trimmed = value.trim();
+      if (trimmed) {
+        if (kind === 'sticker') stickers.push(trimmed);
+        else qzone.push(trimmed);
+      }
+      return '';
+    })
+    .replace(QUOTE_TAG, () => {
+      quote = true;
+      return '';
+    });
   const messages: (string | QqPart[])[] = [];
   const forwards: { groupId: string; content: string }[] = [];
   for (const rawChunk of body.split(/\n{2,}/)) {
@@ -270,12 +248,29 @@ export function planReply(raw: string): ReplyPlan {
   }
   // 拆条放在还原代码块之后：读者看到的是最终文本，长度也按最终文本算。纯文本段才拆，
   // 带图片/语音的段本来就不长，拆开只会把一条消息里的图和字分家。
-  const delivered: ReplyPlan['messages'] = [];
+  const expanded: ReplyPlan['messages'] = [];
   for (const message of messages) {
+    if (typeof message === 'string' && options?.splitSentences) {
+      const budget = Math.max(1, MAX_MESSAGE_CHUNKS - expanded.length);
+      expanded.push(...splitIntoSentences(message, budget));
+    } else {
+      expanded.push(message);
+    }
+  }
+  const delivered: ReplyPlan['messages'] = [];
+  for (const message of expanded) {
     if (typeof message === 'string') {
       delivered.push(...splitLongText(code.restore(message)));
     } else {
       delivered.push(message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part));
+    }
+  }
+  // [[quote]] 只挂在第一条消息头上：一条消息只能引用一次，放在拆条之后以免超长首段拆出后丢失引用或重排。
+  // 不带 id 的空串在这里占位，发送时由 say() 补成她正在回的那一条的消息 id；那一轮没有来源消息就把这个段去掉。
+  if (quote && delivered.length) {
+    const head: QqPart[] = Array.isArray(delivered[0]) ? delivered[0]! : [{ type: 'text', text: delivered[0]! }];
+    if (!head.some(part => part.type === 'reply')) {
+      delivered[0] = [{ type: 'reply', id: '' }, ...head];
     }
   }
   return {

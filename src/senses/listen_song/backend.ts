@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { insideDir } from '../../worldScope.ts';
+import { insideDir } from 'dsh-world-core/internal/worldScope';
 
 export interface ListenConfig { python?: string; ffmpeg?: string; demucsPython?: string; musicDir?: string }
 export type Run = (command: string, args: string[], signal: AbortSignal, timeout: number, env: NodeJS.ProcessEnv) => Promise<string>;

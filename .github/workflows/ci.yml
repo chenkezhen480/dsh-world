@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        dsh: [locked, 0.2.2-rc.1, 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2]
+        dsh: [locked, 0.2.2-rc.1, 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2, 0.3.0-rc.3]
     defaults:
       run:
         shell: bash
@@ -30,6 +30,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Check out external VA-CfC weights
+        uses: actions/checkout@v7
+        with:
+          repository: chenkezhen480/VA-CFC
+          ref: b1f6b8945e13ced9ec3323f858a5e628397994a1
+          path: .external/VA-CFC
+          persist-credentials: false
+
+      - name: Expose VA-CfC weights beside this checkout
+        shell: bash
+        run: cp -R .external/VA-CFC ../va-cfc
 
       - uses: actions/setup-node@v7
         with:
@@ -56,16 +68,23 @@ jobs:
             manifest.devDependencies['@deepseek-ai/dsh-tool-registry-native'] = version;
             manifest.devDependencies['@deepseek-ai/dsh-session-store'] = version;
             manifest.devDependencies['@deepseek-ai/dsh-session-data-persisted'] = version;
-            manifest.devDependencies['@deepseek-ai/cordis'] = '4.2.0';
-            manifest.devDependencies['@deepseek-ai/schemastery'] = '3.20.0';
+            manifest.devDependencies['@deepseek-ai/cordis'] = '4.2.1';
+            manifest.devDependencies['@deepseek-ai/schemastery'] = '3.20.1';
           } else {
+            delete manifest.devDependencies['@deepseek-ai/dsh-tool-registry-native'];
+            delete manifest.devDependencies['@deepseek-ai/dsh-session-store'];
+            delete manifest.devDependencies['@deepseek-ai/dsh-session-data-persisted'];
             manifest.devDependencies['@deepseek-ai/dsh-tool-executor-native'] = version;
             manifest.devDependencies['@deepseek-ai/cordis'] = '4.1.0';
             manifest.devDependencies['@deepseek-ai/schemastery'] = '3.19.0';
           }
           fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
           NODE
+          rm -rf package-lock.json node_modules
           npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Build core workspace
+        run: npm run build:core
 
       - name: Typecheck
         run: npm run typecheck
@@ -95,6 +114,7 @@ jobs:
       - name: Pack checked build
         run: |
           mkdir -p artifacts
+          npm pack -w packages/core --ignore-scripts --pack-destination artifacts
           npm pack --ignore-scripts --pack-destination artifacts
 
       - name: Install and smoke-test the packed plugin
@@ -120,4 +140,5 @@ jobs:
           node-version: '22.16.0'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:core
       - run: node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/entry.test.ts

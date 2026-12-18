@@ -1,7 +1,7 @@
 // tests/computerBrowser.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Faults } from '../src/faults.ts';
+import { Faults } from 'dsh-world-core/internal/faults';
 import { createBrowser } from '../src/ecosystem/computer/browser/browser.ts';
 import type { Cdp, Target } from '../src/ecosystem/computer/browser/cdp.ts';
 

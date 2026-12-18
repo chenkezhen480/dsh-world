@@ -1,0 +1,1200 @@
+/**
+ * dsh-world — 外围渠道与小屋控制台扩展（由 scripts/build-client.mjs 与 packages/core/client/core.js 拼装）。
+ */
+function createEcosystemConsole(c) {
+    var h = c.h, useState = c.useState, useEffect = c.useEffect, useRef = c.useRef
+    var prefix = c.prefix, getFrom = c.getFrom, postTo = c.postTo, api = c.api, post = c.post, failedTo = c.failedTo
+    var Status = c.Status, Card = c.Card, KV = c.KV, list = c.list, clock = c.clock, local = c.local, remaining = c.remaining
+    var notifyLaunchChange = c.notifyLaunchChange
+    /** QQ 那几扇门在自己的前缀下（…/qq/*），不和 console 混在一起。 */
+    function qqGet(path) { return getFrom(prefix + '/qq/', path) }
+    function qqPost(path, body) { return postTo(prefix + '/qq/', path, body) }
+    function Wechat(props) {
+      var w = props.wechat, zone = props.zone
+      var contextState = useState(String(w.contextMessages)), context = contextState[0], setContext = contextState[1]
+      var bufferState = useState(String(w.bufferSeconds)), buffer = bufferState[0], setBuffer = bufferState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var age = w.lastContactAt ? Date.now() - new Date(w.lastContactAt).getTime() : null
+      var contacted = age != null && age < 30000, offline = contacted && w.account === 'offline'
+      var ad = w.adapter
+      var blocked = ad && ad.needsHuman
+      var stateText = blocked ? '● 有消息待核对，适配器已停' : !contacted ? (ad && ad.building ? '● 正在重新构建原生桥' : ad && ad.running ? '● 适配器启动中' : ad && ad.error ? '● 适配器没能启动' : w.lastContactAt ? '● 适配器已断开' : '● 等待适配器') : offline ? '● 微信离线，等待重新登录' : '● 已连接'
+      var adMsgState = useState(''), adMsg = adMsgState[0], setAdMsg = adMsgState[1]
+      function restartAdapter() {
+        setAdMsg('正在重启…')
+        post('wechat-adapter', {}).then(function () { setAdMsg('已重启'); if (props.onSaved) props.onSaved() }, function (e) { setAdMsg('重启失败：' + (e.message || e)) })
+      }
+      function save() {
+        var c = String(context).trim() === '' ? null : Number(context), b = String(buffer).trim() === '' ? null : Number(buffer)
+        if (c !== null && !(Number.isInteger(c) && c >= 1 && c <= 20)) { setMsg('请填 1–20 的整数，留空恢复默认 5'); return }
+        if (b !== null && !(b >= 0 && b <= 30)) { setMsg('请填 0–30 秒，留空恢复默认 3'); return }
+        post('wechat', { contextMessages: c, bufferSeconds: b }).then(function () {
+          setMsg('已保存。适配器下次轮询时同步，当前这一批沿用原值。')
+          if (c === null) setContext('5'); if (b === null) setBuffer('3')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg))
+      }
+      // 选的是哪个私聊是伙伴自己的微信；适配器没连上时名单是空的，已选的那个照样列着。
+      var partnerMsgState = useState(''), partnerMsg = partnerMsgState[0], setPartnerMsg = partnerMsgState[1]
+      var chats = (w.privateChats || []).slice()
+      if (w.partner && !chats.some(function (c) { return c.id === w.partner })) chats.unshift({ id: w.partner, name: w.partner })
+      function choosePartner(e) {
+        var id = e.target.value
+        setPartnerMsg('正在保存…')
+        post('wechat', { partner: id || null }).then(function () {
+          setPartnerMsg(id ? '已保存。我下次重读记忆时（新会话、压缩后），你在微信上说的话就写成你说的。' : '已取消。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setPartnerMsg))
+      }
+      return h(Card, { title: '微信', delay: 300 },
+        h('div', null, h('span', { className: 'dw-big ' + (contacted && !offline ? 'dw-ok' : 'dw-bad') }, stateText)),
+        KV([
+          ['最近联系', w.lastContactAt ? local(w.lastContactAt, zone) : '—'],
+          ['绑定账号', w.accountId || '—'],
+          ad ? ['适配器', ad.running ? '由插件管理 · 运行中' + (ad.restarts ? '（已重启 ' + ad.restarts + ' 次）' : '') : '由插件管理 · 已退出' + (ad.error ? '：' + ad.error : ad.lastExit ? '（' + ad.lastExit + '），等待重启' : '')] : null,
+          ['聊天', w.accountId ? w.chats + ' 个' : '—'],
+          ['待发送', String(w.pending)],
+          ['待核对', h('span', { className: w.uncertain ? 'dw-bad' : '' }, String(w.uncertain))],
+        ]),
+        w.uncertain ? h('div', { className: 'dw-muted' }, '发送结果不明的消息不会自动重发，请在微信里核对后用适配器 acknowledge 确认。') : null,
+        blocked ? h('div', { className: 'dw-bad' }, '上次有消息处理到一半、结果不明。先在微信里核对是否真的发出，再用适配器的 acknowledge 确认（见适配器 README），然后点下面的重启。') : null,
+        ad ? h('div', { className: 'dw-bar' }, h('button', { className: 'dw-btn', onClick: restartAdapter }, '重启适配器'), adMsg ? h('span', { className: adMsg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, adMsg) : null) : null,
+        h('div', { className: 'dw-setting' },
+          h('input', { type: 'text', inputMode: 'numeric', 'aria-label': '群聊读取上文条数', placeholder: '上文条数，默认 5', value: context, onChange: function (e) { setContext(e.target.value); setMsg('') } }),
+          h('input', { type: 'text', inputMode: 'decimal', 'aria-label': '消息缓冲秒数', placeholder: '缓冲秒数，默认 3', value: buffer, onChange: function (e) { setBuffer(e.target.value); setMsg('') } }),
+          h('button', { className: 'dw-btn', onClick: save }, '保存')),
+        h('div', { className: 'dw-muted' }, '群聊里被 @ 时，上文按消息条数算。缓冲是收到消息后等对方说完的秒数。同一个人又发来消息时重新计时，安静下来再合成一条交给我，最多等 30 秒。填 0 就直接交给我。'),
+        h(Status, { msg: msg }),
+        h('div', { className: 'dw-setting' },
+          h('label', null, '你的微信 ', h('select', { value: w.partner || '', 'aria-label': '伙伴的微信', onChange: choosePartner },
+            h('option', { value: '' }, '不设'),
+            chats.map(function (c) { return h('option', { key: c.id, value: c.id }, c.name || c.id) })))),
+        h('div', { className: 'dw-muted' }, '选你和我的那个私聊，我的记忆里就会把你在微信上说的话记为你说的。留空时用这个私聊里对方的微信昵称。'),
+        h(Status, { msg: partnerMsg }))
+    }
+    /** QQ：她自己那条 OneBot 通道（原生）。 */
+    function Qq(props) {
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      /** 改通道的开关：一次给的几项一起生效；`done` 拿到通道的新状态，说一句结果。 */
+      function change(body, done) {
+        setBusy(true); setMsg('')
+        qqPost('native', body).then(function (state) {
+          setMsg(done ? done(state) : '')
+          if (props.onSaved) props.onSaved()
+        }, function (e) { setMsg('失败：' + ((e && e.message) || e)) }).then(function () { setBusy(false) })
+      }
+      // 静默：给一个时间点，到点前只收不回，到点自己醒；null 立刻恢复。
+      var muteState = useState(''), muteAt = muteState[0], setMuteAt = muteState[1]
+      function muteUntil(local) {
+        var at = new Date(local)
+        if (isNaN(at.getTime())) { setMsg('这个时间看不懂，重挑一下'); return }
+        change({ mutedUntil: at.toISOString() })
+      }
+      // 合批窗口：同一个人在这么多秒内连发几句，合成一次问。填 0 就是每句单独回。
+      var quietState = useState(''), quiet = quietState[0], setQuiet = quietState[1]
+      useEffect(function () {
+        var ms = props.native && typeof props.native.batchQuietMs === 'number' ? String(Math.round(props.native.batchQuietMs / 1000)) : ''
+        setQuiet(function (cur) { return cur === '' ? ms : cur })
+      }, [props.native && props.native.batchQuietMs])
+      function saveQuiet() {
+        var sec = Number(String(quiet).trim())
+        if (!isFinite(sec) || sec < 0 || sec > 30) { setMsg('填 0 到 30 之间的秒数（一批最多等 30 秒）'); return }
+        change({ batchQuietMs: Math.round(sec * 1000) })
+      }
+      // 白名单：谁的话能进来。一行一个号（私聊或群）加备注，存的时候仍是 allowPrivate/allowGroups 两个数组；
+      // 备注走 aliases，只影响显示。每行有自己的 key：号码是正在改的字，拿它当 key 的话每敲一个字输入框都会重建。
+      var savedAliases = (props.native && props.native.aliases) || {}
+      var savedPrivate = props.native ? props.native.allowPrivateIds || [] : []
+      var allowIds = props.native ? savedPrivate.concat(props.native.allowGroupsIds || []) : []
+      var allowRowsFrom = allowIds.join('|') + '|' + JSON.stringify(savedAliases)
+      var allowRowsState = useState({ from: '', rows: [], next: 0 }), allowRows = allowRowsState[0], setAllowRows = allowRowsState[1]
+      useEffect(function () {
+        setAllowRows(function (current) {
+          if (current.from === allowRowsFrom) return current
+          var rows = allowIds.map(function (id, index) {
+            return { key: current.next + index, id: id, kind: index < savedPrivate.length ? 'private' : 'group', note: savedAliases[id] || '' }
+          })
+          return { from: allowRowsFrom, rows: rows, next: current.next + rows.length }
+        })
+      }, [allowRowsFrom])
+      function patchRow(key, patch) {
+        setAllowRows(function (current) {
+          var rows = current.rows.map(function (row) { return row.key === key ? Object.assign({}, row, patch) : row })
+          return { from: current.from, rows: rows, next: current.next }
+        })
+      }
+      function addAllowRow() {
+        setAllowRows(function (current) {
+          return { from: current.from, rows: current.rows.concat([{ key: current.next, id: '', kind: 'private', note: '' }]), next: current.next + 1 }
+        })
+      }
+      function dropAllowRow(key) {
+        setAllowRows(function (current) {
+          return { from: current.from, rows: current.rows.filter(function (row) { return row.key !== key }), next: current.next }
+        })
+      }
+      function saveAllow() {
+        var aliasesOut = {}, people = [], groups = [], wrong = ''
+        allowRows.rows.forEach(function (row) {
+          var id = String(row.id).trim()
+          if (!/^[0-9]+$/.test(id)) { if (!wrong) wrong = id || '(空)'; return }
+          if (row.note.trim()) aliasesOut[id] = row.note.trim().slice(0, 100)
+          var list = row.kind === 'group' ? groups : people
+          if (list.indexOf(id) < 0) list.push(id)
+        })
+        if (wrong) { setMsg('请填 QQ 号：「' + wrong + '」不是号码'); return }
+        change({ allowPrivate: people, allowGroups: groups, aliases: aliasesOut }, function () {
+          return people.length || groups.length ? '名单存好了：私聊 ' + people.length + ' 个、群 ' + groups.length + ' 个' : '名单存好了：现在谁的话都不收'
+        })
+      }
+      // 每个群自己的接话规矩。map 里没有这个群 = 跟着全局 groupTrigger 走；
+      // 只交 mention/all 上去，选「跟着默认」就把这个键从 map 里删掉。
+      var groups = (function (n) {
+        var list = []
+        if (!n) return list
+        ;(n.allowGroupsIds || []).forEach(function (id) { if (list.indexOf(id) < 0) list.push(id) })
+        Object.keys(n.groupTriggers || {}).forEach(function (id) { if (list.indexOf(id) < 0) list.push(id) })
+        return list
+      })(props.native)
+      var savedTriggers = (props.native && props.native.groupTriggers) || {}
+      var triggersFrom = groups.join('|') + '|' + JSON.stringify(savedTriggers)
+      var triggerState = useState({ from: '', map: {} }), triggerMap = triggerState[0].map, setTrigger = triggerState[1]
+      // 唤醒词：打开时填上已存的词，之后只在存下的词变了时重填，不覆盖正在加的那个。
+      var kwState = useState({ from: '', words: null, draft: '' }), kw = kwState[0], setKw = kwState[1]
+      var kwFrom = props.native ? JSON.stringify(props.native.groupKeywords || []) : ''
+      useEffect(function () {
+        setKw(function (old) { return old.from === kwFrom ? old : { from: kwFrom, words: kwFrom ? JSON.parse(kwFrom) : null, draft: '' } })
+      }, [kwFrom])
+      useEffect(function () {
+        setTrigger(function (current) {
+          if (current.from === triggersFrom) return current
+          var map = {}
+          Object.keys(savedTriggers).forEach(function (id) { map[id] = savedTriggers[id] })
+          return { from: triggersFrom, map: map }
+        })
+      }, [triggersFrom])
+      function pickTrigger(id, value) {
+        setTrigger(function (current) {
+          var map = {}
+          Object.keys(current.map).forEach(function (key) { map[key] = current.map[key] })
+          if (value === 'mention' || value === 'all') map[id] = value
+          else delete map[id]
+          return { from: current.from, map: map }
+        })
+      }
+      function saveTriggers() {
+        var map = {}, wrong = ''
+        Object.keys(triggerMap).forEach(function (id) {
+          if (!/^[0-9]+$/.test(id)) { if (!wrong) wrong = id; return }
+          if (triggerMap[id] === 'mention' || triggerMap[id] === 'all') map[id] = triggerMap[id]
+        })
+        if (wrong) { setMsg('群号只能是数字：「' + wrong + '」不是号码'); return }
+        change({ groupTriggers: map }, function () {
+          var count = Object.keys(map).length
+          return count ? '存好了：' + count + ' 个群有自己的规矩，其余跟着默认' : '存好了：现在每个群都跟着默认走'
+        })
+      }
+      function saveKeywords() {
+        var words = (kw.words || []).filter(function (w) { return w && w.trim() })
+        var draft = kw.draft.trim()
+        if (draft) words.push(draft)
+        var bad = words.find(function (w) { return w.length > 32 })
+        if (bad) { setMsg('唤醒词最长 32 个字：「' + bad.slice(0, 12) + '…」太长了'); return }
+        change({ groupKeywords: words }, function () {
+          return words.length ? '已保存 ' + words.length + ' 个唤醒词。群聊设为「只接被叫到的」时，带其中一个就算在叫我。' : '已清空唤醒词。群聊设为「只接被叫到的」时，只认 @ 和引用我的消息。'
+        })
+      }
+      function dropKeyword(i) {
+        setKw(function (old) { var words = (old.words || []).slice(); words.splice(i, 1); return { from: old.from, words: words, draft: old.draft } })
+      }
+      // 热配置：wsUrl / accessToken / ownerQQ / groupTrigger
+      var connFrom = props.native ? JSON.stringify([props.native.url || '', props.native.ownerQQ || '', props.native.groupTrigger || 'mention']) : ''
+      var connState = useState({ from: '', wsUrl: '', accessToken: '', ownerQQ: '', groupTrigger: 'mention' })
+      var conn = connState[0], setConn = connState[1]
+      useEffect(function () {
+        if (!props.native) return
+        setConn(function (old) {
+          if (old.from === connFrom) return old
+          return {
+            from: connFrom,
+            wsUrl: props.native.url || '',
+            accessToken: '',
+            ownerQQ: props.native.ownerQQ || '',
+            groupTrigger: props.native.groupTrigger || 'mention',
+          }
+        })
+      }, [connFrom])
+      var clientPathFrom = (props.native && props.native.clientPath) || ''
+      var clientPathState = useState({ from: '', value: '' }), clientPathBox = clientPathState[0], setClientPathBox = clientPathState[1]
+      var webuiFrom = (props.native && props.native.webuiUrl) || ''
+      var webuiState = useState({ from: '', value: '' }), webuiBox = webuiState[0], setWebuiBox = webuiState[1]
+      var launchingState = useState(false), launching = launchingState[0], setLaunching = launchingState[1]
+      var launchMsgState = useState({ ok: true, text: '' }), launchMsg = launchMsgState[0], setLaunchMsg = launchMsgState[1]
+      useEffect(function () {
+        if (!props.native) return
+        setClientPathBox(function (old) {
+          if (old.from === clientPathFrom) return old
+          return { from: clientPathFrom, value: clientPathFrom }
+        })
+      }, [clientPathFrom])
+      useEffect(function () {
+        if (!props.native) return
+        setWebuiBox(function (old) {
+          if (old.from === webuiFrom) return old
+          return { from: webuiFrom, value: webuiFrom }
+        })
+      }, [webuiFrom])
+      function saveClientPath() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ clientPath: clientPathBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: '路径已保存' })
+          return 'OneBot 客户端路径已保存'
+        })
+      }
+      function saveWebuiUrl() {
+        setLaunchMsg({ ok: true, text: '' })
+        change({ webuiUrl: webuiBox.value.trim() }, function () {
+          setLaunchMsg({ ok: true, text: 'WebUI 地址已保存' })
+          return 'OneBot WebUI 地址已保存'
+        })
+      }
+      function openWebui() {
+        var url = webuiBox.value.trim()
+        if (!url) { setLaunchMsg({ ok: false, text: '请先填写 OneBot WebUI 地址（如 http://127.0.0.1:5099）' }); return }
+        if (!/^https?:\/\//i.test(url)) { setLaunchMsg({ ok: false, text: 'WebUI 地址需要以 http:// 或 https:// 开头' }); return }
+        if (url !== webuiFrom) change({ webuiUrl: url })
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+        setLaunchMsg({ ok: true, text: '已打开 WebUI：' + url })
+      }
+      function launchOneBotClient() {
+        var target = clientPathBox.value.trim()
+        if (!target) { setLaunchMsg({ ok: false, text: '请先填写 OneBot 客户端启动路径' }); return }
+        if (launching || busy) return
+        setLaunching(true); setBusy(true); setMsg(''); setLaunchMsg({ ok: true, text: '' })
+        qqPost('launch-client', { clientPath: target }).then(function (res) {
+          var text = (res && res.message) || '已发送启动指令'
+          setLaunchMsg({ ok: true, text: text })
+          setMsg(text)
+          if (props.onSaved) props.onSaved()
+        }, function (e) {
+          var text = '启动失败：' + ((e && e.message) || e)
+          setLaunchMsg({ ok: false, text: text })
+          setMsg(text)
+        }).then(function () {
+          setLaunching(false); setBusy(false)
+        })
+      }
+      function patchConn(p) {
+        setConn(function (old) { return Object.assign({}, old, p) })
+      }
+      function saveConn() {
+        var patch = {
+          wsUrl: conn.wsUrl.trim(),
+          ownerQQ: conn.ownerQQ.trim(),
+          groupTrigger: conn.groupTrigger,
+        }
+        if (conn.accessToken) patch.accessToken = conn.accessToken
+        change(patch, function () {
+          setConn(function (old) { return Object.assign({}, old, { accessToken: '' }) })
+          return '连接设置已保存并热生效'
+        })
+      }
+      function allowBlocked(item) {
+        var label = (item.kind === 'group' ? '群 ' : '私聊 ') + item.id + (item.name && item.name !== item.id ? '（' + item.name + '）' : '')
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('确定把 ' + label + ' 加入白名单并放行吗？')) return
+        var n = props.native || {}
+        var people = (n.allowPrivateIds || []).slice()
+        var groupsList = (n.allowGroupsIds || []).slice()
+        var aliasesOut = Object.assign({}, n.aliases || {})
+        if (item.kind === 'group') {
+          if (groupsList.indexOf(item.id) < 0) groupsList.push(item.id)
+        } else {
+          if (people.indexOf(item.id) < 0) people.push(item.id)
+        }
+        if (item.name && !aliasesOut[item.id]) aliasesOut[item.id] = item.name
+        change({ allowPrivate: people, allowGroups: groupsList, aliases: aliasesOut }, function () {
+          return '已放行 ' + (item.kind === 'group' ? '群 ' : 'QQ ') + item.id
+        })
+      }
+      return h(Card, { title: 'QQ', delay: 240 }, [
+        props.native ? (function (n) {
+          if (!n) return h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开')
+          return h('div', { key: 'n' }, [
+            h('span', { key: 'a', className: n.connected ? 'dw-ok' : 'dw-muted' }, n.connected ? '● 我连着 ' + n.url : '● 我的通道没连上'),
+            h('span', { key: 'b', className: 'dw-muted' }, ' · 收 ' + (n.conversations || 0) + ' 个会话 · 发 ' + (n.sent || 0) + ' 条' + (n.failed ? ' · 失败 ' + n.failed : '') + (n.rejected ? ' · 排满被拒 ' + n.rejected : '') + (n.dropped ? ' · 放弃 ' + n.dropped + (n.lastDroppedReason === 'stop' ? '（通道关掉）' : n.lastDroppedReason === 'ttl' ? '（等太久）' : n.lastDroppedReason === 'cancelled' ? '（开关已变取消）' : '') : '') + (n.outbox ? ' · 排队待发 ' + n.outbox : '') + (n.blocked ? ' · 挡下 ' + n.blocked : '') + (n.autoReply ? ' · 会自己回' : ' · 只看不回')),
+            n.lastError ? h('span', { key: 'c', className: 'dw-bad' }, ' · ' + n.lastError) : null,
+          ])
+        })(props.native) : h('div', { key: 'n', className: 'dw-muted' }, '我的通道没开（在概览 → 接入开启 QQ，并开始世界）'),
+        props.native ? (function (n) {
+          return h('div', { key: 'launch', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
+            h('span', { key: 'l', className: 'dw-muted' }, 'OneBot 客户端：'),
+            h('input', {
+              key: 'i', type: 'text', 'aria-label': 'OneBot 客户端启动路径',
+              placeholder: '填可执行文件或脚本路径，如 D:\\NapCat\\NapCatWinBootMain.exe',
+              disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+              value: clientPathBox.value,
+              onChange: function (e) { var v = e.target.value; setClientPathBox(function (old) { return { from: old.from, value: v } }) },
+            }),
+            h('button', { key: 's', className: 'dw-btn', disabled: busy || launching, onClick: saveClientPath }, '存路径'),
+            h('button', {
+              key: 'r', className: 'dw-btn',
+              disabled: busy || launching || !clientPathBox.value.trim(),
+              onClick: launchOneBotClient,
+            }, launching ? '启动中…' : '启动 OneBot 客户端'),
+            n.connected
+              ? h('span', { key: 'st', className: 'dw-ok' }, '● 已连上')
+              : (n.clientRunning ? h('span', { key: 'st', className: 'dw-muted' }, '● 客户端运行中') : null),
+            h('div', { key: 'wu', className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'wl', className: 'dw-muted' }, 'OneBot WebUI：'),
+              h('input', {
+                key: 'wi', type: 'text', 'aria-label': 'OneBot WebUI 地址',
+                placeholder: '填客户端 WebUI 地址，如 http://127.0.0.1:5099',
+                disabled: busy || launching, style: { flex: 1, minWidth: 220 },
+                value: webuiBox.value,
+                onChange: function (e) { var v = e.target.value; setWebuiBox(function (old) { return { from: old.from, value: v } }) },
+              }),
+              h('button', { key: 'ws', className: 'dw-btn', disabled: busy || launching, onClick: saveWebuiUrl }, '存地址'),
+              h('button', { key: 'wo', className: 'dw-btn', disabled: busy || launching || !webuiBox.value.trim(), onClick: openWebui }, '打开 WebUI'),
+            ]),
+            launchMsg.text ? h('div', { key: 'lm', className: launchMsg.ok ? 'dw-muted' : 'dw-bad', style: { width: '100%' } }, launchMsg.text) : null,
+          ])
+        })(props.native) : null,
+        (function (n) {
+          if (!n) return null
+          // 自动回复是个闸门，不是状态展示：文案固定，动作是明确的按钮。
+          // 关掉会让后来的人白说一顿（他们的话只记上下文、不回、不落会话），所以关之前问一次。
+          function closeGate() {
+            if (!window.confirm('关掉后，收到的消息只记上下文、不回也不落会话，对方不知道你关了。确定先不回话吗？')) return
+            change({ autoReply: false }, function () { return '自动回复已关：只收不回，需要时再开' })
+          }
+          function openGate() { change({ autoReply: true }, function () { return '自动回复已开：来话就回' }) }
+          return h('div', { key: 'nt', className: 'dw-setting' }, [
+            h('span', { key: 's', className: n.autoReply === true ? 'dw-ok' : 'dw-bad' }, n.autoReply === true ? '● 自动回复开着' : '○ 自动回复关着（只收不回）'),
+            n.autoReply === true
+              ? h('button', { key: 'x', className: 'dw-btn', disabled: busy, onClick: closeGate }, '先不回')
+              : h('button', { key: 'o', className: 'dw-btn', disabled: busy, onClick: openGate }, '开始回话'),
+          ])
+        })(props.native),
+        // 单独控制 DSH 排程的结果推送。
+        props.native ? (function (n) {
+          return h('div', { key: 'fo', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? 'DSH 排程结果留在家里' : 'DSH 排程结果也推到你的 QQ'),
+            n.forwardOwn === false
+              ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开启 DSH 排程结果推送。' }) } }, '要推')
+              : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关闭 DSH 排程结果推送。' }) } }, '不推'),
+          ])
+        })(props.native) : null,
+        props.native ? (function (n) {
+          return h('div', { key: 'oar', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, n.ownerAlwaysReply ? '群里主人（ownerQQ）说话不用 @ 也必接' : '群里主人说话照常按触发规则判断'),
+            n.ownerAlwaysReply
+              ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ ownerAlwaysReply: false }, function () { return '已关闭群内主人必接。' }) } }, '关掉')
+              : h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ ownerAlwaysReply: true }, function () { return '已开启：群里主人说话必接。' }) } }, '开启'),
+          ])
+        })(props.native) : null,
+        props.native ? (function (n) {
+          return h('div', { key: 'ss', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, n.splitSentences ? '回复按句末标点拆成多条短消息发（最多 12 条）' : '回复按空行分段发送（默认）'),
+            n.splitSentences
+              ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ splitSentences: false }, function () { return '已切回按空行分段发送。' }) } }, '关掉')
+              : h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ splitSentences: true }, function () { return '已开启按句拆泡发送。' }) } }, '开启'),
+          ])
+        })(props.native) : null,
+        (function (n) {
+          if (!n) return null
+          var ms = typeof n.batchQuietMs === 'number' ? n.batchQuietMs : 10000
+          return h('div', { key: 'quiet', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, ms ? '连着发几句：' + (ms / 1000) + ' 秒内合成一次问' : '连着发几句：每句单独回'),
+            h('input', { key: 'i', type: 'number', min: 0, max: 30, step: 1, 'aria-label': '合批窗口（秒）', style: { width: 64 }, disabled: busy, value: quiet, onChange: function (e) { setQuiet(e.target.value) } }),
+            h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: saveQuiet }, '存'),
+          ])
+        })(props.native),
+        (function (n) {
+          if (!n) return null
+          return h('div', { key: 'mute', className: 'dw-setting' }, [
+            h('span', { key: 's', className: n.mutedUntil ? 'dw-bad' : 'dw-muted' }, n.mutedUntil ? '静默到 ' + new Date(n.mutedUntil).toLocaleString() + '（只收不回）' : '现在会出声'),
+            h('input', { key: 'i', type: 'datetime-local', 'aria-label': '静默到', disabled: busy, value: muteAt, onChange: function (e) { setMuteAt(e.target.value) } }),
+            h('button', { key: 'b', className: 'dw-btn', disabled: busy || !muteAt, onClick: function () { muteUntil(muteAt) } }, '静默到这个点'),
+            n.mutedUntil ? h('button', { key: 'r', className: 'dw-btn', disabled: busy, onClick: function () { change({ mutedUntil: null }) } }, '立刻恢复') : null,
+          ])
+        })(props.native),
+        props.native ? h('div', { key: 'allow', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '谁的话能进来：一行一个人或一个群，备注只给你自己看。表里没有的号谁都进不来。改完不用重启。'),
+          allowRows.rows.map(function (row, index) {
+            return h('div', { key: 'r' + row.key, className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('select', { key: 'k', 'aria-label': '第 ' + (index + 1) + ' 行是私聊还是群', disabled: busy, value: row.kind, onChange: function (e) { patchRow(row.key, { kind: e.target.value }) } }, [
+                h('option', { key: 'p', value: 'private' }, '私聊'),
+                h('option', { key: 'g', value: 'group' }, '群'),
+              ]),
+              h('input', { key: 'i', type: 'text', inputMode: 'numeric', 'aria-label': '第 ' + (index + 1) + ' 行的号码', placeholder: 'QQ 号', disabled: busy, value: row.id, style: { width: 140, fontVariantNumeric: 'tabular-nums' }, onChange: function (e) { patchRow(row.key, { id: e.target.value }) } }),
+              h('input', { key: 'n', type: 'text', 'aria-label': '第 ' + (index + 1) + ' 行的备注', placeholder: '备注（只是给自己看）', disabled: busy, value: row.note, onChange: function (e) { patchRow(row.key, { note: e.target.value }) } }),
+              h('button', { key: 'x', className: 'dw-btn', disabled: busy, onClick: function () { dropAllowRow(row.key) }, title: '从表里删掉这一行（存了才会生效）' }, '删'),
+            ])
+          }),
+          h('button', { key: 'a', className: 'dw-btn', disabled: busy, onClick: addAllowRow }, '加一行'),
+          h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: saveAllow }, '存名单'),
+        ]) : null,
+        // 每个群单独一行：谁在列表里就都有自己的一格，选「跟着默认」就不写进 groupTriggers。
+        // 群号来源 = 群白名单 + 已经存过规矩的群（后者可能已经不在白名单里，也要能改回来）。
+        groups.length ? h('div', { key: 'triggers', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } },
+            '每个群自己定：默认是' + ((props.native && props.native.groupTrigger) === 'all' ? '每句都接' : '只接被叫到的') + '。改完不用重启。'),
+          groups.map(function (id) {
+            return h('div', { key: 'g' + id, className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'i', style: { minWidth: 110, fontVariantNumeric: 'tabular-nums' } }, id),
+              h('select', {
+                key: 's', 'aria-label': '群 ' + id + ' 的接话规矩', disabled: busy, value: triggerMap[id] || '',
+                onChange: function (e) { pickTrigger(id, e.target.value) },
+              }, [
+                h('option', { key: 'd', value: '' }, '跟着默认'),
+                h('option', { key: 'm', value: 'mention' }, '只接被叫到的'),
+                h('option', { key: 'a', value: 'all' }, '每句都接'),
+              ]),
+            ])
+          }),
+          h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: saveTriggers }, '存群的规矩'),
+        ]) : null,
+        kw.words ? h('div', { key: 'keywords', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('div', { key: 'note', style: { flexBasis: '100%' } }, '群聊设为「只接被叫到的」时，带一个唤醒词就算在叫我。清空后只认 @ 和引用。'),
+          kw.words.length ? kw.words.map(function (w, i) {
+            return h('span', { key: w + '.' + i }, [
+              h('span', { key: 'w' }, w),
+              h('button', { key: 'x', onClick: function () { dropKeyword(i) }, title: '删掉这个词', disabled: busy }, '×'),
+            ])
+          }) : h('span', { key: 'none', className: 'dw-muted' }, '（还没有）'),
+          h('input', { key: 'add', value: kw.draft, placeholder: '加一个唤醒词', 'aria-label': '加一个唤醒词', disabled: busy,
+            onChange: function (e) { var v = e.target.value; setKw(function (old) { return { from: old.from, words: old.words, draft: v } }) } }),
+          h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveKeywords }, '存唤醒词'),
+        ]) : null,
+        props.native && props.native.recentBlocked && props.native.recentBlocked.length ? h('div', { key: 'rb', className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('div', { key: 'h', className: 'dw-muted', style: { width: '100%' } }, '最近拦截的白名单外消息（放行前会弹出确认）：'),
+          props.native.recentBlocked.map(function (item) {
+            return h('div', { key: item.kind + ':' + item.id, className: 'dw-setting', style: { width: '100%', gap: 8 } }, [
+              h('span', { key: 'l', style: { fontVariantNumeric: 'tabular-nums' } }, (item.kind === 'group' ? '群 ' : '私聊 ') + item.id + (item.name && item.name !== item.id ? '（' + item.name + '）' : '')),
+              h('button', { key: 'a', className: 'dw-btn', disabled: busy, onClick: function () { allowBlocked(item) } }, '放行'),
+            ])
+          }),
+        ]) : null,
+        props.native ? h('details', { key: 'conn', style: { marginTop: 8 } }, [
+          h('summary', { key: 's', className: 'dw-muted', style: { cursor: 'pointer' } }, '连接与全局默认设置（改完热生效）'),
+          h('div', { key: 'body', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8, marginTop: 8 } }, [
+            h('label', { key: 'ws', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, 'OneBot WS'),
+              h('input', { type: 'text', value: conn.wsUrl, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ wsUrl: e.target.value }) } }),
+            ]),
+            h('label', { key: 'tok', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, 'Access Token'),
+              h('input', { type: 'password', value: conn.accessToken, placeholder: props.native.hasAccessToken ? '已设置（留空表示不修改）' : '可选', disabled: busy, style: { flex: 1 }, onChange: function (e) { patchConn({ accessToken: e.target.value }) } }),
+            ]),
+            h('label', { key: 'own', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, '主人 QQ'),
+              h('input', { type: 'text', inputMode: 'numeric', value: conn.ownerQQ, placeholder: '留空取私聊白名单第一个', disabled: busy, style: { width: 180 }, onChange: function (e) { patchConn({ ownerQQ: e.target.value }) } }),
+            ]),
+            h('label', { key: 'gt', style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } }, [
+              h('span', { style: { minWidth: 110 } }, '全局群触发'),
+              h('select', { value: conn.groupTrigger, disabled: busy, onChange: function (e) { patchConn({ groupTrigger: e.target.value }) } }, [
+                h('option', { value: 'mention' }, '只接被叫到的（mention）'),
+                h('option', { value: 'all' }, '每句都接（all）'),
+              ]),
+            ]),
+            h('button', { key: 'save', className: 'dw-btn', disabled: busy, onClick: saveConn }, '保存连接设置'),
+          ]),
+        ]) : null,
+        h('div', { key: 'b', className: 'dw-setting' },
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { if (props.onSaved) props.onSaved() } }, '刷新')),
+        h(Status, { key: 'x', msg: msg }),
+      ])
+    }
+    function Inbox(props) {
+      var inbox = props.inbox, allowlist = inbox.mode === 'allowlist'
+      var names = allowlist ? inbox.allow : inbox.ignore
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var draftState = useState(''), draft = draftState[0], setDraft = draftState[1]
+      var has = function (name) { return names.some(function (each) { return each.toLowerCase() === name.toLowerCase() }) }
+      var told = inbox.told.filter(function (name) { return !has(name) })
+      function save(path, patch, done) {
+        setBusy(true); setMsg('')
+        post(path, patch).then(function () { setBusy(false); setMsg(done); if (props.onSaved) props.onSaved() },
+          function (e) { setBusy(false); setMsg('保存失败：' + (e.message || e)) })
+      }
+      function saveNames(next, done) {
+        save('inbox', allowlist ? { allow: next } : { ignore: next }, done)
+      }
+      function add(name) {
+        name = name.trim()
+        if (!name) return
+        if (has(name)) { setMsg('「' + name + '」已经在名单里'); return }
+        saveNames(names.concat([name]), allowlist ? '已允许「' + name + '」' : '信箱不再报「' + name + '」')
+        setDraft('')
+      }
+      return h(Card, { title: '信箱', delay: 60 },
+        !inbox.available ? h('div', { className: 'dw-muted' }, inbox.reason) : h('div', { className: 'dw-setting' },
+          h('span', null, inbox.running ? '监听中' : inbox.enabled ? '已开启，世界运行时监听' : '已关闭'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { save('modules', { inbox: !inbox.enabled }, inbox.enabled ? '信箱已关闭' : '信箱已开启') } }, inbox.enabled ? '关闭信箱' : '开启信箱')),
+        h('div', { className: 'dw-muted', style: { marginBottom: 8 } }, '任务栏闪烁和系统通知会在安静 10 秒后汇总给我。有独立通道的程序会由各自的通道处理。'),
+        h('div', { className: 'dw-setting', style: { flexWrap: 'wrap' } }, [
+          h('span', { key: 'mode', className: 'dw-seg', role: 'group', 'aria-label': '信箱过滤模式' }, [['blocklist', '黑名单'], ['allowlist', '白名单']].map(function (option) {
+            var selected = inbox.mode === option[0]
+            return h('button', { key: option[0], className: selected ? 'on' : '', 'aria-pressed': selected, disabled: busy,
+              onClick: function () { if (!selected) save('inbox', { mode: option[0] }, '已切换到' + option[1]) } }, option[1])
+          })),
+          h('div', { key: 'note', style: { flexBasis: '100%' } }, allowlist ? '信箱只报告这些程序。' : '信箱不理会这些程序。'),
+          names.length ? names.map(function (name) {
+            return h('span', { key: name }, [
+              h('span', { key: 'w' }, name),
+              h('button', { key: 'x', onClick: function () { saveNames(names.filter(function (each) { return each !== name }), '已移除「' + name + '」') }, 'aria-label': '移除 ' + name, disabled: busy }, '×'),
+            ])
+          }) : h('span', { key: 'none', className: 'dw-muted' }, allowlist ? '名单为空，信箱不会报告任何程序。' : '黑名单为空。'),
+          h('input', { key: 'add', type: 'text', value: draft, placeholder: '程序名称或 exe 文件名', 'aria-label': '添加程序到信箱名单', disabled: busy,
+            onChange: function (e) { setDraft(e.target.value) }, onKeyDown: function (e) { if (e.key === 'Enter') add(draft) } }),
+          h('button', { key: 'save', className: 'dw-btn', disabled: busy || !draft.trim(), onClick: function () { add(draft) } }, '加上'),
+          !allowlist && inbox.custom ? h('button', { key: 'reset', className: 'dw-btn', disabled: busy, onClick: function () { saveNames(null, '已恢复默认黑名单') } }, '恢复默认') : null,
+          told.length ? h('div', { key: 'told', style: { flexBasis: '100%' } }, ['最近报过：'].concat(told.map(function (name) {
+            return h('button', { key: name, className: 'dw-btn', disabled: busy, onClick: function () { add(name) } }, (allowlist ? '允许「' : '不再报「') + name + '」')
+          }))) : null,
+          h('div', { key: 'about', className: 'dw-muted', style: { flexBasis: '100%' } }, '程序名称、exe 文件名和通知 ID 都可以匹配，忽略大小写。DSH 自己的通知会跳过。'),
+        ]),
+        msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
+    }
+    /** 接入：微信、QQ、她的浏览器、她用电脑、她住进小屋各一个开关，关闭即撤下，状态记在 world.json。 */
+    function Modules(props) {
+      var m = props.modules
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(''), busy = busyState[0], setBusy = busyState[1]
+      function flip(name, value) {
+        var body = {}; body[name] = value
+        steps(name, [body])
+      }
+      /** 按顺序发几次切换，前一次成了才发下一次；busy 是这次切换的名字，用来显示「切换中」。 */
+      function steps(name, bodies) {
+        setBusy(name); setMsg('')
+        var chain = Promise.resolve({})
+        bodies.forEach(function (body) { chain = chain.then(function () { return post('modules', body) }) })
+        chain.then(function (result) { setBusy(''); if (result && result.message) setMsg(result.message); if (props.onSaved) props.onSaved() }, function (e) { setBusy(''); setMsg('切换失败：' + (e.message || e)); if (props.onSaved) props.onSaved() })
+      }
+      /**
+       * 她用电脑：关闭、后台、前台三选一。后台是默认的那种（只看一个窗口、不动你的鼠标）；前台是把电脑交给她（看整个屏幕、
+       * 用真的鼠标键盘），每次开都要确认一次管理员权限，所以不记住。
+       */
+      function desktopRow() {
+        var d = m.desktop, f = m.foreground || {}
+        // Unsupported platform without official CUA: still listed, and let the partner clear a saved `enabled` switch.
+        if (!d.available) return h('div', { key: 'desktop', className: 'dw-setting' },
+          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, d.enabled ? ' · 当前不可用（开关仍为开启）' : ' · 这台电脑用不了')),
+          d.enabled ? h('button', { className: 'dw-btn', disabled: !!busy, onClick: function () { steps('desktop', [{ desktop: false }]) } }, '关闭') : null,
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, d.reason))
+        var officialReady = d.official === 'ready' || d.backend === 'official'
+        var officialStarting = d.official === 'starting' || d.backend === 'starting'
+        var canFront = d.foregroundAvailable !== false
+        var mode = !d.enabled ? 'off' : f.enabled ? 'front' : 'back'
+        function choose(next) {
+          if (next === mode) return
+          if (next === 'off') return steps('desktop', [{ desktop: false }])
+          if (next === 'back') return steps('desktop', mode === 'off' ? [{ desktop: true }] : [{ foreground: false }])
+          // Send `{ desktop: true, foreground: true }` atomically so a declined UAC prompt rolls back cleanly.
+          steps('front', [mode === 'off' ? { desktop: true, foreground: true } : { foreground: true }])
+        }
+        var state = busy === 'front' ? '等你在弹出的 Windows 窗口里点「是」，确认管理员权限…' : busy === 'desktop' ? '切换中…'
+          : mode === 'off' ? '已关闭'
+          : !d.running ? (props.running ? '启动中' : '已开启，世界启动后生效')
+          : mode === 'front' ? '前台模式'
+          : officialReady ? '官方电脑使用（增强）'
+          : officialStarting ? '官方电脑使用启动中'
+          : canFront ? '后台模式' : '窗口聚焦模式'
+        var options = canFront
+          ? [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '后台'], ['front', '前台']]
+          : [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '开启']]
+        var about = mode === 'off'
+          ? '我用不了你的电脑。' + (officialReady ? '（已检测到 DSH 官方「电脑使用」开启，打开这里即可在我的家会话中启用增强模式。）' : '')
+          : mode === 'front'
+            ? '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
+            : officialReady
+              ? '当前由 DSH 官方「电脑使用」接管（增强模式）：保留官方无障碍树与后台操作，由世界控制台统一总开关、限制仅家会话可用，并防止无人回合审批卡死。关闭官方「电脑使用」后会自动回退到内置模式。'
+              : officialStarting
+                ? 'DSH 官方「电脑使用」正在启动或切换准备中，就绪后自动接管。'
+                : !canFront
+                  ? '当前使用轻量化内置控制（KDE Wayland 窗口聚焦模式）：截图和操作会将目标窗口提到前台并移动鼠标，请避免同时抢占键鼠。'
+                  : '后台模式下，我每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑我也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
+        return h('div', { key: 'desktop', className: 'dw-setting' },
+          h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · ' + state)),
+          h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, options.map(function (option) {
+            return h('button', { key: option[0], className: mode === option[0] ? 'on' : '', disabled: !!busy, 'aria-pressed': mode === option[0], onClick: function () { choose(option[0]) } }, option[1])
+          })),
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about))
+      }
+      /**
+       * Every row is always listed; only its button follows what the config and this machine allow. `setup` says what is
+       * missing and how to get it, `missing` names that state (the config, by default).
+       */
+      function row(name, label, info, onText, offText, setup, missing) {
+        // Unavailable for a reason this machine gives (no browser) or because the config does not have it.
+        var state = busy === name ? '切换中…' : !info.available ? (info.reason ? '这台电脑用不了' : missing || '未配置') : !info.enabled ? '已关闭' : info.running ? '运行中' : props.running ? '启动中' : '已开启，世界启动后生效'
+        return h('div', { key: name, className: 'dw-setting' },
+          h('span', null, h('b', null, label), h('span', { className: 'dw-muted' }, ' · ' + state)),
+          h('button', { className: 'dw-btn', disabled: !info.available || busy === name, onClick: function () { flip(name, !info.enabled) } }, info.enabled ? '关闭' : '开启'),
+          h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, !info.available ? info.reason || setup : info.enabled ? onText : offText))
+      }
+      return h(Card, { title: '接入', delay: 270 },
+        row('wechat', '微信', m.wechat, '可用 wechat_chats、wechat_history、wechat_image 和 wechat_send 看群聊和发消息。发不出去时会另行通知。关闭后会停掉微信适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
+          '微信需要 Windows 适配器，见 README 的微信一节。'),
+        row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
+          'OneBot 的连接参数在 QQ 页设置。'),
+        m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。') : null,
+        m.desktop ? desktopRow() : null,
+        m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,
+        m.cottage ? row('cottage', '我住进小屋', m.cottage, '我有一个 cottage 工具：在小屋和院子里走动、做饭、晾衣服、种菜种花；锅里的好了、衣服干了、菜熟了或缺水了，我下一次醒着时会在「别处的动静」里看到（不会叫醒我）。我在哪、在忙什么，小屋里看得到。只在我的家里能用。', '小屋只是画面，我自己看不到也用不了。开启后我才住进去，我的小屋记在这个世界的 cottage.json 里，关掉也留着。', '小屋还没装：先在顶部「小屋」标签里安装，装好这里就能开。', '未安装') : null,
+        msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
+    }
+    /** 她的浏览器：Edge 在不在、她按分类学会了哪些操作、各自最近一次结果；按钮把窗口拿到前面来扫码。 */
+    function Computer(props) {
+      var c = props.computer, categories = list(c.categories)
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var stateLabel = { missing: '找不到 Edge', stopped: '未打开', running: '运行中' }
+      function open() { setMsg(''); post('computer/open', {}).then(function () { setMsg('窗口已拿到前面') }, function (e) { setMsg('打不开：' + (e.message || e)) }) }
+      return h(Card, { title: '我的浏览器', delay: 300 },
+        KV([['浏览器', stateLabel[c.browser.state] || c.browser.state], ['操作目录', c.dir]]),
+        categories.length ? categories.map(ComputerCategory) : h('div', { className: 'dw-muted' }, '我还没学会任何操作'),
+        c.desktop ? ComputerDesktop(c.desktop, props.zone) : null,
+        h('button', { className: 'dw-btn', disabled: c.browser.state === 'missing', onClick: open }, '打开我的浏览器'),
+        msg ? h('div', { className: msg.indexOf('打不开') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
+    }
+    /** 她用电脑：驱动在不在跑，和她最近做的几个动作（不含她输入的文字）。 */
+    function ComputerDesktop(desktop, zone) {
+      var recent = list(desktop.recent)
+      var label = desktop.backend === 'official'
+        ? (desktop.running ? ' · 官方电脑使用运行中' : ' · 官方电脑使用未就绪')
+        : desktop.backend === 'starting'
+          ? ' · 官方电脑使用启动中'
+          : desktop.running ? ' · 驱动运行中' : ' · 还没开始用'
+      return h('div', { key: 'desktop', style: { marginTop: 8 } },
+        h('div', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, label)),
+        recent.map(function (a, i) { return h('div', { key: i, className: a.ok ? 'dw-muted' : 'dw-bad' }, clock(a.at, zone) + ' ' + a.action + (a.app ? ' · ' + a.app : '') + (a.ok ? '' : ' · 没做成')) }))
+    }
+    function ComputerCategory(category) {
+      var operations = list(category.operations)
+      return h('div', { key: category.name, style: { marginTop: 8 } },
+        h('div', null, h('b', null, category.name), h('span', { className: 'dw-muted' }, category.guide ? ' · 我写了说明' : ' · 还没写说明')),
+        operations.length ? operations.map(function (p) { return h('div', { key: p.name, className: p.last && !p.last.ok ? 'dw-bad' : 'dw-muted' }, p.name + ' · ' + p.description + (p.onAlarm ? '（闹钟前）' : '') + (p.last ? (p.last.ok ? ' · 最近成功' : ' · 最近失败：' + (p.last.detail || '')) : '')) }) : h('div', { className: 'dw-muted' }, '这一类还没有操作'))
+    }
+    function Balcony(props) {
+      var b = props.balcony, saved = props.port || 0
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var portState = useState(saved ? String(saved) : '3210'), port = portState[0], setPort = portState[1]
+      var lastPort = useRef(saved ? String(saved) : '3210')
+      useEffect(function () {
+        var next = saved ? String(saved) : '3210'
+        if (next && next !== lastPort.current) {
+          if (port === lastPort.current || port === '3210') setPort(next)
+          lastPort.current = next
+        }
+      }, [saved])
+      function setBridgePort(nextPort) {
+        var num = Number(nextPort)
+        if (!Number.isInteger(num) || num < 0 || num > 65535) { setMsg('端口必须是 0 到 65535 之间的整数'); return }
+        setBusy(true); setMsg('')
+        post('bridge', { port: num }).then(function () {
+          setMsg(num === 0 ? '阳台已关闭' : props.running ? '已切到端口 ' + num : '已保存端口 ' + num + '（世界启动后生效）')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      function copyLine() {
+        if (!navigator.clipboard) { setMsg('这个浏览器不给复制，请从本机阳台口令文件查看'); return }
+        setBusy(true); setMsg('')
+        post('bridge/line', {}).then(function (res) {
+          var line = res && res.line
+          if (!line) { setMsg('这条命令还没生出来'); return }
+          return navigator.clipboard.writeText(line).then(function () { setMsg('命令已复制') }, function () { setMsg('复制失败，请从本机阳台口令文件查看') })
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h(Card, { title: '阳台', delay: 250 }, [
+        b ? h('div', { key: 'st' }, [
+          h('div', { key: 'l', className: 'dw-muted' },
+            h('span', { className: b.serving ? 'dw-ok' : 'dw-muted' }, b.serving ? '● 阳台开着 ' + (b.url || '') : '● 阳台关着'),
+            ' · ' + ((b.lines || 0) ? '连着 ' + b.lines + ' 条线' : '还没人敲门')
+              + ' · 收了 ' + (b.received || 0) + ' 句、回了 ' + (b.relayed || 0) + ' 句、我开口 ' + (b.spoken || 0) + ' 次'),
+          b.lastError ? h('div', { key: 'e', className: 'dw-bad' }, ' · ' + b.lastError) : null,
+          h('div', { key: 'c', className: 'dw-muted', style: { wordBreak: 'break-all', fontSize: 12 } }, b.line || ''),
+        ]) : h('div', { key: 'off', className: 'dw-muted' }, saved ? '阳台：已保存端口 ' + saved + (props.running ? '（尚未监听）' : '（世界启动后生效）') : '阳台：关着'),
+        h('div', { key: 'ctrl', className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } }, [
+          h('input', { key: 'p', type: 'number', min: 1, max: 65535, 'aria-label': '阳台端口', value: port, disabled: busy, style: { width: 100 }, onChange: function (e) { setPort(e.target.value) } }),
+          h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(port || 3210) } }, saved ? '切换端口' : '开这条线'),
+          b ? h('button', { key: 'cp', className: 'dw-btn', disabled: busy, onClick: copyLine }, '复制这条命令') : null,
+          saved || b ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { setBridgePort(0) } }, '关掉这条线') : null,
+        ]),
+        h(Status, { key: 'msg', msg: msg }),
+      ])
+    }
+    /**
+     * 小屋的天气由你来定，她 look 时看得到，刚变的那几个小时会在「别处的动静」里说一次。下雨时菜圃不用浇，晾着的衣服
+     * 会淋湿，雨停了才开始干。
+     */
+    function Weather(props) {
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var now = props.now || 'sunny'
+      function choose(next) {
+        if (next === now) return
+        setBusy(true); setMsg('')
+        post('cottage/weather', { weather: next }).then(function () { props.refresh() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
+      }
+      return h('div', { className: 'dw-setting' },
+        h('span', null, h('b', null, '天气'), h('span', { className: 'dw-muted' }, ' · 你来定，我看得到')),
+        h('span', { className: 'dw-seg', role: 'group', 'aria-label': '小屋的天气' }, [['sunny', '晴'], ['cloudy', '阴'], ['rain', '雨']].map(function (option) {
+          return h('button', { key: option[0], className: now === option[0] ? 'on' : '', disabled: busy, 'aria-pressed': now === option[0], onClick: function () { choose(option[0]) } }, option[1])
+        })),
+        h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, '下雨时菜圃不用浇，晾着的衣服会淋湿，雨停了才开始干。'),
+        h(Status, { msg: msg }))
+    }
+    /**
+     * 她的小屋：另装的一个包（dsh-world-room），装进 profile 后在这个世界自己的前缀下打开，可以全屏看。
+     * 没装、或装的版本和这一版插件对不上时，这里只给说明和安装按钮；room 为 null 是旧快照，按没装算。
+     */
+    function Room(props) {
+      var room = props.room
+      var frame = useRef(null)
+      var releaseFrame = useRef(null), presence = useRef({ client: null, lastAt: -Infinity, sequence: 0 })
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      function activity(event) {
+        if (!(event.nativeEvent || event).isTrusted || document.visibilityState !== 'visible') return
+        var current = presence.current, now = Date.now()
+        if (now - current.lastAt < 15000) return
+        if (!current.client) current.client = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
+        current.lastAt = now
+        post('room/activity', { client: current.client, sequence: ++current.sequence, active: true }).catch(function () {})
+      }
+      function detachFrame() {
+        if (releaseFrame.current) releaseFrame.current()
+        releaseFrame.current = null
+      }
+      function watchFrame() {
+        detachFrame()
+        var child = frame.current && frame.current.contentDocument
+        if (!child) return
+        child.addEventListener('pointerdown', activity)
+        child.addEventListener('keydown', activity)
+        child.addEventListener('wheel', activity, { passive: true })
+        releaseFrame.current = function () {
+          child.removeEventListener('pointerdown', activity)
+          child.removeEventListener('keydown', activity)
+          child.removeEventListener('wheel', activity)
+        }
+      }
+      useEffect(function () {
+        function leave() {
+          var current = presence.current
+          if (!current.client || current.lastAt === -Infinity) return
+          current.lastAt = -Infinity
+          postTo(prefix + '/console/', 'room/activity', { client: current.client, sequence: ++current.sequence, active: false }, true).catch(function () {})
+        }
+        function onVisibility() { if (document.visibilityState !== 'visible') leave() }
+        document.addEventListener('visibilitychange', onVisibility)
+        window.addEventListener('pagehide', leave)
+        return function () {
+          detachFrame()
+          leave()
+          document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('pagehide', leave)
+        }
+      }, [])
+      function full() { var el = frame.current; if (el && el.requestFullscreen) el.requestFullscreen() }
+      function install() {
+        setBusy(true); setMsg(''); setConfirmUninstall(false)
+        post('room/install', {}).then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
+      }
+      function uninstall() {
+        setBusy(true); setMsg(''); setConfirmUninstall(false)
+        post('room/uninstall', {}).then(function () { setMsg('已卸载小屋。'); props.refresh(); notifyLaunchChange() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
+      }
+      var uninstallConfirm = confirmUninstall ? h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } },
+        h('span', { className: 'dw-bad' }, '卸载会从当前 profile 移除 dsh-world-room（所有世界共用），并关闭「我住进小屋」，不影响记忆与人设。确定卸载？'),
+        h('button', { className: 'dw-btn primary', disabled: busy, onClick: uninstall }, busy ? '正在卸载…' : '确认卸载'),
+        h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')) : null
+      if (!room || !room.current) {
+        var update = room && room.installed
+        return h('div', { className: 'dw-pane' },
+          h('div', null, update
+            ? '装着的小屋是 ' + room.version + '，这一版插件要 ' + room.wanted + '，更新后才能打开。'
+            : '小屋是另装的一部分：我的房间画成一间三渲二的小屋，我做事、休息、闲逛都在里面。约 10 MB，装进当前 profile，装一次所有世界都能用；不装也不影响别的功能。'),
+          room && room.error ? h('div', { className: 'dw-bad' }, room.error) : null,
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在处理…' : update ? '更新小屋' : '安装小屋'),
+            update ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true); setMsg('') } }, '卸载小屋') : null),
+          uninstallConfirm,
+          h(Status, { msg: msg }))
+      }
+      return h('div', { className: 'dw-pane', onPointerDown: activity, onKeyDown: activity },
+        h('iframe', { ref: frame, onLoad: watchFrame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
+        h('div', { className: 'dw-setting' },
+          h('button', { className: 'dw-btn', onClick: full }, '全屏'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true); setMsg('') } }, '卸载小屋'),
+          h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
+        uninstallConfirm,
+        h(Status, { msg: msg }),
+        h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
+        room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
+    }
+
+    var PHONE_REPO = 'https://github.com/lin12318nnn/dsh-an-shore'
+    var PHONE_APK = 'https://www.npmjs.com/package/an-shore-apk'
+    function Phone(props) {
+      var id = props.worldId || 'default'
+      var copyState = useState(''), copyMsg = copyState[0], setCopyMsg = copyState[1]
+      var yaml = [
+        '- id: dsh-an-shore',
+        '  name: dsh-an-shore',
+        '  config:',
+        '    worldId: ' + id,
+        '    host: 0.0.0.0',
+        '    port: 8899',
+        "    secret: '请换成至少16位随机口令'",
+        '    allowRemoteManagement: false',
+      ].join('\n')
+      function copyYaml() {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(yaml).then(function () { setCopyMsg('已复制配置示例。') }, function () { setCopyMsg('复制失败，请手动复制下方配置。') })
+        } else {
+          setCopyMsg('当前环境不支持自动复制，请手动复制下方配置。')
+        }
+      }
+      return h('div', { className: 'dw-pane' },
+        h(Card, { title: '岸 · 潮生（独立手机端插件）' },
+          h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机浏览器聊天、看小屋、写手账、查看世界状态与 108 景出游。'),
+          h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
+            h('a', { className: 'dw-btn primary', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
+            h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
+          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '安装与接入步骤：'),
+          h('ol', { className: 'dw-steps' },
+            h('li', null, '克隆 ', h('code', null, PHONE_REPO), ' 并运行 ', h('code', null, 'npm pack'), '，把生成的 ', h('code', null, 'dsh-an-shore-*.tgz'), ' 装入当前 DSH profile。'),
+            h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，并在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机口令）后完整重启 DSH。'),
+            h('li', null, '同一局域网下用手机浏览器打开 ', h('code', null, 'http://<电脑局域网IP>:8899/an/<secret>/chat'), '（含口令的地址等同凭证，勿公开或直接暴露公网）。')),
+          h('pre', { className: 'dw-preview', style: { marginTop: 8 } }, yaml),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', type: 'button', onClick: copyYaml }, '复制配置示例'),
+            h(Status, { msg: copyMsg }))))
+    }
+    return {
+      tabs: function () {
+        return [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC']]
+      },
+      overviewCards: function (snap, props) {
+        return [
+          snap.modules ? h(Modules, { key: 'modules', modules: snap.modules, running: snap.running, onSaved: props.refresh }) : null,
+          h(Balcony, { key: 'balcony', balcony: snap.balcony, port: snap.balconyPort, running: snap.running, onSaved: props.refresh }),
+        ]
+      },
+      renderTab: function (tab, ctx) {
+        var snap = ctx.snap, name = ctx.name, inbox = snap.modules && snap.modules.inbox
+        if (tab === 'room') return h(Room, { name: name, room: snap.room, refresh: ctx.refresh })
+        if (tab === 'qq') return h('div', { className: 'dw-pane' }, snap.native ? h(Qq, { native: snap.native, onSaved: ctx.refresh }) : h(Card, { title: 'QQ' }, h('div', { className: 'dw-muted' }, 'QQ 通道未开启，请在概览的「接入」中检查配置和开关。')))
+        if (tab === 'wechat') return h('div', { className: 'dw-pane' }, snap.wechat ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: ctx.refresh }) : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。')))
+        if (tab === 'phone') return h(Phone, { worldId: snap.worldId })
+        if (tab === 'computer') return h('div', { className: 'dw-pane' }, snap.computer ? h(Computer, { computer: snap.computer, zone: snap.timeZone }) : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')))
+        if (tab === 'inbox' && inbox) return h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: ctx.refresh }))
+        return null
+      },
+      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Balcony: Balcony },
+    }
+  }
+
+  function loadCottageView(worldId) {
+    return fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' }).then(function (response) {
+      if (!response.ok) throw new Error('读取世界状态失败（HTTP ' + response.status + '）')
+      return response.json()
+    })
+  }
+  async function sendCottagePrompt(binding, worldId, text, canSend) {
+    var view = await loadCottageView(worldId)
+    if (!canSend()) throw new Error('页面已切换或关闭，消息未发送')
+    if (!view.running || !view.homeSessionId || view.homeSessionId !== binding.sessionId) throw new Error('家会话已变更或未就绪，消息未发送')
+    var result = await binding.session.prompt([{ type: 'text', text: text }], 'queue')
+    if (!result.ok) throw new Error(result.error && result.error.message || '宿主未确认收到消息')
+  }
+  function cottageTranscript(entries) {
+    var messages = []
+    for (var i = entries.length - 1; i >= 0 && messages.length < 8; i--) {
+      var entry = entries[i]
+      if (entry.type !== 'event') continue
+      var e = entry.event, data = e.data, text, role
+      if (e.type === 'user/message' && data.source.kind === 'user') { role = 'user'; text = data.content }
+      else if (e.type === 'assistant/message') { role = 'assistant'; text = data.message.content }
+      else continue
+      text = text.filter(function (part) { return part.type === 'text' }).map(function (part) { return part.text }).join('')
+      if (text.trim()) messages.push({ seq: e.seq, role: role, text: text })
+    }
+    return messages.reverse()
+  }
+
+  function cottageUI(react, sessions) {
+    var h = react.createElement, useState = react.useState, useRef = react.useRef, useEffect = react.useEffect
+    var CSS = [
+      '.dw-cottage-launch{display:inline-flex;flex:none;gap:5px;align-items:center;white-space:nowrap}',
+      '.dw-cottage-launch>button{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,currentColor);border-radius:999px;background:var(--dsw-alias-border-l1,transparent);color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;transition:background-color .15s ease,color .15s ease}',
+      '.dw-cottage-launch>button svg{width:13px;height:13px;flex:none}',
+      '@media(hover:hover){.dw-cottage-launch>button:hover{background:var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 8%,transparent));color:var(--dsw-alias-label-primary,inherit)}}',
+      '.dw-cottage-launch>button:active{background:var(--dsw-alias-interactive-bg-active,color-mix(in srgb,currentColor 12%,transparent))}',
+      '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
+      '@media(prefers-reduced-motion:reduce){.dw-cottage-launch>button{transition:none}}',
+      '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
+      '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;min-height:0;border:0}.dw-memory-status{margin:1em}',
+      '.dw-memory-chat{position:absolute;left:16px;bottom:84px;width:min(340px,calc(100% - 24px));color:#f0edff}',
+      '.dw-memory-chat .dw-cottage-chat{width:100%;gap:6px;padding:9px 10px;background:#18182be3;border-color:#bbb1ff42;box-shadow:0 5px 20px #110b2540;backdrop-filter:blur(8px)}',
+      '.dw-memory-chat .dw-cottage-transcript{max-height:min(10vh,80px)}.dw-memory-chat .dw-cottage-transcript .user{background:#373153}',
+      '@media(max-width:1180px){.dw-memory-chat{bottom:104px}}@media(max-width:600px){.dw-memory-chat{left:12px;bottom:118px}}',
+      '.dw-memory-chat .dw-cottage-compose textarea{background:#131326}.dw-memory-chat .dw-cottage-compose button:not(:disabled){background:#c4b9fa;color:#24203f}.dw-memory-chat .dw-cottage-compose button:not(:disabled):hover{background:#dbd2ff}',
+      '.dw-cottage button,.dw-cottage select{font:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer}',
+      '.dw-cottage button:disabled{opacity:.48;cursor:default}',
+      '.dw-cottage{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;overflow:auto;',
+      'color:#f5ede3;background:radial-gradient(ellipse at 70% 20%,#4e4142,#282433 58%,#171b28);font:14px/1.5 system-ui,sans-serif}',
+      '.dw-cottage *, .dw-cottage-launch *{box-sizing:border-box}.dw-cottage::backdrop{background:#171b28}',
+      '.dw-cottage-scene{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}.dw-cottage-frame{position:relative;min-height:100%;isolation:isolate}',
+      '.dw-cottage-frame:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,#0d102548,transparent 30%,transparent 56%,#0d102582)}',
+      '.dw-cottage-ui{z-index:2;position:relative;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;min-height:100dvh;gap:16px;padding:clamp(10px,2.4vw,28px)}',
+      '.dw-cottage-top{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.dw-cottage-controls,.dw-cottage .dw-cottage-back,.dw-cottage-chat{pointer-events:auto;background:#171924ef;border:1px solid #e7cef63b;border-radius:12px;box-shadow:0 5px 20px #16132260}',
+      '.dw-cottage-back{min-height:34px}',
+      '.dw-cottage-controls{padding:10px 12px;max-width: min(320px, 72vw)}.dw-cottage-controls h2{font:600 17px/1.2 system-ui;margin:0 0 6px}.dw-cottage-controls p,.dw-cottage-chat p{margin:0}',
+      '.dw-cottage-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.dw-cottage-controls select{max-width:150px;color-scheme:dark}.dw-cottage button:not(:disabled):hover{background:#3d3549}',
+      '.dw-cottage button:focus-visible,.dw-cottage select:focus-visible,.dw-cottage textarea:focus-visible{outline:2px solid #f3bb93;outline-offset:3px}',
+      '.dw-cottage-chat{align-self:center;width:min(620px,100%);padding:10px 12px;display:grid;gap:8px}.dw-cottage-chat label{font-weight:600}',
+      '.dw-cottage-transcript{display:flex;flex-direction:column;gap:6px;max-height:min(23vh,200px);overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.dw-cottage-transcript p{padding:6px 9px;background:#211f32;border-radius:8px;max-width:90%}.dw-cottage-transcript .user{align-self:flex-end;background:#42334f}',
+      '.dw-cottage-empty{color:#dcccd9}.dw-cottage-alert{color:#ffc4b8;white-space:pre-wrap;overflow-wrap:anywhere}.dw-cottage-compose{display:flex;align-items:flex-end;gap:8px}',
+      '.dw-cottage-compose textarea{min-width:0;flex:1;resize:vertical;max-height:25vh;border:1px solid #e7cef646;border-radius:8px;background:#10203366;color:inherit;padding:7px 9px;font:inherit}',
+      '.dw-cottage-compose button:not(:disabled){background:#e8c19f;color:#332134}.dw-cottage-compose button:not(:disabled):hover{background:#ffe0c5}',
+      '@media(max-width:480px){.dw-cottage-ui{gap:12px}.dw-cottage-controls{max-width:66vw}.dw-cottage-back{white-space:normal}}',
+    ].join('')
+
+    function HomeChat(props) {
+      var homeId = props.homeId, bindingRef = useRef(null), sending = useRef(false), transcript = useRef(null)
+      var dataState = useState(null), data = dataState[0], setData = dataState[1]
+      var draftState = useState(''), draft = draftState[0], setDraft = draftState[1]
+      var sendState = useState(''), sendStatus = sendState[0], setSendStatus = sendState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      useEffect(function () {
+        if (!homeId) return
+        var alive = true, ref, offEvents, offSession
+        function failure(e) { if (alive) setData({ id: homeId, error: String(e.message || e) }) }
+        try { ref = sessions.retain(homeId, { source: 'dshWorldCottage' }) } catch (e) { failure(e); return }
+        ref.ready.then(function (binding) {
+          if (!alive) return
+          if (binding.sessionId !== homeId) throw new Error('无法打开当前世界的家会话')
+          bindingRef.current = binding
+          function refresh() {
+            var state = binding.session.getSnapshot()
+            setData({ id: homeId, running: state.running, error: state.openState === 'error' ? String(state.openError || '无法读取家会话') : '',
+              removed: state.removed, messages: cottageTranscript(binding.eventSource.getSnapshot().entries) })
+          }
+          offEvents = binding.eventSource.subscribe(refresh)
+          offSession = binding.session.subscribe(refresh)
+          refresh()
+        }).catch(failure)
+        return function () { alive = false; bindingRef.current = null; if (offEvents) offEvents(); if (offSession) offSession(); ref.release() }
+      }, [homeId])
+      var current = data && data.id === homeId ? data : null
+      var messages = current && current.messages || []
+      var last = messages.length ? messages[messages.length - 1].seq : 0
+      useEffect(function () { if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight }, [homeId, last])
+      var ready = !!(homeId && current && !current.removed && !current.error && bindingRef.current && bindingRef.current.sessionId === homeId)
+      async function send(event) {
+        event.preventDefault()
+        var text = draft.trim(), binding = bindingRef.current, dialog = event.currentTarget.closest('dialog')
+        if (!text || !ready || sending.current || !binding || binding.sessionId !== homeId) return
+        sending.current = true; setBusy(true); setSendStatus('')
+        try {
+          await sendCottagePrompt(binding, props.worldId, text, function () { return !!dialog && dialog.open && bindingRef.current === binding })
+          if (bindingRef.current === binding) { setDraft(''); setSendStatus('已送到家') }
+        } catch (e) { setSendStatus('发送未确认：' + (e.message || e)) }
+        finally { sending.current = false; setBusy(false) }
+      }
+      return h('form', { className: 'dw-cottage-chat', onSubmit: send },
+        h('label', { htmlFor: 'dw-cottage-message' }, '和家里说话', current && current.running ? ' · 正在回复' : ''),
+        messages.length ? h('div', { className: 'dw-cottage-transcript', ref: transcript, role: 'log', 'aria-label': '家会话近期消息' }, messages.map(function (m) {
+          return h('p', { className: m.role, key: m.seq }, h('b', null, m.role === 'user' ? '你：' : (props.name || '她') + '：'), m.text)
+        })) : h('p', { className: 'dw-cottage-empty' }, props.waiting || (!homeId ? '家会话还没就绪。' : current && !current.error ? '还没有可以显示的消息。' : current ? '家会话不可用。' : '正在打开家会话…')),
+        h('div', { className: 'dw-cottage-compose' },
+          h('textarea', { id: 'dw-cottage-message', rows: props.compact ? 1 : 2, maxLength: 12000, value: draft, readOnly: busy, placeholder: '只发送到这个世界的「家」', onChange: function (e) { setDraft(e.target.value) },
+            onKeyDown: function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !(e.nativeEvent || e).isComposing) send(e) } }),
+          h('button', { type: 'submit', disabled: !ready || !draft.trim() || busy }, busy ? '发送中…' : '发送')),
+        current && current.error ? h('p', { className: 'dw-cottage-alert', role: 'alert' }, current.error) : null,
+        sendStatus ? h('p', { role: 'status', className: sendStatus === '已送到家' ? 'dw-cottage-empty' : 'dw-cottage-alert' }, sendStatus) : null)
+    }
+
+    function useCottageView(worldId) {
+      var viewState = useState(null), view = viewState[0], setView = viewState[1]
+      var errorState = useState(''), error = errorState[0], setError = errorState[1]
+      var reload = useRef(null)
+      useEffect(function () {
+        var alive = true, inFlight = false
+        function load() {
+          if (inFlight) return
+          inFlight = true
+          loadCottageView(worldId).then(function (next) { if (alive) { setView(next); setError('') } }, function (e) {
+            if (alive) { setView(null); setError(String(e.message || e)) }
+          }).finally(function () { inFlight = false })
+        }
+        reload.current = load; load()
+        var timer = setInterval(function () { if (document.visibilityState === 'visible') load() }, 8000)
+        return function () { alive = false; clearInterval(timer); reload.current = null }
+      }, [worldId])
+      return { view: view, error: error, reload: function () { if (reload.current) reload.current() } }
+    }
+
+    function CottageWorld(props) {
+      var state = useCottageView(props.worldId), view = state.view, error = state.error
+      var name = (view && view.name) || '', status = view && view.status
+      var statusText = error || (!view ? '正在读取小屋…' : !view.running ? '世界未运行' : !view.homeSessionId ? '正在等待家会话' : status === 'running' ? '正在做事' : status === 'idle' ? '在家 · 空闲' : '在家 · 休息')
+      return h('div', { className: 'dw-cottage-frame' },
+        view && view.roomReady ? h('iframe', { className: 'dw-cottage-scene', src: worldsPath + '/' + encodeURIComponent(props.worldId) + '/room/', title: '小屋场景' }) : null,
+        h('div', { className: 'dw-cottage-ui' },
+          props.top(name, statusText, state.reload),
+          h(HomeChat, { worldId: props.worldId, homeId: !error && view && view.running ? view.homeSessionId : null, name: name })))
+    }
+
+    function CottageWindow(props) {
+      var self = useRef(null)
+      var selectedState = useState(''), selected = selectedState[0], select = selectedState[1]
+      var listState = useState(null), ids = listState[0], setIds = listState[1]
+      var errorState = useState(''), error = errorState[0], setError = errorState[1]
+      useEffect(function () {
+        var alive = true
+        self.current.showModal()
+        loadWorldSelection().then(function (worlds) { if (alive) { setIds(worlds.ids); select(initialWorld(worlds)) } }, function (e) {
+          if (alive) setError(String(e.message || e))
+        })
+        return function () { alive = false }
+      }, [])
+      function top(name, status, refresh) {
+        return h('div', { className: 'dw-cottage-top' },
+          h('section', { className: 'dw-cottage-controls', 'aria-label': '小控制台' },
+            h('h2', { id: 'dw-cottage-title' }, name ? name + '的小屋' : '小屋'),
+            h('div', { className: 'dw-cottage-status' }, h('p', { role: 'status' }, status),
+              ids && ids.length > 1 ? h('select', { 'aria-label': '小屋所属世界', value: selected, onChange: function (e) { select(e.target.value) } }, ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
+              refresh ? h('button', { type: 'button', onClick: refresh }, '刷新') : null)),
+          h('button', { type: 'button', className: 'dw-cottage-back', autoFocus: true, onClick: function () { self.current.close() } }, '返回标准模式'))
+      }
+      return h('dialog', { className: 'dw-cottage', ref: self, 'aria-labelledby': 'dw-cottage-title', onClose: props.close },
+        selected ? h(CottageWorld, { key: selected, worldId: selected, top: top }) : h('div', { className: 'dw-cottage-ui' }, top('', error || (ids ? '没有已加载的世界' : '正在加载世界…'))))
+    }
+
+    function MemoryChat(props) {
+      var state = useCottageView(props.worldId), view = state.view
+      return h('footer', { className: 'dw-memory-chat' },
+        h(HomeChat, { worldId: props.worldId, homeId: !state.error && view && view.running ? view.homeSessionId : null,
+          name: view && view.name, compact: true, waiting: state.error || (view && !view.running ? '世界未运行，启动后可发送到家。' : '') }))
+    }
+
+    function MemoryWindow(props) {
+      var dialog = useRef(null), frame = useRef(null), detach = useRef(null)
+      var world = useState(null), selection = world[0], setWorld = world[1]
+      var failure = useState(''), error = failure[0], setError = failure[1]
+      function close() { if (dialog.current) dialog.current.close() }
+      function watchFrame() {
+        if (detach.current) detach.current()
+        var doc = frame.current && frame.current.contentDocument
+        if (!doc) return
+        var back = doc.getElementById('starmapReturn')
+        function esc(e) { if (e.key === 'Escape') { e.preventDefault(); close() } }
+        if (back) { back.addEventListener('click', close); back.hidden = false }
+        doc.addEventListener('keydown', esc)
+        detach.current = function () {
+          if (back) back.removeEventListener('click', close)
+          doc.removeEventListener('keydown', esc)
+          detach.current = null
+        }
+      }
+      useEffect(function () {
+        var alive = true
+        if (!dialog.current.open) dialog.current.showModal()
+        loadWorldSelection().then(function (result) { if (alive) setWorld({ ids: result.ids, id: initialWorld(result) }) }, function (e) { if (alive) setError(String(e.message || e)) })
+        return function () { alive = false; if (detach.current) detach.current() }
+      }, [])
+      return h('dialog', { className: 'dw-cottage dw-memory', ref: dialog, 'aria-label': '记忆星图', onClose: props.close },
+        h('header', { className: 'dw-memory-head' }, h('strong', null, '记忆星图'),
+          selection && selection.ids.length > 1 ? h('select', { value: selection.id, 'aria-label': '记忆所属世界', onChange: function (e) { setWorld({ ids: selection.ids, id: e.target.value }) } }, selection.ids.map(function (id) { return h('option', { key: id, value: id }, id) })) : null),
+        selection && selection.id ? h('iframe', { ref: frame, onLoad: watchFrame, key: selection.id, title: '世界记忆星图', sandbox: 'allow-scripts allow-same-origin', src: worldsPath + '/' + encodeURIComponent(selection.id) + '/memory-starmap/' })
+          : h('div', { className: 'dw-memory-status' }, h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在加载世界…')),
+            h('button', { type: 'button', onClick: close }, '返回标准模式')),
+        selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
+    }
+
+    return function CottageLaunch() {
+      var opened = useState(null), open = opened[0], setOpen = opened[1]
+      var visibleState = useState(true), visible = visibleState[0], setVisible = visibleState[1]
+      useEffect(function () {
+        var alive = true, seq = 0
+        function check() {
+          var id = ++seq
+          selectedWorldRunning().then(function (ok) {
+            if (alive && id === seq) setVisible(ok)
+          }, function () {
+            if (alive && id === seq) setVisible(false)
+          })
+        }
+        check()
+        var unsub = subscribeLaunchChange(check)
+        var onFocus = function () { check() }
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('focus', onFocus)
+        return function () {
+          alive = false
+          unsub()
+          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('focus', onFocus)
+        }
+      }, [])
+      function close() { setOpen(null) }
+      if (!visible && !open) return null
+      function entry(id, label, path) {
+        return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
+          h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
+            h('path', { d: path })), label)
+      }
+      return h('span', { className: 'dw-cottage-launch' },
+        entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4'),
+        entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4'),
+        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
+    }
+  }
+  async function selectedWorldRunning() {
+    var result = await loadWorldSelection()
+    var worldId = initialWorld(result)
+    if (!worldId) return false
+    var response = await fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' })
+    if (!response.ok) return false
+    var view = await response.json()
+    return !!(view && view.running === true)
+  }
+
+  function applyEcosystemSlots(ctx, react, require) {
+    var h = react.createElement
+    var CottageLaunch = cottageUI(react, ctx.sessions)
+    ;['conversation.hero.options', 'conversation.session.header.actions'].forEach(function (name) {
+      ctx.slots.inject(name, function () {
+        return ctx.slots.register({ name: name, id: 'dsh-world-cottage', order: -9 }, function () { return h(CottageLaunch) })
+      })
+    })
+    // On first launch the native hero options do not render until a workspace binds a Session.
+    // Keep just this empty-screen fallback beside the preset; if the shell changes, leave it alone.
+    ctx.slots.inject('shell.overlay', function () {
+      return ctx.slots.register({ name: 'shell.overlay', id: 'dsh-world-cottage-unbound' }, function ColdCottage() {
+        var anchorState = react.useState(null), anchor = anchorState[0], setAnchor = anchorState[1]
+        react.useEffect(function () {
+          function locate() {
+            setAnchor(document.querySelector('[data-conversation-content]:not([data-conversation-session]) [class$="_heroWorkspaceRow"]'))
+          }
+          locate()
+          var observer = new MutationObserver(locate)
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-session'] })
+          return function () { observer.disconnect() }
+        }, [])
+        return anchor ? require('react-dom').createPortal(h(CottageLaunch), anchor) : null
+      })
+    })
+  }

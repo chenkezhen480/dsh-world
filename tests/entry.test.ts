@@ -56,7 +56,7 @@ test('hostContract exposes named record wrappers on DSH 0.2 without dsh-session-
   ].join('\n'));
   const script = `
     import assert from 'node:assert/strict';
-    const hc = await import(${JSON.stringify(new URL('../src/hostContract.ts', import.meta.url).href)});
+    const hc = await import(${JSON.stringify(new URL('../packages/core/src/hostContract.ts', import.meta.url).href)});
     assert.equal(typeof hc.appendPluginRecord, 'function');
     assert.equal(typeof hc.pluginRecordOf, 'function');
     assert.deepEqual(hc.appendPluginRecord('S', 'T', { a: 1 }), { via: 'dsh-session', s: 'S', k: 'T', d: { a: 1 } });
@@ -83,7 +83,7 @@ test('hostContract resolves named record wrappers from dsh-session-store on DSH 
   ].join('\n'));
   const script = `
     import assert from 'node:assert/strict';
-    const hc = await import(${JSON.stringify(new URL('../src/hostContract.ts', import.meta.url).href)});
+    const hc = await import(${JSON.stringify(new URL('../packages/core/src/hostContract.ts', import.meta.url).href)});
     assert.deepEqual(hc.appendPluginRecord('S', 'T', { b: 2 }), { via: 'dsh-session-store', s: 'S', k: 'T', d: { b: 2 } });
     assert.deepEqual(hc.pluginRecordOf('E'), { via: 'dsh-session-store', e: 'E' });
   `;
@@ -103,6 +103,6 @@ test('hostContract refuses to degrade silently when neither session nor store pr
     '}',
   ].join('\n'));
   assert.throws(() => {
-    execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../src/hostContract.ts', import.meta.url).href], { stdio: 'pipe' });
+    execFileSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--loader', pathToFileURL(loader).href, '--input-type=module', '-e', 'await import(process.argv[1])', new URL('../packages/core/src/hostContract.ts', import.meta.url).href], { stdio: 'pipe' });
   }, /host session record helpers/);
 });

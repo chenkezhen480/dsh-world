@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { greetingText, isDaytime, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
-import { readAlarmMessages } from '../src/life/messages.ts';
-import { lifeTools } from '../src/life/tools.ts';
+import { greetingText, isDaytime, unplannedText, nextReview, reviewOf, formatDuration, nextLocalTime, resolveAlarmTime, wakeText } from 'dsh-world-core/internal/life/alarm';
+import { readAlarmMessages } from 'dsh-world-core/internal/life/messages';
+import { lifeTools } from 'dsh-world-core/internal/life/tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const now = new Date('2026-10-23T12:00:00.000Z');

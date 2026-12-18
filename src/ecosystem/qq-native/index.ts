@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { speakerIdentity, conversationKey, type SpeakerIdentity } from '../shared/identity.ts';
+import { speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome } from './home.ts';
@@ -15,10 +15,9 @@ import { createOutbox } from './outbox.ts';
 import { isSilentReply, planReply, stripHostNoise, type QqPart } from './replies.ts';
 import { quoteBelongsToConversation, type QqQuotedMessage } from './routing.ts';
 import type { NativePatch } from '../qq/route.ts';
-import { insideDir, reassembleOnChange, type InWorld } from '../../worldScope.ts';
-import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
-import type { ElsewhereSource } from '../../elsewhere.ts';
-import { createNativeBridge, type BridgeStatus, type NativeBridge } from './native-bridge.ts';
+import { insideDir, reassembleOnChange, type InWorld } from 'dsh-world-core/internal/worldScope';
+import { offerToolGroup, type ToolCatalog } from 'dsh-world-core/internal/toolCatalog';
+import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
 import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
@@ -145,6 +144,8 @@ function safeInboundFileName(rawName: string, messageId: string): string {
  * module depends on, written out here so the wiring does not lean on that file's type names.
  */
 interface QqIncoming {
+  /** A notice, not a platform message that can be quoted. */
+  notice?: true;
   kind: 'group' | 'private';
   groupId: string | null;
   userId: string;
@@ -183,13 +184,15 @@ export interface QqNativeConfig {
   mutedUntil: string;
   /** 她自己在「自己的时间」里开的那轮（闹钟、世界线），说完要不要把那段话推到 ownerQQ。默认推。 */
   forwardOwn: boolean;
+  /** 群里主人（显式配置的 ownerQQ）说话时不用 @ 也必接。默认关。 */
+  ownerAlwaysReply?: boolean;
+  /** 回复按句末标点拆成多条短消息发（屏蔽代码块与 URL，短句合并，上限 12 条）。默认关。 */
+  splitSentences?: boolean;
   /** 白名单号码的备注，只影响面板显示，不参与任何判定。 */
   aliases: Readonly<Record<string, string>>;
   /** Who shares her home session: `owner` keeps it for the owner's private chat, `none` gives every
    *  conversation its own, empty follows whatever the bridge's own setting says. */
   bindHomeSession: 'owner' | 'all' | 'none' | '';
-  /** 阳台：让这台机器上别的程序能跟家里说话的那条线。`port` 为 0 就整块不开。 */
-  bridge: { port: number; token: string; title: string; contextMessages: number };
   /** OneBot 客户端本地启动路径（可选，供控制台按钮拉起）。 */
   clientPath?: string;
   /** OneBot 客户端 WebUI 地址（可选，供控制台一键打开）。 */
@@ -208,6 +211,10 @@ export interface QqNativeStatus {
   autoReply: boolean;
   /** 她自己时间说的话推不推（false = 她歇着时不吵你）。 */
   forwardOwn: boolean;
+  /** 群里主人（ownerQQ）说话时不用 @ 也必接。 */
+  ownerAlwaysReply: boolean;
+  /** 回复按句末标点拆成多条短消息发。 */
+  splitSentences: boolean;
   /** 名单上每个人的备注，键是 QQ 号/群号；没备注的不在里头。 */
   aliases: Record<string, string>;
   conversations: number;
@@ -224,8 +231,6 @@ export interface QqNativeStatus {
   lastDroppedReason: 'ttl' | 'stop' | 'cancelled' | null;
   /** 发不出去、在队里等重试的条数。 */
   outbox: number;
-  /** 阳台那条线现在什么样（没开就是 null）。 */
-  bridge: BridgeStatus | null;
   /** 到了通道、但不在白名单里被挡下的条数。 */
   blocked: number;
   /** 最近一次被白名单挡下的时刻。 */
@@ -316,6 +321,7 @@ interface Gathered {
   who: string;
   images: QqImageSegment[];
   messageId: string;
+  quoteId?: string;
   quoted?: true;
   sentAt?: number;
   files?: Array<{ name: string; fileId: string; data?: Record<string, unknown> }>;
@@ -403,7 +409,6 @@ export function createQqNativeModule(deps: {
   const deferred = new Map<string, Gathered[]>();
   const recentBlocked: Array<{ kind: 'group' | 'private'; id: string; name: string; at: string }> = [];
   let client: QqTransport | undefined;
-  let nativeBridge: NativeBridge | undefined;
   let started = false;
   let stopped = false;
   /** 每次 `say` 一个号，只用来把同一条回复的几段日志串起来。 */
@@ -567,7 +572,7 @@ export function createQqNativeModule(deps: {
     autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
-    groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
+    groupKeywords?: string[]; forwardOwn?: boolean; ownerAlwaysReply?: boolean; splitSentences?: boolean; aliases?: Record<string, string>;
     wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string; webuiUrl?: string;
   };
   let overridesReadOnly = false;
@@ -578,7 +583,7 @@ export function createQqNativeModule(deps: {
       if (!record(value)) return false;
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
-      return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+      return ['autoReply', 'forwardOwn', 'ownerAlwaysReply', 'splitSentences'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
         && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
@@ -613,6 +618,8 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupTriggers === undefined ? {} : { groupTriggers: overrides.groupTriggers }),
       ...(overrides.groupKeywords === undefined ? {} : { groupKeywords: overrides.groupKeywords }),
       ...(overrides.forwardOwn === undefined ? {} : { forwardOwn: overrides.forwardOwn }),
+      ownerAlwaysReply: overrides.ownerAlwaysReply ?? base.ownerAlwaysReply ?? false,
+      splitSentences: overrides.splitSentences ?? base.splitSentences ?? false,
       ...(overrides.aliases === undefined ? {} : { aliases: overrides.aliases }),
       ...(overrides.wsUrl === undefined ? {} : { wsUrl: overrides.wsUrl }),
       ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
@@ -620,7 +627,6 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupTrigger === undefined ? {} : { groupTrigger: overrides.groupTrigger }),
       clientPath: overrides.clientPath ?? base.clientPath ?? '',
       webuiUrl: overrides.webuiUrl ?? base.webuiUrl ?? '',
-      bridge: overrides.bridge?.port === undefined ? base.bridge : { ...base.bridge, port: overrides.bridge.port },
     };
   };
   const mutedUntil = (config: QqNativeConfig): string | null => {
@@ -674,12 +680,23 @@ export function createQqNativeModule(deps: {
   });
 
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
-  async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource): Promise<boolean> {
+  async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource, quoteId = ''): Promise<boolean> {
     const destination = { kind, target, source };
-    const plan = planReply(text);
+    const config = settings();
+    const plan = planReply(text, { splitSentences: Boolean(config.splitSentences) });
     let confirmed = true;
     let attempted = false;
-    const messages = plan.messages.map(m => (Array.isArray(m) ? m.map(p => ({ ...p })) : m));
+    // [[quote]] 到这一步才知道要引用哪一条：她回的是这一批里最后那句。空 id 的 reply 段在这里补上，
+    // 那一轮没有来源消息（比如她自己开口）就把这个段去掉，不发一张只有引用的空消息。
+    const quote = String(quoteId ?? '').trim();
+    const resolveQuotes = (parts: QqPart[]): QqPart[] => parts.flatMap(part =>
+      part.type !== 'reply' || part.id
+        ? [part]
+        : quote ? [{ type: 'reply' as const, id: quote }] : [],
+    );
+    const messages = plan.messages
+      .map(m => (Array.isArray(m) ? resolveQuotes(m.map(p => ({ ...p }))) : m))
+      .filter(m => typeof m === 'string' || m.length > 0);
     const replacePlaceholder = (needle: string, replacement: string): boolean => {
       for (let i = 0; i < messages.length; i++) {
         const m = messages[i]!;
@@ -813,6 +830,8 @@ export function createQqNativeModule(deps: {
    */
   function directedAtHer(message: QqIncoming, config: QqNativeConfig): boolean {
     if (triggerForGroup(message.groupId ?? '', config) === 'all') return true;
+    const owner = config.ownerQQ.trim();
+    if (config.ownerAlwaysReply && owner && String(message.userId ?? '') === owner) return true;
     for (const segment of message.segments ?? []) {
       const data = segment?.data ?? {};
       if (segment?.type === 'at' && String(data.qq ?? '') === message.selfId) return true;
@@ -914,6 +933,7 @@ export function createQqNativeModule(deps: {
       }));
     batches.add(key, {
       text, identity, who: speakerName, images, messageId,
+      ...(!message.notice && messageId ? { quoteId: messageId } : {}),
       ...(files.length ? { files } : {}),
       ...(sentAt > 0 ? { sentAt } : {}),
       ...(message.segments ? { segments: message.segments } : {}),
@@ -1184,9 +1204,10 @@ export function createQqNativeModule(deps: {
       if (holdBatch(key, gathered, settings())) return;
       const kind = isGroup ? 'group' : 'private';
       const acknowledge = presence.acknowledge(kind, identity.conversationId);
+      const quoteSource = gathered.findLast(item => item.quoteId)?.quoteId;
       const reply = await home.ask(text, askIdentity, contexts.get(key) ?? [], images.length
-        ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client))
-        : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString());
+        ? () => admitQqImages(deps.ctx, images, client?.getImage?.bind(client), message => deps.logger.warn(message))
+        : undefined, gathered.some(item => item.quoted), sentAt === undefined ? undefined : new Date(sentAt).toISOString(), Boolean(quoteSource));
       asked = true;
       acknowledge();
       const words = stripHostNoise(reply.text);
@@ -1209,7 +1230,8 @@ export function createQqNativeModule(deps: {
       // 记过滤后的：复述的记录若回到上下文里，下一轮她更容易接着念。
       const herIdentity = speakerIdentity({ channel: 'qq', accountId: identity.accountId, speakerId: `qq:${identity.accountId}`, conversationId: identity.conversationId, conversationType: identity.conversationType });
       pushContext(key, { id: reply.id, occurredAt: new Date().toISOString(), text: words, identity: herIdentity }, config.contextMessages);
-      if (await say(kind, identity.conversationId, words, 'reply') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
+      // 她这一轮在回的是这一批里最后那句：[[quote]] 引用的就是它。
+      if (await say(kind, identity.conversationId, words, 'reply', quoteSource ?? '') && kind === 'private' && identity.conversationId === settings().ownerQQ) {
         deps.partnerSent?.(words, Date.now(), false);
       }
       presence.record({
@@ -1276,31 +1298,6 @@ export function createQqNativeModule(deps: {
       if (!turn.own || !turn.said || isSilentReply(turn.said) || !owner || !client || !config.forwardOwn || mutedUntil(config)) return;
       void say('private', owner, turn.said, 'own').catch(error => deps.logger.warn(`她自己的话没能推给主人：${errorText(error)}`));
     });
-  }
-
-  /**
-   * 阳台：给机器上别的程序留的一条线。
-   *
-   * 和 QQ 那条完全分开 —— 它是外面递话进来，不是 QQ 消息。一条线一间屋子（会话键里带着
-   * `qq-bridge`），所以它跟她别的会话互不打扰。口令落在世界目录（qq-bridge.json），
-   * 重启 DSH 对面那份配置不用改。
-   */
-  function startBridge(config: QqNativeConfig): void {
-    if (nativeBridge || !config.bridge.port) return;
-    nativeBridge = createNativeBridge({
-      ctx: deps.ctx,
-      worldId: deps.worldId,
-      session: identity => deps.home(identity),
-      inWorld: deps.inWorld,
-      config: () => {
-        const live = settings().bridge;
-        return { port: live.port, token: live.token, title: live.title, contextMessages: live.contextMessages };
-      },
-      worldDir: deps.stateFile ? dirname(deps.stateFile) : process.cwd(),
-      script: join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'qq-line.js'),
-      log: (message: string) => deps.logger.info(message),
-    });
-    void nativeBridge.start().catch((error: unknown) => deps.logger.error('阳台没能开起来', error));
   }
 
   let launchedPid = 0;
@@ -1377,9 +1374,10 @@ export function createQqNativeModule(deps: {
       allowGroupsIds: [...config.allowGroups],
       autoReply: config.autoReply,
       forwardOwn: config.forwardOwn,
+      ownerAlwaysReply: Boolean(config.ownerAlwaysReply),
+      splitSentences: Boolean(config.splitSentences),
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
-      bridge: nativeBridge?.status() ?? null,
       groupTrigger: config.groupTrigger,
       groupTriggers: { ...(config.groupTriggers ?? {}) },
       groupKeywords: [...(config.groupKeywords ?? [])],
@@ -1479,6 +1477,7 @@ export function createQqNativeModule(deps: {
           groupId: isGroup ? groupId : null,
           userId,
           messageId: messageId || `poke:${time || Date.now()}:${userId}`,
+          notice: true,
           selfId,
           time,
           text: '[戳了戳你]',
@@ -1584,22 +1583,36 @@ export function createQqNativeModule(deps: {
     status,
     launchClient,
     currentOwner: () => settings().ownerQQ,
-    bridgeLine: (): string => nativeBridge?.commandLine() ?? '',
+    cfcAvailable(target: string) {
+      const config = settings();
+      return !!target && target === config.ownerQQ && config.allowPrivate.includes(target)
+        && canDeliver({ kind: 'private', target, source: 'own' }) && client?.getState() === 'online';
+    },
+    async cfcSend(target: string, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'> {
+      const config = settings();
+      if (signal.aborted) return 'cancelled';
+      if (!target || target !== config.ownerQQ || !config.allowPrivate.includes(target) || !canDeliver({ kind: 'private', target, source: 'own' })
+        || client?.getState() !== 'online' || !text.trim() || [...text].length > 1800) return 'failed';
+      // This route is text-only; ambiguous OneBot outcomes must not reach the ordinary retry queue.
+      try {
+        const result = await sendNow({ kind: 'private', target, source: 'own', parts: [{ type: 'text', text }] });
+        return result ? 'sent' : 'unknown';
+      } catch (error) { return error instanceof OneBotApiError ? 'failed' : 'unknown'; }
+    },
     groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
       look: session => `${deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'qq') ? '先用 open_tool_group 打开 qq。' : ''}QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可`,
       news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
     } satisfies ElsewhereSource,
     /**
-     * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）、
-     * 阳台端口（当场关掉重开那条线，0 就是关）以及连接配置热更新。一次请求里给的几项一起生效。
+     * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）
+     * 以及连接配置热更新。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
       if (patch.mutedUntil !== undefined) overrides.mutedUntil = patch.mutedUntil;
       if (patch.allowPrivate !== undefined) overrides.allowPrivate = patch.allowPrivate;
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
-      if (patch.bridge) overrides.bridge = { port: patch.bridge.port };
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
       if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
@@ -1608,6 +1621,8 @@ export function createQqNativeModule(deps: {
       // 唤醒词整组换掉：面板一次交来全部词，空数组就是清空，回到只认 @ 和引用。
       if (patch.groupKeywords !== undefined) overrides.groupKeywords = patch.groupKeywords;
       if (patch.forwardOwn !== undefined) overrides.forwardOwn = patch.forwardOwn;
+      if (patch.ownerAlwaysReply !== undefined) overrides.ownerAlwaysReply = patch.ownerAlwaysReply;
+      if (patch.splitSentences !== undefined) overrides.splitSentences = patch.splitSentences;
       if (patch.aliases !== undefined) overrides.aliases = patch.aliases;
       if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;
@@ -1621,7 +1636,6 @@ export function createQqNativeModule(deps: {
         const nowAllowed = b.kind === 'group' ? next.allowGroups.includes(b.id) : next.allowPrivate.includes(b.id);
         if (nowAllowed) recentBlocked.splice(i, 1);
       }
-      if (patch.bridge) { nativeBridge?.stop(); nativeBridge = undefined; startBridge(next); }
       if (started && !stopped && (patch.wsUrl !== undefined || patch.accessToken !== undefined)) {
         void client?.stop();
         client = undefined;
@@ -1636,7 +1650,6 @@ export function createQqNativeModule(deps: {
       started = true;
       startClient(config);
       outbox.start();
-      startBridge(config);
       disposers.push(forwardOwnTurns());
       if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
     },
@@ -1651,7 +1664,6 @@ export function createQqNativeModule(deps: {
       batches.clear();
       outbox.stop();
       home.stop();
-      nativeBridge?.stop(); nativeBridge = undefined;
       void client?.stop();
       client = undefined;
       writeContextsNow();
