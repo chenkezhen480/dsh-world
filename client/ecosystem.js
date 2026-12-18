@@ -792,9 +792,17 @@ function createEcosystemConsole(c) {
       }, [])
       function full() { var el = frame.current; if (el && el.requestFullscreen) el.requestFullscreen() }
       function install() {
-        setBusy(true); setMsg('')
-        post('room/install', {}).then(function () { props.refresh() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
+        setBusy(true); setMsg(''); setConfirmUninstall(false)
+        post('room/install', {}).then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
       }
+      function uninstall() {
+        setBusy(true); setMsg(''); setConfirmUninstall(false)
+        post('room/uninstall', {}).then(function () { setMsg('已卸载小屋。'); props.refresh(); notifyLaunchChange() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
+      }
+      var uninstallConfirm = confirmUninstall ? h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } },
+        h('span', { className: 'dw-bad' }, '卸载会从当前 profile 移除 dsh-world-room（所有世界共用），并关闭「我住进小屋」，不影响记忆与人设。确定卸载？'),
+        h('button', { className: 'dw-btn primary', disabled: busy, onClick: uninstall }, busy ? '正在卸载…' : '确认卸载'),
+        h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')) : null
       if (!room || !room.current) {
         var update = room && room.installed
         return h('div', { className: 'dw-pane' },
@@ -802,12 +810,20 @@ function createEcosystemConsole(c) {
             ? '装着的小屋是 ' + room.version + '，这一版插件要 ' + room.wanted + '，更新后才能打开。'
             : '小屋是另装的一部分：我的房间画成一间三渲二的小屋，我做事、休息、闲逛都在里面。约 10 MB，装进当前 profile，装一次所有世界都能用；不装也不影响别的功能。'),
           room && room.error ? h('div', { className: 'dw-bad' }, room.error) : null,
-          h('div', null, h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在安装…' : update ? '更新小屋' : '安装小屋')),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn primary', disabled: busy, onClick: install }, busy ? '正在处理…' : update ? '更新小屋' : '安装小屋'),
+            update ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true); setMsg('') } }, '卸载小屋') : null),
+          uninstallConfirm,
           h(Status, { msg: msg }))
       }
       return h('div', { className: 'dw-pane', onPointerDown: activity, onKeyDown: activity },
         h('iframe', { ref: frame, onLoad: watchFrame, className: 'dw-room', src: prefix + '/room/', title: (props.name || '我') + '的小屋', allow: 'fullscreen' }),
-        h('div', null, h('button', { className: 'dw-btn', onClick: full }, '全屏'), h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
+        h('div', { className: 'dw-setting' },
+          h('button', { className: 'dw-btn', onClick: full }, '全屏'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true); setMsg('') } }, '卸载小屋'),
+          h('span', { className: 'dw-muted' }, ' 拖动转一转，滚轮缩放，点家具凑近看。')),
+        uninstallConfirm,
+        h(Status, { msg: msg }),
         h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
     }

@@ -1527,3 +1527,68 @@ test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore
   assert.match(phoneText, /https:\/\/github\.com\/lin12318nnn\/dsh-an-shore/);
   assert.match(phoneText, /worldId: whaledream/);
 });
+
+test('Room tab offers inline-confirmed 卸载小屋 button and posts to room/uninstall', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const states: unknown[] = [];
+  let hookIdx = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (init: unknown) => {
+      const idx = hookIdx++;
+      if (!(idx in states)) states[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [states[idx], (v: unknown) => { states[idx] = typeof v === 'function' ? (v as (old: unknown) => unknown)(states[idx]) : v; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  const posts: { url: string; body: unknown }[] = [];
+  let refreshed = 0;
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { body?: string }) => {
+      posts.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish') as { Room: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) {
+      for (const item of node) { const found = findButton(item, label); if (found) return found; }
+      return undefined;
+    }
+    const el = node as El;
+    if (el.type === 'button' && text(el.children) === label) return el;
+    if (typeof el.type === 'function') return findButton((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }), label);
+    return findButton(el.children, label);
+  };
+  const props = { name: '小鱼', room: { installed: true, current: true, version: '0.1.0', wanted: '^0.1.0' }, refresh: () => { refreshed++; } };
+  const renderRoom = () => { hookIdx = 0; return tested.Room(props); };
+
+  const initial = renderRoom();
+  const uninstallBtn = findButton(initial, '卸载小屋');
+  assert.ok(uninstallBtn, 'installed room should show 卸载小屋 button');
+  assert.equal(findButton(initial, '确认卸载'), undefined, 'confirmation should be hidden initially');
+
+  (uninstallBtn.props!.onClick as () => void)();
+  const confirming = renderRoom();
+  const confirmBtn = findButton(confirming, '确认卸载');
+  assert.ok(confirmBtn, 'clicking 卸载小屋 should show 确认卸载');
+  assert.ok(findButton(confirming, '取消'));
+
+  (confirmBtn.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/room/uninstall', body: {} }]);
+  assert.equal(refreshed, 1);
+});

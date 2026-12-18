@@ -83,6 +83,8 @@ export interface ConsoleActions {
   showComputer?(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
   installRoom?(): Promise<string | undefined>;
+  /** Uninstalls her room page from the profile and stops cottage; returns why it could not, or nothing. */
+  uninstallRoom?(): Promise<string | undefined>;
   /** Sets the weather at her cottage; returns why it cannot (invalid weather or not living there), or nothing. */
   setCottageWeather?(weather: unknown): string | undefined;
   /** Restarts the adapter the plugin manages; false when it does not manage one. */
@@ -275,6 +277,10 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/room/install': {
       if (!actions.installRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
       const refused = await actions.installRoom(); return refused ? bad(refused) : ok();
+    }
+    case '/console/room/uninstall': {
+      if (!actions.uninstallRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
+      const refused = await actions.uninstallRoom(); return refused ? bad(refused) : ok();
     }
     case '/console/cottage/weather': {
       if (!actions.setCottageWeather) return { status: 404, body: { error: '小屋扩展未启用' } };

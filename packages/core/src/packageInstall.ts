@@ -109,9 +109,21 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
   const lead = /^[A-Za-z]/.test(deps.label) ? ' ' : '', tail = /[A-Za-z]$/.test(deps.label) ? ' ' : '';
   const manual = `${lead}${deps.label}（${deps.name}）`;
   let installed = false, pending: Promise<boolean> | undefined;
-  async function install(): Promise<boolean> {
+  async function runProfileOp(
+    verb: '安装' | '卸载',
+    work: (env: {
+      host: HostInstaller;
+      context: ProfileContext & { profile: string };
+      options: Record<string, unknown>;
+      profileDir: string;
+      entry: string;
+      saved: { path: string; bytes: Buffer | undefined }[];
+      hadPrevious: boolean;
+    }) => Promise<boolean>,
+    skipIf?: () => boolean,
+  ): Promise<boolean> {
     const profile = deps.profile();
-    if (!profile || !isAbsolute(profile.dir) || !profile.packageManager?.command) throw new Error(`宿主未提供当前 profile 的包管理器，请手动安装${manual}`);
+    if (!profile || !isAbsolute(profile.dir) || !profile.packageManager?.command) throw new Error(`宿主未提供当前 profile 的包管理器，请手动${verb}${manual}`);
     const host = await (deps.loadHost ?? (() => hostInstaller(manual)))();
     return host.withFileLock(join(profile.dir, 'package.json'), async () => {
       deps.signal.throwIfAborted();
@@ -121,7 +133,7 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
       const probe = await host.runProfilePnpm(context, ['--version'], options);
       if (probe.exitCode !== 0 || probe.timedOut || probe.incompatible?.length) throw new Error(probe.output || '宿主包管理器当前不可用，请稍后重试');
       deps.signal.throwIfAborted();
-      if (deps.available()) return false;
+      if (skipIf?.()) return false;
       const saved = await Promise.all(['package.json', 'pnpm-lock.yaml'].map(async name => {
         const path = join(profile.dir, name);
         try { return { path, bytes: await readFile(path) }; }
@@ -144,16 +156,7 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
       try {
         const hadPrevious = await moveIfPresent(entry, previous);
         try {
-          deps.signal.throwIfAborted();
-          const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
-          deps.signal.throwIfAborted();
-          if (result.timedOut || result.incompatible?.length || (result.exitCode !== 0
-            && (!/\bERR_PNPM_IGNORED_BUILDS\b/.test(result.output) || !await registeredPeer(profileDir, entry, deps.name, range)))) {
-            throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
-          }
-          deps.signal.throwIfAborted();
-          if (!deps.available()) throw new Error(`${deps.label}${tail}安装后未就绪，请重试`);
-          installed = true; return true;
+          return await work({ host, context, options, profileDir, entry, saved, hadPrevious });
         } catch (error) {
           const rollback = await Promise.allSettled([
             ...saved.map(file => file.bytes === undefined ? rm(file.path, { force: true }) : host.writeFileAtomic(file.path, file.bytes, { mode: 0o600 })),
@@ -169,7 +172,7 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
           const failures = rollback.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
           if (failures.length) {
             keepBackup = true;
-            throw new AggregateError([error, ...failures], `${deps.label}安装失败，自动回滚未完成，暂存目录为 ${backup}`);
+            throw new AggregateError([error, ...failures], `${deps.label}${verb}失败，自动回滚未完成，暂存目录为 ${backup}`);
           }
           throw error;
         }
@@ -177,6 +180,47 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
         if (!keepBackup) await rm(backup, { force: true, recursive: true, maxRetries: 2 });
       }
     }, { signal: deps.signal });
+  }
+  async function install(): Promise<boolean> {
+    return runProfileOp('安装', async ({ host, context, options, profileDir, entry }) => {
+      deps.signal.throwIfAborted();
+      const result = await host.runProfilePnpm(context, ['add', `${deps.name}@${range}`, '--ignore-scripts', '--config.engine-strict=true'], options);
+      deps.signal.throwIfAborted();
+      if (result.timedOut || result.incompatible?.length || (result.exitCode !== 0
+        && (!/\bERR_PNPM_IGNORED_BUILDS\b/.test(result.output) || !await registeredPeer(profileDir, entry, deps.name, range)))) {
+        throw new Error(result.output || `${deps.label}${tail}安装失败，请检查网络和它的 Node 要求`);
+      }
+      deps.signal.throwIfAborted();
+      if (!deps.available()) throw new Error(`${deps.label}${tail}安装后未就绪，请重试`);
+      installed = true; return true;
+    }, deps.available);
+  }
+  async function uninstall(): Promise<boolean> {
+    return runProfileOp('卸载', async ({ host, context, options, saved, hadPrevious }) => {
+      deps.signal.throwIfAborted();
+      const manifestBytes = saved[0]?.bytes;
+      let declared = false;
+      if (manifestBytes) {
+        try {
+          const manifest = JSON.parse(manifestBytes.toString('utf8')) as Record<string, Record<string, unknown> | undefined>;
+          declared = ['dependencies', 'optionalDependencies', 'devDependencies'].some(field => Boolean(manifest[field] && Object.hasOwn(manifest[field]!, deps.name)));
+        } catch { declared = false; }
+      }
+      if (!declared && !hadPrevious) {
+        if (deps.available()) throw new Error(`${deps.label}${tail}不在当前 profile 中，无法从这里卸载`);
+        installed = false;
+        return false;
+      }
+      if (declared) {
+        const result = await host.runProfilePnpm(context, ['remove', deps.name, '--ignore-scripts'], options);
+        deps.signal.throwIfAborted();
+        if (result.timedOut || result.incompatible?.length || result.exitCode !== 0) {
+          throw new Error(result.output || `${deps.label}${tail}卸载失败，请稍后重试`);
+        }
+      }
+      installed = false;
+      return true;
+    });
   }
   return {
     needsRestart: () => installed,
@@ -187,6 +231,12 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
       if (pending) return pending;
       if (deps.available()) return installed;
       return pending = install().finally(() => { pending = undefined; });
+    },
+    /** Removes the optional package from the current profile; true when anything was removed. */
+    async uninstall(): Promise<boolean> {
+      deps.signal.throwIfAborted();
+      if (pending) throw new Error(`${deps.label}${tail}正在变更中，请稍候`);
+      return pending = uninstall().finally(() => { pending = undefined; });
     },
   };
 }

@@ -576,6 +576,20 @@ export function apply(ctx: Context, config: Config): void {
             catch (error) { const message = `小屋安装失败：${errorText(error)}`; faults.set('room-install', message); return message; }
             finally { core.invalidateConsole(); }
           },
+          uninstallRoom: async () => {
+            try {
+              if (power.cottageEnabled()) power.setModules({ cottage: false });
+              stopCottage();
+              await roomPackage.uninstall();
+              faults.clear('room-install');
+              faults.clear('cottage-module');
+              return undefined;
+            } catch (error) {
+              const message = `小屋卸载失败：${errorText(error)}`;
+              faults.set('room-install', message);
+              return message;
+            } finally { core.invalidateConsole(); }
+          },
           setCottageWeather: weather => {
             if (!isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}`;
             if (!cottage) return '我还没住进小屋（在「接入」里打开「我住进小屋」，世界要在运行）';

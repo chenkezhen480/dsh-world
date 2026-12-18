@@ -40,6 +40,7 @@ function fakeActions() {
     setCottageWeather: weather => { calls.push(`weather:${weather}`); return undefined; },
     showComputer: async () => { calls.push('show-computer'); return undefined; },
     installRoom: async () => { calls.push('install-room'); return undefined; },
+    uninstallRoom: async () => { calls.push('uninstall-room'); return undefined; },
     restartWechatAdapter: async () => { calls.push('adapter-restart'); return true; },
     setWechatSettings: next => { calls.push(`wechat:${JSON.stringify(next)}`); },
     setInboxSettings: settings => { calls.push(`inbox:${JSON.stringify(settings)}`); },
@@ -689,6 +690,19 @@ test('the room is installed only by a write from the console, and a failed insta
   const failed = await request('POST', true);
   assert.equal(failed.status, 400);
   assert.deepEqual(failed.body, { error: '小屋安装失败：网络不通' });
+});
+
+test('the room is uninstalled only by a write from the console, and a failed uninstall comes back in words', async () => {
+  const { actions, calls } = fakeActions();
+  const request = (method: string, write: boolean) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method, url: '/dsh-world/worlds/fish/console/room/uninstall', write, body: {} });
+  assert.equal((await request('POST', true)).status, 200);
+  assert.equal((await request('POST', false)).status, 403, 'not without the write header');
+  assert.equal((await request('GET', false)).status, 404, 'reading the console never uninstalls anything');
+  assert.deepEqual(calls, ['uninstall-room']);
+  actions.uninstallRoom = async () => '小屋卸载失败：文件被占用';
+  const failed = await request('POST', true);
+  assert.equal(failed.status, 400);
+  assert.deepEqual(failed.body, { error: '小屋卸载失败：文件被占用' });
 });
 
 test('the cottage weather is set by a write from the console, only to a weather the cottage knows', async () => {
