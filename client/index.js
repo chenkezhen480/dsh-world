@@ -1804,7 +1804,7 @@
       function power() {
         if (running && !window.confirm('停止后，我不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
         setBusy(true); setFail(null)
-        post(running ? 'stop' : 'start').then(function () { props.refresh() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
+        post(running ? 'stop' : 'start').then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
       }
       return h('div', { className: 'dw' },
         h('header', { className: 'dw-head' + (running ? ' dw-on' : '') },
@@ -2121,7 +2121,29 @@
 
     return function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
+      var visibleState = useState(true), visible = visibleState[0], setVisible = visibleState[1]
+      useEffect(function () {
+        var alive = true, seq = 0
+        function check() {
+          var id = ++seq
+          selectedWorldRunning().then(function (ok) {
+            if (alive && id === seq) setVisible(ok)
+          }, function () {
+            if (alive && id === seq) setVisible(false)
+          })
+        }
+        check()
+        var unsub = subscribeLaunchChange(check)
+        var onFocus = function () { check() }
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('focus', onFocus)
+        return function () {
+          alive = false
+          unsub()
+          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('focus', onFocus)
+        }
+      }, [])
       function close() { setOpen(null) }
+      if (!visible && !open) return null
       function entry(id, label, path) {
         return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
@@ -2157,12 +2179,33 @@
     var saved = readSavedWorld()
     return result.ids.indexOf(result.defaultWorldId) !== -1 ? result.defaultWorldId : result.ids.indexOf(saved) !== -1 ? saved : (result.ids[0] || '')
   }
+  var launchListeners = []
+  function notifyLaunchChange() {
+    for (var i = 0; i < launchListeners.length; i++) launchListeners[i]()
+  }
+  function subscribeLaunchChange(fn) {
+    launchListeners.push(fn)
+    return function () {
+      var idx = launchListeners.indexOf(fn)
+      if (idx !== -1) launchListeners.splice(idx, 1)
+    }
+  }
+  async function selectedWorldRunning() {
+    var result = await loadWorldSelection()
+    var worldId = initialWorld(result)
+    if (!worldId) return false
+    var response = await fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' })
+    if (!response.ok) return false
+    var view = await response.json()
+    return !!(view && view.running === true)
+  }
   /** 记住上次选择的世界，关闭重开设置或重启 DSH 后默认打开它。 */
   async function saveWorldSelection(worldId) {
     writeSavedWorld(worldId)
     try {
       await fetch(worldsPath, { method: 'PUT', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId }) })
     } catch (e) {}
+    notifyLaunchChange()
   }
   /** 往 profile 的配置里加一个世界；宿主启动时才读配置，所以要重启后才出现。 */
   async function addWorld(worldId, companionName) {

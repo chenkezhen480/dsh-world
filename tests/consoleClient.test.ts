@@ -1346,3 +1346,81 @@ test('Health displays concrete VA-CfC live coordinates when cfc.state is present
   }));
   assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678/);
 });
+
+test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused and reappears when switched to a running world', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  let stateVals: unknown[] = [];
+  let hookIdx = 0;
+  let effectFn: (() => void | (() => void)) | undefined;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Element => ({ type, props, children }),
+    useState: (initial: unknown) => {
+      const i = hookIdx++;
+      if (!(i in stateVals)) stateVals[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [stateVals[i], (next: unknown) => { stateVals[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateVals[i]) : next; }];
+    },
+    useEffect: (fn: () => void | (() => void)) => { effectFn = fn; },
+    useRef: (current: unknown) => ({ current }),
+  };
+  let defaultWorldId = 'world-a';
+  const runningByWorld: Record<string, boolean> = { 'world-a': false, 'world-b': true };
+  const focusHandlers: Array<() => void> = [];
+  let plugin!: { apply(ctx: unknown): void };
+  runInNewContext(source, {
+    fetch: async (url: string) => {
+      if (url.startsWith('/dsh-world/worlds?')) {
+        return { ok: true, json: async () => ({ worldIds: ['world-a', 'world-b'], nextOffset: null, defaultWorldId }) };
+      }
+      const match = /^\/dsh-world\/worlds\/([^/]+)\/console\/cottage-view$/.exec(url);
+      if (match) {
+        const id = decodeURIComponent(match[1]!);
+        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]) }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    window: {
+      addEventListener: (ev: string, fn: () => void) => { if (ev === 'focus') focusHandlers.push(fn); },
+      removeEventListener: () => {},
+      __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } },
+    },
+  });
+  let headerRender!: () => Element;
+  plugin.apply({
+    slots: {
+      inject: (_: string, load: () => void) => load(),
+      register: (meta: Record<string, unknown>, render: () => Element) => {
+        if (meta.name === 'conversation.session.header.actions') headerRender = render;
+        return () => {};
+      },
+    },
+  });
+  const renderLaunch = () => {
+    hookIdx = 0;
+    const node = headerRender();
+    return (node.type as (props: unknown) => Element | null)(node.props);
+  };
+  const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
+
+  // Initial render registers the effect; world-a is paused so buttons disappear once checked.
+  assert.ok(renderLaunch());
+  const cleanup = effectFn?.();
+  await flush();
+  assert.equal(renderLaunch(), null, 'paused selected world hides 小屋 and 记忆');
+
+  // Switching to a running world (or window focus after switch) restores both buttons.
+  defaultWorldId = 'world-b';
+  focusHandlers.forEach(fn => fn());
+  await flush();
+  const shown = renderLaunch();
+  assert.ok(shown, 'running selected world shows 小屋 and 记忆');
+  const labels = shown.children.filter(Boolean).slice(0, 2).map(child => (child as Element).children.at(-1));
+  assert.deepEqual(labels, ['小屋', '记忆']);
+
+  // Pausing world-b hides them again.
+  runningByWorld['world-b'] = false;
+  focusHandlers.forEach(fn => fn());
+  await flush();
+  assert.equal(renderLaunch(), null, 'pausing the active world hides 小屋 and 记忆 again');
+  if (typeof cleanup === 'function') cleanup();
+});
