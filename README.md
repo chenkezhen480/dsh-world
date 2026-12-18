@@ -178,6 +178,16 @@ listen:
 
 音源仅从房间或配置的 `musicDir` 读取，报告保存在世界目录的 `senses/listen_song/`。分析脚本来自 #130，保留原许可。
 
+**可选的独立听歌后端**
+
+默认 `listen.adapter` 为 `builtin`，沿用上面的内置工具和环境。只有已取得并自行安装可信的 `dsh-listen` 0.3.x 适配包，并且从 World 所在目录能导入 `dsh-listen/world`，才应选择独立后端。World 不安装这个包，也不要求开启独立歌架。若同时使用歌架，请在独立插件中设置 `registerTools: false`，避免全局同名工具绕过世界开关。
+
+在 World 插件配置中设置 `listen: { adapter: dsh-listen, offline: true }`，重新加载配置后在「健康」里开启。默认仅复用已有环境；缺包或检查失败时不开放工具，修正后重新检查。改回 `builtin` 即可恢复内置路径。
+
+- 明确允许下载后可设 `offline: false`。开启或重启已开启的世界时，适配器可能从 PyPI、Python 发行源和 Hugging Face 下载环境及模型。请预留磁盘空间。单独配置的 Demucs 仍需自行准备权重。
+- `listen.assets` 指向模型资源根目录。未指定 `listen.model` 时，适配器优先复用本地模型，找不到时选择轻量的 `tiny`。它可能漏字或听错歌词。需要更准确的转词可指定 `medium`（权重约 1.5 GB，另需运行环境，CPU 处理通常更慢）。可选 `tiny`、`base`、`small`、`medium`、`large-v3`。
+- 接口约定为 `createListenModule({ worldDir, roomDir, config, run? })`，返回 `probe()`、`tools()`、`stop()`。每个世界单独创建实例，检查成功后由原有家会话目录提供工具。关闭时适配器必须取消本世界的在途任务、拒绝旧引用并保留已下载资源。
+
 </details>
 
 ---

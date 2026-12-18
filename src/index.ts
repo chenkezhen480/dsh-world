@@ -146,7 +146,13 @@ export const Config = z.object({
       contextMessages: z.number().default(6),
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
-  listen: z.object({ python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string() }).description('听歌的本地分析环境和可选音乐目录'),
+  listen: z.object({
+    python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string(),
+    adapter: z.union([z.const('builtin'), z.const('dsh-listen')]).default('builtin').description('听歌后端，独立版需另行提供 dsh-listen/world'),
+    assets: z.string().description('独立版模型资源根目录'),
+    model: z.union([z.const('tiny'), z.const('base'), z.const('small'), z.const('medium'), z.const('large-v3')]).description('独立版转词模型，tiny 轻量，medium 约 1.5 GB'),
+    offline: z.boolean().default(true).description('独立版仅复用本地环境。关闭此项后，启用听歌可能下载 Python、依赖和模型'),
+  }).description('听歌的本地分析环境和可选音乐目录'),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有 dsh-world 的新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   wechatAdapter: z.object({ python: z.string(), config: z.string() }).description('随微信模块启动和停止 Windows 适配器；写上即视为允许它发送消息'),
   // The console and the bridge answer only this machine by name, plus these (a LAN address or domain behind a proxy).

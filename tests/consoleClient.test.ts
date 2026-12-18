@@ -1168,6 +1168,10 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
     env: { status: 'installing', stage: '正在下载向量模型', downloadedBytes: 50, totalBytes: 100, sharedDir: '/shared/cfc' },
   };
   const healthText = text(react.createElement(tested.Health as never, { faults: [], cfc: cfcInstalling, running: true }));
+  const listenHint = (listen: object) => text(react.createElement(tested.Health as never, { faults: [], listen, running: true }));
+  assert.doesNotMatch(listenHint({ enabled: false }), /tiny|medium/);
+  assert.match(listenHint({ adapter: 'dsh-listen', offline: true }), /仅复用已有环境/);
+  assert.match(listenHint({ adapter: 'dsh-listen', offline: false }), /可能下载.*tiny.*medium/);
   assert.match(healthText, /感官与表达/);
   assert.match(healthText, /VA-CfC/);
   assert.match(healthText, /50%/);

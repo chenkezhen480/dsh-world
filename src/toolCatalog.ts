@@ -77,6 +77,11 @@ export function createToolCatalog(ctx: Context) {
         const key = name as GroupName;
         const group = entry.groups.get(key);
         if (!group?.allowed()) throw new Error(`工具目录「${name}」当前不可用`);
+        if (key === 'listen_song' && !group.close) {
+          const registry = agent.ctx.tools as { registered?(name: string, scope: Agent): unknown };
+          const conflict = group.tools.find(tool => registry.registered?.(tool.name, agent));
+          if (conflict) throw new Error(`听歌工具 ${conflict.name} 已被注册。若启用了独立 dsh-listen，请将 registerTools 设为 false，保留 World 工具组。`);
+        }
         const alreadyOpen = group.close !== undefined;
         delete group.closeAtTurnEnd;
         group.close ??= registerTools(agent, group.tools, () => group.close !== undefined && group.allowed());

@@ -54,6 +54,43 @@ test('stopping while probing cancels it and cannot publish a stale tool group', 
   assert.equal(senses.status().running, false);
   assert.deepEqual(senses.tools(), []);
 });
+test('external listening loads on demand, stays offline by default and retries a missing adapter', async t => {
+  const f = await fixture(); t.after(f.close);
+  const faults = new Faults();
+  let enabled = false, loads = 0, instances = 0, offline: boolean | undefined;
+  const senses = createSenses({ ...f, faults, enabled: () => enabled, config: { adapter: 'dsh-listen' } }, async () => {
+    if (++loads === 1) throw new Error('missing adapter');
+    return { createListenModule(opts) {
+      instances++; offline = opts.config?.offline;
+      return createListenModule({ ...opts, run: async () => '' });
+    } };
+  });
+  await senses.start(); assert.equal(loads, 0);
+  enabled = true; await senses.start();
+  assert.match(faults.list().join(' '), /missing adapter/);
+  assert.deepEqual(senses.tools(), []);
+  const first = senses.start(); assert.equal(first, senses.start()); await first;
+  assert.equal(offline, true); assert.equal(instances, 1); assert.equal(loads, 2);
+  assert.ok(senses.status().running); assert.deepEqual(faults.list(), []);
+  senses.stop(); assert.deepEqual(senses.tools(), []);
+});
+
+test('a late external import cannot publish tools or clear a newer activation', async t => {
+  const f = await fixture(); t.after(f.close);
+  let release!: () => void, calls = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const senses = createSenses({ ...f, faults: new Faults(), enabled: () => true,
+    config: { adapter: 'dsh-listen', offline: false }, run: async () => '' }, async () => {
+    if (++calls === 1) await gate;
+    return { createListenModule(opts) { assert.equal(opts.config?.offline, false); return createListenModule(opts); } };
+  });
+  const slow = senses.start(); senses.stop(); await senses.start();
+  assert.ok(senses.status().running); const revision = senses.revision();
+  release(); await slow; assert.equal(senses.revision(), revision);
+  assert.deepEqual(senses.tools().map(t => t.name), ['listen_scan', 'listen_view']);
+  senses.stop();
+});
+
 test('audio reports use unique directories and refuse input outside the permitted music roots', async t => {
   const f = await fixture(); t.after(f.close);
   const other = join(f.worldDir, 'outside.wav'); await writeFile(other, 'outside');

@@ -42,7 +42,11 @@ export interface WorldConfig {
   /** Independent balcony WebSocket channel (`src/ecosystem/bridge/balcony.ts`). */
   balcony?: { token?: string; title?: string; contextMessages?: number };
   /** Local audio analysis environment and optional music root. */
-  listen?: { python?: string; ffmpeg?: string; demucsPython?: string; musicDir?: string };
+  listen?: {
+    python?: string; ffmpeg?: string; demucsPython?: string; musicDir?: string;
+    adapter?: 'builtin' | 'dsh-listen'; assets?: string; offline?: boolean;
+    model?: 'tiny' | 'base' | 'small' | 'medium' | 'large-v3';
+  };
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */

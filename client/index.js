@@ -1382,6 +1382,10 @@
         faults.length ? faults.map(function (f, i) { return h('div', { key: i, className: 'dw-bad' }, '● ' + f) }) : h('div', { className: 'dw-ok' }, '● 一切正常'),
         sensesOpen ? h('div', { style: { marginTop: 12 } },
           h('div', { className: 'dw-muted' }, '感官与表达'),
+          listen && listen.adapter === 'dsh-listen' ? h('div', { className: 'dw-muted' },
+            (listen.offline ? '仅复用已有环境。' : '开启后可能下载 Python、依赖和转词模型。') +
+            (listen.model ? '已选择 ' + listen.model + '。' : '优先复用本地模型，未找到时选择 tiny。') +
+            'tiny 体积小，歌词可能有错漏。需要更准确的转词可在配置中选择 medium（约 1.5 GB，耗时更长）。') : null,
           listen ? h('div', { className: 'dw-setting' },
             h('span', null, h('b', null, '听歌'), h('span', { className: 'dw-muted' }, ' · ' + (busy || listen.checking ? '检查中' : !listen.enabled ? '已关闭' : listen.running ? '可用' : props.running ? '未就绪' : '世界启动后生效'))),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(!listen.enabled) } }, listen.enabled ? '关闭' : '开启')) : null,
