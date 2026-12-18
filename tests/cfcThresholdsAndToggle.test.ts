@@ -266,3 +266,33 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   assert.ok(partialFaults.list().some(f => /内心 OS/.test(f)));
   partialCtrl.dispose();
 });
+
+test('VA-CfC remains available and toggleable when local HTTP bridge is enabled', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-bridge-ok-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { LlmRuntime } = await import('@deepseek-ai/dsh-llm');
+  const { createWorldSwitch } = await import('dsh-world-core/internal/worldSwitch');
+  const { createWorldCfcController } = await import('dsh-world-core/internal/senses/cfc/controller');
+  const { Faults } = await import('dsh-world-core/internal/faults');
+  const power = createWorldSwitch(dir);
+  const faults = new Faults();
+  const ctrl = createWorldCfcController({
+    worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: true,
+    llm: Object.create(LlmRuntime.prototype), power,
+    installer: {
+      snapshot: () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
+      recheck: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
+      install: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
+      uninstall: async () => ({ status: 'missing' as const, sharedDir: dir }),
+      cancel: () => {}, subscribe: () => () => {}, dispose: () => {},
+    },
+    faults,
+    homeRoute: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
+    alarm: () => ({}),
+  });
+  assert.equal(ctrl.snapshot(true).available, true);
+  assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
+  assert.equal(ctrl.hostActive(), true);
+  assert.equal(ctrl.snapshot(true).running, true);
+  ctrl.dispose();
+});
