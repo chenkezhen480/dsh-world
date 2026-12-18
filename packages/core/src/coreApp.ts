@@ -77,7 +77,7 @@ export const coreConfigFields = {
     privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
     embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }),
     proactive: z.boolean().default(false),
-    proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
+    proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat'), z.const('telegram')]).default('room'),
     dream: z.object({ enabled: z.boolean().default(false) }),
   }),
   selfFile: z.string(),
@@ -193,12 +193,12 @@ export interface WorldCoreLifeExtension {
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
-  cfcOutlet?(channel: 'qq' | 'wechat', agent: Agent): {
+  cfcOutlet?(channel: 'qq' | 'wechat' | 'telegram', agent: Agent): {
     target: string;
     available(): boolean;
     send(route: { transportId: string; target: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
   } | undefined;
-  cfcProof?(route: { channel: 'room' | 'qq' | 'wechat'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
+  cfcProof?(route: { channel: 'room' | 'qq' | 'wechat' | 'telegram'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
   snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;

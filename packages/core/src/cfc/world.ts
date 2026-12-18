@@ -20,7 +20,7 @@ import { parseRole, type Turn } from './turn.ts';
 
 type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
 type CfcOutlet = {
-  channel: 'qq' | 'wechat'; target: string;
+  channel: Exclude<DeliveryRoute['channel'], 'room'>; target: string;
   send(route: DeliveryRoute, text: string, signal: AbortSignal): Promise<Confirmed>;
 };
 interface RoomWake {

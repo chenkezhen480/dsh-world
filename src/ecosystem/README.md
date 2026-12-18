@@ -7,6 +7,7 @@
 - `wechat/`：微信宿主接口、群消息主动分页读取、回复编排、图片接收和发送回执；读写使用同一账号绑定与适配器轮询。`windows/messages.py` 共用身份与显示格式，`reading.py` 负责只读历史分页，`windows/` 同时放 Python 收发适配器及 `engine/` 原生桥。启动步骤见 [微信模块](wechat/windows/README.md)。
 - `qq/`：QQ 控制台接口，负责通道状态和开关。
 - `qq-native/`：QQ 的原生通道——内置原生 OneBot v11 WebSocket 客户端（`onebot-ws.ts`、`onebot-codec.ts`、`onebot.ts`，负责收发、去重、白名单、群里被叫到才接、文件上传等）。
+- [`telegram/`](telegram/README.md)：可选的 VA-CfC Telegram 私聊纯文本出口，不接收消息或另存归档。
 - `shared/`：通用来源身份、群上下文、平台会话路由和消息出口。
 - `bridge/`：桌宠及其他本地程序向家的通用桥（HTTP `bridge.ts` 与独立启停的阳台 WebSocket `balcony.ts`，对面跑的是 `src/qq-line.ts`）。
 - `inbox/`：独立监听 Windows 任务栏闪烁和系统通知，按世界设置过滤后送到家会话。

@@ -395,6 +395,10 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 
 ---
 
+### Telegram 主动文本
+
+可选的 [Telegram 私聊文本出口](src/ecosystem/telegram/README.md) 复用现有 VA-CfC 主动发消息机制，默认关闭，不接收 Telegram 消息。
+
 ## 桥与推送协议
 
 给桌宠等本地程序用。
