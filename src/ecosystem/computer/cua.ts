@@ -56,7 +56,7 @@ interface UserQuestionRequestPayload {
 const RECENT_LIMIT = 20;
 const OFFICIAL_CUA_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(['win32', 'darwin']);
 const INJECTED_TURN_NOISE: ReadonlySet<string> = new Set([
-  'time-context', 'dsh-world-history', 'dsh-world-mood', 'dsh-world-elsewhere', 'dsh-world-look-back',
+  'time-context', 'dsh-world-history', 'dsh-world-history-delta', 'dsh-world-mood', 'dsh-world-elsewhere', 'dsh-world-look-back',
   'dsh-world-auto-recall', 'dsh-world-turn-prompt', 'dsh-world-alarm-state',
   'cua-activity', 'cua-held-inputs', 'cua-inputs-released',
 ]);

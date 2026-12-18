@@ -13,13 +13,13 @@ import { isOrdinarySession } from './archive.ts';
 import { compactsWhole, llmError } from './compaction.ts';
 import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
-import { createHistory, excludePresentMessages, GROUP_PRIVACY, renderHistory } from './history.ts';
+import { createHistory, DELTA_MAX_TURNS, excludePresentMessages, GROUP_PRIVACY, renderHistory, renderHistoryDelta } from './history.ts';
+import { createHistorySync } from './historySync.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
 import { autoRecall, recallQuery, recallTriggerTool, RECALL_SOURCE } from './memoryRecall.ts';
 import { blockShares, blockTurnLimit, notesSection, type MemoryBlockSetting } from './notes.ts';
 import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
-import { createSessionNews } from './sessionNews.ts';
 import { createPromptSections, type WorldPromptAssemblies, type WorldPromptSource } from './promptSection.ts';
 import { belongsToWorld, createSourceArchive, inWorld, sessionPreset } from './sourceArchive.ts';
 import type { ArchiveStore } from './store.ts';
@@ -31,6 +31,7 @@ import { isCuaPtcModeReminder } from './ecosystem/computer/cua.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
 const memorySource = 'dsh-world-history';
+const historyDeltaSource = 'dsh-world-history-delta';
 /** Her mood snapshots, gone since 0.8.4; sessions from before keep theirs until they compact, and they stay world context. */
 const moodSource = 'dsh-world-mood';
 const cfcMoodSource = 'dsh-world-cfc-mood';
@@ -42,7 +43,7 @@ const turnPromptSource = 'dsh-world-turn-prompt';
 const lookBackSource = 'dsh-world-look-back';
 /** Her alarm as it is at this turn's first step: the facts that keep what she says about her time and what is scheduled together. */
 const alarmStateSource = 'dsh-world-alarm-state';
-const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => source?.kind === memorySource && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
+const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => (source?.kind === memorySource || source?.kind === historyDeltaSource) && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
 const legacyPromptReset = 'plugin:dsh-world/legacy-prompt-reset';
@@ -112,7 +113,7 @@ export function guardWorldContext(
         }
         if (!log.reset && event.type === 'user/message') {
           const kind = event.data.source.kind;
-          log.sawWorldContext ||= kind === memorySource || kind === moodSource || kind === cfcMoodSource || kind === cfcTriggerSource || kind === elsewhereSource || kind === lookBackSource || kind === alarmStateSource || kind === turnPromptSource || kind === RECALL_SOURCE || isChannelSource(event.data.source);
+          log.sawWorldContext ||= kind === memorySource || kind === historyDeltaSource || kind === moodSource || kind === cfcMoodSource || kind === cfcTriggerSource || kind === elsewhereSource || kind === lookBackSource || kind === alarmStateSource || kind === turnPromptSource || kind === RECALL_SOURCE || isChannelSource(event.data.source);
         }
         if (event.type === legacyPromptReset as string && pluginRecordOf(event)) log.reset = true;
         if (event.type !== promptRecord as string) continue;
@@ -144,7 +145,7 @@ export function guardWorldContext(
   }
   const revoked = (source: UserMessage['source'] | undefined, session: Session | undefined) => {
     if (source?.kind === cfcMoodSource || source?.kind === cfcTriggerSource) return !session || source.sessionId !== session.id || !authorize(session, source.worldId);
-    if (source?.kind === memorySource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === alarmStateSource || source?.kind === turnPromptSource || source?.kind === RECALL_SOURCE) return !session || !authorize(session, source.worldId);
+    if (source?.kind === memorySource || source?.kind === historyDeltaSource || source?.kind === moodSource || source?.kind === elsewhereSource || source?.kind === lookBackSource || source?.kind === alarmStateSource || source?.kind === turnPromptSource || source?.kind === RECALL_SOURCE) return !session || !authorize(session, source.worldId);
     if (isChannelSource(source)) {
       // An old context without an owner stays in the log, but cannot be replayed into any world.
       return !session || !source.worldId || !authorize(session, source.worldId);
@@ -254,14 +255,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const cfcTurn = new WeakMap<Session, { kind: 'chat' | 'alarm'; triggerText: string; replyText?: string }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
-  const sessionNews = world?.elsewhere ? createSessionNews({ store, isHome: id => !!world.isHome(id), partner: () => world.names?.().partner ?? world.prompt.names.partner }) : undefined;
+  const historySync = createHistorySync({ store, worldId: config.worldId, includes: archived, now });
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
   const notes = world?.notes;
   const tools = (service || world?.toolGuard) ? createWorldToolRegistry({
     tools: (inside, agent) => [
       ...(service ? memoryTools(service, inside, {
         worldId: config.worldId,
-        looked: sourceId => sessionNews?.looked(agent.session, sourceId.slice('chat:'.length)),
         images: () => ctx.get('attachments') as AttachmentStore | undefined,
         inGroup: () => inGroup(agent.session),
         // A tool runs inside the request that called it, so the latest request's turn is the one under way.
@@ -484,14 +484,17 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     catch (error) { faults.set('note', `笔记没能读出来：${errorText(error)}`); return []; }
   }
   /** Older-first budget trimming can drop chat alone, then the catalog, without dropping notes with them. */
-  async function freshBlock(session: Session): Promise<UserMessage[]> {
+  async function freshBlock(session: Session): Promise<{ blocks: UserMessage[]; syncedSeq: number; syncedAt: number; messageIds: string[] }> {
+    // Capture the archive watermark before reading so turns committed concurrently are never skipped by delta sync.
+    const syncedSeq = store.lastSequence(), syncedAt = now();
     // The reads are independent, and the first step waits for all of them.
     const setting = memoryBlock();
     const [allTurns, catalogs, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
     const shares = blockShares(setting, notes.length);
     const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
-    const rendered = renderHistory(excludePresentMessages(turns, present), config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
+    const visibleTurns = excludePresentMessages(turns, present);
+    const rendered = renderHistory(visibleTurns, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
     const sections = [
       ['chat', rendered],
       ['catalog', catalogs.join('\n\n')],
@@ -500,10 +503,34 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const presentSections = sections.filter(([, text]) => text);
     const id = randomUUID(), size = presentSections.length;
     const privacy = inGroup(session) ? `\n\n${GROUP_PRIVACY}` : '';
-    return presentSections.map(([part, text]) => createUserMessage({
+    const blocks = presentSections.map(([part, text]) => createUserMessage({
       content: [{ type: 'text', text: text + privacy }],
-      source: { kind: memorySource, form: 'recall', worldId: config.worldId, scope: blockScope, batch: { id, size, part } },
+      source: { kind: memorySource, form: 'recall', worldId: config.worldId, scope: blockScope, syncedSeq, syncedAt, batch: { id, size, part } },
     }));
+    const messageIds = visibleTurns.flatMap(turn => turn.messages.map(message => message.sourceMessageId));
+    return { blocks, syncedSeq, syncedAt, messageIds };
+  }
+  async function historyDelta(session: Session): Promise<{ message?: UserMessage; commit(): void }> {
+    const limit = blockTurnLimit(memoryBlock());
+    if (limit <= 0) return { commit() {} };
+    const present = new Set(session.deriveMessages().map(message => message.id));
+    const prepared = await historySync.prepare(session, present);
+    if (!prepared.turns.length) return { commit: prepared.commit };
+    const rendered = renderHistoryDelta(prepared.turns, config.timeZone, names(), {
+      homeOnly: config.archiveScope === 'home',
+      partnerAccounts: world?.partnerAccounts?.(),
+      lookBack: Boolean(service),
+      maxTurns: Math.min(DELTA_MAX_TURNS, limit),
+    });
+    if (!rendered) return { commit: prepared.commit };
+    const text = inGroup(session) ? `${rendered}\n\n${GROUP_PRIVACY}` : rendered;
+    return {
+      message: createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: historyDeltaSource, form: 'recall', worldId: config.worldId, syncedSeq: prepared.syncedSeq, syncedAt: prepared.syncedAt },
+      }),
+      commit: prepared.commit,
+    };
   }
   /** Reads what the first catch-up had to leave, once the host can say which sessions belong to her. */
   async function retryCatchUp(): Promise<void> {
@@ -537,7 +564,6 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   async function start({ fresh = false, resumeAt }: { fresh?: boolean; resumeAt?: number | undefined } = {}): Promise<void> {
     try {
       if (fresh || resumeAt !== undefined) archive.resumeAt(resumeAt ?? Date.now(), fresh);
-      if (sessionNews && world?.elsewhere) disposers.push(world.elsewhere.register(sessionNews.source));
       prependTimeNotice();
       disposers.push(() => disposeTimeNotice?.());
       disposers.push(ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
@@ -634,6 +660,12 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const startsChat = step === 1 && decision.messages.some(message => message.source?.kind === 'user');
         const turnPrompt = startsChat && world?.turnPrompt?.();
         const head: UserMessage[] = [];
+        let delta: { message?: UserMessage; commit(): void } | undefined;
+        if (step === 1 && !state.reload) {
+          await faults.track(`memory-delta:${agent.id}`, `会话 ${agent.id} 跨会话增量记忆读取失败`, async () => { delta = await historyDelta(agent.session); }).catch(() => {});
+          signal.throwIfAborted();
+          if (stopped || !included(agent.session)) return leave();
+        }
         let recall: UserMessage | undefined;
         if (step === 1 && world?.recallTriggers && service) {
           // Old previews belong to the previous turn, not to the persistent memory block.
@@ -668,6 +700,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           ? { ...value, messages: [...value.messages, recall] } : value;
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
+        if (delta?.message && step === 1) head.push(delta.message);
         if (step === 1) alarmSnapshot(agent.session, state, head);
         const users = decision.messages.filter(message => message.source.kind === 'user');
         if (world && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
@@ -701,15 +734,20 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const tail: UserMessage[] = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (cfcMoodNotice(agent.session, state, step, decision.messages, tail)) decision = { ...decision, startsRequestSeries: true };
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
-        if (!state.reload) return withRecall(decision);
+        if (!state.reload) {
+          delta?.commit();
+          return withRecall(decision);
+        }
         // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.
-        let blocks: UserMessage[] | undefined;
-        await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { blocks = await freshBlock(agent.session); }).catch(() => {});
+        let built: { blocks: UserMessage[]; syncedSeq: number; syncedAt: number; messageIds: string[] } | undefined;
+        await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { built = await freshBlock(agent.session); }).catch(() => {});
         if (!included(agent.session)) return leave();
         signal.throwIfAborted();
-        if (!blocks) return withRecall(decision);
+        if (!built) return withRecall(decision);
+        const { blocks, syncedSeq, syncedAt, messageIds } = built;
         // An entering session may also carry an inherited batch from another world.
         retireMemory(agent.session, state, true);
+        historySync.markSynced(agent.session, syncedSeq, syncedAt, messageIds);
         if (!blocks.length) { state.reload = false; return withRecall(decision); }
         state.pendingIds = new Set(blocks.map(block => block.id));
         return withRecall({ ...decision, messages: [...blocks, ...decision.messages] });

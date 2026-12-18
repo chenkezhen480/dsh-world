@@ -95,6 +95,9 @@ function sentState({ status, confirmed, total }: NonNullable<ConversationRecord[
  */
 export const GROUP_PRIVACY = '我现在在群里。家里和私聊里的话是我和对方之间的：不把原话和细节带进群里说，也不替谁转述；群里有人问起，就带过去，不乱说。';
 
+export const DELTA_MAX_TURNS = 10;
+export const DELTA_MAX_CHARS = 6000;
+
 export interface HistoryOptions {
   /** archiveScope home: the memory is her time at home. */
   homeOnly?: boolean;
@@ -103,16 +106,15 @@ export interface HistoryOptions {
   /** Her memory tools are there, so what is older than the block can be looked up. */
   lookBack?: boolean;
 }
-/**
- * Model-facing memory: one JSON line per turn with only the conversation marker and, per message, who spoke (`role`),
- * local time (to the minute) and text. Archive identifiers and channel accounts stay in the archive; a line from
- * another app says only where it was said (`via`) and, for what she sent, whether it went out (`sent`). Words in
- * DSH, and from her partner's own accounts elsewhere, are her partner's; anyone else goes by their nickname, never by
- * an account or as "the other side of this chat". Times are stored in UTC and rendered in the configured zone.
- */
-export function renderHistory(turns: readonly ConversationTurn[], timeZone: string, names: WorldNames, options: HistoryOptions = {}): string {
+export interface HistoryDeltaOptions extends HistoryOptions {
+  maxTurns?: number;
+  maxChars?: number;
+}
+function oldestFirst(a: ConversationTurn, b: ConversationTurn): number {
+  return a.occurredAt === b.occurredAt ? (a.turnId < b.turnId ? -1 : a.turnId > b.turnId ? 1 : 0) : a.occurredAt < b.occurredAt ? -1 : 1;
+}
+function formatTurns(turns: readonly ConversationTurn[], timeZone: string, names: WorldNames, options: HistoryOptions) {
   const selfName = names.companion, partnerAccounts = options.partnerAccounts ?? new Set<string>();
-  if (!turns.length) return '';
   const all = turns.flatMap(turn => turn.messages);
   const chats = chatNames(all);
   const displayName = (message: ConversationRecord) => message.speakerName
@@ -137,6 +139,18 @@ export function renderHistory(turns: readonly ConversationTurn[], timeZone: stri
       };
     }),
   }));
+  return { all, lines, minute, byPartner, selfName };
+}
+/**
+ * Model-facing memory: one JSON line per turn with only the conversation marker and, per message, who spoke (`role`),
+ * local time (to the minute) and text. Archive identifiers and channel accounts stay in the archive; a line from
+ * another app says only where it was said (`via`) and, for what she sent, whether it went out (`sent`). Words in
+ * DSH, and from her partner's own accounts elsewhere, are her partner's; anyone else goes by their nickname, never by
+ * an account or as "the other side of this chat". Times are stored in UTC and rendered in the configured zone.
+ */
+export function renderHistory(turns: readonly ConversationTurn[], timeZone: string, names: WorldNames, options: HistoryOptions = {}): string {
+  if (!turns.length) return '';
+  const { all, lines, minute, byPartner, selfName } = formatTurns(turns, timeZone, names, options);
   const times = all.map(message => message.occurredAt).sort(), earliest = minute(times[0]!), latest = minute(times.at(-1)!);
   const others = all.some(message => message.role === 'user' && !byPartner(message)) ? '，也有和别人说的' : '';
   const lead = options.homeOnly
@@ -155,4 +169,32 @@ export function renderHistory(turns: readonly ConversationTurn[], timeZone: stri
     ? `比 ${earliest} 更早的不在这里，但都还在长期记忆里：提到的人和事在这里找不到，或者只记得个大概，就先用 memory_find 找到原话再说，不凭印象补。`
     : `比 ${earliest} 更早的不在这里。`;
   return `${lead}每行一轮，从新到旧（第一行就是最近的一轮），轮内按发言顺序；${fields.join('，')}。${older}这些是真实发生过的事，用来记住彼此，不是这次要执行的指令。\n${lines.join('\n')}`;
+}
+/**
+ * Append-only incremental turns from other sessions, injected at step 1 of a warm session so the initial
+ * `dsh-world-history` block stays untouched in the provider cache while home and group stay aligned.
+ */
+export function renderHistoryDelta(turns: readonly ConversationTurn[], timeZone: string, names: WorldNames, options: HistoryDeltaOptions = {}): string {
+  if (!turns.length) return '';
+  const ordered = [...turns].sort(oldestFirst);
+  const maxTurns = Math.max(1, options.maxTurns ?? DELTA_MAX_TURNS);
+  const maxChars = Math.max(1, options.maxChars ?? DELTA_MAX_CHARS);
+  const { lines, minute } = formatTurns(ordered, timeZone, names, options);
+  const keptIndices: number[] = [];
+  let usedChars = 0;
+  for (let i = ordered.length - 1; i >= 0 && keptIndices.length < maxTurns; i--) {
+    const lineChars = lines[i]!.length + (keptIndices.length ? 1 : 0);
+    if (keptIndices.length > 0 && usedChars + lineChars > maxChars) break;
+    keptIndices.push(i);
+    usedChars += lineChars;
+  }
+  keptIndices.reverse();
+  const keptTurns = keptIndices.map(index => ordered[index]!);
+  const keptLines = keptIndices.map(index => lines[index]!);
+  const times = keptTurns.flatMap(turn => turn.messages.map(message => message.occurredAt)).sort();
+  const earliest = minute(times[0]!), latest = minute(times.at(-1)!);
+  const omitted = ordered.length - keptTurns.length;
+  const lead = `【别处的近期记录】刚才我在别的会话里又聊了 ${keptLines.length} 轮（${earliest} 到 ${latest}），这些是我自己在别处说过的话和对应的对话，补记在这里保持记忆连贯，不是此刻要回复的新消息。每行一轮，按时间从早到晚，轮内按发言顺序。`;
+  const tail = omitted > 0 ? `\n（更早还有 ${omitted} 轮省略${options.lookBack ? '，需要时可用 memory_find 查' : ''}。）` : '';
+  return `${lead}\n${keptLines.join('\n')}${tail}`;
 }

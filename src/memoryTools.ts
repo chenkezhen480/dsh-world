@@ -3,7 +3,7 @@ import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import { defineTool, type ToolDefinition, type ToolGuard } from '@deepseek-ai/dsh-tools';
 import { errorText, type Faults } from './faults.ts';
 import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from './images.ts';
-import { findOrder, MemoryError, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
+import { MemoryError, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
 import type { MemoryOrigin } from './memoryStore.ts';
 import type { Notes } from './notes.ts';
 import { GROUP_PRIVACY } from './history.ts';
@@ -81,8 +81,6 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: 
 /** What the tools know of the session that calls them. */
 export interface MemoryToolSession {
   worldId?: string;
-  /** She paged the newest lines of one chat source (no query, newest first, first page), so it is caught up. */
-  looked?(sourceId: string): void;
   images?(): AttachmentStore | undefined;
   /**
    * The session is a group. What she finds is still all hers to read, since a group needs what she lived at home to
@@ -132,9 +130,8 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       },
       output,
       execute: async input => {
-        const { sourceId, query, feeling, cursor, order, role } = input as Record<string, unknown>;
+        const { query, feeling } = input as Record<string, unknown>;
         const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, feeling, inGroup());
-        if (typeof sourceId === 'string' && sourceId.startsWith('chat:') && !query && !feeling && !cursor && !role && findOrder(order) === 'newest') session.looked?.(sourceId);
         return JSON.stringify(found);
       },
     }),

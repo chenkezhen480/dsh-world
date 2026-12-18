@@ -50,7 +50,10 @@ declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Each part keeps its archive scope. No batch marker means the legacy one-message format. */
     'dsh-world-history': { kind: 'dsh-world-history'; form: 'recall'; worldId?: string; scope?: string;
+      syncedSeq?: number; syncedAt?: number;
       batch?: { id: string; size: number; part: 'chat' | 'catalog' | 'notes' } };
+    /** 别处的近期记录：热会话首步按块追加的跨会话新增轮次，不动开头缓存前缀，不进归档，压缩时清掉。 */
+    'dsh-world-history-delta': { kind: 'dsh-world-history-delta'; form: 'recall'; worldId: string; syncedSeq?: number; syncedAt?: number };
     'dsh-world-summary-input': { kind: 'dsh-world-summary-input' };
     'dsh-world-life': { kind: 'dsh-world-life'; alarmWake?: true; quietWake?: true; wakeClosing?: true; reviewWake?: true };
     /** 她在 mood.md 里写的心情值（0.8.4 起不再有）：快照，不是谁说的话，不进归档；旧会话里留着的压缩时清掉。 */
