@@ -421,7 +421,9 @@ test('Markdown headings inside vision and supplement remain part of those person
   const persona = readPersona(file);
   assert.equal(persona.愿景, vision); assert.equal(persona.补充, supplement);
   assert.match(renderPersona(persona), /## 一起完成的事\n完整保留这段愿景/);
-  assert.match(renderPersona(persona), /## 其他约定\n完整保留这段补充/);
+  assert.match(renderPersona(persona), /# 补充\n补充开头\n\n## 其他约定\n完整保留这段补充/);
+  assert.equal(renderPersona({ 名字: '', 我是谁: '', 性格: '', 说话方式: '', 愿景: '自由', 补充: '### 自己立下的规矩\n早睡' }), '# 愿景\n自由\n\n# 补充\n### 自己立下的规矩\n早睡');
+  assert.equal(renderPersona({ 名字: '', 我是谁: '', 性格: '', 说话方式: '', 愿景: '自由', 补充: '# 自己立下的规矩\n早睡' }), '# 愿景\n自由\n\n# 自己立下的规矩\n早睡', 'existing H1 heading in supplement is not doubled');
 });
 test('a supplement headed 我是谁 does not replace the stored persona during an edit', async t => {
   const file = join(await tempDir(t), 'persona.md');
@@ -483,7 +485,7 @@ for (const complete of [false, true]) test(`world replaces the entire ${complete
   assert.equal(outside.includes('HOST PLAN AND CODING INSTRUCTIONS'), !complete);
   membership = true;
   const inside = await say('inside now');
-  assert.equal(systemOf(inside), '世界正文\n\n我是小鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\nVISION_IN_SYSTEM\n\n{{literal}}');
+  assert.equal(systemOf(inside), '世界正文\n\n我是小鱼。\n\n# 性格\n嘴硬心软\n\n# 愿景\nVISION_IN_SYSTEM\n\n# 补充\n{{literal}}');
   assert.match(textOf(inside.messages), /ordinary chat before joining/);
   assert.doesNotMatch(textOf(inside.messages.filter(message => message.role !== 'system')), /VISION_IN_SYSTEM/);
   membership = false;

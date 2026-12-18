@@ -49,6 +49,10 @@ export interface SnapshotDeps {
   notes?: Notes;
   /** Hours of silence after which a session re-reads her memory block and prompt. */
   coldHours?(): number;
+  /** Whether first-step automatic memory lookup on trigger keywords is enabled. */
+  autoRecall?(): boolean;
+  /** Current auto-recall trigger keywords (built-in + custom). */
+  recallTriggers?(): readonly string[];
   selectedArchiveScope?(): MemoryArchiveScope;
   compactAfterReview?(): boolean;
   /** The evening look back and the morning wake, with what an empty field goes back to; absent without the life line. */
@@ -112,7 +116,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],
-      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
+      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
         approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],

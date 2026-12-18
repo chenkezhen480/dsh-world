@@ -28,7 +28,7 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; wiki?: boolean } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; autoRecallEnabled?: () => boolean; wiki?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
@@ -37,7 +37,7 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
   if (options.wiki) await mkdir(wikiDir, { recursive: true });
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
   const service = options.memory?.(real) ?? real;
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   return { ctx, store, world, requests, errors, room, memory: real };
 }
@@ -310,8 +310,56 @@ test('recall cues are persistent, deduplicated, and never rewrite the original q
   assert.equal(triggers.all().length, DEFAULT_RECALL_TRIGGERS.length + 1);
   assert.equal(recallQuery('上次 说的是什么？', triggers.all()), '上次 说的是什么？');
   assert.equal(recallQuery('你好', triggers.all()), undefined);
+  assert.equal(recallQuery('上次 a b c d e f', triggers.all()), undefined, 'more than 5 terms skips silently (#170)');
+  assert.equal(recallQuery('上次' + '字'.repeat(800), triggers.all()), undefined, 'over 800 chars skips silently (#170)');
+  const bridgePrompt = (msgText: string) => [
+    '【当前时间】2026/12/17 22:24:34（Asia/Shanghai）',
+    '【此刻状态】未读 1 条；你上次发言 40 分钟前',
+    '【本次消息快照】',
+    JSON.stringify({ messages: [{ seq: 378, text: msgText }] }),
+    '以上消息已提供，无需重复查询',
+  ].join('\n');
+  assert.equal(recallQuery(bridgePrompt('在吗'), triggers.all()), undefined, 'qq-bridge metadata phrase 你上次发言 does not false-trigger (#170)');
+  assert.equal(recallQuery(bridgePrompt('上次那本书叫啥'), triggers.all()), '上次那本书叫啥', 'qq-bridge snapshot extracts only the real message text (#170)');
+  assert.equal(
+    recallQuery('【微信「Ken」，chatId wxid_123】\n上次那本书叫啥', triggers.all()),
+    '上次那本书叫啥',
+    'WeChat channel header is stripped before auto-recall matching (#170)',
+  );
+  assert.equal(
+    recallQuery('【微信群「上次约饭」 小明 说，chatId 123@chatroom】\n晚上好', triggers.all()),
+    undefined,
+    'trigger keyword inside WeChat group name does not false-trigger (#170)',
+  );
+  assert.equal(
+    recallQuery('【微信「Ken」，chatId wxid_123】\n对对对\n\n【引用 {"id":"1","speakerId":"wechat:wxid_123","type":"text"}】\n> 上次说好去吃火锅', triggers.all()),
+    undefined,
+    'quoted block metadata and quoted text do not false-trigger or pollute query (#170)',
+  );
+  assert.equal(
+    recallQuery('【QQ「小张」，chatId 10001】\n上次那事咋样了\n\n【引用 {"id":"2","speakerId":"qq:10001","type":"text"}】\n> 原文内容', triggers.all()),
+    '上次那事咋样了',
+    'native QQ header and quoted block are stripped leaving only the actual message (#170)',
+  );
   assert.equal(recallExcerpt('鱼'.repeat(51)), '鱼'.repeat(47) + '...');
   assert.equal(recallExcerpt('鱼'.repeat(50)), '鱼'.repeat(50));
+});
+
+test('autoRecall can be turned off per world at runtime without restarting (#170)', async t => {
+  let enabled = false;
+  const searches: unknown[] = [];
+  const s = await setup(t, () => textResponse('好'), {
+    autoRecall: true,
+    autoRecallEnabled: () => enabled,
+    memory: real => ({ ...real, find: (input, except) => { searches.push(input); return real.find(input, except); } }),
+  });
+  const agent = await create(s.ctx, 'auto-recall-toggle');
+  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  assert.equal(searches.length, 0, 'disabled autoRecall skips search completely');
+  enabled = true;
+  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  assert.equal(searches.length, 1, 're-enabling autoRecall takes effect on the next turn');
+  assert.equal(s.errors.length, 0);
 });
 
 test('memory tools keep fixed find pagination and reject invalid order or explicit zero read limits', async t => {

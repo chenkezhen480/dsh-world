@@ -642,23 +642,27 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             state.retiring = [...new Set([...state.retiring, ...previous])];
             decision = { ...decision, startsRequestSeries: true };
           }
-          const text = decision.messages.filter(message => message.source?.kind === 'user')
-            .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
-          try {
-            const query = text.trim() ? recallQuery(text, world.recallTriggers.all()) : undefined;
-            if (query !== undefined) {
-              const result = await autoRecall(service, query, currentTurnId(agent.session), inGroup(agent.session));
-              if (!stopped && included(agent.session) && !signal.aborted) recall = turnNotice(RECALL_SOURCE, result);
+          if (world.autoRecallEnabled?.() !== false) {
+            const text = decision.messages.filter(message => message.source?.kind === 'user')
+              .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+            try {
+              const query = text.trim() ? recallQuery(text, world.recallTriggers.all()) : undefined;
+              if (query !== undefined) {
+                const result = await autoRecall(service, query, currentTurnId(agent.session), inGroup(agent.session));
+                if (!stopped && included(agent.session) && !signal.aborted) recall = turnNotice(RECALL_SOURCE, result);
+              }
+              faults.clear(`auto-recall:${agent.id}`);
+            } catch (error) {
+              if (!stopped && included(agent.session) && !signal.aborted) {
+                // A failed automatic lookup must not block the conversation or imply an empty memory.
+                faults.set(`auto-recall:${agent.id}`, `自动联想没能完成：${errorText(error)}`);
+              }
             }
+            signal.throwIfAborted();
+            if (stopped || !included(agent.session)) return leave();
+          } else {
             faults.clear(`auto-recall:${agent.id}`);
-          } catch (error) {
-            if (!stopped && included(agent.session) && !signal.aborted) {
-              // A failed automatic lookup must not block the conversation or imply an empty memory.
-              faults.set(`auto-recall:${agent.id}`, `自动联想没能完成：${errorText(error)}`);
-            }
           }
-          signal.throwIfAborted();
-          if (stopped || !included(agent.session)) return leave();
         }
         const withRecall = (value: typeof decision): typeof decision => value.kind === 'enter' && recall && !stopped && included(agent.session)
           ? { ...value, messages: [...value.messages, recall] } : value;

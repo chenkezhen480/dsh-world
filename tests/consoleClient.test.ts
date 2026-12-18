@@ -1424,3 +1424,71 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
   assert.equal(renderLaunch(), null, 'pausing the active world hides 小屋 and 记忆 again');
   if (typeof cleanup === 'function') cleanup();
 });
+
+test('SessionPreset displays autoRecall toggle and paginates recall trigger keywords (#170)', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  let stateVals: unknown[] = [];
+  let hookIdx = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (initial: unknown) => {
+      const i = hookIdx++;
+      if (!(i in stateVals)) stateVals[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [stateVals[i], (next: unknown) => { stateVals[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateVals[i]) : next; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  const posts: Array<{ url: string; body: unknown }> = [];
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { body?: string }) => {
+      posts.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish') as { SessionPreset: (props: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) {
+      for (const item of node) { const found = findButton(item, label); if (found) return found; }
+      return undefined;
+    }
+    const el = node as El;
+    if (el.type === 'button' && text(el.children) === label) return el;
+    if (typeof el.type === 'function') return findButton((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }), label);
+    return findButton(el.children, label);
+  };
+  const triggers = Array.from({ length: 15 }, (_, i) => `词${i + 1}`);
+  const props = { info: null, turnPrompt: '', autoRecall: true, recallTriggers: triggers, refresh: () => {} };
+  const renderCard = () => { hookIdx = 0; return tested.SessionPreset(props); };
+
+  const page1 = renderCard();
+  const page1Text = text(page1);
+  assert.match(page1Text, /自动联想 · 已开启/);
+  assert.match(page1Text, /联想关键词（共 15 个）/);
+  assert.match(page1Text, /第 1 \/ 2 页/);
+  assert.match(page1Text, /词1/);
+  assert.doesNotMatch(page1Text, /词15/);
+
+  (findButton(page1, '下一页')!.props!.onClick as () => void)();
+  const page2Text = text(renderCard());
+  assert.match(page2Text, /第 2 \/ 2 页/);
+  assert.match(page2Text, /词13/);
+  assert.match(page2Text, /词15/);
+  assert.doesNotMatch(page2Text, /词1(?!\d)/);
+
+  (findButton(page1, '关闭')!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/memory', body: { autoRecall: false } }]);
+});

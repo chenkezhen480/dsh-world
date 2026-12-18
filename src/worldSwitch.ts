@@ -20,7 +20,7 @@ export interface CfcSwitchSettings {
   configuredOverride: boolean;
 }
 
-interface WorldSettings { running: boolean; anEnabled?: boolean; anManagement?: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
+interface WorldSettings { running: boolean; anEnabled?: boolean; anManagement?: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -62,6 +62,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
+    ...(stored?.autoRecall === false ? { autoRecall: false } : {}),
     ...(validMaxChars(stored?.selfMaxChars) ? { selfMaxChars: stored.selfMaxChars } : {}),
     ...(validMaxChars(stored?.wikiCatalogMaxChars) ? { wikiCatalogMaxChars: stored.wikiCatalogMaxChars } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
@@ -178,6 +179,12 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     setColdHours(hours: number | undefined): void {
       const { coldHours: _old, ...rest } = settings;
       save(hours === undefined || hours === DEFAULT_COLD_HOURS ? rest : { ...rest, coldHours: hours });
+    },
+    /** Automatic first-step memory lookup on trigger keywords; on unless turned off (#170). */
+    autoRecall: () => settings.autoRecall !== false,
+    setAutoRecall(on: boolean): void {
+      const { autoRecall: _old, ...rest } = settings;
+      save(on ? rest : { ...rest, autoRecall: false });
     },
     selfMaxChars: () => settings.selfMaxChars ?? configured.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS,
     setSelfMaxChars(maxChars: number): number {

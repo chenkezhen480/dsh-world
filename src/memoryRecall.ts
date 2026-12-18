@@ -5,6 +5,9 @@ import { durableWrite } from './life/lifeStore.ts';
 import type { MemoryService } from './memory.ts';
 import { shortenArchivedImages } from './images.ts';
 import { GROUP_PRIVACY } from './history.ts';
+import { IDENTITY_HEADER_LINE } from './ecosystem/shared/identity.ts';
+import { MAX_TERMS } from './memoryMatch.ts';
+import { MAX_QUERY_CHARS } from './memoryStore.ts';
 import { OutsideWorldError } from './worldScope.ts';
 
 export const RECALL_SOURCE = 'dsh-world-auto-recall';
@@ -23,7 +26,7 @@ function keyword(value: unknown): string {
 }
 
 /** Each world has its own additions. Defaults are always present; a duplicate does not rewrite the file. */
-export function createRecallTriggers(file: string) {
+export function createRecallTriggers(file: string, onChange?: () => void) {
   function read(): string[] {
     let stored: unknown;
     try { stored = JSON.parse(readFileSync(file, 'utf8')); }
@@ -49,6 +52,7 @@ export function createRecallTriggers(file: string) {
       mkdirSync(dirname(file), { recursive: true });
       // Synchronous read/modify/atomic write: no competing tool call can interleave it in this world.
       durableWrite(file, JSON.stringify(unique([...custom, word]), null, 2) + '\n');
+      onChange?.();
       return { added: true, count: words.length + 1 };
     },
   };
@@ -69,10 +73,62 @@ export function recallTriggerTool(triggers: RecallTriggers, inside: () => boolea
   });
 }
 
-/** Keywords decide whether to search. The original request goes to the existing matcher unchanged. */
+const SNAPSHOT_HEADING = '【本次消息快照】';
+const QUOTED_BLOCK = /(?:^|\r?\n)【引用 \{[^\r\n]*\}】(?:\r?\n>[^\r\n]*)*/gu;
+
+function stripChannelWrappers(text: string): string {
+  const withoutQuotes = text.replace(QUOTED_BLOCK, '');
+  const lines = withoutQuotes
+    .split(/\r?\n/u)
+    .filter(line => {
+      const trimmed = line.trim();
+      return trimmed !== '' && !IDENTITY_HEADER_LINE.test(trimmed) && trimmed !== '【收到微信图片】';
+    });
+  return lines.join('\n').trim();
+}
+
+/**
+ * Narrow incoming text to the human's actual words before trigger matching and memory lookup (#170):
+ * - External qq-bridge wake prompts wrap `messages[].text` under `【本次消息快照】` alongside metadata (`你上次发言`).
+ * - Native WeChat, QQ, and balcony messages carry a channel header line (`【微信「…」，chatId …】`) and optional
+ *   `【引用 {...}】\n> ...` blocks inside the user message; those headers never appear in the archive and would pollute
+ *   literal matching or exceed the 5-term cap.
+ */
+export function extractRecallSourceText(raw: string): string {
+  const index = raw.indexOf(SNAPSHOT_HEADING);
+  if (index !== -1) {
+    const after = raw.slice(index + SNAPSHOT_HEADING.length);
+    const start = after.indexOf('{');
+    if (start === -1) return '';
+    // Parse the JSON line/object immediately following the snapshot heading.
+    const firstLine = after.slice(start).split(/\r?\n/u, 1)[0]?.trim() ?? '';
+    let parsed: unknown;
+    try { parsed = JSON.parse(firstLine); } catch {
+      const end = after.lastIndexOf('}');
+      if (end <= start) return '';
+      try { parsed = JSON.parse(after.slice(start, end + 1)); } catch { return ''; }
+    }
+    const list = (parsed as { messages?: unknown })?.messages;
+    if (!Array.isArray(list)) return '';
+    return list
+      .map(item => typeof (item as { text?: unknown })?.text === 'string' ? stripChannelWrappers((item as { text: string }).text) : '')
+      .filter(Boolean)
+      .join('\n');
+  }
+  return stripChannelWrappers(raw);
+}
+
+/**
+ * Keywords decide whether to search; structured wake wrappers are narrowed to their real message body first, and
+ * queries exceeding memory_find's character or term limits are skipped silently instead of raising a health fault (#170).
+ */
 export function recallQuery(text: string, triggers: readonly string[]): string | undefined {
-  const key = normalized(text);
-  return key && triggers.some(word => key.includes(normalized(word))) ? text : undefined;
+  const candidate = extractRecallSourceText(text).trim();
+  const key = normalized(candidate);
+  if (!key || candidate.includes('\0') || Array.from(candidate).length > MAX_QUERY_CHARS) return undefined;
+  const terms = new Set(candidate.split(/\s+/u).filter(Boolean));
+  if (!terms.size || terms.size > MAX_TERMS) return undefined;
+  return triggers.some(word => key.includes(normalized(word))) ? candidate : undefined;
 }
 
 /** Include the ellipsis within the 50-character budget. */

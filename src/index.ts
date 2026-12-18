@@ -49,7 +49,7 @@ import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
 import { usesQqHome } from './ecosystem/qq-native/routing.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
 import { createMemory } from './memory.ts';
-import { createRecallTriggers } from './memoryRecall.ts';
+import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts';
 import { privateMemoryReader } from './cfc/reflection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import { createToolCatalog } from './toolCatalog.ts';
@@ -239,6 +239,7 @@ export function apply(ctx: Context, config: Config): void {
   // Her notes, a file in her room that her first note makes; the lines that leave it go to the archive.
   const noteFile = join(roomDir, NOTE_FILE);
   const notes = createNotes({ file: noteFile, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
+  const recallTriggers = createRecallTriggers(join(worldDir, 'memory-triggers.json'), () => invalidateConsole?.());
   const options: LifeOptions = { worldDir, roomDir, diaryDir: config.diaryDir || join(worldDir, 'diary'), wikiDir, noteFile, selfFile, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime() }), timeZone: config.timeZone, alarmFile: config.alarmTemplateFile || join(worldDir, 'alarm.md') };
   /** The name in her persona comes first, then the configured one. */
   const names = () => worldNames({ ...config, companionName: readPersona(personaFile).名字 || config.companionName });
@@ -364,7 +365,7 @@ export function apply(ctx: Context, config: Config): void {
     if (memory || disposed) return;
     try {
       const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
-      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, allowOfficialCua, toolGuard: worldToolGuard, memory: memoryService, recallTriggers: createRecallTriggers(join(worldDir, 'memory-triggers.json')), notes, elsewhere, partnerAccounts, cfc, cfcHost, cfcHostActive: cfcController.hostActive, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
+      memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, { prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id), alarmState: () => alarmState(), archiveSession, inWorkspace, allowOfficialCua, toolGuard: worldToolGuard, memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere, partnerAccounts, cfc, cfcHost, cfcHostActive: cfcController.hostActive, turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
   }
@@ -904,7 +905,7 @@ export function apply(ctx: Context, config: Config): void {
     if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !life ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
 
     // Her album lives in her room, so the console shows it whether or not the life line is running.
-    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null, balcony: () => balcony?.status() ?? null, balconyPort: savedBalconyPort, an: () => an.status(worldId),
+    const sources = consoleSources({ ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names, ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot, compactAfterReview: power.compactAfterReview, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }), photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget, memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, autoRecall: power.autoRecall, recallTriggers: () => { try { return recallTriggers.all(); } catch { return [...DEFAULT_RECALL_TRIGGERS]; } }, selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot, wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined, archiveSession, native: () => qqNative?.status() ?? null, balcony: () => balcony?.status() ?? null, balconyPort: savedBalconyPort, an: () => an.status(worldId),
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
@@ -1002,6 +1003,7 @@ export function apply(ctx: Context, config: Config): void {
       setMemoryTurns: turns => { power.setMemoryTurns(turns); sources.invalidate(); },
       setMemoryBlock: limits => { power.setMemoryBlock(limits); sources.invalidate(); },
       setColdHours: hours => { power.setColdHours(hours); sources.invalidate(); },
+      setAutoRecall: on => { power.setAutoRecall(on); sources.invalidate(); },
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); sources.invalidate(); },

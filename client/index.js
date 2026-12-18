@@ -70,7 +70,7 @@
       var opening = (p['名字'] ? '我是' + p['名字'] + '。' : '') + (p['我是谁'] || '')
       var parts = [opening]
       ;['性格', '说话方式', '愿景'].forEach(function (k) { if (p[k]) parts.push('# ' + k + '\n' + p[k]) })
-      parts.push(p['补充'] || '')
+      if (p['补充']) parts.push(/^#\s/.test(p['补充']) ? p['补充'] : '# 补充\n' + p['补充'])
       return parts.filter(Boolean).join('\n\n')
     }
 
@@ -379,6 +379,7 @@
           h('span', { role: 'status', 'aria-live': 'polite', className: error || state.status === 'failed' ? 'dw-bad' : 'dw-muted' }, error || (waiting ? '已排队，不打断当前对话。' : compacting ? '正在执行，请稍候。' : state.message) || (!snap.running || !snap.life ? '请先启动世界生活线。' : ''))))
     }
 
+    var TRIGGERS_PER_PAGE = 12
     function SessionPreset(props) {
       var info = props.info
       var sendingState = useState(false), sending = sendingState[0], setSending = sendingState[1]
@@ -387,6 +388,9 @@
       var promptState = useState({ saved: saved, draft: saved }), prompt = promptState[0], setPrompt = promptState[1]
       var promptBusyState = useState(false), promptBusy = promptBusyState[0], setPromptBusy = promptBusyState[1]
       var promptMessageState = useState(''), promptMessage = promptMessageState[0], setPromptMessage = promptMessageState[1]
+      var recallBusyState = useState(false), recallBusy = recallBusyState[0], setRecallBusy = recallBusyState[1]
+      var recallMsgState = useState(''), recallMsg = recallMsgState[0], setRecallMsg = recallMsgState[1]
+      var triggerPageState = useState(0), triggerPage = triggerPageState[0], setTriggerPage = triggerPageState[1]
       useEffect(function () {
         setPrompt(function (old) { return old.saved === saved ? old : { saved: saved, draft: old.draft === old.saved ? saved : old.draft } })
       }, [saved])
@@ -407,7 +411,20 @@
           props.refresh()
         }, function (e) { setResult({ text: e.message || String(e), error: true }) }).then(function () { setSending(false) })
       }
-      if (!editable && !info && !result) return null
+      var hasAutoRecall = typeof props.autoRecall === 'boolean'
+      var triggers = Array.isArray(props.recallTriggers) ? props.recallTriggers : []
+      var triggerPages = Math.max(1, Math.ceil(triggers.length / TRIGGERS_PER_PAGE))
+      var triggerAt = Math.min(triggerPage, triggerPages - 1)
+      function toggleAutoRecall() {
+        if (recallBusy) return
+        var next = props.autoRecall === false
+        setRecallBusy(true); setRecallMsg('')
+        post('memory', { autoRecall: next }).then(function () {
+          setRecallMsg(next ? '已开启自动联想，下一轮生效。' : '已关闭自动联想，下一轮生效。')
+          if (props.refresh) props.refresh()
+        }, failedTo(setRecallMsg)).then(function () { setRecallBusy(false) })
+      }
+      if (!editable && !info && !result && !hasAutoRecall && !triggers.length) return null
       return h(Card, { title: '会话预设' },
         info ? h('div', { className: 'dw-muted' }, '预设「' + info.preset + '」正在使用 profile 中的压缩配置副本。DSH 升级时，自带预设的更新不会合入这份副本。') : null,
         info && info.canRestore ? h('div', { className: 'dw-setting' }, h('button', { className: 'dw-btn', disabled: sending, onClick: restore }, sending ? '还原中…' : '还原 DSH 预设')) : null,
@@ -418,7 +435,23 @@
           h('div', { className: 'dw-muted' }, '在每轮新消息前加一次。留空就停止追加。'),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', type: 'submit', disabled: promptBusy || prompt.draft.trim() === prompt.saved }, promptBusy ? '保存中…' : '保存提示'),
-            h(Status, { msg: promptMessage }))) : null)
+            h(Status, { msg: promptMessage }))) : null,
+        hasAutoRecall || triggers.length ? h('div', { style: { marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' } },
+          hasAutoRecall ? h('div', { className: 'dw-setting', style: { marginTop: 0 } },
+            h('span', { style: { flex: 1 } }, h('b', null, '自动联想'), h('span', { className: 'dw-muted' }, ' · ' + (props.autoRecall ? '已开启' : '已关闭'))),
+            h('button', { className: 'dw-btn', disabled: recallBusy, onClick: toggleAutoRecall }, recallBusy ? '保存中…' : props.autoRecall ? '关闭' : '开启')) : null,
+          hasAutoRecall ? h('div', { className: 'dw-muted' }, '新消息命中下方关键词时，首步自动检索最多 3 条记忆引子。') : null,
+          triggers.length ? h('div', { style: { marginTop: 8 } },
+            h('div', { className: 'dw-muted' }, '联想关键词（共 ' + triggers.length + ' 个）'),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 } },
+              triggers.slice(triggerAt * TRIGGERS_PER_PAGE, (triggerAt + 1) * TRIGGERS_PER_PAGE).map(function (word, idx) {
+                return h('span', { key: word + '-' + idx, style: { padding: '2px 8px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--paper)', fontSize: 12 } }, word)
+              })),
+            triggerPages > 1 ? h('div', { className: 'dw-setting' },
+              h('button', { className: 'dw-btn', disabled: triggerAt === 0, onClick: function () { setTriggerPage(triggerAt - 1) } }, '上一页'),
+              h('span', { className: 'dw-muted' }, '第 ' + (triggerAt + 1) + ' / ' + triggerPages + ' 页'),
+              h('button', { className: 'dw-btn', disabled: triggerAt === triggerPages - 1, onClick: function () { setTriggerPage(triggerAt + 1) } }, '下一页')) : null) : null,
+          h(Status, { msg: recallMsg })) : null)
     }
 
     /** 今日花费里一页列几次对话：卡片不被拉得太长。 */
@@ -1534,7 +1567,7 @@
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
-          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, refresh: props.refresh }),
+          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }),
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
@@ -1896,7 +1929,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, VaCfc: VaCfc, Memory: Memory, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Balcony: Balcony, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, VaCfc: VaCfc, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Balcony: Balcony, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   function loadCottageView(worldId) {

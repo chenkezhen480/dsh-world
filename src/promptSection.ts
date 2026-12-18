@@ -28,6 +28,8 @@ export interface WorldPromptSource {
   memory?: import('./memory.ts').MemoryService;
   /** Her own cues for first-step automatic memory lookup. */
   recallTriggers?: import('./memoryRecall.ts').RecallTriggers;
+  /** Whether first-step automatic memory lookup runs; defaults to true when unset (#170). */
+  autoRecallEnabled?(): boolean;
   /** Her notes (`note.md`): the newest lead her memory block, and note_add is registered beside the memory tools. */
   notes?: import('./notes.ts').Notes;
   /** News from where she is not, told to her world sessions. */

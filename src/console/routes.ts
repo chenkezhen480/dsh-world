@@ -62,6 +62,8 @@ export interface ConsoleActions {
   setMemoryBlock(limits: MemoryBlockLimits | undefined): void;
   /** Hours of silence after which a session re-reads her memory and prompt; undefined goes back to the default. */
   setColdHours(hours: number | undefined): void;
+  /** Whether automatic first-step memory lookup on trigger keywords runs (on unless turned off). */
+  setAutoRecall?(on: boolean): void;
   setArchiveScope(scope: MemoryArchiveScope): boolean;
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
@@ -215,12 +217,14 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       actions.setDailyBudget(daily === null ? undefined : daily); return ok();
     }
     case '/console/memory': {
-      const turns = body?.turns, coldHours = body?.coldHours;
+      const turns = body?.turns, coldHours = body?.coldHours, autoRecall = body?.autoRecall;
       if (turns !== undefined && turns !== null && !validTurns(turns)) return bad('turns must be a whole number of at least 1, or null');
       if (coldHours !== undefined && coldHours !== null && !validColdHours(coldHours)) return bad(`coldHours must be a whole number from 1 to ${MAX_COLD_HOURS}, or null`);
-      if (turns === undefined && coldHours === undefined) return bad('nothing to change');
+      if (autoRecall !== undefined && typeof autoRecall !== 'boolean') return bad('autoRecall must be true or false');
+      if (turns === undefined && coldHours === undefined && autoRecall === undefined) return bad('nothing to change');
       if (turns !== undefined) actions.setMemoryTurns(turns ?? undefined);
       if (coldHours !== undefined) actions.setColdHours(coldHours ?? undefined);
+      if (autoRecall !== undefined) actions.setAutoRecall?.(autoRecall);
       return ok();
     }
     case '/console/memory-block': {

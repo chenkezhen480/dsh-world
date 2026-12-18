@@ -50,5 +50,6 @@ export function writePersona(file: string, persona: Partial<Persona>): void {
 export function renderPersona(persona: Persona): string {
   const opening = [persona.名字 ? `我是${persona.名字}。` : '', persona.我是谁].filter(Boolean).join('');
   const layers = (['性格', '说话方式', '愿景'] as const).flatMap(layer => persona[layer] ? [`# ${layer}\n${persona[layer]}`] : []);
-  return [opening, ...layers, persona.补充].filter(Boolean).join('\n\n');
+  const supplement = persona.补充 ? (/^#\s/.test(persona.补充) ? persona.补充 : `# 补充\n${persona.补充}`) : '';
+  return [opening, ...layers, supplement].filter(Boolean).join('\n\n');
 }
