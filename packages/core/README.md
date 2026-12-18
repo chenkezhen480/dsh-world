@@ -10,7 +10,7 @@ Standalone digital-life core for DSH (`dsh-world` core package).
 - **Minimal World Console**: 7 core tabs (概览、人设、世界提示词、记录、档案、相册、VA-CfC).
 
 ## Excluded (provided by `dsh-world` full bundle or external plugins)
-- External channels & senses: QQ, WeChat, Balcony/Bridge, Computer/CUA, Windows Inbox, Cottage (`dsh-world-room`), Listen (`listen_song` / `dsh-listen`), and Memory Starmap video background.
+- External channels & senses: QQ, WeChat, Balcony/Bridge, Computer/CUA, Windows Inbox, Cottage (`dsh-world-room`), Listen (`listen_song` / `dsh-listen`), Mobile companion ([dsh-an-shore](https://github.com/lin12318nnn/dsh-an-shore)), and Memory Starmap video background.
 
 ## Data compatibility
 Shares `~/.dsh/worlds/<worldId>` seamlessly with `dsh-world`. Do not enable both `dsh-world-core` and `dsh-world` for the same `worldId` simultaneously.
