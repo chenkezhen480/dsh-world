@@ -119,9 +119,16 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
         'Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
       ].join(''),
       parameters: {
-        query: { type: 'string' }, feeling: { type: 'string' }, kinds: { type: 'array', items: { type: 'string' } }, from: { type: 'string' }, to: { type: 'string' }, sourceId: { type: 'string' }, turnId: { type: 'string' },
+        query: { type: 'string', description: '1 to 5 space-separated literal terms (max 200 chars). Omit to browse by time or kind.' },
+        feeling: { type: 'string', description: '1 to 5 space-separated diary feeling cues (diary only).' },
+        kinds: { type: 'array', items: { type: 'string' }, description: "Sources to search: 'conversation', 'diary', and/or 'wiki' (notes live in the memory block / note.md, not here)." },
+        from: { type: 'string', description: "Inclusive start time as ISO-8601 with timezone offset, e.g. '2026-12-01T00:00:00+08:00' (half-open [from, to))." },
+        to: { type: 'string', description: "Exclusive end time as ISO-8601 with timezone offset, e.g. '2026-12-02T00:00:00+08:00'." },
+        sourceId: { type: 'string' }, turnId: { type: 'string' },
         role: { type: 'string', enum: ['user', 'assistant'], description: 'Filter chat by role; user includes other group participants.' },
-        linkedTo: { type: 'string' }, order: { type: 'string' }, cursor: { type: 'string' },
+        linkedTo: { type: 'string' },
+        order: { type: 'string', description: "'newest' (default) or 'oldest'." },
+        cursor: { type: 'string', description: 'Opaque nextCursor from the previous page.' },
       },
       output,
       execute: async input => {

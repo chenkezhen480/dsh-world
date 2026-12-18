@@ -118,30 +118,95 @@ export function extractRecallSourceText(raw: string): string {
   return stripChannelWrappers(raw);
 }
 
+const DEFAULT_TRIGGER_KEYS = new Set(DEFAULT_RECALL_TRIGGERS.map(normalized));
+
 /**
- * Keywords decide whether to search; structured wake wrappers are narrowed to their real message body first, and
- * queries exceeding memory_find's character or term limits are skipped silently instead of raising a health fault (#170).
+ * Keywords decide whether to search; structured wake wrappers and channel headers are stripped first (#170).
+ * When a custom trigger (e.g. a project/entity name added via `memory_trigger_add`) hits inside a longer unspaced
+ * sentence or with different letter casing, return the canonical matched custom trigger(s) so literal `memory_find`
+ * actually matches historical records instead of failing on the whole question string.
  */
 export function recallQuery(text: string, triggers: readonly string[]): string | undefined {
   const candidate = extractRecallSourceText(text).trim();
   const key = normalized(candidate);
-  if (!key || candidate.includes('\0') || Array.from(candidate).length > MAX_QUERY_CHARS) return undefined;
-  const terms = new Set(candidate.split(/\s+/u).filter(Boolean));
-  if (!terms.size || terms.size > MAX_TERMS) return undefined;
+  if (!key || candidate.includes('\0')) return undefined;
+
+  const matchedCustom: string[] = [];
+  const seenCustom = new Set<string>();
+  for (const word of triggers) {
+    const norm = normalized(word);
+    if (!norm || DEFAULT_TRIGGER_KEYS.has(norm) || seenCustom.has(norm)) continue;
+    if (key.includes(norm)) {
+      seenCustom.add(norm);
+      matchedCustom.push(word.trim());
+    }
+  }
+
+  const candidateTerms = [...new Set(candidate.split(/\s+/u).filter(Boolean))];
+  const candidateValid = Array.from(candidate).length <= MAX_QUERY_CHARS && candidateTerms.length > 0 && candidateTerms.length <= MAX_TERMS;
+
+  if (matchedCustom.length) {
+    // Keep a short, already-tokenized query when every matched custom trigger already appears as a standalone exact token
+    // (e.g. `猫猫工作台 原则`), so the extra narrowing term stays; otherwise query the canonical custom trigger(s).
+    const exactTokenized = candidateValid && matchedCustom.every(word => candidateTerms.includes(word));
+    if (exactTokenized) return candidate;
+    const extractedTerms: string[] = [];
+    const seenTerms = new Set<string>();
+    for (const word of matchedCustom) {
+      for (const part of word.split(/\s+/u).filter(Boolean)) {
+        if (seenTerms.has(part)) continue;
+        seenTerms.add(part);
+        extractedTerms.push(part);
+        if (extractedTerms.length >= MAX_TERMS) break;
+      }
+      if (extractedTerms.length >= MAX_TERMS) break;
+    }
+    const query = extractedTerms.join(' ');
+    return query && Array.from(query).length <= MAX_QUERY_CHARS ? query : undefined;
+  }
+
+  if (!candidateValid) return undefined;
   return triggers.some(word => key.includes(normalized(word))) ? candidate : undefined;
 }
 
-/** Include the ellipsis within the 50-character budget. */
-export function recallExcerpt(text: string): string {
-  const chars = Array.from(shortenArchivedImages(text).replace(/\s+/gu, ' ').trim());
-  return chars.length > 50 ? chars.slice(0, 47).join('') + '...' : chars.join('');
+/** Include ellipsis within the 50-character budget, centered on the earliest matched term when present. */
+export function recallExcerpt(text: string, terms: readonly string[] = []): string {
+  const clean = shortenArchivedImages(text).replace(/\s+/gu, ' ').trim();
+  const chars = Array.from(clean);
+  if (chars.length <= 50) return clean;
+  let matchCharOffset = -1;
+  let matchCharLen = 0;
+  const loweredClean = normalized(clean);
+  for (const rawTerm of terms) {
+    const term = rawTerm.trim();
+    if (!term) continue;
+    let idx = clean.indexOf(term);
+    if (idx < 0) idx = loweredClean.indexOf(normalized(term));
+    if (idx < 0) continue;
+    const charIdx = Array.from(clean.slice(0, idx)).length;
+    if (matchCharOffset < 0 || charIdx < matchCharOffset) {
+      matchCharOffset = charIdx;
+      matchCharLen = Array.from(term).length;
+    }
+  }
+  if (matchCharOffset < 0 || matchCharOffset + Math.min(matchCharLen, 20) <= 47) {
+    return chars.slice(0, 47).join('') + '...';
+  }
+  const start = Math.max(0, Math.min(matchCharOffset - 12, chars.length - 47));
+  const hasLeft = start > 0;
+  const bodyBudget = 50 - (hasLeft ? 3 : 0);
+  const remaining = chars.length - start;
+  const hasRight = remaining > bodyBudget;
+  const sliceLen = hasRight ? bodyBudget - 3 : remaining;
+  return `${hasLeft ? '...' : ''}${chars.slice(start, start + sliceLen).join('')}${hasRight ? '...' : ''}`;
 }
 
 export async function autoRecall(service: Pick<MemoryService, 'find'>, query: string, turnId?: string, inGroup = false): Promise<string> {
   const page = await service.find({ query, limit: 3 }, turnId);
   const items = page.items.slice(0, 3);
   const remaining = page.remaining + page.items.length - items.length;
-  const lines = items.map((item, index) => `${index + 1}. ${item.time.slice(0, 10)} ${JSON.stringify(recallExcerpt(item.excerpt))}`);
+  const queryWords = query.split(/\s+/u).filter(Boolean);
+  const lines = items.map((item, index) => `${index + 1}. ${item.time.slice(0, 10)} ${JSON.stringify(recallExcerpt(item.excerpt, queryWords))}`);
   return [
     '【自动联想】程序从这次新消息中检索的记忆片段，仅作线索。',
     `显示 ${items.length} 条，另有 ${remaining} 条。`,

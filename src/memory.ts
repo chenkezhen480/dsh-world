@@ -97,14 +97,21 @@ export function normalizeFind(input: Record<string, unknown>, timeZone: string, 
   for (const [field, value] of [['query', query], ['feeling', feeling]] as const) {
     if (value !== undefined && (Array.from(value).length > MAX_QUERY_CHARS || value.includes('\0'))) throw new MemoryError('invalidQuery', `${field} 不能超过 ${MAX_QUERY_CHARS} 个字符，也不能含空字符`);
   }
+  const KIND_ALIASES = new Map<unknown, MemoryKind>([
+    ['conversation', 'conversation'], ['chat', 'conversation'],
+    ['diary', 'diary'], ['wiki', 'wiki'],
+  ]);
   const kindsInput = input.kinds;
-  if (kindsInput !== undefined && kindsInput !== null && (!Array.isArray(kindsInput) || kindsInput.some(kind => !(MEMORY_KINDS as readonly unknown[]).includes(kind)))) throw new MemoryError('invalidQuery', `kinds 只能是 ${MEMORY_KINDS.join('、')}`);
+  if (kindsInput !== undefined && kindsInput !== null && (!Array.isArray(kindsInput) || kindsInput.some(kind => !KIND_ALIASES.has(kind)))) {
+    const askedNote = Array.isArray(kindsInput) && kindsInput.some(kind => kind === 'note' || kind === 'notes');
+    throw new MemoryError('invalidQuery', `kinds 只能是 ${MEMORY_KINDS.join('、')}${askedNote ? '（笔记位于近期记忆块与 note.md，不在此处检索）' : ''}`);
+  }
   const order = findOrder(input.order);
   const role = text(input, 'role', 9);
   if (role !== undefined && role !== 'user' && role !== 'assistant') throw new MemoryError('invalidQuery', 'role 只能是 user 或 assistant');
   const fromMs = time(input, 'from', timeZone), toMs = time(input, 'to', timeZone);
   if (fromMs !== undefined && toMs !== undefined && fromMs >= toMs) throw new MemoryError('invalidQuery', 'from 必须早于 to（区间左闭右开）');
-  const kinds = kindsInput?.length ? [...new Set(kindsInput as MemoryKind[])] : undefined;
+  const kinds = kindsInput?.length ? [...new Set(kindsInput.map(kind => KIND_ALIASES.get(kind)!))] : undefined;
   const sourceId = text(input, 'sourceId', 300), turnId = text(input, 'turnId', 300), linkedTo = text(input, 'linkedTo', 2000), cursor = text(input, 'cursor', 4000);
   return {
     order, limit: whole(input, 'limit', Math.min(DEFAULT_FIND_LIMIT, maxLimit), 1, maxLimit),

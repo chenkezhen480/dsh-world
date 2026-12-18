@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createMemory, type MemoryService } from '../src/memory.ts';
+import { createMemory, normalizeFind, type MemoryService } from '../src/memory.ts';
+import { excerptOf } from '../src/memoryStore.ts';
 import { createWorldRuntime } from '../src/runtime.ts';
 import { createArchiveStore } from '../src/store.ts';
 import { record } from './fixtures.ts';
@@ -82,7 +83,7 @@ test('memory_find accepts an optional diary feeling cue through the host tool an
   agent.followup(user('想想')); await agent.whenIdle();
   const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
   const schema = find.parameters as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(schema.properties.feeling, { type: 'string' });
+  assert.equal((schema.properties.feeling as { type?: string }).type, 'string');
   assert(!schema.required?.includes('feeling'));
   assert.match(find.description!, /Use feeling only when you want a diary by its optional feeling cues/);
   const [matched] = JSON.parse(lastToolResult(s.requests[1]!)).items;
@@ -341,8 +342,40 @@ test('recall cues are persistent, deduplicated, and never rewrite the original q
     '上次那事咋样了',
     'native QQ header and quoted block are stripped leaving only the actual message (#170)',
   );
+  // Custom entity triggers embedded in an unspaced Chinese question or with different casing extract the canonical trigger.
+  triggers.add('猫猫工作台');
+  triggers.add('TypeScript');
+  assert.equal(
+    recallQuery('【QQ「示例」，chatId 000000】\n猫猫工作台那个画图原则是什么', triggers.all()),
+    '猫猫工作台',
+    'unspaced Chinese question containing a custom trigger searches the custom trigger instead of 0-hit full sentence',
+  );
+  assert.equal(
+    recallQuery('typescript 怎么配', triggers.all()),
+    'TypeScript',
+    'case-insensitive trigger match emits stored canonical casing for case-sensitive literal find',
+  );
+  assert.equal(
+    recallQuery('猫猫工作台 原则', triggers.all()),
+    '猫猫工作台 原则',
+    'already-tokenized short query preserves additional narrowing terms',
+  );
+  assert.equal(
+    recallQuery('猫猫工作台' + '长'.repeat(250), triggers.all()),
+    '猫猫工作台',
+    'long message containing a custom trigger still extracts the trigger within limits',
+  );
+  // Centered 50-char preview keeps the matched term visible even when excerptOf puts 100 leading chars before it.
+  const longDoc = '甲'.repeat(120) + '旧项目甲的配色规则是蓝白两色' + '乙'.repeat(60);
+  const windowExcerpt = excerptOf(longDoc, longDoc.indexOf('旧项目甲'));
+  const shortPreview = recallExcerpt(windowExcerpt, ['旧项目甲']);
+  assert.ok(shortPreview.includes('旧项目甲'), `expected preview to retain matched term, got: ${shortPreview}`);
+  assert.ok(Array.from(shortPreview).length <= 50, `expected <= 50 chars, got ${Array.from(shortPreview).length}`);
   assert.equal(recallExcerpt('鱼'.repeat(51)), '鱼'.repeat(47) + '...');
   assert.equal(recallExcerpt('鱼'.repeat(50)), '鱼'.repeat(50));
+  // memory_find normalizes 'chat' to 'conversation' and gives a clear note hint for 'note'.
+  assert.deepEqual(normalizeFind({ kinds: ['chat', 'diary'] }, 'Asia/Shanghai').kinds, ['conversation', 'diary']);
+  assert.throws(() => normalizeFind({ kinds: ['note'] }, 'Asia/Shanghai'), /conversation、diary、wiki.*note\.md/);
 });
 
 test('autoRecall can be turned off per world at runtime without restarting (#170)', async t => {
