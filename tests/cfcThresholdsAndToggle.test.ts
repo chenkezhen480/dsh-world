@@ -159,6 +159,7 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
   const ctrl = createWorldCfcController({
     worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: false,
     llm: fakeLlm, power, installer: fakeInstaller, faults,
+    legacyConfig: { proactive: true, proactiveChannel: 'telegram' },
     homeRoute: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
     alarm: () => ({}),
   });
@@ -167,6 +168,7 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
   envReady = true;
   assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
   assert.equal(ctrl.hostActive(), true);
+  assert.equal(ctrl.proactiveChannel(), 'telegram', 'console state must not rewrite the explicitly configured destination');
   assert.equal(ctrl.host?.supports('deepseek', 'deepseek-chat'), true);
   assert.equal(ctrl.host?.supports('other', 'm'), false);
   ctrl.cfc.partnerArrived();

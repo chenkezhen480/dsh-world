@@ -4,7 +4,7 @@ import type { ActivePoint, Checkpoint } from './lifecycle.ts';
 import { bindDelivery, settle, type Pending, type Prepared, type Receipt, type Turn } from './turn.ts';
 
 export type DeliveryBinding = Pick<Turn, 'homeSessionId' | 'conversationId' | 'turnId'>;
-export type DeliveryRoute = { channel: 'room' | 'qq' | 'wechat'; target: string; transportId: string; bodyDigest?: string };
+export type DeliveryRoute = { channel: 'room' | 'qq' | 'wechat' | 'telegram'; target: string; transportId: string; bodyDigest?: string };
 type ChannelStatus = Exclude<Receipt['status'], 'silent'>;
 export type DeliveryAck = DeliveryRoute & { id: string; status: ChannelStatus; ts: string };
 export type DeliveryOutcome = 'ignored' | 'hold' | 'committed' | 'stale';
@@ -71,7 +71,7 @@ function appendTerminal(values: Terminal[], ...next: Terminal[]) {
 }
 
 const channelStatuses = new Set<string>(['sent', 'failed', 'cancelled', 'unknown']);
-const channels = new Set<string>(['room', 'qq', 'wechat']);
+const channels = new Set<string>(['room', 'qq', 'wechat', 'telegram']);
 type ApplyEvent = (event: AffectEventV3) => boolean;
 
 /** Per-world durable delivery journal. Never generates, sends, logs text, or assumes queue/steer success means delivery. */

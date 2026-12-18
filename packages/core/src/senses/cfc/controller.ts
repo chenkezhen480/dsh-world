@@ -75,7 +75,8 @@ export function createWorldCfcController(deps: {
       innerVoice: leg ? leg.innerVoice === true : true,
       finalOnly: leg?.privateRoute ? leg.privateRoute.finalOnly === true : true,
       proactive: leg ? leg.proactive === true : true,
-      proactiveChannel: leg?.proactiveChannel ?? 'room',
+      // The console overrides the engine switches but has no Telegram destination setting.
+      proactiveChannel: deps.legacyConfig?.proactiveChannel === 'telegram' ? 'telegram' : leg?.proactiveChannel ?? 'room',
       dream: leg ? leg.dream?.enabled === true : true,
       privateRoute: leg?.privateRoute,
       legacyEmbedding: leg?.embedding,

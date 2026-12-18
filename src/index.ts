@@ -39,6 +39,7 @@ import { qqRoute } from './ecosystem/qq/route.ts';
 import { createWechatRecorder } from './ecosystem/wechat/archive.ts';
 import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.ts';
 import { createAdapterSupervisor, type AdapterSupervisor } from './ecosystem/wechat/supervisor.ts';
+import { createTelegramTextOutlet, type TelegramConfig } from './ecosystem/telegram/index.ts';
 import { createSenses } from './senses/index.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
@@ -48,11 +49,16 @@ export type { WorldConfig, ConversationRecord, ConversationTurn, ArchiveCursor }
 export const name = 'dsh-world';
 export const inject = ['agents', 'sessions', 'sessionPersistence', 'llm'];
 /** What `apply` receives: the schema below fills these defaults. */
-export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'allowedHosts'>>;
+export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'allowedHosts'>> & { telegram?: TelegramConfig };
 export const Config = z.object({
   ...coreConfigFields,
   // Where her words go outside DSH; no app is known by name (see README for the push body).
   outlets: z.array(z.object({ name: z.string().required(), url: z.string(), urlFile: z.string(), path: z.string(), kinds: z.array(z.union([z.const('reply'), z.const('busy'), z.const('reach').hidden()])) })).default([]),
+  telegram: z.object({
+    enabled: z.boolean().default(false),
+    privateChatId: z.string().default(''),
+    botTokenEnv: z.string().default('DSH_WORLD_TELEGRAM_BOT_TOKEN'),
+  }).description('可选 Telegram 主动文本出口：只发送到配置的单个私聊，不接收消息'),
   // A local app reads bridge.json to send words to this world's home.
   bridge: z.boolean().default(false),
   balcony: z.object({
@@ -465,6 +471,7 @@ export function apply(ctx: Context, config: Config): void {
           return { groupSpoke: Boolean(groupSpoke), facts, fault: computerFailed };
         },
         cfcOutlet(channel, agent) {
+          if (channel === 'telegram') return createTelegramTextOutlet(config.telegram);
           const target = channel === 'qq' ? qqNative?.currentOwner() : power.wechatPartner();
           if (!target) return undefined;
           const available = () => channel === 'qq'

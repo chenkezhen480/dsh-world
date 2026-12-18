@@ -13,7 +13,7 @@ export interface WorldConfig {
   life?: boolean;
   /** CfC v2 is opt-in and does not enable private model output or proactive delivery. */
   cfc?: { enabled?: boolean; observeOnly?: boolean; moodPrompt?: boolean; innerVoice?: boolean; privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
-    embedding?: { modelPath: string; pythonPath?: string }; proactive?: boolean; proactiveChannel?: 'room' | 'qq' | 'wechat'; dream?: { enabled?: boolean } };
+    embedding?: { modelPath: string; pythonPath?: string }; proactive?: boolean; proactiveChannel?: 'room' | 'qq' | 'wechat' | 'telegram'; dream?: { enabled?: boolean } };
   /** On the first start in a profile, switch its stock compaction row to the tool-free one (restart to load it); on by default. */
   replaceCompaction?: boolean;
   /** Her diary directory; defaults to `<world>/diary`. */
