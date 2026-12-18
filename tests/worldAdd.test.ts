@@ -68,6 +68,21 @@ test('a world that is already there, or a name that could not be a folder, is re
   assert.equal(readFileSync(file, 'utf8'), `${PATCH}\n${ROW('jing')}`);
 });
 
+test('standalone dsh-world-core appends a dsh-world-core entry and prevents id collisions', t => {
+  const corePatch = '# standalone\n- id: dsh-world-core\n  name: dsh-world-core\n  config:\n    worldId: main\n';
+  const file = patchFile(t, corePatch);
+  addWorldEntry(file, 'second', '小核', 'dsh-world-core');
+  const content = readFileSync(file, 'utf8');
+  assert.match(content, /# dsh-world-core：从世界控制台新增的世界。/);
+  assert.match(content, /id: dsh-world-core-second/);
+  assert.match(content, /name: dsh-world-core/);
+  assert.match(content, /worldId: second/);
+  assert.match(content, /companionName: "小核"/);
+  assert.throws(() => addWorldEntry(file, 'second', '', 'dsh-world-core'), /已经有 second/);
+  // When dsh-world-core is already present, adding worldId='core' under dsh-world collides with id: dsh-world-core.
+  assert.throws(() => addWorldEntry(file, 'core', '', 'dsh-world'), /已经有 core/);
+});
+
 async function ask(route: ReturnType<typeof worldListRoute>, method: string, headers: Record<string, string>, body?: unknown) {
   const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, url: '/dsh-world/worlds', headers: { host: 'localhost:3000', ...headers } }) as unknown as IncomingMessage;
   let status = 0, text = '';

@@ -233,6 +233,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     throw new Error(`dsh-world: worldId ${worldId} 与已加载的世界重复`);
   }
   const manifest = readPackageManifest(extOptions.packageManifestUrl ?? new URL('../package.json', import.meta.url));
+  const packageName = manifest.name || 'dsh-world';
   const faults = new Faults();
   const store = createArchiveStore({ ...config, root: dshHome }, faults);
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config);
@@ -248,7 +249,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   };
   ctx.effect(() => () => photoStore?.close(), 'dsh-world album');
 
-  const updates = config.updateCheck ? createUpdateCheck({ current: manifest.version, repository: manifest.repository.url }) : undefined;
+  const updates = config.updateCheck ? createUpdateCheck({ current: manifest.version, repository: manifest.repository.url, packageName }) : undefined;
   ctx.effect(() => { updates?.start(); return () => updates?.stop(); }, 'dsh-world update check');
 
   const selfFile = config.selfFile || selfFileIn(roomDir);
@@ -440,8 +441,8 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
 
     const configEditor = lifeCtx.get('configEditor') as ConfigEditor | undefined;
     const profileDir = () => (lifeCtx.get('profileContext') as { dir?: string } | undefined)?.dir;
-    const swap = () => swapCompactionOnce({ enabled: config.replaceCompaction && !lifeCtx.get('agentPresets') && !hasAgentPresets(configEditor), profileDir: profileDir(), done: power.compactionSwapped, markDone: power.markCompactionSwapped,
-      report: message => { faults.set('compaction-swap', message); lifeCtx.logger.warn(`dsh-world: ${message}`); } });
+    const swap = () => swapCompactionOnce({ enabled: config.replaceCompaction && !lifeCtx.get('agentPresets') && !hasAgentPresets(configEditor), profileDir: profileDir(), compactionName: `${packageName}/compaction`, done: power.compactionSwapped, markDone: power.markCompactionSwapped,
+      report: message => { faults.set('compaction-swap', message); lifeCtx.logger.warn(`${packageName}: ${message}`); } });
     const repair = async () => {
       const dir = profileDir();
       if (configEditor && dir) await repairCopiedPresets({ editor: configEditor, profileDir: dir, homeDir: dshHome, report: message => { faults.set('preset-repair', message); lifeCtx.logger.warn(`dsh-world: ${message}`); } });
@@ -726,7 +727,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         if ([...worlds.rooms.keys()].some(loaded => loaded.toLowerCase() === id.toLowerCase())) throw new Error(`${id} 这个世界已经加载了`);
         const patchFile = (root.get('profileContext') as { patchPath?: string } | undefined)?.patchPath;
         if (!patchFile) throw new Error('宿主没有给出配置文件的位置，请手动添加（见 README「添加第二个世界」）');
-        addWorldEntry(patchFile, id, companionName);
+        addWorldEntry(patchFile, id, companionName, packageName);
       });
       const selectedFile = join(dshHome, 'worlds', '.selected-world');
       const selected: SelectedWorldStore = {

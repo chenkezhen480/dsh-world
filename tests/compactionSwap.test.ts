@@ -203,3 +203,33 @@ test('a failed repair is reported with the manual fix and never rejects the star
   assert.equal(reports.length, 1);
   assert.match(reports[0]!, /没能迁移[\s\S]*Configuration entry is no longer available[\s\S]*cordis\.patch\.yml/);
 });
+
+test('standalone dsh-world-core swaps to dsh-world-core/compaction and detects its preset overrides', t => {
+  const p = profile(t, patch(stockRow()));
+  const swapped = swapStockCompaction(p.dir, 'dsh-world-core/compaction');
+  assert.equal(swapped.status, 'swapped');
+  assert.match(p.read(), /name: 'dsh-world-core\/compaction'/);
+  assert.deepEqual(swapStockCompaction(p.dir, 'dsh-world-core/compaction'), { status: 'already' });
+  assert.deepEqual(swapStockCompaction(p.dir), { status: 'already' }, 'either world compaction satisfies already-swapped');
+
+  const config = webPreset('dsh-world-core/compaction');
+  const inherited = webPreset();
+  const entry = { options: { id: 'preset-standard', name: '@deepseek-ai/dsh-agent-preset', config } };
+  const editor: ConfigEditor = {
+    entries: () => [entry],
+    configuration: () => [{ entry, inherited, override: config }],
+    edit: async () => {},
+  };
+  assert.deepEqual(compactionPresetOverride(editor, 'standard', p.dir), { preset: 'standard', canRestore: true });
+
+  const onceProfile = profile(t, patch(stockRow()));
+  let done = false;
+  const reports: string[] = [];
+  swapCompactionOnce({
+    enabled: true, profileDir: onceProfile.dir, compactionName: 'dsh-world-core/compaction',
+    done: () => done, markDone: () => { done = true; }, report: msg => { reports.push(msg); },
+  });
+  assert.equal(done, true);
+  assert.match(onceProfile.read(), /name: 'dsh-world-core\/compaction'/);
+  assert.match(reports[0]!, /dsh-world-core/);
+});

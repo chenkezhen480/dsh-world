@@ -6,13 +6,15 @@ import { isNewerVersion, isVersion, type ProfileContext } from '../packageInstal
 import { quotePowerShell } from '../powershell.ts';
 
 /** npm's newest release of this plugin: `latest` is the dist tag a plain install takes, so pre-releases never show. */
-const LATEST_URL = 'https://registry.npmjs.org/dsh-world/latest';
+const DEFAULT_PACKAGE = 'dsh-world';
+const latestUrl = (packageName: string) => `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`;
 const DAY_MS = 24 * 60 * 60_000, TIMEOUT_MS = 15_000;
 /** Where every release carries its updater (package.json `files`), inside the npm archive. */
 const UPDATER_ENTRY = 'package/scripts/update-world.mjs';
 
 /** What the console says about updates: the version running, the newest on npm, and whether that one is newer. */
 export interface UpdateStatus {
+  packageName?: string;
   current: string; latest?: string; newer: boolean; checkedAt?: string;
   /** Why the last look failed; the newest version found before it, if any, still stands. */
   error?: string;
@@ -103,7 +105,8 @@ const webAddress = (repository: string) => repository.replace(/^git\+/, '').repl
  * in memory only, for the console to show. It only tells; updating needs DSH closed (`scripts/update-world.mjs`).
  * Nothing about her or her partner is sent: the one request names the package and nothing else.
  */
-export function createUpdateCheck(deps: { current: string; repository: string; fetch?: typeof fetch; timers?: LifeTimers; clock?: () => Date; intervalMs?: number }) {
+export function createUpdateCheck(deps: { current: string; repository: string; packageName?: string; fetch?: typeof fetch; timers?: LifeTimers; clock?: () => Date; intervalMs?: number }) {
+  const packageName = deps.packageName || DEFAULT_PACKAGE;
   const fetcher = deps.fetch ?? fetch, timers = deps.timers ?? realTimers, clock = deps.clock ?? (() => new Date()), every = deps.intervalMs ?? DAY_MS;
   const site = webAddress(deps.repository);
   let found: { latest?: string; tarball?: string; checkedAt?: string; error?: string } = {}, handle: unknown, stopped = true;
@@ -113,12 +116,12 @@ export function createUpdateCheck(deps: { current: string; repository: string; f
   async function check(): Promise<void> {
     const checkedAt = clock().toISOString(), mine = looking = new AbortController();
     try {
-      const response = await fetcher(LATEST_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.any([mine.signal, AbortSignal.timeout(TIMEOUT_MS)]) });
+      const response = await fetcher(latestUrl(packageName), { headers: { accept: 'application/json' }, signal: AbortSignal.any([mine.signal, AbortSignal.timeout(TIMEOUT_MS)]) });
       if (!response.ok) throw new Error(`npm 回了 ${response.status}`);
       const { version, dist } = await response.json() as { version?: unknown; dist?: { tarball?: unknown } };
       if (typeof version !== 'string' || !isVersion(version)) throw new Error('npm 给的版本号认不出来');
       // The address npm gives for that version; only an https one on npm itself goes into a command she is asked to paste.
-      const tarball = typeof dist?.tarball === 'string' && dist.tarball.startsWith('https://registry.npmjs.org/') ? dist.tarball : `https://registry.npmjs.org/dsh-world/-/dsh-world-${version}.tgz`;
+      const tarball = typeof dist?.tarball === 'string' && dist.tarball.startsWith('https://registry.npmjs.org/') ? dist.tarball : `https://registry.npmjs.org/${packageName}/-/${packageName}-${version}.tgz`;
       found = { latest: version, tarball, checkedAt };
     } catch (error) {
       if (mine.signal.aborted) return;
@@ -147,8 +150,9 @@ export function createUpdateCheck(deps: { current: string; repository: string; f
       const { tarball, ...shown } = found;
       const newer = found.latest !== undefined && isNewerVersion(found.latest, deps.current);
       return {
+        ...(packageName !== DEFAULT_PACKAGE ? { packageName } : {}),
         current: deps.current, newer, ...shown, changelog: `${site}/blob/main/CHANGELOG.md`, upgrade: `${site}/blob/main/INSTALL.md#已有-world用编译包更新`,
-        ...(newer && tools && tarball ? upgradeCommand(tools, found.latest!, tarball) : {}),
+        ...(newer && tools && tarball && packageName === DEFAULT_PACKAGE ? upgradeCommand(tools, found.latest!, tarball) : {}),
       };
     },
   };

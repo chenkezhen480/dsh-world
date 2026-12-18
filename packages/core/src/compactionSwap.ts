@@ -12,8 +12,9 @@ export type CompactionSwap =
 
 const STOCK = '@deepseek-ai/dsh-compaction-basic';
 const OURS = 'dsh-world/compaction';
+const WORLD_COMPACTIONS = new Set(['dsh-world/compaction', 'dsh-world-core/compaction']);
 const stock = /^([ \t]*name:[ \t]*)(['"]?)@deepseek-ai\/dsh-compaction-basic\2(?=[ \t]*(?:#.*)?\r?$)/gm;
-const ours = /^([ \t]*name:[ \t]*)(['"]?)dsh-world\/compaction\2(?=[ \t]*(?:#.*)?\r?$)/gm;
+const ours = /^([ \t]*name:[ \t]*)(['"]?)(?:dsh-world|dsh-world-core)\/compaction\2(?=[ \t]*(?:#.*)?\r?$)/gm;
 
 /** Read plugin lists only. Other plugin configs can have unrelated fields called `name`. */
 function collectPluginNames(list: Node | null | undefined, names: Set<ScalarNode>): void {
@@ -68,7 +69,7 @@ function backupPresetPatches(profileDir: string, homeDir?: string): string[] {
  * profile's own `cordis.patch.yml`, which sits above every plugin's patch. It changes the file only when exactly one
  * stock row is there, keeps a backup beside it and swaps atomically; DSH has to be restarted to load the new backend.
  */
-export function swapStockCompaction(profileDir: string): CompactionSwap {
+export function swapStockCompaction(profileDir: string, compactionName = OURS): CompactionSwap {
   const file = join(profileDir, 'cordis.patch.yml');
   if (!existsSync(file)) return { status: 'unchanged', reason: 'profile 里没有 cordis.patch.yml' };
   const text = readFileSync(file, 'utf8');
@@ -87,7 +88,7 @@ export function swapStockCompaction(profileDir: string): CompactionSwap {
   if (rows.length !== 1) return { status: 'unchanged', reason: rows.length ? `找到 ${rows.length} 条原版压缩配置，无法确定改哪一条` : '没有找到原版压缩那一行（可能已换成别的压缩，或写法不同）' };
   const backup = backupBeside(file);
   const row = rows[0]!;
-  writeWithFilePermissions(file, text.slice(0, startOfValue(row)) + `'${OURS}'` + text.slice(row.index + row[0].length), file);
+  writeWithFilePermissions(file, text.slice(0, startOfValue(row)) + `'${compactionName}'` + text.slice(row.index + row[0].length), file);
   return { status: 'swapped', backup };
 }
 
@@ -121,7 +122,7 @@ interface ConfigEntry { options: { id?: string; name?: string; config?: unknown 
 const PRESET = '@deepseek-ai/dsh-agent-preset';
 const isPreset = (entry: ConfigEntry) => entry.options.name === PRESET;
 const plugins = (config: unknown) => (config as { plugins?: unknown } | undefined)?.plugins;
-const usesWorldCompaction = (config: unknown) => rowsWhere(plugins(config), row => row.name === OURS).length > 0;
+const usesWorldCompaction = (config: unknown) => rowsWhere(plugins(config), row => typeof row.name === 'string' && WORLD_COMPACTIONS.has(row.name)).length > 0;
 export const hasAgentPresets = (editor: ConfigEditor | undefined) => editor?.entries().some(isPreset) ?? false;
 
 function overriddenCompactionPreset(editor: ConfigEditor, id: string) {
@@ -207,13 +208,15 @@ export async function repairCopiedPresets(deps: { editor: ConfigEditor; profileD
  * remembered only when it succeeded or was already done, so a partner who later puts the stock one back is left alone,
  * while a profile this could not read is looked at again next start.
  */
-export function swapCompactionOnce(deps: { enabled: boolean; profileDir: string | undefined; done(): boolean; markDone(): void; report(message: string): void }): void {
+export function swapCompactionOnce(deps: { enabled: boolean; profileDir: string | undefined; compactionName?: string; done(): boolean; markDone(): void; report(message: string): void }): void {
   if (!deps.enabled || deps.done() || !deps.profileDir) return;
+  const compactionName = deps.compactionName ?? OURS;
+  const pkg = compactionName.replace(/\/compaction$/, '');
   let result: CompactionSwap;
-  try { result = swapStockCompaction(deps.profileDir); }
-  catch (error) { deps.report(`没能把压缩换成 dsh-world 的“只留对话”压缩：${error instanceof Error ? error.message : String(error)}`); return; }
-  if (result.status === 'unchanged') { deps.report(`没有换成 dsh-world 的“只留对话”压缩（${result.reason}）：自动压缩仍由预设自带的压缩负责，dsh-world 的 75% 触发线不生效；控制台的“压缩家会话”和回顾后压缩使用原有引擎。`); return; }
+  try { result = swapStockCompaction(deps.profileDir, compactionName); }
+  catch (error) { deps.report(`没能把压缩换成 ${pkg} 的“只留对话”压缩：${error instanceof Error ? error.message : String(error)}`); return; }
+  if (result.status === 'unchanged') { deps.report(`没有换成 ${pkg} 的“只留对话”压缩（${result.reason}）：自动压缩仍由预设自带的压缩负责，${pkg} 的 75% 触发线不生效；控制台的“压缩家会话”和回顾后压缩使用原有引擎。`); return; }
   deps.markDone();
   if (result.status !== 'swapped') return;
-  deps.report(`已把 profile 的压缩换成 dsh-world 的“只留对话”压缩，重启 DSH 后生效（原文件备份在 ${result.backup}）。不想换：恢复备份，并在 dsh-world 配置里写 replaceCompaction: false。`);
+  deps.report(`已把 profile 的压缩换成 ${pkg} 的“只留对话”压缩，重启 DSH 后生效（原文件备份在 ${result.backup}）。不想换：恢复备份，并在 ${pkg} 配置里写 replaceCompaction: false。`);
 }

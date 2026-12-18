@@ -779,9 +779,10 @@ function worldConsole(react, worldId, createExtension) {
         if (!clipboard) { setMsg('这里复制不了，展开下面的命令自己复制。'); return }
         clipboard.writeText(u.command).then(function () { setMsg('已复制。先正常退出 DSH，再粘贴到 ' + u.shell + ' 里运行；升级前会先备份，失败会自动恢复。') }, function () { setMsg('这里复制不了，展开下面的命令自己复制。') })
       }
+      var pkgName = u.packageName || 'dsh-world'
       if (u.newer) return h(Card, { title: '有新版本' },
-        h('div', null, 'dsh-world ' + u.latest + ' 已经发布，现在用的是 ' + u.current + '。'),
-        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '升级要先正常退出 DSH，再用更新脚本装上；我的归档、日记和设置都会保留。'),
+        h('div', null, pkgName + ' ' + u.latest + ' 已经发布，现在用的是 ' + u.current + '。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, u.command || pkgName === 'dsh-world' ? '升级要先正常退出 DSH，再用更新脚本装上；我的归档、日记和设置都会保留。' : '升级要先正常退出 DSH，再在 profile 中更新该包；我的归档、日记和设置都会保留。'),
         u.command ? h('div', { style: { marginTop: 8 } },
           h('button', { className: 'dw-btn', onClick: copy }, '更新'),
           msg ? h('span', { className: 'dw-muted', role: 'status', style: { marginLeft: 10 } }, msg) : null,

@@ -146,4 +146,29 @@ test('the console shows a newer release with where to read about it, and says so
   assert.equal(render(null), '', 'the check is off');
   assert.equal(render({ current: '0.8.0', newer: false, error: 'getaddrinfo ENOTFOUND', ...links }), '没查到有没有新版本：getaddrinfo ENOTFOUND（明天再查）');
   assert.equal(render({ current: '0.8.1', latest: '0.8.1', newer: false, error: 'npm 回了 503', ...links }), '没查到有没有新版本：npm 回了 503（明天再查）', 'a failed look after one that found nothing newer is not shown as up to date');
+  assert.match(render({ packageName: 'dsh-world-core', current: '0.8.11', latest: '0.9.0', newer: true, ...links }), /dsh-world-core 0\.9\.0 已经发布，现在用的是 0\.8\.11。/);
+});
+
+test('standalone dsh-world-core polls its own npm package and omits the dsh-world-only updater command', async () => {
+  const asked: string[] = [];
+  const check = createUpdateCheck({
+    packageName: 'dsh-world-core',
+    current: '0.8.11',
+    repository: 'git+https://github.com/owner/dsh-world.git',
+    fetch: (async (url: string) => {
+      asked.push(url);
+      return new Response(JSON.stringify({ name: 'dsh-world-core', version: '0.9.0', dist: { tarball: 'https://registry.npmjs.org/dsh-world-core/-/dsh-world-core-0.9.0.tgz' } }), { status: 200 });
+    }) as unknown as typeof fetch,
+    timers: { set: () => 0, clear: () => {} },
+    clock: () => new Date('2026-12-18T10:00:00.000Z'),
+  });
+  await check.check();
+  assert.deepEqual(asked, ['https://registry.npmjs.org/dsh-world-core/latest']);
+  const tools = { platform: 'win32' as const, profileDir: 'C:\\p', pnpm: 'C:\\pnpm.mjs', node: 'node' };
+  const status = check.status(tools);
+  assert.equal(status.packageName, 'dsh-world-core');
+  assert.equal(status.latest, '0.9.0');
+  assert.equal(status.newer, true);
+  assert.equal(status.command, undefined, 'dsh-world-core does not ship update-world.mjs');
+  assert.equal(status.shell, undefined);
 });
