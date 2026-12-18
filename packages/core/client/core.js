@@ -661,9 +661,10 @@ function worldConsole(react, worldId, createExtension) {
         }
         return '运行中'
       }
-      if (env.status === 'failed') return '环境未就绪：' + (env.error || '检查或安装失败')
+      if (env.status === 'failed' && !cfc.envReady) return '环境未就绪：' + (env.error || '检查或安装失败')
       if (!cfc.available) return '不可用：' + (cfc.reason || '未满足运行条件')
-      if (env.status !== 'ready') return '未安装环境'
+      var readyNow = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
+      if (!readyNow) return cfc.backend && cfc.backend.scorer === 'llm-inline' ? '未下载动力学权重' : '未安装环境'
       if (!cfc.enabled) return '已关闭'
       return '已开启，世界启动后生效'
     }
@@ -678,7 +679,13 @@ function worldConsole(react, worldId, createExtension) {
       var exState = useState(String((cfc && cfc.expressionThreshold) != null ? cfc.expressionThreshold : 0.45)), ex = exState[0], setEx = exState[1]
       var dreamTargetsState = useState([]), dreamTargets = dreamTargetsState[0], setDreamTargets = dreamTargetsState[1]
       var dreamMsgState = useState(''), dreamMsg = dreamMsgState[0], setDreamMsg = dreamMsgState[1]
-      useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [cfc && cfc.audited, cfc && cfc.route && cfc.route.provider, cfc && cfc.route && cfc.route.model])
+      useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [
+        cfc && cfc.audited,
+        cfc && cfc.route && cfc.route.provider,
+        cfc && cfc.route && cfc.route.model,
+        cfc && cfc.dedicatedRoute && cfc.dedicatedRoute.provider,
+        cfc && cfc.dedicatedRoute && cfc.dedicatedRoute.model,
+      ])
       useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
       useEffect(function () { if (cfc && cfc.expressionThreshold != null) setEx(String(cfc.expressionThreshold)) }, [cfc && cfc.expressionThreshold])
       useEffect(function () {
@@ -687,7 +694,9 @@ function worldConsole(react, worldId, createExtension) {
       }, [cfc && cfc.dream && cfc.dream.active, cfc && cfc.dream && cfc.dream.targets])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界快照未包含 VA-CfC 状态（请在配置文件中设置 cfc.experimental: true 启用）。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
-      var canUninstall = !installing && !checking && !uninstalling && (env.status === 'ready' || env.status === 'failed')
+      var isInline = !cfc.backend || cfc.backend.scorer === 'llm-inline'
+      var envReady = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
+      var canUninstall = !installing && !checking && !uninstalling && (env.status === 'ready' || env.status === 'failed' || envReady)
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
       var healthEntries = cfc.health && typeof cfc.health === 'object' ? Object.keys(cfc.health).map(function (k) { return [k, cfc.health[k]] }) : []
       var quarantined = Number(cfc.quarantined || 0)
@@ -698,12 +707,11 @@ function worldConsole(react, worldId, createExtension) {
       function toggle() {
         setBusy(true); setMsg('')
         var nextEnabled = !cfc.enabled
+        var routes = []
+        if (cfc.route && cfc.route.provider && cfc.route.model) routes.push(cfc.route.provider + '/' + cfc.route.model)
+        if (cfc.dedicatedRoute && cfc.dedicatedRoute.provider && cfc.dedicatedRoute.model) routes.push(cfc.dedicatedRoute.provider + '/' + cfc.dedicatedRoute.model)
         var payload = nextEnabled
-          ? {
-              enabled: true,
-              audited: audited,
-              routes: cfc.route && cfc.route.provider && cfc.route.model ? [cfc.route.provider + '/' + cfc.route.model] : [],
-            }
+          ? { enabled: true, audited: audited, routes: routes }
           : { enabled: false }
         post('cfc/toggle', payload).then(function () { setBusy(false); props.refresh() }, function (e) { setBusy(false); setMsg('切换失败：' + (e.message || e)) })
       }
@@ -735,20 +743,29 @@ function worldConsole(react, worldId, createExtension) {
           props.refresh()
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
-      var backendSummary = cfc.backend ? (cfc.backend.scorer + ' / ' + cfc.backend.engine + ' / ' + cfc.backend.llmMode) : ''
+      var scorerLabel = isInline ? '同会话大模型（阶梯思考）' : '本地 Qwen3-Embedding'
+      var engineLabel = 'VA-CfC v4 动力学引擎'
+      var reasoningNote = cfc.backend && cfc.backend.reasoning
+        ? ' 思考预设：观察 ' + (cfc.backend.reasoning.observe || 'default') + ' / 思考 ' + (cfc.backend.reasoning.reflect || 'default') + ' / 主动 ' + (cfc.backend.reasoning.proactive || 'inherit') + '。'
+        : ''
+      var dedicatedNote = cfc.dedicatedRoute
+        ? ' 观察/思考专用路由：' + cfc.dedicatedRoute.provider + ' / ' + cfc.dedicatedRoute.model + '。'
+        : ''
       return h('div', { className: 'dw-pane' },
         h(Card, { title: 'VA-CfC 总开关（Experimental）' },
           h('div', { className: 'dw-muted' }, '实验性流动情绪模块：开启后启用连续时间心境推演、私有内心 OS、主动表达与夜训。'
-            + (cfc.route && cfc.route.provider && cfc.route.model ? ' 当前绑定路由：' + cfc.route.provider + ' / ' + cfc.route.model + '（切换模型需重新确认）。' : '')
-            + (backendSummary ? ' 后端组合：' + backendSummary + '。' : '')),
+            + ' 当前组合：' + scorerLabel + ' + ' + engineLabel + '。'
+            + (cfc.route && cfc.route.provider && cfc.route.model ? ' 绑定路由：' + cfc.route.provider + ' / ' + cfc.route.model + '（切换模型需重新确认）。' : '')
+            + dedicatedNote
+            + reasoningNote),
           h('label', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10 } },
             h('input', { type: 'checkbox', checked: audited, disabled: busy, onChange: function (e) { setAudited(e.target.checked) } }),
             h('span', null, '我已确认当前绑定模型路由'
-              + (cfc.route && cfc.route.provider && cfc.route.model ? '（' + cfc.route.provider + '/' + cfc.route.model + '）' : '（家会话模型服务商）')
+              + (cfc.route && cfc.route.provider && cfc.route.model ? '（家会话 ' + cfc.route.provider + '/' + cfc.route.model + (cfc.dedicatedRoute ? ' + 观察/思考专用 ' + cfc.dedicatedRoute.provider + '/' + cfc.dedicatedRoute.model : '') + '）' : '（家会话模型服务商）')
               + '及本机不会留存私有独白原始请求。默认内心 OS 原文不落盘（仅显式开启 diagnosticLog 时写盘）。世界私有状态会保存最近 3 条感受摘要，供后续思考、私聊、主动表达和闹钟使用。')),
           h('div', { className: 'dw-setting' },
             h('span', null, h('b', null, cfcStatusText(cfc))),
-            h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || env.status !== 'ready' || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),
+            h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || !envReady || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),
           !cfc.available && cfc.reason ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, cfc.reason) : null,
           healthEntries.length ? h('div', { style: { marginTop: 8 } }, healthEntries.map(function (item) {
             return h('div', { key: item[0], className: 'dw-bad' }, '● [' + item[0] + '] ' + item[1])
@@ -757,20 +774,21 @@ function worldConsole(react, worldId, createExtension) {
             h('span', { className: 'dw-muted' }, '当前有 ' + quarantined + ' 条待核实未知投递回执已隔离（不影响正常对话，到期自动归档）。'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: clearQuarantine }, '立即归档未知回执')) : null,
           h(Status, { msg: msg })),
-        h(Card, { title: '本地向量与 Python 环境' },
+        h(Card, { title: isInline ? '情绪动力学权重（约 513 KB，无需 Python）' : '本地向量与 Python 环境' },
           KV([['共享目录', env.sharedDir || '—'], ['当前状态', cfcStatusText(cfc)]]),
+          isInline ? h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '同会话大模型模式下仅需下载约 513 KB 的 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或本地向量模型。') : null,
           installing && pct != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: pct + '%' } })) : null,
           env.status === 'failed' && env.error ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, env.error) : null,
           h('div', { className: 'dw-setting' },
             installing
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { runInstall('cancel') } }, '取消安装')
-              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(env.status === 'ready' ? 'recheck' : 'install') } }, env.status === 'ready' ? '重新检查' : env.status === 'failed' ? '重试安装' : '安装环境'),
+              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(envReady ? 'recheck' : 'install') } }, envReady ? '重新检查' : env.status === 'failed' ? '重试下载' : (isInline ? '下载权重（513 KB）' : '安装环境')),
             canUninstall && !confirmUninstall
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true) } }, '卸载服务')
               : null),
           canUninstall && confirmUninstall
             ? h('div', { style: { marginTop: 8 } },
-                h('div', { className: 'dw-muted' }, '确认卸载 VA-CfC 本地环境？将停止服务并删除共享目录内的 Python、向量模型与权重（保留心境存档）。'),
+                h('div', { className: 'dw-muted' }, isInline ? '确认卸载并清理 VA-CfC 共享权重目录？将停止服务并删除共享权重文件（保留心境存档）。' : '确认卸载 VA-CfC 本地环境？将停止服务并删除共享目录内的 Python、向量模型与权重（保留心境存档）。'),
                 h('div', { className: 'dw-setting', style: { marginTop: 6 } },
                   h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { runInstall('uninstall') } }, '确认卸载'),
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))

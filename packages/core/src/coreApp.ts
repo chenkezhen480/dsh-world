@@ -36,7 +36,7 @@ import { readPersona, writePersona, type Persona } from './persona.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
-import { createWorldCfcController } from './senses/cfc/controller.ts';
+import { createWorldCfcController, resolveCfcBackend } from './senses/cfc/controller.ts';
 import { sharedCfcDir, sharedCfcPaths } from './senses/cfc/env.ts';
 import { createCfcInstaller, type CfcInstaller } from './senses/cfc/installer.ts';
 import { inWorld } from './sourceArchive.ts';
@@ -82,11 +82,16 @@ export const coreConfigFields = {
     proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
     dream: z.object({ enabled: z.boolean() }),
     llm: z.object({
-      reasoning: z.object({ observe: z.string(), reflect: z.string() }),
+      mode: z.union([z.const('follow-home'), z.const('dedicated')]).default('follow-home'),
+      provider: z.string(),
+      model: z.string(),
+      reasoning: z.object({ observe: z.string(), reflect: z.string(), proactive: z.string() }),
       maxTokens: z.object({ observe: z.number(), reflect: z.number() }),
+      observeContextTurns: z.number(),
     }),
     scorer: z.object({
-      type: z.const('local-qwen'),
+      type: z.union([z.const('local-qwen'), z.const('llm-inline')]),
+      calibration: z.union([z.const('levels'), z.const('numeric')]).default('levels'),
       localQwen: z.object({
         modelPath: z.string(),
         pythonPath: z.string(),
@@ -101,6 +106,7 @@ export const coreConfigFields = {
       weightsDir: z.string(),
     }),
     policy: z.object({
+      enabled: z.boolean(),
       sleepWindow: z.union([z.const('follow-life'), z.tuple([z.string().pattern(CLOCK_TIME), z.string().pattern(CLOCK_TIME)])]).default('follow-life'),
       reflectionMinCooldownMinutes: z.number(),
       reflectionRecoveryMinutes: z.number(),
@@ -337,12 +343,19 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   const memoryService = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: options.diaryDir, wikiDir }, visible: id => archiveSession(id), wikiCatalogMaxChars: power.wikiCatalogMaxChars });
   const memoryHealth = (): string[] => memoryService.status().failures.map(failure => `记忆来源 ${failure.sourceId}：${failure.message}`);
 
+  const cfcBackend = resolveCfcBackend(config.cfc);
   if (cfcExperimental) {
     worlds.cfcInstallers ??= new Map();
     worlds.cfcInstallerRefs ??= new Map();
     const cfcSharedDir = resolve(sharedCfcDir(dshHome));
-    cfcInstaller = createCfcInstaller({ sharedDir: cfcSharedDir, worldId, configured: config.cfc?.embedding, registry: worlds.cfcInstallers });
+    const installerMode = cfcBackend.installerMode;
+    cfcInstaller = createCfcInstaller({
+      sharedDir: cfcSharedDir, worldId, mode: installerMode,
+      weightsDir: config.cfc?.engine?.weightsDir,
+      configured: config.cfc?.embedding, registry: worlds.cfcInstallers,
+    });
     cfcInstaller.configure?.(worldId, config.cfc?.embedding);
+    cfcInstaller.setMode?.(worldId, installerMode, config.cfc?.engine?.weightsDir);
     let cfcRefs = worlds.cfcInstallerRefs.get(cfcSharedDir);
     if (!cfcRefs) worlds.cfcInstallerRefs.set(cfcSharedDir, cfcRefs = new Set());
     cfcRefs.add(worldId);
@@ -384,6 +397,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     ctx.effect(() => () => {
       controllerRef.dispose();
       installerRef.configure?.(worldId, undefined);
+      installerRef.setMode?.(worldId, undefined);
       cfcRefs.delete(worldId);
       if (!cfcRefs.size) {
         worlds.cfcInstallerRefs?.delete(cfcSharedDir);
@@ -391,8 +405,10 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       }
     }, 'dsh-world cfc');
     const sharedPaths = sharedCfcPaths(cfcSharedDir);
-    if (power.cfcSettings().enabled || config.cfc?.enabled || (existsSync(sharedPaths.modelDir) && existsSync(sharedPaths.venvPython))) {
-      void cfcInstaller.recheck().catch(() => {});
+    if (power.cfcSettings().enabled || config.cfc?.enabled || existsSync(sharedPaths.weightsDir)
+        || Boolean(config.cfc?.engine?.weightsDir) || Boolean(process.env.DSH_CFC_WEIGHTS_DIR?.trim())
+        || (existsSync(sharedPaths.modelDir) && existsSync(sharedPaths.venvPython))) {
+      void cfcInstaller.recheck(cfcBackend.installerMode).catch(() => {});
     }
   } else if (power.cfcSettings().enabled || config.cfc?.enabled) {
     ctx.logger.info(`dsh-world(${worldId}): VA-CfC 已收敛为实验性功能，当前静默暂停（保留 cfc/state.json）；如需启用请在配置文件中显式添加 cfc.experimental: true`);
@@ -642,10 +658,8 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           if (!provider || !model || !cfcHost.supports(provider, model)) return;
           return {
             provider, model, host: cfcHost, memory: memoryService,
-            reasoningPreset: config.cfc?.llm?.reasoning ? {
-              ...(config.cfc.llm.reasoning.observe ? { observe: config.cfc.llm.reasoning.observe } : {}),
-              ...(config.cfc.llm.reasoning.reflect ? { reflect: config.cfc.llm.reasoning.reflect } : {}),
-            } : undefined,
+            ...(cfcBackend.dedicatedRoute ? { dedicatedRoute: cfcBackend.dedicatedRoute } : {}),
+            reasoningPreset: cfcBackend.reasoning,
             maxTokens: config.cfc?.llm?.maxTokens,
             allowed: () => life === runtime && power.running() && runtime.isHome(homeId) && inWorldSession(agent.session)
               && store.channelType(homeId) !== 'group' && agent.status === 'idle' && !hasRealQueuedInput(agent)
@@ -744,12 +758,12 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         cfcActive: cfcController.features,
         cfcInstall: async action => {
           if (action === 'cancel') cfcInstaller!.cancel();
-          else if (action === 'recheck') void cfcInstaller!.recheck();
+          else if (action === 'recheck') void cfcInstaller!.recheck(cfcBackend.installerMode);
           else if (action === 'uninstall') {
+            await cfcInstaller!.uninstall({ ownerId: worldId, scope: cfcBackend.installerMode });
             if (power.cfcSettings().enabled) power.setCfcSettings({ enabled: false });
             cfcController!.reconcile(Boolean(life && power.running()));
-            await cfcInstaller!.uninstall();
-          } else void cfcInstaller!.install();
+          } else void cfcInstaller!.install(cfcBackend.installerMode);
           sources.invalidate();
           return cfcInstaller!.snapshot();
         },

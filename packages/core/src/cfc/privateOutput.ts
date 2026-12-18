@@ -1,4 +1,5 @@
 import { BlockAssembler, isAgentLoopRequest, LlmRuntime, type GenerateOptions, type LlmResolvedModelInfo, type ReasoningEffortId, type RequestMessage, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm';
+import type { AffectPulse } from './backends.ts';
 import { parseRole, roleInstruction, roleSchema } from './turn.ts';
 
 const maxOutputChars = 64 * 1024;
@@ -6,7 +7,15 @@ const maxChunks = 32 * 1024;
 const privateCapability = 'dsh-world-cfc-private-v1' as const;
 const instructions = `${roleInstruction}\nJSON Schema: ${JSON.stringify(roleSchema)}`;
 
-export type CfcRoleOutput = ReturnType<typeof parseRole>;
+export type CfcRoleOutput = ReturnType<typeof parseRole> & {
+  pulse?: AffectPulse;
+  pulseDegraded?: boolean;
+};
+export interface CfcRoleContract {
+  instruction: string;
+  schema: object;
+  parse(raw: unknown): CfcRoleOutput;
+}
 export type CfcPrivateFault = 'capability' | 'dispatch' | 'output' | 'callback';
 export interface CfcPrivateReservation {
   signal: AbortSignal;
@@ -240,7 +249,7 @@ export function unwrapPrivateJson(raw: string): string {
   return fenced ? fenced[1]!.trim() : trimmed;
 }
 
-function normalizedPrivateResult(assembler: BlockAssembler): CfcRoleOutput {
+function normalizedPrivateResult(assembler: BlockAssembler, contract?: CfcRoleContract): CfcRoleOutput {
   const text = unwrapPrivateJson(assembler.blocks().map(block => block.type === 'text' ? block.text : '').join(''));
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('角色输出格式无效');
@@ -252,7 +261,7 @@ function normalizedPrivateResult(assembler: BlockAssembler): CfcRoleOutput {
     : '';
   // Check leak against untruncated innerVoice BEFORE any clipping or normalization.
   if (rawReply && rawInner && rawReply.includes(rawInner)) throw new Error('private field copied into reply');
-  const result = parseRole(parsed);
+  const result = contract ? contract.parse(parsed) : parseRole(parsed);
   if (result.reply?.replace(/\s+/gu, ' ').includes(result.innerVoice)) throw new Error('private field copied into reply');
   return result;
 }
@@ -340,6 +349,7 @@ export async function* streamCfcPrivateOutput(
   request: GenerateOptions, next: () => AsyncIterable<StreamChunk>, host: CfcPrivateHost | undefined,
   reserve: () => CfcPrivateReservation | undefined, fault: (code: CfcPrivateFault) => void,
   recent?: string,
+  options?: { role?: CfcRoleContract; reasoningPreset?: ReasoningPreset },
 ): AsyncIterable<StreamChunk> {
   if (!host || host.protocol !== privateCapability || !isAgentLoopRequest(request) || !request.signal ||
       (containsTools(request) && !host.finalOnly)) { yield* next(); return; }
@@ -359,12 +369,26 @@ export async function* streamCfcPrivateOutput(
     // With explicit final-only approval, strip tool declarations and fold historical tool protocol blocks.
     // A provider that returns a tool call anyway is rejected below before the host can execute it.
     const { tools: _tools, toolHistory: _history, ...privateRequest } = request;
+    let effortPatch: { reasoningEffort?: ReasoningEffortId } = {};
+    if (options?.reasoningPreset && options.reasoningPreset !== 'inherit') {
+      const resolved = await resolvePrivateCallControls(host, request.provider, request.model, {
+        preset: options.reasoningPreset,
+        inheritEffort: request.reasoningEffort,
+        signal,
+      });
+      if (resolved.reasoningEffort !== undefined) effortPatch = { reasoningEffort: resolved.reasoningEffort };
+    }
     const projected: GenerateOptions = {
       ...privateRequest,
+      ...effortPatch,
       messages: projectPrivateRoleMessages(privateRequest.messages),
       signal,
     };
-    const stream = host.dispatch(withThoughts(projected, recent), { instruction: roleInstruction, schema: roleSchema });
+    const contract = options?.role;
+    const stream = host.dispatch(
+      withThoughts(projected, recent),
+      contract ? { instruction: contract.instruction, schema: contract.schema } : { instruction: roleInstruction, schema: roleSchema },
+    );
     const collected = await collectPrivate(stream, valid);
     usage = collected.usage;
     if (collected.error) throw collected.error;
@@ -374,7 +398,7 @@ export async function* streamCfcPrivateOutput(
       return;
     }
     failure = 'output';
-    role = normalizedPrivateResult(collected.assembler);
+    role = normalizedPrivateResult(collected.assembler, contract);
     if (!valid()) {
       if (usage) yield { type: 'usage', usage };
       yield aborted();

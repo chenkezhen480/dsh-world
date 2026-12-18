@@ -1,5 +1,10 @@
-import type { AffectPolicyConfig, AffectPolicyState } from './backends.ts';
-import type { AffectEventV3, AffectProbeResultV3, CfcState, VACfCEngineV3TS } from './engine.ts';
+import type { AffectEngineBackend, AffectPolicyConfig, AffectPolicyState } from './backends.ts';
+import type { AffectEventV3, AffectProbeResultV3, CfcState } from './engine.ts';
+
+export type LifecycleEngine = Pick<
+  AffectEngineBackend,
+  'dumpState' | 'loadState' | 'partnerArrived' | 'onEvent' | 'probe' | 'setDreamBiases'
+>;
 
 export type Point = Readonly<AffectProbeResultV3 & { ts: string }>;
 export type ActivePoint = Point & { action: 'followup' | 'recall' | 'expression' };
@@ -27,7 +32,7 @@ interface Options {
   worldId: string;
   weightsId: string;
   compatibleWeightsIds?: ReadonlySet<string>;
-  engine: VACfCEngineV3TS;
+  engine: LifecycleEngine;
   tickMs: number;
   now(): string; // World local ISO with offset
   alarm(): { running?: boolean };

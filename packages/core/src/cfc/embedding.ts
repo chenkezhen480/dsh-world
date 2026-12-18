@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -245,6 +245,8 @@ export function createQwenEmbedding(options: QwenEmbeddingOptions): QwenEmbeddin
 
 interface PooledEmbedding {
   inner: QwenEmbedding;
+  modelPath: string;
+  pythonPath: string;
   leases: number;
   idleTimer?: ReturnType<typeof setTimeout>;
   idleMs: number;
@@ -259,9 +261,12 @@ const sharedEmbeddingPool = new Map<string, PooledEmbedding>();
 export function acquireSharedQwenEmbedding(
   options: QwenEmbeddingOptions & { idleTimeoutMinutes?: number },
 ): QwenEmbedding {
+  const resolvedModel = resolve(options.modelPath);
+  const rawPython = options.pythonPath ?? (process.platform === 'win32' ? 'python' : 'python3');
+  const resolvedPython = /[\\/]/.test(rawPython) ? resolve(rawPython) : rawPython;
   const key = JSON.stringify([
-    resolve(options.modelPath),
-    options.pythonPath ?? (process.platform === 'win32' ? 'python' : 'python3'),
+    resolvedModel,
+    rawPython,
     options.device ?? 'auto',
     options.cpuDtype ?? 'float32',
     options.maxTokens ?? 128,
@@ -270,7 +275,7 @@ export function acquireSharedQwenEmbedding(
   const idleMs = Math.max(10_000, Math.floor((options.idleTimeoutMinutes ?? 15) * 60_000));
   let entry = sharedEmbeddingPool.get(key);
   if (!entry) {
-    entry = { inner: createQwenEmbedding(options), leases: 0, idleMs };
+    entry = { inner: createQwenEmbedding(options), modelPath: resolvedModel, pythonPath: resolvedPython, leases: 0, idleMs };
     sharedEmbeddingPool.set(key, entry);
   } else if (entry.idleTimer) {
     clearTimeout(entry.idleTimer);
@@ -303,7 +308,26 @@ export function acquireSharedQwenEmbedding(
   };
 }
 
-/** Immediately stop and evict all idle/active shared embedding workers (used on uninstall/shutdown). */
+const isWithinDir = (target: string, base: string): boolean => {
+  if (!target || !base) return false;
+  const normTarget = process.platform === 'win32' ? target.toLowerCase() : target;
+  const normBase = process.platform === 'win32' ? base.toLowerCase() : base;
+  return normTarget === normBase || normTarget.startsWith(normBase + sep);
+};
+
+/** Stop and evict only shared embedding workers whose modelPath or pythonPath lives under `dir`. */
+export function closeSharedQwenEmbeddingsUnder(dir: string): void {
+  const base = resolve(dir);
+  for (const [key, entry] of sharedEmbeddingPool) {
+    if (isWithinDir(entry.modelPath, base) || isWithinDir(entry.pythonPath, base)) {
+      if (entry.idleTimer) clearTimeout(entry.idleTimer);
+      entry.inner.close();
+      sharedEmbeddingPool.delete(key);
+    }
+  }
+}
+
+/** Immediately stop and evict all idle/active shared embedding workers (used on shutdown). */
 export function closeAllSharedQwenEmbeddings(): void {
   for (const [key, entry] of sharedEmbeddingPool) {
     if (entry.idleTimer) clearTimeout(entry.idleTimer);

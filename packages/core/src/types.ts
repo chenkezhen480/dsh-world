@@ -25,11 +25,38 @@ export interface WorldConfig {
     proactiveChannel?: 'room' | 'qq' | 'wechat';
     dream?: { enabled?: boolean };
     llm?: {
-      reasoning?: { observe?: string; reflect?: string };
+      mode?: 'follow-home' | 'dedicated';
+      provider?: string;
+      model?: string;
+      reasoning?: { observe?: string; reflect?: string; proactive?: string };
       maxTokens?: { observe?: number; reflect?: number };
+      observeContextTurns?: number;
     };
     scorer?: {
-      type?: 'local-qwen';
+      /** Default when experimental=true (and no legacy embedding.modelPath): 'llm-inline'. */
+      type?: 'local-qwen' | 'llm-inline';
+      calibration?: 'levels' | 'numeric';
+      /** Optional calibration table overrides (vLevels, aLevels, clueVLevels, shareLevels, scale/bias). */
+      calibrationParams?: {
+        vLevels?: readonly [number, number, number, number, number, number, number];
+        aLevels?: readonly [number, number, number, number, number, number, number];
+        clueVLevels?: readonly [number, number, number, number, number, number, number];
+        shareLevels?: readonly [number, number, number, number];
+        scaleV?: number;
+        scaleA?: number;
+        biasV?: number;
+        biasA?: number;
+      };
+      calibrationByRoute?: Record<string, {
+        vLevels?: readonly [number, number, number, number, number, number, number];
+        aLevels?: readonly [number, number, number, number, number, number, number];
+        clueVLevels?: readonly [number, number, number, number, number, number, number];
+        shareLevels?: readonly [number, number, number, number];
+        scaleV?: number;
+        scaleA?: number;
+        biasV?: number;
+        biasA?: number;
+      }>;
       localQwen?: {
         modelPath?: string;
         pythonPath?: string;
@@ -44,6 +71,7 @@ export interface WorldConfig {
       weightsDir?: string;
     };
     policy?: {
+      enabled?: boolean;
       sleepWindow?: 'follow-life' | [string, string];
       reflectionMinCooldownMinutes?: number;
       reflectionRecoveryMinutes?: number;

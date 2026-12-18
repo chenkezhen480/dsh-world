@@ -39,7 +39,7 @@ export interface WorldPromptSource {
   turnPrompt?(): string;
   /** Only the rendered mood, never an inner voice or raw emotion state. */
   cfc?: Pick<import('./cfc/world.ts').WorldCfc, 'chatMood'>
-    & Partial<Pick<import('./cfc/world.ts').WorldCfc, 'reserveRoom' | 'roomEvent' | 'cancelTrigger' | 'thoughtContext' | 'moodNotice' | 'observeOutput'>>;
+    & Partial<Pick<import('./cfc/world.ts').WorldCfc, 'reserveRoom' | 'roomEvent' | 'cancelTrigger' | 'thoughtContext' | 'moodNotice' | 'observeOutput' | 'roleContract' | 'proactiveReasoningPreset'>>;
   cfcHost?: import('./cfc/privateOutput.ts').CfcPrivateHost;
   cfcHostActive?(): boolean;
   /** Her pending alarm as the plugin writes it, read at each turn's first step; absent or undefined, nothing is said. */

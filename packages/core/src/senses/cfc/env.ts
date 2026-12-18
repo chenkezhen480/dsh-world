@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fileSha256, QWEN_MODEL_SAFETENSORS_SHA256, VA_CFC_WEIGHTS_MANIFEST, type WeightManifestEntry } from './modelDownload.ts';
+import { fileSha256, QWEN_MODEL_SAFETENSORS_SHA256, VA_CFC_ENGINE_WEIGHTS_MANIFEST, VA_CFC_WEIGHTS_MANIFEST, type WeightManifestEntry } from './modelDownload.ts';
 
 export type ExecProbe = (
   command: string, args: readonly string[], options?: { signal?: AbortSignal; timeoutMs?: number; env?: NodeJS.ProcessEnv },
@@ -164,6 +164,23 @@ export async function smokeProbePython(
 export interface ConfiguredCfcPaths {
   modelPath?: string;
   pythonPath?: string;
+}
+
+export async function probeCfcWeights(options: {
+  sharedDir: string;
+  weightsDir?: string;
+  expectedWeightsManifest?: readonly WeightManifestEntry[];
+  signal?: AbortSignal;
+}): Promise<{ ready: true; weightsDir: string; source: 'shared' | 'configured' } | { ready: false; reason?: string }> {
+  const paths = sharedCfcPaths(options.sharedDir);
+  const configuredDir = options.weightsDir?.trim() || process.env.DSH_CFC_WEIGHTS_DIR?.trim();
+  const weightsDir = resolve(configuredDir || paths.weightsDir);
+  const manifest = options.expectedWeightsManifest ?? VA_CFC_ENGINE_WEIGHTS_MANIFEST;
+  const check = await verifyWeightsDirectory(weightsDir, manifest, options.signal);
+  if (check.ok) {
+    return { ready: true, weightsDir, source: configuredDir ? 'configured' : 'shared' };
+  }
+  return existsSync(weightsDir) ? { ready: false, reason: check.reason } : { ready: false };
 }
 
 export async function probeCfcEnvironment(options: {
