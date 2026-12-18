@@ -104,12 +104,69 @@ export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks
   return chunks;
 }
 
+export interface PlanReplyOptions {
+  /** 按句末标点拆成多条短消息（屏蔽代码块与 URL，短句合并，上限 `MAX_MESSAGE_CHUNKS`）。 */
+  splitSentences?: boolean;
+}
+
+const SENTENCE_PIECE_RE = /[^。！？!?…\n]+(?:[。！？!?…]+[”’」』》】）)"']*|$)/g;
+
+/**
+ * 把一段普通文本按换行与句末标点（`。！？!?…`，不切小数点与 URL）拆成多条短消息：
+ * - 含围栏代码块占位符时不拆，保持代码完整；
+ * - 少于 6 个字符的短句并回上一条，避免「嗯！」「好的。」单独刷屏；
+ * - 总条数不超过 `maxChunks`，超出部分用换行合并进最后一条。
+ */
+export function splitIntoSentences(text: string, maxChunks = MAX_MESSAGE_CHUNKS): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (/\uE000+\d+\uE001/.test(trimmed)) return [trimmed];
+
+  const urls: string[] = [];
+  let uPrefix = '\uE002';
+  while (trimmed.includes(uPrefix)) uPrefix += '\uE002';
+  const masked = trimmed.replace(/https?:\/\/[^\s]+/g, url => {
+    const token = `${uPrefix}${urls.length}\uE003`;
+    urls.push(url);
+    return token;
+  });
+  const urlTokenRe = new RegExp(`${uPrefix}(\\d+)\uE003`, 'g');
+  const restoreUrls = (value: string) => value.replace(urlTokenRe, (_m, idx: string) => urls[Number(idx)]!);
+
+  const rawPieces: string[] = [];
+  for (const line of masked.split('\n')) {
+    const cleanLine = line.trim();
+    if (!cleanLine) continue;
+    SENTENCE_PIECE_RE.lastIndex = 0;
+    for (const match of cleanLine.matchAll(SENTENCE_PIECE_RE)) {
+      const piece = restoreUrls(match[0]).trim();
+      if (piece) rawPieces.push(piece);
+    }
+  }
+  if (!rawPieces.length) return [trimmed];
+
+  const merged: string[] = [];
+  for (const piece of rawPieces) {
+    if (merged.length > 0 && Array.from(piece).length < 6) {
+      const prev = merged[merged.length - 1]!;
+      const sep = /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(piece) ? ' ' : '';
+      merged[merged.length - 1] = prev + sep + piece;
+    } else {
+      merged.push(piece);
+    }
+  }
+  if (merged.length <= maxChunks) return merged;
+  const head = merged.slice(0, maxChunks - 1);
+  head.push(merged.slice(maxChunks - 1).join('\n'));
+  return head;
+}
+
 /**
  * 读她的回答。先摘出单独发送的 `[[sticker:…]]` 与 `[[qzone:…]]`，再按空行拆段；
  * 每段里的 `[[reply:id]]`、`[[img:路径]]`、`[[face:id]]`、`[[at:qq]]`、`[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]`
  * 成为该条消息的段（每段至多保留首个 `reply` 且置段首）；纯文本段保持字符串。双中括号不会误伤 markdown 链接。
  */
-export function planReply(raw: string): ReplyPlan {
+export function planReply(raw: string, options?: PlanReplyOptions): ReplyPlan {
   const code = shieldFencedCode(raw);
   const masked = stripHostNoise(code.text).replace(SILENT_MARK, '').trim();
   const stickers: string[] = [], qzone: string[] = [];
@@ -191,8 +248,17 @@ export function planReply(raw: string): ReplyPlan {
   }
   // 拆条放在还原代码块之后：读者看到的是最终文本，长度也按最终文本算。纯文本段才拆，
   // 带图片/语音的段本来就不长，拆开只会把一条消息里的图和字分家。
-  const delivered: ReplyPlan['messages'] = [];
+  const expanded: ReplyPlan['messages'] = [];
   for (const message of messages) {
+    if (typeof message === 'string' && options?.splitSentences) {
+      const budget = Math.max(1, MAX_MESSAGE_CHUNKS - expanded.length);
+      expanded.push(...splitIntoSentences(message, budget));
+    } else {
+      expanded.push(message);
+    }
+  }
+  const delivered: ReplyPlan['messages'] = [];
+  for (const message of expanded) {
     if (typeof message === 'string') {
       delivered.push(...splitLongText(code.restore(message)));
     } else {

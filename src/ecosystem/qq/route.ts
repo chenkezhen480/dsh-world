@@ -38,6 +38,8 @@ export interface NativePatch {
   groupTriggers?: Record<string, 'mention' | 'all'>;
   groupKeywords?: string[];
   forwardOwn?: boolean;
+  ownerAlwaysReply?: boolean;
+  splitSentences?: boolean;
   aliases?: Record<string, string>;
   wsUrl?: string;
   accessToken?: string;
@@ -145,6 +147,14 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
       if (body?.forwardOwn !== undefined) {
         if (typeof body.forwardOwn !== 'boolean') return bad('forwardOwn 要是一个开关（true 推、false 不推）');
         patch.forwardOwn = body.forwardOwn;
+      }
+      if (body?.ownerAlwaysReply !== undefined) {
+        if (typeof body.ownerAlwaysReply !== 'boolean') return bad('ownerAlwaysReply 要是一个开关（true 开、false 关）');
+        patch.ownerAlwaysReply = body.ownerAlwaysReply;
+      }
+      if (body?.splitSentences !== undefined) {
+        if (typeof body.splitSentences !== 'boolean') return bad('splitSentences 要是一个开关（true 开、false 关）');
+        patch.splitSentences = body.splitSentences;
       }
       if (body?.aliases !== undefined) {
         const map = aliases(body.aliases, 'aliases');

@@ -388,6 +388,22 @@ function createEcosystemConsole(c) {
               : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关闭 DSH 排程结果推送。' }) } }, '不推'),
           ])
         })(props.native) : null,
+        props.native ? (function (n) {
+          return h('div', { key: 'oar', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, n.ownerAlwaysReply ? '群里主人（ownerQQ）说话不用 @ 也必接' : '群里主人说话照常按触发规则判断'),
+            n.ownerAlwaysReply
+              ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ ownerAlwaysReply: false }, function () { return '已关闭群内主人必接。' }) } }, '关掉')
+              : h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ ownerAlwaysReply: true }, function () { return '已开启：群里主人说话必接。' }) } }, '开启'),
+          ])
+        })(props.native) : null,
+        props.native ? (function (n) {
+          return h('div', { key: 'ss', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, n.splitSentences ? '回复按句末标点拆成多条短消息发（最多 12 条）' : '回复按空行分段发送（默认）'),
+            n.splitSentences
+              ? h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ splitSentences: false }, function () { return '已切回按空行分段发送。' }) } }, '关掉')
+              : h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ splitSentences: true }, function () { return '已开启按句拆泡发送。' }) } }, '开启'),
+          ])
+        })(props.native) : null,
         (function (n) {
           if (!n) return null
           var ms = typeof n.batchQuietMs === 'number' ? n.batchQuietMs : 10000

@@ -61,6 +61,10 @@ export interface WorldConfig {
     mutedUntil?: string;
     /** 她自己在「自己的时间」里开的那轮（闹钟、世界线），说完要不要把那段话推到 ownerQQ。默认推。 */
     forwardOwn?: boolean;
+    /** 群里主人（显式配置的 ownerQQ）说话时不用 @ 也必接。默认关。 */
+    ownerAlwaysReply?: boolean;
+    /** 回复按句末标点拆成多条短消息发（屏蔽代码块与 URL，短句合并，上限 12 条）。默认关。 */
+    splitSentences?: boolean;
     /** 白名单号码的备注（比如 { "100100100": "小林" }），只影响面板显示，不参与任何判定。 */
     aliases?: Record<string, string>;
     /** Legacy balcony settings, read only during migration. */

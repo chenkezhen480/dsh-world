@@ -184,6 +184,10 @@ export interface QqNativeConfig {
   mutedUntil: string;
   /** 她自己在「自己的时间」里开的那轮（闹钟、世界线），说完要不要把那段话推到 ownerQQ。默认推。 */
   forwardOwn: boolean;
+  /** 群里主人（显式配置的 ownerQQ）说话时不用 @ 也必接。默认关。 */
+  ownerAlwaysReply?: boolean;
+  /** 回复按句末标点拆成多条短消息发（屏蔽代码块与 URL，短句合并，上限 12 条）。默认关。 */
+  splitSentences?: boolean;
   /** 白名单号码的备注，只影响面板显示，不参与任何判定。 */
   aliases: Readonly<Record<string, string>>;
   /** Who shares her home session: `owner` keeps it for the owner's private chat, `none` gives every
@@ -207,6 +211,10 @@ export interface QqNativeStatus {
   autoReply: boolean;
   /** 她自己时间说的话推不推（false = 她歇着时不吵你）。 */
   forwardOwn: boolean;
+  /** 群里主人（ownerQQ）说话时不用 @ 也必接。 */
+  ownerAlwaysReply: boolean;
+  /** 回复按句末标点拆成多条短消息发。 */
+  splitSentences: boolean;
   /** 名单上每个人的备注，键是 QQ 号/群号；没备注的不在里头。 */
   aliases: Record<string, string>;
   conversations: number;
@@ -564,7 +572,7 @@ export function createQqNativeModule(deps: {
     autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
-    groupKeywords?: string[]; forwardOwn?: boolean; aliases?: Record<string, string>;
+    groupKeywords?: string[]; forwardOwn?: boolean; ownerAlwaysReply?: boolean; splitSentences?: boolean; aliases?: Record<string, string>;
     wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string; webuiUrl?: string;
   };
   let overridesReadOnly = false;
@@ -575,7 +583,7 @@ export function createQqNativeModule(deps: {
       if (!record(value)) return false;
       const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
-      return ['autoReply', 'forwardOwn'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+      return ['autoReply', 'forwardOwn', 'ownerAlwaysReply', 'splitSentences'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
         && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
@@ -610,6 +618,8 @@ export function createQqNativeModule(deps: {
       ...(overrides.groupTriggers === undefined ? {} : { groupTriggers: overrides.groupTriggers }),
       ...(overrides.groupKeywords === undefined ? {} : { groupKeywords: overrides.groupKeywords }),
       ...(overrides.forwardOwn === undefined ? {} : { forwardOwn: overrides.forwardOwn }),
+      ownerAlwaysReply: overrides.ownerAlwaysReply ?? base.ownerAlwaysReply ?? false,
+      splitSentences: overrides.splitSentences ?? base.splitSentences ?? false,
       ...(overrides.aliases === undefined ? {} : { aliases: overrides.aliases }),
       ...(overrides.wsUrl === undefined ? {} : { wsUrl: overrides.wsUrl }),
       ...(overrides.accessToken === undefined ? {} : { accessToken: overrides.accessToken }),
@@ -672,7 +682,8 @@ export function createQqNativeModule(deps: {
   /** Sends one of her answers: its paragraphs a pause apart (queued if they fail), then stickers, posts and forwards. */
   async function say(kind: 'group' | 'private', target: string, text: string, source: DeliverySource, quoteId = ''): Promise<boolean> {
     const destination = { kind, target, source };
-    const plan = planReply(text);
+    const config = settings();
+    const plan = planReply(text, { splitSentences: Boolean(config.splitSentences) });
     let confirmed = true;
     let attempted = false;
     // [[quote]] 到这一步才知道要引用哪一条：她回的是这一批里最后那句。空 id 的 reply 段在这里补上，
@@ -819,6 +830,8 @@ export function createQqNativeModule(deps: {
    */
   function directedAtHer(message: QqIncoming, config: QqNativeConfig): boolean {
     if (triggerForGroup(message.groupId ?? '', config) === 'all') return true;
+    const owner = config.ownerQQ.trim();
+    if (config.ownerAlwaysReply && owner && String(message.userId ?? '') === owner) return true;
     for (const segment of message.segments ?? []) {
       const data = segment?.data ?? {};
       if (segment?.type === 'at' && String(data.qq ?? '') === message.selfId) return true;
@@ -1361,6 +1374,8 @@ export function createQqNativeModule(deps: {
       allowGroupsIds: [...config.allowGroups],
       autoReply: config.autoReply,
       forwardOwn: config.forwardOwn,
+      ownerAlwaysReply: Boolean(config.ownerAlwaysReply),
+      splitSentences: Boolean(config.splitSentences),
       aliases: { ...(config.aliases ?? {}) },
       bindHomeSession: config.bindHomeSession,
       groupTrigger: config.groupTrigger,
@@ -1606,6 +1621,8 @@ export function createQqNativeModule(deps: {
       // 唤醒词整组换掉：面板一次交来全部词，空数组就是清空，回到只认 @ 和引用。
       if (patch.groupKeywords !== undefined) overrides.groupKeywords = patch.groupKeywords;
       if (patch.forwardOwn !== undefined) overrides.forwardOwn = patch.forwardOwn;
+      if (patch.ownerAlwaysReply !== undefined) overrides.ownerAlwaysReply = patch.ownerAlwaysReply;
+      if (patch.splitSentences !== undefined) overrides.splitSentences = patch.splitSentences;
       if (patch.aliases !== undefined) overrides.aliases = patch.aliases;
       if (patch.wsUrl !== undefined) overrides.wsUrl = patch.wsUrl;
       if (patch.accessToken !== undefined) overrides.accessToken = patch.accessToken;

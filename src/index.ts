@@ -67,6 +67,8 @@ export const Config = z.object({
     ownerQQ: z.string().default(''),
     allowGroups: z.array(z.string()).default([]),
     autoReply: z.boolean().default(true),
+    ownerAlwaysReply: z.boolean().default(false).description('群里主人（ownerQQ）说话时不用 @ 也必接'),
+    splitSentences: z.boolean().default(false).description('QQ 回复按句末标点拆成多条短消息发送（上限 12 条）'),
     contextMessages: z.number().default(6),
     batchQuietMs: z.number().default(10_000),
     groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
@@ -314,7 +316,7 @@ export function apply(ctx: Context, config: Config): void {
               allowPrivate: q.allowPrivate ?? [], ownerQQ: q.ownerQQ ?? '', allowGroups: q.allowGroups ?? [],
               autoReply: q.autoReply ?? true, contextMessages: q.contextMessages ?? 6, batchQuietMs: q.batchQuietMs ?? 10_000,
               groupTrigger: q.groupTrigger ?? 'mention', groupTriggers: q.groupTriggers ?? {}, groupKeywords: q.groupKeywords ?? [],
-              mutedUntil: q.mutedUntil ?? '', forwardOwn: q.forwardOwn ?? true, aliases: q.aliases ?? {},
+              mutedUntil: q.mutedUntil ?? '', forwardOwn: q.forwardOwn ?? true, ownerAlwaysReply: q.ownerAlwaysReply ?? false, splitSentences: q.splitSentences ?? false, aliases: q.aliases ?? {},
               bindHomeSession: q.bindHomeSession ?? 'owner',
             }),
           });

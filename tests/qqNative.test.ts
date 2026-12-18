@@ -20,7 +20,7 @@ import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTra
 import { createElsewhere } from 'dsh-world-core/internal/elsewhere';
 import { createQqPresence } from '../src/ecosystem/qq-native/presence.ts';
 import { createQqHome } from '../src/ecosystem/qq-native/home.ts';
-import { MAX_MESSAGE_CHARS, planReply } from '../src/ecosystem/qq-native/replies.ts';
+import { MAX_MESSAGE_CHARS, MAX_MESSAGE_CHUNKS, planReply, splitIntoSentences } from '../src/ecosystem/qq-native/replies.ts';
 import { createNativeBridge } from '../src/ecosystem/bridge/balcony.ts';
 import { WebSocket, WebSocketServer } from 'ws';
 import { speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
@@ -1088,4 +1088,127 @@ test('[[quote]] 与 [[reply:999]] 同段时不产生重复 reply 段，超长首
   assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.type, 'reply');
   assert.equal((splitQuoted.messages[0] as Array<{ type: string; id?: string }>)[0]?.id, '');
   assert.equal(typeof splitQuoted.messages[1], 'string');
+});
+
+test('ownerAlwaysReply：群里显式 ownerQQ 说话不用 @ 也必接，默认关，且不拿 allowPrivate[0] 顶替（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('来了'));
+  const groupAgent = (await ctx.agents.create({ sessionId: SessionId('group-owner'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const dir = mkdtempSync(join(tmpdir(), 'dw-qq-owner-reply-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stateFile = join(dir, 'qq-native.json');
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => groupAgent,
+    config: () => configOf({ ownerQQ: '10001', allowPrivate: ['20002'], allowGroups: ['681528723'], groupTrigger: 'mention' }),
+    stateFile,
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  // 默认关：ownerQQ 在群里没 @ 她时不接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-off-1', text: '在干嘛' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+
+  // 面板开启 ownerAlwaysReply 并落盘
+  const updated = channel.update({ ownerAlwaysReply: true, splitSentences: true });
+  assert.equal(updated.ownerAlwaysReply, true);
+  assert.equal(updated.splitSentences, true);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')), { ownerAlwaysReply: true, splitSentences: true });
+
+  // 非 owner（哪怕在 allowPrivate[0]）没 @ 依然不接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '20002', messageId: 'g-other-1', text: '我也说一句' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+
+  // 显式 ownerQQ 没 @ 直接必接
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-on-1', text: '主人喊你呢' }));
+  await settle(100);
+  await waitForReply(channel);
+  assert.equal(wire.sent.length, 1);
+  assert.equal(wire.sent[0]?.kind, 'group');
+  assert.equal(wire.sent[0]?.to, '681528723');
+
+  // autoReply: false 时依然不回
+  channel.update({ autoReply: false });
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '10001', messageId: 'g-muted-1', text: '关着自动回复' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 1);
+});
+
+test('ownerAlwaysReply 开启但 ownerQQ 为空时，不拿 allowPrivate[0] 顶替（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('嗯'));
+  const groupAgent = (await ctx.agents.create({ sessionId: SessionId('group-no-owner'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => groupAgent,
+    config: () => configOf({ ownerQQ: '', allowPrivate: ['20002'], allowGroups: ['681528723'], ownerAlwaysReply: true }),
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emitGroup(incoming({ kind: 'group', groupId: '681528723', userId: '20002', messageId: 'g-priv-1', text: '测试' }));
+  await settle(150);
+  assert.equal(wire.sent.length, 0);
+});
+
+test('splitSentences：按句末标点拆泡，合并短句，屏蔽代码块/URL/小数点，限制最多 12 条（#165）', () => {
+  // 默认不开启时保持单段
+  const raw = '今天版本升级到 0.8.11 啦！看看 https://example.com/?a=1!b=2 吧。嗯！还有一件事。';
+  assert.deepEqual(planReply(raw).messages, [raw]);
+
+  // 开启后按句拆开，小数点与 URL 不切，少于 6 字的「嗯！」并回上一条
+  assert.deepEqual(planReply(raw, { splitSentences: true }).messages, [
+    '今天版本升级到 0.8.11 啦！',
+    '看看 https://example.com/?a=1!b=2 吧。嗯！',
+    '还有一件事。',
+  ]);
+
+  // 含结束引号的句末不拆碎引号
+  assert.deepEqual(splitIntoSentences('她说：“今天真开心。”然后就走了！'), [
+    '她说：“今天真开心。”',
+    '然后就走了！',
+  ]);
+
+  // 围栏代码块保持完整，不被按句拆散
+  const withCode = '看这段代码：\n\n```\nconst a = 1; // 第一句。第二句！\n```\n\n现在可以跑了吗？应该没问题了！';
+  assert.deepEqual(planReply(withCode, { splitSentences: true }).messages, [
+    '看这段代码：',
+    '```\nconst a = 1; // 第一句。第二句！\n```',
+    '现在可以跑了吗？',
+    '应该没问题了！',
+  ]);
+
+  // 超过 MAX_MESSAGE_CHUNKS (12) 条时合并进最后一条，不无限刷屏
+  const many = Array.from({ length: 18 }, (_, i) => `第${i + 1}条比较长的句子内容。`).join('');
+  const capped = planReply(many, { splitSentences: true }).messages;
+  assert.equal(capped.length, MAX_MESSAGE_CHUNKS);
+  assert.match(String(capped[MAX_MESSAGE_CHUNKS - 1]), /第18条比较长的句子内容。/);
+
+  // 与 [[quote]] 配合时仍只在第一条带引用
+  const quoted = planReply('[[quote]]第一句比较长的话。\n第二句比较长的话！', { splitSentences: true });
+  assert.deepEqual(quoted.messages[0], [{ type: 'reply', id: '' }, { type: 'text', text: '第一句比较长的话。' }]);
+  assert.equal(quoted.messages[1], '第二句比较长的话！');
+});
+
+test('splitSentences 端到端：开启后一次回复分多条发往 QQ（#165）', async t => {
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('第一句长一点的回复。第二句长一点的回复！'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('split-e2e'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const wire = fakeTransport();
+  const channel = createQqNativeModule({
+    ctx,
+    home: async () => agent,
+    config: () => configOf({ splitSentences: true }),
+    logger: quiet,
+    transport: wire.factory,
+  });
+  channel.start(); cleanup.push(channel.stop);
+
+  wire.emit(incoming({ messageId: 'm-split-1', text: '说说看' }));
+  await settle(100);
+  await waitForReply(channel);
+  assert.deepEqual(wire.sent.map(item => item.text), ['第一句长一点的回复。', '第二句长一点的回复！']);
 });

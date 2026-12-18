@@ -181,3 +181,12 @@ test('OneBot 客户端路径保存与 POST /launch-client 接口校验', async (
   assert.equal(okRes.body.ok, true);
   assert.deepEqual(launches, ['bad', 'D:\\SnowLuma\\launcher.bat']);
 });
+
+test('POST /native 校验 ownerAlwaysReply 与 splitSentences 布尔开关', async () => {
+  const patches: unknown[] = [];
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return { ok: true }; });
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { ownerAlwaysReply: 'yes' } }))).status, 400);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { splitSentences: 1 } }))).status, 400);
+  assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { ownerAlwaysReply: true, splitSentences: false } }))).status, 200);
+  assert.deepEqual(patches, [{ ownerAlwaysReply: true, splitSentences: false }]);
+});
