@@ -38,7 +38,7 @@ export function createWorldCfcController(deps: {
   worldDir: string;
   timeZone: string;
   hasLifeStore: boolean;
-  bridge: boolean;
+  bridge?: boolean;
   legacyConfig?: WorldConfig['cfc'];
   llm: unknown;
   power: WorldSwitch;
@@ -84,21 +84,18 @@ export function createWorldCfcController(deps: {
     };
   };
 
-  const baseHost = !deps.bridge
-    ? createLockedDshPrivateHost(deps.llm, (provider, model) => {
-        if (!hostActive()) return false;
-        const p = effectivePolicy();
-        if (p.privateRoute?.provider && p.privateRoute.model) {
-          return provider === p.privateRoute.provider && model === p.privateRoute.model;
-        }
-        const route = deps.homeRoute();
-        return Boolean(route?.provider && route.model && provider === route.provider && model === route.model);
-      }, { finalOnly: () => effectivePolicy().finalOnly })
-    : undefined;
+  const baseHost = createLockedDshPrivateHost(deps.llm, (provider, model) => {
+    if (!hostActive()) return false;
+    const p = effectivePolicy();
+    if (p.privateRoute?.provider && p.privateRoute.model) {
+      return provider === p.privateRoute.provider && model === p.privateRoute.model;
+    }
+    const route = deps.homeRoute();
+    return Boolean(route?.provider && route.model && provider === route.provider && model === route.model);
+  }, { finalOnly: () => effectivePolicy().finalOnly });
 
   const availability = (): { available: boolean; reason?: string } => {
     if (!deps.hasLifeStore) return { available: false, reason: 'CfC 需要已启用的生活线' };
-    if (deps.bridge) return { available: false, reason: '启用旧阳台 bridge 时不支持 VA-CfC 私有输出' };
     if (!baseHost) return { available: false, reason: '当前宿主不支持 CfC 私有输出边界' };
     return { available: true };
   };
@@ -144,7 +141,7 @@ export function createWorldCfcController(deps: {
     }
     const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && p.audited && avail.available && role);
     if (legacy && p.innerVoice && !legacyHostOk) {
-      deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、本地向量模型和支持的 DSH 版本；启用旧阳台时不接管。');
+      deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、本地向量模型和支持的 DSH 版本。');
     }
     if (legacy && p.proactive && !(legacyHostOk && p.finalOnly)) {
       deps.faults.set('cfc-proactive', 'CfC 主动接话需要已审核的无工具模型出口。');
