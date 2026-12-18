@@ -1496,3 +1496,34 @@ test('SessionPreset displays autoRecall toggle and paginates recall trigger keyw
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/memory', body: { autoRecall: false } }]);
 });
+
+test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore repository', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { View: unknown; Phone: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const viewText = text(react.createElement(tested.View as never, {
+    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-18T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
+    error: null, tick: 0, refresh: () => {},
+  }));
+  assert.match(viewText, /手机端/);
+  const phoneText = text(tested.Phone({ worldId: 'whaledream' }));
+  assert.match(phoneText, /dsh-an-shore/);
+  assert.match(phoneText, /https:\/\/github\.com\/lin12318nnn\/dsh-an-shore/);
+  assert.match(phoneText, /worldId: whaledream/);
+});

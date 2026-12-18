@@ -1772,7 +1772,46 @@
         room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, refresh: props.refresh }) : null)
     }
 
-    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC']]
+    var PHONE_REPO = 'https://github.com/lin12318nnn/dsh-an-shore'
+    var PHONE_APK = 'https://www.npmjs.com/package/an-shore-apk'
+    function Phone(props) {
+      var id = props.worldId || 'default'
+      var copyState = useState(''), copyMsg = copyState[0], setCopyMsg = copyState[1]
+      var yaml = [
+        '- id: dsh-an-shore',
+        '  name: dsh-an-shore',
+        '  config:',
+        '    worldId: ' + id,
+        '    host: 0.0.0.0',
+        '    port: 8899',
+        "    secret: '请换成至少16位随机口令'",
+        '    allowRemoteManagement: false',
+      ].join('\n')
+      function copyYaml() {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(yaml).then(function () { setCopyMsg('已复制配置示例。') }, function () { setCopyMsg('复制失败，请手动复制下方配置。') })
+        } else {
+          setCopyMsg('当前环境不支持自动复制，请手动复制下方配置。')
+        }
+      }
+      return h('div', { className: 'dw-pane' },
+        h(Card, { title: '岸 · 潮生（独立手机端插件）' },
+          h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机浏览器聊天、看小屋、写手账、查看世界状态与 108 景出游。'),
+          h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
+            h('a', { className: 'dw-btn primary', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
+            h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
+          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '安装与接入步骤：'),
+          h('ol', { className: 'dw-steps' },
+            h('li', null, '克隆 ', h('code', null, PHONE_REPO), ' 并运行 ', h('code', null, 'npm pack'), '，把生成的 ', h('code', null, 'dsh-an-shore-*.tgz'), ' 装入当前 DSH profile。'),
+            h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，并在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机口令）后完整重启 DSH。'),
+            h('li', null, '同一局域网下用手机浏览器打开 ', h('code', null, 'http://<电脑局域网IP>:8899/an/<secret>/chat'), '（含口令的地址等同凭证，勿公开或直接暴露公网）。')),
+          h('pre', { className: 'dw-preview', style: { marginTop: 8 } }, yaml),
+          h('div', { className: 'dw-setting' },
+            h('button', { className: 'dw-btn', type: 'button', onClick: copyYaml }, '复制配置示例'),
+            h(Status, { msg: copyMsg }))))
+    }
+
+    var TABS = [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC']]
     /** 一份快照的画面；life 为 null（停着，或生活线没能启动）或缺了哪一块都不会崩。 */
     function View(props) {
       var snap = props.snap, error = props.error
@@ -1844,6 +1883,7 @@
         tab === 'wechat' ? h('div', { className: 'dw-pane' }, snap.wechat
           ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: props.refresh })
           : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。'))) : null,
+        tab === 'phone' ? h(Phone, { worldId: snap.worldId }) : null,
         tab === 'computer' ? h('div', { className: 'dw-pane' }, snap.computer
           ? h(Computer, { computer: snap.computer, zone: snap.timeZone })
           : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。'))) : null,
@@ -1891,7 +1931,7 @@
       return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
     }
 
-    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Budget: Budget, Health: Health, VaCfc: VaCfc, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Balcony: Balcony, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
+    return { Console: Console, test: { UpdateNotice: UpdateNotice, Inbox: Inbox, Room: Room, Phone: Phone, Budget: Budget, Health: Health, VaCfc: VaCfc, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, Modules: Modules, Computer: Computer, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Wechat: Wechat, Activity: Activity, Diary: Diary, Qq: Qq, Balcony: Balcony, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona } }
   }
 
   function loadCottageView(worldId) {

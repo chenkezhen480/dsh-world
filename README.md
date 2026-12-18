@@ -149,6 +149,7 @@ flowchart TD
 | 🖥️ **她用电脑（桌面控制）** | 可不依赖浏览器独立开启。检测到 DSH 开启官方「电脑使用」（Windows/macOS）时自动协同增强并保持人设/家会话隔离；未开启时无缝回退至内置控制——Windows 支持后台（不抢焦点）与前台（柔光边 + 双按 Esc 急停）；Linux 支持 KDE Plasma 6 + Wayland 轻量静态 Go 助手（`amd64`/`arm64`）。 | 支持点击/拖拽/滑动/输入/录帧回看与保存操作。见 [NOTES · 她用电脑](NOTES.md#她用电脑) |
 | 📬 **信箱（通知与任务栏监听）** | 独立监听 Windows 任务栏闪烁与系统通知，安静 10 秒后汇总送入空闲的家会话；支持按程序名、exe 名或通知 ID 配置黑名单/白名单。 | Windows；见 [信箱模块](src/ecosystem/inbox/README.md) |
 | 🏡 **小屋（`dsh-world-room`）** | 三渲二可视化房间，光线随世界时钟变化，实时反映她的作息与闹钟。开启「我住进小屋」后，她可用 `cottage` 工具在屋里走动、做饭、晾衣、种菜种花，灶台/菜圃动静通过「别处的动静」通知她。 | 约 10 MB 独立可选安装，所有世界共用；见 [NOTES · 她的小屋](NOTES.md#她的小屋) |
+| 📱 **手机端（`dsh-an-shore` · 岸 · 潮生）** | 独立开源手机端通道插件，复用 `dsh-world` 本地桥与控制台接口，支持局域网聊天、小屋、手账、世界状态与 108 景出游；可在控制台顶部「手机端」标签查看配置示例与链接。 | 独立插件；源码见 [dsh-an-shore](https://github.com/lin12318nnn/dsh-an-shore)，Android 包见 [an-shore-apk](https://www.npmjs.com/package/an-shore-apk) |
 | 🌉 **本地桥与推送协议** | 为桌宠和其他本地程序提供双向 HTTP 接口：外部可将话送进家会话，也可订阅 `reply` / `busy` 推送。 | 见下方 [桥与推送协议](#桥与推送协议) |
 
 <details>
