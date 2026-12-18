@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId, type Session } from '@deepseek-ai/dsh-session';
-import { createPartnerContact, directPartnerInput, roomTurnMessage, type PartnerMessageInput, type PartnerProgress } from '../src/life/partner.ts';
+import { createPartnerContact, directPartnerInput, roomTurnMessage, type PartnerMessageInput, type PartnerProgress } from 'dsh-world-core/internal/life/partner';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const privateChat = (speakerId: string): PartnerMessageInput => ({ speakerId, conversationType: 'private' });

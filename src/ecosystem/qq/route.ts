@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
+import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from 'dsh-world-core/internal/http';
 import { MAX_BATCH_MS } from '../qq-native/batch.ts';
 
 /**
@@ -7,10 +7,8 @@ import { MAX_BATCH_MS } from '../qq-native/batch.ts';
  * by the console's `/dsh-world` prefix (the host matches the longer one first).
  *
  * Read:  GET  …/qq/native    her own OneBot channel: is it connected, what has it seen, is it replying
- * Write: POST …/qq/native    { autoReply?, bridge?: { port? }, mutedUntil?, allowPrivate?, allowGroups?,
- *                                     batchQuietMs?, ... } the channel's switches, applied together; a new bridge
- *                                     port restarts the balcony on the spot
- *        POST …/qq/bridge-line returns the balcony launch command containing its local token (write-guarded)
+ * Write: POST …/qq/native    { autoReply?, mutedUntil?, allowPrivate?, allowGroups?,
+ *                                     batchQuietMs?, ... } the channel's switches, applied together
  *
  * Writes require the `x-dsh-world` header: a cross-site page cannot add it (that would trigger a preflight,
  * and no preflight is answered here).
@@ -27,12 +25,11 @@ function allowed(req: IncomingMessage, allowedHosts: readonly string[]): boolean
 }
 
 /**
- * What the panel may change about her own channel: replying, the balcony's port, staying quiet until a time
+ * What the panel may change about her own channel: replying, staying quiet until a time
  * (`null` speaks again at once), and who may talk to her.
  */
 export interface NativePatch {
   autoReply?: boolean;
-  bridge?: { port: number };
   mutedUntil?: string | null;
   allowPrivate?: string[];
   allowGroups?: string[];
@@ -41,6 +38,8 @@ export interface NativePatch {
   groupTriggers?: Record<string, 'mention' | 'all'>;
   groupKeywords?: string[];
   forwardOwn?: boolean;
+  ownerAlwaysReply?: boolean;
+  splitSentences?: boolean;
   aliases?: Record<string, string>;
   wsUrl?: string;
   accessToken?: string;
@@ -112,7 +111,7 @@ function aliases(raw: unknown, key: string): Record<string, string> | string {
   return map;
 }
 
-async function write(path: string, body: Record<string, unknown> | undefined, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient): Promise<JsonResult | undefined> {
+async function write(path: string, body: Record<string, unknown> | undefined, setNative?: SetNative, launchClient?: LaunchClient): Promise<JsonResult | undefined> {
   switch (path) {
     case '/native': {
       if (!setNative) return bad('原生通道没有接上');
@@ -148,6 +147,14 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
       if (body?.forwardOwn !== undefined) {
         if (typeof body.forwardOwn !== 'boolean') return bad('forwardOwn 要是一个开关（true 推、false 不推）');
         patch.forwardOwn = body.forwardOwn;
+      }
+      if (body?.ownerAlwaysReply !== undefined) {
+        if (typeof body.ownerAlwaysReply !== 'boolean') return bad('ownerAlwaysReply 要是一个开关（true 开、false 关）');
+        patch.ownerAlwaysReply = body.ownerAlwaysReply;
+      }
+      if (body?.splitSentences !== undefined) {
+        if (typeof body.splitSentences !== 'boolean') return bad('splitSentences 要是一个开关（true 开、false 关）');
+        patch.splitSentences = body.splitSentences;
       }
       if (body?.aliases !== undefined) {
         const map = aliases(body.aliases, 'aliases');
@@ -193,21 +200,8 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
         }
         patch.webuiUrl = rawUrl;
       }
-      // 阳台：外面那条线开在哪个端口。换端口会打断已经连上的线，所以只认一个整数，别的一律拒。
-      const rawBridge = body?.bridge;
-      if (rawBridge !== undefined) {
-        if (typeof rawBridge !== 'object' || rawBridge === null || Array.isArray(rawBridge)) return bad('bridge 要是一个对象');
-        const port = (rawBridge as Record<string, unknown>).port;
-        if (port === undefined) return bad('bridge 里要给 port');
-        if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return bad('bridge.port 要是 0 到 65535 之间的整数');
-        patch.bridge = { port };
-      }
       if (!Object.keys(patch).length) return bad('至少要给一个有效的配置项（如 autoReply、allowPrivate、allowGroups、wsUrl、ownerQQ、groupTrigger 等）');
       return ok(setNative(patch));
-    }
-    case '/bridge-line': {
-      if (!bridgeLine) return bad('原生通道没有接上');
-      return ok({ line: bridgeLine() });
     }
     case '/launch-client': {
       if (!launchClient) return bad('原生通道没有接上');
@@ -222,7 +216,7 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
   }
 }
 
-export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], native?: () => unknown, setNative?: SetNative, bridgeLine?: () => string, launchClient?: LaunchClient) {
+export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [], native?: () => unknown, setNative?: SetNative, launchClient?: LaunchClient) {
   const prefix = worldPrefix + '/qq';
   return {
     kind: 'prefix' as const, path: prefix,
@@ -248,7 +242,7 @@ export function qqRoute(worldPrefix: string, allowedHosts: readonly string[] = [
           return;
         }
         const body = jsonObject(await readBody(req, MAX_BODY_BYTES));
-        const result = await write(path, body, setNative, bridgeLine, launchClient);
+        const result = await write(path, body, setNative, launchClient);
         sendJson(res, result ?? { status: 404, body: { error: 'not found' } });
       } catch (error) {
         sendJson(res, { status: 500, body: { error: String(error instanceof Error ? error.message : error) } });

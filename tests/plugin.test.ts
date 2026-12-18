@@ -16,10 +16,10 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
 import * as worldPlugin from '../src/index.ts';
-import { moduleLimits } from '../src/ecosystem/computer/index.ts';
-import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_BLOCK } from '../src/worldSwitch.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { extractConversationRecords } from '../src/archive.ts';
+import { foregroundSupported, moduleLimits } from '../src/ecosystem/computer/index.ts';
+import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_BLOCK } from 'dsh-world-core/internal/worldSwitch';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { extractConversationRecords } from 'dsh-world-core/internal/archive';
 import { record } from './fixtures.ts';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
@@ -245,7 +245,7 @@ test('a session keeps its wiki and diary catalogs until the next memory refresh'
   const diary = join(diaryDir, '2026-10-23.md');
   await writeFile(diary, '# 2026-10-23\n## 夜航街机\nDIARY_BODY_SENTINEL 不注入正文\n### 夜市\n补记');
   const store = createArchiveStore({ ...config, root });
-  const { createMemory } = await import('../src/memory.ts');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const memory = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir, diaryDir }, visible: () => true });
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
@@ -278,7 +278,7 @@ test('a wiki that cannot be read is a fault and leaves the recent chat in the bl
   const { ctx, root, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('ok'); });
   const store = createArchiveStore({ ...config, root });
   await store.commitRecords([record('wiki-fault-seed', { content: 'CHAT_STILL_HERE' })]);
-  const { createMemory } = await import('../src/memory.ts');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { wikiDir: join(root, 'wiki') }, visible: () => true });
   const memory = { ...real, catalogs: async () => ({ wiki: { failure: '磁盘读不了' }, diary: {} }) };
   const world = createWorldRuntime(ctx, config, store, { prompt: { names: { companion: '鱼', partner: '我' } }, isHome: () => true, memory });
@@ -1467,7 +1467,7 @@ test('the independent WeChat module follows the world start/stop lifecycle', asy
   isolateHome(t, root);
   await mkdir(join(root, 'worlds/fish'), { recursive: true }); await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: false, wechatEnabled: true }));
   const { routes, unregistered } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1486,7 +1486,7 @@ test('the console switch takes the WeChat module down and up again while the wor
   isolateHome(t, root);
   await mkdir(join(root, 'worlds/fish'), { recursive: true }); await writeFile(join(root, 'worlds/fish/world.json'), JSON.stringify({ running: false, wechatEnabled: true }));
   const { routes, unregistered } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1508,7 +1508,7 @@ test('a configured WeChat module stays off until the console switch is turned on
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const file = join(root, 'worlds/fish/wechat.json');
@@ -1543,7 +1543,7 @@ test('the world keeps an opened tool group across turns and closes it on compact
   await ctx.plugin(TokenMeter).await();
   await ctx.plugin(ToolFreeCompaction, { auto: false, headroomTokens: 0, maxTokens: 128 }).await();
   const { routes } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, wechat: true, updateCheck: false });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, updateCheck: false });
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const world = '/dsh-world/worlds/fish';
@@ -1575,7 +1575,7 @@ test('the world keeps an opened tool group across turns and closes it on compact
   assert.equal(errors.length, 0);
 });
 
-test('a module the config does not provide cannot be switched on from the console', async t => {
+test('WeChat and QQ can be switched on without channel configuration', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
@@ -1583,17 +1583,94 @@ test('a module the config does not provide cannot be switched on from the consol
   cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const result = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ wechat: true }));
-  assert.equal(result.status, 400);
+  assert.equal(result.status, 200);
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: row(limits.desktop), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
-  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 400);
+  const desktopRow = { ...row(limits.desktop), ...(!limits.desktop && !foregroundSupported() ? { foregroundAvailable: false } : {}) };
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 200);
+  const worldSettings = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
+  assert.equal(worldSettings.wechatEnabled, true);
+  assert.equal(worldSettings.qqEnabled, true);
+  await consolePost(routes, '/dsh-world/worlds/fish/console/modules', { wechat: false, qq: false });
+  const switchedOff = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
+  assert.equal(switchedOff.wechatEnabled, false);
+  assert.notEqual(switchedOff.qqEnabled, true);
   const desktopAlone = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
-  assert.equal(desktopAlone.status, 400);
-  assert.match(JSON.stringify(desktopAlone.body), process.platform === 'win32' ? /先打开「我的浏览器」/ : /只支持 Windows/, 'never left waiting with her browser off');
+  if (!limits.desktop) {
+    assert.equal(desktopAlone.status, 200, 'desktop can be enabled independently even when browser is off');
+    const afterDesktop = await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot');
+    assert.equal(afterDesktop.modules.desktop.enabled, true);
+    assert.equal(afterDesktop.modules.computer.enabled, false);
+    await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: false }));
+  } else {
+    assert.equal(desktopAlone.status, 400);
+    assert.match(JSON.stringify(desktopAlone.body), /电脑使用|Windows/);
+  }
   const cottage = await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ cottage: true }));
   assert.equal(cottage.status, 400, 'no room package installed: her cottage cannot be switched on');
   assert.match(JSON.stringify(cottage.body), /小屋还没装好/);
+});
+
+test('worldPlugin decouples desktop from browser, rolls back failed atomic foreground toggle, and falls back from pure-official CUA (P0-01, P0-02, P1-13)', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  let cuaEnabled = true;
+  let released = 0;
+  (ctx.reflect as unknown as { provide(k: string, v: unknown, cond: () => boolean): void }).provide('cuaEnabled', true, () => cuaEnabled);
+  const providerFiber = ctx.plugin({
+    name: 'mock-official-cua-e2e',
+    apply(scope: Context) {
+      (scope as unknown as { provide(k: string, v: unknown): void }).provide('computerUse', { providerName: 'dsh-cua' });
+      (scope as unknown as { provide(k: string, v: unknown): void }).provide('cuaPrograms', { release: async () => { released++; } });
+    },
+  });
+  await providerFiber.await();
+  cleanup.push(() => providerFiber.dispose());
+
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const world = '/dsh-world/worlds/fish';
+  await consolePost(routes, world + '/console/start');
+  await firstWakeDone(ctx, root);
+
+  // 1. Atomic { desktop: true, foreground: true } fails on non-Windows and rolls back desktop.enabled cleanly (P1-13).
+  if (process.platform !== 'win32') {
+    const failedFg = await routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true, foreground: true }));
+    assert.equal(failedFg.status, 400);
+    const snapAfterFail = await consoleGet(routes, world + '/console/snapshot');
+    assert.equal(snapAfterFail.modules.desktop.enabled, false, 'failed atomic foreground toggle rolls desktop back to off');
+  }
+
+  // 2. Pure-official desktop mode works with browser completely OFF (P0-01), and turning desktop off releases cuaPrograms.
+  const onOfficial = await routeCall(routes, world, world + '/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ desktop: true }));
+  assert.equal(onOfficial.status, 200);
+  const snapOfficial = await consoleGet(routes, world + '/console/snapshot');
+  assert.equal(snapOfficial.modules.computer.enabled, false);
+  assert.equal(snapOfficial.modules.desktop.enabled, true);
+  assert.equal(snapOfficial.modules.desktop.running, true);
+  assert.equal(snapOfficial.modules.desktop.backend, 'official');
+
+  await consolePost(routes, world + '/console/modules', { desktop: false });
+  await until(async () => released >= 1, 'official CUA released on console switch off');
+  await consolePost(routes, world + '/console/modules', { desktop: true });
+
+  // 3. Turning official CUA OFF falls back cleanly to built-in desktop on supported hosts (P0-02).
+  cuaEnabled = false;
+  (ctx.reflect as unknown as { notify(keys: string[]): void }).notify(['cuaEnabled']);
+  await providerFiber.dispose();
+  await until(async () => {
+    const s = await consoleGet(routes, world + '/console/snapshot');
+    return s.modules.desktop.backend !== 'official';
+  }, 'official fallback');
+  const snapFallback = await consoleGet(routes, world + '/console/snapshot');
+  if (!moduleLimits().desktop) {
+    assert.equal(snapFallback.modules.desktop.backend, 'builtin', 'pure-official desktop falls back to built-in without ever enabling browser');
+    assert.equal(snapFallback.modules.desktop.running, true);
+  }
+  await consolePost(routes, world + '/console/modules', { desktop: false });
 });
 
 test('the console runs and configures the inbox independently of the desktop', { skip: process.platform !== 'win32' }, async t => {
@@ -1671,7 +1748,7 @@ test('QQ stays off until switched on; the off switch survives world restart and 
   server.on('connection', () => { connections++; });
   const port = (server.address() as AddressInfo).port;
   const { routes } = provideLifeHost(ctx);
-  const options = { ...config, life: true, qqNative: { enabled: true, wsUrl: `ws://127.0.0.1:${port}` } };
+  const options = { ...config, life: true, qqNative: { wsUrl: `ws://127.0.0.1:${port}` } };
   let plugin = ctx.plugin(worldPlugin, options); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   await consolePost(routes, '/dsh-world/worlds/fish/console/start'); await firstWakeDone(ctx, root);
@@ -1716,7 +1793,7 @@ test('QQ owner mode uses the current explicit owner and never promotes the first
   const { routes } = provideLifeHost(ctx);
   const world = '/dsh-world/worlds/fish';
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, qqNative: {
-    enabled: true, wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    wsUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
     allowPrivate: ['100', '200'], batchQuietMs: 0, forwardOwn: false, bindHomeSession: 'owner',
   } });
   cleanup.push(() => plugin.dispose());
@@ -1756,7 +1833,7 @@ test('the bridge is off by default and the config still accepts older outlet kin
   assert.equal(worldPlugin.Config({ ...config, archiveScope: 'world' } as never).archiveScope, 'workspace');
   assert.throws(() => worldPlugin.Config({ ...config, archiveScope: 'all' } as never));
   assert.equal(worldPlugin.Config.dict!.archiveScope.list!.filter(choice => !choice.meta.hidden).length, 2);
-  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false); assert.equal(parsed.wechat, false);
+  assert.deepEqual(parsed.outlets, []); assert.equal(parsed.bridge, false);
   const outlets = [{ name: '桌面应用', urlFile: 'C:/app/running.json', path: '/hook', kinds: ['reply', 'reach'] }, { name: '网页', url: '{origin}/x' }];
   assert.deepEqual(worldPlugin.Config({ ...config, outlets } as never).outlets, [outlets[0], { ...outlets[1], kinds: [] }], 'no kinds is an empty list, read as every kind');
   assert.throws(() => worldPlugin.Config({ ...config, outlets: [{ url: 'http://x' }] } as never), /name/);
@@ -2077,4 +2154,141 @@ test('pure review turns skip archiving assistant text while alarm turns and part
   assert.deepEqual((await store.readPage({ limit: 10 })).records.map(r => [r.role, r.content]), live);
   closed.done = true; await world.stop(); store.close();
   assert.equal(errors.length, 0);
+});
+
+test('CfC observation follows the existing World console lifecycle without adding model context', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: { enabled: true, observeOnly: true, moodPrompt: true } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route');
+  const file = join(root, 'worlds/fish/cfc/state.json');
+  assert.equal(existsSync(file), false);
+
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  home.followup(user('真实的房间输入')); await home.whenIdle();
+  assert.equal(requests.some(request => textOf(request).includes('【此刻心境】')), false);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).checkpoint.stoppedAt, undefined);
+
+  await consolePost(routes, '/dsh-world/worlds/fish/console/stop');
+  const stopped = await readFile(file, 'utf8');
+  assert.ok(JSON.parse(stopped).checkpoint.stoppedAt.ts.endsWith('+09:00'));
+  home.followup(user('世界停止后不写 CfC')); await home.whenIdle();
+  assert.equal(await readFile(file, 'utf8'), stopped);
+});
+
+test('CfC native room writes exactly one pulse from a real private final DSH turn, never archives its role envelope', async t => {
+  const privateMarker = 'PRIVATE-CFC-INTEGRATION-NOT-VISIBLE';
+  let chatPrivateCalls = 0;
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    const prompt = textOf(request);
+    if (prompt.includes('JSON Schema:') && prompt.includes('innerVoice')) {
+      assert.equal(request.tools?.length ?? 0, 0);
+      if (prompt.includes('expectsReply')) {
+        chatPrivateCalls++;
+        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, expectsReply: true }));
+      } else {
+        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。' }));
+      }
+      return;
+    }
+    yield* textResponse('公开的房间答复');
+  });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const publicChunks: string[] = [];
+  ctx.on('llm/stream', async function* (_request, next) {
+    for await (const chunk of next()) { publicChunks.push(JSON.stringify(chunk)); yield chunk; }
+  }, { prepend: true });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
+    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true,
+    privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
+    // Missing local model exercises the verified zero-pulse fallback, not a paid provider.
+    embedding: { modelPath: join(root, 'missing-local-embedding') },
+  } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route with CfC lane');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const file = join(root, 'worlds/fish/cfc/state.json');
+  home.followup(user('这句话只应该出现一个角色回合。'));
+  await home.whenIdle();
+  await ctx.sessions.flush(home.session);
+  await until(async () => {
+    try {
+      const state = JSON.parse(await readFile(file, 'utf8'));
+      return chatPrivateCalls === 1 && Boolean(state.waitingSince);
+    } catch { return false; }
+  }, 'post-turn CfC observation to commit');
+  assert.equal(chatPrivateCalls, 1);
+  assert.ok(publicChunks.join('').includes('公开的房间答复'));
+  assert.ok(!publicChunks.join('').includes(privateMarker));
+  const rawState = await readFile(file, 'utf8');
+  const state = JSON.parse(rawState);
+  assert.equal(state.pending.length, 0);
+  assert.ok(state.waitingSince);
+  assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(!rawState.includes(privateMarker));
+  assert.ok(!JSON.stringify(home.session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(home.session.seq))).includes(privateMarker));
+});
+
+test('hot-disabling VA-CfC withdraws an already queued cfc trigger without calling the ordinary model', async t => {
+  const seenPrompts: string[] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    seenPrompts.push(textOf(request));
+    yield* textResponse('ordinary');
+  });
+  isolateHome(t, root);
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
+    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true, proactive: true,
+    privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
+    embedding: { modelPath: join(root, 'missing-local-embedding') },
+  } });
+  cleanup.push(() => plugin.dispose());
+  await plugin.await();
+  await until(async () => routes.length === 4, 'the console route for trigger guard');
+  await consolePost(routes, '/dsh-world/worlds/fish/console/start');
+  const { homeSessionId } = await firstWakeDone(ctx, root);
+  seenPrompts.length = 0;
+
+  // Toggle VA-CfC off via console while a proactive trigger message is dispatched to the home session.
+  await consolePost(routes, '/dsh-world/worlds/fish/console/cfc/toggle', { enabled: false });
+  const home = ctx.agents.get(SessionId(homeSessionId!))!;
+  const secretTrigger = 'QUEUED-PROACTIVE-TRIGGER-MUST-BE-WITHDRAWN';
+  home.followup(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: 'fish', sessionId: homeSessionId!, triggerId: 'trig-1' },
+    content: [{ type: 'text', text: secretTrigger }],
+  }));
+  await home.whenIdle();
+  assert.equal(seenPrompts.some(p => p.includes(secretTrigger)), false);
+});
+
+test('balcony port is independently saved and visible while the world is stopped', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
+  isolateHome(t, root);
+  const worldDir = join(root, 'worlds/fish');
+  await mkdir(worldDir, { recursive: true });
+  await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: false }));
+  await writeFile(join(worldDir, 'qq-native.json'), JSON.stringify({ bridge: { port: 17790 } }));
+  const { routes } = provideLifeHost(ctx);
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true });
+  cleanup.push(() => plugin.dispose()); await plugin.await();
+  await until(async () => routes.length === 4, 'console');
+  const base = '/dsh-world/worlds/fish/console/';
+  const view = async () => await consoleGet(routes, base + 'snapshot');
+  assert.equal((await view()).balconyPort, 17790);
+  assert.equal((await view()).balcony, null);
+  await consolePost(routes, base + 'bridge', { port: 17791 });
+  assert.equal((await view()).balconyPort, 17791);
+  await consolePost(routes, base + 'bridge', { port: 0 });
+  assert.equal((await view()).balconyPort, 0);
+  assert.equal(JSON.parse(await readFile(join(worldDir, 'world.json'), 'utf8')).balconyPort, 0);
 });

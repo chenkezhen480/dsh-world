@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { summarizeCall } from '../src/life/activity.ts';
+import { summarizeCall } from 'dsh-world-core/internal/life/activity';
 
 const room = 'C:\\Users\\me\\.dsh\\worlds\\jingjing\\room';
 const outside = (tool: string, args: unknown) => summarizeCall(tool, JSON.stringify(args), room).outside;

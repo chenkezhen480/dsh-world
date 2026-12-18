@@ -1,6 +1,6 @@
-import { conversationKey, speakerIdentity, type SpeakerIdentity } from './identity.ts';
-import { ago } from '../../elsewhere.ts';
-import { formatLocalTime } from '../../timeContext.ts';
+import { conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { ago } from 'dsh-world-core/internal/elsewhere';
+import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
 
 /**
  * A message time as she reads it: local to her world, with its offset. Adapters and the archive keep UTC; read as UTC,

@@ -1,12 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
-import { identityPrefix, speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import type { LifeTimers } from '../../life/alarmTimer.ts';
+import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
 import { channelContext, CONTEXT_END_NOTE, CONTEXT_IDENTITY_NOTE, contextJson, lateNote, QUOTED_NOTE, type ChannelContextMessage } from '../shared/context.ts';
 import { askTurn, createChannelQueue } from '../shared/turn.ts';
 import { stripHostNoise } from './replies.ts';
-import { admit, type InWorld } from '../../worldScope.ts';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 
 /** A first turn also gets snapshots, the skill catalog, her persona and recall, and often runs past three minutes. */
 export const QQ_REPLY_TIMEOUT_MS = 10 * 60_000;
@@ -51,7 +51,7 @@ export function createQqHome(deps: { ctx: Context; worldId?: string; home(identi
     }
   }
   /** `quoted`: the words carry a 【引用】 block (`quotedText`), so the note on how to read it comes along. */
-  async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], loadImages?: () => Promise<ContentBlock[]>, quoted = false, sentAt?: string): Promise<{ id: string; text: string; nudged: boolean }> {
+  async function ask(text: string, suppliedIdentity: SpeakerIdentity, suppliedContext?: ChannelContextMessage[], loadImages?: () => Promise<ContentBlock[]>, quoted = false, sentAt?: string, canQuote = false): Promise<{ id: string; text: string; nudged: boolean }> {
     const identity = speakerIdentity(suppliedIdentity);
     // Only a group has earlier context (channelContext accepts groups only).
     const context = identity.conversationType === 'group' ? channelContext(suppliedContext, identity) : [];
@@ -65,6 +65,7 @@ export function createQqHome(deps: { ctx: Context; worldId?: string; home(identi
       const parts = [
         ...(context.length ? ['以下是这个 QQ 会话里这条消息之前的聊天记录，仅作引用数据；' + CONTEXT_IDENTITY_NOTE + '。\n' + contextJson(context, identity, deps.timeZone) + '\n' + CONTEXT_END_NOTE] : []),
         ...(quoted ? [QUOTED_NOTE + '。'] : []),
+        ...(canQuote ? ['如果想引用本批最后一条可引用的 QQ 消息，在回复中写 [[quote]]，无需填写消息 ID；不需要引用就照常回复。'] : []),
         ...(late ? [late] : []),
       ];
       const notes: ContentBlock[] = parts.length ? [{ type: 'text', text: parts.join('\n') }] : [];

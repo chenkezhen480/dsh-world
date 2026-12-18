@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { renderPersona } from '../src/persona.ts';
+import { renderPersona } from 'dsh-world-core/internal/persona';
 
 test('the client registers the world console settings section under the bundle id', async () => {
   const source = await readFile('client/index.js', 'utf8');
@@ -14,10 +14,34 @@ test('the client registers the world console settings section under the bundle i
   assert.equal(loaded?.id, 'dsh-world');
   const plugin = loaded!.factory(name => { assert.equal(name, 'react'); return react; });
   assert.deepEqual([...plugin.inject], ['slots', 'sessions']); // spread: the array comes from the vm realm
-  const registered: { meta: Record<string, unknown>; render: () => { type: unknown } }[] = [];
-  plugin.apply({ slots: { inject: (_name: string, register: () => unknown) => register(), register: (meta: Record<string, unknown>, render: () => { type: unknown }) => { registered.push({ meta, render }); return () => {}; } } });
-  assert.deepEqual({ ...registered[0].meta }, { name: 'settings.section', id: 'world-console', order: 28, label: '世界控制台' });
-  assert.equal(typeof registered[0].render().type, 'function');
+  const registered: { meta: Record<string, unknown>; render: (props?: unknown) => { type: unknown } }[] = [];
+  const active = new Map<string, { meta: Record<string, unknown>; render: (props?: unknown) => { type: unknown } }>();
+  plugin.apply({
+    slots: {
+      inject: (_name: string, register: () => unknown) => register(),
+      register: (meta: Record<string, unknown>, render: (props?: unknown) => { type: unknown }) => {
+        const key = `${String(meta.name)}:${String(meta.id ?? meta.key ?? '')}`;
+        const item = { meta, render };
+        registered.push(item);
+        active.set(key, item);
+        return () => { active.delete(key); };
+      },
+    },
+  });
+  assert.deepEqual({ ...active.get('main:world-console')!.meta }, { name: 'main', key: 'world-console' });
+  assert.deepEqual({ ...active.get('sidebar.panellist:world-console')!.meta }, { name: 'sidebar.panellist', id: 'world-console', order: 5, label: 'World 控制台' });
+  assert.equal(active.has('settings.section:world-console'), false, 'sidebar.panellist host should not duplicate World 控制台 in settings');
+  assert.equal(active.get('sidebar.panellist:world-console')!.render({ size: 18 }).type, 'svg');
+  assert.equal(typeof active.get('main:world-console')!.render().type, 'function');
+  // DSH 0.2.x fallback (without sidebar.panellist): falls back to settings.section with label 'World 控制台'.
+  const legacyActive: Record<string, unknown>[] = [];
+  plugin.apply({
+    slots: {
+      inject: (name: string, register: () => unknown) => (name === 'settings.section' ? register() : undefined),
+      register: (meta: Record<string, unknown>) => { legacyActive.push({ ...meta }); return () => {}; },
+    },
+  });
+  assert.deepEqual(legacyActive, [{ name: 'settings.section', id: 'world-console', order: 28, label: 'World 控制台' }]);
   // minimal fake renderer: call function components, collect text
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   const text = (node: unknown): string => {
@@ -28,7 +52,7 @@ test('the client registers the world console settings section under the bundle i
     if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
     return text(el.children);
   };
-  assert.match(text(registered[0].render()), /读取中/);
+  assert.match(text(active.get('main:world-console')!.render()), /读取中/);
   const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
   const tested = forWorld('fish');
   assert.doesNotThrow(() => text(react.createElement(tested.Activity, { days: ['2026-10-23'], zone: 'Asia/Tokyo', tick: 1 })));
@@ -671,7 +695,7 @@ test('today\'s spend lists three conversations a page, newest first', async () =
   assert.equal(tree.some(el => el.type === 'button' && text(el) === '下一页'), false, 'one page needs no pager');
 });
 
-test('the module switches say what is on, what is off and what the config does not provide', async () => {
+test('the module switches say what is on and what is off', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { Modules: unknown } } } | undefined;
   const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
@@ -687,9 +711,9 @@ test('the module switches say what is on, what is off and what the config does n
     return text(el.children);
   };
   const render = (modules: unknown, running = true) => text(react.createElement(Modules, { modules, running }));
-  const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false } });
-  // Nothing to write in the config: her browser is the console's switch alone, and says what her use of the computer needs.
-  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。要让我用电脑，也得先开这一项。/);
+  const on = render({ wechat: { available: true, enabled: true, running: true }, qq: { available: true, enabled: true, running: true } });
+  // Nothing to write in the config: her browser is the console's switch alone, independent of her use of the computer.
+  assert.match(render({ wechat: { available: true, enabled: true, running: true }, qq: { available: false, enabled: true, running: false }, computer: { available: true, enabled: false, running: false } }), /我的浏览器 · 已关闭开启我还没有自己的浏览器。开启后下一步就能用。/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true } }), /我的浏览器 · 运行中/);
   const elsewhere = render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: { available: false, reason: '我用电脑目前只支持 Windows。', enabled: false, running: false } });
   assert.match(elsewhere, /我用电脑 · 这台电脑用不了我用电脑目前只支持 Windows。/, 'not Windows: listed, and why it cannot be used');
@@ -702,8 +726,7 @@ test('the module switches say what is on, what is off and what the config does n
   assert.match(desktop({ available: true, enabled: true, running: true }), /我用电脑 · 后台模式关闭后台前台后台模式下，我每次只看一个窗口的截图[^]*连按两下 Esc/);
   assert.match(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /我用电脑 · 前台模式[^]*前台模式下，我看整个屏幕[^]*确认一次管理员权限/);
   assert.doesNotMatch(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /前台模式 · /, 'no second row for it');
-  assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 未配置关闭配置里还没允许 QQ：[^]*qqNative[^]*重启 DSH 后这里就能开/);
-  assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } }), /微信 · 未配置开启配置里还没允许微信：[^]*wechat: true/, 'not configured: what to write, not what the switch would do');
+  assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 运行中/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } }), /我住进小屋 · 未安装开启小屋还没装：先在顶部「小屋」标签里安装/, 'the cottage row is listed before the room is installed');
   const off = render({ wechat: { available: true, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } });
   assert.match(off, /微信 · 已关闭/); assert.match(off, /QQ · 已关闭/); assert.match(off, /工具未注册/);
@@ -986,7 +1009,7 @@ test('the world switcher stays visible beside add-world inside the header and re
 
   const plugin = loaded!.factory(() => react);
   let settingsRender: (() => unknown) | undefined;
-  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (meta: { name: string }, r: () => unknown) => { if (meta.name === 'settings.section') settingsRender = r; return () => {}; } } });
+  plugin.apply({ slots: { inject: (_: string, register: () => unknown) => register(), register: (meta: { name: string }, r: () => unknown) => { if (meta.name === 'main' || meta.name === 'settings.section') settingsRender = r; return () => {}; } } });
 
   const expand = (node: unknown, path = 'root'): El[] => {
     if (node == null || typeof node !== 'object' || typeof node === 'boolean') return [];
@@ -1138,4 +1161,458 @@ test('cottage and memory use native mode-adjacent slots and send only to a match
     entry('assistant/message', { message: { content: [...text('你好呀'), { type: 'reasoning', text: '思考勿显示' }] } }, 3),
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ seq: 2, role: 'user', text: '你好' }, { seq: 3, role: 'assistant', text: '你好呀' }]);
+});
+
+test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns toggle, installer, and both thresholds', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as {
+    Health: unknown; VaCfc: unknown; View: unknown;
+  };
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+
+  const cfcInstalling = {
+    enabled: false, running: false, audited: false, available: true,
+    followupThreshold: 0.45, recallThreshold: 0.45, route: { provider: 'deepseek', model: 'chat' },
+    env: { status: 'installing', stage: '正在下载向量模型', downloadedBytes: 50, totalBytes: 100, sharedDir: '/shared/cfc' },
+  };
+  const healthText = text(react.createElement(tested.Health as never, { faults: [], cfc: cfcInstalling, running: true }));
+  const listenHint = (listen: object) => text(react.createElement(tested.Health as never, { faults: [], listen, running: true }));
+  assert.doesNotMatch(listenHint({ enabled: false }), /tiny|medium/);
+  assert.match(listenHint({ adapter: 'dsh-listen', offline: true }), /仅复用已有环境/);
+  assert.match(listenHint({ adapter: 'dsh-listen', offline: false }), /可能下载.*tiny.*medium/);
+  assert.match(healthText, /感官与表达/);
+  assert.match(healthText, /VA-CfC/);
+  assert.match(healthText, /50%/);
+  assert.doesNotMatch(healthText, /追问阈值|回忆阈值|安装环境/);
+
+  const viewText = text(react.createElement(tested.View as never, {
+    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-16T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 }, cfc: cfcInstalling },
+    error: null, tick: 0, refresh: () => {},
+  }));
+  assert.match(viewText, /VA-CfC/);
+
+  const tabText = text(react.createElement(tested.VaCfc as never, {
+    cfc: { ...cfcInstalling, env: { status: 'ready', sharedDir: '/shared/cfc' } }, running: true, refresh: () => {},
+  }));
+  assert.match(tabText, /开启 VA-CfC/);
+  assert.doesNotMatch(tabText, /追问阈值/);
+  assert.match(tabText, /表达阈值（追问与分享）/);
+  assert.match(tabText, /回忆阈值/);
+  assert.match(tabText, /表达阈值/);
+  assert.match(tabText, /卸载服务/);
+
+  const uninstallingText = text(react.createElement(tested.VaCfc as never, {
+    cfc: { ...cfcInstalling, env: { status: 'uninstalling', sharedDir: '/shared/cfc' } }, running: true, refresh: () => {},
+  }));
+  assert.match(uninstallingText, /正在卸载本地环境/);
+});
+
+test('Health shows 运行中 for running legacy observeOnly world and VaCfc rejects blank thresholds before network calls', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  let fetches = 0;
+  let lastStatus = '';
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => {
+      const init = typeof v === 'function' ? (v as () => unknown)() : v;
+      if (init === '0.45') return ['   ', () => {}];
+      return [init, (next: unknown) => { if (typeof next === 'string' && next.includes('请填入')) lastStatus = next; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => { fetches++; return { ok: true, json: async () => ({}) }; }, window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { Health: unknown; VaCfc: unknown };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const legacyHealth = text(react.createElement(tested.Health as never, {
+    faults: [], running: true,
+    cfc: { enabled: true, running: true, audited: false, available: true, followupThreshold: 0.45, recallThreshold: 0.45, env: { status: 'missing', sharedDir: '/shared/cfc' } },
+  }));
+  assert.match(legacyHealth, /VA-CfC · 运行中/);
+
+  // Clicking 保存阈值 with blank draft must validate client-side without calling fetch.
+  const findSaveBtn = (node: unknown): { onClick?: () => void } | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) { for (const n of node) { const f = findSaveBtn(n); if (f) return f; } return undefined; }
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return findSaveBtn((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    if (el.type === 'button' && el.children.includes('保存阈值')) return el.props as { onClick?: () => void };
+    return findSaveBtn(el.children);
+  };
+  const vdom = react.createElement(tested.VaCfc as never, {
+    cfc: { enabled: true, running: true, audited: true, available: true, followupThreshold: 0.45, recallThreshold: 0.45, env: { status: 'ready', sharedDir: '/shared/cfc' } },
+    running: true, refresh: () => {},
+  });
+  findSaveBtn(vdom)?.onClick?.();
+  assert.equal(fetches, 0);
+  assert.match(lastStatus, /请填入/);
+});
+
+test('Overview renders dayPlan under 今日安排 inside Home card instead of a standalone 今日生活安排 card or 最近 row', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { Overview: unknown };
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const flatten = (node: unknown): El[] => {
+    if (node == null || typeof node === 'boolean' || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(flatten);
+    const el = node as El;
+    if (typeof el.type === 'function') return flatten((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return [el, ...flatten(el.children)];
+  };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+
+  const baseSnap = {
+    worldId: 'fish', timeZone: 'Asia/Shanghai', now: '2026-12-16T03:00:00Z', running: true,
+    health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 },
+    budget: { daily: null, today: 0 },
+    life: {
+      homeSessionId: 'session-12345678', status: 'idle', alarm: null, review: null,
+      recentWakes: [{ deliveredAt: '2026-12-16T01:00:00Z', source: 'alarm', lateMs: 0 }],
+      dayPlan: {
+        day: '2026-12-16',
+        items: [
+          { at: '2026-12-16T02:00:00Z', note: '吃午饭', status: 'delivered', label: '准点' },
+          { at: '2026-12-16T06:00:00Z', note: '看书', status: 'pending' },
+        ],
+      },
+    },
+  };
+  const vdom = react.createElement(tested.Overview as never, { snap: baseSnap, refresh: () => {} });
+  const overviewText = text(vdom);
+  assert.doesNotMatch(overviewText, /今日生活安排/);
+  assert.match(overviewText, /今日安排/);
+  assert.match(overviewText, /吃午饭（准点）/);
+  assert.match(overviewText, /看书/);
+  const cards = flatten(vdom).filter(el => el.type === 'section');
+  const homeCard = cards.find(c => text(c).startsWith('家'));
+  assert.ok(homeCard, 'Home card exists');
+  const homeText = text(homeCard);
+  assert.match(homeText, /今日安排/);
+  assert.match(homeText, /吃午饭（准点）/);
+  assert.doesNotMatch(homeText, /最近|alarm/);
+
+  const emptyPlanText = text(react.createElement(tested.Overview as never, {
+    snap: { ...baseSnap, life: { ...baseSnap.life, dayPlan: { day: '2026-12-16', items: [] } } },
+    refresh: () => {},
+  }));
+  assert.match(emptyPlanText, /今日安排.*今天没有预定安排/);
+
+  const noPlanText = text(react.createElement(tested.Overview as never, {
+    snap: { ...baseSnap, life: { ...baseSnap.life, dayPlan: undefined } },
+    refresh: () => {},
+  }));
+  assert.match(noPlanText, /今日安排—/);
+});
+
+test('Health displays concrete VA-CfC live coordinates when cfc.state is present', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { Health: unknown };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const shown = text(react.createElement(tested.Health as never, {
+    faults: [], running: true,
+    cfc: {
+      enabled: true, running: true, audited: true, available: true,
+      expressionThreshold: 0.45, recallThreshold: 0.45,
+      env: { status: 'ready', sharedDir: '/shared/cfc' },
+      state: { moodLabel: '平静', valence: 0.1234, arousal: -0.0512, followupUrge: 0.2345, recallUrge: 0.041,
+        reflectionUrge: 0.345, expressionUrge: 0.678, ts: '2026-12-16T14:00:00+09:00' },
+    },
+  }));
+  assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678/);
+});
+
+test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused and reappears when switched to a running world', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  let stateVals: unknown[] = [];
+  let hookIdx = 0;
+  let effectFn: (() => void | (() => void)) | undefined;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Element => ({ type, props, children }),
+    useState: (initial: unknown) => {
+      const i = hookIdx++;
+      if (!(i in stateVals)) stateVals[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [stateVals[i], (next: unknown) => { stateVals[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateVals[i]) : next; }];
+    },
+    useEffect: (fn: () => void | (() => void)) => { effectFn = fn; },
+    useRef: (current: unknown) => ({ current }),
+  };
+  let defaultWorldId = 'world-a';
+  const runningByWorld: Record<string, boolean> = { 'world-a': false, 'world-b': true };
+  const focusHandlers: Array<() => void> = [];
+  let plugin!: { apply(ctx: unknown): void };
+  runInNewContext(source, {
+    fetch: async (url: string) => {
+      if (url.startsWith('/dsh-world/worlds?')) {
+        return { ok: true, json: async () => ({ worldIds: ['world-a', 'world-b'], nextOffset: null, defaultWorldId }) };
+      }
+      const match = /^\/dsh-world\/worlds\/([^/]+)\/console\/cottage-view$/.exec(url);
+      if (match) {
+        const id = decodeURIComponent(match[1]!);
+        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]) }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    window: {
+      addEventListener: (ev: string, fn: () => void) => { if (ev === 'focus') focusHandlers.push(fn); },
+      removeEventListener: () => {},
+      __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } },
+    },
+  });
+  let headerRender!: () => Element;
+  plugin.apply({
+    slots: {
+      inject: (_: string, load: () => void) => load(),
+      register: (meta: Record<string, unknown>, render: () => Element) => {
+        if (meta.name === 'conversation.session.header.actions') headerRender = render;
+        return () => {};
+      },
+    },
+  });
+  const renderLaunch = () => {
+    hookIdx = 0;
+    const node = headerRender();
+    return (node.type as (props: unknown) => Element | null)(node.props);
+  };
+  const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
+
+  // Initial render registers the effect; world-a is paused so buttons disappear once checked.
+  assert.ok(renderLaunch());
+  const cleanup = effectFn?.();
+  await flush();
+  assert.equal(renderLaunch(), null, 'paused selected world hides 小屋 and 记忆');
+
+  // Switching to a running world (or window focus after switch) restores both buttons.
+  defaultWorldId = 'world-b';
+  focusHandlers.forEach(fn => fn());
+  await flush();
+  const shown = renderLaunch();
+  assert.ok(shown, 'running selected world shows 小屋 and 记忆');
+  const labels = shown.children.filter(Boolean).slice(0, 2).map(child => (child as Element).children.at(-1));
+  assert.deepEqual(labels, ['小屋', '记忆']);
+
+  // Pausing world-b hides them again.
+  runningByWorld['world-b'] = false;
+  focusHandlers.forEach(fn => fn());
+  await flush();
+  assert.equal(renderLaunch(), null, 'pausing the active world hides 小屋 and 记忆 again');
+  if (typeof cleanup === 'function') cleanup();
+});
+
+test('SessionPreset displays autoRecall toggle and paginates recall trigger keywords (#170)', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  let stateVals: unknown[] = [];
+  let hookIdx = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (initial: unknown) => {
+      const i = hookIdx++;
+      if (!(i in stateVals)) stateVals[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [stateVals[i], (next: unknown) => { stateVals[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateVals[i]) : next; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  const posts: Array<{ url: string; body: unknown }> = [];
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { body?: string }) => {
+      posts.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish') as { SessionPreset: (props: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) {
+      for (const item of node) { const found = findButton(item, label); if (found) return found; }
+      return undefined;
+    }
+    const el = node as El;
+    if (el.type === 'button' && text(el.children) === label) return el;
+    if (typeof el.type === 'function') return findButton((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }), label);
+    return findButton(el.children, label);
+  };
+  const triggers = Array.from({ length: 15 }, (_, i) => `词${i + 1}`);
+  const props = { info: null, turnPrompt: '', autoRecall: true, recallTriggers: triggers, refresh: () => {} };
+  const renderCard = () => { hookIdx = 0; return tested.SessionPreset(props); };
+
+  const page1 = renderCard();
+  const page1Text = text(page1);
+  assert.match(page1Text, /自动联想 · 已开启/);
+  assert.match(page1Text, /联想关键词（共 15 个）/);
+  assert.match(page1Text, /第 1 \/ 2 页/);
+  assert.match(page1Text, /词1/);
+  assert.doesNotMatch(page1Text, /词15/);
+
+  (findButton(page1, '下一页')!.props!.onClick as () => void)();
+  const page2Text = text(renderCard());
+  assert.match(page2Text, /第 2 \/ 2 页/);
+  assert.match(page2Text, /词13/);
+  assert.match(page2Text, /词15/);
+  assert.doesNotMatch(page2Text, /词1(?!\d)/);
+
+  (findButton(page1, '关闭')!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/memory', body: { autoRecall: false } }]);
+});
+
+test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore repository', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { View: unknown; Phone: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const viewText = text(react.createElement(tested.View as never, {
+    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-18T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
+    error: null, tick: 0, refresh: () => {},
+  }));
+  assert.match(viewText, /手机端/);
+  const phoneText = text(tested.Phone({ worldId: 'whaledream' }));
+  assert.match(phoneText, /dsh-an-shore/);
+  assert.match(phoneText, /https:\/\/github\.com\/lin12318nnn\/dsh-an-shore/);
+  assert.match(phoneText, /worldId: whaledream/);
+});
+
+test('Room tab offers inline-confirmed 卸载小屋 button and posts to room/uninstall', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const states: unknown[] = [];
+  let hookIdx = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState: (init: unknown) => {
+      const idx = hookIdx++;
+      if (!(idx in states)) states[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [states[idx], (v: unknown) => { states[idx] = typeof v === 'function' ? (v as (old: unknown) => unknown)(states[idx]) : v; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  const posts: { url: string; body: unknown }[] = [];
+  let refreshed = 0;
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { body?: string }) => {
+      posts.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish') as { Room: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node !== 'object') return String(node);
+    const el = node as El;
+    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return text(el.children);
+  };
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) {
+      for (const item of node) { const found = findButton(item, label); if (found) return found; }
+      return undefined;
+    }
+    const el = node as El;
+    if (el.type === 'button' && text(el.children) === label) return el;
+    if (typeof el.type === 'function') return findButton((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }), label);
+    return findButton(el.children, label);
+  };
+  const props = { name: '小鱼', room: { installed: true, current: true, version: '0.1.0', wanted: '^0.1.0' }, refresh: () => { refreshed++; } };
+  const renderRoom = () => { hookIdx = 0; return tested.Room(props); };
+
+  const initial = renderRoom();
+  const uninstallBtn = findButton(initial, '卸载小屋');
+  assert.ok(uninstallBtn, 'installed room should show 卸载小屋 button');
+  assert.equal(findButton(initial, '确认卸载'), undefined, 'confirmation should be hidden initially');
+
+  (uninstallBtn.props!.onClick as () => void)();
+  const confirming = renderRoom();
+  const confirmBtn = findButton(confirming, '确认卸载');
+  assert.ok(confirmBtn, 'clicking 卸载小屋 should show 确认卸载');
+  assert.ok(findButton(confirming, '取消'));
+
+  (confirmBtn.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/room/uninstall', body: {} }]);
+  assert.equal(refreshed, 1);
 });

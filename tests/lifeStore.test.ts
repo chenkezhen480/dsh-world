@@ -3,8 +3,8 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createLifeStore, durableWrite, writePrivateFile, writeWithFilePermissions } from '../src/life/lifeStore.ts';
-import { createWorldSwitch } from '../src/worldSwitch.ts';
+import { createLifeStore, durableWrite, writePrivateFile, writeWithFilePermissions } from 'dsh-world-core/internal/life/lifeStore';
+import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 import { chmodSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 

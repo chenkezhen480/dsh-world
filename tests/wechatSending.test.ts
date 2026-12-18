@@ -9,8 +9,8 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createWechatModule } from '../src/ecosystem/wechat/index.ts';
 import { createWechatRecorder } from '../src/ecosystem/wechat/archive.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createWechatSending } from '../src/ecosystem/wechat/sending.ts';
 import { createStickerLibrary } from '../src/ecosystem/wechat/stickerLibrary.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
@@ -547,4 +547,37 @@ test('wechat_chats rejects zero limit but preserves zero offset', async t => {
   assert.match(msgText(2), /must be an integer/);
   assert.equal(results[3]!.data.message.isError, false);
   assert.deepEqual(JSON.parse(msgText(3)), base);
+});
+
+test('CfC WeChat queue can only release a current binding and settles only the authenticated, complete receipt', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('unused'));
+  const receipts: string[] = [];
+  let current = true;
+  const sending = createWechatSending({ ctx, file: join(root, 'cfc-outbox.sqlite'), worldId: 'test',
+    cfcAllowed: () => current,
+    cfcReceipt: (receipt, target) => receipts.push(`${receipt.id}:${target}:${receipt.status}`),
+    receipt: async () => assert.fail('CfC receipt handled by unrelated message recorder'),
+  });
+  cleanup.push(() => sending.stop());
+  assert.equal(await sending.poll(registration), undefined);
+  const id = 'a'.repeat(64);
+  const { signal } = new AbortController();
+  assert.equal(sending.cfcSend(id, 'family@chatroom', 'home', 'not authorized', signal), 'failed');
+  assert.equal(sending.cfcSend(id, 'owner', 'home', '正文', signal), 'unknown');
+  assert.equal(sending.cfcSend(id, 'owner', 'home', '正文', signal), 'unknown', 'stable ID, no second row');
+  assert.equal(sending.cfcProof(id, 'owner'), undefined);
+  assert.deepEqual((await sending.poll(registration))?.messages, [{ type: 'text', text: '正文' }]);
+  await assert.rejects(sending.receipt({ id, confirmed: 1, status: 'sent' }, '2'.repeat(32)), /归属其他适配器/);
+  await assert.rejects(sending.receipt({ id, confirmed: 0, status: 'sent' }, registration.adapterId), /无效/);
+  assert.deepEqual(receipts, []);
+  await sending.receipt({ id, confirmed: 1, status: 'sent' }, registration.adapterId);
+  assert.deepEqual(receipts, [`${id}:owner:sent`]);
+  assert.equal(sending.cfcProof(id, 'owner'), 'sent');
+  assert.equal(sending.cfcProof(id, 'family@chatroom'), undefined);
+  const stale = 'b'.repeat(64);
+  assert.equal(sending.cfcSend(stale, 'owner', 'home', '不能偷发', signal), 'unknown');
+  current = false;
+  assert.equal(await sending.poll(registration), undefined);
+  assert.equal(sending.cfcProof(stale, 'owner'), 'failed');
+  assert.deepEqual(receipts, [`${id}:owner:sent`, `${stale}:owner:failed`]);
 });

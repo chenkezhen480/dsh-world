@@ -5,8 +5,8 @@ import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
-import { createToolCatalog, offerToolGroup } from '../src/toolCatalog.ts';
-import { registerScopedTool } from '../src/worldScope.ts';
+import { createToolCatalog, offerToolGroup } from 'dsh-world-core/internal/toolCatalog';
+import { registerScopedTool } from 'dsh-world-core/internal/worldScope';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 
 const user = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });

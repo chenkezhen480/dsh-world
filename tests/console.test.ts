@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Readable } from 'node:stream';
-import { consoleSources, estimateTokens } from '../src/console/snapshot.ts';
-import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from '../src/console/routes.ts';
-import { PERSONA_LAYERS, type Persona } from '../src/persona.ts';
+import { consoleSources, estimateTokens } from 'dsh-world-core/internal/console/snapshot';
+import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from 'dsh-world-core/internal/console/routes';
+import { PERSONA_LAYERS, type Persona } from 'dsh-world-core/internal/persona';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from '../src/worldSwitch.ts';
+import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from 'dsh-world-core/internal/worldSwitch';
 
 const sources: ConsoleSources = {
   snapshot: async () => ({ worldId: 'jingjing' }),
@@ -40,6 +40,7 @@ function fakeActions() {
     setCottageWeather: weather => { calls.push(`weather:${weather}`); return undefined; },
     showComputer: async () => { calls.push('show-computer'); return undefined; },
     installRoom: async () => { calls.push('install-room'); return undefined; },
+    uninstallRoom: async () => { calls.push('uninstall-room'); return undefined; },
     restartWechatAdapter: async () => { calls.push('adapter-restart'); return true; },
     setWechatSettings: next => { calls.push(`wechat:${JSON.stringify(next)}`); },
     setInboxSettings: settings => { calls.push(`inbox:${JSON.stringify(settings)}`); },
@@ -571,10 +572,11 @@ test('archived memory passes through the same owner gate as the star map before 
   const prefix = '/dsh-world/worlds/fish';
   let reads = 0;
   const refuse = () => ({ status: 401, body: { error: 'owner required' } });
+  const { memoryStarmapRoute } = await import('../src/console/memoryStarmap.ts');
   const route = consoleRoute(prefix, { ...sources,
     memoryFind: async () => { reads++; throw new Error('unexpected archive read'); },
     memoryRead: async () => { reads++; throw new Error('unexpected original read'); },
-  }, fakeActions().actions, [], async () => { reads++; throw new Error('unexpected star map read'); }, refuse);
+  }, fakeActions().actions, [], memoryStarmapRoute(prefix, [], async () => { reads++; throw new Error('unexpected star map read'); }, undefined, refuse), refuse);
   const server = createServer((req, res) => { void route.handler(req, res); });
   t.after(() => { server.closeAllConnections(); server.close(); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -595,8 +597,8 @@ test('archived memory passes through the same owner gate as the star map before 
 });
 
 test('memory lookups reach the console through the same service as the tools: parameters, paging, errors and the health of her files', async t => {
-  const { createArchiveStore } = await import('../src/store.ts');
-  const { createMemory } = await import('../src/memory.ts');
+  const { createArchiveStore } = await import('dsh-world-core/internal/store');
+  const { createMemory } = await import('dsh-world-core/internal/memory');
   const { record } = await import('./fixtures.ts');
   const root = mkdtempSync(join(tmpdir(), 'dw-console-memory-'));
   const store = createArchiveStore({ root, worldId: 'w', timeZone: 'Asia/Seoul', agentPreset: 'companion' });
@@ -688,6 +690,19 @@ test('the room is installed only by a write from the console, and a failed insta
   const failed = await request('POST', true);
   assert.equal(failed.status, 400);
   assert.deepEqual(failed.body, { error: '小屋安装失败：网络不通' });
+});
+
+test('the room is uninstalled only by a write from the console, and a failed uninstall comes back in words', async () => {
+  const { actions, calls } = fakeActions();
+  const request = (method: string, write: boolean) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method, url: '/dsh-world/worlds/fish/console/room/uninstall', write, body: {} });
+  assert.equal((await request('POST', true)).status, 200);
+  assert.equal((await request('POST', false)).status, 403, 'not without the write header');
+  assert.equal((await request('GET', false)).status, 404, 'reading the console never uninstalls anything');
+  assert.deepEqual(calls, ['uninstall-room']);
+  actions.uninstallRoom = async () => '小屋卸载失败：文件被占用';
+  const failed = await request('POST', true);
+  assert.equal(failed.status, 400);
+  assert.deepEqual(failed.body, { error: '小屋卸载失败：文件被占用' });
 });
 
 test('the cottage weather is set by a write from the console, only to a weather the cottage knows', async () => {
@@ -791,4 +806,95 @@ test('the cottage view reads only the running world and never reuses a cached ho
   assert.equal((await getView(prefix + '/console/cottage-view', 'POST')).status, 404);
   assert.equal((await getView('/dsh-world/worlds/another/console/cottage-view')).status, 404);
   assert.deepEqual(calls, []);
+});
+
+test('CfC feedback and clue mutation require an authorized console owner and explicit numeric labels', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const writes: unknown[] = [];
+  const actions: ConsoleActions = { ...fakeActions().actions,
+    cfcClue(ref, expiry) { writes.push({ ref, expiry }); return true; },
+    cfcFeedback(id, value) { writes.push({ id, value }); return true; },
+  };
+  const route = consoleRoute(prefix, sources, actions);
+  async function post(path: string, body: object, owner: boolean, protectedWrite = true) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST', url: prefix + path, headers: { host: 'localhost', 'content-type': 'application/json', ...(protectedWrite && { 'x-dsh-world': '1' }) },
+    });
+    let status = 0;
+    await route.handler(req as never, { writeHead(code: number) { status = code; }, end() {} } as never,
+      { principal: { kind: owner ? 'owner' : 'guest' } });
+    return status;
+  }
+  const id = '12345678-1234-4234-8234-123456789abc';
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'welcomed' }, false), 403);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction', valence: .3 }, true, false), 403);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction' }, true), 400);
+  assert.equal(await post('/console/cfc/feedback', { deliveryId: id, outcome: 'correction', valence: .3 }, true), 200);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 30 }, false), 403);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 10000 }, true), 400);
+  assert.equal(await post('/console/cfc/clue', { ref: 'c:r:v', expiresMinutes: 30 }, true), 200);
+  assert.deepEqual(writes, [{ id, value: { source: 'human-correction', outcome: 'correction', valence: .3 } }, { ref: 'c:r:v', expiry: 30 }]);
+});
+
+test('CfC console endpoints validate write header, toggle preconditions, and threshold bounds', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const calls: string[] = [];
+  const actions: ConsoleActions = {
+    ...fakeActions().actions,
+    cfcActive: () => ({ proactive: false, dream: true }),
+    cfcInstall: async action => { calls.push(`install:${action}`); return { status: 'installing' }; },
+    cfcToggle: async patch => { calls.push(`toggle:${JSON.stringify(patch)}`); return patch.audited ? undefined : '请先勾选确认私有独白隐私告知'; },
+    cfcSetThresholds: async patch => { calls.push(`thr:${JSON.stringify(patch)}`); return undefined; },
+  };
+  const post = (path: string, body: Record<string, unknown>, write = true) =>
+    handleConsole(prefix, sources, actions, { method: 'POST', url: `${prefix}/console/${path}`, write, body });
+  assert.equal((await post('cfc/install', {}, false)).status, 403);
+  assert.equal((await post('cfc/install', { action: 'install' })).status, 200);
+  assert.equal((await post('cfc/install', { action: 'uninstall' })).status, 200);
+  assert.equal((await post('cfc/toggle', { enabled: true })).status, 400);
+  assert.equal((await post('cfc/toggle', { enabled: true, audited: true })).status, 200);
+  assert.equal((await post('cfc/thresholds', { followup: 1.5 })).status, 400);
+  assert.equal((await post('cfc/thresholds', { recall: 0.3, expression: '0.6' })).status, 400);
+  assert.equal((await post('cfc/thresholds', { expression: 0.6 })).status, 200);
+  assert.equal((await post('cfc/thresholds', { followup: 0.35, recall: 0.6 })).status, 200);
+  assert.equal((await post('cfc/clue', { ref: 'c:r:v', expiresMinutes: 10 })).status, 404);
+  assert.deepEqual(calls, ['install:install', 'install:uninstall', 'toggle:{"enabled":true}', 'toggle:{"enabled":true,"audited":true}', 'thr:{"expression":0.6}', 'thr:{"expression":0.35,"recall":0.6}']);
+});
+
+test('POST /console/bridge validates port 0..65535 and POST /console/bridge/line requires write header', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-balcony-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const power = createWorldSwitch(dir);
+  power.setBalconyPort(3210);
+  assert.equal(createWorldSwitch(dir).balconyPort(), 3210);
+  assert.throws(() => power.setBalconyPort(70000));
+
+  const src = consoleSources({
+    ctx: { agents: new Map() },
+    config: { worldId: 'fish' },
+    names: () => ({ companion: '鱼' }),
+    archive: {},
+    life: () => undefined,
+    diaryDir: '/not-needed',
+    running: () => false,
+    balcony: () => ({ serving: true, port: 3210 }),
+  } as unknown as Parameters<typeof consoleSources>[0]);
+  const prefix = '/dsh-world/worlds/fish';
+  const { actions } = fakeActions();
+  let switchedPort: number | undefined;
+  actions.setBridge = async port => { switchedPort = port; return { serving: port > 0, port }; };
+  actions.bridgeLine = () => 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210';
+
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: false, body: { port: 3210 } })).status, 403);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: -1 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 65536 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 3210.5 } })).status, 400);
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: '3210' } })).status, 400);
+
+  const okSet = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge', method: 'POST', write: true, body: { port: 3210 } });
+  assert.equal(okSet.status, 200);
+  assert.equal(switchedPort, 3210);
+
+  assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: false })).status, 403);
+  const okLine = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: true });
+  assert.deepEqual(okLine, { status: 200, body: { line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210' } });
 });

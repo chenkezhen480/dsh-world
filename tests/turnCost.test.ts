@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
-import { addStep, openTurn, TURNS_KEPT, turnTrigger } from '../src/life/turnCost.ts';
-import type { Spend } from '../src/life/types.ts';
+import { addStep, openTurn, TURNS_KEPT, turnTrigger } from 'dsh-world-core/internal/life/turnCost';
+import type { Spend } from 'dsh-world-core/internal/life/types';
 
 const message = (source: Record<string, unknown>, text: string) => createUserMessage({ source: source as UserMessage['source'], content: [{ type: 'text', text }] });
 

@@ -4,10 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory } from '../src/memory.ts';
-import { chatRef, decodeRef, fileRef, MemoryError, type FindParams } from '../src/memoryStore.ts';
-import { bestMatch, queryTerms } from '../src/memoryMatch.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import { chatRef, decodeRef, fileRef, MemoryError, type FindParams } from 'dsh-world-core/internal/memoryStore';
+import { bestMatch, queryTerms } from 'dsh-world-core/internal/memoryMatch';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {

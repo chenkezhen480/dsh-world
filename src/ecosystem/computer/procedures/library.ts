@@ -1,9 +1,9 @@
 // src/ecosystem/computer/procedures/library.ts
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { errorText, type Faults } from '../../../faults.ts';
-import { durableWrite } from '../../../life/lifeStore.ts';
-import { insideDir } from '../../../worldScope.ts';
+import { errorText, type Faults } from 'dsh-world-core/internal/faults';
+import { durableWrite } from 'dsh-world-core/internal/life/lifeStore';
+import { insideDir } from 'dsh-world-core/internal/worldScope';
 import { ENTRY_NAME, entryName, GUIDE_NAME, parseProcedure, procedurePath, ProcedureError, UNSORTED, type Procedure } from './format.ts';
 import { MAX_FALLBACK, type KeptVersion } from './run.ts';
 

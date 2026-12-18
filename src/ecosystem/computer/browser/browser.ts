@@ -1,5 +1,5 @@
 // src/ecosystem/computer/browser/browser.ts
-import { errorText, type Faults } from '../../../faults.ts';
+import { errorText, type Faults } from 'dsh-world-core/internal/faults';
 import { createChannelQueue } from '../../shared/turn.ts';
 import { closeTarget, connectCdp, newTarget, pageTargets, type Cdp, type Target } from './cdp.ts';
 import { findBrowser, launchBrowser, runningPort } from './edge.ts';

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
-import { createSourceArchive, isCorruptSessionLog } from '../src/sourceArchive.ts';
-import { conversationRecordId } from '../src/archive.ts';
-import { createArchiveStore, type ArchiveStore } from '../src/store.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { consoleSources } from '../src/console/snapshot.ts';
+import { createSourceArchive, isCorruptSessionLog } from 'dsh-world-core/internal/sourceArchive';
+import { conversationRecordId } from 'dsh-world-core/internal/archive';
+import { createArchiveStore, type ArchiveStore } from 'dsh-world-core/internal/store';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { consoleSources } from 'dsh-world-core/internal/console/snapshot';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';

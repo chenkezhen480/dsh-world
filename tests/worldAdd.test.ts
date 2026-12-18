@@ -9,8 +9,8 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { load } from 'js-yaml';
-import { addWorldEntry } from '../src/worldAdd.ts';
-import { worldListRoute } from '../src/worldRoutes.ts';
+import { addWorldEntry } from 'dsh-world-core/internal/worldAdd';
+import { worldListRoute } from 'dsh-world-core/internal/worldRoutes';
 
 const PATCH = `# my patch layer\n- id: ui-chat\n  name: "@deepseek-ai/dsh-client-ui-chat"\n  config:\n    transcriptView: standard\n\n# dsh-world: 鲸鲸\n- id: dsh-world\n  name: dsh-world\n  config:\n    worldId: jingjing\n    companionName: 鲸鲸\n`;
 const ROW = (id: string, name?: string) => `# dsh-world：从世界控制台新增的世界。\n- insert:\n    - id: dsh-world-${id}\n      name: dsh-world\n      config:\n        worldId: ${id}\n${name ? `        companionName: ${JSON.stringify(name)}\n` : ''}`;
@@ -66,6 +66,21 @@ test('a world that is already there, or a name that could not be a folder, is re
   addWorldEntry(file, 'jing', '');
   assert.throws(() => addWorldEntry(file, 'jing', ''), /已经有 jing /, 'a name that only starts another is its own');
   assert.equal(readFileSync(file, 'utf8'), `${PATCH}\n${ROW('jing')}`);
+});
+
+test('standalone dsh-world-core appends a dsh-world-core entry and prevents id collisions', t => {
+  const corePatch = '# standalone\n- id: dsh-world-core\n  name: dsh-world-core\n  config:\n    worldId: main\n';
+  const file = patchFile(t, corePatch);
+  addWorldEntry(file, 'second', '小核', 'dsh-world-core');
+  const content = readFileSync(file, 'utf8');
+  assert.match(content, /# dsh-world-core：从世界控制台新增的世界。/);
+  assert.match(content, /id: dsh-world-core-second/);
+  assert.match(content, /name: dsh-world-core/);
+  assert.match(content, /worldId: second/);
+  assert.match(content, /companionName: "小核"/);
+  assert.throws(() => addWorldEntry(file, 'second', '', 'dsh-world-core'), /已经有 second/);
+  // When dsh-world-core is already present, adding worldId='core' under dsh-world collides with id: dsh-world-core.
+  assert.throws(() => addWorldEntry(file, 'core', '', 'dsh-world'), /已经有 core/);
 });
 
 async function ask(route: ReturnType<typeof worldListRoute>, method: string, headers: Record<string, string>, body?: unknown) {

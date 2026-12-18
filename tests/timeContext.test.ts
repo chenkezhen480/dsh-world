@@ -5,9 +5,9 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createTimeNotice, formatTimeContext, isTimeContextSource, isTimeNotice, parseHostTimeSample } from '../src/timeContext.ts';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createTimeNotice, formatTimeContext, isTimeContextSource, isTimeNotice, parseHostTimeSample } from 'dsh-world-core/internal/timeContext';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 test('request time is exactly two lines in the configured zone', () => {

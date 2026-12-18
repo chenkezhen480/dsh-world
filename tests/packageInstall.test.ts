@@ -3,10 +3,11 @@ import test from 'node:test';
 import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createPackageInstaller, meetsRange, type HostInstaller } from '../src/packageInstall.ts';
+import { createPackageInstaller, meetsRange, readPackageManifest, type HostInstaller } from 'dsh-world-core/internal/packageInstall';
 import { installedRoom, roomStatus } from '../src/console/room.ts';
 
-const PKG = { name: 'dsh-world-room', label: '小屋' };
+const worldPeers = readPackageManifest(new URL('../package.json', import.meta.url)).peerDependencies;
+const PKG = { name: 'dsh-world-room', label: '小屋', peers: worldPeers };
 
 test('package availability needs no package operation, while a missing package is installed only once and needs restart', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -154,12 +155,12 @@ test('the room page installs the same way, at the version range dsh-world asks f
   const args: string[][] = [];
   let available = false;
   const host: HostInstaller = { withFileLock: async (_path, work) => work(), writeFileAtomic: async () => {}, runProfilePnpm: async (_profile, values) => { args.push(values); if (values[0] === 'add') available = true; return { exitCode: 0, output: '' }; } };
-  const room = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
+  const room = createPackageInstaller({ ...PKG, available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
   assert.equal(await room.ensure(), true);
   assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
-  const missing = createPackageInstaller({ name: 'dsh-world-room', label: '小屋', available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });
+  const missing = createPackageInstaller({ ...PKG, available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });
   await assert.rejects(missing.ensure(), /请手动安装小屋（dsh-world-room）/, 'no space before a Chinese label');
-  assert.throws(() => createPackageInstaller({ name: 'left-pad', label: 'x', available: () => true, profile: () => undefined, signal: new AbortController().signal }), /not a peer dependency/);
+  assert.throws(() => createPackageInstaller({ name: 'left-pad', label: 'x', peers: worldPeers, available: () => true, profile: () => undefined, signal: new AbortController().signal }), /not a peer dependency/);
 });
 
 test('a caret range takes what npm would take', () => {
@@ -203,4 +204,62 @@ for (const kind of ['complete', 'wrong version', 'missing manifest', 'missing lo
     assert.equal(await readFile(lock, 'utf8'), 'original-lock');
     await assert.rejects(readFile(join(room, 'package.json')), { code: 'ENOENT' });
   }
+});
+
+test('uninstall removes an installed room package from profile via pnpm remove, rolls back on failure, and handles manual-only installs', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-uninstall-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'package.json'), lock = join(root, 'pnpm-lock.yaml');
+  const room = join(root, 'node_modules', PKG.name);
+  const original = JSON.stringify({ dependencies: { 'dsh-world': '0.8.11', [PKG.name]: '^0.1.0' } });
+  await writeFile(file, original);
+  await writeFile(lock, 'lock-with-room');
+  await mkdir(room, { recursive: true });
+  await writeFile(join(room, 'package.json'), '{"version":"0.1.0"}');
+  await writeFile(join(room, 'index.html'), 'room');
+
+  let failRemove = true;
+  const args: string[][] = [];
+  const host: HostInstaller = {
+    withFileLock: async (_path, work) => work(),
+    writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
+    runProfilePnpm: async (_profile, values) => {
+      args.push(values);
+      if (values[0] === '--version') return { exitCode: 0, output: '12' };
+      await writeFile(file, JSON.stringify({ dependencies: { 'dsh-world': '0.8.11' } }));
+      await writeFile(lock, 'lock-without-room');
+      if (failRemove) return { exitCode: 1, output: 'remove failed mid-flight' };
+      return { exitCode: 0, output: '' };
+    },
+  };
+  const status = () => roomStatus(() => installedRoom(root));
+  const pkg = createPackageInstaller({
+    ...PKG,
+    available: () => status().current,
+    profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }),
+    loadHost: async () => host,
+    signal: new AbortController().signal,
+  });
+
+  // Failed pnpm remove must roll back package.json, lockfile, and node_modules/dsh-world-room.
+  await assert.rejects(pkg.uninstall(), /remove failed mid-flight/);
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal(await readFile(lock, 'utf8'), 'lock-with-room');
+  assert.equal(status().installed, true);
+
+  // Successful pnpm remove removes the package and returns true; second call returns false.
+  failRemove = false;
+  assert.equal(await pkg.uninstall(), true);
+  assert.deepEqual(args[args.length - 1], ['remove', PKG.name, '--ignore-scripts']);
+  assert.equal(status().installed, false);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).dependencies[PKG.name], undefined);
+  assert.equal(await pkg.uninstall(), false);
+
+  // Manual node_modules entry without package.json dependency is removed cleanly without invoking pnpm remove.
+  const callsBefore = args.length;
+  await mkdir(room, { recursive: true });
+  await writeFile(join(room, 'package.json'), '{"version":"0.1.0"}');
+  await writeFile(join(room, 'index.html'), 'room');
+  assert.equal(await pkg.uninstall(), true);
+  assert.equal(status().installed, false);
+  assert.equal(args.slice(callsBefore).some(a => a[0] === 'remove'), false);
 });

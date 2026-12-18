@@ -1,0 +1,115 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, pack, and smoke-test only (skip npm publish)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    name: Verify and publish dsh-world-core + dsh-world
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out external VA-CfC weights
+        uses: actions/checkout@v7
+        with:
+          repository: chenkezhen480/VA-CFC
+          ref: b1f6b8945e13ced9ec3323f858a5e628397994a1
+          path: .external/VA-CFC
+          persist-credentials: false
+
+      - name: Expose VA-CfC weights beside this checkout
+        run: cp -R .external/VA-CFC ../va-cfc
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+          cache: npm
+
+      - name: Verify package versions match release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const root = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const core = JSON.parse(fs.readFileSync('packages/core/package.json', 'utf8'));
+          if (root.version !== core.version) {
+            throw new Error(`Version mismatch: dsh-world=${root.version} vs dsh-world-core=${core.version}`);
+          }
+          if (root.dependencies['dsh-world-core'] !== core.version) {
+            throw new Error(`dsh-world dependency dsh-world-core=${root.dependencies['dsh-world-core']} does not match ${core.version}`);
+          }
+          const tag = process.env.RELEASE_TAG;
+          if (tag && tag !== `v${root.version}`) {
+            throw new Error(`Release tag ${tag} does not match package.json version v${root.version}`);
+          }
+          console.log(`Verified release version ${root.version}`);
+          NODE
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build, typecheck, and run tests
+        run: |
+          npm run build
+          npm run typecheck
+          npm test -- --test-concurrency=2
+
+      - name: Pack and smoke-test both tarballs
+        run: |
+          mkdir -p artifacts
+          npm pack -w packages/core --ignore-scripts --pack-destination artifacts
+          npm pack --ignore-scripts --pack-destination artifacts
+          npm run test:package
+
+      - name: Attach packed tarballs to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" artifacts/*.tgz --clobber
+
+      - name: Configure npm token if NPM_TOKEN secret is set
+        if: ${{ inputs.dry_run != true }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+            echo "Using NPM_TOKEN secret for npm authentication."
+          else
+            echo "NPM_TOKEN not set; using npm OIDC Trusted Publishing."
+          fi
+
+      - name: Publish dsh-world-core first, then dsh-world
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          publish_if_missing() {
+            local pkg="$1"
+            local ver="$2"
+            shift 2
+            if npm view "${pkg}@${ver}" version >/dev/null 2>&1; then
+              echo "${pkg}@${ver} is already published on npm; skipping."
+              return 0
+            fi
+            npm publish "$@" --provenance --access public
+          }
+          VERSION=$(node -p "require('./package.json').version")
+          publish_if_missing dsh-world-core "$VERSION" -w packages/core
+          publish_if_missing dsh-world "$VERSION"

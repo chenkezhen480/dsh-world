@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
-import { imagesMessage } from '../../images.ts';
+import { imagesMessage } from 'dsh-world-core/internal/images';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { channelContext, inMessageTime, messageTime, type ChannelContextMessage } from '../shared/context.ts';
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { wechatTextOutput } from './messages.ts';
 
 const invalidGroupChatId = 'chatId 格式无效，须使用以 @chatroom 结尾的群聊 ID。请先调用 wechat_chats，按群名找到目标群，再原样填入返回的 chatId。';

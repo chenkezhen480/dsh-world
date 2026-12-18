@@ -3,10 +3,10 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { exampleTime, MESSAGE_KEYS, parseSections, readAlarmMessages } from '../src/life/messages.ts';
-import { resolveAlarmTime, wakeText } from '../src/life/alarm.ts';
-import { alarmDescriptions, lifeTools } from '../src/life/tools.ts';
-import type { Alarm } from '../src/life/types.ts';
+import { exampleTime, MESSAGE_KEYS, parseSections, readAlarmMessages } from 'dsh-world-core/internal/life/messages';
+import { resolveAlarmTime, wakeText } from 'dsh-world-core/internal/life/alarm';
+import { alarmDescriptions, lifeTools } from 'dsh-world-core/internal/life/tools';
+import type { Alarm } from 'dsh-world-core/internal/life/types';
 
 const now = new Date('2026-10-23T12:00:00.000Z');
 const plan: Alarm = { at: '2026-10-23T12:00:00.000Z', note: '看完那集', setAt: '2026-10-23T11:00:00.000Z', source: 'plan' };

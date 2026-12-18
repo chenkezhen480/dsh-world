@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPeak, stepCost } from '../src/life/pricing.ts';
+import { isPeak, stepCost } from 'dsh-world-core/internal/life/pricing';
 
 test('peak hours are Beijing weekday 9-12 and 14-18; weekends and statutory holidays are off-peak all day', () => {
   assert.equal(isPeak(new Date('2026-10-23T02:00:00Z')), true, 'Friday 10:00 Beijing');

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const user = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });

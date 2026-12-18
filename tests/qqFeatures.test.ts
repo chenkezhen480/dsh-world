@@ -12,8 +12,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createQqNativeModule, roomFilesOnly, type QqNativeConfig, type QqPart, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 import { isSilentReply, MAX_MESSAGE_CHARS, MAX_MESSAGE_CHUNKS, planReply, splitLongText, stripHostNoise } from '../src/ecosystem/qq-native/replies.ts';
-import { createPartnerContact, type PartnerProgress } from '../src/life/partner.ts';
-import { identityPrefix } from '../src/ecosystem/shared/identity.ts';
+import { createPartnerContact, type PartnerProgress } from 'dsh-world-core/internal/life/partner';
+import { identityPrefix } from 'dsh-world-core/internal/channelIdentity';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
 import { createBridge, OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
@@ -31,7 +31,7 @@ async function until(check: () => boolean, what: string, timeoutMs = 10_000) {
 const configOf = (over: Partial<QqNativeConfig> = {}): QqNativeConfig => ({
   enabled: true, wsUrl: 'ws://127.0.0.1:1', accessToken: '', allowPrivate: ['100'], ownerQQ: '', allowGroups: ['200'], autoReply: true,
   contextMessages: 3, batchQuietMs: 0, groupTrigger: 'mention', groupTriggers: {}, groupKeywords: [], mutedUntil: '', forwardOwn: true, aliases: {},
-  bindHomeSession: 'none', bridge: { port: 0, token: '', title: '阳台', contextMessages: 6 }, ...over,
+  bindHomeSession: 'none', ...over,
 });
 const incoming = (over: Record<string, unknown> = {}) => ({ kind: 'private', groupId: null, userId: '100', messageId: String(Math.random()), selfId: '9', text: '在吗', ...over });
 
@@ -439,7 +439,8 @@ test('a voice clip reaches her as what QQ heard, or as not understood; never as 
   qq.transport.private(incoming({ messageId: 'v1', text: '[语音 file=abc.silk]' }));
   await until(() => qq.asked.length === 1, 'the voice clip');
   assert.match(qq.asked[0]!, /\[语音：今天有点累\]$/);
-  assert.equal(qq.notes[0], '', 'no quote, no quote note');
+  assert.doesNotMatch(qq.notes[0]!, /【引用】标明/);
+  assert.match(qq.notes[0]!, /\[\[quote\]\]/);
   qq.transport.private(incoming({ messageId: 'v2', text: '[语音 file=def.silk]' }));
   await until(() => qq.asked.length === 2, 'the clip QQ could not read');
   assert.match(qq.asked[1]!, /\[语音（未识别）\]$/);
@@ -1332,3 +1333,48 @@ for (const source of ['busid', 'url'] as const) {
     assert.equal(qq.asked.length, 1, '上传通知只入上下文，不单独开一轮');
   });
 }
+
+test('CfC QQ route requires the explicit whitelisted owner and never retries an ambiguous OneBot result', async t => {
+  let attempts = 0;
+  const addressed: unknown[] = [];
+  const { module, set } = await channel(t, 'unused', { ownerQQ: '100', allowPrivate: ['100', '101'] }, 0, {
+    transport: { async sendPrivate(target, parts) {
+      addressed.push({ target, parts });
+      if (++attempts === 1) throw new OneBotTimeoutError('fixture', 100);
+      return { messageId: 'qq-ack' };
+    } },
+  });
+  const { signal } = new AbortController();
+  assert.equal(module.cfcAvailable('101'), false);
+  assert.equal(await module.cfcSend('101', '不得发送', signal), 'failed');
+  assert.equal(await module.cfcSend('100', '看 [[at:101]] 原文', signal), 'unknown');
+  assert.equal(attempts, 1);
+  assert.equal(await module.cfcSend('100', '另一次投递', signal), 'sent');
+  assert.equal(attempts, 2);
+  assert.deepEqual(addressed[0], { target: '100', parts: [{ type: 'text', text: '看 [[at:101]] 原文' }] });
+  set({ mutedUntil: new Date(Date.now() + 60_000).toISOString() });
+  assert.equal(await module.cfcSend('100', '静默时不发', signal), 'failed');
+  assert.equal(attempts, 2);
+});
+
+test('[[quote]] 在回复时引用该批最后一条消息 id，主动发言无来源时自动剥离空引用', async t => {
+  const qq = await channel(t, text => text.includes('主动') ? '[[quote]]主动找你' : '[[quote]]收到啦', { ownerQQ: '100', forwardOwn: true });
+  qq.transport.private(incoming({ messageId: 'msg-quote-1', text: '帮我看看' }));
+  await until(() => qq.transport.sent.length === 1, 'reply with resolved quote id');
+  assert.deepEqual(qq.transport.sent[0]!.parts, [
+    { type: 'reply', id: 'msg-quote-1' },
+    { type: 'text', text: '收到啦' },
+  ]);
+
+  qq.agent.followup(createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: '主动汇报' }] }));
+  await qq.agent.whenIdle();
+  await until(() => qq.transport.sent.length === 2, 'proactive turn strips empty quote');
+  assert.deepEqual(qq.transport.sent[1]!.parts, [{ type: 'text', text: '主动找你' }]);
+});
+
+test('a poke notice is not an automatic quote target even when it supplies an id', async t => {
+  const qq = await channel(t, '[[quote]]在呀');
+  qq.transport.notice('poke', { userId: '100', targetId: '9', selfId: '9', time: 4, messageId: 'notice-1' });
+  await until(() => qq.transport.sent.length === 1, 'reply without notice quote');
+  assert.deepEqual(qq.transport.sent[0]!.parts, [{ type: 'text', text: '在呀' }]);
+});

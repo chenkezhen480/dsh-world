@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { wechatTextOutput } from './messages.ts';
 import type { StickerLibrary } from './stickerLibrary.ts';
 

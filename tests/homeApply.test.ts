@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { ManualCompactionError, type CompactionEngine, type CompactionResult } from '@deepseek-ai/dsh-compaction';
-import { compactionFor, createHomeApply, type HomeAction } from '../src/console/homeApply.ts';
+import { compactionFor, createHomeApply, type HomeAction } from 'dsh-world-core/internal/console/homeApply';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';

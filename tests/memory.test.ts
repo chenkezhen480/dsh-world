@@ -3,8 +3,8 @@ import test from 'node:test';
 import { appendFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createArchiveStore } from '../src/store.ts';
-import { createMemory, MemoryError, readStable, type MemoryDeps } from '../src/memory.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createMemory, MemoryError, readStable, type MemoryDeps } from 'dsh-world-core/internal/memory';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext, visible: (id: string) => boolean = () => true) {
@@ -98,14 +98,13 @@ test('feeling cues join the shortlist before top eight, without changing literal
   }
 });
 
-test('diary feeling metadata stays out of body matches, catalog and flashes, with original text still readable', async t => {
+test('diary feeling metadata stays out of body matches and the catalog, with original text still readable', async t => {
   const s = await setup(t);
   const file = join(s.paths.diaryDir, '2026-10-09.md');
   const original = '# 2026-10-09\r\n\r\n暖灯下坐了一会儿。\r\n\r\n<!-- 感受：放松｜不用赶进度 -->\r\n<!-- 感受：好奇｜想看看暖光 -->\r\n';
   await writeFile(file, original);
   assert.deepEqual((await s.memory.find({ query: '不用赶进度' })).items, [], 'only explicit feeling lookup uses the metadata');
   assert.match((await s.memory.catalogs()).diary.text!, /- 2026-10-09：暖灯下坐了一会儿。$/);
-  assert.deepEqual(await s.memory.diaryMemory('2026-10-09', '2026-10-09', () => 0.99), { date: '2026-10-09', text: '暖灯下坐了一会儿。' });
   const secondCue = await s.memory.findText({ feeling: '想看看暖光' });
   assert.equal(secondCue.items[0]!.matchedFeeling, '好奇｜想看看暖光');
   const [result] = (await s.memory.findText({ feeling: '放松' })).items;

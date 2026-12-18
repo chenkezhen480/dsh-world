@@ -1,5 +1,5 @@
 // src/ecosystem/computer/procedures/run.ts
-import { errorText } from '../../../faults.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
 import { describeAnchor, type Row } from '../browser/page.ts';
 import type { ProcedureLibrary } from './library.ts';
 import { holdMs, type DesktopInput } from '../desktop/input.ts';

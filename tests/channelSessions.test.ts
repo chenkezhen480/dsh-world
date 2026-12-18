@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createChannelSessions } from '../src/ecosystem/shared/sessions.ts';
-import { conversationKey, speakerIdentity } from '../src/ecosystem/shared/identity.ts';
-import { createArchiveStore } from '../src/store.ts';
+import { createChannelSessions } from 'dsh-world-core/internal/channelSessions';
+import { conversationKey, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import type { LifeHost } from '../src/life/host.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
+import type { LifeHost } from 'dsh-world-core/internal/life/host';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
 import { record } from './fixtures.ts';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';

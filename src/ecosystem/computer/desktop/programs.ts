@@ -1,7 +1,7 @@
 // src/ecosystem/computer/desktop/programs.ts
 import { execFile } from 'node:child_process';
 import { setTimeout as pause } from 'node:timers/promises';
-import { errorText } from '../../../faults.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
 
 /**
  * A top-level window as the helper lists it. `owner` is the window it belongs to (0 for a main window): dialogs and
@@ -15,8 +15,14 @@ export interface StartApp { name: string; appId: string }
 export const APPEAR_MS = 10_000;
 const WINDOWS_SHOWN = 30;
 
-/** `D:\\微信\\Weixin\\Weixin.exe` → `Weixin`; a Store app's id has no executable. */
-export const executable = (appId: string) => /([^\\/"]+)\.exe$/i.exec(appId)?.[1];
+/** `D:\\微信\\Weixin\\Weixin.exe` → `Weixin`; `org.kde.konsole.desktop` → `konsole`; a Store app's id has no executable. */
+export const executable = (appId: string) => {
+  const win = /([^\\/"]+)\.exe$/i.exec(appId)?.[1];
+  if (win) return win;
+  const desktop = /([^\\/"]+)\.desktop$/i.exec(appId)?.[1];
+  if (desktop) return desktop.includes('.') ? desktop.slice(desktop.lastIndexOf('.') + 1) : desktop;
+  return undefined;
+};
 const area = (window: Listed) => window.width * window.height;
 const largest = (windows: Listed[]) => [...windows].sort((a, b) => area(b) - area(a))[0];
 /** A title that names the program: as its start (`微信`), or after the dash Windows puts before it (`下载 - 文件资源管理器`). */
@@ -53,7 +59,12 @@ export const openWindows = (windows: Listed[]) =>
  * Whether a program with this executable name is running, windows or not: WeChat closed to the tray has none, and
  * launching it then would open a second copy.
  */
-export function isRunning(name: string): Promise<boolean> {
+export function isRunning(name: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  if (platform !== 'win32') {
+    return new Promise(resolve => {
+      execFile('pgrep', ['-xi', name], { timeout: 5_000 }, error => { resolve(!error); });
+    });
+  }
   return new Promise((resolve, reject) => {
     execFile('tasklist', ['/FI', `IMAGENAME eq ${name}.exe`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 10_000 }, (error, stdout) => {
       if (error) return reject(new Error(`查不到 ${name} 有没有在运行：${error.message}`));

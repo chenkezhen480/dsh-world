@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createMemory, type MemoryService } from '../src/memory.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
+import { createMemory, normalizeFind, type MemoryService } from 'dsh-world-core/internal/memory';
+import { excerptOf } from 'dsh-world-core/internal/memoryStore';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { record } from './fixtures.ts';
-import { NO_LITERAL_MATCH } from '../src/memoryTools.ts';
-import { GROUP_PRIVACY } from '../src/history.ts';
-import { createRecallTriggers, recallQuery, recallExcerpt, DEFAULT_RECALL_TRIGGERS } from '../src/memoryRecall.ts';
+import { NO_LITERAL_MATCH } from 'dsh-world-core/internal/memoryTools';
+import { GROUP_PRIVACY } from 'dsh-world-core/internal/history';
+import { createRecallTriggers, recallQuery, recallExcerpt, DEFAULT_RECALL_TRIGGERS } from 'dsh-world-core/internal/memoryRecall';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const names = { companion: '小鱼', partner: '伙伴' };
@@ -28,7 +29,7 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; wiki?: boolean } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; autoRecallEnabled?: () => boolean; wiki?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
@@ -37,7 +38,7 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
   if (options.wiki) await mkdir(wikiDir, { recursive: true });
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
   const service = options.memory?.(real) ?? real;
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   return { ctx, store, world, requests, errors, room, memory: real };
 }
@@ -82,7 +83,7 @@ test('memory_find accepts an optional diary feeling cue through the host tool an
   agent.followup(user('想想')); await agent.whenIdle();
   const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
   const schema = find.parameters as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(schema.properties.feeling, { type: 'string' });
+  assert.equal((schema.properties.feeling as { type?: string }).type, 'string');
   assert(!schema.required?.includes('feeling'));
   assert.match(find.description!, /Use feeling only when you want a diary by its optional feeling cues/);
   const [matched] = JSON.parse(lastToolResult(s.requests[1]!)).items;
@@ -310,8 +311,88 @@ test('recall cues are persistent, deduplicated, and never rewrite the original q
   assert.equal(triggers.all().length, DEFAULT_RECALL_TRIGGERS.length + 1);
   assert.equal(recallQuery('上次 说的是什么？', triggers.all()), '上次 说的是什么？');
   assert.equal(recallQuery('你好', triggers.all()), undefined);
+  assert.equal(recallQuery('上次 a b c d e f', triggers.all()), undefined, 'more than 5 terms skips silently (#170)');
+  assert.equal(recallQuery('上次' + '字'.repeat(800), triggers.all()), undefined, 'over 800 chars skips silently (#170)');
+  const bridgePrompt = (msgText: string) => [
+    '【当前时间】2026/12/17 22:24:34（Asia/Shanghai）',
+    '【此刻状态】未读 1 条；你上次发言 40 分钟前',
+    '【本次消息快照】',
+    JSON.stringify({ messages: [{ seq: 378, text: msgText }] }),
+    '以上消息已提供，无需重复查询',
+  ].join('\n');
+  assert.equal(recallQuery(bridgePrompt('在吗'), triggers.all()), undefined, 'qq-bridge metadata phrase 你上次发言 does not false-trigger (#170)');
+  assert.equal(recallQuery(bridgePrompt('上次那本书叫啥'), triggers.all()), '上次那本书叫啥', 'qq-bridge snapshot extracts only the real message text (#170)');
+  assert.equal(
+    recallQuery('【微信「Ken」，chatId wxid_123】\n上次那本书叫啥', triggers.all()),
+    '上次那本书叫啥',
+    'WeChat channel header is stripped before auto-recall matching (#170)',
+  );
+  assert.equal(
+    recallQuery('【微信群「上次约饭」 小明 说，chatId 123@chatroom】\n晚上好', triggers.all()),
+    undefined,
+    'trigger keyword inside WeChat group name does not false-trigger (#170)',
+  );
+  assert.equal(
+    recallQuery('【微信「Ken」，chatId wxid_123】\n对对对\n\n【引用 {"id":"1","speakerId":"wechat:wxid_123","type":"text"}】\n> 上次说好去吃火锅', triggers.all()),
+    undefined,
+    'quoted block metadata and quoted text do not false-trigger or pollute query (#170)',
+  );
+  assert.equal(
+    recallQuery('【QQ「小张」，chatId 10001】\n上次那事咋样了\n\n【引用 {"id":"2","speakerId":"qq:10001","type":"text"}】\n> 原文内容', triggers.all()),
+    '上次那事咋样了',
+    'native QQ header and quoted block are stripped leaving only the actual message (#170)',
+  );
+  // Custom entity triggers embedded in an unspaced Chinese question or with different casing extract the canonical trigger.
+  triggers.add('猫猫工作台');
+  triggers.add('TypeScript');
+  assert.equal(
+    recallQuery('【QQ「示例」，chatId 000000】\n猫猫工作台那个画图原则是什么', triggers.all()),
+    '猫猫工作台',
+    'unspaced Chinese question containing a custom trigger searches the custom trigger instead of 0-hit full sentence',
+  );
+  assert.equal(
+    recallQuery('typescript 怎么配', triggers.all()),
+    'TypeScript',
+    'case-insensitive trigger match emits stored canonical casing for case-sensitive literal find',
+  );
+  assert.equal(
+    recallQuery('猫猫工作台 原则', triggers.all()),
+    '猫猫工作台 原则',
+    'already-tokenized short query preserves additional narrowing terms',
+  );
+  assert.equal(
+    recallQuery('猫猫工作台' + '长'.repeat(250), triggers.all()),
+    '猫猫工作台',
+    'long message containing a custom trigger still extracts the trigger within limits',
+  );
+  // Centered 50-char preview keeps the matched term visible even when excerptOf puts 100 leading chars before it.
+  const longDoc = '甲'.repeat(120) + '旧项目甲的配色规则是蓝白两色' + '乙'.repeat(60);
+  const windowExcerpt = excerptOf(longDoc, longDoc.indexOf('旧项目甲'));
+  const shortPreview = recallExcerpt(windowExcerpt, ['旧项目甲']);
+  assert.ok(shortPreview.includes('旧项目甲'), `expected preview to retain matched term, got: ${shortPreview}`);
+  assert.ok(Array.from(shortPreview).length <= 50, `expected <= 50 chars, got ${Array.from(shortPreview).length}`);
   assert.equal(recallExcerpt('鱼'.repeat(51)), '鱼'.repeat(47) + '...');
   assert.equal(recallExcerpt('鱼'.repeat(50)), '鱼'.repeat(50));
+  // memory_find normalizes 'chat' to 'conversation' and gives a clear note hint for 'note'.
+  assert.deepEqual(normalizeFind({ kinds: ['chat', 'diary'] }, 'Asia/Shanghai').kinds, ['conversation', 'diary']);
+  assert.throws(() => normalizeFind({ kinds: ['note'] }, 'Asia/Shanghai'), /conversation、diary、wiki.*note\.md/);
+});
+
+test('autoRecall can be turned off per world at runtime without restarting (#170)', async t => {
+  let enabled = false;
+  const searches: unknown[] = [];
+  const s = await setup(t, () => textResponse('好'), {
+    autoRecall: true,
+    autoRecallEnabled: () => enabled,
+    memory: real => ({ ...real, find: (input, except) => { searches.push(input); return real.find(input, except); } }),
+  });
+  const agent = await create(s.ctx, 'auto-recall-toggle');
+  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  assert.equal(searches.length, 0, 'disabled autoRecall skips search completely');
+  enabled = true;
+  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  assert.equal(searches.length, 1, 're-enabling autoRecall takes effect on the next turn');
+  assert.equal(s.errors.length, 0);
 });
 
 test('memory tools keep fixed find pagination and reject invalid order or explicit zero read limits', async t => {

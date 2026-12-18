@@ -1,4 +1,4 @@
-import type { SpeakerIdentity } from '../shared/identity.ts';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 export function usesQqHome(identity: SpeakerIdentity, mode: 'owner' | 'all' | 'none' | '', ownerQQ: string): boolean {
   if (identity.channel !== 'qq' || mode === 'none') return false;

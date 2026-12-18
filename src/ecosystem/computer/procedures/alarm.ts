@@ -1,5 +1,5 @@
 // src/ecosystem/computer/procedures/alarm.ts
-import { errorText } from '../../../faults.ts';
+import { errorText } from 'dsh-world-core/internal/faults';
 import type { Browser } from '../browser/browser.ts';
 import type { ProcedureLibrary } from './library.ts';
 import { cut, noteRun, REPAIR_NOW, runVersions, summaryLine } from './run.ts';

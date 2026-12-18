@@ -3,10 +3,10 @@ import { readFileSync, rmSync } from 'node:fs';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../../http.ts';
-import { speakerIdentity, type SpeakerIdentity } from '../shared/identity.ts';
-import { writePrivateFile } from '../../life/lifeStore.ts';
-import { errorText } from '../../faults.ts';
+import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from 'dsh-world-core/internal/http';
+import { speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { writePrivateFile } from 'dsh-world-core/internal/life/lifeStore';
+import { errorText } from 'dsh-world-core/internal/faults';
 import { createWechatHome, WechatHomeBusy } from './home.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
 import { channelContext, channelMedia, channelReference, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
@@ -17,11 +17,11 @@ import { createWechatReading } from './reading.ts';
 import { createStickerLibrary } from './stickerLibrary.ts';
 import { createStickerTools } from './stickerTools.ts';
 import { createWechatPresence } from './presence.ts';
-import type { ElsewhereSource } from '../../elsewhere.ts';
-import { reassembleOnChange, type InWorld } from '../../worldScope.ts';
-import { offerToolGroup, type ToolCatalog } from '../../toolCatalog.ts';
+import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
+import { reassembleOnChange, type InWorld } from 'dsh-world-core/internal/worldScope';
+import { offerToolGroup, type ToolCatalog } from 'dsh-world-core/internal/toolCatalog';
 
-import { worldPath } from '../../worldRoutes.ts';
+import { worldPath } from 'dsh-world-core/internal/worldRoutes';
 
 interface PendingInbound { chatId: string; messageId: string; error?: string; retrying?: true }
 interface PendingInboundReport { items: PendingInbound[]; total: number }
@@ -55,7 +55,7 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   return { items, total: report.total };
 }
 
-export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void>; cfcReceipt?(receipt: WechatReceipt, target: string): void; cfcAllowed?(id: string, target: string): boolean }) {
   const worldId = deps.worldId ?? 'default';
   const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
@@ -175,6 +175,9 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
     }
   }
   return {
+    cfcAvailable: sending.cfcAvailable,
+    cfcSend: sending.cfcSend,
+    cfcProof: sending.cfcProof,
     groupSpokeSince: (now: Date, since: number) => !stopped && accountState === 'online' && presence.spokeSince(now, since),
     elsewhere: { look: session => deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'wechat') ? '先用 open_tool_group 打开 wechat，再用 wechat_history 看微信群' : '微信群用 wechat_history 看', news: now => !stopped && accountState === 'online' ? presence.unread(now) : [] } satisfies ElsewhereSource,
     status() { return { ...sending.status(), lastContactAt: lastContactAt ?? null, account: accountState ?? null, pendingInbound, ...settings() }; },

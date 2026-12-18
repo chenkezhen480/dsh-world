@@ -7,11 +7,11 @@ import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk, 
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
-import { createMemory } from '../src/memory.ts';
-import { createNotes } from '../src/notes.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { GROUP_PRIVACY } from '../src/history.ts';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import { createNotes } from 'dsh-world-core/internal/notes';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { GROUP_PRIVACY } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
@@ -170,11 +170,19 @@ test('her alarm opens each turn as it actually is, replaced when it moves, and n
   assert.deepEqual(same.messages.slice(0, first.messages.length), first.messages, 'appended; earlier ones stay where they were');
   assert.equal(snapshots(same).length, 1, 'what has not moved is not written a second time');
 
+  const systemPromptsBefore = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
   snapshot = '【我的闹钟】\n下次提醒：2026-12-09 22:30\n留下的念头：回来看看有没有回信。';
   const moved = await say(home, user('那我晚点再回来'));
   assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
   assert.equal(textOf(snapshots(moved)[0]!), snapshot);
   assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+  const systemPromptsAfter = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
+  assert.equal(systemPromptsAfter, systemPromptsBefore, 'retiring an alarm notice must not trigger a DSH 0.3 system prompt rebuild (#168)');
+  const retirements = home.session.snapshotEvents().flatMap(event => event.type === 'system/message' && event.data.message.content.length === 0 ? [event.data.message] : []);
+  assert.ok(retirements.length >= 1, 'retiring the old alarm snapshot writes an empty system node');
+  for (const message of retirements) {
+    assert.deepEqual((message.source as { sections?: unknown }).sections, [], 'retiring a user notice must carry sections: [] so DSH 0.3 does not rebuild the system prompt (#168)');
+  }
 
   const elsewhere = await say(await open('qq'), user('在群里说了句'));
   assert.equal(textOf(snapshots(elsewhere)[0]!), snapshot, 'every world session reads the same state');

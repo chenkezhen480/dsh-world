@@ -6,11 +6,11 @@ import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { record } from './fixtures.ts';
-import { createArchiveStore } from '../src/store.ts';
-import { createWorldRuntime } from '../src/runtime.ts';
-import { createMemory } from '../src/memory.ts';
-import { writePersona } from '../src/persona.ts';
-import { belongsToWorld } from '../src/sourceArchive.ts';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createMemory } from 'dsh-world-core/internal/memory';
+import { writePersona } from 'dsh-world-core/internal/persona';
+import { belongsToWorld } from 'dsh-world-core/internal/sourceArchive';
 
 const config = { worldId: 'fish', agentPreset: 'standard', timeZone: 'UTC' };
 const user = () => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] });

@@ -10,12 +10,12 @@ import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createLifeRuntime, type LifeDeps } from '../src/life/runtime.ts';
-import { createLifeStore, type LifeStore } from '../src/life/lifeStore.ts';
-import * as alarm from '../src/life/alarm.ts';
-import { hostLife, type LifeHost } from '../src/life/host.ts';
+import { createLifeRuntime, type LifeDeps } from 'dsh-world-core/internal/life/runtime';
+import { createLifeStore, type LifeStore } from 'dsh-world-core/internal/life/lifeStore';
+import * as alarm from 'dsh-world-core/internal/life/alarm';
+import { hostLife, type LifeHost } from 'dsh-world-core/internal/life/host';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { stepCost } from '../src/life/pricing.ts';
+import { stepCost } from 'dsh-world-core/internal/life/pricing';
 import { askTurn } from '../src/ecosystem/shared/turn.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul', companionName: '鲸鲸' };
@@ -46,7 +46,7 @@ function fakeTimers(clock: { now: Date }) {
     jump(ms: number) { clock.now = new Date(clock.now.getTime() + ms); for (const entry of pending) entry.at += ms; },
   };
 }
-interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: LifeDeps['afterReview']; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; memoryFlash?: LifeDeps['memoryFlash']; flashRandom?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string } }
+interface SetupOptions { selfMaxChars?: () => number; wikiCatalogMaxChars?: () => number; afterReview?: LifeDeps['afterReview']; before?: (worldDir: string) => Promise<void>; host?: (host: LifeHost) => LifeHost; store?: (store: LifeStore) => LifeStore; dailyBudget?: () => number | undefined; inWorkspace?: (id: string) => boolean; alarmContext?: LifeDeps['alarmContext']; alarmJitter?: () => number; partner?: LifeDeps['partner']; reviewContext?: () => string | undefined | Promise<string | undefined>; reviewHasConversations?: (from: number, to: number) => boolean; reviewConversations?: LifeDeps['reviewConversations']; schedule?: { review: string; wake: string } }
 async function setup(t: test.TestContext, model: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, setupOptions: SetupOptions = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { if (request.purpose !== 'compaction') requests.push(request); return model(request, requests.length - 1); });
@@ -73,7 +73,7 @@ async function setup(t: test.TestContext, model: (request: GenerateOptions, inde
   const baseStore = createLifeStore(worldDir, config.timeZone);
   const store = setupOptions.store?.(baseStore) ?? baseStore;
   const options = { worldDir, roomDir: join(worldDir, 'room'), diaryDir: join(worldDir, 'diary'), wikiDir: join(worldDir, 'room', '认识'), noteFile: join(worldDir, 'room', 'note.md'), selfFile: join(worldDir, 'room', 'self.md'), schedule: () => setupOptions.schedule ?? { review: '23:00', wake: '09:00' }, timeZone: config.timeZone, alarmFile: join(worldDir, 'alarm.md') };
-  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, memoryFlash: setupOptions.memoryFlash, flashRandom: setupOptions.flashRandom, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
+  const make = () => createLifeRuntime({ ctx, config, options, store, host, clock: () => clock.now, timers, selfMaxChars: setupOptions.selfMaxChars, wikiCatalogMaxChars: setupOptions.wikiCatalogMaxChars, alarmJitter: setupOptions.alarmJitter ?? (() => 0), partner: setupOptions.partner, ...(setupOptions.dailyBudget ? { dailyBudget: setupOptions.dailyBudget } : {}), inWorkspace: setupOptions.inWorkspace, alarmContext: setupOptions.alarmContext, reviewHasConversations: setupOptions.reviewHasConversations ?? (() => false), ...(setupOptions.reviewConversations ? { reviewConversations: setupOptions.reviewConversations } : {}), ...(setupOptions.reviewContext ? { reviewContext: setupOptions.reviewContext } : {}), ...(setupOptions.afterReview ? { afterReview: setupOptions.afterReview } : {}) });
   let life = make();
   cleanup.push(() => life.stop());
   /** Waits out deliveries and the home turns they start, a few rounds deep. */
@@ -1077,7 +1077,7 @@ test('quiet wake facts travel with the planned wake, while a morning wake stays 
   s.timers.advance(60_000); await s.idle();
   const planned = s.requests[1]!.messages.at(-1)!;
   assert.deepEqual(planned.role === 'user' && planned.source, { kind: 'dsh-world-life', alarmWake: true, quietWake: true });
-  assert.match(textOf(s.requests[1]!), /上次留的念头：「晚点再来」。\n\n群里还是原样。/);
+  assert.match(textOf({ messages: [planned] } as GenerateOptions), /上次留的念头：「晚点再来」。\n\n群里还是原样。\n\n今天想怎么过？/);
   assert.deepEqual(seen[0], ['2026-10-23T03:01:00.000Z', s.life.snapshot().homeSessionId, '2026-10-23T03:00:00.000Z']);
   const close = s.requests[2]!.messages.at(-1)!;
   assert.deepEqual(close.role === 'user' && close.source, { kind: 'dsh-world-life', wakeClosing: true });
@@ -1088,33 +1088,6 @@ test('quiet wake facts travel with the planned wake, while a morning wake stays 
   await s.untilMorning();
   const morning = s.requests.findLast(request => /我上次没说接下来做什么/.test(textOf(request)))!.messages.filter(message => message.role === 'user' && message.content.some(block => block.type === 'text' && block.text.includes('我上次没说接下来做什么'))).at(-1)!;
   assert.deepEqual(morning.role === 'user' && morning.source, { kind: 'dsh-world-life', alarmWake: true });
-});
-
-test('an occasional memory flash is appended to quiet planned wakes and its cooldown survives a restart', async t => {
-  let quiet = false, draw = 0.8, samples = 0;
-  const s = await setup(t, () => textResponse('嗯'), {
-    alarmContext: () => ({ text: quiet ? '' : '【别处的动静】群里正在聊', quiet }),
-    flashRandom: () => draw,
-    memoryFlash: async () => { samples++; return { date: '2026-10-03', kind: 'conversation', text: '等发了工资想去看看那把机械键盘' }; },
-  });
-  await s.start();
-  const wake = async () => {
-    const before = s.requests.length;
-    s.life.planNext({ after_minutes: 1 }, '过一阵看看');
-    s.timers.advance(60_000); await s.idle();
-    return textOf({ messages: [s.requests[before]!.messages.at(-1)!] } as GenerateOptions);
-  };
-  assert.doesNotMatch(await wake(), /【脑海一闪】/);
-  quiet = true;
-  assert.doesNotMatch(await wake(), /【脑海一闪】/);
-  draw = 0.1;
-  assert.match(await wake(), /【脑海一闪】刚才发呆不知怎么顺嘴想起 10-03 聊过的一句：「等发了工资想去看看那把机械键盘」。（只是随手闪过的旧念头，不用硬接，也没必要为此专门发消息；真想起什么再去翻原话。）$/);
-  assert.equal(samples, 1);
-  assert.equal(s.store.read().lastFlashAt, s.clock.now.toISOString());
-  s.restart(); await s.start();
-  assert.doesNotMatch(await wake(), /【脑海一闪】/);
-  await s.untilMorning();
-  assert.equal(samples, 1, 'the review and morning fallback do not sample');
 });
 
 test('partner outreach persists, and the alarm state reads the live alarm without changing its schedule', async t => {
@@ -1234,17 +1207,13 @@ test('an alarm queued after an unrelated turn was cancelled runs in the next tur
 
 test('a word stuck before its first step is reported, and after a restart it is sent again unless it ran', async t => {
   for (const ran of [false, true]) {
-    let samples = 0;
     const s = await setup(t, () => textResponse('嗯'), { before: existingHome('看书'),
-      alarmContext: () => ({ text: '', quiet: true }), flashRandom: () => 0,
-      memoryFlash: () => { samples++; return { kind: 'diary', date: '2026-10-01', text: '那天夜市很热闹。' }; },
+      alarmContext: () => ({ text: '', quiet: true }),
     });
     const home = await createAgent(s.ctx, 'home-0');
     const hold = holdLifeStep(s.ctx); t.after(hold.dispose);
     await s.life.start(); s.timers.advance(0); await hold.reached;
     assert.equal((await lifeJson(s.worldDir)).delivering.what, '闹钟', 'written before the steer, so a crash still finds it');
-    assert.equal(s.store.read().delivering?.flash, true);
-    assert.equal(s.store.read().lastFlashAt, undefined, 'a pending wake has not used the cooldown');
     assert.deepEqual(s.store.wakes(), []);
     s.timers.advance(5 * 60_000);
     assert.ok(s.faults().some(fault => /^闹钟在 12:00 送进了家，5 分钟了这一轮还没开始$/.test(fault)), s.faults().join('|'));
@@ -1256,20 +1225,79 @@ test('a word stuck before its first step is reported, and after a restart it is 
     if (ran) {
       assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan'], 'counted once it is known to have run');
       assert.equal(s.requests.length, before, 'not sent twice');
-      assert.equal(samples, 1, 'a flash already seen in the session log is not sampled again');
     } else {
       assert.deepEqual(s.store.wakes(), []);
-      assert.equal(s.store.read().lastFlashAt, undefined);
       assert.ok(s.faults().some(fault => /^闹钟没开始，1 分钟后重新送：上次那一轮没开始就中断了/.test(fault)), s.faults().join('|'));
       s.timers.advance(60_000); await s.idle();
       assert.deepEqual(s.store.wakes().map(wake => wake.source), ['plan']);
       assert.match(textOf(s.requests.at(-1)!), /「看书」/);
     }
-    assert.equal(s.store.read().lastFlashAt, s.clock.now.toISOString());
     assert.ok(!s.faults().some(fault => /这一轮还没开始/.test(fault)));
   }
 });
 const gated = () => { let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; }); return { gate, release: () => release() }; };
+test('reflection may start one minute before an alarm and releases the overdue wake exactly once', async t => {
+  const s = await setup(t, () => textResponse('好'));
+  await s.start();
+  s.life.planNext({ after_minutes: 1 }, '先想完再看');
+  const at = s.life.snapshot().alarm!.at;
+  assert.equal(s.life.cfcCanWake(), true);
+  const release = s.life.beginReflection(new AbortController().signal);
+  assert.ok(release);
+  s.timers.advance(75_000);
+  await s.life.deliver();
+  assert.equal(s.life.snapshot().alarm?.at, at);
+  assert.equal(s.store.wakes().filter(w => w.source === 'plan').length, 0);
+  release(); release();
+  s.timers.advance(0); await s.idle();
+  const wakes = s.store.wakes().filter(w => w.source === 'plan');
+  assert.equal(wakes.length, 1);
+  assert.equal(wakes[0]!.scheduledAt, at);
+  assert.equal(wakes[0]!.lateMs, 15_000);
+  assert.equal(s.life.cfcCanWake(), true);
+});
+
+test('aborting a reflection respects an alarm replaced while it was waiting', async t => {
+  const s = await setup(t, () => textResponse('好'));
+  await s.start();
+  s.life.planNext({ after_minutes: 1 }, '旧提醒');
+  const controller = new AbortController();
+  const release = s.life.beginReflection(controller.signal);
+  assert.ok(release);
+  s.timers.advance(60_000);
+  s.life.planNext({ after_minutes: 2 }, '新提醒');
+  controller.abort();
+  const second = s.life.beginReflection(new AbortController().signal);
+  assert.ok(second);
+  release();
+  s.timers.advance(120_000); await s.idle();
+  assert.equal(s.store.wakes().filter(w => w.source === 'plan').length, 0);
+  second();
+  s.timers.advance(0); await s.idle();
+  assert.equal(s.store.wakes().filter(w => w.source === 'plan').length, 1);
+  assert.match(textOf(s.requests.at(-1)!), /新提醒/);
+});
+
+test('alarm owns the whole home turn, including facts, first step and closing step', async t => {
+  const facts = gated(), started = gated(), finish = gated(), closing = gated(), end = gated();
+  const s = await setup(t, async function* (_request, index) {
+    if (index === 0) { started.release(); await finish.gate; }
+    if (index === 1) { closing.release(); await end.gate; }
+    yield* textResponse('好');
+  }, { before: existingHome('看书'), alarmContext: async () => { await facts.gate; return ''; } });
+  await createAgent(s.ctx, 'home-0');
+  await s.life.start(); s.timers.advance(0);
+  assert.equal(s.life.cfcAlarm().running, true);
+  facts.release(); await started.gate;
+  assert.equal(s.store.read().delivering, undefined);
+  assert.equal(s.life.beginReflection(new AbortController().signal), undefined);
+  finish.release(); await closing.gate;
+  assert.equal(s.life.cfcCanWake(), false);
+  end.release(); await s.idle();
+  assert.equal(s.life.cfcAlarm().running, false);
+  assert.equal(s.life.cfcCanWake(), true);
+});
+
 test('alarm facts that take a while are waited for and appear in the alarm', async t => {
   const g = gated();
   const s = await setup(t, () => textResponse('嗯'), { alarmContext: async () => { await g.gate; return 'bilibili/看未读：私信 2'; } });
