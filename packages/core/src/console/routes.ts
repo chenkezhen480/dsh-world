@@ -40,6 +40,7 @@ export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
   cfcActive?(): { proactive: boolean; dream: boolean };
+  listenInstall?(): void;
   cfcInstall?(action: 'install' | 'cancel' | 'recheck' | 'uninstall'): Promise<unknown>;
   cfcToggle?(patch: { enabled: boolean; audited?: boolean }): Promise<string | undefined> | string | undefined;
   cfcSetThresholds?(patch: { recall?: number | null; expression?: number | null }): Promise<string | undefined> | string | undefined;
@@ -131,6 +132,12 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
+    case '/console/listen/install': {
+      if (!actions.listenInstall) return bad('内置听歌不可用');
+      if (body?.allowNetwork !== true) return bad('请先确认允许联网安装听歌环境');
+      try { actions.listenInstall(); return ok(); }
+      catch (error) { return bad(errorText(error)); }
+    }
     case '/console/cfc/install': {
       if (!actions.cfcInstall) return { status: 404, body: { error: 'VA-CfC 不可用' } };
       const action = body?.action ?? 'install';

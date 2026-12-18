@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { sharedCfcPaths } from 'dsh-world-core/internal/senses/cfc/env';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -59,7 +61,7 @@ async function hash(file: string, signal: AbortSignal): Promise<string> {
 
 export function createAudioBackend(deps: { worldDir: string; roomDir: string; config?: ListenConfig; run?: Run }) {
   const cfg = deps.config ?? {};
-  const python = cfg.python || (process.platform === 'win32' ? 'python' : 'python3');
+  let python = cfg.python || (process.platform === 'win32' ? 'python' : 'python3');
   const ffmpeg = cfg.ffmpeg || 'ffmpeg';
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', FFMPEG_PATH: ffmpeg };
   const run = deps.run ?? runProcess;
@@ -97,8 +99,26 @@ export function createAudioBackend(deps: { worldDir: string; roomDir: string; co
   return {
     demucs: Boolean(cfg.demucsPython),
     async probe(signal: AbortSignal): Promise<void> {
-      await run(python, ['-c', 'import librosa,numpy,soundfile,PIL'], signal, 30000, env);
-      await run(ffmpeg, ['-version'], signal, 10000, env);
+      const check = ['-c', 'import librosa,numpy,soundfile,PIL'];
+      try {
+        await run(python, check, signal, 30000, env);
+        await run(ffmpeg, ['-version'], signal, 10000, env);
+      } catch (error) {
+        signal.throwIfAborted();
+        const managed = sharedCfcPaths(join(deps.worldDir, 'senses', 'listen-env')).venvPython;
+        if (!existsSync(managed)) throw error;
+        await run(managed, check, signal, 60000, env);
+        let binary = ffmpeg;
+        try { await run(binary, ['-version'], signal, 10000, env); }
+        catch {
+          signal.throwIfAborted();
+          binary = (await run(managed, ['-c', 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'], signal, 30000, env)).trim();
+          if (!isAbsolute(binary)) throw new Error('独立环境缺少 FFmpeg');
+          await run(binary, ['-version'], signal, 10000, env);
+        }
+        python = managed;
+        env.FFMPEG_PATH = binary;
+      }
     },
     scan(path: string, window: number, signal: AbortSignal) {
       if (!Number.isFinite(window) || window <= 0) throw new Error('window 必须大于零；默认 10 秒请省略 window');
