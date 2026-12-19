@@ -18,6 +18,7 @@ export interface WorldConfig {
     observeOnly?: boolean;
     moodPrompt?: boolean;
     innerVoice?: boolean;
+    /** Append private inner-voice samples and archive references locally unless explicitly disabled. */
     diagnosticLog?: boolean;
     privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
     embedding?: { modelPath: string; pythonPath?: string };

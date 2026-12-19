@@ -70,6 +70,7 @@ export type Scoring = ScoringBase & (
 export interface Prepared {
   visible: string | null;
   feeling: string;
+  degraded?: boolean;
   expectsReply: boolean;
   pulse?: Pulse;
 }

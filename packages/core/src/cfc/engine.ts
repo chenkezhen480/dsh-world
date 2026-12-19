@@ -615,7 +615,7 @@ export class VACfCEngineV3TS {
     ctx?: ProbeContext
   ): AffectProbeResultV3 {
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
-    const policyEval = applyAffectPolicy(raw, ctx?.policyState, ctx?.policy ?? (ctx?.policyState && { enabled: true }), curMs);
+    const policyEval = applyAffectPolicy(raw, ctx?.policyState, ctx?.policy, curMs);
     const uExpr = policyEval.expression_urge;
     const uRefl = policyEval.reflection_urge;
     const base = {

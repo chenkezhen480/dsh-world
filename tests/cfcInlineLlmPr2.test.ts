@@ -152,7 +152,13 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   assert.equal(publicPrompts[1]!.split('读到来信后').length, 2, 'the previous preview must not persist');
   assert.ok(observePrompts[1]!.includes('考试没考好'), 'second turn observation must include prior private context for topic pivot perception');
   assert.ok(afterTurn2.valence > afterTurn1.valence + 0.3, `expected positive swing on pivot, got ${afterTurn1.valence} -> ${afterTurn2.valence}`);
-  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false);
+  const voices = () => readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(row => JSON.parse(row));
+  assert.deepEqual(voices().map(row => row.kind), ['preview', 'chat', 'preview', 'chat']);
+  assert.equal(voices()[1].scorer, 'llm-inline');
+  assert.equal(voices()[1].pulse.pulse_v, -.45);
+  assert.equal(voices()[1].scoreStatus, 'ok');
+  assert.equal(voices()[1].model, 'test');
+  assert.equal(voices()[1].weightsId, checkpoint.weightsId);
   assert.deepEqual(faults, []);
 
   // The preview repeats a phrase from the previous turn. Only literal current input is allowed.
@@ -163,6 +169,7 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   await waitFor(() => observePrompts.length === 3
     && JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint.afterEvent.ts !== afterTurn2.ts);
   assert.deepEqual(phases.slice(6), ['preview', 'public', 'after']);
+  assert.deepEqual(voices().map(row => row.kind), ['preview', 'chat', 'preview', 'chat', 'chat']);
   assert.doesNotMatch(publicPrompts[2]!, /读到来信后|PREVIEW-SECRET/u);
   assert.deepEqual(faults, ['event']);
   assert.deepEqual(errors, []);
@@ -373,6 +380,7 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
   assert.equal(preSnap.backend?.scorer, 'llm-inline');
   assert.equal(preSnap.backend?.engine, 'va-cfc-v4');
   assert.equal(preSnap.backend?.preview, true);
+  assert.equal(preSnap.backend?.diagnosticLog, true);
   assert.deepEqual(preSnap.backend?.reasoning, { observe: 'least', reflect: 'low', proactive: 'inherit' });
   assert.equal(preSnap.envReady, true);
 
@@ -454,6 +462,7 @@ test('CoreConfigSchema + resolveCfcBackend defaults minimal experimental config 
   const validated = await CoreConfigSchema['~standard'].validate({ cfc: { experimental: true } });
   assert.ok(!('issues' in validated) || !validated.issues);
   const cfg = (validated as { value: { cfc?: Record<string, unknown> } }).value.cfc;
+  assert.equal(cfg?.diagnosticLog, true);
   const resolved = resolveCfcBackend(cfg as never);
   assert.equal(resolved.scorerType, 'llm-inline');
   assert.equal(resolved.engineType, 'va-cfc-v4');

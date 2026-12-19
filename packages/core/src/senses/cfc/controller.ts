@@ -1,4 +1,3 @@
-import type { AffectPolicyConfig } from '../../cfc/backends.ts';
 import { createInlineAffectScorer, type InlineScoringScale } from '../../cfc/inlineScorer.ts';
 import { moodLabelZh } from '../../cfc/mood.ts';
 import { createLockedDshPrivateHost, type CfcPrivateHost, type ReasoningPreset } from '../../cfc/privateOutput.ts';
@@ -38,6 +37,7 @@ export interface CfcSnapshotView {
     scorer: 'llm-inline' | 'local-qwen';
     engine: 'va-cfc-v4';
     preview: boolean;
+    diagnosticLog: boolean;
     calibration?: InlineScoringScale;
     reasoning?: { observe?: string; reflect?: string; proactive?: string };
   };
@@ -126,14 +126,7 @@ export function createWorldCfcController(deps: {
     const cfg = deps.legacyConfig;
     const resolved = resolveCfcBackend(cfg);
     const rawPolicy = cfg?.policy;
-    const policyEnabled = rawPolicy?.enabled !== undefined ? rawPolicy.enabled : experimental;
-    const policy: AffectPolicyConfig = policyEnabled ? {
-      enabled: true,
-      ...(rawPolicy?.reflectionMinCooldownMinutes !== undefined ? { reflectionMinCooldownMinutes: rawPolicy.reflectionMinCooldownMinutes } : {}),
-      ...(rawPolicy?.reflectionRecoveryMinutes !== undefined ? { reflectionRecoveryMinutes: rawPolicy.reflectionRecoveryMinutes } : {}),
-      ...(rawPolicy?.unansweredDecay !== undefined ? { unansweredDecay: rawPolicy.unansweredDecay } : {}),
-      ...(rawPolicy?.maxUnanswered !== undefined ? { maxUnanswered: rawPolicy.maxUnanswered } : {}),
-    } : { enabled: false };
+    const policy = rawPolicy?.enabled === true ? rawPolicy : undefined;
     return {
       experimental,
       enabled: experimental && sw.enabled,
@@ -145,7 +138,7 @@ export function createWorldCfcController(deps: {
       observeOnly: leg ? leg.observeOnly !== false : (cfg?.observeOnly === true),
       moodPrompt: leg ? leg.moodPrompt === true : (cfg?.moodPrompt !== false),
       innerVoice: leg ? leg.innerVoice === true : (cfg?.innerVoice !== false),
-      diagnosticLog: cfg?.diagnosticLog === true,
+      diagnosticLog: cfg?.diagnosticLog !== false,
       finalOnly: leg?.privateRoute ? leg.privateRoute.finalOnly === true : true,
       proactive: leg ? leg.proactive === true : (cfg?.proactive !== false),
       proactiveChannel: cfg?.proactiveChannel ?? leg?.proactiveChannel ?? 'room',
@@ -316,7 +309,7 @@ export function createWorldCfcController(deps: {
       p.scorerType, p.engineType, p.calibration,
       sigWeightsDir, sigModelPath, sigPythonPath,
       p.observeOnly, p.moodPrompt, p.diagnosticLog, p.finalOnly, p.proactive, p.dream,
-      p.reasoning.proactive ?? '',
+      p.reasoning.proactive ?? '', p.policy,
     ]);
     if (active && activeStarted && activeSignature === nextSignature) {
       active.setThresholds({ recall: p.recallThreshold, expression: p.expressionThreshold });
@@ -351,7 +344,7 @@ export function createWorldCfcController(deps: {
       reflection: p.finalOnly && routeOk && (startRole || inlineScorer) ? deps.reflection : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
       clue: deps.clue, proof: deps.proof,
-      fault: op => setSlotFault(op, `CfC 心境时钟异常（${op}），不影响生活线。`),
+      fault: op => setSlotFault(op, op === 'voiceArchive' ? '内心 OS 本地存档写入失败，请检查磁盘空间与目录权限。' : `CfC 心境时钟异常（${op}），不影响生活线。`),
       healthy: slot => clearSlotFault(slot),
     });
     const started = instance.start();
@@ -504,6 +497,7 @@ export function createWorldCfcController(deps: {
         backend: {
           scorer: p.scorerType,
           engine: p.engineType,
+          diagnosticLog: p.diagnosticLog,
           preview: deps.legacyConfig?.llm?.preview !== false,
           calibration: p.calibration,
           reasoning: p.reasoning,

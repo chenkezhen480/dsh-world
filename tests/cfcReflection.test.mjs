@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -50,26 +50,17 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   assert.equal(probe(at, { expressed: at }).action, 'followup');
 });
 
-test('unanswered outreach makes room for reflection without changing VA or raw model output', () => {
+test('past outreach is metadata by default and affects expression only with an explicit policy', () => {
   const { engine } = createCfcSdk();
   engine.onEvent({ type: 'self_emotional_hook', ts });
   const at = '2026-12-15T14:00:00+08:00';
-  const context = unansweredProactiveCount => ({ waiting: true, policyState: { unansweredProactiveCount } });
-  const probe = count => engine.probe(at, null, null, false, context(count));
+  const probe = (unansweredProactiveCount, policy) => engine.probe(at, null, null, false, {
+    waiting: true, policy, policyState: { unansweredProactiveCount },
+  });
   const initial = probe(0);
   assert.equal(initial.action, 'followup');
-  assert.equal(probe(1).action, 'reflection');
-  assert.ok(probe(1).expression_urge < initial.expression_urge);
-  assert.ok(probe(2).expression_urge < probe(1).expression_urge);
-  assert.deepEqual(engine.probeRaw(at, null, context(3)), engine.probeRaw(at, null, context(0)));
-  engine.setThresholds({ expression: .05 });
-  assert.equal(probe(2).action, 'followup');
-  const paused = probe(3);
-  assert.equal(paused.action, 'reflection');
-  assert.equal(paused.expression_urge, 0);
-  assert.equal(paused.valence, initial.valence);
-  assert.equal(paused.arousal, initial.arousal);
-  assert.equal(paused.reflection_urge, initial.reflection_urge);
+  for (const count of [1, 2, 3, 10]) assert.deepEqual(probe(count), initial);
+  assert.equal(probe(3, { enabled: true, maxUnanswered: 3 }).expression_urge, 0);
 });
 
 test('a silent expression stays consumed across restart and a change in the leading cause', () => {
@@ -139,7 +130,8 @@ function fixture(t, results, lifecycle = {}) {
   now = later;
   t.after(() => { world.stop(); rmSync(worldDir, { recursive: true, force: true }); });
   async function tick() { t.mock.timers.tick(1000); await setImmediate(); }
-  return { world, tick, calls, searches, reads, vectors, usage, sends, state, faults, block() { available = false; },
+  return { world, tick, calls, worldDir, voices: () =>
+    readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8').trim().split('\n').map(row => JSON.parse(row)), searches, reads, vectors, usage, sends, state, faults, block() { available = false; },
     revoke() { canRead = false; }, advance(hours) { now = new Date(Date.parse(now) + hours * 3600000).toISOString(); } };
 }
 
@@ -156,8 +148,33 @@ test('a superseded private preview cannot score or commit the previous letter', 
   old.resolve({ innerVoice: '我有点担心。', focus: '先回家' });
   await setImmediate();
   assert.deepEqual(f.state(), after);
+  assert.equal(existsSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl')), false);
   assert.deepEqual(f.vectors, []);
   assert.deepEqual(f.faults, []);
+});
+
+test('private samples append across the legacy rotation limit without overwriting earlier data', async t => {
+  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }]);
+  const file = join(f.worldDir, 'cfc', 'inner-voice.jsonl');
+  const old = '{"old":true}\n'.repeat(170000);
+  writeFileSync(file, old);
+  writeFileSync(file + '.1', 'older');
+  f.world.observeOutput({ kind: 'chat', triggerText: '到家啦。', replyText: '好。' });
+  await setImmediate();
+  const data = readFileSync(file, 'utf8');
+  assert.ok(data.startsWith(old));
+  assert.equal(JSON.parse(data.slice(old.length)).innerVoice, '我放心了。');
+  assert.equal(readFileSync(file + '.1', 'utf8'), 'older');
+  assert.deepEqual(f.faults, []);
+});
+
+test('a blocked sample file reports a separate fault without losing the actual observation', async t => {
+  const f = fixture(t, [{ innerVoice: '我在等他。', expectsReply: true }]);
+  mkdirSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl'));
+  f.world.observeOutput({ kind: 'chat', triggerText: '快回家了。', replyText: '到了告诉我。' });
+  await setImmediate();
+  assert.ok(f.state().waitingSince);
+  assert.deepEqual(f.faults, ['voiceArchive']);
 });
 
 test('disabling preview skips dispatch and keeps final observation active', async t => {
@@ -276,7 +293,7 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true }, scope.signal);
   assert.equal(f.state().waitingSince, undefined);
   const time = Date.parse(later);
-  f.world.roomEvent('home', { type: 'assistant/message', time, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '想和你聊聊。' }] } } });
+  f.world.roomEvent('home', { type: 'assistant/message', time, seq: 12, data: { turn: 2, stream: [], message: { id: 'out-2', content: [{ type: 'text', text: '想和你聊聊。' }] } } });
   f.world.roomEvent('home', { type: 'turn/end', time, data: { turn: 2, reason: { kind: 'completed' } } });
   assert.ok(f.state().waitingSince);
   assert.equal(f.state().policyState?.unansweredProactiveCount, 1);
@@ -285,6 +302,17 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   const expected = engine.probe(later, null, null, false, { waiting: true, policyState: f.state().policyState });
   assert.equal(f.state().checkpoint.afterEvent.expression_urge, expected.expression_urge);
   assert.equal(f.state().checkpoint.afterEvent.valence, expected.valence);
+  assert.equal(expected.expression_urge, engine.evaluateRaw(later, null, { waiting: true }).expression_urge);
+  const samples = f.voices();
+  assert.deepEqual(samples.map(row => row.kind), ['reflection', 'expression']);
+  assert.equal(samples[0].ref, 'own');
+  assert.deepEqual(samples[0].memoryRefs, ['own']);
+  assert.ok(Number.isFinite(Date.parse(samples[0].triggeredAt)));
+  assert.ok(Number.isFinite(Date.parse(samples[1].triggeredAt)));
+  assert.equal(samples[1].turnId, 'home:2');
+  assert.equal(samples[1].replyMessage.occurredAt, new Date(time).toISOString());
+  assert.equal(samples[1].replyMessage.sourceMessageId, 'out-2');
+  assert.doesNotMatch(JSON.stringify(samples), /旧事原文|可见摘录|想和你聊聊/);
   assert.deepEqual(f.state().checkpoint.anchor.deliveredClueIds, ['own']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
   assert.deepEqual(f.faults, []);
@@ -329,6 +357,10 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   assert.equal(f.sends.length, 1);
   assert.equal(f.vectors.length, 1);
   assert.equal(f.state().terminal[0].status, 'silent');
+  const silent = f.voices().at(-1);
+  assert.equal(silent.silent, true);
+  assert.equal(silent.scoreStatus, 'unscored');
+  assert.equal(silent.replyMessage, undefined);
   assert.equal(f.state().policyState?.unansweredProactiveCount ?? 0, 0);
   assert.equal(f.state().waitingSince, undefined);
   assert.deepEqual(f.faults, []);

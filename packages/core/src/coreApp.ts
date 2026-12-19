@@ -75,7 +75,7 @@ export const coreConfigFields = {
     observeOnly: z.boolean(),
     moodPrompt: z.boolean(),
     innerVoice: z.boolean(),
-    diagnosticLog: z.boolean().default(false),
+    diagnosticLog: z.boolean().default(true).description('将内心 OS 和时间、记忆索引追加到本世界的私有文件，可关闭'),
     privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
     embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }),
     proactive: z.boolean(),
@@ -104,7 +104,7 @@ export const coreConfigFields = {
       weightsDir: z.string(),
     }),
     policy: z.object({
-      enabled: z.boolean(),
+      enabled: z.boolean().default(false).description('开启额外的主动表达衰减与思考冷却策略，默认使用 CfC 原值'),
       sleepWindow: z.union([z.const('follow-life'), z.tuple([z.string().pattern(CLOCK_TIME), z.string().pattern(CLOCK_TIME)])]).default('follow-life'),
       reflectionMinCooldownMinutes: z.number(),
       reflectionRecoveryMinutes: z.number(),

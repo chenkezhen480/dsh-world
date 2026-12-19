@@ -131,7 +131,30 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret), 'innerVoice must never persist in state.json');
-  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false, 'diagnostic inner-voice.jsonl must stay off by default');
+  const log = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8');
+  const [preview, observed] = log.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(preview.kind, 'preview');
+  assert.equal(preview.innerVoice, vectors[0]!.curr);
+  assert.equal(preview.inputMessages.length, 1);
+  assert.equal(preview.replyMessage, undefined);
+  assert.equal(observed.kind, 'chat');
+  assert.equal(observed.innerVoice, innerSecret);
+  assert.equal(observed.sourceSessionId, agent.id);
+  assert.equal(observed.turnId, preview.turnId);
+  assert.equal(observed.inputMessages.length, 2);
+  assert.deepEqual(preview.inputMessages[0], observed.inputMessages[0]);
+  assert.equal(observed.scorer, 'local-qwen');
+  assert.equal(observed.recordedAt, now.toISOString());
+  assert.doesNotMatch(log, /天气笔记|我帮你翻过笔记|最近我心里有点烦|check_note/);
+  await waitFor(() => store.hasRecord(observed.replyMessage.recordId));
+  const records = await store.readTurn(observed.turnId, -1, 10);
+  for (const ref of [...observed.inputMessages, observed.replyMessage]) {
+    const record = records.find(row => row.recordId === ref.recordId);
+    assert.ok(record, 'the exact message must be addressable in this turn of archive.sqlite');
+    assert.equal(ref.sourceMessageId, record.sourceMessageId);
+    assert.equal(ref.sourceSeq, record.sourceSeq);
+    assert.equal(ref.occurredAt, record.occurredAt);
+  }
   const st = JSON.parse(rawState);
   assert.equal(st.checkpoint.anchor.unansweredHookActive, true);
   assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince');
@@ -221,7 +244,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
   const faults: string[] = [];
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
-    observeOnly: false, moodPrompt: true, now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
+    observeOnly: false, moodPrompt: true, diagnosticLog: false, now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
     role: {
       modelPath: 'test',
       embedding: () => ({
@@ -270,7 +293,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret));
-  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false, 'diagnostic inner-voice.jsonl must stay off by default');
+  assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false, 'explicit opt-out must be respected');
   const st = JSON.parse(rawState);
   assert.equal(st.checkpoint.anchor.unansweredHookActive, false, 'alarm self-talk must never create unanswered hook');
   assert.equal(st.waitingSince, undefined, 'alarm self-talk must never set waitingSince');

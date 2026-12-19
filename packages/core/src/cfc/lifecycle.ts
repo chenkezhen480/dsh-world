@@ -96,13 +96,12 @@ export function createWorldClock(options: Options) {
     }
     const { running } = options.alarm();
     const policy = options.reflection;
-    const policyState = effectivePolicyState();
     const probeCtx = (policy || options.policy?.enabled) ? {
       ...(policy ? {
         expressed: policy.expressed(), waiting: policy.waiting(),
         considered: !!considered, deferred, canRead: policy.canRead,
       } : {}),
-      ...(options.policy?.enabled ? { policy: options.policy, policyState } : {}),
+      ...(options.policy?.enabled ? { policy: options.policy, policyState: effectivePolicyState() } : {}),
     } : undefined;
     return Object.freeze({ ts: effectiveTs, ...engine.probe(effectiveTs, undefined, undefined, running, probeCtx) });
   }

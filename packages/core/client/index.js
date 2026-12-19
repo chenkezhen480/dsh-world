@@ -747,6 +747,9 @@ function worldConsole(react, worldId, createExtension) {
       var reasoningNote = cfc.backend && cfc.backend.reasoning
         ? ' 思考预设：观察 ' + (cfc.backend.reasoning.observe || 'default') + ' / 思考 ' + (cfc.backend.reasoning.reflect || 'default') + ' / 主动 ' + (cfc.backend.reasoning.proactive || 'inherit') + '。'
         : ''
+      var voiceNote = cfc.backend && cfc.backend.diagnosticLog
+        ? '本世界会持续保存内心 OS 原文、时间、情绪评分和记忆索引，供以后整理训练样本。文件为本地明文，不会自动上传或训练。'
+        : '当前不保存新的内心 OS 原文。'
       var previewNote = cfc.backend && cfc.backend.preview
         ? '普通私聊会在回复前后各进行一次私有模型请求，可能增加等待时间与费用。'
         : '普通私聊仅在回复后进行私有观察。'
@@ -761,7 +764,7 @@ function worldConsole(react, worldId, createExtension) {
             h('input', { type: 'checkbox', checked: audited, disabled: busy, onChange: function (e) { setAudited(e.target.checked) } }),
             h('span', null, '我同意将当前对话及必要的近期上下文发送给已确认的模型'
               + (cfc.route && cfc.route.provider && cfc.route.model ? '（家会话 ' + cfc.route.provider + '/' + cfc.route.model + '）' : '（家会话模型服务商）')
-              + '。本机默认不记录内心 OS 原文（仅显式开启 diagnosticLog 时写盘）。世界私有状态会保存最近 3 条感受摘要，供后续思考、私聊、主动表达和闹钟使用。')),
+              + '。' + voiceNote + '世界私有状态会保存最近 3 条感受摘要，供后续思考、私聊、主动表达和闹钟使用。')),
           h('div', { className: 'dw-setting' },
             h('span', null, h('b', null, cfcStatusText(cfc))),
             h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || !envReady || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),

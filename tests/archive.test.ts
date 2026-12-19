@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { freezeMessage, MessageId } from '@deepseek-ai/dsh-llm';
 import { SessionId, SessionSeq, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
-import { extractConversationRecords } from 'dsh-world-core/internal/archive';
+import { conversationMessageRef, extractConversationRecords } from 'dsh-world-core/internal/archive';
 import { identityPrefix, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 
 const header: SessionHeader = { id: SessionId('a'), version: 4, createdAt: 0, isSeeded: false, agentPreset: 'companion' };
@@ -44,6 +44,25 @@ test('output-limit truncation is archived as interrupted visible text', () => {
   const event = assistant('limited');
   event.data.stream = [{ type: 'chunk', time: event.time, chunk: { type: 'finish', reason: { kind: 'max-tokens' } } }];
   assert.equal(extractConversationRecords(event, scope)[0].status, 'interrupted');
+});
+
+test('private links distinguish same-millisecond messages and preserve channel time independently of receipt time', () => {
+  const identity = { channel: 'wechat', accountId: 'wxid_bot', conversationType: 'private' as const, conversationId: 'wxid_ken', speakerId: 'wechat:wxid_ken', speakerName: 'Ken' };
+  const sentAt = '2026-10-23T14:59:50.321+08:00';
+  const refs = ['m1', 'm2'].map((id, index) => {
+    const e = user(id, 'PRIVATE_MESSAGE');
+    const event = { ...e, seq: SessionSeq(index + 2), time: 1792758600789,
+      data: freezeMessage({ ...e.data, source: { kind: 'user' as const, identity, sentAt } }) };
+    const ref = conversationMessageRef(scope.worldId, header.id, event);
+    const [record] = extractConversationRecords(event, scope);
+    assert.equal(ref.recordId, record!.recordId);
+    assert.equal(ref.occurredAt, new Date(event.time).toISOString());
+    assert.equal(ref.sentAt, new Date(sentAt).toISOString());
+    assert.doesNotMatch(JSON.stringify(ref), /PRIVATE_MESSAGE|wxid|Ken/);
+    return ref;
+  });
+  assert.equal(refs[0]!.occurredAt, refs[1]!.occurredAt);
+  assert.notEqual(refs[0]!.recordId, refs[1]!.recordId);
 });
 
 test('structured sender identity survives archiving while the role stays user', () => {

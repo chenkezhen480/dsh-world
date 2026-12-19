@@ -10,7 +10,7 @@ import { SessionLogOffset, SessionSeq, type Session } from '@deepseek-ai/dsh-ses
 import { appendPluginRecord, pluginRecordOf } from './hostContract.ts';
 import type { RecentPrivateTurn } from './cfc/inlineScorer.ts';
 import { cfcPartnerInput } from './cfc/partnerInput.ts';
-import { isOrdinarySession } from './archive.ts';
+import { conversationMessageRef, conversationTurnId, isOrdinarySession, type ConversationMessageRef } from './archive.ts';
 import { compactsWhole, llmError } from './compaction.ts';
 import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
@@ -261,6 +261,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const memory = new WeakMap<Session, MemoryState>();
   const cfcInput = new WeakMap<Session, { userText?: string; triggerId?: string }>();
   const cfcTurn = new WeakMap<Session, {
+    inputMessages: ConversationMessageRef[]; replyMessage?: ConversationMessageRef;
     kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; previewed?: boolean;
   }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
@@ -628,7 +629,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
               // Collect admitted messages once, including steering between tool steps.
               const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
               const previous = tracked.kind === 'chat' ? tracked.triggerText : '';
-              cfcTurn.set(session, { ...tracked, kind: 'chat', replyText: undefined, triggerText: [previous, text].filter(Boolean).join('\n') });
+              cfcTurn.set(session, {
+                ...tracked, kind: 'chat', replyText: undefined, replyMessage: undefined,
+                triggerText: [previous, text].filter(Boolean).join('\n'),
+                inputMessages: [...tracked.inputMessages, conversationMessageRef(config.worldId, session.id, event)],
+              });
             }
           }
         }
@@ -636,7 +641,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           const tracked = cfcTurn.get(session);
           if (tracked && !assistantInterrupted(event.data) && !event.data.message.content.some(block => block.type === 'tool-call')) {
             const text = event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
-            if (text) tracked.replyText = text;
+            if (text) {
+              tracked.replyText = text;
+              tracked.replyMessage = conversationMessageRef(config.worldId, session.id, event);
+            }
           }
         }
         if (event.type === 'turn/end') {
@@ -650,6 +658,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             const routed = session.requestHeader()?.config;
             const recentTurns = tracked.recentTurns ?? [];
             world?.cfc?.observeOutput?.({
+              sourceSessionId: session.id, turnId: conversationTurnId(session.id, event.data.turn),
+              inputMessages: tracked.inputMessages, replyMessage: tracked.replyMessage,
               kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
               ...(recentTurns.length ? { recentTurns } : {}),
               ...(routed?.provider && routed.model ? { provider: routed.provider, model: routed.model } : {}),
@@ -768,13 +778,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if (cfcLive && !users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
           else if (!cfcLive && !users.length && triggers.length >= 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
           else if (cfcLive && users.length >= 1 && !triggers.length && users.every(message => cfcPartnerInput(agent.id, message.source, world))) {
-            cfcTurn.set(agent.session, { kind: 'chat', triggerText: '' });
+            cfcTurn.set(agent.session, { kind: 'chat', triggerText: '', inputMessages: [] });
           } else if (cfcLive && !users.length && !triggers.length && decision.messages.some(message => message.source.kind === 'dsh-world-life')) {
             const alarmText = decision.messages
               .filter(message => message.source.kind === 'dsh-world-life')
               .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
               .join('\n').trim();
-            cfcTurn.set(agent.session, { kind: 'alarm', triggerText: alarmText });
+            cfcTurn.set(agent.session, { kind: 'alarm', triggerText: alarmText, inputMessages: [] });
           }
           const previous = recallNodes(agent.session, source => source.kind === cfcTriggerSource);
           if (previous.length) {
@@ -834,6 +844,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           tracked.recentTurns = recentPartnerTurns(agent.session, state.position.turn);
           if (host.withContext && host.supports(request.provider, request.model)) {
             const text = await world.cfc?.previewInput?.({
+              sourceSessionId: agent.id, turnId: conversationTurnId(agent.id, state.position.turn),
+              inputMessages: tracked.inputMessages,
               triggerText: tracked.triggerText, recentTurns: tracked.recentTurns, signal: request.signal,
               provider: request.provider, model: request.model,
             });
