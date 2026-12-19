@@ -309,6 +309,17 @@ export interface TelegramGetFileParams {
   file_id: string;
 }
 
+/** Bot API 的 ChatMember：只取成员身份要用到的三项（状态、用户、自定义头衔）。 */
+export interface TelegramChatMember {
+  status: string;
+  user: TelegramUser;
+  custom_title?: string;
+}
+
+export interface TelegramGetChatAdministratorsParams {
+  chat_id: number | string;
+}
+
 export type TelegramApiErrorKind =
   | 'unauthorized'
   | 'conflict'
@@ -459,6 +470,8 @@ export interface TelegramApi {
   setMessageReaction(params: TelegramSetMessageReactionParams): Promise<boolean>;
   deleteMessage(params: TelegramDeleteMessageParams): Promise<boolean>;
   getFile(params: TelegramGetFileParams): Promise<TelegramFile>;
+  /** 群管理员名单（Bot API 没有成员枚举，只有管理员可查）。 */
+  getChatAdministrators(params: TelegramGetChatAdministratorsParams): Promise<TelegramChatMember[]>;
   /** /file/bot<token>/<file_path> 的下载地址（getFile 返回的 file_path）。 */
   fileUrl(filePath: string): string;
   downloadFile(filePath: string, options?: { maxBytes?: number; timeoutMs?: number }): Promise<Buffer>;
@@ -663,6 +676,7 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
     setMessageReaction: (params) => call<boolean>('setMessageReaction', params),
     deleteMessage: (params) => call<boolean>('deleteMessage', params),
     getFile: (params) => call<TelegramFile>('getFile', params),
+    getChatAdministrators: (params) => call<TelegramChatMember[]>('getChatAdministrators', params),
     fileUrl,
     downloadFile,
   };

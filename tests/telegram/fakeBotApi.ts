@@ -213,6 +213,14 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
         return;
       }
 
+      if (method === 'getChatAdministrators') {
+        respondJson(res, 200, { ok: true, result: [
+          { status: 'creator', user: { id: 42, is_bot: false, first_name: 'Camden', username: 'camden' } },
+          { status: 'administrator', user: { id: 99, is_bot: false, first_name: 'Admin', username: 'admin_user' } },
+        ] });
+        return;
+      }
+
       if (method === 'getFile') {
         const fileId = String(params.file_id ?? '');
         const file = filesById.get(fileId);
