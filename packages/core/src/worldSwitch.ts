@@ -27,7 +27,7 @@ export function cfcRouteKey(provider?: string, model?: string): string | undefin
   return p && m ? `${p}/${m}` : undefined;
 }
 
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; telegramEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -80,6 +80,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validWechatPartner(stored?.wechatPartner) ? { wechatPartner: stored.wechatPartner } : {}),
     ...(typeof stored?.wechatEnabled === 'boolean' ? { wechatEnabled: stored.wechatEnabled } : {}),
     ...(typeof stored?.qqEnabled === 'boolean' ? { qqEnabled: stored.qqEnabled } : {}),
+    ...(typeof stored?.telegramEnabled === 'boolean' ? { telegramEnabled: stored.telegramEnabled } : {}),
     ...(validBalconyPort(stored?.balconyPort) ? { balconyPort: stored.balconyPort } : {}),
     ...(typeof stored?.computerEnabled === 'boolean' ? { computerEnabled: stored.computerEnabled } : {}),
     ...(typeof stored?.desktopEnabled === 'boolean' ? { desktopEnabled: stored.desktopEnabled } : {}),
@@ -227,6 +228,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
      */
     wechatEnabled: () => settings.wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')),
     qqEnabled: () => settings.qqEnabled === true,
+    telegramEnabled: () => settings.telegramEnabled === true,
     /** Her own browser: off until someone turns it on. */
     computerEnabled: () => settings.computerEnabled === true,
     /** Her use of the partner's computer: off until someone turns it on. */
@@ -241,12 +243,12 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       if (!validBalconyPort(port)) throw new Error('阳台端口必须为 0-65535 的整数');
       save({ ...settings, balconyPort: port });
     },
-    setModules(next: { listen?: boolean; wechat?: boolean; qq?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
-      const { listenEnabled, wechatEnabled, qqEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
-      const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true;
+    setModules(next: { listen?: boolean; wechat?: boolean; qq?: boolean; telegram?: boolean; computer?: boolean; desktop?: boolean; inbox?: boolean; cottage?: boolean }): void {
+      const { listenEnabled, wechatEnabled, qqEnabled, telegramEnabled, computerEnabled, desktopEnabled, cottageEnabled, consoleSwitchesOnly: _settled, ...rest } = settings;
+      const wechat = next.wechat ?? wechatEnabled ?? existsSync(join(worldDir, 'wechat-outbox.sqlite')), qq = next.qq ?? qqEnabled === true, telegram = next.telegram ?? telegramEnabled === true, computer = next.computer ?? computerEnabled === true, desktop = next.desktop ?? desktopEnabled === true, cottage = next.cottage ?? cottageEnabled === true;
       // Turning on both computer switches now must not look like a legacy inbox on the next start.
       const inbox = next.inbox ?? settings.inboxEnabled ?? (computer && desktop ? false : undefined);
-      save({ ...rest, ...((next.listen ?? listenEnabled) ? { listenEnabled: true } : {}), wechatEnabled: wechat, ...(inbox === undefined ? {} : { inboxEnabled: inbox }), ...(qq ? { qqEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
+      save({ ...rest, ...((next.listen ?? listenEnabled) ? { listenEnabled: true } : {}), wechatEnabled: wechat, ...(inbox === undefined ? {} : { inboxEnabled: inbox }), ...(qq ? { qqEnabled: true } : {}), ...(telegram ? { telegramEnabled: true } : {}), ...(computer ? { computerEnabled: true } : {}), ...(desktop ? { desktopEnabled: true } : {}), ...(cottage ? { cottageEnabled: true } : {}), ...(computer || desktop ? { consoleSwitchesOnly: true } : {}) });
     },
     /** Her evening look back and her morning wake when nothing is pending; the configured `fallbackWakeTime` is the morning's default. */
     reviewTime: () => settings.reviewTime ?? DEFAULT_REVIEW_TIME,

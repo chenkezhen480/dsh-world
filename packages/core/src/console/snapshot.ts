@@ -60,6 +60,8 @@ export interface SnapshotDeps {
   workspacePermissions?(): { defaultPermission: string; options: { value: string; name: string; description?: string }[] };
   /** The WeChat module's state; undefined while it is off or her world is stopped. */
   wechat?(): unknown;
+  /** The Telegram module's state; undefined while it is off or her world is stopped. */
+  telegram?(): unknown;
   /** Whose conversations her archive keeps; the memory block shown is read through it. */
   archiveSession?(id: string): boolean;
   /** Faults outside the life line: the memory line, the bridge, starting and stopping. */
@@ -118,6 +120,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
         approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
+      telegram: deps.telegram?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
       native,

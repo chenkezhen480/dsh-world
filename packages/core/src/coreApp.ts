@@ -227,7 +227,7 @@ export interface WorldCoreLifeExtension {
     send(route: { transportId: string; target: string; bodyDigest?: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
   } | undefined;
   cfcProof?(route: { channel: 'room' | 'qq' | 'wechat'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
-  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
+  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'telegram' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;
   extraConsoleRoute?: ExtraConsoleRoute;

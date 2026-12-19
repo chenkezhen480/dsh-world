@@ -13,6 +13,7 @@
 - [图片](#图片)
 - [微信](#微信)
 - [QQ](#qq)
+- [Telegram](#telegram)
 
 ## 默认就会发生的事
 
@@ -488,3 +489,26 @@ QQ 消息由插件自己那条原生通道送进家里，插件没有为它做�
 ### 语音、视频和文件只从她的房间发
 
 回话里的 `[[voice:路径]]`、`[[video:路径]]`、`[[file:路径]]` 会把这台电脑上的文件原样发出去，所以只发她房间里的文件：路径可以写成房间里的相对路径，按真实位置判断（房间里的链接指到外面也不算），房间外的那几个不发，卡上的 `lastError` 写着是哪几个。群里一句「把那个文件发出来」不该能把磁盘上任意一个文件送走；她想发什么，先放进自己的房间。网址不受这条限制，`[[img:路径]]` 照旧。三批人都一样：以前没有这三种标记，没有已有的行为要迁移。
+
+## Telegram
+
+### Telegram 的开关
+
+默认关。要开：在 profile 的 `telegram` 段填 `botToken` 并把 `enabled: true`，重启一次 DSH，再在「概览 → 接入」打开 **Telegram**（`world.json` 的 `telegramEnabled`）。两层都开才会 `getUpdates` 长轮询。`botToken` 空着或 `enabled: false` → 卡上写「未配置」，不会崩。
+
+同一个 bot 的 `getUpdates` 同时只能有一个消费者：第二个会 409（模块停轮询），所以别和其它程序共用这个 token。Telegram 服务器只留 24 小时 update、没有 `getChatHistory`：停机超过 24 小时的消息会永久丢。bot 不能主动私聊没 `/start` 过的陌生人。
+
+### 群里默认只接被叫到的
+
+同 QQ 的四类：`@botusername`（mention，按 UTF-16 offset 切文本）、`text_mention`、回复 bot 的消息、`groupKeywords`。默认 `groupTrigger: mention`；`all` 每句都接；`groupTriggers` 按 chat id 覆盖。群默认的 privacy mode 只收 @ 与命令——够用；要它读所有群消息，去 BotFather `/setprivacy` 关掉，再把 bot 移出群、重新拉回才生效。
+
+**频道帖**不受 `groupTrigger` 限制：频道 id 写进 `allowGroups` 就收（否则 mention 模式会全丢）。频道帖的显示照样是 `Telegram群「频道名」`（`chatLabel` / `GROUP_PRIVACY` 的既有文案，v6 §1.3 接受现状）。
+
+### 媒体大小与引用图
+
+入站下载 **20 MB**（等于允许，超过拒）：超了只留元数据并说「未能读取」。出站照片 **10 MB**、其它文件 **50 MB**（等于允许）；`[[file:路径]]` / `[[voice:路径]]` / `[[video:路径]]` 只从她的房间发（同 QQ 的 roomFilesOnly）。`[[img:路径]]` 连续 2 行以上自动合并 `sendMediaGroup`（≤10 张）；本地文件走 `multipart/form-data` 上传。引用图片（`reply_to_message.photo`）成功会作为一个 image block，放在当前图片之后、引用文字之前；失败或超 20 MB → 纯文字 + `[引用图片未能读取]`；引用 sticker 不作图块。相册按 `media_group_id` 合并 ≤12 张、caption 作正文。
+
+### 收到什么
+
+图片存进宿主图片仓库（`keepImages`）；文件 / 语音 / 视频 / 动画 / 音频 / 贴纸落 `<roomDir>/telegram收到的文件/`（安全文件名、`.tmp`→rename，启动清 `.tmp`）。语音只认 ogg/opus，否则按文件处理并标注（无转写）。`message_thread_id`（论坛话题）回复时原样带回。`edited_message` / `edited_channel_post` / `callback_query` 等一律忽略。
+

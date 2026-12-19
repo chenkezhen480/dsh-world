@@ -8,6 +8,7 @@ import { registerScopedTool } from './worldScope.ts';
 const labels = {
   qq: 'QQ chats, group members, and files',
   wechat: 'WeChat chats, images, and stickers',
+  telegram: 'Telegram chats, members, reactions, and files',
   computer: 'Browser, computer, and saved procedures',
   photos: 'Album photos',
   listen_song: 'Listen to local music through audio measurements and spectral analysis',
