@@ -85,12 +85,12 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
 
   const fresh = createWorldSwitch(dir);
   assert.deepEqual(fresh.cfcSettings(), {
-    enabled: false, audited: false, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
+    enabled: false, audited: false, auditedRoutes: [], recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
   });
 
-  fresh.setCfcSettings({ audited: true, enabled: true, recallThreshold: 0.38, expressionThreshold: 0.71 });
+  fresh.setCfcSettings({ audited: true, auditedRoute: 'deepseek/chat', enabled: true, recallThreshold: 0.38, expressionThreshold: 0.71 });
   assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
-    enabled: true, audited: true, recallThreshold: 0.38, expressionThreshold: 0.71, configuredOverride: true,
+    enabled: true, audited: true, auditedRoutes: ['deepseek/chat'], recallThreshold: 0.38, expressionThreshold: 0.71, configuredOverride: true,
   });
 
   fresh.setCfcSettings({ recallThreshold: null, expressionThreshold: null, enabled: false });
@@ -106,7 +106,7 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
     running: false, cfc: { enabled: true, audited: true, followupThreshold: 2.5, recallThreshold: 0.001 },
   }));
   assert.deepEqual(createWorldSwitch(dir).cfcSettings(), {
-    enabled: true, audited: true, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: true,
+    enabled: true, audited: true, auditedRoutes: [], recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: true,
   });
 
   // Older worlds used a distinct follow-up threshold. Never resurrect it on reset.
@@ -128,7 +128,7 @@ test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while hon
     cfc: { enabled: true, observeOnly: false, moodPrompt: true, innerVoice: true, privateRoute: { provider: 'p', model: 'm', audited: true, finalOnly: true } },
   });
   assert.deepEqual(legacy.cfcSettings(), {
-    enabled: true, audited: true, recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
+    enabled: true, audited: true, auditedRoutes: ['p/m'], recallThreshold: 0.45, expressionThreshold: 0.45, configuredOverride: false,
   });
   legacy.setCfcSettings({ enabled: false });
   assert.equal(createWorldSwitch(legacyDir, 'workspace', '09:00', { cfc: { enabled: true } }).cfcSettings().enabled, false);
@@ -228,8 +228,10 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   assert.equal(ctrl.host?.finalOnly, false);
   assert.equal(ctrl.features().proactive, false);
 
-  // Toggling via console immediately flips host.finalOnly = true without restart.
-  assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
+  // Toggling via console requires confirming the target homeRoute (never silently reusing legacy test/test consent),
+  // and immediately flips host.finalOnly = true without restart.
+  assert.match(ctrl.toggle({ enabled: true, audited: true, routes: ['test/test'] }, true) ?? '', /deepseek\/chat/);
+  assert.equal(ctrl.toggle({ enabled: true, audited: true, routes: ['deepseek/chat'] }, true), undefined);
   assert.equal(ctrl.host?.finalOnly, true);
   assert.equal(ctrl.features().proactive, true);
   assert.equal(ctrl.snapshot(true).running, true);

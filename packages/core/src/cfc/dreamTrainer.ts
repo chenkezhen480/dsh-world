@@ -1,22 +1,18 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { VACfCEngineV3TS, type AffectEventV3, type AffectProbeResultV3, type CfcState, type VACfCWeightsV3 } from './engine.ts';
-import { resolveCfcWeightFile } from './sdk.ts';
+import { loadEngineWeights, resolveCfcWeightFile } from './sdk.ts';
 
 export type DreamBiases = readonly [number, number, number, number];
 export type DreamTarget = Partial<Record<'valence' | 'arousal' | 'expression' | 'reflection' | 'followup' | 'recall', number>>;
 export interface DreamExample { origin: { ts: string; anchor: CfcState }; target: DreamTarget }
-export interface DreamVersion { id: string; biases: DreamBiases }
-export interface DreamTrainRequest { examples: DreamExample[]; active?: DreamBiases; weightsDir?: string }
-const factoryCache = new Map<string, VACfCWeightsV3>();
+export interface DreamVersion { id: string; biases: DreamBiases; engineWeightsId?: string }
+export interface DreamTrainRequest { examples: DreamExample[]; active?: DreamBiases; weightsDir?: string; expectedEngineId?: string }
 export function factoryWeights(weightsDir?: string): VACfCWeightsV3 {
-  const path = resolveCfcWeightFile('engine', weightsDir);
-  let loaded = factoryCache.get(path);
-  if (!loaded) {
-    loaded = JSON.parse(readFileSync(path, 'utf8')) as VACfCWeightsV3;
-    factoryCache.set(path, loaded);
-  }
-  return loaded;
+  return loadEngineWeights(weightsDir).engine;
+}
+export function factoryEngineId(weightsDir?: string): string {
+  return loadEngineWeights(weightsDir).engineWeightsId;
 }
 const dims = ['valence', 'arousal', 'expression', 'reflection'] as const;
 const out = (point: AffectProbeResultV3): DreamBiases => [point.valence, point.arousal, point.expression_urge, point.reflection_urge];
@@ -31,11 +27,18 @@ function baseBiases(weightsDir?: string): DreamBiases {
   const a = w[aKey] as number[], u = w[uKey] as number[];
   return [a[0], a[1], u[0], u[1]];
 }
-export function dreamVersion(biases: DreamBiases): DreamVersion {
-  return { id: `cfc-readout-v1:${createHash('sha256').update(JSON.stringify(biases)).digest('hex')}`, biases };
+export function dreamVersion(biases: DreamBiases, engineWeightsId?: string): DreamVersion {
+  return {
+    id: `cfc-readout-v1:${createHash('sha256').update(JSON.stringify(biases)).digest('hex')}`,
+    biases,
+    ...(engineWeightsId ? { engineWeightsId } : {}),
+  };
 }
-export function validDreamVersion(version: DreamVersion, weightsDir?: string): boolean {
+export function validDreamVersion(version: DreamVersion, weightsDir?: string, expectedEngineId?: string): boolean {
   const b = version.biases;
+  const loaded = loadEngineWeights(weightsDir);
+  const currentId = expectedEngineId ?? loaded.engineWeightsId;
+  if (version.engineWeightsId && version.engineWeightsId !== currentId) return false;
   return Array.isArray(b) && b.length === 4 && b.every((x, i) => Number.isFinite(x) && Math.abs(x - baseBiases(weightsDir)[i]) <= 0.075)
     && dreamVersion(b).id === version.id;
 }
@@ -110,8 +113,10 @@ function canaries(weights: VACfCWeightsV3): boolean {
   refl.onEvent({ ts: '2026-12-15T15:15:00+08:00', type: 'expression_sent', clue_id: 'guard-refl', expectsReply: false });
   return refl.probe('2026-12-15T15:30:00+08:00').action === 'none';
 }
-export function fitDream({ examples, active, weightsDir }: DreamTrainRequest): DreamVersion | null {
+export function fitDream({ examples, active, weightsDir, expectedEngineId }: DreamTrainRequest): DreamVersion | null {
   if (!examples.length) return null;
+  const currentEngineId = factoryEngineId(weightsDir);
+  if (expectedEngineId && currentEngineId !== expectedEngineId) return null;
   const rows = readFileSync(resolveCfcWeightFile('replay', weightsDir),'utf8').trim().split('\n').map(line => JSON.parse(line) as Row);
   const heldout = rows.filter(r=>r.split_hint === 'test');
   // Spread the replay anchors across the entire train split; never use held-out rows for fitting.
@@ -135,8 +140,8 @@ export function fitDream({ examples, active, weightsDir }: DreamTrainRequest): D
     });
     b = b.map((x,i)=>x - .0005 * dx[i]) as unknown as DreamBiases;
   }
-  const result = dreamVersion(b), candidate = withBias(b, weightsDir);
-  if (!validDreamVersion(result, weightsDir) || !canaries(candidate) || score(b) >= score(start)) return null;
+  const result = dreamVersion(b, currentEngineId), candidate = withBias(b, weightsDir);
+  if (!validDreamVersion(result, weightsDir, currentEngineId) || !canaries(candidate) || score(b) >= score(start)) return null;
   const before = replay(heldout,withBias(start, weightsDir)), after = replay(heldout,candidate);
   if (after.length !== before.length || !after.length || loss(after) > loss(before)+.001) return null;
   if (after.some(({point},i)=>{

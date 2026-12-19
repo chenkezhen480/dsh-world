@@ -1,4 +1,10 @@
-import type { AffectEventV3, AffectProbeResultV3, CfcState, VACfCEngineV3TS } from './engine.ts';
+import type { AffectEngineBackend } from './backends.ts';
+import type { AffectEventV3, AffectProbeResultV3, CfcState } from './engine.ts';
+
+export type LifecycleEngine = Pick<
+  AffectEngineBackend,
+  'dumpState' | 'loadState' | 'partnerArrived' | 'onEvent' | 'probe' | 'setDreamBiases'
+>;
 
 export type Point = Readonly<AffectProbeResultV3 & { ts: string }>;
 export type ActivePoint = Point & { action: 'followup' | 'recall' | 'expression' };
@@ -18,13 +24,13 @@ export interface Checkpoint {
   afterEvent?: Point;
   stoppedAt?: Point;
   considered?: string;
-  reflectionSince?: string;
   recentThoughts?: ThoughtSummary[];
 }
 interface Options {
   worldId: string;
   weightsId: string;
-  engine: VACfCEngineV3TS;
+  compatibleWeightsIds?: ReadonlySet<string>;
+  engine: LifecycleEngine;
   tickMs: number;
   now(): string; // World local ISO with offset
   alarm(): { running?: boolean };
@@ -64,14 +70,21 @@ export function createWorldClock(options: Options) {
   let deferred = false;
   let reflectionBackoffUntil = 0;
 
-  function read(ts: string): Point {
+  function read(ts: string, clampRollback = false): Point {
     const time = epoch(ts);
-    if (lastTs && time < epoch(lastTs)) throw new RangeError('事件时间不能倒退');
+    let effectiveTs = ts;
+    if (lastTs && time < epoch(lastTs)) {
+      if (!clampRollback) throw new RangeError('事件时间不能倒退');
+      options.fault(new RangeError('系统时钟回拨，已钳位当前推演时间'));
+      effectiveTs = lastTs;
+    }
     const { running } = options.alarm();
-    const policy = options.reflection;
-    return Object.freeze({ ts, ...engine.probe(ts, undefined, undefined, running,
-      policy && { expressed: policy.expressed(), waiting: policy.waiting(),
-        considered: !!considered, deferred, canRead: policy.canRead }) });
+    const reflection = options.reflection;
+    const probeCtx = reflection && {
+      expressed: reflection.expressed(), waiting: reflection.waiting(),
+      considered: !!considered, deferred, canRead: reflection.canRead,
+    };
+    return Object.freeze({ ts: effectiveTs, ...engine.probe(effectiveTs, undefined, undefined, running, probeCtx) });
   }
 
   function save(stoppedAt?: Point) {
@@ -84,7 +97,7 @@ export function createWorldClock(options: Options) {
     timer = timers.set(() => {
       if (run !== owner) return;
       try {
-        const point = current = read(now());
+        const point = current = read(now(), true);
         options.observe?.(point, owner.signal);
         if (point !== current) return; // Receipt reconciliation may have replaced the anchor.
         if (point.blocked_by) deferred = !!point.defer_reflection;
@@ -133,8 +146,9 @@ export function createWorldClock(options: Options) {
       }
       if (realStep) afterEvent = sample;
       considered = undefined;
-      reflectionBackoffUntil = 0;
       save();
+      // Back off failed attempts only. Successful events already update the recurrent state.
+      reflectionBackoffUntil = 0;
       lastTs = ts;
       current = sample;
       return true;
@@ -156,7 +170,8 @@ export function createWorldClock(options: Options) {
       reflectionBackoffUntil = 0;
       if (saved) {
         if (saved.worldId !== worldId) throw new Error('世界版本不匹配');
-        if (saved.weightsId !== weightsId) {
+        const losslessCompatible = saved.weightsId !== weightsId && options.compatibleWeightsIds?.has(saved.weightsId) === true;
+        if (saved.weightsId !== weightsId && !losslessCompatible) {
           const delivered = Array.isArray(saved.anchor?.deliveredClueIds)
             ? saved.anchor.deliveredClueIds.filter(id => typeof id === 'string') : [];
           const reflected = Array.isArray(saved.anchor?.reflectedRefs)
@@ -194,22 +209,31 @@ export function createWorldClock(options: Options) {
             });
           }
           lastTs = engine.dumpState().lastEventTs;
-          current = read(ts);
+          current = read(ts, true);
           save();
           run = new AbortController();
           schedule(run);
           return run.signal;
         }
         engine.loadState(saved.anchor);
+        afterEvent = saved.afterEvent;
+        recentThoughts = saved.recentThoughts?.slice(-recentLimit) ?? [];
+        considered = options.reflection && saved.considered ? 'expression' : saved.considered;
+        lastTs = saved.anchor.lastEventTs ?? null;
+        if (losslessCompatible) save();
+      } else {
+        afterEvent = undefined;
+        recentThoughts = [];
+        considered = undefined;
+        lastTs = null;
       }
-      afterEvent = saved?.afterEvent;
-      recentThoughts = saved?.recentThoughts?.slice(-recentLimit) ?? [];
-      considered = options.reflection && saved?.considered ? 'expression' : saved?.considered;
-      lastTs = saved?.anchor.lastEventTs ?? null;
       const ts = now();
-      const point = read(ts);
+      const point = read(ts, true);
       offlineMs = saved?.stoppedAt ? epoch(ts) - epoch(saved.stoppedAt.ts) : undefined;
-      if (offlineMs !== undefined && offlineMs < 0) throw new RangeError('启动时间早于停止时间');
+      if (offlineMs !== undefined && offlineMs < 0) {
+        options.fault(new RangeError('启动时间早于停止时间，已按 0 离线间隔恢复'));
+        offlineMs = 0;
+      }
       // probe already uses now - lastEventTs. Adding offlineMs here would double count it.
       current = point;
       run = new AbortController();
@@ -223,11 +247,13 @@ export function createWorldClock(options: Options) {
       run = undefined;
       timers.clear(timer);
       owner.abort();
-      current = read(ts);
+      current = read(ts, true);
       save(current);
     },
     partnerArrived(signal: AbortSignal, busy = false) {
-      return commit(signal, now(), () => engine.partnerArrived(busy), false);
+      const ts = now();
+      const effectiveTs = lastTs && epoch(ts) < epoch(lastTs) ? (options.fault(new RangeError('系统时钟回拨，已钳位到达时间')), lastTs) : ts;
+      return commit(signal, effectiveTs, () => engine.partnerArrived(busy), false);
     },
     event(signal: AbortSignal, event: AffectEventV3) {
       return commit(signal, event.ts, () => engine.onEvent(event), true);
@@ -255,7 +281,7 @@ export function createWorldClock(options: Options) {
       const reference = afterEvent;
       try {
         activate();
-        const point = read(now());
+        const point = read(now(), true);
         afterEvent = undefined;
         save();
         current = point;
@@ -270,7 +296,7 @@ export function createWorldClock(options: Options) {
     // A fresh passive sample, never a new wake. Use this at pre-step.
     sample() {
       if (!run) throw new Error('世界已停止');
-      return current = read(now());
+      return current = read(now(), true);
     },
   };
 }

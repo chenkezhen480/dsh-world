@@ -5,9 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { detectSystemPython, probeCfcEnvironment, sharedCfcDir, sharedCfcPaths, verifyModelDirectory, verifyWeightsDirectory } from 'dsh-world-core/internal/senses/cfc/env';
-import { downloadCfcWeights, downloadQwenEmbeddingModel, type ModelManifestEntry, type WeightManifestEntry } from 'dsh-world-core/internal/senses/cfc/modelDownload';
+import { downloadCfcWeights, downloadQwenEmbeddingModel, VA_CFC_WEIGHTS_MANIFEST, VA_CFC_WEIGHTS_REVISION, type ModelManifestEntry, type WeightManifestEntry } from 'dsh-world-core/internal/senses/cfc/modelDownload';
+import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
+
+test('the SDK and the installer use the same revision without overwriting pre-upgrade weights', () => {
+  assert.equal(sharedCfcPaths('shared').weightsDir, join('shared', 'weights', VA_CFC_WEIGHTS_REVISION));
+  for (const kind of ['engine', 'head', 'replay'] as const) {
+    const bytes = readFileSync(resolveCfcWeightFile(kind));
+    const entry = VA_CFC_WEIGHTS_MANIFEST.find(file => file.sha256 === sha256(bytes));
+    assert.equal(entry?.size, bytes.length, kind);
+    if (kind !== 'replay') {
+      assert.equal('v' + JSON.parse(bytes.toString('utf8')).revision, VA_CFC_WEIGHTS_REVISION);
+    }
+  }
+});
 
 test('probeCfcEnvironment reuses valid legacy configured paths before downloading into shared dir', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-cfc-env-'));
@@ -105,6 +118,12 @@ test('downloadQwenEmbeddingModel falls back to mirror, verifies SHA-256, rejects
   assert.equal(readFileSync(join(modelDir, 'model.safetensors')).equals(weights), true);
   assert.equal(progress.at(-1), cfg.byteLength + tok.byteLength + tcfg.byteLength + weights.byteLength);
   assert.deepEqual(await verifyModelDirectory(modelDir, sha256(weights)), { ok: true });
+
+  await downloadQwenEmbeddingModel({
+    modelDir, tmpDir, manifest, signal: new AbortController().signal,
+    fetch: async () => assert.fail('a weight revision must reuse the verified encoder'),
+  });
+  assert.equal(existsSync(tmpDir), false);
 
   // Corrupt SHA-256 on retry must fail and never promote into modelDir2.
   const modelDir2 = join(root, 'model2'), tmpDir2 = join(root, 'model2.tmp');

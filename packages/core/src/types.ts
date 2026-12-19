@@ -11,9 +11,48 @@ export interface WorldConfig {
   archiveScope?: MemoryArchiveScope;
   /** The life line (home session, alarm, tools, console); on by default. */
   life?: boolean;
-  /** CfC v2 is opt-in and does not enable private model output or proactive delivery. */
-  cfc?: { enabled?: boolean; observeOnly?: boolean; moodPrompt?: boolean; innerVoice?: boolean; privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
-    embedding?: { modelPath: string; pythonPath?: string }; proactive?: boolean; proactiveChannel?: 'room' | 'qq' | 'wechat'; dream?: { enabled?: boolean } };
+  /** VA-CfC is managed in the console by default. Explicitly setting experimental to false disables it. */
+  cfc?: {
+    experimental?: boolean;
+    enabled?: boolean;
+    observeOnly?: boolean;
+    moodPrompt?: boolean;
+    innerVoice?: boolean;
+    /** Append private inner-voice samples and archive references locally unless explicitly disabled. */
+    diagnosticLog?: boolean;
+    privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
+    embedding?: { modelPath: string; pythonPath?: string };
+    proactive?: boolean;
+    proactiveChannel?: 'room' | 'qq' | 'wechat';
+    dream?: { enabled?: boolean };
+    llm?: {
+      preview?: boolean;
+      reasoning?: { observe?: string; reflect?: string; proactive?: string };
+      maxTokens?: { observe?: number; reflect?: number };
+      observeContextTurns?: number;
+    };
+    scorer?: {
+      /** Default without a configured local embedding path: 'llm-inline'. */
+      type?: 'local-qwen' | 'llm-inline';
+      calibration?: 'levels' | 'numeric';
+      localQwen?: {
+        modelPath?: string;
+        pythonPath?: string;
+        device?: 'auto' | 'cpu' | 'cuda';
+        cpuDtype?: 'float32' | 'bfloat16';
+        maxTokens?: number;
+        idleTimeoutMinutes?: number;
+      };
+    };
+    engine?: {
+      type?: 'va-cfc-v4';
+      weightsDir?: string;
+    };
+    policy?: {
+      sleepWindow?: 'follow-life' | [string, string];
+      unknownAckTimeoutMinutes?: number;
+    };
+  };
   /** On the first start in a profile, switch its stock compaction row to the tool-free one (restart to load it); on by default. */
   replaceCompaction?: boolean;
   /** Her diary directory; defaults to `<world>/diary`. */

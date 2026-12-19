@@ -475,13 +475,19 @@ export function apply(ctx: Context, config: Config): void {
             available,
             async send(route, text, signal) {
               if (!available()) return 'failed';
-              if (channel === 'qq') return await qqNative?.cfcSend(target, text, signal) ?? 'failed';
+              if (channel === 'qq') return await qqNative?.cfcSend({ target, transportId: route.transportId, bodyDigest: route.bodyDigest }, text, signal) ?? 'failed';
               await lifeCtx.sessions.flush(agent.session);
               return wechat?.cfcSend(route.transportId, target, agent.id, text, signal) ?? 'failed';
             },
           };
         },
         cfcProof(route) {
+          if (route.channel === 'qq') {
+            const detail = qqNative?.cfcProofDetail(route.transportId, route.target);
+            if (!detail) return undefined;
+            const at = Number.isFinite(Date.parse(detail.ts)) ? new Date(detail.ts) : new Date();
+            return { status: detail.status, ts: formatLocalTime(at, config.timeZone) };
+          }
           const status = route.channel === 'wechat' ? wechat?.cfcProof(route.transportId, route.target) : undefined;
           return status && { status, ts: formatLocalTime(new Date(), config.timeZone) };
         },
@@ -508,6 +514,12 @@ export function apply(ctx: Context, config: Config): void {
         ],
         extraConsoleRoute: starmapRoute,
         consoleActions: {
+          listenInstall: () => {
+            if (!config.life || hostAbort.signal.aborted || !core.life() || !power.running()) throw new Error('请先启动世界');
+            const job = senses.install();
+            core.invalidateConsole();
+            void job.finally(() => core.invalidateConsole());
+          },
           roomActivity: (client, sequence, active) => { const life = core.life(); if (life && power.running() && room().current) life.contact?.roomActivity(client, sequence, active, Date.now()); },
           bridgeLine: () => balcony?.commandLine() ?? '',
           setBridge: port => runBalconyOp(async () => {

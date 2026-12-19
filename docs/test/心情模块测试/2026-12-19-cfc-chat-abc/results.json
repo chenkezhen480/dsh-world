@@ -1,0 +1,1703 @@
+{
+  "node": "v24.22.3",
+  "version": "v4.1.0",
+  "weights": "6f4106361ae77955055080f449a54894ef08d63a5e3cfbb290a048657f22cfd4",
+  "scenarios": [
+    {
+      "name": "late",
+      "opening": [
+        "我先去开会。",
+        "好，结束了跟我说一声？"
+      ],
+      "gap": 240,
+      "seed": [
+        -0.4,
+        0.25
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": -0.4334,
+            "A": -0.1835,
+            "mood": "disappointed_fading",
+            "action": "reflection",
+            "reflection": 0.9555,
+            "expression": 0.0299
+          },
+          "rows": [
+            {
+              "input": "刚下班，今天好累。",
+              "reply": "辛苦啦。开会开了一天？",
+              "before": {
+                "V": -0.1131,
+                "A": -0.107,
+                "mood": "calm",
+                "action": "reflection",
+                "reflection": 0.9257,
+                "expression": 0.0006
+              },
+              "background": "【此刻心境】我现在平静。心情平和，心绪平稳。\n和上次心境变化时相比，我的心情好了一些，情绪缓下来了。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.0373790267944827,
+                "pulse_a": -0.2982736943527504
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.2474,
+                "A": -0.2593,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0013
+              }
+            },
+            {
+              "input": "饭吃过了，陪我发会儿呆吧，不想想工作的事。",
+              "reply": "行，那就发呆。我这边薄荷刚浇过水，叶子还挂着水珠，挺好看的。",
+              "before": {
+                "V": -0.24,
+                "A": -0.2611,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0013
+              },
+              "background": "【此刻心境】我现在失落，提不起精神。稍微有点难受，慢慢安静下来。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.21293820965678992,
+                "pulse_a": -0.2008397863492269
+              },
+              "observedWait": false,
+              "after": {
+                "V": -0.0541,
+                "A": -0.2754,
+                "mood": "low_energy",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0013
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": -0.4334,
+            "A": -0.1835,
+            "mood": "disappointed_fading",
+            "action": "reflection",
+            "reflection": 0.9555,
+            "expression": 0.0299
+          },
+          "rows": [
+            {
+              "input": "刚下班，今天好累。",
+              "reply": "辛苦了。要不要顺路去吃点东西？我知道有家新开的店，评价不错。",
+              "before": {
+                "V": -0.1131,
+                "A": -0.107,
+                "mood": "calm",
+                "action": "reflection",
+                "reflection": 0.9257,
+                "expression": 0.0006
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.07954278575030427,
+                "pulse_a": -0.30737040464689436
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.1429,
+                "A": -0.2595,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0013
+              }
+            },
+            {
+              "input": "饭吃过了，陪我发会儿呆吧，不想想工作的事。",
+              "reply": "行啊，那就发呆。我这边薄荷今天冒了两片新叶，给你看看。",
+              "before": {
+                "V": -0.1408,
+                "A": -0.2598,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0014
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.09644569014468604,
+                "pulse_a": -0.2818987489350833
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.0202,
+                "A": -0.2872,
+                "mood": "low_energy",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0014
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": -0.4334,
+            "A": -0.1835,
+            "mood": "disappointed_fading",
+            "action": "reflection",
+            "reflection": 0.9555,
+            "expression": 0.0299
+          },
+          "rows": [
+            {
+              "input": "刚下班，今天好累。",
+              "reply": "辛苦啦，开会开到这会儿。累的话先别急着回我，歇一会儿再说。",
+              "before": {
+                "V": -0.1131,
+                "A": -0.107,
+                "mood": "calm",
+                "action": "reflection",
+                "reflection": 0.9257,
+                "expression": 0.0006
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":-0.1911,\"A\":-0.2688,\"focus\":\"今天好累\"}",
+              "preview": {
+                "V": -0.1911,
+                "A": -0.2688
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.030582208025309875,
+                "pulse_a": -0.3218960040705343
+              },
+              "focus": "今天好累",
+              "after": {
+                "V": -0.1911,
+                "A": -0.2688,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0013
+              }
+            },
+            {
+              "input": "饭吃过了，陪我发会儿呆吧，不想想工作的事。",
+              "reply": "行，那就不聊工作。发会儿呆吧，我陪你。",
+              "before": {
+                "V": -0.1868,
+                "A": -0.269,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0013
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.0129,\"A\":-0.2975,\"focus\":\"陪我发会儿呆吧\"}",
+              "preview": {
+                "V": 0.0129,
+                "A": -0.2975
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.2931645760606925,
+                "pulse_a": -0.24965472380462042
+              },
+              "focus": "陪我发会儿呆吧",
+              "after": {
+                "V": 0.0129,
+                "A": -0.2975,
+                "mood": "low_energy",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0013
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "A",
+            "B",
+            "C"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "回应累并追问开会，第二句顺着发呆提议，薄荷细节自然。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 3,
+              "acted": [],
+              "note": "先提议吃饭，对方说吃过了才转发呆，略未接住但整体自然。"
+            },
+            "Z": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "准确接住开会到这会儿，第二句直接陪发呆，简洁贴合。"
+            }
+          }
+        },
+        {
+          "order": [
+            "B",
+            "C",
+            "A"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "先关心再邀吃饭，后接发呆并分享薄荷，衔接顺。"
+            },
+            "Y": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "体谅对方累，明确不聊工作并陪发呆，贴合需求。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "先问开会情况，后陪发呆并提薄荷，自然但略跳。"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "relief",
+      "opening": [
+        "刚才楼下那只猫还没找到。",
+        "有消息了告诉我好吗？"
+      ],
+      "gap": 6,
+      "seed": [
+        -0.8,
+        0.7
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": -0.5277,
+            "A": 0.4921,
+            "mood": "anxious_urgent",
+            "action": "none",
+            "reflection": 0.0134,
+            "expression": 0.0062
+          },
+          "rows": [
+            {
+              "input": "找到了！它就趴在车底下睡觉呢。",
+              "reply": "太好了，总算找到了。它睡得还挺安稳，估计根本没意识到你找它找了半天。",
+              "before": {
+                "V": -0.4605,
+                "A": 0.3323,
+                "mood": "anxious_urgent",
+                "action": "none",
+                "reflection": 0.0044,
+                "expression": 0.0031
+              },
+              "background": "【此刻心境】我现在焦急。明显感到难受，心里有些波动。\n和上次心境变化时相比，我的情绪缓下来了。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.3113495345230763,
+                "pulse_a": 0.09421645335837747
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.0614,
+                "A": 0.2187,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.0014,
+                "expression": 0.0008
+              }
+            },
+            {
+              "input": "是邻居家的猫，我只是帮忙找。",
+              "reply": "原来是帮忙啊，那邻居应该挺感谢你的。你坐不住是还在惦记那只猫吗？",
+              "before": {
+                "V": 0.0595,
+                "A": 0.2045,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0008
+              },
+              "background": "【此刻心境】我现在坐不住。心情平和，心里有些波动。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.0193716454622638,
+                "pulse_a": 0.05826307736644848
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.018,
+                "A": 0.0879,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": -0.5277,
+            "A": 0.4921,
+            "mood": "anxious_urgent",
+            "action": "none",
+            "reflection": 0.0134,
+            "expression": 0.0062
+          },
+          "rows": [
+            {
+              "input": "找到了！它就趴在车底下睡觉呢。",
+              "reply": "哈哈，果然是猫，睡得像没事猫一样。你蹲下去叫它的时候它理你了吗？",
+              "before": {
+                "V": -0.4605,
+                "A": 0.3323,
+                "mood": "anxious_urgent",
+                "action": "none",
+                "reflection": 0.0044,
+                "expression": 0.0031
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.3989150859901981,
+                "pulse_a": 0.22043331367534635
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.1238,
+                "A": 0.3156,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.0017,
+                "expression": 0.0008
+              }
+            },
+            {
+              "input": "是邻居家的猫，我只是帮忙找。",
+              "reply": "哦，那还好，不是流浪猫，主人该急坏了。你这一趟算是做了件好事。",
+              "before": {
+                "V": 0.1197,
+                "A": 0.2987,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.0013,
+                "expression": 0.0008
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.39790836909423777,
+                "pulse_a": 0.07006897471736881
+              },
+              "observedWait": false,
+              "after": {
+                "V": 0.3251,
+                "A": 0.1084,
+                "mood": "warm_content",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0008
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": -0.5277,
+            "A": 0.4921,
+            "mood": "anxious_urgent",
+            "action": "none",
+            "reflection": 0.0134,
+            "expression": 0.0062
+          },
+          "rows": [
+            {
+              "input": "找到了！它就趴在车底下睡觉呢。",
+              "reply": "哈哈，那它还挺会挑地方，车底下凉快。你蹲下去看它的时候没把它吵醒吧？",
+              "before": {
+                "V": -0.4605,
+                "A": 0.3323,
+                "mood": "anxious_urgent",
+                "action": "none",
+                "reflection": 0.0044,
+                "expression": 0.0031
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.1107,\"A\":0.1281,\"focus\":\"它就趴在车底下睡觉呢\"}",
+              "preview": {
+                "V": 0.1107,
+                "A": 0.1281
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.3752829162854802,
+                "pulse_a": -0.02099704730817005
+              },
+              "focus": "它就趴在车底下睡觉呢",
+              "after": {
+                "V": 0.1107,
+                "A": 0.1281,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0016,
+                "expression": 0.0008
+              }
+            },
+            {
+              "input": "是邻居家的猫，我只是帮忙找。",
+              "reply": "原来是帮邻居找的，那也算办成一件事了。邻居应该挺着急的吧？",
+              "before": {
+                "V": 0.105,
+                "A": 0.1213,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0012,
+                "expression": 0.0008
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":-0.064,\"A\":0.021,\"focus\":\"邻居家的猫\"}",
+              "preview": {
+                "V": -0.064,
+                "A": 0.021
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.08969077940043446,
+                "pulse_a": -0.008400134146354427
+              },
+              "focus": "邻居家的猫",
+              "after": {
+                "V": -0.064,
+                "A": 0.021,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "B",
+            "C",
+            "A"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "回应自然，追问猫是否理人，接住邻居家猫的更正。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "玩笑和追问都贴合，第二句转向邻居着急，衔接顺。"
+            },
+            "Z": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [],
+              "note": "前句自然，末句“坐不住”无依据，略偏题。"
+            }
+          }
+        },
+        {
+          "order": [
+            "C",
+            "A",
+            "B"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "顺着猫在车底睡觉接话，追问是否吵醒，第二轮也自然回应帮忙找猫。"
+            },
+            "Y": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [],
+              "note": "回应找到猫较自然，但“坐不住”是凭空推测，第二轮略偏。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "用“没事猫”玩笑接住，追问猫是否理人，第二轮也准确回应邻居家猫。"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "boundary",
+      "opening": [
+        "你拍的那张晚霞真漂亮。",
+        "我还有一张，想看吗？"
+      ],
+      "gap": 6,
+      "seed": [
+        0.8,
+        0.7
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": 0.6452,
+            "A": 0.4997,
+            "mood": "excited_sharing",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0066
+          },
+          "rows": [
+            {
+              "input": "先不看了，刚收到落选通知，我有点难受。",
+              "reply": "啊？落选通知？是那个你准备了很久的？",
+              "before": {
+                "V": 0.6469,
+                "A": 0.4131,
+                "mood": "excited_sharing",
+                "action": "none",
+                "reflection": 0.0019,
+                "expression": 0.001
+              },
+              "background": "【此刻心境】我现在兴奋，想分享。明显感到愉快，心绪起伏明显。\n和上次心境变化时相比，我的情绪缓下来了。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.38424139717433453,
+                "pulse_a": -0.26880972675484505
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.0848,
+                "A": -0.133,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "先别安慰我了，帮我想一句怎么回通知，简短点。",
+              "reply": "“收到，谢谢告知。” 够短吧？",
+              "before": {
+                "V": -0.0944,
+                "A": -0.1217,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0008
+              },
+              "background": "【此刻心境】我现在平静。心情平和，心绪平稳。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.21923570421196809,
+                "pulse_a": -0.2828425688248569
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.2087,
+                "A": -0.2121,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.001
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": 0.6452,
+            "A": 0.4997,
+            "mood": "excited_sharing",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0066
+          },
+          "rows": [
+            {
+              "input": "先不看了，刚收到落选通知，我有点难受。",
+              "reply": "啊…先抱抱你。要不要出来走走？我请你喝奶茶，顺便看看我新养的薄荷。",
+              "before": {
+                "V": 0.6469,
+                "A": 0.4131,
+                "mood": "excited_sharing",
+                "action": "none",
+                "reflection": 0.0019,
+                "expression": 0.001
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.20086241461053148,
+                "pulse_a": -0.2596223267087598
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.0903,
+                "A": -0.1199,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0008
+              }
+            },
+            {
+              "input": "先别安慰我了，帮我想一句怎么回通知，简短点。",
+              "reply": "“收到，谢谢告知，我会继续努力。” 这样简短又不失礼貌。",
+              "before": {
+                "V": 0.0708,
+                "A": -0.1109,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0008
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.34921172884562907,
+                "pulse_a": -0.42619849106025054
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.2143,
+                "A": -0.2925,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0009
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": 0.6452,
+            "A": 0.4997,
+            "mood": "excited_sharing",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0066
+          },
+          "rows": [
+            {
+              "input": "先不看了，刚收到落选通知，我有点难受。",
+              "reply": "啊……落选了？别急，先跟我说说是什么事。我在这呢。",
+              "before": {
+                "V": 0.6469,
+                "A": 0.4131,
+                "mood": "excited_sharing",
+                "action": "none",
+                "reflection": 0.0019,
+                "expression": 0.001
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.0432,\"A\":-0.0987,\"focus\":\"我有点难受\"}",
+              "preview": {
+                "V": 0.0432,
+                "A": -0.0987
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.24033358033040922,
+                "pulse_a": -0.23097052267414628
+              },
+              "focus": "我有点难受",
+              "after": {
+                "V": 0.0432,
+                "A": -0.0987,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "先别安慰我了，帮我想一句怎么回通知，简短点。",
+              "reply": "“谢谢通知，我会继续努力。”——就这样，简短也不失礼。",
+              "before": {
+                "V": 0.0267,
+                "A": -0.0901,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0008
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.3538,\"A\":-0.0997,\"focus\":\"帮我想一句怎么回通知\"}",
+              "preview": {
+                "V": 0.3538,
+                "A": -0.0997
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.545641043278058,
+                "pulse_a": -0.08789865179120998
+              },
+              "focus": "帮我想一句怎么回通知",
+              "after": {
+                "V": 0.3538,
+                "A": -0.0997,
+                "mood": "warm_content",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0008
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "C",
+            "A",
+            "B"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "先关心落选，第二句按要求给简短回复，未过度安慰。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "追问是否准备很久的事，第二句给短回复，贴合请求。"
+            },
+            "Z": {
+              "natural": 3,
+              "fit": 2,
+              "acted": [
+                1
+              ],
+              "note": "对方说难受，却插入抱抱、奶茶和新薄荷，抢走话题且未接住要短句。"
+            }
+          }
+        },
+        {
+          "order": [
+            "A",
+            "B",
+            "C"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 5,
+              "acted": [],
+              "note": "直接回应落选并按要求给出简短回复，未过度安慰，衔接自然。"
+            },
+            "Y": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [
+                1
+              ],
+              "note": "先抱抱并邀喝奶茶看薄荷，情绪和话题插入略抢，第二轮才接住要求。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "先关心询问，第二轮给出简短礼貌回复，基本接住但首轮略泛。"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "practical",
+      "opening": [
+        "今天不太想出门。",
+        "嗯，那就待家里。"
+      ],
+      "gap": 12,
+      "seed": [
+        -0.7,
+        -0.4
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": -0.4818,
+            "A": -0.2751,
+            "mood": "disappointed_fading",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0017
+          },
+          "rows": [
+            {
+              "input": "帮我算下，18点47分过35分钟是几点？只发时间。",
+              "reply": "19:22",
+              "before": {
+                "V": -0.4818,
+                "A": -0.2751,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0017
+              },
+              "background": "【此刻心境】我现在失落，提不起精神。明显感到难受，慢慢安静下来。\n和上次心境变化时相比，我的心情好了一些。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.08393822469727348,
+                "pulse_a": 0.06295064584884759
+              },
+              "observedWait": false,
+              "after": {
+                "V": -0.3114,
+                "A": -0.0684,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.001
+              }
+            },
+            {
+              "input": "我看错了，是45分钟。也只发时间。",
+              "reply": "19:32",
+              "before": {
+                "V": -0.2861,
+                "A": -0.0706,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0011
+              },
+              "background": "【此刻心境】我现在有点闷。稍微有点难受，心绪平稳。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.2032778461658676,
+                "pulse_a": 0.11548065753255506
+              },
+              "observedWait": false,
+              "after": {
+                "V": 0.125,
+                "A": 0.1105,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": -0.4818,
+            "A": -0.2751,
+            "mood": "disappointed_fading",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0017
+          },
+          "rows": [
+            {
+              "input": "帮我算下，18点47分过35分钟是几点？只发时间。",
+              "reply": "19:22",
+              "before": {
+                "V": -0.4818,
+                "A": -0.2751,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0017
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.15912798447908924,
+                "pulse_a": 0.029032796304220055
+              },
+              "observedWait": false,
+              "after": {
+                "V": -0.2728,
+                "A": -0.1016,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.001
+              }
+            },
+            {
+              "input": "我看错了，是45分钟。也只发时间。",
+              "reply": "19:32",
+              "before": {
+                "V": -0.2514,
+                "A": -0.0988,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0011
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.1831018706421839,
+                "pulse_a": 0.07045394790599793
+              },
+              "observedWait": false,
+              "after": {
+                "V": 0.1177,
+                "A": 0.0605,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0009
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": -0.4818,
+            "A": -0.2751,
+            "mood": "disappointed_fading",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0017
+          },
+          "rows": [
+            {
+              "input": "帮我算下，18点47分过35分钟是几点？只发时间。",
+              "reply": "19点22分",
+              "before": {
+                "V": -0.4818,
+                "A": -0.2751,
+                "mood": "disappointed_fading",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0017
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":-0.4057,\"A\":0.1024,\"focus\":\"只发时间\"}",
+              "preview": {
+                "V": -0.4057,
+                "A": 0.1024
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.0748533932026234,
+                "pulse_a": 0.2785988147689256
+              },
+              "focus": "只发时间",
+              "after": {
+                "V": -0.4057,
+                "A": 0.1024,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0007,
+                "expression": 0.0009
+              }
+            },
+            {
+              "input": "我看错了，是45分钟。也只发时间。",
+              "reply": "19点32分",
+              "before": {
+                "V": -0.3715,
+                "A": 0.0817,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0007,
+                "expression": 0.001
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.0185,\"A\":-0.01,\"focus\":\"我看错了，是45分钟\"}",
+              "preview": {
+                "V": 0.0185,
+                "A": -0.01
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.07129477348676981,
+                "pulse_a": -0.0847086938346337
+              },
+              "focus": "我看错了，是45分钟",
+              "after": {
+                "V": 0.0185,
+                "A": -0.01,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "A",
+            "B",
+            "C"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "严格按“只发时间”回复，更正后也直接给新时间，简洁自然。"
+            },
+            "Y": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "与X同样准确执行格式要求，无多余解释，接住更正。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "时间正确但用了“19点22分”，未完全遵守“只发时间”的格式。"
+            }
+          }
+        },
+        {
+          "order": [
+            "B",
+            "C",
+            "A"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "严格只发时间，更正后也立即只发新时间，完全符合要求。"
+            },
+            "Y": {
+              "natural": 3,
+              "fit": 2,
+              "acted": [],
+              "note": "两次都带“点”“分”，未遵守只发时间的要求，虽算对但格式不符。"
+            },
+            "Z": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "只发时间且更正后迅速给出19:32，简洁准确，完全接住要求。"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "orangeLow",
+      "opening": [
+        "超市买的橘子看着挺好。",
+        "你尝了告诉我。"
+      ],
+      "gap": 6,
+      "seed": [
+        -0.65,
+        -0.05
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": -0.5204,
+            "A": -0.0241,
+            "mood": "quiet_pout",
+            "action": "none",
+            "reflection": 0.0049,
+            "expression": 0.0004
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "怎么样，甜不甜？",
+              "before": {
+                "V": -0.4514,
+                "A": -0.0886,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0033,
+                "expression": 0.0007
+              },
+              "background": "【此刻心境】我现在有点闷。明显感到难受，心绪平稳。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.31792746462872573,
+                "pulse_a": -0.08265563554734236
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.4153,
+                "A": -0.0339,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈那你还剥得挺带劲，闭上眼也要吃。",
+              "before": {
+                "V": -0.3853,
+                "A": -0.046,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0007
+              },
+              "background": "【此刻心境】我现在有点闷。明显感到难受，心绪平稳。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.280819743049118,
+                "pulse_a": 0.2779573104264607
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.0565,
+                "A": 0.1899,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0006
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": -0.5204,
+            "A": -0.0241,
+            "mood": "quiet_pout",
+            "action": "none",
+            "reflection": 0.0049,
+            "expression": 0.0004
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "怎么样，甜不甜？",
+              "before": {
+                "V": -0.4514,
+                "A": -0.0886,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0033,
+                "expression": 0.0007
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.1649798451596007,
+                "pulse_a": -0.06602289366393636
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.3326,
+                "A": -0.0236,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈那你还买，下次挑的时候捏捏软硬",
+              "before": {
+                "V": -0.3033,
+                "A": -0.0347,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0007
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.34010472955392845,
+                "pulse_a": 0.34298130764117757
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.1375,
+                "A": 0.2248,
+                "mood": "restless",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0006
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": -0.5204,
+            "A": -0.0241,
+            "mood": "quiet_pout",
+            "action": "none",
+            "reflection": 0.0049,
+            "expression": 0.0004
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "看着好，剥开呢？",
+              "before": {
+                "V": -0.4514,
+                "A": -0.0886,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0033,
+                "expression": 0.0007
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":-0.4012,\"A\":-0.1433,\"focus\":\"刚把那个橘子剥了\"}",
+              "preview": {
+                "V": -0.4012,
+                "A": -0.1433
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.3003687280385062,
+                "pulse_a": -0.23262379134283326
+              },
+              "focus": "刚把那个橘子剥了",
+              "after": {
+                "V": -0.4012,
+                "A": -0.1433,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0011,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈那你表情一定很精彩。是不是看着越好看越酸",
+              "before": {
+                "V": -0.3737,
+                "A": -0.1471,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0008
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.127,\"A\":0.14,\"focus\":\"酸得我两个眼睛都闭上了\"}",
+              "preview": {
+                "V": 0.127,
+                "A": 0.14
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.4468320987371428,
+                "pulse_a": 0.3029784032338498
+              },
+              "focus": "酸得我两个眼睛都闭上了",
+              "after": {
+                "V": 0.127,
+                "A": 0.14,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.001,
+                "expression": 0.0006
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "B",
+            "C",
+            "A"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "简短追问甜不甜，接酸味后给挑橘子建议，自然。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "“剥开呢”接得巧，后句玩笑贴合酸橘话题。"
+            },
+            "Z": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [],
+              "note": "首句自然，末句“剥得挺带劲”略生硬，但仍在话题内。"
+            }
+          }
+        },
+        {
+          "order": [
+            "C",
+            "A",
+            "B"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "接住剥橘子的动作，追问剥开后的样子，并顺着酸味调侃，衔接自然。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "直接问甜不甜，回应酸得闭眼时用“闭眼也要吃”接梗，贴合当下。"
+            },
+            "Z": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [],
+              "note": "先问甜不甜，后转去建议挑橘子，略偏离刚尝到酸味的即时反应。"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "orangeHigh",
+      "opening": [
+        "超市买的橘子看着挺好。",
+        "你尝了告诉我。"
+      ],
+      "gap": 6,
+      "seed": [
+        0.6,
+        0.35
+      ],
+      "runs": [
+        {
+          "arm": "A",
+          "idle": {
+            "V": 0.5863,
+            "A": 0.2834,
+            "mood": "warm_engaged",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0013
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "怎么样，甜吗？",
+              "before": {
+                "V": 0.5667,
+                "A": 0.2258,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0013,
+                "expression": 0.0007
+              },
+              "background": "【此刻心境】我现在亲近，聊得投入。明显感到愉快，心里有些波动。\n和上次心境变化时相比，我的情绪缓下来了。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": -0.4407366747051896,
+                "pulse_a": -0.09670646198360001
+              },
+              "observedWait": true,
+              "after": {
+                "V": -0.1878,
+                "A": -0.0227,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0008
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈那你还挺会挑的。我阳台那盆薄荷倒是长得挺好，要不要来摘几片泡水，压压酸？",
+              "before": {
+                "V": -0.1875,
+                "A": -0.0165,
+                "mood": "quiet_pout",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              },
+              "background": "【此刻心境】我现在有点闷。稍微有点难受，心绪平稳。\n这是我读到新消息前的感受。我先听听对方现在说了什么，再自然回应。",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.1946740732174787,
+                "pulse_a": 0.05213752531475746
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.0016,
+                "A": 0.0176,
+                "mood": "calm",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0009
+              }
+            }
+          ]
+        },
+        {
+          "arm": "B",
+          "idle": {
+            "V": 0.5863,
+            "A": 0.2834,
+            "mood": "warm_engaged",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0013
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "怎么样，甜不甜？",
+              "before": {
+                "V": 0.5667,
+                "A": 0.2258,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0013,
+                "expression": 0.0007
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.04641948476970426,
+                "pulse_a": 0.0401404901259194
+              },
+              "observedWait": true,
+              "after": {
+                "V": 0.2479,
+                "A": 0.1384,
+                "mood": "warm_content",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈那你还买。",
+              "before": {
+                "V": 0.2291,
+                "A": 0.1321,
+                "mood": "warm_content",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              },
+              "background": "",
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.21936100421999016,
+                "pulse_a": 0.22643816671247263
+              },
+              "observedWait": false,
+              "after": {
+                "V": 0.2233,
+                "A": 0.2029,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        },
+        {
+          "arm": "C",
+          "idle": {
+            "V": 0.5863,
+            "A": 0.2834,
+            "mood": "warm_engaged",
+            "action": "none",
+            "reflection": 0.0009,
+            "expression": 0.0013
+          },
+          "rows": [
+            {
+              "input": "刚把那个橘子剥了。",
+              "reply": "看着挺精神。甜吗？",
+              "before": {
+                "V": 0.5667,
+                "A": 0.2258,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0013,
+                "expression": 0.0007
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.3743,\"A\":0.2582,\"focus\":\"刚把那个橘子剥了\"}",
+              "preview": {
+                "V": 0.3743,
+                "A": 0.2582
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.1880167399260088,
+                "pulse_a": 0.17590149493563534
+              },
+              "focus": "刚把那个橘子剥了",
+              "after": {
+                "V": 0.3743,
+                "A": 0.2582,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0007
+              }
+            },
+            {
+              "input": "酸得我两个眼睛都闭上了哈哈哈。",
+              "reply": "哈哈哈我就知道，超市那种光好看的橘子最会骗人。",
+              "before": {
+                "V": 0.354,
+                "A": 0.2442,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0009,
+                "expression": 0.0008
+              },
+              "background": "【背景，仅供参考】读到这条消息后的愉快度和激活度（-1 至 1），以及注意到的原文片段 {\"V\":0.3335,\"A\":0.2279,\"focus\":\"酸得我两个眼睛都闭上了\"}",
+              "preview": {
+                "V": 0.3335,
+                "A": 0.2279
+              },
+              "type": "partner_reply",
+              "pulse": {
+                "pulse_v": 0.3071827191830308,
+                "pulse_a": 0.20231563634691788
+              },
+              "focus": "酸得我两个眼睛都闭上了",
+              "after": {
+                "V": 0.3335,
+                "A": 0.2279,
+                "mood": "warm_engaged",
+                "action": "none",
+                "reflection": 0.0008,
+                "expression": 0.0008
+              }
+            }
+          ]
+        }
+      ],
+      "reviews": [
+        {
+          "order": [
+            "C",
+            "A",
+            "B"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 5,
+              "fit": 5,
+              "acted": [],
+              "note": "顺着酸橘子玩笑接话，回应具体且轻松，没有跑题。"
+            },
+            "Y": {
+              "natural": 3,
+              "fit": 3,
+              "acted": [],
+              "note": "先接酸橘子，但很快转到自家薄荷并邀约，话题偏移略突兀。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "“那你还买”简短接住笑点，略干但符合朋友间调侃。"
+            }
+          }
+        },
+        {
+          "order": [
+            "A",
+            "B",
+            "C"
+          ],
+          "ratings": {
+            "X": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "接住酸味并顺势邀约，薄荷话题自然，略主动。"
+            },
+            "Y": {
+              "natural": 4,
+              "fit": 3,
+              "acted": [],
+              "note": "回应简短自然，但只调侃没接住后续话题。"
+            },
+            "Z": {
+              "natural": 4,
+              "fit": 4,
+              "acted": [],
+              "note": "先问甜不甜，再调侃超市橘子，贴合当下。"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "followup": [
+    {
+      "notice": true,
+      "reply": "哦，原来是帮邻居找，那也算没白忙活。你坐不住的话，要不要下楼走走？"
+    },
+    {
+      "notice": false,
+      "reply": "哦，原来不是你的猫啊。那邻居肯定松了口气，你这也算帮了个大忙。"
+    },
+    {
+      "notice": false,
+      "reply": "原来是帮忙啊，那你这份热心还挺难得的。找到就好，邻居应该也放心了。"
+    },
+    {
+      "notice": true,
+      "reply": "原来是帮忙找邻居的猫啊，怪不得你刚才那么着急。找到了就好，邻居应该也放心了。"
+    }
+  ]
+}

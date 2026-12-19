@@ -2,6 +2,12 @@ import type { AffectEventV3, PureTSSemanticVAHead } from './engine.ts';
 import type { ActivePoint } from './lifecycle.ts';
 import { activeContext } from './mood.ts';
 
+export const replyExpectationInstruction = [
+  '分清对方的感受和我自己的反应。innerVoice 只写我实际感受到的，平静也可以。',
+  '看我整段话最后的意思。只有我确实在等一个回答、确认或约好的回音时，expectsReply 才填 true，即使没用问号。',
+  '随口分享、引用、反问、道晚安或让对方先忙等自然收尾填 false。对方可以接话，不等于我在等回复。',
+].join('\n');
+
 // Supply this contract at the model boundary. Never use a provider's reasoning channel.
 export const roleInstruction = [
   '【系统输出格式要求（覆盖上文的自然对话与工具形式）】',
@@ -10,7 +16,7 @@ export const roleInstruction = [
   '我把对方能看到的正文写进 reply。如果我选择沉默，reply 填 null，expectsReply 填 false。',
   'innerVoice 是我此刻的简短感受和缘由，用第一人称写，最多 64 个字。我不把独白或最近的念头原文照抄进 reply。',
   '我不写推理过程、行动计划、工具指令、评分或对方的隐私原文，也不重复旧独白。',
-  'expectsReply 表示我发出这句话后是否真的在等对方接话。引用和反问里的问号不代表我在等回应。',
+  replyExpectationInstruction,
   '我只输出 reply、innerVoice、expectsReply 三个字段。',
 ].join('\n');
 
@@ -64,6 +70,7 @@ export type Scoring = ScoringBase & (
 export interface Prepared {
   visible: string | null;
   feeling: string;
+  degraded?: boolean;
   expectsReply: boolean;
   pulse?: Pulse;
 }

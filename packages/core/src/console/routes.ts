@@ -40,13 +40,15 @@ export interface ConsoleActions {
   start(): Promise<void>;
   stop(): Promise<void>;
   cfcActive?(): { proactive: boolean; dream: boolean };
+  listenInstall?(): void;
   cfcInstall?(action: 'install' | 'cancel' | 'recheck' | 'uninstall'): Promise<unknown>;
-  cfcToggle?(patch: { enabled: boolean; audited?: boolean }): Promise<string | undefined> | string | undefined;
+  cfcToggle?(patch: { enabled: boolean; audited?: boolean; route?: string; routes?: string[] }): Promise<string | undefined> | string | undefined;
   cfcSetThresholds?(patch: { recall?: number | null; expression?: number | null }): Promise<string | undefined> | string | undefined;
   cfcClue?(ref: string, expiresMinutes: number): boolean;
   cfcRollback?(): boolean;
-  cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall'; deliveredAt: string }[];
+  cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall' | 'expression'; deliveredAt: string }[];
   cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
+  cfcClearQuarantine?(id?: string): number;
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
   restoreCompactionPreset(): Promise<void>;
@@ -131,6 +133,12 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
   switch (path) {
     case '/console/start': await actions.start(); return ok();
     case '/console/stop': await actions.stop(); return ok();
+    case '/console/listen/install': {
+      if (!actions.listenInstall) return bad('内置听歌不可用');
+      if (body?.allowNetwork !== true) return bad('请先确认允许联网安装听歌环境');
+      try { actions.listenInstall(); return ok(); }
+      catch (error) { return bad(errorText(error)); }
+    }
     case '/console/cfc/install': {
       if (!actions.cfcInstall) return { status: 404, body: { error: 'VA-CfC 不可用' } };
       const action = body?.action ?? 'install';
@@ -142,7 +150,14 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (!actions.cfcToggle) return { status: 404, body: { error: 'VA-CfC 不可用' } };
       if (typeof body?.enabled !== 'boolean') return bad('需要明确指定 enabled 布尔值');
       if (body.audited !== undefined && typeof body.audited !== 'boolean') return bad('audited 必须是布尔值');
-      const refused = await actions.cfcToggle({ enabled: body.enabled, ...(body.audited !== undefined ? { audited: body.audited } : {}) });
+      if (body.route !== undefined && typeof body.route !== 'string') return bad('route 必须是字符串');
+      if (body.routes !== undefined && (!Array.isArray(body.routes) || !body.routes.every(r => typeof r === 'string'))) return bad('routes 必须是字符串数组');
+      const refused = await actions.cfcToggle({
+        enabled: body.enabled,
+        ...(body.audited !== undefined ? { audited: body.audited } : {}),
+        ...(typeof body.route === 'string' ? { route: body.route } : {}),
+        ...(Array.isArray(body.routes) ? { routes: body.routes as string[] } : {}),
+      });
       return refused ? bad(refused) : ok();
     }
     case '/console/cfc/thresholds': {
@@ -168,6 +183,11 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/cfc/rollback':
       if (!actions.cfcRollback || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
       return actions.cfcRollback() ? ok() : { status: 409, body: { error: '世界未空闲或没有可回滚的权重' } };
+    case '/console/cfc/quarantine/clear': {
+      if (!actions.cfcClearQuarantine) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : undefined;
+      return ok({ cleared: actions.cfcClearQuarantine(id) });
+    }
     case '/console/cfc/feedback': {
       if (!actions.cfcFeedback || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
       if (typeof body?.deliveryId !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.deliveryId)) return bad('需要准确的 CfC 投递编号');

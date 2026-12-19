@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
+import { cfcWeightFiles, VA_CFC_WEIGHTS_REVISION, type WeightManifestEntry } from '../../cfc/weights.ts';
 import { insideDir } from '../../worldScope.ts';
 
 export const QWEN_EMBEDDING_REPO = 'Qwen/Qwen3-Embedding-0.6B';
@@ -175,6 +176,13 @@ export async function downloadToFile(options: {
   return bytes;
 }
 
+async function invalidModelEntry(dir: string, manifest: readonly ModelManifestEntry[], signal: AbortSignal) {
+  for (const entry of manifest) {
+    signal.throwIfAborted();
+    if (!await alreadyValid(safeModelTarget(dir, entry.path), entry, signal)) return entry;
+  }
+}
+
 export async function downloadQwenEmbeddingModel(options: {
   modelDir: string;
   tmpDir: string;
@@ -193,6 +201,10 @@ export async function downloadQwenEmbeddingModel(options: {
   const totalBytes = manifest.reduce((sum, entry) => sum + entry.size, 0);
 
   for (const entry of manifest) safeModelTarget(options.tmpDir, entry.path);
+  if (!await invalidModelEntry(options.modelDir, manifest, options.signal)) {
+    options.onProgress?.({ downloadedBytes: totalBytes, totalBytes, file: QWEN_EMBEDDING_REPO });
+    return;
+  }
   await mkdir(options.tmpDir, { recursive: true });
 
   let completedBytes = 0;
@@ -233,10 +245,8 @@ export async function downloadQwenEmbeddingModel(options: {
   }
 
   // Re-verify all required files before atomic promotion.
-  for (const entry of manifest) {
-    const target = safeModelTarget(options.tmpDir, entry.path);
-    if (!await alreadyValid(target, entry, options.signal)) throw new Error(`模型校验失败：${entry.path}`);
-  }
+  const invalid = await invalidModelEntry(options.tmpDir, manifest, options.signal);
+  if (invalid) throw new Error(`模型校验失败：${invalid.path}`);
   const backup = `${options.modelDir}.old-${Date.now()}`;
   let movedOld = false;
   try {
@@ -252,39 +262,18 @@ export async function downloadQwenEmbeddingModel(options: {
 }
 
 export const VA_CFC_WEIGHTS_REPO = 'chenkezhen480/VA-CFC';
-export const VA_CFC_WEIGHTS_REVISION = 'v4.0.0';
+export { VA_CFC_WEIGHTS_REVISION, type WeightManifestEntry };
 export const DEFAULT_WEIGHTS_BASES = [
   `https://raw.githubusercontent.com/${VA_CFC_WEIGHTS_REPO}/${VA_CFC_WEIGHTS_REVISION}`,
   `https://cdn.jsdelivr.net/gh/${VA_CFC_WEIGHTS_REPO}@${VA_CFC_WEIGHTS_REVISION}`,
 ] as const;
 
-export interface WeightManifestEntry {
-  localName: string;
-  remotePath: string;
-  size: number;
-  sha256: string;
-}
+export const VA_CFC_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = Object.values(cfcWeightFiles);
 
-/** Immutable release manifest for chenkezhen480/VA-CFC@v4.0.0. */
-export const VA_CFC_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = [
-  {
-    localName: 'va_cfc_v4_weights.json',
-    remotePath: 'v4/data/va_cfc_v4.json',
-    size: 163_558,
-    sha256: 'b70856de6610b9bb6df9a81208c67757f61cfb7aad2f5a170b8d1a24cdc81efc',
-  },
-  {
-    localName: 'semantic_va_head_v4_4_ctx_qwen3_mrl128.json',
-    remotePath: 'data/semantic_va_head_v4_4_ctx_qwen3_mrl128.json',
-    size: 144_788,
-    sha256: '66fc65df19fed39a5ff36b652f87c49c3b8b77fdbea6cd061b656aa1edd95633',
-  },
-  {
-    localName: 'dream-replay.jsonl',
-    remotePath: 'v4/data/trajectories_v4.jsonl',
-    size: 361_528,
-    sha256: '71f772b25816a48c98feac409b0fef4fbb21a9b9f850549dc0d886eabaea7907',
-  },
+/** Lightweight engine-only manifest (zero Python / Qwen / Semantic VA Head) for llm-inline scorer. */
+export const VA_CFC_ENGINE_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = [
+  cfcWeightFiles.engine,
+  cfcWeightFiles.replay,
 ];
 
 export async function downloadCfcWeights(options: {

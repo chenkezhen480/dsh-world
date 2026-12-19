@@ -10,8 +10,9 @@ export type DeliveryAck = DeliveryRoute & { id: string; status: ChannelStatus; t
 export type DeliveryOutcome = 'ignored' | 'hold' | 'committed' | 'stale';
 type Scope = Readonly<DeliveryBinding & { id: string; worldId: string; revision: number; weightsId: string }>;
 export type Reservation = Scope & Readonly<{ triggerId: string; origin: ActivePoint; originAnchor?: CfcState }>;
-type Entry = { scope: Scope; attempt?: Reservation; pending?: Pending; route?: DeliveryRoute; phase: 'reserved' | 'prepared' | 'dispatching' | 'unknown'; evidence?: DeliveryAck };
-type Terminal = { id: string; status: Receipt['status']; ts: string; stale?: true; route?: DeliveryRoute; feedback?: { conversationId: string; action: 'followup' | 'recall'; origin: { ts: string; anchor: CfcState } } };
+type Entry = { scope: Scope; attempt?: Reservation; pending?: Pending; route?: DeliveryRoute; phase: 'reserved' | 'prepared' | 'dispatching' | 'unknown'; evidence?: DeliveryAck; quarantinedAt?: string; recoveredAt?: string };
+type TerminalStatus = Receipt['status'] | 'expired_unknown';
+type Terminal = { id: string; status: TerminalStatus; ts: string; stale?: true; route?: DeliveryRoute; feedback?: { conversationId: string; action: 'followup' | 'recall' | 'expression'; origin: { ts: string; anchor: CfcState } } };
 export interface CfcDeliveryState {
   version: 1;
   worldId: string;
@@ -22,12 +23,15 @@ export interface CfcDeliveryState {
   deliveredClues?: string[];
   expressed?: string;
   pending: Entry[];
+  quarantined?: Entry[];
   terminal: Terminal[];
 }
 
 interface Options {
   worldId: string;
   weightsId: string;
+  compatibleWeightsIds?: ReadonlySet<string>;
+  unknownAckTimeoutMs?: number;
   load(): CfcDeliveryState | Checkpoint | undefined;
   /** Synchronously replace one private file (or transact one DB row); throw before publishing on failure. */
   save(value: CfcDeliveryState): void;
@@ -57,10 +61,10 @@ function routeFrom(value: DeliveryRoute): DeliveryRoute {
   return { channel: value.channel, target: value.target, transportId: value.transportId, ...(value.bodyDigest && { bodyDigest: value.bodyDigest }) };
 }
 
-function terminal(entry: Entry, status: Receipt['status'], ts: string, stale = false): Terminal {
+function terminal(entry: Entry, status: TerminalStatus, ts: string, stale = false): Terminal {
   const { attempt } = entry;
   return { id: entry.scope.id, status, ts, ...(stale && { stale: true }), ...(entry.route && { route: entry.route }),
-    ...(!stale && status === 'sent' && attempt?.originAnchor && attempt.origin.action !== 'expression' && { feedback: { conversationId: entry.scope.conversationId,
+    ...(!stale && status === 'sent' && attempt?.originAnchor && { feedback: { conversationId: entry.scope.conversationId,
       action: attempt.origin.action, origin: { ts: attempt.origin.ts, anchor: attempt.originAnchor } } }),
   };
 }
@@ -77,12 +81,14 @@ type ApplyEvent = (event: AffectEventV3) => boolean;
 /** Per-world durable delivery journal. Never generates, sends, logs text, or assumes queue/steer success means delivery. */
 export function createCfcDeliveryLedger(options: Options) {
   const { worldId, weightsId } = options;
+  const unknownTimeoutMs = Math.max(60_000, options.unknownAckTimeoutMs ?? 30 * 60_000);
   const old = options.load();
   if (old && old.worldId !== worldId) throw new Error('CfC delivery world mismatch');
   let state: CfcDeliveryState;
   if (old && 'version' in old) {
-    if (old.weightsId !== weightsId) {
-      const staleCancelled = (old.pending ?? []).map(entry => terminal(entry, 'cancelled', options.now(), true));
+    const losslessCompatible = old.weightsId !== weightsId && options.compatibleWeightsIds?.has(old.weightsId) === true;
+    if (old.weightsId !== weightsId && !losslessCompatible) {
+      const staleCancelled = [...(old.pending ?? []), ...(old.quarantined ?? [])].map(entry => terminal(entry, 'cancelled', options.now(), true));
       const cleanTerminal = (old.terminal ?? []).map(({ feedback: _drop, ...entry }) => entry);
       state = {
         version: 1,
@@ -93,16 +99,36 @@ export function createCfcDeliveryLedger(options: Options) {
         ...(old.deliveredClues && { deliveredClues: [...old.deliveredClues] }),
         ...(old.expressed && { expressed: old.expressed }),
         pending: [],
+        quarantined: [],
         terminal: appendTerminal(cleanTerminal, ...staleCancelled),
+      };
+    } else if (losslessCompatible) {
+      const migrated = structuredClone(old);
+      const retag = (entry: Entry): Entry => ({
+        ...entry,
+        scope: Object.freeze({ ...entry.scope, weightsId }),
+        ...(entry.attempt && { attempt: Object.freeze({ ...entry.attempt, weightsId }) }),
+      });
+      state = {
+        ...migrated,
+        weightsId,
+        ...(migrated.checkpoint && { checkpoint: { ...migrated.checkpoint, weightsId } }),
+        pending: (migrated.pending ?? []).map(retag),
+        quarantined: (migrated.quarantined ?? []).map(retag),
       };
     } else {
       state = structuredClone(old);
+      state.quarantined ??= [];
     }
   } else {
-    state = { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], terminal: [] };
+    state = { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], quarantined: [], terminal: [] };
   }
+  // Retire the old override metadata on the next normal save without touching delivery receipts.
+  if ('policyState' in state) delete state.policyState;
+  if (state.checkpoint && 'lastReflectionAt' in state.checkpoint) delete state.checkpoint.lastReflectionAt;
   if (state.version !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 ||
       !Array.isArray(state.pending) || !Array.isArray(state.terminal)) throw new Error('Invalid CfC delivery ledger');
+  state.quarantined ??= [];
   let transaction: { next: CfcDeliveryState; committed: boolean } | undefined;
 
   function persist(next: CfcDeliveryState) {
@@ -123,16 +149,27 @@ export function createCfcDeliveryLedger(options: Options) {
   }
 
   function lookup(id: string) { return state.pending.find(entry => entry.scope.id === id); }
-  function replace(entry: Entry) {
+  function lookupAny(id: string) {
+    const p = lookup(id);
+    if (p) return { entry: p, bucket: 'pending' as const };
+    const q = (state.quarantined ?? []).find(entry => entry.scope.id === id);
+    if (q) return { entry: q, bucket: 'quarantined' as const };
+    return undefined;
+  }
+  function replace(entry: Entry, bucket: 'pending' | 'quarantined' = 'pending') {
+    if (bucket === 'quarantined') {
+      persist({ ...state, quarantined: (state.quarantined ?? []).map(value => value.scope.id === entry.scope.id ? entry : value) });
+      return;
+    }
     persist({ ...state, pending: state.pending.map(value => value.scope.id === entry.scope.id ? entry : value) });
   }
-
   function makeScope(binding: DeliveryBinding): Scope | undefined {
     if (![binding.homeSessionId, binding.conversationId, binding.turnId].every(value => value.trim()) ||
-        state.pending.some(entry => sameBinding(entry.scope, binding))) return undefined;
+        state.pending.some(entry => sameBinding(entry.scope, binding)) ||
+        (state.quarantined ?? []).some(entry => sameBinding(entry.scope, binding))) return undefined;
     for (let index = 0; index < 8; index++) {
       const id = (options.id ?? randomUUID)();
-      if (id.trim() && !lookup(id) && !state.terminal.some(value => value.id === id)) {
+      if (id.trim() && !lookupAny(id) && !state.terminal.some(value => value.id === id)) {
         return Object.freeze({ id, worldId, weightsId, revision: state.revision,
           homeSessionId: binding.homeSessionId, conversationId: binding.conversationId, turnId: binding.turnId });
       }
@@ -156,10 +193,11 @@ export function createCfcDeliveryLedger(options: Options) {
       (status === 'sent' && attempt?.origin.action === 'recall' &&
         (!attempt.origin.clue_id || !options.authorizeClue(attempt.origin.clue_id, options.now(), attempt)));
     const clue = status === 'sent' && attempt && attempt.origin.action !== 'followup' ? attempt.origin.clue_id : undefined;
-    const next = {
+    const next: CfcDeliveryState = {
       ...state,
       ...(clue && { deliveredClues: [...new Set([...(state.deliveredClues ?? []), clue])] }),
       pending: state.pending.filter(value => value !== entry),
+      quarantined: (state.quarantined ?? []).filter(value => value !== entry),
       terminal: appendTerminal(state.terminal, terminal(entry, status, receiptTs, stale)),
     };
     if (stale) { persist(next); return 'stale'; }
@@ -183,15 +221,20 @@ export function createCfcDeliveryLedger(options: Options) {
   return {
     revision: () => state.revision,
     pending: () => state.pending.length > 0,
+    awaitingProof: (id: string) => Boolean(lookupAny(id)),
+    quarantinedCount: () => (state.quarantined ?? []).length,
+    quarantinedEntries: () => (state.quarantined ?? []).map(e => ({
+      id: e.scope.id, route: e.route ? { ...e.route } : undefined, quarantinedAt: e.quarantinedAt,
+    })),
     expressed: () => state.expressed,
-    waitingSince: () => state.waitingSince,
+    waitingSince: () => (transaction?.next ?? state).waitingSince,
     clueDelivered: (id: string) => state.deliveredClues?.includes(id) === true,
     mayQueue(channel: DeliveryRoute['channel'], transportId: string, target: string) {
       return state.pending.some(entry => entry.scope.revision === state.revision && entry.route?.channel === channel
         && entry.route.transportId === transportId && entry.route.target === target);
     },
     routeForTransport(channel: DeliveryRoute['channel'], transportId: string) {
-      const found = state.pending.find(entry => entry.route?.channel === channel && entry.route.transportId === transportId);
+      const found = [...state.pending, ...(state.quarantined ?? [])].find(entry => entry.route?.channel === channel && entry.route.transportId === transportId);
       return found?.route && { id: found.scope.id, ...found.route };
     },
     feedbackTargets: () => state.terminal.flatMap(e => e.feedback ? [{ id: e.id, action: e.feedback.action, deliveredAt: e.ts }] : []).slice(-20).reverse(),
@@ -209,11 +252,16 @@ export function createCfcDeliveryLedger(options: Options) {
     /** Incoming authorized, deduplicated user input: invalidate any older unsubmitted work at the same clock save. */
     partnerArrived(signal: AbortSignal, apply: () => boolean) {
       if (signal.aborted) return false;
+      const now = options.now();
       const dropped = state.pending.filter(entry => !entry.route);
-      const next = {
+      const routedUnknown = state.pending.filter(entry => !!entry.route && entry.phase === 'unknown')
+        .map(entry => ({ ...entry, quarantinedAt: entry.quarantinedAt ?? now }));
+      const stillDispatching = state.pending.filter(entry => !!entry.route && entry.phase !== 'unknown');
+      const next: CfcDeliveryState = {
         ...state, revision: state.revision + 1, waitingSince: undefined,
-        pending: state.pending.filter(entry => !!entry.route),
-        terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', options.now(), true))),
+        pending: stillDispatching,
+        quarantined: [...(state.quarantined ?? []), ...routedUnknown],
+        terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', now, true))),
       };
       return atomically(next, apply);
     },
@@ -227,7 +275,8 @@ export function createCfcDeliveryLedger(options: Options) {
     },
     /** Claim durably before queueing model work. A frozen origin is never replaced by a newer tick. */
     claim(origin: ActivePoint, binding: DeliveryBinding, signal: AbortSignal): Reservation | undefined {
-      if (signal.aborted || state.pending.length || !['followup', 'recall', 'expression'].includes(origin.action)) return;
+      if (signal.aborted || state.pending.length || (state.quarantined ?? []).some(e => e.scope.revision === state.revision)
+          || !['followup', 'recall', 'expression'].includes(origin.action)) return;
       if (origin.action === 'expression' && (!origin.reflection_ts || origin.reflection_ts === state.expressed)) return;
       const scope = makeScope(binding);
       if (!scope) return;
@@ -277,24 +326,72 @@ export function createCfcDeliveryLedger(options: Options) {
           entry.scope.revision !== state.revision || !channels.has(route.channel) || !route.target.trim() ||
           !route.transportId.trim() || !options.authorizeRoute(route, entry.scope) ||
           (entry.attempt && !authorize(entry.attempt, 'dispatch')) ||
-          state.pending.some(other => other.route && sameRoute(other.route, route))) return false;
+          state.pending.some(other => other.route && sameRoute(other.route, route)) ||
+          (state.quarantined ?? []).some(other => other.route && sameRoute(other.route, route))) return false;
       replace({ ...entry, route: routeFrom(route), phase: 'dispatching' });
       return true;
     },
     /** For authenticated transport callbacks only. Queue admission/steer completion must not call this with sent. */
     receive(value: DeliveryAck, signal?: AbortSignal, apply?: ApplyEvent): DeliveryOutcome {
-      const entry = lookup(value.id);
-      if (!entry?.route || !sameRoute(entry.route, value) || !channelStatuses.has(value.status)) return 'ignored';
+      const found = lookupAny(value.id);
+      if (!found) return 'ignored';
+      const { entry, bucket } = found;
+      if (!entry.route || !sameRoute(entry.route, value) || !channelStatuses.has(value.status)) return 'ignored';
       date(value.ts);
       const receipt = entry.evidence ?? { id: value.id, ...routeFrom(value), status: value.status, ts: value.ts };
       if (receipt.status !== 'unknown') {
         const result = close(entry, receipt.status, receipt.ts, signal, apply);
         if (result !== 'hold') return result;
       }
-      if (entry.phase !== 'unknown' || (!entry.evidence && receipt.status !== 'unknown')) {
-        replace({ ...entry, phase: 'unknown', ...(receipt.status === 'unknown' ? {} : { evidence: receipt }) });
+      const quarantinedAt = entry.quarantinedAt ?? options.now();
+      const updated: Entry = {
+        ...entry, phase: 'unknown', quarantinedAt,
+        ...(receipt.status === 'unknown' ? {} : { evidence: receipt }),
+      };
+      if (bucket === 'pending') {
+        // Move unknown deliveries out of blocking pending into quarantine so observations and new turns are not permanently wedged.
+        persist({
+          ...state,
+          pending: state.pending.filter(v => v !== entry),
+          quarantined: [...(state.quarantined ?? []), updated],
+        });
+      } else if (entry.phase !== 'unknown' || (!entry.evidence && receipt.status !== 'unknown')) {
+        replace(updated, 'quarantined');
       }
       return 'hold';
+    },
+    /** Transition timed-out unknown or crashed-dispatching deliveries to `expired_unknown` without fabricating sent/failed or retrying. */
+    expireQuarantined(nowTs = options.now()): number {
+      const qList = state.quarantined ?? [];
+      const curMs = date(nowTs);
+      const expired: Entry[] = [];
+      const keptQuarantined: Entry[] = [];
+      for (const entry of qList) {
+        const sinceMs = entry.quarantinedAt ? Date.parse(entry.quarantinedAt) : curMs;
+        if (!entry.evidence && Number.isFinite(sinceMs) && curMs - sinceMs >= unknownTimeoutMs) expired.push(entry);
+        else keptQuarantined.push(entry);
+      }
+      if (!expired.length) return 0;
+      persist({
+        ...state,
+        quarantined: keptQuarantined,
+        terminal: appendTerminal(state.terminal, ...expired.map(entry => terminal(entry, 'expired_unknown', nowTs, true))),
+      });
+      return expired.length;
+    },
+    /** Explicit manual settlement of quarantined unknown / crashed-recovery records (only those without verified evidence) as `expired_unknown`. */
+    clearQuarantined(id?: string): number {
+      const qList = state.quarantined ?? [];
+      const nowTs = options.now();
+      const canArchiveQ = (e: Entry) => !e.evidence && (!id || e.scope.id === id);
+      const removed = qList.filter(canArchiveQ);
+      if (!removed.length) return 0;
+      persist({
+        ...state,
+        quarantined: qList.filter(e => !canArchiveQ(e)),
+        terminal: appendTerminal(state.terminal, ...removed.map(entry => terminal(entry, 'expired_unknown', nowTs, true))),
+      });
+      return removed.length;
     },
     finishSilent(id: string, signal: AbortSignal, apply: ApplyEvent): DeliveryOutcome {
       const entry = lookup(id);
@@ -306,14 +403,18 @@ export function createCfcDeliveryLedger(options: Options) {
       if (!entry || entry.route) return 'ignored';
       return close(entry, entry.pending?.messageId === null ? 'silent' : 'cancelled', options.now(), signal, apply);
     },
-    /** Startup: only reconcile possible external sends; never regenerate or retry a previous dispatch. */
+    /** Recover routed sends without retrying or holding up new partner observations. */
     recover() {
+      const now = options.now();
       const dropped = state.pending.filter(entry => !entry.route);
-      if (dropped.length) persist({
-        ...state, pending: state.pending.filter(entry => !!entry.route),
-        terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', options.now(), true))),
+      const routed = state.pending.filter(entry => entry.route)
+        .map(entry => ({ ...entry, phase: 'unknown' as const, quarantinedAt: entry.quarantinedAt ?? entry.recoveredAt ?? now }));
+      if (state.pending.length) persist({
+        ...state, pending: [],
+        quarantined: [...(state.quarantined ?? []), ...routed],
+        terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', now, true))),
       });
-      return state.pending.flatMap(entry => entry.route
+      return (state.quarantined ?? []).flatMap(entry => entry.route
         ? [{ id: entry.scope.id, route: { ...entry.route }, ...(entry.evidence && { receipt: { ...entry.evidence } }) }]
         : []);
     },

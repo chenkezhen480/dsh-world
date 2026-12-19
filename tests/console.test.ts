@@ -836,6 +836,20 @@ test('CfC feedback and clue mutation require an authorized console owner and exp
   assert.deepEqual(writes, [{ id, value: { source: 'human-correction', outcome: 'correction', valence: .3 } }, { ref: 'c:r:v', expiry: 30 }]);
 });
 
+test('listen installation requires the console write header and explicit network consent', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  let calls = 0;
+  const actions = { ...fakeActions().actions, listenInstall: () => { calls++; } };
+  const post = (allowNetwork: unknown, write = true) => handleConsole(prefix, sources, actions, {
+    method: 'POST', url: `${prefix}/console/listen/install`, write, body: { allowNetwork },
+  });
+  assert.equal((await post(true, false)).status, 403);
+  for (const value of [undefined, false, 'true', 1]) assert.equal((await post(value)).status, 400);
+  assert.equal(calls, 0);
+  assert.equal((await post(true)).status, 200);
+  assert.equal(calls, 1);
+});
+
 test('CfC console endpoints validate write header, toggle preconditions, and threshold bounds', async () => {
   const prefix = '/dsh-world/worlds/fish';
   const calls: string[] = [];

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
+import { conversationMessageRef, type ConversationMessageRef } from '../archive.ts';
 import { assistantInterrupted } from '../assistantStream.ts';
 import type { Prepared, Turn } from './turn.ts';
 
@@ -13,11 +14,15 @@ interface Entry {
   ready: boolean;
   digest?: string;
   observed: boolean;
+  worldId: string;
+  replyMessage?: ConversationMessageRef;
+  record?: (reply?: ConversationMessageRef) => void;
   id?: string;
 }
 interface Options {
   prepare(turn: Turn, role: unknown, signal: AbortSignal): Promise<Prepared>;
   stage(turn: SafeTurn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, position: number): string;
+  capture?(turn: SafeTurn, position: number, prepared: Prepared): (reply?: ConversationMessageRef) => void;
   finish(deliveryId: string, status: Result, ts: number): void;
 }
 
@@ -27,14 +32,15 @@ export function createNativeCfcChat(options: Options) {
   function reserve(turn: Turn, position: number, signal: AbortSignal, check: () => boolean, deliveryId?: string) {
     const session = turn.homeSessionId;
     if (signal.aborted || !check() || active.has(session)) return;
-    const entry: Entry = { turn: position, signal, check, ready: false, observed: false, id: deliveryId };
+    const entry: Entry = { worldId: turn.worldId, turn: position, signal, check, ready: false, observed: false, id: deliveryId };
     active.set(session, entry);
     const current = () => active.get(session) === entry && !signal.aborted && check();
     return {
       signal, current,
       async onRole(role: unknown, callSignal: AbortSignal) {
         if (!current() || callSignal.aborted) throw new Error('CfC room turn is no longer current');
-        const { visible, expectsReply, pulse } = await options.prepare(turn, role, callSignal);
+        const prepared = await options.prepare(turn, role, callSignal);
+        const { visible, expectsReply, pulse } = prepared;
         if (!current() || callSignal.aborted || entry.ready) throw new Error('CfC room turn is no longer current');
         const binding: SafeTurn = turn.kind === 'chat' ? (() => {
           const { userText: _privateText, ...scope } = turn;
@@ -42,6 +48,7 @@ export function createNativeCfcChat(options: Options) {
         })() : turn;
         entry.id = options.stage(binding, { visible, expectsReply, pulse }, position);
         entry.digest = visible === null ? undefined : contentDigest(visible);
+        entry.record = options.capture?.(binding, position, prepared);
         entry.ready = true;
       },
     };
@@ -55,6 +62,9 @@ export function createNativeCfcChat(options: Options) {
         const { content } = event.data.message;
         const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
         e.observed = Boolean(e.digest && !assistantInterrupted(event.data) && !content.some(block => block.type === 'tool-call') && contentDigest(text) === e.digest);
+        if (e.observed && e.record && event.data.message.id && Number.isFinite(event.time)) {
+          e.replyMessage = conversationMessageRef(e.worldId, session, event);
+        }
       }
       if (event.type !== 'turn/end' || e.turn !== event.data.turn) return;
       active.delete(session);
@@ -64,6 +74,7 @@ export function createNativeCfcChat(options: Options) {
         : event.data.reason.kind !== 'completed' ? 'failed'
         : e.ready && e.digest === undefined ? 'silent' : 'failed';
       options.finish(e.id, status, event.time);
+      if (status === 'sent' || status === 'silent') e.record?.(e.replyMessage);
     },
     clear() { active.clear(); },
     busy(session: string) { return active.has(session); },

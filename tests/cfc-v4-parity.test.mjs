@@ -7,7 +7,7 @@ import { createCfcSdk, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/
 const weightsPath = resolveCfcWeightFile('engine');
 const replayPath = resolveCfcWeightFile('replay');
 const legacyMotivationPath = new URL('../assets/cfc/motivation-v1.json', import.meta.url);
-const pyRefCsvPath = 'C:/projects/va-cfc/v4/results/factory_v4_predictions.csv';
+const pyRefCsvPath = process.env.DSH_CFC_REFERENCE_CSV?.trim() || '';
 
 test('VA-CfC v4 TypeScript engine matches Python/PyTorch reference predictions on held-out test split', () => {
   assert.equal(existsSync(legacyMotivationPath), false, 'motivation-v1.json must be removed in v4');

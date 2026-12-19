@@ -20,7 +20,7 @@ const moods: Record<string, string> = {
   calm: '平静', anxious_urgent: '焦急', slightly_uneasy: '不安',
   excited_sharing: '兴奋，想分享', warm_engaged: '亲近，聊得投入',
   warm_content: '温暖满足', disappointed_fading: '失落，提不起精神',
-  quiet_pout: '委屈，想安静一会儿', restless: '坐不住', low_energy: '有些疲倦',
+  quiet_pout: '有点闷', restless: '坐不住', low_energy: '有些提不起劲',
 };
 
 export function moodLabelZh(label: string): string {
@@ -80,7 +80,7 @@ function wishText(probe: Probe) {
   return probe.action === 'followup' ? '再说一句。' : '聊起这件事。';
 }
 
-// Called only after the host has admitted the turn. A passive chat can never be upgraded here.
+// The 'chat' rendering is retained for comparison replays. Live private chat uses renderThoughts only.
 export function renderMood(probe: Probe, context: MoodContext): string {
   const { moment, afterEvent, now } = context;
   const proactive = moment.kind !== 'chat' && moment.kind !== 'alarm';
