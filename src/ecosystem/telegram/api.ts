@@ -6,7 +6,11 @@
  * - 非 ok 响应统一成 TelegramApiError：401 / 409 / 429 / 403 / 400 / 5xx / 超时 / 网络错误各有 `kind`，
  *   429 带 `retryAfter`（秒）与 `retryAfterMs`。
  * - 文本按 Unicode 码点计长，1–4096（v6 §3.4）；纯文本发送，不默认传 parse_mode（v6 未规定解析模式）。
+ * - 出站媒体（M4）：本地文件走 multipart/form-data（FormData + Blob，fetch 自定 boundary）；file_id / URL 仍走 JSON。
  */
+import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 export type TelegramParseMode = 'Markdown' | 'MarkdownV2' | 'HTML';
 
@@ -470,6 +474,62 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
   const methodUrl = (method: string) => `${apiBase}/bot${token}/${method}`;
   const fileUrl = (filePath: string) => `${apiBase}/file/bot${token}/${filePath.split('/').map(encodeURIComponent).join('/')}`;
 
+  /** 只有真的本地文件才走 multipart 上传；file_id / http(s) URL / attach:// 仍走 JSON。 */
+  function localFilePath(value: string): string | undefined {
+    if (typeof value !== 'string' || value === '' || /^(?:https?:\/\/|attach:\/\/)/i.test(value)) return undefined;
+    try {
+      if (existsSync(value) && statSync(value).isFile()) return value;
+    } catch { /* 不存在就当 file_id */ }
+    return undefined;
+  }
+
+  function appendFormValue(form: FormData, key: string, value: unknown): void {
+    if (value === undefined) return;
+    if (typeof value === 'object' && value !== null) form.append(key, JSON.stringify(value));
+    else form.append(key, String(value));
+  }
+
+  function paramsToForm(params: object): FormData {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(params)) appendFormValue(form, key, value);
+    return form;
+  }
+
+  async function fileBlob(path: string): Promise<Blob> {
+    return new Blob([new Uint8Array(await readFile(path))]);
+  }
+
+  /** multipart/form-data 上传（不手写 content-type：让 FormData 自己带 boundary）。 */
+  async function upload<T>(method: string, form: FormData, timeoutMs = defaultTimeoutMs): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
+    try {
+      let response: Response;
+      try {
+        response = await fetch(methodUrl(method), { method: 'POST', body: form, signal: controller.signal });
+      } catch (cause) {
+        throw networkOrTimeout(method, controller.signal.aborted, timeoutMs, cause);
+      }
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch (cause) {
+        throw new TelegramApiError({ kind: 'invalid_response', method, message: `Telegram API ${method} 返回的不是 JSON（HTTP ${response.status}）`, errorCode: response.status, cause });
+      }
+      if (isRecord(payload) && payload.ok === true) return payload.result as T;
+      throw envelopeError(method, response.status, payload);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function sendUploaded<T>(method: string, field: string, file: string, rest: object): Promise<T> {
+    const form = paramsToForm(rest);
+    form.append(field, await fileBlob(file), basename(file));
+    return upload<T>(method, form);
+  }
+
   async function call<T>(method: string, params: unknown, timeoutMs = defaultTimeoutMs): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -543,29 +603,62 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
     },
     sendPhoto: async (params) => {
       assertTelegramCaption(params.caption);
-      return call<TelegramMessage>('sendPhoto', params);
+      const file = localFilePath(params.photo);
+      if (file === undefined) return call<TelegramMessage>('sendPhoto', params);
+      const { photo: _photo, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendPhoto', 'photo', file, rest);
     },
     sendDocument: async (params) => {
       assertTelegramCaption(params.caption);
-      return call<TelegramMessage>('sendDocument', params);
+      const file = localFilePath(params.document);
+      if (file === undefined) return call<TelegramMessage>('sendDocument', params);
+      const { document: _document, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendDocument', 'document', file, rest);
     },
     sendVoice: async (params) => {
       assertTelegramCaption(params.caption);
-      return call<TelegramMessage>('sendVoice', params);
+      const file = localFilePath(params.voice);
+      if (file === undefined) return call<TelegramMessage>('sendVoice', params);
+      const { voice: _voice, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendVoice', 'voice', file, rest);
     },
     sendVideo: async (params) => {
       assertTelegramCaption(params.caption);
-      return call<TelegramMessage>('sendVideo', params);
+      const file = localFilePath(params.video);
+      if (file === undefined) return call<TelegramMessage>('sendVideo', params);
+      const { video: _video, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendVideo', 'video', file, rest);
     },
     sendAnimation: async (params) => {
       assertTelegramCaption(params.caption);
-      return call<TelegramMessage>('sendAnimation', params);
+      const file = localFilePath(params.animation);
+      if (file === undefined) return call<TelegramMessage>('sendAnimation', params);
+      const { animation: _animation, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendAnimation', 'animation', file, rest);
     },
-    sendSticker: (params) => call<TelegramMessage>('sendSticker', params),
+    sendSticker: (params) => {
+      const file = localFilePath(params.sticker);
+      if (file === undefined) return call<TelegramMessage>('sendSticker', params);
+      const { sticker: _sticker, ...rest } = params;
+      return sendUploaded<TelegramMessage>('sendSticker', 'sticker', file, rest);
+    },
     sendMediaGroup: async (params) => {
       if (!Array.isArray(params.media) || params.media.length < 2 || params.media.length > 10) throw new RangeError('Telegram sendMediaGroup 需要 2–10 个媒体');
       for (const media of params.media) assertTelegramCaption(media.caption);
-      return call<TelegramMessage[]>('sendMediaGroup', params);
+      const files: { field: string; path: string }[] = [];
+      const media = params.media.map(item => {
+        const path = localFilePath(item.media);
+        if (path === undefined) return item;
+        const field = `file${files.length}`;
+        files.push({ field, path });
+        return { ...item, media: `attach://${field}` };
+      });
+      if (files.length === 0) return call<TelegramMessage[]>('sendMediaGroup', params);
+      const { media: _media, ...rest } = params;
+      const form = paramsToForm(rest);
+      form.append('media', JSON.stringify(media));
+      for (const file of files) form.append(file.field, await fileBlob(file.path), basename(file.path));
+      return upload<TelegramMessage[]>('sendMediaGroup', form);
     },
     setMessageReaction: (params) => call<boolean>('setMessageReaction', params),
     deleteMessage: (params) => call<boolean>('deleteMessage', params),

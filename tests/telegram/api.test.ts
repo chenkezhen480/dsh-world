@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   TelegramApiError,
@@ -156,4 +159,37 @@ test('发送族方法签名都通到对应 Bot API 方法', async t => {
     ['sendPhoto', 'sendDocument', 'sendVoice', 'sendVideo', 'sendAnimation', 'sendSticker', 'sendMediaGroup', 'setMessageReaction', 'deleteMessage'],
   );
   await assert.rejects(() => api.sendMediaGroup({ chat_id: 1, media: [{ type: 'photo', media: 'a.jpg' }] }), /2–10/);
+});
+
+test('本地文件走 multipart/form-data 上传：boundary、filename、字节；reply_parameters JSON 串；media 用 attach:// 引用', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-upload-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const image = join(dir, '图.png');
+  const doc = join(dir, '说明.txt');
+  writeFileSync(image, Buffer.from('PNGDATA-PAYLOAD'));
+  writeFileSync(doc, Buffer.from('HELLO'));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+
+  await api.sendPhoto({ chat_id: 42, photo: image, caption: '看图', reply_parameters: { message_id: 7, allow_sending_without_reply: true } });
+  const photo = fake.requestsFor('sendPhoto')[0]!;
+  assert.match(photo.contentType ?? '', /^multipart\/form-data; boundary=/);
+  assert.equal(photo.files?.photo?.name, '图.png');
+  assert.deepEqual(photo.files?.photo?.bytes, Buffer.from('PNGDATA-PAYLOAD'));
+  assert.equal(photo.params.chat_id, '42');
+  assert.equal(photo.params.caption, '看图');
+  assert.deepEqual(JSON.parse(photo.params.reply_parameters as string), { message_id: 7, allow_sending_without_reply: true });
+  assert.equal(photo.params.photo, undefined, '本地路径不放进 JSON 字段');
+
+  const group = await api.sendMediaGroup({ chat_id: 42, media: [{ type: 'photo', media: image, caption: 'a' }, { type: 'photo', media: doc }] });
+  assert.equal(group.length, 2);
+  const call = fake.requestsFor('sendMediaGroup')[0]!;
+  const media = JSON.parse(call.params.media as string) as { media: string; caption?: string }[];
+  assert.deepEqual(media.map(item => item.media), ['attach://file0', 'attach://file1']);
+  assert.equal(media[0]!.caption, 'a');
+  assert.equal(call.files?.file0?.name, '图.png');
+  assert.deepEqual(call.files?.file0?.bytes, Buffer.from('PNGDATA-PAYLOAD'));
+  assert.equal(call.files?.file1?.name, '说明.txt');
+  assert.equal(call.files?.file1?.bytes?.toString(), 'HELLO');
 });

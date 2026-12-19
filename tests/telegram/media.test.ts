@@ -257,3 +257,18 @@ test('largestPhoto 选面积最大', () => {
   assert.equal(largestPhoto([photo('a', 1, 1), photo('b', 5, 4), photo('c', 2, 2)])?.file_id, 'b');
   assert.equal(largestPhoto(undefined), undefined);
 });
+
+test('F2：animation 消息同时带 document 时只按 animation 算一次（getFile 1 次、落一份、[动画]）', async t => {
+  const { fake, media, roomDir } = await fixture(t);
+  fake.addFile({ file_id: 'AN', file_path: 'anim/a.mp4', bytes: Buffer.from('anim') });
+  const message = msg({
+    message_id: 77,
+    animation: { file_id: 'AN', file_unique_id: 'anu', width: 1, height: 1, duration: 1, file_name: 'a.mp4' },
+    document: { file_id: 'AN', file_unique_id: 'anu', file_name: 'a.mp4', file_size: 4 },
+  });
+  const result = await media.admit(message);
+  assert.equal(fake.requestsFor('getFile').length, 1, '同一文件不该 getFile 两次');
+  assert.equal(result.blocks.length, 1, '只落一份');
+  assert.deepEqual(filesIn(roomDir).filter(name => name.endsWith('.mp4')), ['a.mp4']);
+  assert.equal(telegramMediaText(message), '[动画]', '占位文案是 [动画] 不是 [文件]');
+});

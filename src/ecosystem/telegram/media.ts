@@ -70,6 +70,8 @@ export function safeTelegramFileName(rawName: string | undefined, fallbackBase: 
 /** 纯媒体消息的正文占位：`[图片]` / `[文件 name]` / `[语音 N 秒]` …（v6 §8：空/纯媒体文本写类型标记）。 */
 export function telegramMediaText(message: TelegramMessage): string {
   if (message.photo !== undefined && message.photo.length > 0) return '[图片]';
+  // Bot API：animation 设置时 document 也会同时设置（向后兼容）——动画优先，别当「文件」。
+  if (message.animation !== undefined) return '[动画]';
   if (message.document !== undefined) return message.document.file_name ? `[文件 ${message.document.file_name}]` : '[文件]';
   if (message.voice !== undefined) return typeof message.voice.duration === 'number' ? `[语音 ${message.voice.duration} 秒]` : '[语音]';
   if (message.video !== undefined) return '[视频]';
@@ -178,7 +180,8 @@ interface IncomingFileSpec {
 function incomingFileSpecs(message: TelegramMessage): IncomingFileSpec[] {
   const id = message.message_id;
   const specs: IncomingFileSpec[] = [];
-  if (message.document !== undefined) {
+  // Bot API 的 animation 消息同时带 document（同一个文件）：只按 animation 算一次。
+  if (message.document !== undefined && message.animation === undefined) {
     specs.push({
       fileId: message.document.file_id,
       fileName: safeTelegramFileName(message.document.file_name, `telegram-${id}-document`),
