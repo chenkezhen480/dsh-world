@@ -62,6 +62,8 @@ export interface SnapshotDeps {
   workspacePermissions?(): { defaultPermission: string; options: { value: string; name: string; description?: string }[] };
   /** The WeChat module's state; undefined while it is off or her world is stopped. */
   wechat?(): unknown;
+  /** The Telegram module's state; undefined while it is off or her world is stopped. */
+  telegram?(): unknown;
   /** Whose conversations her archive keeps; the memory block shown is read through it. */
   archiveSession?(id: string): boolean;
   /** Faults outside the life line: the memory line, the bridge, starting and stopping. */
@@ -128,6 +130,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
         chatChars: chatText.length, catalogChars: catalogText.length, notesChars: notesText.length,
         approxTokens: estimateTokens(notesText + catalogText + chatText), oldest: recent.at(-1)?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
+      telegram: deps.telegram?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
       native,
