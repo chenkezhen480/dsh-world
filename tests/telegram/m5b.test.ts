@@ -29,7 +29,7 @@ const FROM = { id: 7, is_bot: false, first_name: '小明' };
 function privateUpdate(updateId: number, messageId: number, text: string): TelegramUpdate {
   return {
     update_id: updateId,
-    message: { message_id: messageId, date: 1_700_000_000 + updateId, chat: { id: 42, type: 'private', first_name: 'Camden' }, from: { id: 42, is_bot: false, first_name: 'Camden' }, text },
+    message: { message_id: messageId, date: 1_700_000_000 + updateId, chat: { id: 42, type: 'private', first_name: 'Alice' }, from: { id: 42, is_bot: false, first_name: 'Alice' }, text },
   };
 }
 
@@ -256,8 +256,8 @@ test('M5b textline：相册 media_group_id 合批 → admitAlbum 一次、captio
   };
   const h = await textLine(t, { allowUsers: ['42'], batchQuietMs: 30 }, media as never);
   const photo = (id: string) => [{ file_id: id, file_unique_id: `u-${id}`, width: 10, height: 10 }];
-  h.fake.pushUpdate({ update_id: 100, message: { message_id: 11, date: 1_700_000_100, chat: { id: 42, type: 'private', first_name: 'Camden' }, from: { id: 42, is_bot: false, first_name: 'Camden' }, photo: photo('p1'), caption: '看这两张', media_group_id: 'g1' } });
-  h.fake.pushUpdate({ update_id: 101, message: { message_id: 12, date: 1_700_000_101, chat: { id: 42, type: 'private', first_name: 'Camden' }, from: { id: 42, is_bot: false, first_name: 'Camden' }, photo: photo('p2'), media_group_id: 'g1' } });
+  h.fake.pushUpdate({ update_id: 100, message: { message_id: 11, date: 1_700_000_100, chat: { id: 42, type: 'private', first_name: 'Alice' }, from: { id: 42, is_bot: false, first_name: 'Alice' }, photo: photo('p1'), caption: '看这两张', media_group_id: 'g1' } });
+  h.fake.pushUpdate({ update_id: 101, message: { message_id: 12, date: 1_700_000_101, chat: { id: 42, type: 'private', first_name: 'Alice' }, from: { id: 42, is_bot: false, first_name: 'Alice' }, photo: photo('p2'), media_group_id: 'g1' } });
   await h.line.pollOnce({ timeout: 0 });
   await waitFor(() => h.replies.length === 1, 'album reply');
   assert.equal(albumCalls.length, 1);

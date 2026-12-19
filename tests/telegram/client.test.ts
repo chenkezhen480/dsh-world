@@ -58,7 +58,7 @@ test('client：Telegram 标签页 + 「接入」模块行 + Telegram 卡', async
     available: true, enabled: true, running: true, configured: true, hasToken: true,
     botId: 777, botUsername: 'test_bot', counters: { received: 3, sent: 5, ignored: 1, errors: 2 }, offset: 42,
     allowUsers: 2, allowGroups: 1, autoReply: true, forwardOwn: true, contextMessages: 6, batchQuietMs: 10000,
-    groupTrigger: 'mention', groupTriggers: {}, groupKeywords: ['Kaki'], mutedUntil: '', bindHomeSession: 'owner',
+    groupTrigger: 'mention', groupTriggers: {}, groupKeywords: ['小助手'], mutedUntil: '', bindHomeSession: 'owner',
     lastPollAt: null, lastError: null, fault: null, message: null,
   };
   const card = render(ui.Telegram, { telegram: status, zone: 'UTC' });
@@ -67,7 +67,7 @@ test('client：Telegram 标签页 + 「接入」模块行 + Telegram 卡', async
   assert.match(card, /收到 \/ 发出3 \/ 5/);
   assert.match(card, /私聊白名单2 人/);
   assert.match(card, /群 \/ 频道白名单1 个/);
-  assert.match(card, /群关键词Kaki/);
+  assert.match(card, /群关键词小助手/);
   assert.match(card, /静默到未静默/);
   assert.doesNotMatch(card, /未配置/);
 });

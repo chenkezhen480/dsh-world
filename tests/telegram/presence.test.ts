@@ -16,12 +16,12 @@ test('Telegram 未读：record → news() 返回 Telegram 未读项（key/mark/t
   const presence = createTelegramPresence();
   const now = new Date('2026-12-19T12:00:00.000Z');
   presence.record({ kind: 'group', id: '-100123', conversationKey: groupKey, name: '测试群', speaker: '小明', at: now.getTime() - 5 * 60_000, unread: true });
-  presence.record({ kind: 'private', id: '42', conversationKey: privateKey, name: 'Camden', speaker: 'Camden', at: now.getTime() - 60_000, unread: true });
+  presence.record({ kind: 'private', id: '42', conversationKey: privateKey, name: 'Alice', speaker: 'Alice', at: now.getTime() - 60_000, unread: true });
 
   const news = presence.news(now);
   assert.equal(news.length, 2);
   assert.deepEqual(news.map(item => item.key), ['telegram:private:42', 'telegram:group:-100123']);
-  assert.match(news[0]!.text, /^Telegram 私聊「Camden」1 条我还没看到，最后是Camden（1 分钟前）$/);
+  assert.match(news[0]!.text, /^Telegram 私聊「Alice」1 条我还没看到，最后是Alice（1 分钟前）$/);
   assert.match(news[1]!.text, /^Telegram 群「测试群」1 条我还没看到，最后是小明（5 分钟前）$/);
   assert.equal(news[0]!.mark, '1:2', 'mark 随新消息变');
   assert.deepEqual(presence.unread(now), news, 'unread 是同一个列表');
@@ -33,7 +33,7 @@ test('Telegram 未读：当前会话不报自己的新闻；ElsewhereSource 的 
   const presence = createTelegramPresence();
   const now = new Date('2026-12-19T12:00:00.000Z');
   presence.record({ kind: 'group', id: '-100123', conversationKey: groupKey, name: '测试群', speaker: '小明', at: now.getTime(), unread: true });
-  presence.record({ kind: 'private', id: '42', conversationKey: privateKey, name: 'Camden', speaker: 'Camden', at: now.getTime() - 1000, unread: true });
+  presence.record({ kind: 'private', id: '42', conversationKey: privateKey, name: 'Alice', speaker: 'Alice', at: now.getTime() - 1000, unread: true });
 
   const source = telegramElsewhereSource(presence, id => id === 'session-1' ? privateKey : undefined);
   assert.equal(source.look, TELEGRAM_ELSEWHERE_LOOK);

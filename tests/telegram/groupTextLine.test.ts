@@ -35,8 +35,8 @@ function privateUpdate(updateId: number, fromId: number, text: string, over: Par
     update_id: updateId,
     message: {
       message_id: updateId + 1000, date: 1_700_000_000 + updateId,
-      chat: { id: fromId, type: 'private', first_name: 'Camden' },
-      from: { id: fromId, is_bot: false, first_name: 'Camden' }, text, ...over,
+      chat: { id: fromId, type: 'private', first_name: 'Alice' },
+      from: { id: fromId, is_bot: false, first_name: 'Alice' }, text, ...over,
     },
   };
 }
@@ -98,10 +98,10 @@ test('M3 四类触发都调到 reply；非触发 / 白名单外不调模型，�
   const { fake, state, api } = await wire(t);
   const calls: TelegramTextLineReplyInput[] = [];
   const line = lineFor(api, state, {
-    allowUsers: ['42'], allowGroups: [String(GROUP)], groupKeywords: ['Kaki'],
+    allowUsers: ['42'], allowGroups: [String(GROUP)], groupKeywords: ['小助手'],
   }, calls);
 
-  fake.pushUpdate(groupUpdate(300, 61, { text: 'Kaki 在吗' }));
+  fake.pushUpdate(groupUpdate(300, 61, { text: '小助手 在吗' }));
   fake.pushUpdate(groupUpdate(301, 62, {
     text: '你来', entities: [{ type: 'text_mention', offset: 0, length: 2, user: { id: fake.botId, is_bot: true, first_name: 'TestBot' } }],
   }));
@@ -245,7 +245,7 @@ test('M3 引用：reply_to_message → 【引用】块 + quoted:true；无引用
 
   fake.pushUpdate(privateUpdate(800, 42, '你怎么看', {
     reply_to_message: {
-      message_id: 88, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Camden' },
+      message_id: 88, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Alice' },
       from: { id: 8, is_bot: false, first_name: '小红' }, text: '原话',
     },
   }));
@@ -279,7 +279,7 @@ test('M3 引用 + home.ask：quoted 接口让模型看到 QUOTED_NOTE', async t 
 
   fake.pushUpdate(privateUpdate(900, 42, '你怎么看', {
     reply_to_message: {
-      message_id: 88, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Camden' },
+      message_id: 88, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Alice' },
       from: { id: 8, is_bot: false, first_name: '小红' }, text: '原话',
     },
   }));

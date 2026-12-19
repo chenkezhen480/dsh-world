@@ -12,7 +12,7 @@ import {
 
 const bot = { botId: 777, botUsername: 'Test_Bot' };
 
-function user(id: number, first_name = 'Camden'): TelegramUser {
+function user(id: number, first_name = 'Alice'): TelegramUser {
   return { id, is_bot: false, first_name };
 }
 
@@ -20,8 +20,8 @@ function message(over: Partial<TelegramMessage> = {}): TelegramMessage {
   return {
     message_id: 10,
     date: 1_700_000_000,
-    chat: { id: 42, type: 'private', first_name: 'Camden' },
-    from: { id: 42, is_bot: false, first_name: 'Camden' },
+    chat: { id: 42, type: 'private', first_name: 'Alice' },
+    from: { id: 42, is_bot: false, first_name: 'Alice' },
     text: 'hi',
     ...over,
   };
@@ -35,8 +35,8 @@ test('私聊 message → SpeakerIdentity（channel/accountId/conversationId/spea
     conversationId: '42',
     speakerId: 'telegram:42',
     conversationType: 'private',
-    speakerName: 'Camden',
-    conversationName: 'Camden',
+    speakerName: 'Alice',
+    conversationName: 'Alice',
     platformMessageId: '10',
   });
   // 经过 speakerIdentity 校验（非法 speakerId 会抛错）

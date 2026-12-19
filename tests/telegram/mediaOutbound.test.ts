@@ -26,8 +26,8 @@ function privateUpdate(updateId: number, text: string, over: Partial<TelegramMes
     update_id: updateId,
     message: {
       message_id: updateId + 100, date: 1_700_000_000 + updateId,
-      chat: { id: 42, type: 'private', first_name: 'Camden' },
-      from: { id: 42, is_bot: false, first_name: 'Camden' }, text, ...over,
+      chat: { id: 42, type: 'private', first_name: 'Alice' },
+      from: { id: 42, is_bot: false, first_name: 'Alice' }, text, ...over,
     },
   };
 }
@@ -211,7 +211,7 @@ test('引用图 + home.ask：content blocks 含 image，引用文本与 QUOTED_N
   });
   fake.pushUpdate(privateUpdate(1, '这是什么', {
     reply_to_message: {
-      message_id: 90, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Camden' },
+      message_id: 90, date: 1_700_000_000, chat: { id: 42, type: 'private', first_name: 'Alice' },
       from: { id: 8, is_bot: false, first_name: '小红' }, text: '原话',
       photo: [{ file_id: 'QUOTE', file_unique_id: 'qu', width: 100, height: 100 }],
     },
