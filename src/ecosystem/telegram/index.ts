@@ -213,6 +213,8 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     quoted: boolean;
     reference?: ChannelReference;
     images?: ContentBlock[];
+    /** 相册在 batch 模式下先不 admit，留给 answerPending 的 admitAlbum（避免双 admit）。 */
+    mediaDeferred?: boolean;
     trigger?: TelegramTriggerReason | 'private';
     at: number;
   }
@@ -270,23 +272,37 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     const units: Array<{ speakerName?: string; text: string; images: ContentBlock[] }> = [];
     for (const item of items) {
       const albumId = item.message.media_group_id;
-      if (albumId !== undefined && (albums.get(albumId)?.length ?? 0) >= 2 && deps.media) {
+      if (albumId !== undefined && deps.media) {
         if (handledAlbums.has(albumId)) continue;
-        handledAlbums.add(albumId);
         const group = albums.get(albumId)!;
-        let albumText = '[图片]';
-        let albumImages: ContentBlock[] = [];
-        try {
-          const admitted = await deps.media.admitAlbum(group.map(entry => entry.message));
-          albumImages = admitted.blocks;
-          const caption = group.find(entry => (entry.message.caption ?? '').trim() !== '')?.message.caption?.trim();
-          if (caption) albumText = caption;
-        } catch (error) { deps.logger?.warn?.('Telegram 相册合并失败：', error); }
-        units.push({
-          ...(item.identity.speakerName === undefined ? {} : { speakerName: item.identity.speakerName }),
-          text: albumText, images: albumImages,
-        });
-        continue;
+        if (group.length >= 2) {
+          handledAlbums.add(albumId);
+          let albumText = '[图片]';
+          let albumImages: ContentBlock[] = [];
+          try {
+            const admitted = await deps.media.admitAlbum(group.map(entry => entry.message));
+            albumImages = admitted.blocks;
+            const caption = group.find(entry => (entry.message.caption ?? '').trim() !== '')?.message.caption?.trim();
+            if (caption) albumText = caption;
+          } catch (error) { deps.logger?.warn?.('Telegram 相册合并失败：', error); }
+          units.push({
+            ...(item.identity.speakerName === undefined ? {} : { speakerName: item.identity.speakerName }),
+            text: albumText, images: albumImages,
+          });
+          continue;
+        }
+        if (item.mediaDeferred) {
+          // 同一 media_group_id 没凑成一组（或同组别的没进这一批）：回退单条 admit。
+          handledAlbums.add(albumId);
+          let singleImages: ContentBlock[] = [];
+          try { singleImages = (await deps.media.admit(item.message)).blocks; }
+          catch (error) { deps.logger?.warn?.('Telegram 相册单条回退失败：', error); }
+          units.push({
+            ...(item.identity.speakerName === undefined ? {} : { speakerName: item.identity.speakerName }),
+            text: item.text, images: singleImages,
+          });
+          continue;
+        }
       }
       units.push({
         ...(item.identity.speakerName === undefined ? {} : { speakerName: item.identity.speakerName }),
@@ -367,17 +383,21 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       return { handled: false, sent: 0, reason: 'ignored' };
     }
     const quote = telegramQuote(text, message.reply_to_message);
-    const admitted = deps.media ? await deps.media.admit(message) : undefined;
+    const batchMode = (deps.config.batchQuietMs ?? 0) > 0;
+    // batch 模式下的相册：每条先不 admit，留给 answerPending 的 admitAlbum 一次做完（否则每张图会被 admit 两次）。
+    const mediaDeferred = deps.media !== undefined && batchMode && message.media_group_id !== undefined;
+    const admitted = deps.media && !mediaDeferred ? await deps.media.admit(message) : undefined;
     const images = admitted?.blocks ?? [];
     const pending: TelegramPending = {
       message, identity, text: quote.text, quoted: quote.quoted,
       ...(quote.reference === undefined ? {} : { reference: quote.reference }),
       ...(images.length ? { images } : {}),
+      ...(mediaDeferred ? { mediaDeferred: true } : {}),
       trigger,
       at: Number.isFinite(message.date) && message.date > 0 ? message.date * 1000 : Date.now(),
     };
     deps.onInbound?.({ identity, message, text, replied: true });
-    if ((deps.config.batchQuietMs ?? 0) > 0) {
+    if (batchMode) {
       batches.add(key, pending);
       return { handled: true, sent: 0, reason: trigger };
     }
