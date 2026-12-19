@@ -249,7 +249,7 @@ test('uninstall removes an installed room package from profile via pnpm remove, 
   // Successful pnpm remove removes the package and returns true; second call returns false.
   failRemove = false;
   assert.equal(await pkg.uninstall(), true);
-  assert.deepEqual(args[args.length - 1], ['remove', PKG.name, '--ignore-scripts']);
+  assert.deepEqual(args[args.length - 1], ['remove', PKG.name, '--config.ignore-scripts=true']);
   assert.equal(status().installed, false);
   assert.equal(JSON.parse(await readFile(file, 'utf8')).dependencies[PKG.name], undefined);
   assert.equal(await pkg.uninstall(), false);
