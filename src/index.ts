@@ -41,6 +41,7 @@ import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.
 import { createAdapterSupervisor, type AdapterSupervisor } from './ecosystem/wechat/supervisor.ts';
 import { resolveTelegramConfig, telegramConfigSchema } from './ecosystem/telegram/config.ts';
 import type { TelegramModule } from './ecosystem/telegram/module.ts';
+import { telegramRoute } from './ecosystem/telegram/route.ts';
 import { createSenses } from './senses/index.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
@@ -347,6 +348,7 @@ export function apply(ctx: Context, config: Config): void {
       }
 
       let unregisterTelegramNews: (() => void) | undefined;
+      let unregisterTelegramRoute: (() => void) | undefined;
       async function startTelegram(current: LifeRuntime): Promise<void> {
         if (telegram || !config.telegram?.enabled) return;
         try {
@@ -360,10 +362,13 @@ export function apply(ctx: Context, config: Config): void {
             config: () => resolveTelegramConfig(config.telegram),
             consoleEnabled: () => power.telegramEnabled(),
             stateFile: join(worldDir, 'telegram.json'),
+            toolCatalog,
+            isHome: id => current.isHome(id),
+            onFault: message => { if (message === undefined) faults.clear('telegram'); else faults.set('telegram', message); },
           });
           telegram.start();
           unregisterTelegramNews = elsewhere.register(telegram.elsewhere);
-          faults.clear('telegram');
+          unregisterTelegramRoute = webServer.register(telegramRoute(prefix, config.allowedHosts, () => telegram ? { status: telegram.status(), messages: telegram.recentMessages() } : null));
         } catch (error) {
           stopTelegram();
           faults.set('telegram', `Telegram 模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error);
@@ -371,6 +376,7 @@ export function apply(ctx: Context, config: Config): void {
       }
       function stopTelegram(): void {
         unregisterTelegramNews?.(); unregisterTelegramNews = undefined;
+        unregisterTelegramRoute?.(); unregisterTelegramRoute = undefined;
         telegram?.stop(); telegram = undefined;
         faults.clear('telegram');
       }
@@ -542,7 +548,7 @@ export function apply(ctx: Context, config: Config): void {
             listen: config.life ? senses.status() : undefined,
             wechat: { available: true, enabled: power.wechatEnabled(), running: wechat !== undefined },
             qq: { available: true, enabled: power.qqEnabled(), running: qqNative !== undefined },
-            telegram: { available: config.telegram?.enabled === true && (config.telegram?.botToken ?? '').trim() !== '', enabled: power.telegramEnabled(), running: telegram !== undefined },
+            telegram: { available: config.telegram?.enabled === true && (config.telegram?.botToken ?? '').trim() !== '', enabled: power.telegramEnabled(), running: telegram?.isRunning() ?? false },
             cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined },
             foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true },
           }),

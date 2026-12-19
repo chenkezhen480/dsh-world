@@ -93,6 +93,11 @@ export function createTelegramPresence() {
       return row ? unreadCount(row) : 0;
     },
 
+    /** 聊天显示用的名字（最后一次 record 里的 name）；没记录过就是 undefined。 */
+    chatName(kind: TelegramPresenceKind, id: string): string | undefined {
+      return rows.get(keyOf(kind, id))?.last.name;
+    },
+
     totalUnread(): number {
       return [...rows.values()].reduce((total, row) => total + unreadCount(row), 0);
     },
