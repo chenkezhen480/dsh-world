@@ -399,7 +399,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
     if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
   }
-  function cfcMoodNotice(session: Session, state: MemoryState, step: number, messages: readonly UserMessage[], tail: UserMessage[]): boolean {
+  function cfcMoodNotice(session: Session, state: MemoryState, step: number, messages: readonly UserMessage[], head: UserMessage[], tail: UserMessage[]): boolean {
     const inputs = messages.filter(message => message.source.kind === 'user');
     const alarmWake = !inputs.length && Boolean(world?.isHome(session.id))
       && messages.some(message => message.source.kind === 'dsh-world-life' && message.source.alarmWake);
@@ -412,15 +412,12 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const kind = step === 1 && inputs.length && privateChat ? 'chat'
       : alarmWake && world && !inGroup(session) ? 'alarm' : undefined;
     if (!kind) return old.length > 0;
-    const notice: { text: string; consume?: () => void } | undefined = world?.cfc?.moodNotice?.(kind) ?? (kind === 'chat' ? (() => {
-      const text = world?.cfc?.chatMood();
-      return text ? { text } : undefined;
-    })() : undefined);
+    const notice = world?.cfc?.moodNotice?.(kind);
     if (notice?.text) {
       const message = createUserMessage({ content: [{ type: 'text', text: notice.text }], source: {
         kind: cfcMoodSource, form: 'notice', worldId: config.worldId, sessionId: session.id,
       } });
-      tail.push(message);
+      (kind === 'chat' ? head : tail).push(message);
       if (notice.consume) pendingMoodConsume.set(session, { id: message.id, consume: notice.consume });
     }
     return old.length > 0;
@@ -577,10 +574,15 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             pending.consume();
           }
           const tracked = cfcTurn.get(session);
-          if (tracked && world && world.isHome(session.id) && !inGroup(session) && cfcPartnerInput(session.id, event.data.source, world)) {
-            const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
-            tracked.kind = 'chat';
-            if (text) tracked.triggerText = text;
+          if (tracked && event.data.source.kind === 'user') {
+            if (!world || !world.isHome(session.id) || inGroup(session) || !cfcPartnerInput(session.id, event.data.source, world)) {
+              cfcTurn.delete(session);
+            } else {
+              // Collect admitted messages once, including steering between tool steps.
+              const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+              const previous = tracked.kind === 'chat' ? tracked.triggerText : '';
+              cfcTurn.set(session, { kind: 'chat', triggerText: [previous, text].filter(Boolean).join('\n') });
+            }
           }
         }
         if (event.type === 'assistant/message') {
@@ -713,8 +715,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if (cfcLive && !users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
           else if (!cfcLive && !users.length && triggers.length >= 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
           else if (cfcLive && users.length >= 1 && !triggers.length && users.every(message => cfcPartnerInput(agent.id, message.source, world))) {
-            const userText = users.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n').trim();
-            cfcTurn.set(agent.session, { kind: 'chat', triggerText: userText });
+            cfcTurn.set(agent.session, { kind: 'chat', triggerText: '' });
           } else if (cfcLive && !users.length && !triggers.length && decision.messages.some(message => message.source.kind === 'dsh-world-life')) {
             const alarmText = decision.messages
               .filter(message => message.source.kind === 'dsh-world-life')
@@ -729,7 +730,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           }
         }
         const tail: UserMessage[] = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
-        if (cfcMoodNotice(agent.session, state, step, decision.messages, tail)) decision = { ...decision, startsRequestSeries: true };
+        if (cfcMoodNotice(agent.session, state, step, decision.messages, head, tail)) decision = { ...decision, startsRequestSeries: true };
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) {
           delta?.commit();

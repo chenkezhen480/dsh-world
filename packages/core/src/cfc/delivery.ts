@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CfcState, AffectEventV3 } from './engine.ts';
 import type { ActivePoint, Checkpoint } from './lifecycle.ts';
+import type { CfcPolicyState } from './policy.ts';
 import { bindDelivery, settle, type Pending, type Prepared, type Receipt, type Turn } from './turn.ts';
 
 export type DeliveryBinding = Pick<Turn, 'homeSessionId' | 'conversationId' | 'turnId'>;
@@ -19,6 +20,7 @@ export interface CfcDeliveryState {
   checkpoint?: Checkpoint;
   revision: number;
   waitingSince?: string;
+  policyState?: CfcPolicyState;
   deliveredClues?: string[];
   expressed?: string;
   pending: Entry[];
@@ -90,6 +92,7 @@ export function createCfcDeliveryLedger(options: Options) {
         weightsId,
         ...(old.checkpoint && { checkpoint: structuredClone(old.checkpoint) }),
         revision: old.revision,
+        ...(old.policyState && { policyState: { ...old.policyState } }),
         ...(old.deliveredClues && { deliveredClues: [...old.deliveredClues] }),
         ...(old.expressed && { expressed: old.expressed }),
         pending: [],
@@ -102,8 +105,13 @@ export function createCfcDeliveryLedger(options: Options) {
     state = { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], terminal: [] };
   }
   if (state.version !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 ||
+      (state.policyState && (!Number.isSafeInteger(state.policyState.unansweredProactiveCount) || state.policyState.unansweredProactiveCount < 0)) ||
       !Array.isArray(state.pending) || !Array.isArray(state.terminal)) throw new Error('Invalid CfC delivery ledger');
   let transaction: { next: CfcDeliveryState; committed: boolean } | undefined;
+
+  // The clock samples the event before saveCheckpoint publishes its transaction.
+  const current = () => transaction?.next ?? state;
+  const policyState = (): CfcPolicyState => ({ unansweredProactiveCount: 0, ...current().policyState });
 
   function persist(next: CfcDeliveryState) {
     options.save(next);
@@ -175,7 +183,11 @@ export function createCfcDeliveryLedger(options: Options) {
         (pending.kind !== 'chat' && pending.expectsReply))) {
       next.waitingSince = date(receiptTs) <= date(now) ? receiptTs : now;
     }
-    if (status === 'sent' && !pending.expectsReply && pending.kind !== 'chat') next.waitingSince = undefined;
+    if (status === 'sent' && pending.kind !== 'chat') {
+      if (!pending.expectsReply) next.waitingSince = undefined;
+      next.policyState = policyState();
+      next.policyState.unansweredProactiveCount++;
+    }
     const event = reduced.event;
     return atomically(next, () => apply(event)) ? 'committed' : 'hold';
   }
@@ -184,7 +196,8 @@ export function createCfcDeliveryLedger(options: Options) {
     revision: () => state.revision,
     pending: () => state.pending.length > 0,
     expressed: () => state.expressed,
-    waitingSince: () => state.waitingSince,
+    waitingSince: () => current().waitingSince,
+    policyState,
     clueDelivered: (id: string) => state.deliveredClues?.includes(id) === true,
     mayQueue(channel: DeliveryRoute['channel'], transportId: string, target: string) {
       return state.pending.some(entry => entry.scope.revision === state.revision && entry.route?.channel === channel
@@ -212,6 +225,7 @@ export function createCfcDeliveryLedger(options: Options) {
       const dropped = state.pending.filter(entry => !entry.route);
       const next = {
         ...state, revision: state.revision + 1, waitingSince: undefined,
+        policyState: { ...state.policyState, unansweredProactiveCount: 0 },
         pending: state.pending.filter(entry => !!entry.route),
         terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', options.now(), true))),
       };

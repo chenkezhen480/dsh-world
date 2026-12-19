@@ -17,7 +17,7 @@ import { createLifeStore } from 'dsh-world-core/internal/life/lifeStore';
 import { isTimeContextSource } from 'dsh-world-core/internal/timeContext';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
-const mood = '【此刻心境】有些安静。';
+const thought = '【最近的念头】\n我想起了昨天的雨。';
 const moods = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-cfc-mood');
 const content = (text: string) => [{ type: 'text' as const, text }];
 const native = (text: string) => createUserMessage({ source: { kind: 'user' }, content: content(text) });
@@ -57,9 +57,9 @@ test('a scheduled wake keeps the entire original notice and tools, injects dsh-w
     prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home',
     cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
     cfc: {
-      chatMood: () => mood,
       moodNotice: kind => {
-        const text = [pendingSummary, kind === 'alarm' ? alarmMood : mood].filter(Boolean).join('\n\n');
+        const text = [pendingSummary, kind === 'alarm' ? alarmMood : undefined].filter(Boolean).join('\n\n');
+        if (!text) return;
         return { text, ...(pendingSummary ? { consume: () => { pendingSummary = undefined; } } : {}) };
       },
     },
@@ -85,19 +85,13 @@ test('a scheduled wake keeps the entire original notice and tools, injects dsh-w
   // Step 2 (tool follow-up) keeps the exact same mood block without duplicating it.
   assert.equal(moods(requests[1]!).length, 1);
   assert.equal(moods(requests[1]!)[0]!.id, injected[0]!.id);
-  // Pending thoughts were consumed once admitted: next turn retires old block and injects only mood.
+  // The next chat retires the alarm block even when there is nothing new to add.
   assert.equal(pendingSummary, undefined);
   agent.followup(native('早上好')); await agent.whenIdle();
   const chatReq = requests.at(-1)!;
-  const chatMoodBlocks = moods(chatReq);
-  assert.equal(chatMoodBlocks.length, 1);
-  assert.deepEqual(chatMoodBlocks[0]!.content, content(mood));
+  assert.deepEqual(moods(chatReq), []);
   assert.ok(!JSON.stringify(chatReq.messages).includes(summary), 'consumed thoughts are not repeated on the next turn');
-  const chatInput = chatReq.messages.findIndex(m => m.source?.kind === 'user' && JSON.stringify(m.content).includes('早上好'));
-  const chatMoodIdx = chatReq.messages.indexOf(chatMoodBlocks[0]!);
-  const chatTime = chatReq.messages.findLastIndex(m => isTimeContextSource(m.source));
-  assert.ok(chatInput < chatMoodIdx && chatMoodIdx < chatTime,
-    'chat dsh-world-cfc-mood sits after the partner message and before the time block');
+  assert.ok(!JSON.stringify(chatReq.messages).includes('【此刻心境】'));
   agent.followup(chat('qq:stranger', 'private')); await agent.whenIdle();
   assert.deepEqual(moods(requests.at(-1)!), []);
   assert.deepEqual(errors, []);
@@ -199,7 +193,7 @@ test('real temporary alarms and daily schedule wakes inject alarm mood without t
   assert.match(planBgText, /^【此刻心境】我现在/);
   assert.match(planBgText, /这是我醒来时的感受，我不必为此专门发消息。/);
   assert.doesNotMatch(planBgText, /【最近的念头】/);
-  assert.equal(cfc.thoughtContext('chat'), undefined);
+  assert.equal(cfc.moodNotice('chat'), undefined);
 
   // 2) Daily schedule wake (planDay) retires the previous dsh-world-cfc-mood and injects a fresh one.
   const beforeDay = requests.length;
@@ -226,7 +220,7 @@ const chat = (speakerId: string, conversationType: 'private' | 'group') => creat
   content: content('你好'),
 });
 
-test('home chat receives a single CfC mood across tool steps, but a disabled mood is never replayed', async t => {
+test('a pending thought precedes the partner, is consumed once and retires after the tool turn', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     requests.push(request);
@@ -241,25 +235,26 @@ test('home chat receives a single CfC mood across tool steps, but a disabled moo
     schema: { type: 'string' }, render: (_args, value) => content(value),
   }, execute: async () => 'ok' }));
   const store = createArchiveStore({ ...config, root });
-  let moodOn = true;
+  let consumed = 0;
   const world = createWorldRuntime(ctx, config, store, {
     prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home',
-    cfc: { chatMood: () => moodOn ? mood : undefined },
+    cfc: { moodNotice: () => consumed ? undefined : { text: thought, consume: () => { consumed++; } } },
   });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent } = await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   agent.followup(native('进行两步')); await agent.whenIdle();
   assert.equal(requests.length, 2);
-  for (const request of requests) assert.deepEqual(moods(request).map(message => message.content), [content(mood)]);
+  assert.equal(consumed, 1);
+  for (const request of requests) assert.deepEqual(moods(request).map(message => message.content), [content(thought)]);
   const [first, second] = requests;
   assert.equal(moods(first!)[0]?.id, moods(second!)[0]?.id, 'the tool step does not append another mood');
   const firstUserIdx = first!.messages.findIndex(message => message.source?.kind === 'user');
   const firstMoodIdx = first!.messages.findIndex(message => message.source?.kind === 'dsh-world-cfc-mood');
   const firstTimeIdx = first!.messages.findLastIndex(message => isTimeContextSource(message.source));
-  assert.ok(firstUserIdx < firstMoodIdx && firstMoodIdx < firstTimeIdx, 'mood sits after this partner input and before the time block');
-  moodOn = false;
-  agent.followup(native('暂停此功能')); await agent.whenIdle();
-  assert.deepEqual(moods(requests.at(-1)!), [], 'observe-only/disabled does not expose the previous turn mood');
+  assert.ok(firstMoodIdx >= 0 && firstMoodIdx < firstUserIdx && firstUserIdx < firstTimeIdx, 'the partner speaks after the private background');
+  agent.followup(native('是邻居家的猫，我只是帮忙找。')); await agent.whenIdle();
+  assert.deepEqual(moods(requests.at(-1)!), []);
+  assert.equal(consumed, 1);
   assert.deepEqual(errors, []);
 });
 
@@ -271,7 +266,7 @@ test('the CfC model context is restricted to the home and verified private partn
   const store = createArchiveStore({ ...config, root });
   const world = createWorldRuntime(ctx, config, store, {
     prompt: { names: { companion: '鱼', partner: '我' } }, isHome: id => id === 'home',
-    cfc: { chatMood: () => mood }, partnerAccounts: () => new Set(['qq:partner']),
+    cfc: { moodNotice: () => ({ text: thought }) }, partnerAccounts: () => new Set(['qq:partner']),
   });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   const { agent: home } = await ctx.agents.create({ sessionId: SessionId('home'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });

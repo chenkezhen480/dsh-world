@@ -15,15 +15,16 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
     moodPrompt: true, now: () => now, alarm: () => ({}), fault: code => faults.push(code) });
   const cfc = make();
   t.after(() => cfc.stop());
-  assert.equal(cfc.chatMood(), undefined);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
   const owner = cfc.start();
   assert.ok(owner);
-  assert.ok(cfc.chatMood().includes('【此刻心境】'));
+  assert.match(cfc.moodNotice('alarm').text, /【此刻心境】/);
+  assert.equal(cfc.moodNotice('chat'), undefined);
   assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00' }));
   const original = JSON.parse(readFileSync(stateFile)).checkpoint.anchor;
   now = new Date('2026-12-14T07:04:00Z');
   cfc.stop();
-  assert.equal(cfc.chatMood(), undefined);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
   assert.equal(cfc.event(owner, { type: 'partner_reply', ts: now.toISOString() }), false);
   const stopped = JSON.parse(readFileSync(stateFile)).checkpoint;
   assert.equal(stopped.stoppedAt.ts, '2026-12-14T15:04:00+08:00');
@@ -34,7 +35,7 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
   assert.ok(resumed.start());
   assert.equal(resumed.snapshot().offlineMs, 11 * 60_000);
   assert.equal(resumed.event(owner, { type: 'partner_reply', ts: now.toISOString() }), false);
-  assert.equal(resumed.chatMood(), undefined);
+  assert.equal(resumed.moodNotice('alarm'), undefined);
   assert.deepEqual(faults, []);
 });
 

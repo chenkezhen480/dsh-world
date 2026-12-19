@@ -7,6 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
+import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
 import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
 import { privateMemoryReader, reflect } from 'dsh-world-core/internal/cfc/reflection';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
@@ -47,6 +48,28 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   engine.setThresholds({ expression: .45 });
   assert.equal(probe(at).action, 'expression');
   assert.equal(probe(at, { expressed: at }).action, 'followup');
+});
+
+test('unanswered outreach makes room for reflection without changing VA or raw model output', () => {
+  const { engine } = createCfcSdk();
+  engine.onEvent({ type: 'self_emotional_hook', ts });
+  const at = '2026-12-15T14:00:00+08:00';
+  const context = unansweredProactiveCount => ({ waiting: true, policyState: { unansweredProactiveCount } });
+  const probe = count => engine.probe(at, null, null, false, context(count));
+  const initial = probe(0);
+  assert.equal(initial.action, 'followup');
+  assert.equal(probe(1).action, 'reflection');
+  assert.ok(probe(1).expression_urge < initial.expression_urge);
+  assert.ok(probe(2).expression_urge < probe(1).expression_urge);
+  assert.deepEqual(engine.probeRaw(at, null, context(3)), engine.probeRaw(at, null, context(0)));
+  engine.setThresholds({ expression: .05 });
+  assert.equal(probe(2).action, 'followup');
+  const paused = probe(3);
+  assert.equal(paused.action, 'reflection');
+  assert.equal(paused.expression_urge, 0);
+  assert.equal(paused.valence, initial.valence);
+  assert.equal(paused.arousal, initial.arousal);
+  assert.equal(paused.reflection_urge, initial.reflection_urge);
 });
 
 test('a silent expression stays consumed across restart and a change in the leading cause', () => {
@@ -119,6 +142,26 @@ function fixture(t, results, lifecycle = {}) {
     revoke() { canRead = false; }, advance(hours) { now = new Date(Date.parse(now) + hours * 3600000).toISOString(); } };
 }
 
+test('a late private observation cannot reopen the wait after the partner has replied', async t => {
+  const old = Promise.withResolvers();
+  const f = fixture(t, [old.promise, { innerVoice: '知道他到家了，我放心了。', expectsReply: false }]);
+  f.world.partnerArrived();
+  assert.ok(f.world.observeOutput({ kind: 'chat', triggerText: '我先回家了。', replyText: '到家告诉我一声。' }));
+  await setImmediate();
+  assert.equal(f.calls.length, 1);
+  f.world.partnerArrived();
+  assert.ok(f.world.observeOutput({ kind: 'chat', triggerText: '到家啦。', replyText: '好，晚安。' }));
+  await setImmediate();
+  const closed = f.state();
+  assert.equal(closed.waitingSince, undefined);
+  assert.equal(closed.checkpoint.anchor.unansweredHookActive, false);
+  old.resolve({ innerVoice: '我还在等他报平安。', expectsReply: true });
+  await setImmediate();
+  assert.deepEqual(f.state(), closed);
+  assert.deepEqual(f.vectors.map(pair => pair.prev), ['到家啦。']);
+  assert.deepEqual(f.faults, []);
+});
+
 test('the clock defers one crossing through the alarm, then holds the timer until scoring commits', async t => {
   const pending = Promise.withResolvers();
   let running = true, starts = 0, finishes = 0;
@@ -181,14 +224,14 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   const alarmNotice = f.world.moodNotice('alarm');
   assert.ok(alarmNotice.text.includes(voice.summary));
   assert.match(alarmNotice.text, /【此刻心境】我/);
-  assert.ok(f.world.thoughtContext('active').includes(voice.summary));
+  assert.ok(f.world.moodNotice('chat').text.includes(voice.summary));
   // Consuming once clears pending thoughts for subsequent turns (including across restart), while keeping internal history for reflection.
   alarmNotice.consume();
-  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.equal(f.world.moodNotice('chat'), undefined);
   assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
   assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
   f.world.stop(); f.world.start();
-  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.equal(f.world.moodNotice('chat'), undefined);
   assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
   await f.tick();
   assert.equal(f.calls.length, 3);
@@ -206,17 +249,25 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   f.world.roomEvent('home', { type: 'assistant/message', time, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '想和你聊聊。' }] } } });
   f.world.roomEvent('home', { type: 'turn/end', time, data: { turn: 2, reason: { kind: 'completed' } } });
   assert.ok(f.state().waitingSince);
+  assert.equal(f.state().policyState?.unansweredProactiveCount, 1);
+  const { engine } = createCfcSdk();
+  engine.loadState(f.state().checkpoint.anchor);
+  const expected = engine.probe(later, null, null, false, { waiting: true, policyState: f.state().policyState });
+  assert.equal(f.state().checkpoint.afterEvent.expression_urge, expected.expression_urge);
+  assert.equal(f.state().checkpoint.afterEvent.valence, expected.valence);
   assert.deepEqual(f.state().checkpoint.anchor.deliveredClueIds, ['own']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
   assert.deepEqual(f.faults, []);
 });
 
-test('revoking memory permission hides an unconsumed thought from moodNotice and thoughtContext', async t => {
+test('chat carries only an unconsumed thought and revoking its memory permission hides it', async t => {
   const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 1 }, voice]);
   await f.tick();
-  assert.ok(f.world.moodNotice('chat').text.includes(voice.summary));
+  const chat = f.world.moodNotice('chat');
+  assert.ok(chat.text.includes(voice.summary));
+  assert.doesNotMatch(chat.text, /【此刻心境】|PRIVATE-REFLECTION/);
   f.revoke();
-  assert.equal(f.world.thoughtContext('chat'), undefined);
+  assert.equal(f.world.moodNotice('chat'), undefined);
   assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
   assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
 });
@@ -248,6 +299,7 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   assert.equal(f.sends.length, 1);
   assert.equal(f.vectors.length, 1);
   assert.equal(f.state().terminal[0].status, 'silent');
+  assert.equal(f.state().policyState?.unansweredProactiveCount ?? 0, 0);
   assert.equal(f.state().waitingSince, undefined);
   assert.deepEqual(f.faults, []);
 });
@@ -272,6 +324,23 @@ test('unknown memory ordinal and public reply are rejected before any embedding'
   await f.tick(); await f.tick();
   assert.deepEqual(f.faults, ['reflection']);
   assert.equal(f.vectors.length + f.sends.length + f.reads.length, 0);
+});
+
+test('the first action after a neutral exchange depends on whether an answer is expected', () => {
+  const firstAction = type => {
+    const { engine } = createCfcSdk();
+    engine.onEvent({ type, ts, pulse_v: 0, pulse_a: 0 });
+    for (let minute = 1; minute <= 180; minute++) {
+      const at = formatLocalTime(new Date(Date.parse(ts) + minute * 60_000), 'Asia/Shanghai');
+      const point = engine.probe(at);
+      if (point.action !== 'none') return point;
+    }
+    assert.fail('expected a spontaneous action during three hours of quiet');
+  };
+  const quiet = firstAction('partner_reply');
+  assert.equal(quiet.action, 'reflection');
+  assert.equal(quiet.mood_label, 'calm');
+  assert.equal(firstAction('self_emotional_hook').action, 'followup');
 });
 
 test('time alone may awaken reflection, never expression, and existing priority gates still apply', () => {

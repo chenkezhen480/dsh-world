@@ -80,7 +80,7 @@ function wishText(probe: Probe) {
   return probe.action === 'followup' ? '再说一句。' : '聊起这件事。';
 }
 
-// Called only after the host has admitted the turn. A passive chat can never be upgraded here.
+// The 'chat' rendering is retained for comparison replays. Live private chat uses renderThoughts only.
 export function renderMood(probe: Probe, context: MoodContext): string {
   const { moment, afterEvent, now } = context;
   const proactive = moment.kind !== 'chat' && moment.kind !== 'alarm';

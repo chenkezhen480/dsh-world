@@ -6,6 +6,8 @@
  * with ZERO leaked decay formulas in input.
  */
 
+import { expressionAfterOutreach, type CfcPolicyState } from './policy.ts';
+
 export interface VACfCWeightsV3 {
   version: string;
   input_dim: number;
@@ -169,6 +171,7 @@ export const MIN_CFC_THRESHOLD = 0.05;
 export const MAX_CFC_THRESHOLD = 0.95;
 export interface CfcThresholds { followup?: number; recall?: number; expression?: number }
 export interface ProbeContext {
+  policyState?: CfcPolicyState;
   expressed?: string;
   waiting?: boolean;
   considered?: boolean;
@@ -583,7 +586,8 @@ export class VACfCEngineV3TS {
       hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
       waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
     );
-    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
+    const { v, a, uExpr: rawExpression, uRefl } = this.stepNet(feat, this.h, dtHours);
+    const uExpr = expressionAfterOutreach(rawExpression, ctx?.policyState);
     const r4 = (x: number) => Math.round(x * 10000) / 10000;
     const base = {
       valence: r4(v),

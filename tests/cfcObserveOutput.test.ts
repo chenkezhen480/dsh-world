@@ -59,7 +59,11 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   ctx.tools.register(defineTool({
     name: 'check_note', description: 'test', parameters: {},
     output: { schema: { type: 'string' }, render: (_a, v) => content(v) },
-    execute: async () => { toolRuns++; return '笔记里写着明天降温'; },
+    execute: async () => {
+      toolRuns++;
+      agent.steer(native('最近我心里有点烦，等会要去忙了。'));
+      return '笔记里写着明天降温';
+    },
   }));
 
   const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
@@ -109,8 +113,13 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   await waitFor(() => vectors.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
   assert.equal(toolRuns, 1);
   assert.equal(publicReqs.length, 2);
+  for (const req of publicReqs) {
+    assert.ok(!req.messages.some(m => m.source?.kind === 'dsh-world-cfc-mood'));
+    assert.doesNotMatch(JSON.stringify(req.messages), /【此刻心境】/);
+  }
   assert.equal(privateReqs.length, 1);
   assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
+  assert.equal(vectors[0]!.prev, '帮我看看明天天气笔记 最近我心里有点烦，等会要去忙了。');
   assert.equal(vectors[0]!.curr, innerSecret);
 
   const rawState = readFileSync(stateFile, 'utf8');
@@ -127,6 +136,48 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
+});
+
+test('the private observer distinguishes her feeling from the partner’s and sees how long messages end', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-obs-ending-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const privateReqs: GenerateOptions[] = [];
+  const { ctx } = await hostFixture(t, async function* (request) {
+    privateReqs.push(request);
+    yield* textResponse(JSON.stringify({ innerVoice: '我有点心疼，想让他安心休息。', expectsReply: false }));
+  });
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const vectors: string[] = [];
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, alarm: () => ({}), fault: assert.fail,
+    role: { modelPath: 'test', embedding: () => ({
+      async embedPair(prev) { vectors.push(prev); return Array(128).fill(.01); }, close() {},
+    }) },
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, spent() {},
+    }),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+  const middle = '🌟'.repeat(480);
+  cfc.partnerArrived();
+  cfc.observeOutput({ kind: 'chat', triggerText: '我今天很难过。' + middle + '先去睡了。',
+    replyText: '还想说说吗？' + middle + '不用回了，晚安。' });
+  await waitFor(() => vectors.length === 1);
+  const messages = JSON.stringify(privateReqs[0]!.messages);
+  assert.match(messages, /对方刚才说：我今天很难过。.*先去睡了。/u);
+  assert.match(messages, /我刚刚回复：还想说说吗？.*不用回了，晚安。/u);
+  assert.ok(!messages.includes(middle));
+  assert.equal([...vectors[0]!].length, 400);
+  assert.ok(vectors[0]!.endsWith('先去睡了。'));
+  assert.match(messages, /对方的感受/u);
+  assert.match(messages, /收尾/u);
+  const state = JSON.parse(readFileSync(join(worldDir, 'cfc', 'state.json'), 'utf8'));
+  assert.equal(state.waitingSince, undefined);
+  assert.equal(state.checkpoint.anchor.unansweredHookActive, false);
 });
 
 test('alarm wake keeps all tools and produces private innerVoice + schedule_reminder pulse without setting waitingSince', async t => {

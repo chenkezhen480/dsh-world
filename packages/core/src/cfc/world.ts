@@ -16,7 +16,7 @@ import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
 import { privateJson } from './privateOutput.ts';
 import { createCfcRoleRuntime } from './roleRuntime.ts';
 import { createCfcSdk } from './sdk.ts';
-import { parseRole, type Turn } from './turn.ts';
+import { parseRole, replyExpectationInstruction, type Turn } from './turn.ts';
 
 type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
 type CfcOutlet = {
@@ -53,7 +53,16 @@ type Active = { attempt: Reservation; room: RoomWake };
 type RoomInput = { homeSessionId: string; turn: number; userText?: string; triggerId?: string; current(): boolean };
 export interface OutputObservation { kind: 'chat' | 'alarm'; triggerText: string; replyText: string }
 
-const clipText = (text: string, max: number) => [...text.replace(/\s+/gu, ' ').trim()].slice(0, max).join('');
+// The closing sentence can qualify or withdraw a request made at the start.
+function observationText(text: string) {
+  const limit = 400;
+  const clean = text.replace(/\s+/gu, ' ').trim();
+  const chars = [...clean];
+  if (chars.length <= limit) return clean;
+  const head = Math.floor(limit / 2);
+  const tail = limit - head - 1;
+  return chars.slice(0, head).join('') + '…' + chars.slice(-tail).join('');
+}
 const chatObserveSchema = {
   type: 'object', additionalProperties: false, required: ['innerVoice', 'expectsReply'],
   properties: {
@@ -68,7 +77,7 @@ const alarmObserveSchema = {
 const chatObserveInstruction = [
   '我刚结束一轮对话，现在只用 JSON 记录此刻真实感受，不向对方说话。',
   'innerVoice 是我此刻第一人称的简短感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
-  'expectsReply 表示我发完这句话后是否真的在等对方接话（引用或反问里的问号不代表在等回应）。',
+  replyExpectationInstruction,
   '只输出 innerVoice 和 expectsReply 两个字段。',
 ].join('\n');
 const alarmObserveInstruction = [
@@ -180,6 +189,7 @@ export function createWorldCfc(options: Options) {
     const clock = createWorldClock({
       worldId: options.worldId, weightsId, engine, tickMs: 1000, now, alarm: options.alarm,
       load: ledger.loadCheckpoint, save: ledger.saveCheckpoint,
+      policyState: ledger.policyState,
       timers: { set: (fn, ms) => setTimeout(fn, ms).unref(), clear: id => clearTimeout(id as NodeJS.Timeout) },
       claim(point, signal) { return claim(point, signal); },
       fault: () => options.fault('clock'),
@@ -223,8 +233,8 @@ export function createWorldCfc(options: Options) {
     function observeOutput(input: OutputObservation): boolean {
       const room = role ? options.reflection?.() : undefined;
       if (!role || !room || owner.aborted) return false;
-      const trigger = clipText(input.triggerText, 400);
-      const reply = clipText(input.replyText, 400);
+      const trigger = observationText(input.triggerText);
+      const reply = observationText(input.replyText);
       if (!reply) return false;
       thinking?.abort();
       observing?.abort();
@@ -521,7 +531,9 @@ export function createWorldCfc(options: Options) {
       if (!run || options.observeOnly) return;
       try {
         const pending = run.pendingThoughtBlock();
-        const mood = options.moodPrompt
+        // Private chat only carries an independently formed thought. A label after
+        // the partner's words can be mistaken for a description of the partner.
+        const mood = kind === 'alarm' && options.moodPrompt
           ? renderMood(run.clock.sample(), { now: Date.parse(now()), moment: { kind }, afterEvent: run.clock.snapshot().afterEvent })
           : undefined;
         const text = [pending?.text, mood].filter(Boolean).join('\n\n');
@@ -531,23 +543,6 @@ export function createWorldCfc(options: Options) {
           text,
           ...(pending ? { consume: () => { try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); } } } : {}),
         };
-      } catch { options.fault('sample'); }
-    },
-    thoughtContext(kind: 'alarm' | 'chat' | 'active') {
-      if (!run || options.observeOnly) return;
-      try {
-        const recent = run.pendingThoughtBlock()?.text;
-        if (kind !== 'alarm' || !options.moodPrompt) return recent;
-        const point = run.clock.sample();
-        const mood = renderMood(point, { now: Date.parse(point.ts), moment: { kind: 'alarm' }, afterEvent: run.clock.snapshot().afterEvent });
-        return [recent, mood].filter(Boolean).join('\n\n');
-      } catch { options.fault('sample'); }
-    },
-    chatMood() {
-      if (!run || options.observeOnly || !options.moodPrompt) return;
-      try {
-        const point = run.clock.sample();
-        return renderMood(point, { now: Date.parse(point.ts), moment: { kind: 'chat' }, afterEvent: run.clock.snapshot().afterEvent });
       } catch { options.fault('sample'); }
     },
     roomEvent(session: string, event: SessionEvent) {

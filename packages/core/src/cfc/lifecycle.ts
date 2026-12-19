@@ -1,4 +1,5 @@
 import type { AffectEventV3, AffectProbeResultV3, CfcState, VACfCEngineV3TS } from './engine.ts';
+import type { CfcPolicyState } from './policy.ts';
 
 export type Point = Readonly<AffectProbeResultV3 & { ts: string }>;
 export type ActivePoint = Point & { action: 'followup' | 'recall' | 'expression' };
@@ -35,6 +36,7 @@ interface Options {
   claim(point: ActivePoint, signal: AbortSignal): boolean;
   fault(error: unknown): void;
   observe?(point: Point, signal: AbortSignal): void;
+  policyState?(): CfcPolicyState;
   reflection?: {
     expressed(): string | undefined;
     waiting(): boolean;
@@ -69,9 +71,11 @@ export function createWorldClock(options: Options) {
     if (lastTs && time < epoch(lastTs)) throw new RangeError('事件时间不能倒退');
     const { running } = options.alarm();
     const policy = options.reflection;
-    return Object.freeze({ ts, ...engine.probe(ts, undefined, undefined, running,
-      policy && { expressed: policy.expressed(), waiting: policy.waiting(),
-        considered: !!considered, deferred, canRead: policy.canRead }) });
+    return Object.freeze({ ts, ...engine.probe(ts, undefined, undefined, running, {
+      policyState: options.policyState?.(),
+      ...(policy && { expressed: policy.expressed(), waiting: policy.waiting(),
+        considered: !!considered, deferred, canRead: policy.canRead }),
+    }) });
   }
 
   function save(stoppedAt?: Point) {
