@@ -16,7 +16,7 @@
 
 </div>
 
-装上以后，她会记得你们在每个窗口里说过的话；有一个自己的家，自己定闹钟、安排日程、在安静的间隙自主回想旧事与心境变化，想你了会主动来找你；每天晚上回顾一天，写日记、整理认识页，也改写一份关于自己的自述。她还能接入微信和 QQ，用自己的浏览器摸索网站，经你允许使用你的电脑，住在三渲二的小屋里。所有开关都在左侧边栏的「World 控制台」（DSH 0.2.x 仍在设置页），由你掌握。
+装上以后，她会记得你们在每个窗口里说过的话；有一个自己的家，自己定闹钟、安排日程、在安静的间隙自主回想旧事与心境变化，想你了会主动来找你；每天晚上回顾一天，写日记、整理认识页，也改写一份关于自己的自述。她还能接入微信、QQ 和 Telegram，用自己的浏览器摸索网站，经你允许使用你的电脑，住在三渲二的小屋里。所有开关都在左侧边栏的「World 控制台」（DSH 0.2.x 仍在设置页），由你掌握。
 
 插件只使用 DSH 原本开放的扩展接口，不改宿主的一行代码。
 
@@ -159,6 +159,7 @@ flowchart TD
 | 渠道 / 模块 | 能力简介 | 平台与说明 |
 |---|---|---|
 | 💬 **QQ（原生 OneBot v11）** | 内置原生 OneBot v11 WebSocket 客户端，直连 NapCat、Lagrange、LLOneBot、SnowLuma 等任意兼容实现，零外部私有 SDK。支持私聊/群聊、白名单与备注、静默时段、关键词唤醒、连发聚合、语音转写、引用、图片/表情/语音/视频/群文件/收藏表情与空间说说。 | 全平台；在控制台「QQ」页配置。见 [INSTALL.md](INSTALL.md) 与 [NOTES · QQ](NOTES.md#qq) |
+| ✈️ **Telegram（Bot API 长轮询）** | 原生 Telegram Bot API 通道（不经过 `@xmanrui/dsh-im`）：私聊 / 群聊 / 频道帖、白名单、四类群触发（@ / text_mention / 回复她 / 关键词）、引用与引用图、论坛话题、图片 / 文件 / 语音 / 视频 / 贴纸 / 相册、多气泡，7 个 `telegram_*` 工具与未读「别处的动静」。 | 全平台；在控制台「Telegram」页看状态。见 [Telegram 模块](src/ecosystem/telegram/README.md) |
 | 🟢 **微信（Windows 原生）** | 自带 Windows 适配器与原生发送引擎，支持私聊实时插话（不需等当前轮结束）、`wechat_history` 主动翻群、`wechat_send` 发文字/图片/表情；普通对话不会自动外发。 | Windows 特定版本，需准备适配器 Python 环境，存在账号风险。见 [微信模块](src/ecosystem/wechat/windows/README.md) |
 | 🌐 **她的浏览器（Edge）** | 独立 Edge 实例与独立账号，不碰你的扩展、书签与自动填充。用 `page_*` 原语自主摸索网站并把走通的步骤存成操作（`procedures/<分类>/<名字>.json`），下次 `procedure_run` 直接回放；标 `onAlarm` 的操作可在闹钟前自动执行。 | 见 [她的浏览器](src/ecosystem/computer/README.md) |
 | 🖥️ **她用电脑（桌面控制）** | 可不依赖浏览器独立开启。检测到 DSH 开启官方「电脑使用」（Windows/macOS）时自动协同增强并保持人设/家会话隔离；未开启时无缝回退至内置控制——Windows 支持后台（不抢焦点）与前台（柔光边 + 双按 Esc 急停）；Linux 支持 KDE Plasma 6 + Wayland 轻量静态 Go 助手（`amd64`/`arm64`）。 | 支持点击/拖拽/滑动/输入/录帧回看与保存操作。见 [NOTES · 她用电脑](NOTES.md#她用电脑) |
@@ -251,7 +252,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 - **VA-CfC**：总开关、隐私告知确认、共享本地环境一键「安装环境 / 重新检查 / 卸载服务」、思考与表达阈值调节（默认 `0.45`）。
 - **人设 / 世界提示词**：分层人设编辑与实时预览；自定义世界提示词及 `我.md` / `认识目录` 注入字数上限。
 - **记录 / 档案 / 相册**：活动日志、日记与压缩记录；按发言方（用户/助手）与关键词分页检索归档原文；查看 `keep_photo` 收藏的照片（点开才加载，不占上下文）。
-- **小屋 / QQ / 微信 / 我的电脑 / 信箱 / 手机端**：各自独立的配置、接入指引与状态页面。
+- **小屋 / QQ / 微信 / Telegram / 我的电脑 / 信箱 / 手机端**：各自独立的配置、接入指引与状态页面。
 - **＋ 新增世界**：可视化创建并切换多个独立世界。
 
 <details>
@@ -270,7 +271,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 <summary><b>归档范围与注入范围</b></summary>
 
 - **归档范围**：默认 `workspace`，归档家所在工作区的普通会话（含独立微信群会话）；`home` 仅归档当前家会话。切换范围后重启生效，启动时分页回扫并按消息实际时间重选最新轮数，旧归档保留不删。
-- **注入范围**：世界记忆、世界提示词、世界线工具和微信 / QQ 通道仅进入世界工作区内匹配预设的普通会话，不越界影响其他工作区。
+- **注入范围**：世界记忆、世界提示词、世界线工具和微信 / QQ / Telegram 通道仅进入世界工作区内匹配预设的普通会话，不越界影响其他工作区。
 
 对世界工作区以外的会话，唯一可能生效的是「只留对话的压缩」。详见 [注意事项](NOTES.md#对世界工作区以外的影响)。
 
@@ -318,9 +319,24 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
       groupKeywords: []          # groupTrigger: mention 时算「在叫她」的词
       mutedUntil: ''             # 静默到这个时间（ISO）：只收不回，到点自己醒
       bindHomeSession: owner     # owner：主人私聊用家会话、群各自独立；all：都用；none：各建一个
+    telegram:                    # Telegram Bot API 通道（默认关）
+      enabled: false             # 允许层：true 才可能在控制台打开
+      botToken: ''               # @BotFather 给的 bot token
+      allowUsers: []             # 允许私聊她的 Telegram 用户 id（空 = 谁都不收）
+      ownerTelegramId: ''        # 你的 Telegram 用户 id（partnerAccounts / 主动推送）
+      allowGroups: []            # 允许的群 / 超级群 / 频道 id
+      autoReply: true
+      forwardOwn: true
+      contextMessages: 6
+      batchQuietMs: 10000
+      groupTrigger: mention      # mention：@ / text_mention / 回复她 / 关键词才接；all：每句都接
+      groupTriggers: {}          # 每组自己的规矩：{ '-100123': all }
+      groupKeywords: []
+      mutedUntil: ''
+      bindHomeSession: owner     # owner / all / none
 ```
 
-微信、QQ、浏览器、电脑控制、信箱与 VA-CfC 开关均保存在 `world.json`，以世界控制台状态为准。
+微信、QQ、Telegram、浏览器、电脑控制、信箱与 VA-CfC 开关均保存在 `world.json`，以世界控制台状态为准。
 
 <details>
 <summary><b>多个世界</b></summary>
@@ -397,7 +413,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 | `world.json`、`life.json` | 世界运行状态、预算/记忆/归档/模块与 VA-CfC 开关阈值；生活线家会话、闹钟、回顾与今日花费 |
 | `activity/`、`photos/album.sqlite`、`stickers/` | 工具活动记录、收藏相册与表情库 |
 | `browser/`、`procedures/` | 她的独立 Edge 配置与学会的网页/桌面操作 |
-| `wechat.json`、`wechat-outbox.sqlite`、`qq-native.json` | 微信与 QQ 通道本地配置与发送队列（含令牌，勿公开） |
+| `wechat.json`、`wechat-outbox.sqlite`、`qq-native.json`、`telegram.json` | 微信、QQ 与 Telegram 通道本地配置与发送队列（含令牌，勿公开） |
 | `../.senses/cfc/`（跨世界共享） | 默认只安装 `weights/v4.1.0/`。本地 Qwen 模式还会安装 `venv/`、`models/Qwen3-Embedding-0.6B/` 与独立 `uv` |
 
 备份时建议先退出 DSH，打包整个 `<DSH_HOME>/worlds/<worldId>/` 即可（若要保留历史图片请一并备份 `<DSH_HOME>/attachments/`，见 [NOTES · 图片](NOTES.md#图片)）。
@@ -429,7 +445,7 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 
 - [默认就会发生的事](NOTES.md#默认就会发生的事)：装上、升级之后不用你做什么就会发生的。
 - [安装与升级](NOTES.md#安装与升级) · [人设与提示词](NOTES.md#人设与提示词) · [压缩与记忆](NOTES.md#压缩与记忆) · [她每一步看到的上下文](NOTES.md#她每一步看到的上下文)
-- [世界范围与会话](NOTES.md#世界范围与会话) · [她用电脑](NOTES.md#她用电脑) · [图片](NOTES.md#图片) · [微信](NOTES.md#微信) · [QQ](NOTES.md#qq)
+- [世界范围与会话](NOTES.md#世界范围与会话) · [她用电脑](NOTES.md#她用电脑) · [图片](NOTES.md#图片) · [微信](NOTES.md#微信) · [QQ](NOTES.md#qq) · [Telegram](NOTES.md#telegram)
 
 ## 参与贡献
 
