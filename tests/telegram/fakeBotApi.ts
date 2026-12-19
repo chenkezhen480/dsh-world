@@ -215,7 +215,7 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
 
       if (method === 'getChatAdministrators') {
         respondJson(res, 200, { ok: true, result: [
-          { status: 'creator', user: { id: 42, is_bot: false, first_name: 'Camden', username: 'camden' } },
+          { status: 'creator', user: { id: 42, is_bot: false, first_name: 'Alice', username: 'camden' } },
           { status: 'administrator', user: { id: 99, is_bot: false, first_name: 'Admin', username: 'admin_user' } },
         ] });
         return;

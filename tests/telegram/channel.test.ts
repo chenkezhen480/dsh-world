@@ -13,7 +13,7 @@ import { hostFixture, textResponse } from '../hostFixture.ts';
 
 const identity = speakerIdentity({
   channel: 'telegram', accountId: '999', conversationType: 'private', conversationId: '42',
-  speakerId: 'telegram:42', speakerName: 'Camden', conversationName: 'Camden',
+  speakerId: 'telegram:42', speakerName: 'Alice', conversationName: 'Alice',
 });
 
 function telegramHost(ctx: Context, root: string) {
@@ -58,7 +58,7 @@ test('Telegram 会话：同一 identity 两次 open 同 session；store.channelS
   assert.equal(fixture.created(), 1, '同一会话只建一次 session');
   assert.equal(binds, 1, 'bindChannelSession 只调一次');
   assert.equal(store.channelSession(conversationKey(identity)), a.id);
-  assert.match(fixture.titles.at(-1)!, /telegram.*Camden/i, '标题沿用 channelSessions 的映射（显示名 M5 再改）');
+  assert.match(fixture.titles.at(-1)!, /telegram.*Alice/i, '标题沿用 channelSessions 的映射（显示名 M5 再改）');
 
   const reopened = createTelegramChannel({
     ctx, host: fixture.host, store: storeView, roomDir: root, roomTitle: '鲸鲸的房间', agentPreset: 'test',

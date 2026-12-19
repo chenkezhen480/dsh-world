@@ -18,7 +18,7 @@ function textOf(message: GenerateOptions['messages'][number]): string {
 
 const privateIdentity = speakerIdentity({
   channel: 'telegram', accountId: '999', conversationType: 'private', conversationId: '42',
-  speakerId: 'telegram:42', speakerName: 'Camden',
+  speakerId: 'telegram:42', speakerName: 'Alice',
 });
 const groupIdentity = speakerIdentity({
   channel: 'telegram', accountId: '999', conversationType: 'group', conversationId: '-100123',

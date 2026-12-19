@@ -113,7 +113,7 @@ telegram:
 ## 验证范围
 
 - 离线测试：`tests/telegram/*`，用 `node:http` 的假 Bot API server（getMe / getUpdates / 发送族 / getFile / `/file/bot<token>/<path>` 下载）。覆盖身份、拆条、offset、状态、媒体、白名单、群触发、引用、话题、控制台、工具。
-- 验收门不跑真实 bot。真实 bot 验证要单独授权：用 Camden 在 BotFather 新建的测试 bot（**禁止 `@Kaki_DSH_bot`**）、独立测试 profile / 世界；同一 bot 同时只能一个 `getUpdates` 消费者。
+- 验收门不跑真实 bot。真实 bot 验证要单独授权：由测试者用 BotFather 新建的 Test Bot、独立测试 profile / 世界；同一 bot 同时只能一个 `getUpdates` 消费者，不要复用已有的 bot。
 - 真实 DSH_HOME 测试世界实例留 M6 / 授权后做。
 
 ## 平台风险

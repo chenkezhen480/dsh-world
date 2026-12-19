@@ -12,8 +12,8 @@ function privateUpdate(updateId: number, messageId: number, text: string): Teleg
   const message: TelegramMessage = {
     message_id: messageId,
     date: 1_700_000_000 + updateId,
-    chat: { id: 42, type: 'private', first_name: 'Camden' },
-    from: { id: 42, is_bot: false, first_name: 'Camden' },
+    chat: { id: 42, type: 'private', first_name: 'Alice' },
+    from: { id: 42, is_bot: false, first_name: 'Alice' },
     text,
   };
   return { update_id: updateId, message };

@@ -15,7 +15,7 @@ test('Telegram 显示名：appName / chatLabel / 会话标题（Telegram · 名�
   assert.equal(appName('telegram'), 'Telegram');
   assert.equal(appName('wechat'), '微信');
   assert.equal(chatLabel('telegram', 'group', '测试群'), 'Telegram群「测试群」');
-  assert.equal(chatLabel('telegram', 'private', 'Camden'), 'Telegram「Camden」');
+  assert.equal(chatLabel('telegram', 'private', 'Alice'), 'Telegram「Alice」');
 
   const titles: string[] = [];
   const ctx = { on: () => () => {} } as never;

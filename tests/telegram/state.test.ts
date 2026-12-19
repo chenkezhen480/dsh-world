@@ -28,14 +28,14 @@ test('缺失文件 → 空状态；保存后读回 offset / 计数 / recentIds /
   state.bump('sent', 2);
   assert.equal(state.remember('update:1'), true);
   assert.equal(state.remember('update:1'), false);
-  state.setOverride('-100', { groupTrigger: 'all', groupKeywords: ['Kaki'] });
+  state.setOverride('-100', { groupTrigger: 'all', groupKeywords: ['小助手'] });
   state.save();
 
   const reloaded = openTelegramState(file);
   assert.equal(reloaded.data.offset, 123);
   assert.deepEqual(reloaded.data.counters, { received: 1, sent: 2, ignored: 0, errors: 0 });
   assert.deepEqual(reloaded.data.recentIds, ['update:1']);
-  assert.deepEqual(reloaded.data.overrides['-100'], { groupTrigger: 'all', groupKeywords: ['Kaki'] });
+  assert.deepEqual(reloaded.data.overrides['-100'], { groupTrigger: 'all', groupKeywords: ['小助手'] });
   reloaded.deleteOverride('-100');
   assert.equal(reloaded.getOverride('-100'), undefined);
   assert.throws(() => reloaded.setOffset(-1), RangeError);

@@ -26,8 +26,8 @@ function photo(id: string, width = 1, height = 1, fileSize?: number): TelegramPh
 function msg(over: Partial<TelegramMessage> = {}): TelegramMessage {
   return {
     message_id: 1, date: 1_700_000_000,
-    chat: { id: 42, type: 'private', first_name: 'Camden' },
-    from: { id: 42, is_bot: false, first_name: 'Camden' },
+    chat: { id: 42, type: 'private', first_name: 'Alice' },
+    from: { id: 42, is_bot: false, first_name: 'Alice' },
     ...over,
   };
 }
@@ -176,7 +176,7 @@ test('引用图 §10.4：成功 image block（当前图在前、引用图在后�
   const both = await media.admit(msg({
     message_id: 40,
     photo: [photo('OWN', 10, 10, PNG.length)],
-    reply_to_message: { message_id: 39, date: 1_699_999_999, chat: { id: 42, type: 'private', first_name: 'Camden' }, photo: [photo('QUOTE', 20, 20, PNG.length)] },
+    reply_to_message: { message_id: 39, date: 1_699_999_999, chat: { id: 42, type: 'private', first_name: 'Alice' }, photo: [photo('QUOTE', 20, 20, PNG.length)] },
   }));
   const imageBlocks = both.blocks.filter(block => block.type === 'image');
   assert.equal(imageBlocks.length, 2, '当前图 + 引用图 各自独立块');
@@ -188,13 +188,13 @@ test('引用图 §10.4：成功 image block（当前图在前、引用图在后�
   const quoteOnly = await media.admit(msg({
     message_id: 41,
     text: '这是什么',
-    reply_to_message: { message_id: 38, date: 1_699_999_998, chat: { id: 42, type: 'private', first_name: 'Camden' }, photo: [photo('QUOTE', 20, 20, PNG.length)] },
+    reply_to_message: { message_id: 38, date: 1_699_999_998, chat: { id: 42, type: 'private', first_name: 'Alice' }, photo: [photo('QUOTE', 20, 20, PNG.length)] },
   }));
   assert.equal(quoteOnly.blocks.filter(block => block.type === 'image').length, 1);
 
   const failed = await media.admit(msg({
     message_id: 42,
-    reply_to_message: { message_id: 37, date: 1_699_999_997, chat: { id: 42, type: 'private', first_name: 'Camden' }, photo: [photo('QUOTE', 20, 20, TELEGRAM_DOWNLOAD_LIMIT + 1)] },
+    reply_to_message: { message_id: 37, date: 1_699_999_997, chat: { id: 42, type: 'private', first_name: 'Alice' }, photo: [photo('QUOTE', 20, 20, TELEGRAM_DOWNLOAD_LIMIT + 1)] },
   }));
   assert.ok(failed.blocks.some(block => block.type === 'text' && block.text === '[引用图片未能读取]'));
   assert.equal(failed.blocks.filter(block => block.type === 'image').length, 0);
@@ -202,7 +202,7 @@ test('引用图 §10.4：成功 image block（当前图在前、引用图在后�
   const stickerQuote = await media.admit(msg({
     message_id: 43,
     reply_to_message: {
-      message_id: 36, date: 1_699_999_996, chat: { id: 42, type: 'private', first_name: 'Camden' },
+      message_id: 36, date: 1_699_999_996, chat: { id: 42, type: 'private', first_name: 'Alice' },
       sticker: { file_id: 'SQ', file_unique_id: 'squ', type: 'regular', width: 1, height: 1, is_animated: false, is_video: false, emoji: '😀' },
     },
   }));

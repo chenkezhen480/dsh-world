@@ -44,8 +44,8 @@ test('四类触发：mention / text_mention / reply / keyword；普通消息不�
   });
   assert.deepEqual(shouldHandleGroupMessage(reply, settings()), { handle: true, reason: 'reply' });
 
-  assert.deepEqual(shouldHandleGroupMessage(message({ text: '我想找 Kaki 玩' }), settings({ groupKeywords: ['Kaki', ''] })),
-    { handle: true, reason: 'keyword', keyword: 'Kaki' });
+  assert.deepEqual(shouldHandleGroupMessage(message({ text: '我想找 小助手 玩' }), settings({ groupKeywords: ['小助手', ''] })),
+    { handle: true, reason: 'keyword', keyword: '小助手' });
 
   assert.deepEqual(shouldHandleGroupMessage(message(), settings()), { handle: false, reason: 'none' });
 });
@@ -89,7 +89,7 @@ test('groupTrigger 默认 mention、all 全接；groupTriggers 每群覆盖；te
   // state 的每群覆盖优先级最高：能翻回 all，也能整组换掉关键词
   assert.deepEqual(shouldHandleGroupMessage(message(), settings({ override: { groupTrigger: 'all' } })), { handle: true, reason: 'all' });
   assert.deepEqual(shouldHandleGroupMessage(message({ text: '暗号来了' }),
-    settings({ groupKeywords: ['Kaki'], override: { groupKeywords: ['暗号'] } })), { handle: true, reason: 'keyword', keyword: '暗号' });
+    settings({ groupKeywords: ['小助手'], override: { groupKeywords: ['暗号'] } })), { handle: true, reason: 'keyword', keyword: '暗号' });
   assert.deepEqual(groupKeywordsFor(settings({ override: { groupKeywords: ['暗号'] } })), ['暗号']);
 
   // 认不出的 groupTrigger 值当没写
