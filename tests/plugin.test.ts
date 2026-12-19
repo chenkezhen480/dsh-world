@@ -2161,7 +2161,7 @@ test('CfC observation follows the existing World console lifecycle without addin
   const { ctx, root, cleanup } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
-  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: { enabled: true, observeOnly: true, moodPrompt: true } });
+  const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: { experimental: true, enabled: true, observeOnly: true, moodPrompt: true } });
   cleanup.push(() => plugin.dispose());
   await plugin.await();
   await until(async () => routes.length === 4, 'the console route');
@@ -2206,7 +2206,7 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
     for await (const chunk of next()) { publicChunks.push(JSON.stringify(chunk)); yield chunk; }
   }, { prepend: true });
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
-    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true,
+    experimental: true, enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true,
     privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
     // Missing local model exercises the verified zero-pulse fallback, not a paid provider.
     embedding: { modelPath: join(root, 'missing-local-embedding') },
@@ -2248,7 +2248,7 @@ test('hot-disabling VA-CfC withdraws an already queued cfc trigger without calli
   isolateHome(t, root);
   const { routes } = provideLifeHost(ctx);
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
-    enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true, proactive: true,
+    experimental: true, enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true, proactive: true,
     privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
     embedding: { modelPath: join(root, 'missing-local-embedding') },
   } });

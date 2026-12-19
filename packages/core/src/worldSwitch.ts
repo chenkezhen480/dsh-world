@@ -14,13 +14,20 @@ export { DEFAULT_CFC_THRESHOLD, MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validCfcTh
 export interface CfcSwitchSettings {
   enabled: boolean;
   audited: boolean;
+  auditedRoutes: string[];
   recallThreshold: number;
   expressionThreshold: number;
   /** True once the console explicitly persisted enabled in world.json. */
   configuredOverride: boolean;
 }
 
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; recallThreshold?: number; expressionThreshold?: number } }
+export function cfcRouteKey(provider?: string, model?: string): string | undefined {
+  const p = provider?.trim();
+  const m = model?.trim();
+  return p && m ? `${p}/${m}` : undefined;
+}
+
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
@@ -90,13 +97,25 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
   };
   const cfcSettings = (): CfcSwitchSettings => {
     const storedCfc = settings.cfc;
+    const legacyRoute = configured.cfc?.privateRoute?.audited === true
+      ? cfcRouteKey(configured.cfc.privateRoute.provider, configured.cfc.privateRoute.model)
+      : undefined;
+    const auditedRoutes = storedCfc?.auditedRoutes
+      ? [...storedCfc.auditedRoutes]
+      : (legacyRoute ? [legacyRoute] : []);
     return {
       enabled: storedCfc?.enabled ?? (configured.cfc?.enabled === true),
       audited: storedCfc?.audited ?? (configured.cfc?.privateRoute?.audited === true),
+      auditedRoutes,
       recallThreshold: storedCfc?.recallThreshold ?? DEFAULT_CFC_THRESHOLD,
       expressionThreshold: storedCfc?.expressionThreshold ?? DEFAULT_CFC_THRESHOLD,
       configuredOverride: storedCfc?.enabled !== undefined,
     };
+  };
+  const isCfcRouteAudited = (provider?: string, model?: string): boolean => {
+    const key = cfcRouteKey(provider, model);
+    if (!key) return false;
+    return cfcSettings().auditedRoutes.includes(key);
   };
   const activeScope = settings.archiveScope ?? configuredScope;
   const memoryTurns = () => settings.memoryTurns ?? DEFAULT_MEMORY_TURNS;
@@ -269,11 +288,24 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       });
     },
     cfcSettings,
-    setCfcSettings(patch: { enabled?: boolean; audited?: boolean; recallThreshold?: number | null; expressionThreshold?: number | null }): CfcSwitchSettings {
+    isCfcRouteAudited,
+    setCfcSettings(patch: { enabled?: boolean; audited?: boolean; auditedRoute?: string; recallThreshold?: number | null; expressionThreshold?: number | null }): CfcSwitchSettings {
       const { cfc: oldCfc, ...rest } = settings;
       const next: NonNullable<WorldSettings['cfc']> = { ...oldCfc };
       if (patch.enabled !== undefined) next.enabled = patch.enabled;
       if (patch.audited !== undefined) next.audited = patch.audited;
+      if (patch.auditedRoute !== undefined) {
+        const route = patch.auditedRoute.trim();
+        const current = new Set(next.auditedRoutes ?? []);
+        if (route) {
+          if (patch.audited === false) current.delete(route);
+          else current.add(route);
+        }
+        if (current.size) next.auditedRoutes = [...current].slice(-32);
+        else delete next.auditedRoutes;
+      } else if (patch.audited === false) {
+        delete next.auditedRoutes;
+      }
       for (const key of ['recallThreshold', 'expressionThreshold'] as const) {
         const value = patch[key];
         if (value === undefined) continue;
@@ -294,6 +326,10 @@ function parseStoredCfc(raw: unknown): WorldSettings['cfc'] | undefined {
   const result: NonNullable<WorldSettings['cfc']> = {};
   if (typeof candidate.enabled === 'boolean') result.enabled = candidate.enabled;
   if (typeof candidate.audited === 'boolean') result.audited = candidate.audited;
+  if (Array.isArray(candidate.auditedRoutes)) {
+    const routes = [...new Set(candidate.auditedRoutes.filter((v): v is string => typeof v === 'string' && /^[^/\s]+\/\S+$/.test(v.trim())).map(v => v.trim()))].slice(-32);
+    if (routes.length) result.auditedRoutes = routes;
+  }
   if (validCfcThreshold(candidate.recallThreshold)) result.recallThreshold = candidate.recallThreshold;
   if (validCfcThreshold(candidate.expressionThreshold)) result.expressionThreshold = candidate.expressionThreshold;
   else if (validCfcThreshold(candidate.followupThreshold)) result.expressionThreshold = candidate.followupThreshold;

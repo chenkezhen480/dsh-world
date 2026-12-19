@@ -28,11 +28,11 @@ function harness(saved) {
   const arrive = () => ledger.partnerArrived(signal, () => { ledger.saveCheckpoint(checkpoint); return true; });
   return { ledger, signal, apply, arrive, events, knobs, disk: () => disk };
 }
-function prepare(h, channel = 'qq') {
-  const x = h.ledger.claim({ ...origin }, binding, h.signal);
+function prepare(h, channel = 'qq', response = visible, clueId = origin.clue_id) {
+  const x = h.ledger.claim({ ...origin, clue_id: clueId }, binding, h.signal);
   assert.ok(x);
-  const turn = { ...binding, worldId, revision: x.revision, kind: 'recall', clueId: 'allowed', triggerId: x.triggerId, origin: x.origin };
-  assert.equal(h.ledger.prepare(turn, visible, x.id), x.id);
+  const turn = { ...binding, worldId, revision: x.revision, kind: 'recall', clueId, triggerId: x.triggerId, origin: x.origin };
+  assert.equal(h.ledger.prepare(turn, response, x.id), x.id);
   const address = route(channel);
   assert.equal(h.ledger.beginDispatch(x.id, address, h.signal), true);
   return { id: x.id, ...address, status: 'sent', ts: actual };
@@ -87,10 +87,50 @@ test('crash recovery holds original id, and failed atomic write preserves both s
   assert.equal(next.events.length, 0);
   assert.equal(next.disk().checkpoint, undefined);
   assert.equal(next.disk().waitingSince, undefined);
-  assert.equal(next.disk().pending.length, 1);
+  assert.equal(next.disk().quarantined.length, 1);
   next.knobs.diskError = false;
   assert.equal(next.ledger.receive(ack, next.signal, next.apply), 'committed');
   assert.equal(next.events.length, 1);
+});
+
+test('loading a legacy counter drops the retired metadata without losing receipts or waiting state', () => {
+  const h = harness();
+  const ack = prepare(h, 'qq', { ...visible, expectsReply: false });
+  assert.equal(h.ledger.receive(ack, h.signal, h.apply), 'committed');
+  assert.equal(h.disk().waitingSince, undefined);
+  const second = prepare(h, 'wechat', visible, 'second');
+  assert.equal(h.ledger.receive(second, h.signal, h.apply), 'committed');
+  const failed = prepare(h, 'room', visible, 'third');
+  assert.equal(h.ledger.receive({ ...failed, status: 'failed' }, h.signal, h.apply), 'committed');
+  const saved = h.disk();
+  assert.equal(saved.waitingSince, actual);
+  assert.equal('policyState' in saved, false);
+  const next = harness({ ...saved, policyState: { unansweredProactiveCount: 10 } });
+  assert.equal(next.ledger.waitingSince(), actual);
+  assert.equal(next.ledger.receive(second, next.signal, next.apply), 'ignored');
+  next.knobs.diskError = true;
+  assert.throws(next.arrive, /rename/);
+  assert.equal(next.ledger.waitingSince(), actual);
+  next.knobs.diskError = false;
+  assert.ok(next.arrive());
+  assert.equal('policyState' in next.disk(), false);
+  assert.equal(next.disk().waitingSince, undefined);
+  assert.deepEqual(next.disk().terminal, saved.terminal);
+});
+
+test('the clock samples the new wait in the same transaction and sees the old wait after rollback', () => {
+  const h = harness();
+  const observe = waiting => h.ledger.recordObservation(h.signal, waiting, () => {
+    assert.equal(h.ledger.waitingSince(), waiting);
+    return h.apply({ ts });
+  });
+  assert.ok(observe(ts));
+  h.knobs.diskError = true;
+  assert.throws(() => observe(undefined), /rename/);
+  assert.equal(h.ledger.waitingSince(), ts);
+  h.knobs.diskError = false;
+  assert.ok(observe(undefined));
+  assert.equal(h.ledger.waitingSince(), undefined);
 });
 
 test('known receipt after stop is retained; stale real delivery cannot update newer mood', () => {

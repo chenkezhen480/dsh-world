@@ -68,12 +68,26 @@ export function foldQuietWakes(messages: readonly Message[]): readonly Message[]
     start = end;
     count = 0;
   };
+  const hasVisibleCfcReply = (fromIndex: number): boolean => {
+    for (let i = fromIndex + 1; i < messages.length; i++) {
+      const next = messages[i]!;
+      if (next.role === 'user') {
+        if (!isInjectedRuntimeMessage(next) || next.source.kind === 'dsh-world-life' || next.source.kind === 'dsh-world-cfc-trigger') break;
+        continue;
+      }
+      if (next.role === 'assistant' && visibleText(next.content).trim()) return true;
+    }
+    return false;
+  };
   for (const [index, message] of messages.entries()) {
     const { source } = message;
     if (message.role === 'user' && source.kind === 'dsh-world-life' && source.quietWake) {
       if (!count) finish(index);
       current = index;
       count++;
+    } else if (count && message.role === 'user' && source.kind === 'dsh-world-cfc-trigger') {
+      // Preserve real visible CfC proactive replies: end the preceding quiet-wake run right before this trigger.
+      if (hasVisibleCfcReply(index)) finish(index, true);
     } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && source.wakeClosing)) {
       const externalNews = source.kind === 'dsh-world-elsewhere' || source.kind === 'dsh-world-history-delta';
       if (!isInjectedRuntimeMessage(message) || externalNews) finish(index, !externalNews);
@@ -94,6 +108,8 @@ export function toolFreeMessages(messages: readonly Message[]): Message[] {
   const kept: Message[] = [];
   for (const message of messages) {
     if (message.role === 'tool') continue;
+    // Strip transient CfC mood/trigger prompt injections from compaction summarization input while keeping visible replies.
+    if (message.role === 'user' && (message.source.kind === 'dsh-world-cfc-mood' || message.source.kind === 'dsh-world-cfc-trigger')) continue;
     // A mid-history update (memory block, tool change) may only follow a user turn on DeepSeek Messages. A tool result was
     // that turn after a tool call; with it removed, such an update would sit between two replies and the request is refused.
     // What these updates carry is provided again after compaction, so the summary loses nothing.

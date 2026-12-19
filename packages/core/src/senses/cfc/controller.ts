@@ -1,9 +1,10 @@
+import { createInlineAffectScorer, type InlineScoringScale } from '../../cfc/inlineScorer.ts';
 import { moodLabelZh } from '../../cfc/mood.ts';
-import { createLockedDshPrivateHost, type CfcPrivateHost } from '../../cfc/privateOutput.ts';
-import { createWorldCfc, type WorldCfc } from '../../cfc/world.ts';
+import { createLockedDshPrivateHost, type CfcPrivateHost, type ReasoningPreset } from '../../cfc/privateOutput.ts';
+import { createWorldCfc, type CfcFaultSlot, type WorldCfc } from '../../cfc/world.ts';
 import type { Faults } from '../../faults.ts';
 import type { WorldConfig } from '../../types.ts';
-import type { createWorldSwitch } from '../../worldSwitch.ts';
+import { cfcRouteKey, type createWorldSwitch } from '../../worldSwitch.ts';
 import type { CfcEnvSnapshot, CfcInstaller } from './installer.ts';
 
 type WorldSwitch = ReturnType<typeof createWorldSwitch>;
@@ -21,16 +22,44 @@ export interface CfcLiveStateView {
 }
 
 export interface CfcSnapshotView {
+  experimental: boolean;
   enabled: boolean;
   running: boolean;
   audited: boolean;
+  routeAudited: boolean;
   available: boolean;
   reason?: string;
   recallThreshold: number;
   expressionThreshold: number;
+  envReady?: boolean;
   route?: { provider?: string; model?: string };
+  backend?: {
+    scorer: 'llm-inline' | 'local-qwen';
+    engine: 'va-cfc-v4';
+    preview: boolean;
+    diagnosticLog: boolean;
+    calibration?: InlineScoringScale;
+    reasoning?: { observe?: string; reflect?: string; proactive?: string };
+  };
+  health?: Partial<Record<CfcFaultSlot, string>>;
+  quarantined?: number;
+  dream?: { active: boolean; targets: number };
   state?: CfcLiveStateView;
   env: CfcEnvSnapshot;
+}
+
+export function resolveCfcBackend(cfg?: WorldConfig['cfc']) {
+  const hasExplicitLocalQwen = Boolean(cfg?.embedding?.modelPath || cfg?.scorer?.localQwen?.modelPath);
+  const scorerType: 'llm-inline' | 'local-qwen' = cfg?.scorer?.type ?? (hasExplicitLocalQwen ? 'local-qwen' : 'llm-inline');
+  const engineType: 'va-cfc-v4' = cfg?.engine?.type ?? 'va-cfc-v4';
+  const calibration: InlineScoringScale = cfg?.scorer?.calibration === 'numeric' ? 'numeric' : 'levels';
+  const reasoning: { observe?: ReasoningPreset; reflect?: ReasoningPreset; proactive?: ReasoningPreset } = {
+    observe: cfg?.llm?.reasoning?.observe ?? (scorerType === 'llm-inline' ? 'least' : undefined),
+    reflect: cfg?.llm?.reasoning?.reflect ?? (scorerType === 'llm-inline' ? 'low' : undefined),
+    proactive: cfg?.llm?.reasoning?.proactive ?? 'inherit',
+  };
+  const installerMode: 'full' | 'weights-only' = scorerType === 'local-qwen' ? 'full' : 'weights-only';
+  return { scorerType, engineType, calibration, reasoning, installerMode };
 }
 
 export function createWorldCfcController(deps: {
@@ -38,6 +67,7 @@ export function createWorldCfcController(deps: {
   worldDir: string;
   timeZone: string;
   hasLifeStore: boolean;
+  experimental?: boolean;
   bridge?: boolean;
   legacyConfig?: WorldConfig['cfc'];
   llm: unknown;
@@ -45,6 +75,7 @@ export function createWorldCfcController(deps: {
   installer: CfcInstaller;
   faults: Faults;
   homeRoute(): { provider?: string; model?: string } | undefined;
+  sleepWindow?: () => [string, string] | undefined;
   alarm: CfcOptions['alarm'];
   proactive?: CfcOptions['proactive'];
   reflection?: CfcOptions['reflection'];
@@ -53,9 +84,34 @@ export function createWorldCfcController(deps: {
   proof?: CfcOptions['proof'];
   onStateChange?(): void;
 }) {
+  const experimental = deps.experimental ?? (deps.legacyConfig?.experimental !== false);
   let active: WorldCfc | undefined;
   let activeHasRole = false;
+  let activeSignature = '';
+  let activeStarted = false;
   let lifeRunning = false;
+  const slotFaults = new Map<CfcFaultSlot, string>();
+
+  const syncFaults = () => {
+    const msgs = [...slotFaults.values()];
+    if (msgs.length) deps.faults.set('cfc', msgs.join('；'));
+    else deps.faults.clear('cfc');
+  };
+  const setSlotFault = (slot: CfcFaultSlot, message: string) => {
+    slotFaults.set(slot, message);
+    syncFaults();
+    deps.onStateChange?.();
+  };
+  const clearSlotFault = (slot?: CfcFaultSlot) => {
+    if (!slot) {
+      if (!slotFaults.size) return;
+      slotFaults.clear();
+    } else if (!slotFaults.delete(slot)) {
+      return;
+    }
+    syncFaults();
+    deps.onStateChange?.();
+  };
 
   const hasCustomLegacy = Boolean(
     deps.legacyConfig && (deps.legacyConfig.enabled === true || deps.legacyConfig.observeOnly === false
@@ -67,106 +123,241 @@ export function createWorldCfcController(deps: {
   const effectivePolicy = () => {
     const sw = deps.power.cfcSettings();
     const leg = isLegacyCustom() ? deps.legacyConfig : undefined;
+    const cfg = deps.legacyConfig;
+    const resolved = resolveCfcBackend(cfg);
     return {
-      enabled: sw.enabled,
+      experimental,
+      enabled: experimental && sw.enabled,
+      requestedEnabled: sw.enabled,
       audited: sw.audited,
-      observeOnly: leg ? leg.observeOnly !== false : false,
-      moodPrompt: leg ? leg.moodPrompt === true : true,
-      innerVoice: leg ? leg.innerVoice === true : true,
+      auditedRoutes: sw.auditedRoutes,
+      ...resolved,
+      observeContextTurns: cfg?.llm?.observeContextTurns,
+      observeOnly: leg ? leg.observeOnly !== false : (cfg?.observeOnly === true),
+      moodPrompt: leg ? leg.moodPrompt === true : (cfg?.moodPrompt !== false),
+      innerVoice: leg ? leg.innerVoice === true : (cfg?.innerVoice !== false),
+      diagnosticLog: cfg?.diagnosticLog !== false,
       finalOnly: leg?.privateRoute ? leg.privateRoute.finalOnly === true : true,
-      proactive: leg ? leg.proactive === true : true,
-      proactiveChannel: leg?.proactiveChannel ?? 'room',
-      dream: leg ? leg.dream?.enabled === true : true,
+      proactive: leg ? leg.proactive === true : (cfg?.proactive !== false),
+      proactiveChannel: cfg?.proactiveChannel ?? leg?.proactiveChannel ?? 'room',
+      dream: leg ? leg.dream?.enabled === true : (cfg?.dream?.enabled !== false),
       privateRoute: leg?.privateRoute,
-      legacyEmbedding: leg?.embedding,
+      legacyEmbedding: leg?.embedding ?? (cfg?.scorer?.localQwen?.modelPath ? {
+        modelPath: cfg.scorer.localQwen.modelPath,
+        ...(cfg.scorer.localQwen.pythonPath ? { pythonPath: cfg.scorer.localQwen.pythonPath } : {}),
+      } : undefined),
+      localQwen: cfg?.scorer?.localQwen,
+      weightsDir: cfg?.engine?.weightsDir,
+      unknownAckTimeoutMs: cfg?.policy?.unknownAckTimeoutMinutes ? cfg.policy.unknownAckTimeoutMinutes * 60_000 : undefined,
       recallThreshold: sw.recallThreshold,
       expressionThreshold: sw.expressionThreshold,
     };
+  };
+
+  const activeRoute = (p = effectivePolicy()): { provider?: string; model?: string } | undefined => {
+    if (p.privateRoute?.provider && p.privateRoute.model) {
+      return { provider: p.privateRoute.provider, model: p.privateRoute.model };
+    }
+    return deps.homeRoute();
+  };
+
+  const isRouteAudited = (route: { provider?: string; model?: string } | undefined, p = effectivePolicy()): boolean => {
+    if (!p.audited) return false;
+    const key = cfcRouteKey(route?.provider, route?.model);
+    if (!key) return false;
+    if (p.auditedRoutes.includes(key)) return true;
+    // Legacy single-route config (`privateRoute.audited: true`) authorizes ONLY its own explicit route.
+    const legacyKey = p.privateRoute?.audited ? cfcRouteKey(p.privateRoute.provider, p.privateRoute.model) : undefined;
+    if (legacyKey && legacyKey === key) return true;
+    // If world.json predates auditedRoutes (bare boolean only), require explicit route confirmation once route is known.
+    return false;
+  };
+
+  const envReadyFor = (p: ReturnType<typeof effectivePolicy>, env: CfcEnvSnapshot): boolean => {
+    if (p.scorerType === 'local-qwen') {
+      if (env.fullReady !== undefined) return env.fullReady;
+      return env.status === 'ready' && env.mode !== 'weights-only';
+    }
+    if (env.weightsReady !== undefined) return env.weightsReady;
+    return env.status === 'ready';
   };
 
   const baseHost = createLockedDshPrivateHost(deps.llm, (provider, model) => {
     if (!hostActive()) return false;
     const p = effectivePolicy();
     if (p.privateRoute?.provider && p.privateRoute.model) {
-      return provider === p.privateRoute.provider && model === p.privateRoute.model;
+      return provider === p.privateRoute.provider && model === p.privateRoute.model && isRouteAudited({ provider, model }, p);
     }
     const route = deps.homeRoute();
-    return Boolean(route?.provider && route.model && provider === route.provider && model === route.model);
+    return Boolean(route?.provider && route.model && provider === route.provider && model === route.model && isRouteAudited(route, p));
   }, { finalOnly: () => effectivePolicy().finalOnly });
 
+  const disabledReason = '配置已禁用 VA-CfC，移除 cfc.experimental 的 false 设置后即可在控制台管理';
   const availability = (): { available: boolean; reason?: string } => {
+    if (!experimental) return { available: false, reason: disabledReason };
     if (!deps.hasLifeStore) return { available: false, reason: 'CfC 需要已启用的生活线' };
     if (!baseHost) return { available: false, reason: '当前宿主不支持 CfC 私有输出边界' };
     return { available: true };
   };
 
+  const legacyBypassEnv = (p: ReturnType<typeof effectivePolicy>): boolean =>
+    isLegacyCustom() && !deps.legacyConfig?.scorer?.type;
+
   function resolvedRole(p: ReturnType<typeof effectivePolicy>, env: CfcEnvSnapshot) {
-    if (env.status === 'ready' && env.modelPath) return { modelPath: env.modelPath, pythonPath: env.pythonPath };
-    if (isLegacyCustom() && p.legacyEmbedding?.modelPath) return p.legacyEmbedding;
+    if (envReadyFor(p, env) && env.modelPath) {
+      return {
+        modelPath: env.modelPath,
+        pythonPath: env.pythonPath,
+        ...(p.localQwen?.device ? { device: p.localQwen.device } : {}),
+        ...(p.localQwen?.cpuDtype ? { cpuDtype: p.localQwen.cpuDtype } : {}),
+        ...(p.localQwen?.maxTokens ? { maxTokens: p.localQwen.maxTokens } : {}),
+        ...(p.localQwen?.idleTimeoutMinutes ? { idleTimeoutMinutes: p.localQwen.idleTimeoutMinutes } : {}),
+      };
+    }
+    if ((legacyBypassEnv(p) || envReadyFor(p, env)) && p.legacyEmbedding?.modelPath) {
+      return {
+        ...p.legacyEmbedding,
+        ...(p.localQwen?.device ? { device: p.localQwen.device } : {}),
+        ...(p.localQwen?.cpuDtype ? { cpuDtype: p.localQwen.cpuDtype } : {}),
+        ...(p.localQwen?.maxTokens ? { maxTokens: p.localQwen.maxTokens } : {}),
+        ...(p.localQwen?.idleTimeoutMinutes ? { idleTimeoutMinutes: p.localQwen.idleTimeoutMinutes } : {}),
+      };
+    }
     return undefined;
   }
 
   function hostActive(): boolean {
     const p = effectivePolicy();
+    if (!p.experimental || !activeStarted) return false;
     const env = deps.installer.snapshot();
     const avail = availability();
+    const route = activeRoute(p);
+    const routeOk = isRouteAudited(route, p);
     const checkingRunning = Boolean(active && activeHasRole && env.status === 'checking');
-    return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && p.audited && (checkingRunning || resolvedRole(p, env)));
+    const envOk = envReadyFor(p, env) || legacyBypassEnv(p);
+    const scorerReady = p.scorerType === 'llm-inline' ? envReadyFor(p, env) : Boolean(envOk && resolvedRole(p, env));
+    return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && routeOk && (checkingRunning || scorerReady));
   }
 
   function reconcile(running = lifeRunning): void {
     lifeRunning = running;
-    deps.faults.clear('cfc');
     deps.faults.clear('cfc-private');
     deps.faults.clear('cfc-proactive');
+    if (!experimental) {
+      active?.stop();
+      active = undefined;
+      activeHasRole = false;
+      activeStarted = false;
+      activeSignature = '';
+      clearSlotFault();
+      deps.onStateChange?.();
+      return;
+    }
     const p = effectivePolicy();
     const env = deps.installer.snapshot();
     const avail = availability();
-    const role = resolvedRole(p, env);
+    const role = p.scorerType === 'local-qwen' ? resolvedRole(p, env) : undefined;
+    const route = activeRoute(p);
+    const routeOk = isRouteAudited(route, p);
     const legacy = isLegacyCustom();
+    const bypassEnv = legacyBypassEnv(p);
+    const envReady = envReadyFor(p, env);
     // Keep already-active WorldCfc alive while recheck runs; only stop if verification finishes non-ready.
-    const checkingAlive = Boolean(active && env.status === 'checking');
+    const checkingAlive = Boolean(active && activeStarted && env.status === 'checking');
+    const scorerAvailable = p.scorerType === 'llm-inline' ? envReady : Boolean((envReady || bypassEnv) && role);
     const canStart = lifeRunning && p.enabled && deps.hasLifeStore
-      && (p.observeOnly || legacy || checkingAlive || (env.status === 'ready' && (!p.innerVoice || (p.audited && avail.available && Boolean(role)))));
+      && (p.observeOnly || bypassEnv || checkingAlive || (envReady && (!p.innerVoice || (routeOk && avail.available && scorerAvailable))));
     if (!canStart) {
       active?.stop();
       active = undefined;
       activeHasRole = false;
-      if (p.enabled && !avail.available && avail.reason) deps.faults.set('cfc', avail.reason);
-      else if (!legacy && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && env.status !== 'ready') {
-        deps.faults.set('cfc', env.error ? `VA-CfC 本地环境未就绪：${env.error}` : 'VA-CfC 本地环境未就绪');
+      activeStarted = false;
+      activeSignature = '';
+      clearSlotFault();
+      if (p.enabled && !avail.available && avail.reason) setSlotFault('start', avail.reason);
+      else if (p.enabled && !p.observeOnly && p.innerVoice && !routeOk && route?.provider && route?.model) {
+        setSlotFault('start', `模型路由已变更为 ${route.provider}/${route.model}，请在控制台重新勾选确认私有独白告知`);
+      } else if (!bypassEnv && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && !envReady) {
+        const label = p.scorerType === 'llm-inline' ? 'VA-CfC 动力学权重' : 'VA-CfC 本地环境';
+        setSlotFault('start', env.error ? `${label}未就绪：${env.error}` : `${label}未就绪`);
       }
       deps.onStateChange?.();
       return;
     }
-    const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && p.audited && avail.available && role);
+    const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && routeOk && avail.available && scorerAvailable);
     if (legacy && p.innerVoice && !legacyHostOk) {
-      deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、本地向量模型和支持的 DSH 版本。');
+      deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、就绪打分后端和支持的 DSH 版本。');
     }
     if (legacy && p.proactive && !(legacyHostOk && p.finalOnly)) {
       deps.faults.set('cfc-proactive', 'CfC 主动接话需要已审核的无工具模型出口。');
     }
-    if (active) {
+    const weightsDir = p.weightsDir || env.weightsDir;
+    const sleepWindow = deps.sleepWindow?.();
+    if (checkingAlive && active && activeStarted) {
       active.setThresholds({ recall: p.recallThreshold, expression: p.expressionThreshold });
+      if (sleepWindow) active.setSleepWindow(sleepWindow);
       deps.onStateChange?.();
       return;
     }
-    const startRole = !p.observeOnly && p.innerVoice && (!legacy || legacyHostOk) ? role : undefined;
-    active = createWorldCfc({
-      worldId: deps.worldId, worldDir: deps.worldDir, weightsDir: env.weightsDir, timeZone: deps.timeZone,
-      observeOnly: p.observeOnly, moodPrompt: p.moodPrompt,
+    const sigWeightsDir = p.weightsDir ?? (bypassEnv ? '' : (env.weightsDir ?? ''));
+    const sigPythonPath = p.scorerType === 'llm-inline' ? '' : (bypassEnv ? (p.legacyEmbedding?.pythonPath ?? '') : (role?.pythonPath ?? ''));
+    const sigModelPath = p.scorerType === 'llm-inline' ? '' : (role?.modelPath ?? '');
+    const nextSignature = JSON.stringify([
+      p.scorerType, p.engineType, p.calibration,
+      sigWeightsDir, sigModelPath, sigPythonPath,
+      p.observeOnly, p.moodPrompt, p.diagnosticLog, p.finalOnly, p.proactive, p.dream,
+      p.reasoning.proactive ?? '', p.unknownAckTimeoutMs,
+    ]);
+    if (active && activeStarted && activeSignature === nextSignature) {
+      active.setThresholds({ recall: p.recallThreshold, expression: p.expressionThreshold });
+      if (sleepWindow) active.setSleepWindow(sleepWindow);
+      deps.onStateChange?.();
+      return;
+    }
+    if (active) {
+      active.stop();
+      active = undefined;
+      activeStarted = false;
+    }
+    clearSlotFault('start');
+    const useScorer = !p.observeOnly && p.innerVoice && (!legacy || legacyHostOk);
+    const startRole = useScorer && p.scorerType === 'local-qwen' ? role : undefined;
+    const inlineScorer = useScorer && p.scorerType === 'llm-inline'
+      ? createInlineAffectScorer({
+          scale: p.calibration,
+        })
+      : undefined;
+    const instance = createWorldCfc({
+      worldId: deps.worldId, worldDir: deps.worldDir, weightsDir, timeZone: deps.timeZone,
+      observeOnly: p.observeOnly, moodPrompt: p.moodPrompt, diagnosticLog: p.diagnosticLog,
+      previewEnabled: deps.legacyConfig?.llm?.preview !== false,
+      inlineScorer, observeContextTurns: p.observeContextTurns,
+      proactiveReasoningPreset: p.reasoning.proactive,
+      sleepWindow, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
       thresholds: { recall: p.recallThreshold, expression: p.expressionThreshold },
       alarm: deps.alarm,
       role: startRole,
       proactive: p.proactive && p.finalOnly && (!legacy || legacyHostOk) ? deps.proactive : undefined,
-      reflection: p.finalOnly && p.audited && startRole ? deps.reflection : undefined,
+      reflection: p.finalOnly && routeOk && (startRole || inlineScorer) ? deps.reflection : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
       clue: deps.clue, proof: deps.proof,
-      fault: op => deps.faults.set('cfc', `CfC 心境时钟异常（${op}），不影响生活线。`),
-      healthy: () => deps.faults.clear('cfc'),
+      fault: op => setSlotFault(op, op === 'voiceArchive' ? '内心 OS 本地存档写入失败，请检查磁盘空间与目录权限。' : `CfC 心境时钟异常（${op}），不影响生活线。`),
+      healthy: slot => clearSlotFault(slot),
     });
-    activeHasRole = Boolean(startRole);
-    active.start();
+    const started = instance.start();
+    if (!started) {
+      instance.stop();
+      active = undefined;
+      activeHasRole = false;
+      activeStarted = false;
+      activeSignature = '';
+      deps.onStateChange?.();
+      return;
+    }
+    active = instance;
+    activeHasRole = Boolean(startRole || inlineScorer);
+    activeStarted = true;
+    activeSignature = nextSignature;
     deps.onStateChange?.();
   }
 
@@ -177,10 +368,9 @@ export function createWorldCfcController(deps: {
     stop() { reconcile(false); },
     partnerArrived: busy => active?.partnerArrived(busy) ?? false,
     event: (owner, event) => active?.event(owner, event) ?? false,
-    chatMood: () => active?.chatMood(),
     moodNotice: kind => active?.moodNotice(kind),
-    thoughtContext: kind => active?.thoughtContext(kind),
     roomEvent: (session, event) => active?.roomEvent(session, event),
+    previewInput: async input => active?.previewInput(input),
     observeOutput: input => active?.observeOutput(input) ?? false,
     reserveRoom: input => active?.reserveRoom(input),
     channelMayQueue: (ch, id, target) => active?.channelMayQueue(ch, id, target) ?? false,
@@ -191,6 +381,11 @@ export function createWorldCfcController(deps: {
     dreamTargets: () => active?.dreamTargets() ?? [],
     recordDreamFeedback: (id, val) => active?.recordDreamFeedback(id, val) ?? false,
     setThresholds: next => active?.setThresholds(next),
+    setSleepWindow: win => active?.setSleepWindow(win),
+    quarantinedCount: () => active?.quarantinedCount() ?? 0,
+    clearQuarantined: id => active?.clearQuarantined(id) ?? 0,
+    roleContract: () => active?.roleContract?.(),
+    proactiveReasoningPreset: () => active?.proactiveReasoningPreset?.(),
     snapshot: () => active?.snapshot() ?? { running: false },
   };
 
@@ -198,16 +393,56 @@ export function createWorldCfcController(deps: {
     cfc,
     host: baseHost as CfcPrivateHost | undefined,
     hostActive,
-    toggle(input: { enabled: boolean; audited?: boolean }, running = lifeRunning): string | undefined {
+    toggle(input: { enabled: boolean; audited?: boolean; route?: string; routes?: readonly string[] }, running = lifeRunning): string | undefined {
+      if (!experimental) return disabledReason;
       const current = deps.power.cfcSettings();
-      const nextAudited = input.audited ?? current.audited;
-      if (input.enabled) {
-        const avail = availability();
-        if (!avail.available) return avail.reason;
-        if (!nextAudited) return '请先勾选确认私有独白隐私告知';
-        if (deps.installer.snapshot().status !== 'ready') return '请先完成 VA-CfC 本地环境安装';
+      const confirmedSet = new Set<string>();
+      const hasExplicitRoutes = input.route !== undefined || input.routes !== undefined;
+      if (typeof input.route === 'string' && input.route.trim()) confirmedSet.add(input.route.trim());
+      for (const r of input.routes ?? []) {
+        if (typeof r === 'string' && r.trim()) confirmedSet.add(r.trim());
       }
-      deps.power.setCfcSettings({ enabled: input.enabled, ...(input.audited !== undefined ? { audited: input.audited } : {}) });
+      if (!input.enabled) {
+        // Turning VA-CfC off must NEVER transfer or add privacy consent to any route.
+        if (input.audited === false) {
+          if (confirmedSet.size) {
+            for (const r of confirmedSet) deps.power.setCfcSettings({ enabled: false, audited: false, auditedRoute: r });
+          } else {
+            deps.power.setCfcSettings({ enabled: false, audited: false });
+          }
+        } else {
+          deps.power.setCfcSettings({ enabled: false });
+        }
+        reconcile(running);
+        return undefined;
+      }
+      const p = effectivePolicy();
+      const env = deps.installer.snapshot();
+      const avail = availability();
+      if (!avail.available) return avail.reason;
+      const targetRoute = deps.homeRoute() ?? activeRoute();
+      const targetKey = cfcRouteKey(targetRoute?.provider, targetRoute?.model);
+      if (!current.audited || (targetKey && !deps.power.isCfcRouteAudited(targetRoute?.provider, targetRoute?.model))) {
+        if (input.audited !== true) return '请先勾选确认私有独白隐私告知';
+        if (targetKey && hasExplicitRoutes && !confirmedSet.has(targetKey)) {
+          return '模型路由已变更为 ' + targetKey + '，请刷新页面后重新勾选确认私有独白告知';
+        }
+        const oldRoute = deps.legacyConfig?.privateRoute;
+        const previous = cfcRouteKey(oldRoute?.provider, oldRoute?.model);
+        if (targetKey && !hasExplicitRoutes && previous && previous !== targetKey) {
+          return '当前目标模型路由（' + targetKey + '）与旧配置路由（' + previous + '）不一致，请重新确认目标路由私有独白告知';
+        }
+      }
+      if (!envReadyFor(p, env)) {
+        return p.scorerType === 'llm-inline'
+          ? '请先完成 VA-CfC 本地环境（动力学权重，无需 Python）安装'
+          : '请先完成 VA-CfC 本地环境安装';
+      }
+      deps.power.setCfcSettings({
+        enabled: true,
+        ...(input.audited === true ? { audited: true } : {}),
+        ...(targetKey && input.audited === true ? { auditedRoute: targetKey } : {}),
+      });
       reconcile(running);
       return undefined;
     },
@@ -219,29 +454,54 @@ export function createWorldCfcController(deps: {
       active?.setThresholds({ recall: updated.recallThreshold, expression: updated.expressionThreshold });
       deps.onStateChange?.();
     },
+    setSleepWindow(win: [string, string]) {
+      active?.setSleepWindow(win);
+    },
+    clearQuarantined(id?: string) {
+      const cleared = active?.clearQuarantined(id) ?? 0;
+      deps.onStateChange?.();
+      return cleared;
+    },
     reconcile,
     proactiveChannel: () => effectivePolicy().proactiveChannel,
     features() {
       const p = effectivePolicy();
-      return { proactive: Boolean(active && p.proactive && p.finalOnly && hostActive()), dream: Boolean(active && p.dream) };
+      return { proactive: Boolean(active && activeStarted && p.proactive && p.finalOnly && hostActive()), dream: Boolean(active && activeStarted && p.dream) };
     },
     snapshot(running = lifeRunning): CfcSnapshotView {
       const sw = deps.power.cfcSettings();
+      const p = effectivePolicy();
       const env = deps.installer.snapshot();
       const avail = availability();
-      const legRoute = isLegacyCustom() ? deps.legacyConfig?.privateRoute : undefined;
-      const route = legRoute?.provider && legRoute.model ? { provider: legRoute.provider, model: legRoute.model } : deps.homeRoute();
-      const clockSnap = running && active ? active.snapshot() : undefined;
+      const route = p.enabled ? activeRoute(p) : (deps.homeRoute() ?? activeRoute(p));
+      const routeAudited = isRouteAudited(route, p);
+      const envReady = envReadyFor(p, env);
+      const clockSnap = running && active && activeStarted ? active.snapshot() : undefined;
       const point = clockSnap && 'current' in clockSnap ? clockSnap.current : undefined;
+      const healthEntries = Object.fromEntries(slotFaults.entries()) as Partial<Record<CfcFaultSlot, string>>;
       return {
-        enabled: sw.enabled,
-        running: Boolean(running && active),
-        audited: sw.audited,
+        experimental,
+        enabled: p.enabled,
+        running: Boolean(running && active && activeStarted),
+        audited: routeAudited,
+        routeAudited,
         available: avail.available,
+        envReady,
         ...(avail.reason ? { reason: avail.reason } : {}),
         recallThreshold: sw.recallThreshold,
         expressionThreshold: sw.expressionThreshold,
         ...(route?.provider || route?.model ? { route } : {}),
+        backend: {
+          scorer: p.scorerType,
+          engine: p.engineType,
+          diagnosticLog: p.diagnosticLog,
+          preview: deps.legacyConfig?.llm?.preview !== false,
+          calibration: p.calibration,
+          reasoning: p.reasoning,
+        },
+        ...(Object.keys(healthEntries).length ? { health: healthEntries } : {}),
+        quarantined: active?.quarantinedCount() ?? 0,
+        dream: { active: Boolean(active && activeStarted && p.dream), targets: active?.dreamTargets().length ?? 0 },
         ...(point ? {
           state: {
             moodLabel: moodLabelZh(point.mood_label),
@@ -257,6 +517,6 @@ export function createWorldCfcController(deps: {
         env,
       };
     },
-    dispose() { unsub(); active?.stop(); active = undefined; },
+    dispose() { unsub(); active?.stop(); active = undefined; activeStarted = false; clearSlotFault(); },
   };
 }

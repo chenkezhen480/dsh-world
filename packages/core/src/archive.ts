@@ -9,6 +9,26 @@ import { replyMessages, replyText } from './channelDelivery.ts';
 export const conversationRecordId = (worldId: string, sessionId: string, messageId: string) =>
   createHash('sha256').update(JSON.stringify([worldId, sessionId, messageId])).digest('hex');
 
+export const conversationTurnId = (sessionId: string, turn: number) => `${sessionId}:${turn}`;
+
+export type ConversationMessageRef = Pick<ConversationRecord,
+  'recordId' | 'sourceMessageId' | 'sourceSeq' | 'occurredAt' | 'sentAt'>;
+
+/** Shared by the archive and private training samples. Keep content and speaker details out of the link. */
+export function conversationMessageRef(
+  worldId: string, sessionId: string, event: Extract<SessionEvent, { type: 'user/message' | 'assistant/message' }>,
+): ConversationMessageRef {
+  const message = event.type === 'user/message' ? event.data : event.data.message;
+  const source = message.source;
+  const sentAt = event.type === 'user/message' && 'identity' in source && speakerIdentity(source.identity)
+    && 'sentAt' in source && typeof source.sentAt === 'string' ? Date.parse(source.sentAt) : NaN;
+  return {
+    recordId: conversationRecordId(worldId, sessionId, message.id),
+    sourceMessageId: message.id, sourceSeq: event.seq, occurredAt: new Date(event.time).toISOString(),
+    ...(Number.isFinite(sentAt) ? { sentAt: new Date(sentAt).toISOString() } : {}),
+  };
+}
+
 export function visibleText(content: readonly ContentBlock[]): string {
   return content.flatMap(block => {
     if (block.type === 'text') return [block.text];
@@ -31,7 +51,6 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   if (outgoing && outgoing.worldId !== scope.worldId) return [];
   if (event.type === 'user/message' && message.source.kind !== 'user' && !outgoing) return [];
   const identity = event.type === 'user/message' && 'identity' in message.source ? speakerIdentity(message.source.identity) : undefined;
-  const sentAt = identity && 'sentAt' in message.source && typeof message.source.sentAt === 'string' ? Date.parse(message.source.sentAt) : NaN;
   const sentMessages = outgoing ? replyMessages(outgoing.messages) : undefined;
   if (outgoing && (identity?.channel !== 'wechat' || identity.speakerId !== `wechat:${identity.accountId}`)) throw new Error('Invalid WeChat outgoing identity');
   const visible = visibleText(message.content);
@@ -42,10 +61,9 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   if (!Number.isSafeInteger(turn) || turn < 1) throw new Error(`dsh-world: no host turn for ${header.id}/${event.seq}`);
   return [{
     schemaVersion: 1, worldId: scope.worldId,
-    recordId: conversationRecordId(scope.worldId, header.id, message.id),
-    sourceSessionId: header.id, sourceMessageId: message.id, sourceSeq: event.seq,
-    turnId: `${header.id}:${turn}`, role: event.type === 'user/message' && !outgoing ? 'user' : 'assistant',
-    occurredAt: new Date(event.time).toISOString(), content, ...identity, ...(Number.isFinite(sentAt) ? { sentAt: new Date(sentAt).toISOString() } : {}),
+    ...conversationMessageRef(scope.worldId, header.id, event),
+    sourceSessionId: header.id, turnId: conversationTurnId(header.id, turn),
+    role: event.type === 'user/message' && !outgoing ? 'user' : 'assistant', content, ...identity,
     ...(sentMessages ? { wechatDelivery: { status: 'pending' as const, confirmed: 0, total: sentMessages.length } } : {}),
     status: event.type === 'assistant/message' && assistantInterrupted(event.data) ? 'interrupted' : 'complete',
   }];
