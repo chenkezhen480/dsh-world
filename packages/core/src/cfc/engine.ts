@@ -6,7 +6,8 @@
  * with ZERO leaked decay formulas in input.
  */
 
-import { expressionAfterOutreach, type CfcPolicyState } from './policy.ts';
+import type { AffectPolicyConfig, AffectPolicyState, RawAffectPoint } from './backends.ts';
+import { applyAffectPolicy } from './backends.ts';
 
 export interface VACfCWeightsV3 {
   version: string;
@@ -118,11 +119,26 @@ function silu(x: number[]): number[] {
   return x.map((v) => v * sigmoid(v));
 }
 
-function parseLocalHourMin(isoTs: string): { hour: number; minute: number; epochMs: number } {
+function parseLocalHourMin(isoTs: string, timeZone?: string): { hour: number; minute: number; epochMs: number } {
+  const epochMs = Date.parse(isoTs);
+  if (isoTs.endsWith('Z') && Number.isFinite(epochMs)) {
+    if (timeZone) {
+      try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        }).formatToParts(new Date(epochMs));
+        const hour = Number(parts.find(p => p.type === 'hour')?.value);
+        const minute = Number(parts.find(p => p.type === 'minute')?.value);
+        if (Number.isFinite(hour) && Number.isFinite(minute)) return { hour: hour % 24, minute, epochMs };
+      } catch { /* fall through to local Date */ }
+    }
+    const d = new Date(epochMs);
+    return { hour: d.getHours(), minute: d.getMinutes(), epochMs };
+  }
   const m = isoTs.match(/T(\d{2}):(\d{2})/);
   const hour = m ? parseInt(m[1], 10) : new Date(isoTs).getHours();
   const minute = m ? parseInt(m[2], 10) : new Date(isoTs).getMinutes();
-  return { hour, minute, epochMs: Date.parse(isoTs) };
+  return { hour, minute, epochMs };
 }
 
 function inSleepWindow(hour: number, minute: number, sw: [string, string]): boolean {
@@ -171,12 +187,13 @@ export const MIN_CFC_THRESHOLD = 0.05;
 export const MAX_CFC_THRESHOLD = 0.95;
 export interface CfcThresholds { followup?: number; recall?: number; expression?: number }
 export interface ProbeContext {
-  policyState?: CfcPolicyState;
   expressed?: string;
   waiting?: boolean;
   considered?: boolean;
   deferred?: boolean;
   canRead?(ref: string): boolean;
+  policy?: Readonly<AffectPolicyConfig>;
+  policyState?: Readonly<AffectPolicyState>;
 }
 export const validCfcThreshold = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= MIN_CFC_THRESHOLD && value <= MAX_CFC_THRESHOLD;
@@ -187,7 +204,8 @@ export class VACfCEngineV3TS {
   private thrExpression: number;
   private thought?: CfcState['thought'];
   private reflectedRefs: string[] = [];
-  private readonly sleepWindow: [string, string];
+  private sleepWindow: [string, string];
+  private readonly timeZone?: string;
   private w: Record<string, any>;
   private readonly factoryBiases: readonly [number, number, number, number];
 
@@ -202,7 +220,7 @@ export class VACfCEngineV3TS {
   private unansweredHookActive = false;
   private partnerBusyActive = false;
 
-  constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string], thresholds?: CfcThresholds) {
+  constructor(weightsJson: VACfCWeightsV3, sleepWindowOverride?: [string, string], thresholds?: CfcThresholds, timeZone?: string) {
     if (weightsJson.input_dim !== inputDim) {
       throw new RangeError(`VA-CfC v4 expects input_dim=${inputDim}, got ${weightsJson.input_dim}`);
     }
@@ -211,9 +229,14 @@ export class VACfCEngineV3TS {
     this.thrRecall = weightsJson.thr_reflection ?? weightsJson.thr_recall ?? DEFAULT_CFC_THRESHOLD;
     if (thresholds) this.setThresholds(thresholds);
     this.sleepWindow = sleepWindowOverride ?? weightsJson.sleep_window_local ?? ["00:00", "07:00"];
+    this.timeZone = timeZone;
     this.w = weightsJson.weights;
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
     this.factoryBiases = [a[0], a[1], u[0], u[1]];
+  }
+
+  setSleepWindow(window: [string, string]): void {
+    this.sleepWindow = [window[0], window[1]];
   }
 
   thresholds() {
@@ -262,7 +285,8 @@ export class VACfCEngineV3TS {
       throw new TypeError("Invalid CfC checkpoint");
     }
     const thought = state.thought;
-    if ((thought !== undefined && (!thought || !thought.ts || !validTime(thought.ts) || thought.ts !== state.lastEventTs ||
+    if ((thought !== undefined && (!thought || !thought.ts || !validTime(thought.ts) ||
+        state.lastEventTs === null || Date.parse(thought.ts) > Date.parse(state.lastEventTs) ||
         !(thought.ref === null || typeof thought.ref === 'string' && !!thought.ref.trim()) ||
         ![thought.pulseV, thought.pulseA, thought.urgency].every(n => Number.isFinite(n) && Math.abs(n) <= 1) || thought.urgency < 0 ||
         (thought.valence !== undefined && (!Number.isFinite(thought.valence) || Math.abs(thought.valence) > 1)))) ||
@@ -428,7 +452,7 @@ export class VACfCEngineV3TS {
   }
 
   public onEvent(event: AffectEventV3): void {
-    const { hour, minute, epochMs: curMs } = parseLocalHourMin(event.ts);
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(event.ts, this.timeZone);
     const rawDt = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.25;
     const dtHours = Math.max(0.25, rawDt);
     let pv = event.pulse_v ?? 0.0;
@@ -513,7 +537,8 @@ export class VACfCEngineV3TS {
       event.type === "schedule_reminder" ||
       event.type === "memory_fragment_spark"
     ) {
-      this.thought = undefined;
+      // Preserve an active reflection thought across schedule_reminder so routine alarms do not erase expression context.
+      if (event.type !== "schedule_reminder") this.thought = undefined;
       pv =
         event.pulse_v ??
         (event.type === "time_phase_shift" ? 0.08 : event.type === "schedule_reminder" ? 0.12 : 0.28);
@@ -548,62 +573,72 @@ export class VACfCEngineV3TS {
     this.lastEventTs = event.ts;
   }
 
-  public probe(
+  public evaluateRaw(
     nowTs: string,
-    _minutesToAlarm?: number | null, // Retain positional API for replay.
     clueExpiresTs?: string | null,
-    alarmRunning = false,
     ctx?: ProbeContext
-  ): AffectProbeResultV3 {
-    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+  ): RawAffectPoint {
     if (this.h === null) {
-      const blocked = inSleepWindow(hour, minute, this.sleepWindow)
-        ? "sleep_window"
-        : (this.alarmInProgress || alarmRunning)
-        ? "alarm_in_progress"
-        : this.partnerBusyActive
-        ? "partner_busy"
-        : null;
       return {
         valence: 0,
         arousal: 0,
         mood_label: "calm",
         expression_urge: 0,
         reflection_urge: 0,
-        followup_urge: 0,
-        recall_urge: 0,
-        action: "none",
-        blocked_by: blocked,
-        clue_id: null,
       };
     }
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
     const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
-    const { hasThought, hasReflectionThought, hasClue, ctxV, ctxU } = this.thoughtContext(
-      curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead
-    );
+    const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
     const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
     const feat = this.rawFeat(
       hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
       waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
     );
-    const { v, a, uExpr: rawExpression, uRefl } = this.stepNet(feat, this.h, dtHours);
-    const uExpr = expressionAfterOutreach(rawExpression, ctx?.policyState);
+    const { v, a, uExpr, uRefl } = this.stepNet(feat, this.h, dtHours);
     const r4 = (x: number) => Math.round(x * 10000) / 10000;
-    const base = {
+    return {
       valence: r4(v),
       arousal: r4(a),
       mood_label: mapVaToMoodLabel(v, a),
       expression_urge: r4(uExpr),
       reflection_urge: r4(uRefl),
-      followup_urge: r4(uExpr),
-      recall_urge: r4(uRefl),
       ...(this.thought && { reflection_ts: this.thought.ts }),
+    };
+  }
+
+  public selectAction(
+    raw: RawAffectPoint,
+    nowTs: string,
+    clueExpiresTs?: string | null,
+    alarmRunning = false,
+    ctx?: ProbeContext
+  ): AffectProbeResultV3 {
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
+    const policyEval = applyAffectPolicy(raw, ctx?.policyState, ctx?.policy ?? (ctx?.policyState && { enabled: true }), curMs);
+    const uExpr = policyEval.expression_urge;
+    const uRefl = policyEval.reflection_urge;
+    const base = {
+      valence: raw.valence,
+      arousal: raw.arousal,
+      mood_label: raw.mood_label,
+      expression_urge: uExpr,
+      reflection_urge: uRefl,
+      followup_urge: uExpr,
+      recall_urge: uRefl,
+      ...(raw.reflection_ts && { reflection_ts: raw.reflection_ts }),
     };
 
     if (inSleepWindow(hour, minute, this.sleepWindow)) {
       return { ...base, action: "none", blocked_by: "sleep_window", clue_id: null };
     }
-    const reflectionDue = Boolean(ctx?.deferred || uRefl >= this.thrRecall);
+    const { hasThought, hasReflectionThought, hasClue } = this.thoughtContext(
+      curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead
+    );
+    const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const reflectionDue = Boolean(
+      policyEval.reflectionBlockedReason !== 'reflection_cooldown' && (ctx?.deferred || uRefl >= this.thrRecall)
+    );
     if (this.alarmInProgress || alarmRunning) {
       return {
         ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
@@ -614,7 +649,7 @@ export class VACfCEngineV3TS {
       return { ...base, action: "none", blocked_by: "partner_busy", clue_id: null };
     }
 
-    const eligibleExpr = waitingReply || hasThought;
+    const eligibleExpr = (waitingReply || hasThought) && policyEval.expressionBlockedReason !== 'max_unanswered';
     const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
     if (eligibleExpr && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
       if (hasReflectionThought && (!waitingReply || reflectionRef !== null)) {
@@ -636,13 +671,46 @@ export class VACfCEngineV3TS {
     return { ...base, action: "none", blocked_by: null, clue_id: null };
   }
 
+  public probe(
+    nowTs: string,
+    _minutesToAlarm?: number | null, // Retain positional API for replay.
+    clueExpiresTs?: string | null,
+    alarmRunning = false,
+    ctx?: ProbeContext
+  ): AffectProbeResultV3 {
+    if (this.h === null) {
+      const { hour, minute } = parseLocalHourMin(nowTs, this.timeZone);
+      const blocked = inSleepWindow(hour, minute, this.sleepWindow)
+        ? "sleep_window"
+        : (this.alarmInProgress || alarmRunning)
+        ? "alarm_in_progress"
+        : this.partnerBusyActive
+        ? "partner_busy"
+        : null;
+      return {
+        valence: 0,
+        arousal: 0,
+        mood_label: "calm",
+        expression_urge: 0,
+        reflection_urge: 0,
+        followup_urge: 0,
+        recall_urge: 0,
+        action: "none",
+        blocked_by: blocked,
+        clue_id: null,
+      };
+    }
+    const raw = this.evaluateRaw(nowTs, clueExpiresTs, ctx);
+    return this.selectAction(raw, nowTs, clueExpiresTs, alarmRunning, ctx);
+  }
+
   public probeRaw(
     nowTs: string,
     clueExpiresTs?: string | null,
     ctx?: ProbeContext
   ): readonly [number, number, number, number] {
     if (this.h === null) return [0, 0, 0, 0];
-    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs);
+    const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
     const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
     const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
     const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;

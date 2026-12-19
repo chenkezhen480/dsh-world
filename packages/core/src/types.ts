@@ -11,9 +11,75 @@ export interface WorldConfig {
   archiveScope?: MemoryArchiveScope;
   /** The life line (home session, alarm, tools, console); on by default. */
   life?: boolean;
-  /** CfC v2 is opt-in and does not enable private model output or proactive delivery. */
-  cfc?: { enabled?: boolean; observeOnly?: boolean; moodPrompt?: boolean; innerVoice?: boolean; privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
-    embedding?: { modelPath: string; pythonPath?: string }; proactive?: boolean; proactiveChannel?: 'room' | 'qq' | 'wechat'; dream?: { enabled?: boolean } };
+  /** Experimental VA-CfC affect runtime. Only activates when `experimental: true` is set in config. */
+  cfc?: {
+    experimental?: boolean;
+    enabled?: boolean;
+    observeOnly?: boolean;
+    moodPrompt?: boolean;
+    innerVoice?: boolean;
+    diagnosticLog?: boolean;
+    privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
+    embedding?: { modelPath: string; pythonPath?: string };
+    proactive?: boolean;
+    proactiveChannel?: 'room' | 'qq' | 'wechat';
+    dream?: { enabled?: boolean };
+    llm?: {
+      mode?: 'follow-home' | 'dedicated';
+      provider?: string;
+      model?: string;
+      reasoning?: { observe?: string; reflect?: string; proactive?: string };
+      maxTokens?: { observe?: number; reflect?: number };
+      observeContextTurns?: number;
+    };
+    scorer?: {
+      /** Default when experimental=true (and no legacy embedding.modelPath): 'llm-inline'. */
+      type?: 'local-qwen' | 'llm-inline';
+      calibration?: 'levels' | 'numeric';
+      /** Optional calibration table overrides (vLevels, aLevels, clueVLevels, shareLevels, scale/bias). */
+      calibrationParams?: {
+        vLevels?: readonly [number, number, number, number, number, number, number];
+        aLevels?: readonly [number, number, number, number, number, number, number];
+        clueVLevels?: readonly [number, number, number, number, number, number, number];
+        shareLevels?: readonly [number, number, number, number];
+        scaleV?: number;
+        scaleA?: number;
+        biasV?: number;
+        biasA?: number;
+      };
+      calibrationByRoute?: Record<string, {
+        vLevels?: readonly [number, number, number, number, number, number, number];
+        aLevels?: readonly [number, number, number, number, number, number, number];
+        clueVLevels?: readonly [number, number, number, number, number, number, number];
+        shareLevels?: readonly [number, number, number, number];
+        scaleV?: number;
+        scaleA?: number;
+        biasV?: number;
+        biasA?: number;
+      }>;
+      localQwen?: {
+        modelPath?: string;
+        pythonPath?: string;
+        device?: 'auto' | 'cpu' | 'cuda';
+        cpuDtype?: 'float32' | 'bfloat16';
+        maxTokens?: number;
+        idleTimeoutMinutes?: number;
+      };
+    };
+    engine?: {
+      type?: 'va-cfc-v4';
+      weightsDir?: string;
+    };
+    policy?: {
+      enabled?: boolean;
+      sleepWindow?: 'follow-life' | [string, string];
+      reflectionMinCooldownMinutes?: number;
+      reflectionRecoveryMinutes?: number;
+      unansweredDecay?: number;
+      maxUnanswered?: number;
+      unknownAckTimeoutMinutes?: number;
+    };
+  };
   /** On the first start in a profile, switch its stock compaction row to the tool-free one (restart to load it); on by default. */
   replaceCompaction?: boolean;
   /** Her diary directory; defaults to `<world>/diary`. */

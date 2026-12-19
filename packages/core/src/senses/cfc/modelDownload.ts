@@ -270,6 +270,12 @@ export const DEFAULT_WEIGHTS_BASES = [
 
 export const VA_CFC_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = Object.values(cfcWeightFiles);
 
+/** Lightweight engine-only manifest (~513 KiB, zero Python / Qwen / Semantic VA Head) for llm-inline scorer. */
+export const VA_CFC_ENGINE_WEIGHTS_MANIFEST: readonly WeightManifestEntry[] = [
+  cfcWeightFiles.engine,
+  cfcWeightFiles.replay,
+];
+
 export async function downloadCfcWeights(options: {
   weightsDir: string;
   bases?: readonly string[];

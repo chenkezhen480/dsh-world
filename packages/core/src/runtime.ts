@@ -600,7 +600,49 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           cfcTurn.delete(session);
           pendingMoodConsume.delete(session);
           if (!trigger && tracked?.replyText && event.data.reason.kind === 'completed' && !stopped && included(session)) {
-            world?.cfc?.observeOutput?.({ kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText });
+            const routed = session.requestHeader()?.config;
+            const recentTurns: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+            if (tracked.kind === 'chat' && world) {
+              try {
+                // Collect up to 5 prior COMPLETED private partner-chat turns by scanning backward from session tail.
+                const currentTurnNum = event.data.turn;
+                const priorTurns: Array<{ user: string; assistant: string }> = [];
+                const minSeq = Math.max(session.inheritedEventCount, session.seq - 2000);
+                let curTurn: { turn: number; userParts: string[]; assistant?: string } | undefined;
+                for (let seq = session.seq - 1; seq >= minSeq; seq--) {
+                  const ev = session.eventAt(SessionSeq(seq));
+                  if (!ev) continue;
+                  if (ev.type === 'turn/end') {
+                    curTurn = ev.data.turn !== currentTurnNum && ev.data.reason.kind === 'completed'
+                      ? { turn: ev.data.turn, userParts: [] }
+                      : undefined;
+                  } else if (ev.type === 'turn/start') {
+                    if (curTurn && curTurn.turn === ev.data.turn && curTurn.userParts.length && curTurn.assistant) {
+                      priorTurns.unshift({ user: curTurn.userParts.join('\n'), assistant: curTurn.assistant });
+                      if (priorTurns.length >= 5) break;
+                    }
+                    curTurn = undefined;
+                  } else if (curTurn && ev.type === 'assistant/message'
+                      && !assistantInterrupted(ev.data) && !ev.data.message.content.some(b => b.type === 'tool-call')) {
+                    const txt = ev.data.message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
+                    if (txt && !curTurn.assistant) curTurn.assistant = txt;
+                  } else if (curTurn && ev.type === 'user/message' && ev.data.source.kind === 'user'
+                      && cfcPartnerInput(session.id, ev.data.source, world)) {
+                    const txt = ev.data.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
+                    if (txt) curTurn.userParts.unshift(txt);
+                  }
+                }
+                for (const pair of priorTurns) {
+                  recentTurns.push({ role: 'user', text: pair.user });
+                  recentTurns.push({ role: 'assistant', text: pair.assistant });
+                }
+              } catch { /* best-effort context extraction */ }
+            }
+            world?.cfc?.observeOutput?.({
+              kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
+              ...(recentTurns.length ? { recentTurns } : {}),
+              ...(routed?.provider && routed.model ? { provider: routed.provider, model: routed.model } : {}),
+            });
           }
         }
         if (event.type === 'agent-preset/selected') {
@@ -780,7 +822,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           ? streamCfcPrivateOutput(request, fallback, host,
             () => world.cfc?.reserveRoom?.({ ...input, homeSessionId: agent.id, turn: state.position.turn,
               current: () => !stopped && included(agent.session) && world.isHome(agent.id) && !inGroup(agent.session) }),
-            code => faults.set('cfc-private-output', `CfC 私有回应未通过（${code}），未公开原始输出。`))
+            code => faults.set('cfc-private-output', `CfC 私有回应未通过（${code}），未公开原始输出。`),
+            undefined,
+            { role: world.cfc?.roleContract?.(), reasoningPreset: world.cfc?.proactiveReasoningPreset?.() })
           : fallback();
         for await (const chunk of stream) {
           if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') yield {

@@ -90,7 +90,7 @@ test('crash recovery holds original id, and failed atomic write preserves both s
   assert.equal(next.disk().checkpoint, undefined);
   assert.equal(next.disk().waitingSince, undefined);
   assert.equal(next.ledger.policyState().unansweredProactiveCount, 0);
-  assert.equal(next.disk().pending.length, 1);
+  assert.equal(next.disk().quarantined.length, 1);
   next.knobs.diskError = false;
   assert.equal(next.ledger.receive(ack, next.signal, next.apply), 'committed');
   assert.equal(next.events.length, 1);

@@ -27,7 +27,7 @@ import { selfWriteRefusal, wikiRefusal } from './diary.ts';
 import { createHome } from './home.ts';
 import type { LifeHost } from './host.ts';
 import { createJournal } from './journal.ts';
-import { stepCost } from './pricing.ts';
+import { priceUsage, stepCost } from './pricing.ts';
 import { addStep, openTurn, turnTrigger } from './turnCost.ts';
 import type { LifeStore } from './lifeStore.ts';
 import { ALARM_MARK, exampleTime, fillMessage, readAlarmMessages } from './messages.ts';
@@ -253,6 +253,12 @@ export function createLifeRuntime(deps: LifeDeps) {
     const budget = deps.dailyBudget?.();
     const spent = state.spend?.day === localDay(clock(), timeZone) ? state.spend.yuan : 0;
     return !stopped && !cfcAlarm().running && (budget === undefined || spent < budget);
+  }
+  /** Post-turn observation runs right at turn/end (including alarm turns), so it checks running + budget without requiring alarm/idle quiescence. */
+  function cfcCanObserve() {
+    const budget = deps.dailyBudget?.();
+    const spent = state.spend?.day === localDay(clock(), timeZone) ? state.spend.yuan : 0;
+    return !stopped && (budget === undefined || spent < budget);
   }
   const timer = createAlarmTimer({ clock, timers, dueAlarm: () => reflecting ? undefined : nextJob()?.at, fire: () => void deliver() });
 
@@ -553,9 +559,10 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
     if (event.type === 'turn/end' && turn) { turn.ended = true; turn = undefined; record(() => store.write(state)); }
   }
-  function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[], privateStep = false): void {
+  function spent(usage: Parameters<typeof stepCost>[0], model: string, tools: string[], privateStep = false, provider?: string): void {
     const spend = today();
-    const yuan = stepCost(usage, model, clock());
+    const priced = priceUsage(provider, model, usage, clock());
+    const yuan = priced.yuan;
     spend.yuan += yuan;
     // A step with no turn seen opening (the plugin started mid-turn) still belongs somewhere on the list.
     if (!privateStep && (!turn || turnDay !== spend.day)) {
@@ -566,7 +573,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     }
     const step = privateStep ? openTurn(spend, clock()) : turn!;
     if (privateStep) { step.trigger = '自主思考'; step.ended = true; }
-    addStep(step, { yuan, hit: usage.cacheReadTokens ?? 0, miss: usage.inputTokens, out: usage.outputTokens, tools });
+    addStep(step, { yuan, hit: usage.cacheReadTokens ?? 0, miss: usage.inputTokens + (usage.cacheWriteTokens ?? 0), out: usage.outputTokens, tools });
     const budget = deps.dailyBudget?.();
     const remind = !privateStep && budget !== undefined && spend.yuan >= budget && !spend.reminded;
     if (remind) spend.reminded = true;
@@ -776,8 +783,8 @@ export function createLifeRuntime(deps: LifeDeps) {
     tools.clear();
   }
   return {
-    start, stop, cfcAlarm, cfcCanWake, beginReflection,
-    cfcReflectionSpent: (usage: Parameters<typeof stepCost>[0], model: string) => spent(usage, model, [], true),
+    start, stop, cfcAlarm, cfcCanWake, cfcCanObserve, beginReflection,
+    cfcReflectionSpent: (usage: Parameters<typeof stepCost>[0], model: string, provider?: string) => spent(usage, model, [], true, provider),
     planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
     snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { VACfCEngineV3TS, type CfcState } from './engine.ts';
-import { factoryWeights, validDreamVersion, type DreamExample, type DreamTarget, type DreamTrainRequest, type DreamVersion } from './dreamTrainer.ts';
+import { factoryEngineId, factoryWeights, validDreamVersion, type DreamExample, type DreamTarget, type DreamTrainRequest, type DreamVersion } from './dreamTrainer.ts';
 
 interface Binding { worldId:string; conversationId:string; deliveryId:string }
 /** Trusted authenticated input only. Do not construct from model or free text inference. */
@@ -11,20 +11,22 @@ export interface DreamFeedback extends Binding {
 }
 /** Derived from the host's actual confirmed delivery record, not from the attempted send. */
 export interface DreamEvidence extends Binding {
-  status:'delivered'|'failed'|'unknown'; ambiguous?:boolean; action:'followup'|'recall'; deliveredAt:string;
+  status:'delivered'|'failed'|'unknown'; ambiguous?:boolean; action:'followup'|'recall'|'expression'; deliveredAt:string;
   origin:{ ts:string; anchor:CfcState };
 }
-interface Queued extends DreamExample { key:string }
+interface Queued extends DreamExample { key:string; failures?:number }
 export interface DreamState {
   active: DreamVersion | null;
   snapshots: (DreamVersion | null)[];
   pending: Queued[];
+  quarantined?: Queued[];
   seen: string[];
   attemptedNight?: string;
 }
 interface Options {
   worldId:string;
   weightsDir?:string;
+  engineWeightsId?:string;
   load():DreamState|undefined;
   /** One synchronous, atomic host checkpoint, including active pointer, h, cursor and snapshots. */
   save(next:DreamState):void;
@@ -32,6 +34,7 @@ interface Options {
   fault():void;
   train?:typeof trainDream;
 }
+const MAX_ITEM_FAILURES = 3;
 const empty = ():DreamState => ({ active:null,snapshots:[],pending:[],seen:[] });
 const validAxis = (x:number|undefined): x is number => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1;
 const validTs = (x:string): boolean => typeof x === 'string' && /(Z|[+-]\d{2}:\d{2})$/.test(x) && Number.isFinite(Date.parse(x));
@@ -86,7 +89,7 @@ export function createCfcDream(options:Options) {
       if (feedback.worldId !== options.worldId || evidence.worldId !== options.worldId ||
         !feedback.conversationId || !feedback.deliveryId || feedback.deliveryId !== evidence.deliveryId ||
         feedback.conversationId !== evidence.conversationId || evidence.status !== 'delivered' || evidence.ambiguous ||
-        (evidence.action !== 'followup' && evidence.action !== 'recall') || !validTs(evidence.origin.ts) ||
+        (evidence.action !== 'followup' && evidence.action !== 'recall' && evidence.action !== 'expression') || !validTs(evidence.origin.ts) ||
         !validTs(evidence.deliveredAt) || !validTs(feedback.at) || Date.parse(evidence.origin.ts)>Date.parse(evidence.deliveredAt) ||
         Date.parse(evidence.deliveredAt)>Date.parse(feedback.at)) return false;
       const target:DreamTarget = {};
@@ -119,14 +122,37 @@ export function createCfcDream(options:Options) {
       const signal = AbortSignal.any([owner,ownerWork.signal]);
       const selected = state.pending.slice(0,32);
       const selectedKeys = new Set(selected.map(item=>item.key));
+      const expectedEngineId = options.engineWeightsId ?? factoryEngineId(options.weightsDir);
+      const rotateRejected = (cur: DreamState) => {
+        const rest = cur.pending.filter(item => !selectedKeys.has(item.key));
+        const requeued: Queued[] = [];
+        const newlyQuarantined: Queued[] = [];
+        for (const item of cur.pending) {
+          if (!selectedKeys.has(item.key)) continue;
+          const nextFailures = (item.failures ?? 0) + 1;
+          if (nextFailures >= MAX_ITEM_FAILURES) newlyQuarantined.push({ ...item, failures: nextFailures });
+          else requeued.push({ ...item, failures: nextFailures });
+        }
+        const quarantined = [...(cur.quarantined ?? []), ...newlyQuarantined].slice(-64);
+        options.save({
+          ...cur,
+          pending: [...rest, ...requeued],
+          ...(quarantined.length ? { quarantined } : {}),
+        });
+      };
       running = (async()=>{
         try {
           options.save({...state,attemptedNight:nightId});
           const candidate = await (options.train ?? trainDream)({active:state.active?.biases,
             ...(options.weightsDir ? { weightsDir: options.weightsDir } : {}),
+            expectedEngineId,
             examples:selected.map(({origin,target})=>({origin,target}))},signal);
           if (signal.aborted || !sleepEligible || !options.idle()) return 'cancelled';
-          if (!candidate || !validDreamVersion(candidate, options.weightsDir)) return 'rejected';
+          if (!candidate || !validDreamVersion(candidate, options.weightsDir, expectedEngineId)) {
+            const latest = read();
+            if (latest.attemptedNight === nightId) rotateRejected(latest);
+            return 'rejected';
+          }
           const next = read();
           if (next.active?.id !== state.active?.id || next.attemptedNight !== nightId || candidate.id === next.active?.id) return 'cancelled';
           options.save({...next,active:candidate,snapshots:[...next.snapshots,next.active].slice(-7),
@@ -134,6 +160,10 @@ export function createCfcDream(options:Options) {
           return 'published';
         } catch {
           if (signal.aborted) return 'cancelled';
+          try {
+            const latest = read();
+            if (latest.attemptedNight === nightId) rotateRejected(latest);
+          } catch { /* ignore secondary persistence error */ }
           options.fault();
           return 'failed';
         }

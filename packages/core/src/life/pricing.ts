@@ -29,9 +29,27 @@ export function isPeak(at: Date): boolean {
   const hour = beijing.getUTCHours();
   return PEAK_HOURS.some(([from, to]) => hour >= from && hour < to);
 }
+export interface PricedUsage {
+  yuan: number;
+  unknownPrice: boolean;
+  tokens: { hit: number; miss: number; write: number; out: number };
+}
+
+/** Provider-aware cost estimate; falls back to Flash pricing for yuan while flagging unknown models explicitly. */
+export function priceUsage(provider: string | undefined, model: string, usage: TokenUsage, at: Date): PricedUsage {
+  const matched = PRICES.find(([id]) => model.toLowerCase().includes(id))?.[1];
+  const isLocal = Boolean(provider && /^(ollama|local|vllm|lmstudio|llama\.?cpp)/i.test(provider.trim()));
+  const price = matched ?? (isLocal ? { hit: [0, 0] as [number, number], miss: [0, 0] as [number, number], out: [0, 0] as [number, number] } : FLASH);
+  const peak = isPeak(at) ? 1 : 0;
+  const hit = usage.cacheReadTokens ?? 0;
+  const miss = usage.inputTokens;
+  const write = usage.cacheWriteTokens ?? 0;
+  const out = usage.outputTokens;
+  const yuan = (hit * price.hit[peak] + (miss + write) * price.miss[peak] + out * price.out[peak]) / 1e6;
+  return { yuan, unknownPrice: !matched && !isLocal, tokens: { hit, miss, write, out } };
+}
+
 /** What one model step cost in CNY. DeepSeek reports cache hits apart from the other input; reasoning is part of the output. */
 export function stepCost(usage: TokenUsage, model: string, at: Date): number {
-  const price = PRICES.find(([id]) => model.toLowerCase().includes(id))?.[1] ?? FLASH;
-  const peak = isPeak(at) ? 1 : 0;
-  return ((usage.cacheReadTokens ?? 0) * price.hit[peak] + usage.inputTokens * price.miss[peak] + usage.outputTokens * price.out[peak]) / 1e6;
+  return priceUsage(undefined, model, usage, at).yuan;
 }

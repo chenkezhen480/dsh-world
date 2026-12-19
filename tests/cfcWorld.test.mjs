@@ -116,10 +116,10 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   });
   t.after(() => cfc.stop());
   cfc.start();
-  assert.equal(JSON.parse(readFileSync(file)).pending.length, 1);
+  assert.equal(JSON.parse(readFileSync(file)).quarantined.length, 1);
   proofAvailable = true;
   const deadline = Date.now() + 3000;
-  while (JSON.parse(readFileSync(file)).pending.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+  while (JSON.parse(readFileSync(file)).quarantined.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
