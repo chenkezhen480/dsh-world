@@ -50,7 +50,7 @@ test('client：Telegram 标签页 + 「接入」模块行 + Telegram 卡', async
   const base = { wechat: off, qq: off };
   const modulesText = render(ui.Modules, { modules: { ...base, telegram: { available: true, enabled: true, running: true } }, running: true });
   assert.match(modulesText, /Telegram · 运行中/);
-  assert.match(modulesText, /telegram_chats/);
+  assert.match(modulesText, /Telegram 页查看/);
   assert.match(render(ui.Modules, { modules: { ...base, telegram: { available: true, enabled: false, running: false } }, running: true }), /Telegram · 已关闭/);
   assert.match(render(ui.Modules, { modules: { ...base, telegram: { available: false, enabled: true, running: false } }, running: true }), /Telegram · 未配置/);
 

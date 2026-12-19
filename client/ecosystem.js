@@ -683,7 +683,7 @@ function createEcosystemConsole(c) {
           '微信需要 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
           'OneBot 的连接参数在 QQ 页设置。'),
-        m.telegram ? row('telegram', 'Telegram', m.telegram, '可用 telegram_chats、telegram_history、telegram_send、telegram_recall、telegram_react、telegram_members、telegram_file 看群聊和发消息。关闭就停掉 getUpdates 长轮询。', '开启后开始 getUpdates 长轮询；bot token 和其余设置在 profile 的 telegram 段。', 'Telegram 要先在 profile 的 telegram 段填入 botToken 并把 enabled 设为 true。') : null,
+        m.telegram ? row('telegram', 'Telegram', m.telegram, '连接 Telegram 的私聊、群聊和频道帖；账号和状态在 Telegram 页查看。', '开启后开始 getUpdates 长轮询；bot token 在 profile 的 telegram 段。', 'Telegram 要先在 profile 的 telegram 段填入 botToken 并把 enabled 设为 true。') : null,
         m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。') : null,
         m.desktop ? desktopRow() : null,
         m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,
