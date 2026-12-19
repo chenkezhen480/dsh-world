@@ -4,13 +4,15 @@
  * getMe → getUpdates → 白名单 → 群触发 → identity → 引用 → reply → 拆气泡 → sendMessage → offset。
  * 只做文本：媒体、相册、batchQuietMs、工具等在 M4/M5 再接。
  */
+import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { ChannelReference } from '../shared/context.ts';
 import { TelegramApiError, type TelegramApi, type TelegramMessage, type TelegramUpdate, type TelegramUser } from './api.ts';
 import { isGroupAllowed, isUserAllowed, type TelegramAccessConfig } from './directory.ts';
 import { telegramIdentity, telegramMessageText } from './identity.ts';
+import { checkTelegramOutboundFile, telegramMediaText, type TelegramMedia } from './media.ts';
 import { telegramQuote } from './quote.ts';
-import { bubbleDelayMs, splitReplyBubbles } from './replies.ts';
+import { bubbleDelayMs, planBubbleSends, splitReplyBubbles, type ReplySendStep } from './replies.ts';
 import type { TelegramStateStore } from './state.ts';
 import { isIgnoredUpdate, shouldHandleGroupMessage, type TelegramGroupTrigger, type TelegramTriggerReason } from './trigger.ts';
 
@@ -40,6 +42,8 @@ export interface TelegramTextLineReplyInput {
   reference?: ChannelReference;
   /** 这条消息为什么被接到：私聊 'private'，群触发原因，频道帖 'channel'。 */
   trigger?: TelegramTriggerReason | 'private';
+  /** M4：这条消息的媒体 blocks（图片/文件说明），传给 home.ask 的 loadImages。 */
+  images?: ContentBlock[];
 }
 
 export interface TelegramTextLineDeps {
@@ -55,6 +59,10 @@ export interface TelegramTextLineDeps {
    * 白名单与群触发配置（v6 §5）。空 allowUsers / allowGroups = 谁都不收（默认同 v6 配置）。
    */
   config: TelegramTextLineConfig;
+  /** M4 入站媒体（照片/文件/引用图）。不给 = 不做媒体。 */
+  media?: TelegramMedia;
+  /** 她房间目录：出站 [[file:]] 等只许发这里面的文件（roomFilesOnly，v6 §8）。 */
+  roomDir?: string;
 }
 
 export interface TelegramPollSummary {
@@ -104,39 +112,80 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     return botLoading;
   }
 
+  /** 一个发送步骤：reply 只给整条回复的第一条；thread 每条都带。出站文件走 roomFilesOnly + 大小/格式校验。 */
+  async function sendStep(step: ReplySendStep, message: TelegramMessage, reply: boolean): Promise<void> {
+    const base = {
+      chat_id: message.chat.id,
+      ...(message.message_thread_id === undefined ? {} : { message_thread_id: message.message_thread_id }),
+      ...(reply ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
+    };
+    const checked = (path: string, kind: 'photo' | 'file' | 'voice' | 'video'): string => {
+      const result = checkTelegramOutboundFile(path, kind, { ...(deps.roomDir === undefined ? {} : { roomDir: deps.roomDir }) });
+      if (!result.ok) throw new Error(result.message);
+      return result.path;
+    };
+    switch (step.method) {
+      case 'sendMessage':
+        await deps.api.sendMessage({ ...base, text: step.text });
+        break;
+      case 'sendPhoto':
+        await deps.api.sendPhoto({ ...base, photo: checked(step.path, 'photo'), ...(step.caption === undefined ? {} : { caption: step.caption }) });
+        break;
+      case 'sendMediaGroup': {
+        const media = step.paths.map((path, index) => ({
+          type: 'photo' as const,
+          media: checked(path, 'photo'),
+          ...(index === 0 && step.caption !== undefined ? { caption: step.caption } : {}),
+        }));
+        await deps.api.sendMediaGroup({ ...base, media });
+        break;
+      }
+      case 'sendDocument':
+        await deps.api.sendDocument({ ...base, document: checked(step.path, 'file') });
+        break;
+      case 'sendVoice':
+        await deps.api.sendVoice({ ...base, voice: checked(step.path, 'voice') });
+        break;
+      case 'sendVideo':
+        await deps.api.sendVideo({ ...base, video: checked(step.path, 'video') });
+        break;
+      case 'sendSticker':
+        await deps.api.sendSticker({ ...base, sticker: step.name });
+        break;
+    }
+  }
+
   async function sendBubbles(message: TelegramMessage, answer: string): Promise<number> {
     const bubbles = splitReplyBubbles(answer);
     let sent = 0;
+    let first = true;
     for (let index = 0; index < bubbles.length; index++) {
       if (index > 0) await sleep(bubbleDelayMs(random));
-      const params = {
-        chat_id: message.chat.id,
-        text: bubbles[index]!,
-        ...(message.message_thread_id === undefined ? {} : { message_thread_id: message.message_thread_id }),
-        ...(index === 0 ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
-      };
-      try {
-        await deps.api.sendMessage(params);
-      } catch (firstError) {
-        // v6 §3.2：中途失败重试一次，仍失败告知；已发的保留（sent 计数已记）。
-        deps.logger?.warn?.(`Telegram 第 ${index + 1}/${bubbles.length} 条气泡发送失败，重试一次：`, firstError);
-        await sleep(BUBBLE_RETRY_DELAY_MS);
+      for (const step of planBubbleSends(bubbles[index]!)) {
         try {
-          await deps.api.sendMessage(params);
-        } catch (secondError) {
-          const detail = secondError instanceof Error ? secondError.message : String(secondError);
-          throw new Error(`Telegram 回复第 ${index + 1}/${bubbles.length} 条气泡发送失败（已发 ${sent} 条）：${detail}`, { cause: secondError });
+          await sendStep(step, message, first);
+        } catch (firstError) {
+          // v6 §3.2：中途失败重试一次，仍失败告知；已发的保留（sent 计数已记）。
+          deps.logger?.warn?.(`Telegram 第 ${index + 1}/${bubbles.length} 条气泡发送失败，重试一次：`, firstError);
+          await sleep(BUBBLE_RETRY_DELAY_MS);
+          try {
+            await sendStep(step, message, first);
+          } catch (secondError) {
+            const detail = secondError instanceof Error ? secondError.message : String(secondError);
+            throw new Error(`Telegram 回复第 ${index + 1}/${bubbles.length} 条气泡发送失败（已发 ${sent} 条）：${detail}`, { cause: secondError });
+          }
         }
+        first = false;
+        deps.state.bump('sent');
+        sent += 1;
       }
-      deps.state.bump('sent');
-      sent += 1;
     }
     return sent;
   }
 
   /** 一条 message / channel_post 的判定与处理。白名单外、群里没叫她都不调 reply。 */
   async function handleMessage(message: TelegramMessage): Promise<{ handled: boolean; sent: number; reason: TelegramTriggerReason | 'private' | 'blocked' | 'ignored' }> {
-    const text = telegramMessageText(message);
+    const text = telegramMessageText(message) || telegramMediaText(message);
     if (!text) return { handled: false, sent: 0, reason: 'ignored' };
     const isPrivate = message.chat.type === 'private';
     const config = deps.config;
@@ -161,12 +210,15 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     }
     const identity = telegramIdentity(message, { botId: me.id, ...(me.username === undefined ? {} : { botUsername: me.username }) });
     const quote = telegramQuote(text, message.reply_to_message);
+    const admitted = deps.media ? await deps.media.admit(message) : undefined;
+    const images = admitted?.blocks ?? [];
     const answer = await deps.reply({
       identity,
       text: quote.text,
       message,
       quoted: quote.quoted,
       ...(quote.reference === undefined ? {} : { reference: quote.reference }),
+      ...(images.length ? { images } : {}),
       trigger,
     });
     const sent = await sendBubbles(message, answer);
