@@ -31,6 +31,7 @@ test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（首条引用）→
   const line = createTelegramTextLine({
     api,
     state,
+    config: { allowUsers: ['42'] },
     reply: ({ text }) => text === '你好' ? '收到' : '第一段\n\n第二段',
     sleep: async ms => { delays.push(ms); },
     random: () => 0,
@@ -89,7 +90,7 @@ test('getUpdates 401：停轮询并记 fault；之后的 pollOnce 直接返回',
 
   const state = openTelegramState(join(dir, 'telegram.json'));
   const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
-  const line = createTelegramTextLine({ api, state, reply: () => 'x' });
+  const line = createTelegramTextLine({ api, state, config: { allowUsers: ['42'] }, reply: () => 'x' });
 
   const summary = await line.pollOnce({ timeout: 0 });
   assert.equal(summary.stop, 'unauthorized');
@@ -112,6 +113,7 @@ test('F1：reply 抛错不提交 offset/recentIds，下次 pollOnce 重投还能
   const line = createTelegramTextLine({
     api,
     state,
+    config: { allowUsers: ['42'] },
     reply: () => {
       attempts += 1;
       if (attempts === 1) throw new Error('模拟瞬时失败：模型调用超时');
@@ -149,6 +151,7 @@ test('F1：同一批里前面的 update 失败，不能跳过它继续提交后�
   const line = createTelegramTextLine({
     api,
     state,
+    config: { allowUsers: ['42'] },
     reply: ({ text }) => {
       attempts += 1;
       if (text === '会失败' && attempts === 1) throw new Error('模拟失败');
@@ -183,6 +186,7 @@ test('F3：sendMessage 失败重试一次成功 → 不报错，2 次请求', as
   const line = createTelegramTextLine({
     api,
     state,
+    config: { allowUsers: ['42'] },
     reply: () => '只有一条',
     sleep: async ms => { delays.push(ms); },
     random: () => 0,
@@ -210,6 +214,7 @@ test('F3：重试仍失败 → 报第 2/2 条，已发 1 条保留，offset 不�
   const line = createTelegramTextLine({
     api,
     state,
+    config: { allowUsers: ['42'] },
     reply: () => '第一段\n\n第二段',
     sleep: async ms => { delays.push(ms); },
     random: () => 0,
