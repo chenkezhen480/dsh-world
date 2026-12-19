@@ -1375,7 +1375,7 @@ test('Health displays concrete VA-CfC live coordinates when cfc.state is present
   assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678/);
 });
 
-test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused and reappears when switched to a running world', async () => {
+test('CottageLaunch shows 小屋 only when the selected world is running and its room package is installed', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   let stateVals: unknown[] = [];
@@ -1393,6 +1393,7 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
   };
   let defaultWorldId = 'world-a';
   const runningByWorld: Record<string, boolean> = { 'world-a': false, 'world-b': true };
+  const roomReadyByWorld: Record<string, boolean> = { 'world-a': true, 'world-b': false };
   const focusHandlers: Array<() => void> = [];
   let plugin!: { apply(ctx: unknown): void };
   runInNewContext(source, {
@@ -1403,7 +1404,7 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
       const match = /^\/dsh-world\/worlds\/([^/]+)\/console\/cottage-view$/.exec(url);
       if (match) {
         const id = decodeURIComponent(match[1]!);
-        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]) }) };
+        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]), roomReady: Boolean(roomReadyByWorld[id]) }) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     },
@@ -1428,6 +1429,9 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
     const node = headerRender();
     return (node.type as (props: unknown) => Element | null)(node.props);
   };
+  const labels = (node: Element | null) => node === null ? [] : node.children
+    .filter((child): child is Element => Boolean(child) && typeof child === 'object' && (child as Element).props?.['aria-haspopup'] === 'dialog')
+    .map(child => child.children.at(-1));
   const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 
   // Initial render registers the effect; world-a is paused so buttons disappear once checked.
@@ -1436,14 +1440,21 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
   await flush();
   assert.equal(renderLaunch(), null, 'paused selected world hides 小屋 and 记忆');
 
-  // Switching to a running world (or window focus after switch) restores both buttons.
+  // world-b is running, but its room package is not installed: only 记忆 is offered.
   defaultWorldId = 'world-b';
   focusHandlers.forEach(fn => fn());
   await flush();
-  const shown = renderLaunch();
-  assert.ok(shown, 'running selected world shows 小屋 and 记忆');
-  const labels = shown.children.filter(Boolean).slice(0, 2).map(child => (child as Element).children.at(-1));
-  assert.deepEqual(labels, ['小屋', '记忆']);
+  const withoutRoom = renderLaunch();
+  assert.ok(withoutRoom, 'running selected world keeps 记忆 without a room');
+  assert.deepEqual(labels(withoutRoom), ['记忆']);
+
+  // Installing the room brings 小屋 back.
+  roomReadyByWorld['world-b'] = true;
+  focusHandlers.forEach(fn => fn());
+  await flush();
+  const withRoom = renderLaunch();
+  assert.ok(withRoom, 'running selected world with its room shows 小屋 and 记忆');
+  assert.deepEqual(labels(withRoom), ['小屋', '记忆']);
 
   // Pausing world-b hides them again.
   runningByWorld['world-b'] = false;

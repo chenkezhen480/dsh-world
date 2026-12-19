@@ -2452,15 +2452,15 @@ function createEcosystemConsole(c) {
 
     return function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
-      var visibleState = useState(true), visible = visibleState[0], setVisible = visibleState[1]
+      var launchState = useState({ running: true, roomReady: true }), launch = launchState[0], setLaunch = launchState[1]
       useEffect(function () {
         var alive = true, seq = 0
         function check() {
           var id = ++seq
-          selectedWorldRunning().then(function (ok) {
-            if (alive && id === seq) setVisible(ok)
+          selectedWorldState().then(function (state) {
+            if (alive && id === seq) setLaunch(state)
           }, function () {
-            if (alive && id === seq) setVisible(false)
+            if (alive && id === seq) setLaunch({ running: false, roomReady: false })
           })
         }
         check()
@@ -2474,26 +2474,26 @@ function createEcosystemConsole(c) {
         }
       }, [])
       function close() { setOpen(null) }
-      if (!visible && !open) return null
+      if (!launch.running && !open) return null
       function entry(id, label, path) {
         return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
             h('path', { d: path })), label)
       }
       return h('span', { className: 'dw-cottage-launch' },
-        entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4'),
+        launch.roomReady ? entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4') : null,
         entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4'),
-        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
+        h('style', null, CSS), open === 'cottage' && launch.roomReady ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
     }
   }
-  async function selectedWorldRunning() {
+  async function selectedWorldState() {
     var result = await loadWorldSelection()
     var worldId = initialWorld(result)
-    if (!worldId) return false
+    if (!worldId) return { running: false, roomReady: false }
     var response = await fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' })
-    if (!response.ok) return false
+    if (!response.ok) return { running: false, roomReady: false }
     var view = await response.json()
-    return !!(view && view.running === true)
+    return { running: !!(view && view.running === true), roomReady: !!(view && view.roomReady === true) }
   }
 
   function applyEcosystemSlots(ctx, react, require) {
