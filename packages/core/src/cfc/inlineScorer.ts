@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { AffectPulse, AffectScorerBackend, BackendCapabilities } from './backends.ts';
 import { parseRole, replyExpectationInstruction } from './turn.ts';
 
@@ -21,17 +20,14 @@ export interface AffectCalibration {
 }
 
 /**
- * Empirically calibrated against official VA-CfC v4 weights (n=896 real trajectory pulses, 7x7x4 sensitivity scan):
- * - Keeps pulse_v in [-0.70, +0.70] (training p05=-0.52, p95=+0.52, max=0.76) to avoid +0.85 OOD reflection spikes.
- * - Keeps pulse_a in [-0.52, +0.62] (training min=-0.55, p05=-0.37, p95=+0.57, max=+0.70) for 42/42 monotonic response.
- * - Maps shareLevel 0..3 across the exact expression_urge inflection curve (0.00 silent, 0.30 warm/sub-threshold,
- *   0.50 near-window expression that decays by +90m, 0.78 sustained strong share urge).
+ * Preserve the contributor's seven pulse levels. The share levels are checked
+ * against both releases in docs/test/心情模块测试/2026-12-19-cfc-41-inline.
  */
 export const DEFAULT_V4_CALIBRATION: Readonly<AffectCalibration> = Object.freeze({
   vLevels: Object.freeze([-0.70, -0.45, -0.22, 0.00, 0.22, 0.45, 0.70] as const),
   aLevels: Object.freeze([-0.52, -0.32, -0.15, 0.00, 0.18, 0.40, 0.62] as const),
   clueVLevels: Object.freeze([-0.72, -0.48, -0.24, 0.00, 0.24, 0.48, 0.72] as const),
-  shareLevels: Object.freeze([0.00, 0.30, 0.50, 0.78] as const),
+  shareLevels: Object.freeze([0.00, 0.30, 0.48, 0.80] as const),
   scaleV: 1.0,
   scaleA: 1.0,
   biasV: 0.0,
@@ -51,15 +47,8 @@ function validMonotonicTuple(arr: unknown, len: number, lo: number, hi: number):
   return true;
 }
 
-export function resolveCalibration(
-  routeKey?: string,
-  base?: Partial<AffectCalibration>,
-  byRoute?: Readonly<Record<string, Partial<AffectCalibration>>>,
-): AffectCalibration {
-  const routeOverride = routeKey && byRoute ? byRoute[routeKey] : undefined;
+export function resolveCalibration(base?: Partial<AffectCalibration>): AffectCalibration {
   const pick = <K extends keyof AffectCalibration>(key: K): AffectCalibration[K] => {
-    const r = routeOverride?.[key];
-    if (r !== undefined) return r as AffectCalibration[K];
     const b = base?.[key];
     if (b !== undefined) return b as AffectCalibration[K];
     return DEFAULT_V4_CALIBRATION[key];
@@ -80,10 +69,6 @@ export function resolveCalibration(
     biasV: num(pick('biasV'), 0.0, -0.5, 0.5),
     biasA: num(pick('biasA'), 0.0, -0.5, 0.5),
   };
-}
-
-export function calibrationId(cal: AffectCalibration): string {
-  return createHash('sha256').update(JSON.stringify(cal)).digest('hex').slice(0, 16);
 }
 
 export function mapLevel7(level: number, table: readonly number[], scale = 1.0, bias = 0.0): number {
@@ -292,7 +277,7 @@ export function observationText(text: string, limit = 400) {
 export function buildObservePromptText(input: {
   kind: 'chat' | 'alarm';
   triggerText: string;
-  replyText: string;
+  replyText?: string;
   recentTurns?: readonly RecentPrivateTurn[];
   maxTurns?: number;
   maxTotalChars?: number;
@@ -304,8 +289,8 @@ export function buildObservePromptText(input: {
   const fixedOverhead = triggerPrefix.length + replyPrefix.length + 1;
   const maxCurrentEach = Math.min(240, Math.max(8, Math.floor(Math.max(0, maxTotalChars - fixedOverhead) / 2)));
   const trigger = observationText(input.triggerText, maxCurrentEach);
-  const reply = observationText(input.replyText, maxCurrentEach);
-  const currentLines = [`${triggerPrefix}${trigger}`, `${replyPrefix}${reply}`];
+  const currentLines = [triggerPrefix + trigger];
+  if (input.replyText !== undefined) currentLines.push(replyPrefix + observationText(input.replyText, maxCurrentEach));
   const currentLen = currentLines.join('\n').length;
 
   const historyHeader = '最近几轮对话（仅作上下文参考，勿重复叠加历史情绪）：';
@@ -350,7 +335,7 @@ export function buildInlineReflectionContract(scale: InlineScoringScale = 'level
     : ['vLevel', 'aLevel', 'clueVLevel', 'shareLevel'] as const;
 
   const clueGuide = scale === 'numeric'
-    ? '如果 ref 不为 null，请额外评估这条记忆线索本身的效价 clueValence（-1 到 +1）与想分享给对方的急切度 clueUrgency（0 到 1，0=只留在心里，0.3=微微泛起念头，0.5=近期想提一句，0.78=很想立刻分享）；若 ref 为 null，两者均填 null。'
+    ? '如果 ref 不为 null，请额外评估这条记忆线索本身的效价 clueValence（-1 到 +1）与想分享给对方的急切度 clueUrgency（0 到 1，0=只留在心里，0.3=微微泛起念头，0.48=近期想提一句，0.80=很想立刻分享）；若 ref 为 null，两者均填 null。'
     : '如果 ref 不为 null，请额外评估这条记忆线索本身的效价 clueVLevel（整数 -3 到 +3）与想分享给对方的急切度 shareLevel（整数 0 到 3：0=只留在心里不想打扰，1=轻轻记起暂不主动提，2=近期挺想提一句，3=非常想立刻跟对方说）；若 ref 为 null，两者均填 null。';
 
   return {
@@ -363,34 +348,19 @@ export function buildInlineReflectionContract(scale: InlineScoringScale = 'level
 export interface InlineAffectScorer extends AffectScorerBackend {
   readonly scale: InlineScoringScale;
   readonly calibration: Readonly<AffectCalibration>;
-  readonly calibrationId: string;
   readonly roleContract: ReturnType<typeof buildInlineRoleContract>;
   observeContract(kind: 'chat' | 'alarm'): ReturnType<typeof buildInlineObserveContract>;
   reflectionContract(): ReturnType<typeof buildInlineReflectionContract>;
-  parsePulse(rec: Record<string, unknown>, routeKey?: string): { pulse: AffectPulse; degraded: boolean };
-  parseClueTone(rec: Record<string, unknown>, routeKey?: string): { clue_valence?: number; clue_urgency?: number };
-  calibrationFor(routeKey?: string): Readonly<AffectCalibration>;
+  parsePulse(rec: Record<string, unknown>): { pulse: AffectPulse; degraded: boolean };
+  parseClueTone(rec: Record<string, unknown>): { clue_valence?: number; clue_urgency?: number };
 }
 
 export function createInlineAffectScorer(options: {
   scale?: InlineScoringScale;
-  routeKey?: string;
   calibration?: Partial<AffectCalibration>;
-  calibrationByRoute?: Readonly<Record<string, Partial<AffectCalibration>>>;
 } = {}): InlineAffectScorer {
   const scale: InlineScoringScale = options.scale === 'numeric' ? 'numeric' : 'levels';
-  const cal = resolveCalibration(options.routeKey, options.calibration, options.calibrationByRoute);
-  const calId = calibrationId(cal);
-  const routeCache = new Map<string, Readonly<AffectCalibration>>();
-  const calibrationFor = (routeKey?: string): Readonly<AffectCalibration> => {
-    if (!routeKey || routeKey === options.routeKey || !options.calibrationByRoute) return cal;
-    let cached = routeCache.get(routeKey);
-    if (!cached) {
-      cached = Object.freeze(resolveCalibration(routeKey, options.calibration, options.calibrationByRoute));
-      routeCache.set(routeKey, cached);
-    }
-    return cached;
-  };
+  const cal = resolveCalibration(options.calibration);
   const roleContract = buildInlineRoleContract(scale, cal);
   const capabilities: Readonly<BackendCapabilities> = Object.freeze({
     receivesInnerVoice: true,
@@ -406,14 +376,28 @@ export function createInlineAffectScorer(options: {
     capabilities,
     scale,
     calibration: Object.freeze({ ...cal }),
-    calibrationId: calId,
     roleContract,
     observeContract: kind => buildInlineObserveContract(kind, scale),
     reflectionContract: () => buildInlineReflectionContract(scale),
-    parsePulse: (rec, routeKey) => parsePulseFromFields(rec, scale, calibrationFor(routeKey)),
-    parseClueTone: (rec, routeKey) => parseClueToneFromFields(rec, scale, calibrationFor(routeKey)),
-    calibrationFor,
+    parsePulse: rec => parsePulseFromFields(rec, scale, cal),
+    parseClueTone: rec => parseClueToneFromFields(rec, scale, cal),
     health: () => ({ ok: true }),
     close() {},
+  };
+}
+
+export function previewContract(scorer?: InlineAffectScorer) {
+  const fields = scorer?.observeContract('alarm').schema.properties ?? {
+    innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
+  };
+  const properties = { ...fields, focus: { type: 'string', maxLength: 12 } };
+  return {
+    instruction: [
+      '我刚读到最新来信，还没有回复。用 JSON 记录这一瞬间我自己的感受，分清对方的经历和我的反应。',
+      'innerVoice 用第一人称简述当下感受，最多 64 字。不要写推理过程、计划或回复。',
+      'focus 只取来信中引起注意的连续原文，最多 12 字，找不到就填空字符串。',
+      scorer ? (scorer.scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE) : '',
+    ].filter(Boolean).join('\n'),
+    schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
   };
 }

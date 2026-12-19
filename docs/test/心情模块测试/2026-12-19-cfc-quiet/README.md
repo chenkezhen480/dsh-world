@@ -33,4 +33,4 @@ npm run build:core
 node docs/test/心情模块测试/2026-12-19-cfc-quiet/replay.mjs
 ```
 
-本次引擎和语义头的合并权重标识为 `6f4106361ae77955055080f449a54894ef08d63a5e3cfbb290a048657f22cfd4`。
+仅需 v4.1.0 引擎，SHA-256 为 `fcb5316b6c9320fe57f05ed7b118692d4dc7b16f5e710f3b874dbd2ad73df930`。早期回放使用的引擎和语义头合并标识为 `6f4106361ae77955055080f449a54894ef08d63a5e3cfbb290a048657f22cfd4`。

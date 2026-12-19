@@ -14,13 +14,11 @@ export interface ReflectionRoom {
   host: CfcPrivateHost;
   provider: string;
   model: string;
-  /** Optional dedicated route scoped strictly to observe/reflect (never used on proactive replies). */
-  dedicatedRoute?: { provider: string; model: string };
   identity(): string;
   memory: Pick<MemoryService, 'find' | 'read'> & Partial<Pick<MemoryService, 'catalogs'>>;
   excerpt(ref: string): string | undefined;
   allowed(): boolean;
-  /** Separate admission check for post-turn observation (runs at turn/end, does not require idle/alarm-free). */
+  /** Preview and post-turn observation can run while the home session is busy. */
   observeAllowed?(): boolean;
   reasoningPreset?: { observe?: ReasoningPreset; reflect?: ReasoningPreset; proactive?: ReasoningPreset };
   maxTokens?: { observe?: number; reflect?: number };
@@ -89,10 +87,7 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
   const valid = () => !signal.aborted && current() && room.allowed();
   const check = () => { if (!valid()) throw new Error('Reflection expired'); };
   check();
-  const useDedicated = Boolean(room.dedicatedRoute?.provider && room.dedicatedRoute.model
-    && room.host.supports(room.dedicatedRoute.provider, room.dedicatedRoute.model));
-  const provider = useDedicated ? room.dedicatedRoute!.provider : room.provider;
-  const model = useDedicated ? room.dedicatedRoute!.model : room.model;
+  const { provider, model } = room;
   const { memory } = room;
   const mood = '【此刻心境】现在是' + point.ts + '，我感到' + moodLabelZh(point.mood_label) + '。';
   const facts = recent ? [recent, mood] : [mood];
@@ -179,10 +174,9 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
   let inlinePulse: AffectPulse | undefined;
   let pulseDegraded = false;
   if (inlineScorer) {
-    const routeKey = `${provider}/${model}`;
-    const parsed = inlineScorer.parsePulse(result, routeKey);
+    const parsed = inlineScorer.parsePulse(result);
     pulseDegraded = parsed.degraded;
-    const clueTone = ref ? inlineScorer.parseClueTone(result, routeKey) : {};
+    const clueTone = ref ? inlineScorer.parseClueTone(result) : {};
     inlinePulse = {
       ...parsed.pulse,
       ...(ref ? {

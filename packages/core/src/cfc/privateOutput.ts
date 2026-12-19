@@ -149,10 +149,12 @@ export function projectPrivateRoleMessages(messages: readonly RequestMessage[]):
 }
 
 // Only the provider sees this copy. The frozen session surface and the inbox stay untouched.
-function withThoughts(request: GenerateOptions, text?: string): GenerateOptions {
+function withThoughts(request: GenerateOptions, text?: string, beforePartner = false): GenerateOptions {
   if (!text) return request;
   const messages = [...request.messages];
-  const lastInput = messages.findLastIndex(message => message.role === 'user');
+  const partner = beforePartner
+    ? messages.findLastIndex(message => message.role === 'user' && message.source?.kind === 'user') : -1;
+  const lastInput = partner >= 0 ? partner : messages.findLastIndex(message => message.role === 'user');
   messages.splice(lastInput < 0 ? messages.length : lastInput, 0, { role: 'user', content: [{ type: 'text', text }] });
   return { ...request, messages: mergeAdjacentUsers(messages) };
 }
@@ -196,8 +198,8 @@ export function createLockedDshPrivateHost(
     },
     async *withContext(request: GenerateOptions, text: string): AsyncIterable<StreamChunk> {
       if (!allowsRoute(request.provider, request.model) || request.signal?.aborted) { yield aborted(); return; }
-      // Ordinary alarm and private-channel steps keep their original tools and response format.
-      const chunks = Reflect.apply(raw, runtime, [withThoughts(request, text)]) as AsyncIterable<StreamChunk>;
+      // Only the first chat step sees the preview. Preserve its tools and response format.
+      const chunks = Reflect.apply(raw, runtime, [withThoughts(request, text, true)]) as AsyncIterable<StreamChunk>;
       for await (const chunk of chunks) {
         if (chunk.type !== 'finish') { yield chunk; continue; }
         if (chunk.reason.kind === 'error') { yield fail(); return; }

@@ -125,6 +125,7 @@ function fixture(t, results, lifecycle = {}) {
   };
   const world = createWorldCfc({
     worldId: 'world', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
+    previewEnabled: lifecycle.previewEnabled,
     alarm: lifecycle.alarm ?? (() => ({})), now: () => new Date(now), fault: code => faults.push(code),
     role: { modelPath: 'test', embedding: () => ({
       async embedPair(prev, curr) { vectors.push({ prev, curr }); return Array.from({ length: 128 }, (_, i) => i === 19 ? 1 : 0); }, close() {},
@@ -141,6 +142,35 @@ function fixture(t, results, lifecycle = {}) {
   return { world, tick, calls, searches, reads, vectors, usage, sends, state, faults, block() { available = false; },
     revoke() { canRead = false; }, advance(hours) { now = new Date(Date.parse(now) + hours * 3600000).toISOString(); } };
 }
+
+test('a superseded private preview cannot score or commit the previous letter', async t => {
+  const old = Promise.withResolvers();
+  const f = fixture(t, [old.promise]);
+  const result = f.world.previewInput({ triggerText: '我先回家了。' });
+  await setImmediate();
+  assert.equal(f.calls.length, 1);
+  f.world.partnerArrived();
+  const after = f.state();
+  assert.equal(await Promise.race([result, setImmediate('still waiting')]), undefined,
+    'a provider ignoring cancellation must not block the public turn');
+  old.resolve({ innerVoice: '我有点担心。', focus: '先回家' });
+  await setImmediate();
+  assert.deepEqual(f.state(), after);
+  assert.deepEqual(f.vectors, []);
+  assert.deepEqual(f.faults, []);
+});
+
+test('disabling preview skips dispatch and keeps final observation active', async t => {
+  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }], { previewEnabled: false });
+  const triggerText = '到家啦。';
+  assert.equal(await f.world.previewInput({ triggerText }), undefined);
+  assert.equal(f.calls.length, 0);
+  assert.ok(f.world.observeOutput({ kind: 'chat', triggerText, replyText: '好，晚安。' }));
+  await setImmediate();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.vectors.length, 1);
+  assert.deepEqual(f.faults, []);
+});
 
 test('a late private observation cannot reopen the wait after the partner has replied', async t => {
   const old = Promise.withResolvers();

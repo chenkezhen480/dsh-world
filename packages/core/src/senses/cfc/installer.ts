@@ -421,7 +421,7 @@ export function createCfcInstaller(options: {
               if (!caps.fullReady) caps.source = initial.source;
               return update(buildSnapshot({ status: 'ready', mode: 'weights-only' }));
             }
-            update(buildSnapshot({ status: 'installing', mode: 'weights-only', stage: '正在下载 VA-CfC 动力学权重（约 513 KB，无需 Python）', downloadedBytes: 0 }));
+            update(buildSnapshot({ status: 'installing', mode: 'weights-only', stage: '正在下载 VA-CfC 动力学权重（无需 Python）', downloadedBytes: 0 }));
             const weightsDownloader = options.downloadWeights ?? (opts => downloadCfcWeights(opts));
             await weightsDownloader({
               weightsDir: paths.weightsDir,

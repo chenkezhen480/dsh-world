@@ -1,0 +1,107 @@
+{
+  "engineHashes": [
+    "b70856de6610b9bb6df9a81208c67757f61cfb7aad2f5a170b8d1a24cdc81efc",
+    "fcb5316b6c9320fe57f05ed7b118692d4dc7b16f5e710f3b874dbd2ad73df930"
+  ],
+  "fitHours": [
+    8,
+    12,
+    16
+  ],
+  "checkHours": [
+    10,
+    14,
+    18
+  ],
+  "offsets": [
+    0,
+    15,
+    90
+  ],
+  "results": [
+    {
+      "level": 0,
+      "before": 0,
+      "selected": {
+        "value": 0,
+        "flips": 3,
+        "mae": 0.00577
+      },
+      "fitBaseline": {
+        "flips": 3,
+        "mae": 0.00577
+      },
+      "checkBaseline": {
+        "flips": 1,
+        "mae": 0.00626
+      },
+      "checkSelected": {
+        "flips": 1,
+        "mae": 0.00626
+      }
+    },
+    {
+      "level": 1,
+      "before": 0.3,
+      "selected": {
+        "value": 0.3,
+        "flips": 18,
+        "mae": 0.03764
+      },
+      "fitBaseline": {
+        "flips": 18,
+        "mae": 0.03764
+      },
+      "checkBaseline": {
+        "flips": 20,
+        "mae": 0.04104
+      },
+      "checkSelected": {
+        "flips": 20,
+        "mae": 0.04104
+      }
+    },
+    {
+      "level": 2,
+      "before": 0.5,
+      "selected": {
+        "value": 0.48,
+        "flips": 31,
+        "mae": 0.07793
+      },
+      "fitBaseline": {
+        "flips": 38,
+        "mae": 0.07227
+      },
+      "checkBaseline": {
+        "flips": 34,
+        "mae": 0.07331
+      },
+      "checkSelected": {
+        "flips": 33,
+        "mae": 0.08185
+      }
+    },
+    {
+      "level": 3,
+      "before": 0.78,
+      "selected": {
+        "value": 0.8,
+        "flips": 33,
+        "mae": 0.07047
+      },
+      "fitBaseline": {
+        "flips": 37,
+        "mae": 0.06983
+      },
+      "checkBaseline": {
+        "flips": 37,
+        "mae": 0.06625
+      },
+      "checkSelected": {
+        "flips": 32,
+        "mae": 0.06524
+      }
+    }
+  ]
+}

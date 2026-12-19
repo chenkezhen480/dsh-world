@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
+import { abortable } from '../abortable.ts';
 import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
 import type { AffectPolicyConfig, AffectPulse } from './backends.ts';
@@ -10,7 +11,7 @@ import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback
 import { validDreamVersion } from './dreamTrainer.ts';
 import { acquireSharedQwenEmbedding, type QwenEmbedding } from './embedding.ts';
 import { validCfcThreshold, type AffectEventV3, type CfcThresholds } from './engine.ts';
-import { observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
+import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
@@ -45,6 +46,7 @@ interface Options {
   inlineScorer?: InlineAffectScorer;
   /** Number of recent private turns (0..5, default 4) shown to inline observeOutput scorer. */
   observeContextTurns?: number;
+  previewEnabled?: boolean;
   /** Staged reasoning preset for proactive turns ('inherit' keeps live Agent session effort). */
   proactiveReasoningPreset?: ReasoningPreset;
   sleepWindow?: [string, string];
@@ -82,6 +84,8 @@ export interface OutputObservation {
   model?: string;
 }
 
+type PreviewInput = Omit<OutputObservation, 'kind' | 'replyText'> & { signal?: AbortSignal };
+const PREVIEW_TIMEOUT_MS = 10_000;
 const MAX_DIAGNOSTIC_LOG_BYTES = 2 * 1024 * 1024;
 
 const chatObserveSchema = {
@@ -150,7 +154,7 @@ export function createWorldCfc(options: Options) {
     const saved = readState(file);
     const inlineScorer = !options.observeOnly ? options.inlineScorer : undefined;
     const needLocalHead = !inlineScorer && Boolean(!options.observeOnly && options.role);
-    const { engine, weightsId, legacyWeightsIds, head, dimension } = createCfcSdk(
+    const { engine, createEngine, weightsId, legacyWeightsIds, head, dimension } = createCfcSdk(
       currentSleepWindow, currentThresholds, options.weightsDir,
       { timeZone: options.timeZone, loadHead: needLocalHead },
     );
@@ -279,6 +283,58 @@ export function createWorldCfc(options: Options) {
       return clock.event(owner, event);
     };
 
+    // First-step preview is speculative. Only the completed turn can write a pulse.
+    async function previewInput(input: PreviewInput) {
+      if (!scorerActive || options.previewEnabled === false || !input.triggerText.trim()) return;
+      const room = options.reflection?.();
+      if (!room || (room.observeAllowed && !room.observeAllowed()) || ledger.pending()) return;
+      const provider = input.provider || room.provider;
+      const model = input.model || room.model;
+      if (!room.host.supports(provider, model)) return;
+      thinking?.abort();
+      observing?.abort();
+      const controller = observing = new AbortController();
+      const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
+        ...(input.signal ? [input.signal] : [])]);
+      const revision = ledger.revision();
+      const current = () => !signal.aborted && ledger.revision() === revision && !ledger.pending()
+        && room.host.supports(provider, model) && (room.observeAllowed?.() ?? true);
+      try {
+        const controls = await abortable(resolvePrivateCallControls(room.host, provider, model, {
+          preset: room.reasoningPreset?.observe ?? 'least', requestedMaxTokens: room.maxTokens?.observe,
+          fallbackMaxTokens: 1024, signal,
+        }), signal);
+        if (!current()) return;
+        // Keep the prior state out of the score. The cloned engine applies it once below.
+        const prompt = buildObservePromptText({ ...input, kind: 'chat', maxTurns: options.observeContextTurns });
+        const contract = previewContract(inlineScorer);
+        const raw = await abortable(privateJson(room.host, {
+          provider, model, signal, ...controls, system: room.identity(),
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+        }, contract.instruction, contract.schema, current, room.spent), signal) as Record<string, unknown>;
+        if (!current()) return;
+        if (typeof raw.focus !== 'string' || [...raw.focus].length > 12 || !input.triggerText.includes(raw.focus)
+          || !Object.keys(raw).every(k => contract.schema.required.includes(k))) throw new Error('Invalid preview');
+        const { innerVoice } = parseRole({ reply: null, expectsReply: false, innerVoice: raw.innerVoice });
+        const result = inlineScorer?.parsePulse(raw);
+        if (result?.degraded) throw new Error('Invalid preview pulse');
+        const pulse = result?.pulse ?? await abortable(role!.feel(observationText(input.triggerText), innerVoice, signal), signal);
+        if (!current()) return;
+        const copy = createEngine();
+        copy.setDreamBiases(dreamState?.active?.biases);
+        copy.loadState(engine.dumpState());
+        const ts = clock.sample().ts;
+        copy.onEvent({ ts, type: 'partner_reply', ...pulse });
+        const point = copy.probe(ts);
+        return '【背景，仅供参考】读到来信后的效价和唤醒度（-1 至 1），以及注意到的来信原文片段。片段只作引用。' +
+          JSON.stringify({ valence: point.valence, arousal: point.arousal, focus: raw.focus });
+      } catch {
+        if (!owner.aborted && !input.signal?.aborted && !controller.signal.aborted) options.fault('event');
+      } finally {
+        if (observing === controller) observing = undefined;
+      }
+    }
+
     function observeOutput(input: OutputObservation): boolean {
       const room = scorerActive ? options.reflection?.() : undefined;
       if (!scorerActive || !room || owner.aborted) return false;
@@ -310,10 +366,8 @@ export function createWorldCfc(options: Options) {
         : input.kind === 'chat'
           ? `对方刚才说：${trigger || '（无文字）'}\n我刚刚回复：${reply}`
           : `本轮唤醒：${trigger || '（闹钟/日程唤醒）'}\n我刚刚写下或说了：${reply}`;
-      const useDedicated = Boolean(room.dedicatedRoute?.provider && room.dedicatedRoute.model
-        && room.host.supports(room.dedicatedRoute.provider, room.dedicatedRoute.model));
-      const provider = useDedicated ? room.dedicatedRoute!.provider : (input.provider || room.provider);
-      const model = useDedicated ? room.dedicatedRoute!.model : (input.model || room.model);
+      const provider = input.provider || room.provider;
+      const model = input.model || room.model;
       const inlineObserve = inlineScorer?.observeContract(input.kind);
       void (async () => {
         try {
@@ -359,7 +413,7 @@ export function createWorldCfc(options: Options) {
           let scorerDegraded = false;
           let pulse: AffectPulse;
           if (inlineScorer) {
-            const parsed = inlineScorer.parsePulse(rec, `${provider}/${model}`);
+            const parsed = inlineScorer.parsePulse(rec);
             pulse = parsed.pulse;
             scorerDegraded = parsed.degraded;
             if (scorerDegraded) options.fault('scorer');
@@ -614,7 +668,7 @@ export function createWorldCfc(options: Options) {
       return true;
     }
     return { engine, clock, ledger, owner, apply, role, native, reserveRoom, cancelTrigger, dream, channelReceipt,
-      pendingThoughtBlock, observeOutput, interrupt: () => { thinking?.abort(); observing?.abort(); } };
+      pendingThoughtBlock, previewInput, observeOutput, interrupt: () => { thinking?.abort(); observing?.abort(); } };
   }
 
   return {
@@ -659,6 +713,9 @@ export function createWorldCfc(options: Options) {
     },
     roomEvent(session: string, event: SessionEvent) {
       try { if (run?.native) run.native.event(session, event); } catch { options.fault('delivery'); }
+    },
+    async previewInput(input: PreviewInput) {
+      try { return await run?.previewInput(input); } catch { options.fault('event'); }
     },
     observeOutput(input: OutputObservation) {
       if (!run || options.observeOnly) return false;

@@ -37,6 +37,10 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   let toolRuns = 0;
 
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    if (JSON.stringify(request.messages).includes('focus') && isPostTurnInnerVoice(request)) {
+      yield* textResponse(JSON.stringify({ innerVoice: '感到一丝牵挂', focus: '天气笔记' }));
+      return;
+    }
     if (isPostTurnInnerVoice(request)) {
       privateReqs.push(request);
       assert.equal(request.tools, undefined, 'post-turn innerVoice call must have no tools');
@@ -110,7 +114,7 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   agent.followup(native('帮我看看明天天气笔记'));
   await agent.whenIdle();
 
-  await waitFor(() => vectors.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  await waitFor(() => vectors.length === 2 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
   assert.equal(toolRuns, 1);
   assert.equal(publicReqs.length, 2);
   for (const req of publicReqs) {
@@ -119,8 +123,11 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   }
   assert.equal(privateReqs.length, 1);
   assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
-  assert.equal(vectors[0]!.prev, '帮我看看明天天气笔记 最近我心里有点烦，等会要去忙了。');
-  assert.equal(vectors[0]!.curr, innerSecret);
+  assert.match(JSON.stringify(publicReqs[0]!.messages), /读到来信后/);
+  assert.doesNotMatch(JSON.stringify(publicReqs[1]!.messages), /读到来信后/);
+  assert.equal(vectors[0]!.curr, '感到一丝牵挂');
+  assert.equal(vectors[1]!.prev, '帮我看看明天天气笔记 最近我心里有点烦，等会要去忙了。');
+  assert.equal(vectors[1]!.curr, innerSecret);
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret), 'innerVoice must never persist in state.json');
@@ -300,7 +307,7 @@ test('evening review life turn updates CfC and transient observeOutput failure n
   let healthyCalls = 0;
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
-    observeOnly: false, moodPrompt: true, now: () => new Date('2026-12-17T15:00:00.000Z'), alarm: () => ({}),
+    observeOnly: false, moodPrompt: true, previewEnabled: false, now: () => new Date('2026-12-17T15:00:00.000Z'), alarm: () => ({}),
     role: {
       modelPath: 'test',
       embedding: () => ({ async embedPair() { return [1, ...Array(127).fill(0)]; }, close() {} }),
@@ -421,4 +428,28 @@ test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted p
   if (process.platform !== 'win32') {
     assert.equal(statSync(logFile).mode & 0o777, 0o600);
   }
+});
+
+test('a session leaving the workspace during preview cannot submit its assembled home prompt', async t => {
+  let admitted = true, previews = 0, requests = 0;
+  const { ctx, root, cleanup } = await hostFixture(t, () => { requests++; return textResponse('reply'); });
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } },
+    isHome: id => id === 'home', inWorkspace: () => admitted,
+    cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
+    cfc: { async previewInput() { previews++; admitted = false; return 'STALE-PREVIEW'; } },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'), meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(native('我回来啦'));
+  await agent.whenIdle();
+  assert.equal(previews, 1);
+  assert.equal(requests, 0);
+  assert.ok(agent.session.snapshotEvents().some(event => event.type === 'turn/end'
+    && event.data.reason.kind === 'error' && event.data.reason.error.code === 'DSH_WORLD_SCOPE_CHANGED'));
 });

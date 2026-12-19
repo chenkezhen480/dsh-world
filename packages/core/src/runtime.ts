@@ -8,6 +8,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createMessage, createSystemMessage, createUserMessage, isAgentLoopRequest, type MessageId, type StreamChunk, type SystemMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionLogOffset, SessionSeq, type Session } from '@deepseek-ai/dsh-session';
 import { appendPluginRecord, pluginRecordOf } from './hostContract.ts';
+import type { RecentPrivateTurn } from './cfc/inlineScorer.ts';
 import { cfcPartnerInput } from './cfc/partnerInput.ts';
 import { isOrdinarySession } from './archive.ts';
 import { compactsWhole, llmError } from './compaction.ts';
@@ -29,6 +30,14 @@ import { reassembleOnChange } from './worldScope.ts';
 import { DEFAULT_COLD_HOURS, DEFAULT_MEMORY_BLOCK } from './worldSwitch.ts';
 
 export type { WorldPromptSource } from './promptSection.ts';
+
+const scopeChangedMessage = 'dsh-world: 世界权限已变化，已阻止携带旧世界上下文的请求，请重新发送。';
+function scopeChanged(): StreamChunk {
+  return { type: 'finish', reason: { kind: 'error', failure: {
+    code: 'DSH_WORLD_SCOPE_CHANGED', message: scopeChangedMessage,
+  } } };
+}
+
 const memorySource = 'dsh-world-history';
 const historyDeltaSource = 'dsh-world-history-delta';
 /** Her mood snapshots, gone since 0.8.4; sessions from before keep theirs until they compact, and they stay world context. */
@@ -199,7 +208,7 @@ export function guardWorldContext(
       ? 'dsh-world: 会话仍带有旧版世界提示词。请先发送一条消息恢复 DSH 提示词，再压缩。'
       : compaction
         ? 'dsh-world: 世界已停止或会话已离开世界工作区，已取消压缩。'
-        : 'dsh-world: 世界权限已变化，已阻止携带旧世界上下文的请求，请重新发送。' };
+        : scopeChangedMessage };
     if (stalePrompt || (compaction && scope === false) || legacyCompaction || unauthorizedPrompt || request.messages.some(message => revoked(message.source, session))) {
       yield { type: 'finish', reason: { kind: 'error', failure } } satisfies StreamChunk;
       return;
@@ -251,7 +260,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const prompts = world && createPromptSections(config, world, scopeToken, { logger: ctx.logger });
   const memory = new WeakMap<Session, MemoryState>();
   const cfcInput = new WeakMap<Session, { userText?: string; triggerId?: string }>();
-  const cfcTurn = new WeakMap<Session, { kind: 'chat' | 'alarm'; triggerText: string; replyText?: string }>();
+  const cfcTurn = new WeakMap<Session, {
+    kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; previewed?: boolean;
+  }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
   const historySync = createHistorySync({ store, worldId: config.worldId, includes: archived, now });
@@ -399,6 +410,42 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
     if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
   }
+  function recentPartnerTurns(session: Session, currentTurnNum: number): RecentPrivateTurn[] {
+    if (!world) return [];
+    const recentTurns: RecentPrivateTurn[] = [];
+    const priorTurns: Array<{ user: string; assistant: string }> = [];
+    const minSeq = Math.max(session.inheritedEventCount, session.seq - 2000);
+    let curTurn: { turn: number; userParts: string[]; assistant?: string } | undefined;
+    for (let seq = session.seq - 1; seq >= minSeq; seq--) {
+      const ev = session.eventAt(SessionSeq(seq));
+      if (!ev) continue;
+      if (ev.type === 'turn/end') {
+        curTurn = ev.data.turn !== currentTurnNum && ev.data.reason.kind === 'completed'
+          ? { turn: ev.data.turn, userParts: [] }
+          : undefined;
+      } else if (ev.type === 'turn/start') {
+        if (curTurn && curTurn.turn === ev.data.turn && curTurn.userParts.length && curTurn.assistant) {
+          priorTurns.unshift({ user: curTurn.userParts.join('\n'), assistant: curTurn.assistant });
+          if (priorTurns.length >= 5) break;
+        }
+        curTurn = undefined;
+      } else if (curTurn && ev.type === 'assistant/message'
+          && !assistantInterrupted(ev.data) && !ev.data.message.content.some(b => b.type === 'tool-call')) {
+        const txt = ev.data.message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
+        if (txt && !curTurn.assistant) curTurn.assistant = txt;
+      } else if (curTurn && ev.type === 'user/message' && ev.data.source.kind === 'user') {
+        if (!cfcPartnerInput(session.id, ev.data.source, world)) { curTurn = undefined; continue; }
+        const txt = ev.data.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
+        if (txt) curTurn.userParts.unshift(txt);
+      }
+    }
+    for (const pair of priorTurns) {
+      recentTurns.push({ role: 'user', text: pair.user });
+      recentTurns.push({ role: 'assistant', text: pair.assistant });
+    }
+    return recentTurns;
+  }
+
   function cfcMoodNotice(session: Session, state: MemoryState, step: number, messages: readonly UserMessage[], head: UserMessage[], tail: UserMessage[]): boolean {
     const inputs = messages.filter(message => message.source.kind === 'user');
     const alarmWake = !inputs.length && Boolean(world?.isHome(session.id))
@@ -581,7 +628,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
               // Collect admitted messages once, including steering between tool steps.
               const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
               const previous = tracked.kind === 'chat' ? tracked.triggerText : '';
-              cfcTurn.set(session, { kind: 'chat', triggerText: [previous, text].filter(Boolean).join('\n') });
+              cfcTurn.set(session, { ...tracked, kind: 'chat', replyText: undefined, triggerText: [previous, text].filter(Boolean).join('\n') });
             }
           }
         }
@@ -601,43 +648,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           pendingMoodConsume.delete(session);
           if (!trigger && tracked?.replyText && event.data.reason.kind === 'completed' && !stopped && included(session)) {
             const routed = session.requestHeader()?.config;
-            const recentTurns: Array<{ role: 'user' | 'assistant'; text: string }> = [];
-            if (tracked.kind === 'chat' && world) {
-              try {
-                // Collect up to 5 prior COMPLETED private partner-chat turns by scanning backward from session tail.
-                const currentTurnNum = event.data.turn;
-                const priorTurns: Array<{ user: string; assistant: string }> = [];
-                const minSeq = Math.max(session.inheritedEventCount, session.seq - 2000);
-                let curTurn: { turn: number; userParts: string[]; assistant?: string } | undefined;
-                for (let seq = session.seq - 1; seq >= minSeq; seq--) {
-                  const ev = session.eventAt(SessionSeq(seq));
-                  if (!ev) continue;
-                  if (ev.type === 'turn/end') {
-                    curTurn = ev.data.turn !== currentTurnNum && ev.data.reason.kind === 'completed'
-                      ? { turn: ev.data.turn, userParts: [] }
-                      : undefined;
-                  } else if (ev.type === 'turn/start') {
-                    if (curTurn && curTurn.turn === ev.data.turn && curTurn.userParts.length && curTurn.assistant) {
-                      priorTurns.unshift({ user: curTurn.userParts.join('\n'), assistant: curTurn.assistant });
-                      if (priorTurns.length >= 5) break;
-                    }
-                    curTurn = undefined;
-                  } else if (curTurn && ev.type === 'assistant/message'
-                      && !assistantInterrupted(ev.data) && !ev.data.message.content.some(b => b.type === 'tool-call')) {
-                    const txt = ev.data.message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
-                    if (txt && !curTurn.assistant) curTurn.assistant = txt;
-                  } else if (curTurn && ev.type === 'user/message' && ev.data.source.kind === 'user'
-                      && cfcPartnerInput(session.id, ev.data.source, world)) {
-                    const txt = ev.data.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n').trim();
-                    if (txt) curTurn.userParts.unshift(txt);
-                  }
-                }
-                for (const pair of priorTurns) {
-                  recentTurns.push({ role: 'user', text: pair.user });
-                  recentTurns.push({ role: 'assistant', text: pair.assistant });
-                }
-              } catch { /* best-effort context extraction */ }
-            }
+            const recentTurns = tracked.recentTurns ?? [];
             world?.cfc?.observeOutput?.({
               kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
               ...(recentTurns.length ? { recentTurns } : {}),
@@ -809,12 +820,33 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if (state) { retireMemory(agent.session, state); flushRetired(agent.session, state, state.position); state.restart = true; }
           const reasons = [inRequest ? `请求里还带着 ${inRequest} 条世界记忆块` : '', placed ? '世界提示还挂在会话上' : ''].filter(Boolean).join('；');
           ctx.logger.warn(`dsh-world: 阻止了会话 ${agent.id}（预设 ${sessionPreset(agent.session) ?? '无'}）的一次请求，它不在世界工作区里。原因：${reasons}。${state ? '已尝试退役记忆块' : '这个会话没有记忆状态，没法退役'}；退役后会话表面上仍有的记忆节点：${memoryNodesOn(agent.session)}。DSH_WORLD_SCOPE_CHANGED`);
-          yield { type: 'finish', reason: { kind: 'error', failure: { code: 'DSH_WORLD_SCOPE_CHANGED', message: 'dsh-world: 会话已离开世界工作区，已阻止携带世界上下文的请求，请重新发送。' } } } satisfies StreamChunk;
+          yield scopeChanged();
           return;
         }
         const state = agent && memory.get(agent.session);
         const input = agent && cfcInput.get(agent.session);
         const host = world && (world.cfcHostActive?.() ?? true) ? world.cfcHost : undefined;
+        const tracked = agent && cfcTurn.get(agent.session);
+        let preview: string | undefined;
+        if (agent && owned && host && !input && state?.position.step === 1 && tracked?.kind === 'chat'
+          && !tracked.previewed && world?.isHome(agent.id) && !inGroup(agent.session)) {
+          tracked.previewed = true;
+          tracked.recentTurns = recentPartnerTurns(agent.session, state.position.turn);
+          if (host.withContext && host.supports(request.provider, request.model)) {
+            const text = await world.cfc?.previewInput?.({
+              triggerText: tracked.triggerText, recentTurns: tracked.recentTurns, signal: request.signal,
+              provider: request.provider, model: request.model,
+            });
+            // The normal request already contains the home prompt. Dropping only the preview
+            // after a scope change would still send that prompt to the provider.
+            if (stopped || !included(agent.session) || !world.isHome(agent.id) || inGroup(agent.session)) {
+              yield scopeChanged();
+              return;
+            }
+            if (text && !request.signal?.aborted && tracked === cfcTurn.get(agent.session)
+              && (world.cfcHostActive?.() ?? true) && host.supports(request.provider, request.model)) preview = text;
+          }
+        }
         const fallback = input?.triggerId ? async function* () {
           yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'CfC 主动回合已撤回。' } } } satisfies StreamChunk;
         } : next;
@@ -825,7 +857,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             code => faults.set('cfc-private-output', `CfC 私有回应未通过（${code}），未公开原始输出。`),
             undefined,
             { role: world.cfc?.roleContract?.(), reasoningPreset: world.cfc?.proactiveReasoningPreset?.() })
-          : fallback();
+          : preview && host?.withContext ? host.withContext(request, preview) : fallback();
         for await (const chunk of stream) {
           if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') yield {
             ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: `dsh-world: 模型总容量不足，完整近期记忆未被裁剪。${chunk.reason.failure.message}` } },

@@ -11,7 +11,7 @@ export interface WorldConfig {
   archiveScope?: MemoryArchiveScope;
   /** The life line (home session, alarm, tools, console); on by default. */
   life?: boolean;
-  /** Experimental VA-CfC affect runtime. Only activates when `experimental: true` is set in config. */
+  /** VA-CfC is managed in the console by default. Explicitly setting experimental to false disables it. */
   cfc?: {
     experimental?: boolean;
     enabled?: boolean;
@@ -25,38 +25,15 @@ export interface WorldConfig {
     proactiveChannel?: 'room' | 'qq' | 'wechat';
     dream?: { enabled?: boolean };
     llm?: {
-      mode?: 'follow-home' | 'dedicated';
-      provider?: string;
-      model?: string;
+      preview?: boolean;
       reasoning?: { observe?: string; reflect?: string; proactive?: string };
       maxTokens?: { observe?: number; reflect?: number };
       observeContextTurns?: number;
     };
     scorer?: {
-      /** Default when experimental=true (and no legacy embedding.modelPath): 'llm-inline'. */
+      /** Default without a configured local embedding path: 'llm-inline'. */
       type?: 'local-qwen' | 'llm-inline';
       calibration?: 'levels' | 'numeric';
-      /** Optional calibration table overrides (vLevels, aLevels, clueVLevels, shareLevels, scale/bias). */
-      calibrationParams?: {
-        vLevels?: readonly [number, number, number, number, number, number, number];
-        aLevels?: readonly [number, number, number, number, number, number, number];
-        clueVLevels?: readonly [number, number, number, number, number, number, number];
-        shareLevels?: readonly [number, number, number, number];
-        scaleV?: number;
-        scaleA?: number;
-        biasV?: number;
-        biasA?: number;
-      };
-      calibrationByRoute?: Record<string, {
-        vLevels?: readonly [number, number, number, number, number, number, number];
-        aLevels?: readonly [number, number, number, number, number, number, number];
-        clueVLevels?: readonly [number, number, number, number, number, number, number];
-        shareLevels?: readonly [number, number, number, number];
-        scaleV?: number;
-        scaleA?: number;
-        biasV?: number;
-        biasA?: number;
-      }>;
       localQwen?: {
         modelPath?: string;
         pythonPath?: string;

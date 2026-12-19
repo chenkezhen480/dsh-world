@@ -34,11 +34,10 @@ export interface CfcSnapshotView {
   expressionThreshold: number;
   envReady?: boolean;
   route?: { provider?: string; model?: string };
-  dedicatedRoute?: { provider: string; model: string };
   backend?: {
     scorer: 'llm-inline' | 'local-qwen';
     engine: 'va-cfc-v4';
-    llmMode: 'follow-home' | 'dedicated';
+    preview: boolean;
     calibration?: InlineScoringScale;
     reasoning?: { observe?: string; reflect?: string; proactive?: string };
   };
@@ -53,9 +52,6 @@ export function resolveCfcBackend(cfg?: WorldConfig['cfc']) {
   const hasExplicitLocalQwen = Boolean(cfg?.embedding?.modelPath || cfg?.scorer?.localQwen?.modelPath);
   const scorerType: 'llm-inline' | 'local-qwen' = cfg?.scorer?.type ?? (hasExplicitLocalQwen ? 'local-qwen' : 'llm-inline');
   const engineType: 'va-cfc-v4' = cfg?.engine?.type ?? 'va-cfc-v4';
-  const llmMode: 'follow-home' | 'dedicated' = cfg?.llm?.mode === 'dedicated' && cfg.llm.provider && cfg.llm.model ? 'dedicated' : 'follow-home';
-  const dedicatedRoute = llmMode === 'dedicated' && cfg?.llm?.provider && cfg.llm.model
-    ? { provider: cfg.llm.provider, model: cfg.llm.model } : undefined;
   const calibration: InlineScoringScale = cfg?.scorer?.calibration === 'numeric' ? 'numeric' : 'levels';
   const reasoning: { observe?: ReasoningPreset; reflect?: ReasoningPreset; proactive?: ReasoningPreset } = {
     observe: cfg?.llm?.reasoning?.observe ?? (scorerType === 'llm-inline' ? 'least' : undefined),
@@ -63,7 +59,7 @@ export function resolveCfcBackend(cfg?: WorldConfig['cfc']) {
     proactive: cfg?.llm?.reasoning?.proactive ?? 'inherit',
   };
   const installerMode: 'full' | 'weights-only' = scorerType === 'local-qwen' ? 'full' : 'weights-only';
-  return { scorerType, engineType, llmMode, dedicatedRoute, calibration, reasoning, installerMode };
+  return { scorerType, engineType, calibration, reasoning, installerMode };
 }
 
 export function createWorldCfcController(deps: {
@@ -187,12 +183,6 @@ export function createWorldCfcController(deps: {
     return false;
   };
 
-  const isAllRoutesAudited = (route: { provider?: string; model?: string } | undefined, p = effectivePolicy()): boolean => {
-    if (!isRouteAudited(route, p)) return false;
-    if (p.dedicatedRoute && !isRouteAudited(p.dedicatedRoute, p)) return false;
-    return true;
-  };
-
   const envReadyFor = (p: ReturnType<typeof effectivePolicy>, env: CfcEnvSnapshot): boolean => {
     if (p.scorerType === 'local-qwen') {
       if (env.fullReady !== undefined) return env.fullReady;
@@ -205,9 +195,6 @@ export function createWorldCfcController(deps: {
   const baseHost = createLockedDshPrivateHost(deps.llm, (provider, model) => {
     if (!hostActive()) return false;
     const p = effectivePolicy();
-    if (p.dedicatedRoute && provider === p.dedicatedRoute.provider && model === p.dedicatedRoute.model) {
-      return isRouteAudited(p.dedicatedRoute, p);
-    }
     if (p.privateRoute?.provider && p.privateRoute.model) {
       return provider === p.privateRoute.provider && model === p.privateRoute.model && isRouteAudited({ provider, model }, p);
     }
@@ -215,8 +202,9 @@ export function createWorldCfcController(deps: {
     return Boolean(route?.provider && route.model && provider === route.provider && model === route.model && isRouteAudited(route, p));
   }, { finalOnly: () => effectivePolicy().finalOnly });
 
+  const disabledReason = '配置已禁用 VA-CfC，移除 cfc.experimental 的 false 设置后即可在控制台管理';
   const availability = (): { available: boolean; reason?: string } => {
-    if (!experimental) return { available: false, reason: 'VA-CfC 属于实验性功能，仅可在配置文件中显式设置 cfc.experimental: true 启用' };
+    if (!experimental) return { available: false, reason: disabledReason };
     if (!deps.hasLifeStore) return { available: false, reason: 'CfC 需要已启用的生活线' };
     if (!baseHost) return { available: false, reason: '当前宿主不支持 CfC 私有输出边界' };
     return { available: true };
@@ -254,7 +242,7 @@ export function createWorldCfcController(deps: {
     const env = deps.installer.snapshot();
     const avail = availability();
     const route = activeRoute(p);
-    const routeOk = isAllRoutesAudited(route, p);
+    const routeOk = isRouteAudited(route, p);
     const checkingRunning = Boolean(active && activeHasRole && env.status === 'checking');
     const envOk = envReadyFor(p, env) || legacyBypassEnv(p);
     const scorerReady = p.scorerType === 'llm-inline' ? envReadyFor(p, env) : Boolean(envOk && resolvedRole(p, env));
@@ -280,7 +268,7 @@ export function createWorldCfcController(deps: {
     const avail = availability();
     const role = p.scorerType === 'local-qwen' ? resolvedRole(p, env) : undefined;
     const route = activeRoute(p);
-    const routeOk = isAllRoutesAudited(route, p);
+    const routeOk = isRouteAudited(route, p);
     const legacy = isLegacyCustom();
     const bypassEnv = legacyBypassEnv(p);
     const envReady = envReadyFor(p, env);
@@ -298,8 +286,7 @@ export function createWorldCfcController(deps: {
       clearSlotFault();
       if (p.enabled && !avail.available && avail.reason) setSlotFault('start', avail.reason);
       else if (p.enabled && !p.observeOnly && p.innerVoice && !routeOk && route?.provider && route?.model) {
-        const extra = p.dedicatedRoute ? ` / 专用路由 ${p.dedicatedRoute.provider}/${p.dedicatedRoute.model}` : '';
-        setSlotFault('start', `模型路由已变更为 ${route.provider}/${route.model}${extra}，请在控制台重新勾选确认私有独白告知`);
+        setSlotFault('start', `模型路由已变更为 ${route.provider}/${route.model}，请在控制台重新勾选确认私有独白告知`);
       } else if (!bypassEnv && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && !envReady) {
         const label = p.scorerType === 'llm-inline' ? 'VA-CfC 动力学权重' : 'VA-CfC 本地环境';
         setSlotFault('start', env.error ? `${label}未就绪：${env.error}` : `${label}未就绪`);
@@ -322,14 +309,11 @@ export function createWorldCfcController(deps: {
       deps.onStateChange?.();
       return;
     }
-    const routeKey = cfcRouteKey(route?.provider, route?.model);
-    const routeCalKey = p.scorerType === 'llm-inline' && routeKey && deps.legacyConfig?.scorer?.calibrationByRoute?.[routeKey]
-      ? routeKey : '';
     const sigWeightsDir = p.weightsDir ?? (bypassEnv ? '' : (env.weightsDir ?? ''));
     const sigPythonPath = p.scorerType === 'llm-inline' ? '' : (bypassEnv ? (p.legacyEmbedding?.pythonPath ?? '') : (role?.pythonPath ?? ''));
     const sigModelPath = p.scorerType === 'llm-inline' ? '' : (role?.modelPath ?? '');
     const nextSignature = JSON.stringify([
-      p.scorerType, p.engineType, p.calibration, routeCalKey,
+      p.scorerType, p.engineType, p.calibration,
       sigWeightsDir, sigModelPath, sigPythonPath,
       p.observeOnly, p.moodPrompt, p.diagnosticLog, p.finalOnly, p.proactive, p.dream,
       p.reasoning.proactive ?? '',
@@ -351,14 +335,12 @@ export function createWorldCfcController(deps: {
     const inlineScorer = useScorer && p.scorerType === 'llm-inline'
       ? createInlineAffectScorer({
           scale: p.calibration,
-          routeKey,
-          calibration: deps.legacyConfig?.scorer?.calibrationParams,
-          calibrationByRoute: deps.legacyConfig?.scorer?.calibrationByRoute,
         })
       : undefined;
     const instance = createWorldCfc({
       worldId: deps.worldId, worldDir: deps.worldDir, weightsDir, timeZone: deps.timeZone,
       observeOnly: p.observeOnly, moodPrompt: p.moodPrompt, diagnosticLog: p.diagnosticLog,
+      previewEnabled: deps.legacyConfig?.llm?.preview !== false,
       inlineScorer, observeContextTurns: p.observeContextTurns,
       proactiveReasoningPreset: p.reasoning.proactive,
       sleepWindow, policy: p.policy, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
@@ -398,6 +380,7 @@ export function createWorldCfcController(deps: {
     event: (owner, event) => active?.event(owner, event) ?? false,
     moodNotice: kind => active?.moodNotice(kind),
     roomEvent: (session, event) => active?.roomEvent(session, event),
+    previewInput: async input => active?.previewInput(input),
     observeOutput: input => active?.observeOutput(input) ?? false,
     reserveRoom: input => active?.reserveRoom(input),
     channelMayQueue: (ch, id, target) => active?.channelMayQueue(ch, id, target) ?? false,
@@ -421,7 +404,7 @@ export function createWorldCfcController(deps: {
     host: baseHost as CfcPrivateHost | undefined,
     hostActive,
     toggle(input: { enabled: boolean; audited?: boolean; route?: string; routes?: readonly string[] }, running = lifeRunning): string | undefined {
-      if (!experimental) return 'VA-CfC 属于实验性功能，请先在配置文件中设置 cfc.experimental: true';
+      if (!experimental) return disabledReason;
       const current = deps.power.cfcSettings();
       const confirmedSet = new Set<string>();
       const hasExplicitRoutes = input.route !== undefined || input.routes !== undefined;
@@ -447,44 +430,22 @@ export function createWorldCfcController(deps: {
       const env = deps.installer.snapshot();
       const avail = availability();
       if (!avail.available) return avail.reason;
-      // Console enable switches into console-managed mode (binding homeRoute + optional dedicatedRoute).
       const targetRoute = deps.homeRoute() ?? activeRoute();
       const targetKey = cfcRouteKey(targetRoute?.provider, targetRoute?.model);
-      const dedicatedKey = p.dedicatedRoute ? cfcRouteKey(p.dedicatedRoute.provider, p.dedicatedRoute.model) : undefined;
-      const requiredKeys: string[] = [];
-      if (targetKey) requiredKeys.push(targetKey);
-      if (dedicatedKey && !requiredKeys.includes(dedicatedKey)) requiredKeys.push(dedicatedKey);
-      const missingKeys: string[] = [];
-      if (targetKey && !(current.audited && deps.power.isCfcRouteAudited(targetRoute?.provider, targetRoute?.model))) {
-        missingKeys.push(targetKey);
-      }
-      if (dedicatedKey && p.dedicatedRoute && !(current.audited && deps.power.isCfcRouteAudited(p.dedicatedRoute.provider, p.dedicatedRoute.model))) {
-        if (!missingKeys.includes(dedicatedKey)) missingKeys.push(dedicatedKey);
-      }
-      const needsConsent = requiredKeys.length > 0 ? missingKeys.length > 0 : !current.audited;
-      if (needsConsent) {
+      if (!current.audited || (targetKey && !deps.power.isCfcRouteAudited(targetRoute?.provider, targetRoute?.model))) {
         if (input.audited !== true) return '请先勾选确认私有独白隐私告知';
-        if (missingKeys.length > 0) {
-          if (hasExplicitRoutes) {
-            const unconfirmed = requiredKeys.find(k => !confirmedSet.has(k));
-            if (unconfirmed) {
-              return `模型路由已变更为 ${unconfirmed}，请刷新页面后重新勾选确认私有独白告知`;
-            }
-          } else {
-            if (dedicatedKey && missingKeys.includes(dedicatedKey)) {
-              return `存在尚未确认的专用路由（${dedicatedKey}），请显式确认包含专用路由的目标路由集合`;
-            }
-            const legacyPrivateKey = cfcRouteKey(deps.legacyConfig?.privateRoute?.provider, deps.legacyConfig?.privateRoute?.model);
-            const prevActiveKey = legacyPrivateKey ?? cfcRouteKey(activeRoute()?.provider, activeRoute()?.model);
-            if (targetKey && prevActiveKey && prevActiveKey !== targetKey) {
-              return `当前目标模型路由（${targetKey}）与旧配置路由（${prevActiveKey}）不一致，请重新确认目标路由私有独白告知`;
-            }
-          }
+        if (targetKey && hasExplicitRoutes && !confirmedSet.has(targetKey)) {
+          return '模型路由已变更为 ' + targetKey + '，请刷新页面后重新勾选确认私有独白告知';
+        }
+        const oldRoute = deps.legacyConfig?.privateRoute;
+        const previous = cfcRouteKey(oldRoute?.provider, oldRoute?.model);
+        if (targetKey && !hasExplicitRoutes && previous && previous !== targetKey) {
+          return '当前目标模型路由（' + targetKey + '）与旧配置路由（' + previous + '）不一致，请重新确认目标路由私有独白告知';
         }
       }
       if (!envReadyFor(p, env)) {
         return p.scorerType === 'llm-inline'
-          ? '请先完成 VA-CfC 本地环境（动力学权重，约 513 KB，无需 Python）安装'
+          ? '请先完成 VA-CfC 本地环境（动力学权重，无需 Python）安装'
           : '请先完成 VA-CfC 本地环境安装';
       }
       deps.power.setCfcSettings({
@@ -492,9 +453,6 @@ export function createWorldCfcController(deps: {
         ...(input.audited === true ? { audited: true } : {}),
         ...(targetKey && input.audited === true ? { auditedRoute: targetKey } : {}),
       });
-      if (dedicatedKey && input.audited === true) {
-        deps.power.setCfcSettings({ audited: true, auditedRoute: dedicatedKey });
-      }
       reconcile(running);
       return undefined;
     },
@@ -526,7 +484,7 @@ export function createWorldCfcController(deps: {
       const env = deps.installer.snapshot();
       const avail = availability();
       const route = p.enabled ? activeRoute(p) : (deps.homeRoute() ?? activeRoute(p));
-      const routeAudited = isAllRoutesAudited(route, p);
+      const routeAudited = isRouteAudited(route, p);
       const envReady = envReadyFor(p, env);
       const clockSnap = running && active && activeStarted ? active.snapshot() : undefined;
       const point = clockSnap && 'current' in clockSnap ? clockSnap.current : undefined;
@@ -543,11 +501,10 @@ export function createWorldCfcController(deps: {
         recallThreshold: sw.recallThreshold,
         expressionThreshold: sw.expressionThreshold,
         ...(route?.provider || route?.model ? { route } : {}),
-        ...(p.dedicatedRoute ? { dedicatedRoute: p.dedicatedRoute } : {}),
         backend: {
           scorer: p.scorerType,
           engine: p.engineType,
-          llmMode: p.llmMode,
+          preview: deps.legacyConfig?.llm?.preview !== false,
           calibration: p.calibration,
           reasoning: p.reasoning,
         },

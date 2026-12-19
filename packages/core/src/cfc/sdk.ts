@@ -123,8 +123,10 @@ export function createCfcSdk(
   const loadHead = options?.loadHead !== false;
   const loadedHead = loadHead ? loadHeadWeights(weightsDir) : undefined;
   const legacyWeightsIds = compatibleLegacyWeightsIds(engineWeightsId, engineBytes, weightsDir);
+  const createEngine = () => new VACfCEngineV3TS(engine, sleepWindow && [...sleepWindow], thresholds, options?.timeZone);
   return {
-    engine: new VACfCEngineV3TS(engine, sleepWindow && [...sleepWindow], thresholds, options?.timeZone),
+    engine: createEngine(),
+    createEngine,
     head: loadedHead ? new PureTSSemanticVAHead(loadedHead.head) : undefined as unknown as PureTSSemanticVAHead,
     weightsId: engineWeightsId,
     engineWeightsId,

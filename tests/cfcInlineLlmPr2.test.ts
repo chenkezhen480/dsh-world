@@ -15,7 +15,7 @@ import {
 } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createLockedDshPrivateHost, streamCfcPrivateOutput, type CfcPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
 import { reflect, type ReflectionRoom } from 'dsh-world-core/internal/cfc/reflection';
-import { loadEngineWeights, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
+import { createCfcSdk, loadEngineWeights, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 import { Faults } from 'dsh-world-core/internal/faults';
 import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
@@ -49,9 +49,20 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   copyFileSync(resolveCfcWeightFile('engine'), join(weightsOnlyDir, 'va_cfc_v4_weights.json'));
 
   const observePrompts: string[] = [];
+  const phases: string[] = [];
+  const publicPrompts: string[] = [];
+  const previewPrompts: string[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     const prompt = request.messages.flatMap(m => m.content.flatMap(b => b.type === 'text' ? [b.text] : [])).join('\n');
+    if (prompt.includes('JSON Schema:') && prompt.includes('focus')) {
+      phases.push('preview');
+      previewPrompts.push(prompt);
+      assert.equal(request.tools, undefined);
+      yield* textResponse(JSON.stringify({ innerVoice: 'PREVIEW-SECRET', focus: phases.length === 1 ? '没考好' : '中奖了', vLevel: -1, aLevel: 1 }));
+      return;
+    }
     if (prompt.includes('vLevel') && prompt.includes('aLevel')) {
+      phases.push('after');
       observePrompts.push(prompt);
       const isSecond = observePrompts.length >= 2;
       yield* textResponse(JSON.stringify({
@@ -62,6 +73,8 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
       }));
       return;
     }
+    phases.push('public');
+    publicPrompts.push(prompt);
     yield* textResponse(observePrompts.length === 0 ? '抱抱你，别太难过。' : '太棒啦恭喜你！');
   });
 
@@ -112,7 +125,15 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   await agent.whenIdle();
   const stateFile = join(worldDir, 'cfc', 'state.json');
   await waitFor(() => observePrompts.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.afterEvent));
-  const afterTurn1 = JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint.afterEvent;
+  const checkpoint = JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint;
+  const afterTurn1 = checkpoint.afterEvent;
+  assert.deepEqual(phases, ['preview', 'public', 'after']);
+  assert.doesNotMatch(previewPrompts[0]!, /"valence"|"arousal"|读信前的效价/u, 'prior affect is applied by CfC, not scored twice');
+  assert.match(publicPrompts[0]!, /读到来信后.*没考好/u);
+  assert.doesNotMatch(publicPrompts[0]!, /PREVIEW-SECRET|【此刻心境】/);
+  const control = createCfcSdk(undefined, undefined, weightsOnlyDir, { loadHead: false }).engine;
+  control.onEvent({ ts: afterTurn1.ts, type: 'partner_reply', pulse_v: -.45, pulse_a: 0 });
+  assert.deepEqual(checkpoint.anchor.h, control.dumpState().h, 'only the post-turn pulse is committed');
   assert.ok(afterTurn1.valence < -0.2, `expected negative valence after vLevel=-2, got ${afterTurn1.valence}`);
 
   // Turn 2: topic pivot to good news -> observePrompt must include Turn 1 as recent context!
@@ -126,10 +147,24 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
     return st.checkpoint?.afterEvent?.ts !== afterTurn1.ts;
   });
   const afterTurn2 = JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint.afterEvent;
+  assert.deepEqual(phases, ['preview', 'public', 'after', 'preview', 'public', 'after']);
+  assert.ok(previewPrompts[1]!.includes('考试没考好'));
+  assert.equal(publicPrompts[1]!.split('读到来信后').length, 2, 'the previous preview must not persist');
   assert.ok(observePrompts[1]!.includes('考试没考好'), 'second turn observation must include prior private context for topic pivot perception');
   assert.ok(afterTurn2.valence > afterTurn1.valence + 0.3, `expected positive swing on pivot, got ${afterTurn1.valence} -> ${afterTurn2.valence}`);
   assert.equal(existsSync(join(worldDir, 'cfc', 'inner-voice.jsonl')), false);
   assert.deepEqual(faults, []);
+
+  // The preview repeats a phrase from the previous turn. Only literal current input is allowed.
+  now = new Date('2026-12-17T06:10:00.000Z');
+  cfc.partnerArrived();
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: text('晚饭吃过了吗？') }));
+  await agent.whenIdle();
+  await waitFor(() => observePrompts.length === 3
+    && JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint.afterEvent.ts !== afterTurn2.ts);
+  assert.deepEqual(phases.slice(6), ['preview', 'public', 'after']);
+  assert.doesNotMatch(publicPrompts[2]!, /读到来信后|PREVIEW-SECRET/u);
+  assert.deepEqual(faults, ['event']);
   assert.deepEqual(errors, []);
 });
 
@@ -220,16 +255,16 @@ test('inline 5-field proactive contract preserves leak checks and gracefully deg
   assert.deepEqual((capturedRole as { pulse: unknown }).pulse, { pulse_v: 0.45, pulse_a: 0.18 });
 });
 
-test('inline reflection uses reflect=low effort, dedicated route when configured, and independent clueVLevel + shareLevel', async () => {
+test('inline reflection uses reflect=low effort, only the audited home route, and independent clueVLevel + shareLevel', async () => {
   const scorer = createInlineAffectScorer();
   const seenRequests: GenerateOptions[] = [];
   const fakeHost: CfcPrivateHost = {
     protocol: 'dsh-world-cfc-private-v1',
     finalOnly: true,
-    supports: (p, m) => (p === 'home-p' && m === 'home-m') || (p === 'fast-p' && m === 'fast-m'),
+    supports: (p, m) => p === 'home-p' && m === 'home-m',
     async resolveModelInfo() {
       return {
-        id: 'fast-m', name: 'fast-m', defaultMaxTokens: 4096,
+        id: 'home-m', name: 'home-m', defaultMaxTokens: 4096,
         reasoning: { efforts: [{ id: 'minimal', name: 'Min' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
       } as never;
     },
@@ -253,7 +288,6 @@ test('inline reflection uses reflect=low effort, dedicated route when configured
     host: fakeHost,
     provider: 'home-p',
     model: 'home-m',
-    dedicatedRoute: { provider: 'fast-p', model: 'fast-m' },
     identity: () => '我是鱼。',
     memory: { async find() { return { items: [], remaining: 0, coverage: { state: 'ready', failures: [] } } as never; }, async read() { throw new Error('unused'); } },
     excerpt: id => id === 'clue-1' ? '他上周说周末想去美术馆看展' : undefined,
@@ -269,8 +303,8 @@ test('inline reflection uses reflect=low effort, dedicated route when configured
   };
   const out = await reflect(room, point, new AbortController().signal, () => true, new Set(), undefined, scorer);
   assert.equal(seenRequests.length, 1);
-  assert.equal(seenRequests[0]!.provider, 'fast-p', 'reflection must use dedicatedRoute when configured and audited');
-  assert.equal(seenRequests[0]!.model, 'fast-m');
+  assert.equal(seenRequests[0]!.provider, 'home-p', 'reflection stays on the audited home route');
+  assert.equal(seenRequests[0]!.model, 'home-m');
   assert.equal(seenRequests[0]!.reasoningEffort, 'low', 'reflection must resolve reflect=low to efforts[1].id');
   assert.equal(out.ref, 'clue-1');
   assert.equal(out.pulseDegraded, false);
@@ -278,7 +312,7 @@ test('inline reflection uses reflect=low effort, dedicated route when configured
     pulse_v: DEFAULT_V4_CALIBRATION.vLevels[4], // vLevel = +1 -> 0.22
     pulse_a: DEFAULT_V4_CALIBRATION.aLevels[4], // aLevel = +1 -> 0.18
     clue_valence: DEFAULT_V4_CALIBRATION.clueVLevels[5], // clueVLevel = +2 -> 0.48
-    clue_urgency: DEFAULT_V4_CALIBRATION.shareLevels[3], // shareLevel = 3 -> 0.78
+    clue_urgency: DEFAULT_V4_CALIBRATION.shareLevels[3],
   });
 });
 
@@ -321,7 +355,7 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
   assert.equal(installed.pythonPath, undefined);
   assert.equal(installed.modelPath, undefined);
 
-  // 2. Controller defaults scorer to llm-inline, staged reasoning presets, and route-binds both home + dedicated routes!
+  // 2. Controller defaults scorer to llm-inline, staged reasoning presets, and authorizes only the home route.
   const power = createWorldSwitch(dir);
   const faults = new Faults();
   const ctrl = createWorldCfcController({
@@ -329,7 +363,6 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
     experimental: true,
     legacyConfig: {
       experimental: true,
-      llm: { mode: 'dedicated', provider: 'deepseek', model: 'deepseek-v4-flash' },
     },
     llm: Object.create(LlmRuntime.prototype), power, installer, faults,
     homeRoute: () => ({ provider: 'deepseek', model: 'deepseek-v4-pro' }),
@@ -339,32 +372,21 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
   const preSnap = ctrl.snapshot(true);
   assert.equal(preSnap.backend?.scorer, 'llm-inline');
   assert.equal(preSnap.backend?.engine, 'va-cfc-v4');
-  assert.equal(preSnap.backend?.llmMode, 'dedicated');
+  assert.equal(preSnap.backend?.preview, true);
   assert.deepEqual(preSnap.backend?.reasoning, { observe: 'least', reflect: 'low', proactive: 'inherit' });
   assert.equal(preSnap.envReady, true);
 
-  // Even when home route was previously audited and a dedicated route is newly added,
-  // explicit confirmation must include BOTH home and dedicated routes (passing only dedicated route is refused).
-  power.setCfcSettings({ audited: true, auditedRoute: 'deepseek/deepseek-v4-pro' });
-  assert.match(ctrl.toggle({ enabled: true, audited: true }, true) ?? '', /deepseek\/deepseek-v4-flash/);
-  assert.match(ctrl.toggle({ enabled: true, audited: true, routes: ['deepseek/deepseek-v4-pro'] }, true) ?? '', /deepseek\/deepseek-v4-flash/);
+  // A consent for an unrelated model cannot unlock the current route.
   assert.match(ctrl.toggle({ enabled: true, audited: true, routes: ['deepseek/deepseek-v4-flash'] }, true) ?? '', /deepseek\/deepseek-v4-pro/);
-  assert.equal(ctrl.toggle({ enabled: true, audited: true, routes: ['deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash'] }, true), undefined);
+  assert.equal(ctrl.toggle({ enabled: true, audited: true, routes: ['deepseek/deepseek-v4-pro'] }, true), undefined);
   assert.equal(ctrl.snapshot(true).running, true);
   assert.equal(ctrl.host?.supports('deepseek', 'deepseek-v4-pro'), true);
-  assert.equal(ctrl.host?.supports('deepseek', 'deepseek-v4-flash'), true);
+  assert.equal(ctrl.host?.supports('deepseek', 'deepseek-v4-flash'), false);
   assert.equal(ctrl.host?.supports('other', 'm'), false);
 });
 
-test('per-route calibration override and observe context truncation obey strict char budget', () => {
-  const cal = resolveCalibration(
-    'anthropic/claude-sonnet',
-    { scaleV: 0.9 },
-    { 'anthropic/claude-sonnet': { scaleV: 1.15, biasV: -0.05 } },
-  );
-  assert.equal(cal.scaleV, 1.15);
-  assert.equal(cal.biasV, -0.05);
-
+test('v4.1 share levels and observe context truncation use the verified settings', () => {
+  assert.deepEqual(DEFAULT_V4_CALIBRATION.shareLevels, [0, .30, .48, .80]);
   const prompt = buildObservePromptText({
     kind: 'chat',
     triggerText: '最新一句',
@@ -489,23 +511,11 @@ test('mixed-world shared installer keeps weights-only world isolated from full-w
   assert.equal(existsSync(join(cfcWeightsDir(sharedDir), 'va_cfc_v4_weights.json')), true, 'shared weights must stay untouched');
 });
 
-test('dedicated route applies its own per-route calibration table and strict observe char budget + monotonicity hold', async () => {
-  const scorer = createInlineAffectScorer({
-    routeKey: 'home-p/home-m',
-    calibrationByRoute: {
-      'fast-p/fast-m': { scaleV: 1.5, biasV: 0.05 },
-    },
-  });
-  // Dedicated route pulse uses fast-p/fast-m calibration instead of home-p/home-m.
-  const homeP = scorer.parsePulse({ vLevel: 1, aLevel: 0 }, 'home-p/home-m').pulse;
-  const dedP = scorer.parsePulse({ vLevel: 1, aLevel: 0 }, 'fast-p/fast-m').pulse;
-  assert.equal(homeP.pulse_v, 0.22);
-  assert.equal(dedP.pulse_v, Math.round((0.22 * 1.5 + 0.05) * 10000) / 10000);
-
+test('strict observe char budget and monotonicity hold', () => {
   // Non-monotonic or flat custom vLevels is rejected back to default table.
-  const badCal = resolveCalibration(undefined, { vLevels: [0.5, -0.5, 0, 0, 0, 0, 0] });
+  const badCal = resolveCalibration({ vLevels: [0.5, -0.5, 0, 0, 0, 0, 0] });
   assert.deepEqual(badCal.vLevels, DEFAULT_V4_CALIBRATION.vLevels);
-  const flatCal = resolveCalibration(undefined, { vLevels: [0, 0, 0, 0, 0, 0, 0] });
+  const flatCal = resolveCalibration({ vLevels: [0, 0, 0, 0, 0, 0, 0] });
   assert.deepEqual(flatCal.vLevels, DEFAULT_V4_CALIBRATION.vLevels);
 
   // Strict char budget holds even when maxTotalChars is smaller than 200.
