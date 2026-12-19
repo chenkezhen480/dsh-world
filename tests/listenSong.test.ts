@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { createUserMessage, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { Faults } from 'dsh-world-core/internal/faults';
+import { prepareListen } from '../src/senses/listen_song/prepare.ts';
+import { sharedCfcPaths } from 'dsh-world-core/internal/senses/cfc/env';
 import { createSenses } from '../src/senses/index.ts';
 import { createListenModule } from '../src/senses/listen_song/index.ts';
 import { createAudioBackend, type Run } from '../src/senses/listen_song/backend.ts';
@@ -182,4 +184,52 @@ test('listen tools reject zero window and end; omission and zero start stay vali
   assert.match(msgText(2), /0 <= start < end/);
   assert.equal(results[3]!.data.message.isError, true);
   assert.match(msgText(3), /must be a number/);
+});
+
+test('missing librosa stays offline until consent, then the managed environment is probed and reused', async t => {
+  const f = await fixture(); t.after(f.close);
+  const paths = sharedCfcPaths(join(f.worldDir, 'senses', 'listen-env'));
+  const binary = join(f.worldDir, 'ffmpeg-bundled');
+  const faults = new Faults();
+  const commands: string[][] = [];
+  const run: Run = async (cmd, args) => {
+    if (cmd === 'broken') throw new Error("No module named 'librosa'");
+    if (cmd === 'missing-ffmpeg') throw new Error('missing');
+    if (cmd === 'uv') {
+      commands.push(args);
+      if (args[0] === 'pip') {
+        await mkdir(join(paths.venvPython, '..'), { recursive: true });
+        await writeFile(paths.venvPython, 'fixture');
+      }
+    } else if (cmd === paths.venvPython) {
+      if (args[1].includes('imageio_ffmpeg')) return binary;
+    } else assert.equal(cmd, binary);
+    return '';
+  };
+  const senses = createSenses({ ...f, config: { python: 'broken', ffmpeg: 'missing-ffmpeg' }, run, enabled: () => true, faults });
+  await senses.start(); await senses.start();
+  assert.match(faults.list().join(), /librosa/); assert.equal(commands.length, 0);
+  const task = senses.install((dir, signal) => prepareListen(dir, signal, run, async () => 'uv'));
+  assert.throws(() => senses.install());
+  await task;
+  assert.equal(commands.length, 2); assert.ok(commands[1].includes(paths.venvPython));
+  assert.ok(senses.status().running); assert.deepEqual(faults.list(), []);
+  senses.stop(); await senses.start(); assert.ok(senses.status().running); assert.equal(commands.length, 2);
+});
+
+test('failed, cancelled or unverified installation never publishes tools', async t => {
+  const f = await fixture(); t.after(f.close);
+  const faults = new Faults();
+  const deps = { ...f, enabled: () => true, faults, run: async () => { throw new Error('missing'); } };
+  const senses = createSenses(deps);
+  await senses.start();
+  await senses.install(async () => { throw new Error('download failed'); });
+  assert.match(faults.list().join(), /download failed/);
+  await senses.install(async () => {});
+  assert.equal(senses.tools().length, 0); assert.match(faults.list().join(), /missing/);
+  const job = senses.install(async (_, signal) => new Promise<void>(resolve => signal.addEventListener('abort', () => resolve())));
+  senses.stop(); await job;
+  assert.deepEqual(faults.list(), []); assert.equal(senses.tools().length, 0);
+  assert.throws(() => createSenses({ ...deps, enabled: () => false }).install());
+  assert.throws(() => createSenses({ ...deps, config: { adapter: 'dsh-listen' } }).install());
 });

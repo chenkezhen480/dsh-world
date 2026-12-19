@@ -174,7 +174,9 @@ flowchart TD
 <details>
 <summary><b>听歌（listen_song）环境配置</b></summary>
 
-在概览「健康」栏开启听歌（默认关），需要本机 Python 和 FFmpeg，并安装 `src/senses/listen_song/python/requirements.txt` 依赖。默认从 `PATH` 查找，也可在插件配置中显式指定：
+在概览「健康」栏开启听歌（默认关）。内置听歌开启和「重新检查」只检查本机环境。若提示缺少 `librosa` 等依赖，可点「安装听歌环境」，阅读提示后选择「同意联网并安装」。World 将在当前世界的 `senses/listen-env/` 里准备 uv、Python 3.11、音频依赖和 FFmpeg，完成后自动复检。安装期间可关闭听歌来取消，已下载的文件会保留。失败后可重新安装。这个操作不需要 `dsh-listen`，也不会安装转词模型或 Demucs。
+
+也可以自行准备 Python、FFmpeg 和 `src/senses/listen_song/python/requirements.txt` 中的依赖。优先检查显式配置或 `PATH`，检查失败时再尝试当前世界已准备的环境。配置示例如下。
 
 ```yaml
 listen:

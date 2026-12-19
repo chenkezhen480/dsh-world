@@ -2,6 +2,7 @@ import { errorText, type Faults } from 'dsh-world-core/internal/faults';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { createListenModule as builtin } from './listen_song/index.ts';
 import type { WorldConfig } from 'dsh-world-core/internal/types';
+import { prepareListen } from './listen_song/prepare.ts';
 import type { Run } from './listen_song/backend.ts';
 
 interface Options {
@@ -25,7 +26,10 @@ export function createSenses(deps: Options & { enabled(): boolean; faults: Fault
   let ready = false;
   let pending: Promise<void> | undefined;
   let generation = 0;
+  let installing: AbortController | undefined;
   const stop = () => {
+    installing?.abort();
+    installing = undefined;
     const old = current;
     current = undefined; pending = undefined; ready = false; generation++;
     deps.faults.clear('listen-song');
@@ -55,6 +59,21 @@ export function createSenses(deps: Options & { enabled(): boolean; faults: Fault
     }
   }
   return {
+    install(prepare = prepareListen): Promise<void> {
+      if (external || !deps.enabled() || ready || pending) throw new Error('仅可为已开启且未就绪的内置听歌安装环境');
+      const ticket = ++generation;
+      const controller = installing = new AbortController();
+      deps.faults.clear('listen-song');
+      pending = prepare(deps.worldDir, controller.signal, deps.run).then(async () => {
+        if (ticket === generation) await open(ticket);
+      }).catch(error => {
+        if (ticket === generation) deps.faults.set('listen-song', '听歌安装失败，可重试：' + errorText(error));
+      }).finally(() => {
+        if (ticket !== generation) return;
+        installing = undefined; pending = undefined; generation++;
+      });
+      return pending;
+    },
     start(): Promise<void> {
       if (!deps.enabled()) return Promise.resolve();
       if (pending) return pending;
@@ -72,6 +91,7 @@ export function createSenses(deps: Options & { enabled(): boolean; faults: Fault
     revision: () => String(generation),
     status: () => ({
       ...(external ? { adapter: 'dsh-listen', offline: deps.config?.offline ?? true, model: deps.config?.model } : {}),
+      ...(installing ? { installing: true } : {}),
       enabled: deps.enabled(), running: ready && deps.enabled(), checking: pending !== undefined,
     }),
   };

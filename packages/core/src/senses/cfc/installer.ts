@@ -89,7 +89,7 @@ export async function extractBinaryFromWheel(wheelFile: string, exeName: string,
   throw new Error('解压 uv 失败，未找到可执行文件');
 }
 
-async function defaultEnsureUv(
+export async function defaultEnsureUv(
   paths: ReturnType<typeof sharedCfcPaths>, signal: AbortSignal, _exec: ExecProbe, fetcher: typeof fetch = fetch,
 ): Promise<string> {
   if (existsSync(paths.uvBin)) return paths.uvBin;

@@ -508,6 +508,12 @@ export function apply(ctx: Context, config: Config): void {
         ],
         extraConsoleRoute: starmapRoute,
         consoleActions: {
+          listenInstall: () => {
+            if (!config.life || hostAbort.signal.aborted || !core.life() || !power.running()) throw new Error('请先启动世界');
+            const job = senses.install();
+            core.invalidateConsole();
+            void job.finally(() => core.invalidateConsole());
+          },
           roomActivity: (client, sequence, active) => { const life = core.life(); if (life && power.running() && room().current) life.contact?.roomActivity(client, sequence, active, Date.now()); },
           bridgeLine: () => balcony?.commandLine() ?? '',
           setBridge: port => runBalconyOp(async () => {

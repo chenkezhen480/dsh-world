@@ -745,12 +745,19 @@ function worldConsole(react, worldId, createExtension) {
           h(Status, { msg: thrMsg })))
     }
     function Health(props) {
+      var consent = useState(false), confirmListen = consent[0], setConfirmListen = consent[1]
+      function installListen() {
+        setConfirmListen(false); setBusy(true); setMsg('')
+        post('listen/install', { allowNetwork: true }).then(function () {
+          setBusy(false); if (props.onSaved) props.onSaved()
+        }, function (e) { setBusy(false); setMsg(e.message || String(e)); if (props.onSaved) props.onSaved() })
+      }
       var faults = list(props.faults), listen = props.listen, cfc = props.cfc, sensesOpen = Boolean(listen || cfc)
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       function flip(value) {
-        setBusy(true); setMsg('')
+        setConfirmListen(false); setBusy(true); setMsg('')
         post('modules', { listen: value }).then(function () { setBusy(false); if (props.onSaved) props.onSaved() }, function (e) { setBusy(false); setMsg(e.message || String(e)); if (props.onSaved) props.onSaved() })
       }
       return h(Card, { title: '健康', delay: 120 },
@@ -762,9 +769,16 @@ function worldConsole(react, worldId, createExtension) {
             (listen.model ? '已选择 ' + listen.model + '。' : '优先复用本地模型，未找到时选择 tiny。') +
             'tiny 体积小，歌词可能有错漏。需要更准确的转词可在配置中选择 medium（约 1.5 GB，耗时更长）。') : null,
           listen ? h('div', { className: 'dw-setting' },
-            h('span', null, h('b', null, '听歌'), h('span', { className: 'dw-muted' }, ' · ' + (busy || listen.checking ? '检查中' : !listen.enabled ? '已关闭' : listen.running ? '可用' : props.running ? '未就绪' : '世界启动后生效'))),
-            h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(!listen.enabled) } }, listen.enabled ? '关闭' : '开启')) : null,
-          listen && listen.enabled && !listen.running && !listen.checking && props.running ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(true) } }, '重新检查') : null,
+            h('span', null, h('b', null, '听歌'), h('span', { className: 'dw-muted' }, ' · ' + (listen.installing ? '正在安装并复检' : busy || listen.checking ? '检查中' : !listen.enabled ? '已关闭' : listen.running ? '可用' : props.running ? '未就绪' : '世界启动后生效'))),
+            h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(!listen.enabled) } }, listen.installing ? '取消安装并关闭听歌' : listen.enabled ? '关闭' : '开启')) : null,
+          listen && listen.enabled && !listen.running && !listen.checking && !listen.installing && props.running ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { flip(true) } }, '重新检查') : null,
+          listen && listen.adapter !== 'dsh-listen' && listen.enabled && !listen.running && !listen.checking && !listen.installing && props.running ?
+            confirmListen ? h('div', null,
+              h('div', { className: 'dw-muted' }, '联网下载 uv、Python（如需要）、librosa 等音频依赖和 FFmpeg，保存在本世界的独立环境。不会修改系统 Python。安装完成后自动复检。'),
+              h('div', { className: 'dw-setting' },
+                h('button', { className: 'dw-btn primary', disabled: busy, onClick: installListen }, '同意联网并安装'),
+                h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmListen(false) } }, '取消')))
+              : h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { setConfirmListen(true) } }, '安装听歌环境') : null,
           cfc ? h('div', { className: 'dw-setting' },
             h('span', null, h('b', null, 'VA-CfC'), h('span', { className: 'dw-muted' }, ' · ' + cfcStatusText(cfc)))) : null,
           msg ? h('div', { className: 'dw-bad', role: 'status' }, msg) : null) : null)
@@ -1072,7 +1086,7 @@ function worldConsole(react, worldId, createExtension) {
         document.addEventListener('visibilitychange', onVisible)
         return function () { alive = false; loadRef.current = null; if (timer) clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
       }, [])
-      var fastPoll = Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking'))
+      var fastPoll = Boolean(snap && snap.modules && snap.modules.listen && snap.modules.listen.installing) || Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking'))
       useEffect(function () {
         if (!fastPoll || off) return
         var id = setInterval(function () { if (document.visibilityState === 'visible' && loadRef.current) loadRef.current() }, 1500)
