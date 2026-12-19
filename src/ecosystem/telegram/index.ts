@@ -1,14 +1,18 @@
 /**
- * M1「纯文本私聊竖线」的临时装配：getMe → getUpdates → 身份 → 桩回复 → 拆气泡 → sendMessage → offset。
+ * Telegram 文本竖线：M1 私聊 → M3 群 / 频道帖 / 引用 / 话题。
  *
- * 只做私聊文本（message.text / caption）；群、媒体、归档、队列等在 M2+ 接入时替换/扩充这里。
- * 这不是 v6 §4.1 的完整 index.ts —— 只是 M1 的可测竖线，入口名 `createTelegramTextLine`。
+ * getMe → getUpdates → 白名单 → 群触发 → identity → 引用 → reply → 拆气泡 → sendMessage → offset。
+ * 只做文本：媒体、相册、batchQuietMs、工具等在 M4/M5 再接。
  */
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { ChannelReference } from '../shared/context.ts';
 import { TelegramApiError, type TelegramApi, type TelegramMessage, type TelegramUpdate, type TelegramUser } from './api.ts';
+import { isGroupAllowed, isUserAllowed, type TelegramAccessConfig } from './directory.ts';
 import { telegramIdentity, telegramMessageText } from './identity.ts';
+import { telegramQuote } from './quote.ts';
 import { bubbleDelayMs, splitReplyBubbles } from './replies.ts';
 import type { TelegramStateStore } from './state.ts';
+import { isIgnoredUpdate, shouldHandleGroupMessage, type TelegramGroupTrigger, type TelegramTriggerReason } from './trigger.ts';
 
 export interface TelegramTextLineLogger {
   warn(...args: unknown[]): void;
@@ -18,16 +22,39 @@ export interface TelegramTextLineLogger {
 /** 一条气泡 sendMessage 失败后的重试前短停顿（v6 §3.2「中途失败重试一次」）。 */
 export const BUBBLE_RETRY_DELAY_MS = 500;
 
+/** 白名单 + 群触发的本里程碑配置（v6 §5 telegram 段里 M3 用到的字段；M5 的完整 zod 配置再包它）。 */
+export interface TelegramTextLineConfig extends TelegramAccessConfig {
+  groupTrigger?: TelegramGroupTrigger;
+  groupTriggers?: Readonly<Record<string, string>>;
+  groupKeywords?: readonly string[];
+}
+
+export interface TelegramTextLineReplyInput {
+  identity: SpeakerIdentity;
+  /** 要回的话；带引用时已经是 quotedText() 拼好的正文（后面跟【引用 …】块）。 */
+  text: string;
+  message: TelegramMessage;
+  /** true：这条带引用 —— 传给 home.ask 时 quoted 传 true（它加 QUOTED_NOTE）。 */
+  quoted: boolean;
+  /** telegramReference() 的结果；没有引用时没有这个字段（M4 的引用图也拿它）。 */
+  reference?: ChannelReference;
+  /** 这条消息为什么被接到：私聊 'private'，群触发原因，频道帖 'channel'。 */
+  trigger?: TelegramTriggerReason | 'private';
+}
+
 export interface TelegramTextLineDeps {
   api: TelegramApi;
   state: TelegramStateStore;
-  /** M1 的桩：给一条私聊文本，返回整段回复文本（由 splitReplyBubbles 拆成气泡）。 */
-  reply(input: { identity: SpeakerIdentity; text: string; message: TelegramMessage }): string | Promise<string>;
+  reply(input: TelegramTextLineReplyInput): string | Promise<string>;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   logger?: TelegramTextLineLogger;
-  /** 默认 ['message']：M1 只处理 message；其它 update 类型的计数留在 ignored。 */
+  /** 默认 ['message', 'channel_post']；其它 update 只计数。 */
   allowedUpdates?: string[];
+  /**
+   * 白名单与群触发配置（v6 §5）。空 allowUsers / allowGroups = 谁都不收（默认同 v6 配置）。
+   */
+  config: TelegramTextLineConfig;
 }
 
 export interface TelegramPollSummary {
@@ -45,6 +72,8 @@ export interface TelegramUpdateResult {
   handled: boolean;
   duplicate: boolean;
   sent: number;
+  /** 判定结果：'private' / 群触发原因 / 'blocked'（白名单外）/ 'ignored'。 */
+  reason?: TelegramTriggerReason | 'private' | 'blocked' | 'ignored';
 }
 
 export interface TelegramTextLine {
@@ -59,7 +88,7 @@ export interface TelegramTextLine {
 export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramTextLine {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const random = deps.random ?? Math.random;
-  const allowedUpdates = deps.allowedUpdates ?? ['message'];
+  const allowedUpdates = deps.allowedUpdates ?? ['message', 'channel_post'];
   let botUser: TelegramUser | undefined;
   let botLoading: Promise<TelegramUser> | undefined;
   let stopped = false;
@@ -105,35 +134,70 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     return sent;
   }
 
+  /** 一条 message / channel_post 的判定与处理。白名单外、群里没叫她都不调 reply。 */
+  async function handleMessage(message: TelegramMessage): Promise<{ handled: boolean; sent: number; reason: TelegramTriggerReason | 'private' | 'blocked' | 'ignored' }> {
+    const text = telegramMessageText(message);
+    if (!text) return { handled: false, sent: 0, reason: 'ignored' };
+    const isPrivate = message.chat.type === 'private';
+    const config = deps.config;
+    const allowed = isPrivate
+      ? isUserAllowed(message.from?.id ?? message.chat.id, config)
+      : isGroupAllowed(message.chat.id, config);
+    if (!allowed) return { handled: false, sent: 0, reason: 'blocked' };
+    const me = await getBot();
+    let trigger: TelegramTriggerReason | 'private';
+    if (isPrivate) trigger = 'private';
+    else {
+      const decision = shouldHandleGroupMessage(message, {
+        botId: me.id,
+        ...(me.username === undefined ? {} : { botUsername: me.username }),
+        ...(config.groupTrigger === undefined ? {} : { groupTrigger: config.groupTrigger }),
+        ...(config.groupTriggers === undefined ? {} : { groupTriggers: config.groupTriggers }),
+        ...(config.groupKeywords === undefined ? {} : { groupKeywords: config.groupKeywords }),
+        override: deps.state.getOverride(String(message.chat.id)),
+      });
+      if (!decision.handle) return { handled: false, sent: 0, reason: 'ignored' };
+      trigger = decision.reason;
+    }
+    const identity = telegramIdentity(message, { botId: me.id, ...(me.username === undefined ? {} : { botUsername: me.username }) });
+    const quote = telegramQuote(text, message.reply_to_message);
+    const answer = await deps.reply({
+      identity,
+      text: quote.text,
+      message,
+      quoted: quote.quoted,
+      ...(quote.reference === undefined ? {} : { reference: quote.reference }),
+      trigger,
+    });
+    const sent = await sendBubbles(message, answer);
+    deps.state.bump('received');
+    return { handled: true, sent, reason: trigger };
+  }
+
   async function handleUpdate(update: TelegramUpdate): Promise<TelegramUpdateResult> {
     const key = `update:${update.update_id}`;
     if (deps.state.hasRecent(key)) return { handled: false, duplicate: true, sent: 0 };
     let handled = false;
     let sent = 0;
+    let reason: TelegramUpdateResult['reason'];
     try {
-      const message = update.message;
-      if (message !== undefined && message.chat.type === 'private') {
-        const text = telegramMessageText(message);
-        if (text) {
-          const me = await getBot();
-          const identity = telegramIdentity(message, { botId: me.id, ...(me.username === undefined ? {} : { botUsername: me.username }) });
-          const answer = await deps.reply({ identity, text, message });
-          sent = await sendBubbles(message, answer);
-          deps.state.bump('received');
-          handled = true;
-        }
+      if (!isIgnoredUpdate(update)) {
+        const result = await handleMessage(update.message ?? update.channel_post!);
+        handled = result.handled;
+        sent = result.sent;
+        reason = result.reason;
       }
       if (!handled) deps.state.bump('ignored');
     } catch (error) {
       deps.state.bump('errors');
-      deps.logger?.warn?.('Telegram M1 处理消息失败：', error);
+      deps.logger?.warn?.('Telegram 处理消息失败：', error);
       throw error;
     }
     // 处理完才提交：先 remember，再推进 offset（至少一次）；失败的 update 留给下次 getUpdates 重投。
     deps.state.remember(key);
     if (update.update_id + 1 > deps.state.data.offset) deps.state.setOffset(update.update_id + 1);
     deps.state.save();
-    return { handled, duplicate: false, sent };
+    return { handled, duplicate: false, sent, ...(reason === undefined ? {} : { reason }) };
   }
 
   async function pollOnce(options: { timeout?: number; limit?: number } = {}): Promise<TelegramPollSummary> {
