@@ -1,5 +1,9 @@
 # 更新日志
 
+## Unreleased
+
+- **Telegram 通道**：新增可选的 `telegram` 通道——插件自己走 Telegram Bot API 的 `getUpdates` 长轮询（不经过 `@xmanrui/dsh-im`）：私聊 / 群聊 / 频道帖、白名单与四类群触发（@ / text_mention / 回复 / 关键词）、引用与引用图、论坛话题、图片 / 文件 / 语音 / 视频 / 贴纸 / 相册、多气泡；7 个 `telegram_*` 工具、控制台「Telegram」页与「接入」开关、未读「别处的动静」。默认关闭；在 profile 的 `telegram` 段填 `botToken` 并 `enabled: true`，再从控制台打开。见 [Telegram 模块](src/ecosystem/telegram/README.md)。
+
 ## 0.9.2 — VA-CfC v4.1、回复前感受与内置听歌环境安装
 
 这次更新改变了她在私聊里感受一条消息的顺序。她先读你刚刚说的话，带着读完后的感受回复。等她说完，世界才根据这段完整的交流更新心境。独处时，VA-CfC 继续随时间推演她想不想思考、有没有话想说。

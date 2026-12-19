@@ -1929,6 +1929,45 @@ function createEcosystemConsole(c) {
         h(Status, { key: 'x', msg: msg }),
       ])
     }
+    /** Telegram：插件自己直连 Bot API（getUpdates 长轮询）的通道卡。 */
+    function Telegram(props) {
+      var t = props.telegram, zone = props.zone
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function flip() {
+        setBusy(true); setMsg('')
+        post('modules', { telegram: !t.enabled }).then(function () { setBusy(false); if (props.onSaved) props.onSaved() }, function (e) { setBusy(false); setMsg('切换失败：' + (e.message || e)) })
+      }
+      var counts = t.counters || {}
+      var keywords = (t.groupKeywords || []).join('、')
+      var stateText = !t.available ? '未配置' : t.running ? '运行中' : t.enabled ? '已开启，世界启动后生效' : '已关闭'
+      var bind = t.bindHomeSession === 'all' ? '都用家会话' : t.bindHomeSession === 'none' ? '各建独立会话' : '只有主人私聊用家会话'
+      return h(Card, { title: 'Telegram', delay: 300 },
+        h('div', null, h('span', { className: 'dw-big ' + (t.running ? 'dw-ok' : 'dw-bad') }, '● ' + stateText)),
+        KV([
+          ['账号', t.botUsername ? '@' + t.botUsername + (t.botId ? '（' + t.botId + '）' : '') : '—'],
+          ['最近轮询', t.lastPollAt ? local(t.lastPollAt, zone) : '—'],
+          ['收到 / 发出', String(counts.received || 0) + ' / ' + String(counts.sent || 0)],
+          ['忽略 / 错误', String(counts.ignored || 0) + ' / ' + String(counts.errors || 0)],
+          ['偏移', String(t.offset || 0)],
+          ['私聊白名单', String(t.allowUsers || 0) + ' 人'],
+          ['群 / 频道白名单', String(t.allowGroups || 0) + ' 个'],
+          ['群触发', t.groupTrigger === 'all' ? '每句都接' : '只接被叫到的'],
+          ['群关键词', keywords || '—'],
+          ['自动回复', t.autoReply === false ? '只看不回' : '会回话'],
+          ['排程转发', t.forwardOwn === false ? '不推给 owner' : '推给 owner'],
+          ['静默到', t.mutedUntil ? local(t.mutedUntil, zone) : '未静默'],
+          ['群聊上文', String(t.contextMessages == null ? 6 : t.contextMessages) + ' 条 · 合批 ' + String(t.batchQuietMs == null ? 10000 : t.batchQuietMs) + ' ms'],
+          ['会话绑定', bind],
+        ]),
+        h('div', { className: 'dw-setting' },
+          h('span', null, h('b', null, 'Telegram 通道'), h('span', { className: 'dw-muted' }, ' · ' + (t.enabled ? '已开启' : '已关闭'))),
+          h('button', { className: 'dw-btn', disabled: busy || !t.available, onClick: flip }, t.enabled ? '关闭' : '开启')),
+        t.message ? h('div', { className: 'dw-bad' }, t.message) : null,
+        t.lastError ? h('div', { className: 'dw-muted' }, '上次错误：' + t.lastError) : null,
+        h('div', { className: 'dw-muted' }, '在 profile 的 telegram 段填 botToken 并把 enabled 设为 true 才能开；私聊和群都要先写进白名单。同一个 bot 的 getUpdates 只能有一个消费者。'),
+        msg ? h('div', { className: 'dw-bad', role: 'status' }, msg) : null)
+    }
     function Inbox(props) {
       var inbox = props.inbox, allowlist = inbox.mode === 'allowlist'
       var names = allowlist ? inbox.allow : inbox.ignore
@@ -1981,7 +2020,7 @@ function createEcosystemConsole(c) {
         ]),
         msg ? h('div', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted', role: 'status' }, msg) : null)
     }
-    /** 接入：微信、QQ、她的浏览器、她用电脑、她住进小屋各一个开关，关闭即撤下，状态记在 world.json。 */
+    /** 接入：微信、QQ、Telegram、她的浏览器、她用电脑、她住进小屋各一个开关，关闭即撤下，状态记在 world.json。 */
     function Modules(props) {
       var m = props.modules
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
@@ -2064,6 +2103,7 @@ function createEcosystemConsole(c) {
           '微信需要 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
           'OneBot 的连接参数在 QQ 页设置。'),
+        m.telegram ? row('telegram', 'Telegram', m.telegram, '可用 telegram_chats、telegram_history、telegram_send、telegram_recall、telegram_react、telegram_members、telegram_file 看群聊和发消息。关闭就停掉 getUpdates 长轮询。', '开启后开始 getUpdates 长轮询；bot token 和其余设置在 profile 的 telegram 段。', 'Telegram 要先在 profile 的 telegram 段填入 botToken 并把 enabled 设为 true。') : null,
         m.computer ? row('computer', '我的浏览器', m.computer, '我有一个自己的 Edge 浏览器，是单独的窗口，登录的是我自己的账号，不用你的鼠标键盘；我学会的操作也存在这里，可以直接再跑。只在我的家里能用。', '我还没有自己的浏览器。开启后下一步就能用。') : null,
         m.desktop ? desktopRow() : null,
         m.inbox ? row('inbox', '信箱', m.inbox, '监听任务栏闪烁和系统通知。名单在「信箱」页设置。', '开启后监听任务栏闪烁和系统通知。') : null,
@@ -2340,7 +2380,7 @@ function createEcosystemConsole(c) {
     }
     return {
       tabs: function () {
-        return [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC'], ['appearance', '外观']]
+        return [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC'], ['appearance', '外观']]
       },
       overviewCards: function (snap, props) {
         return [
@@ -2353,13 +2393,14 @@ function createEcosystemConsole(c) {
         if (tab === 'room') return h(Room, { name: name, room: snap.room, refresh: ctx.refresh })
         if (tab === 'qq') return h('div', { className: 'dw-pane' }, snap.native ? h(Qq, { native: snap.native, onSaved: ctx.refresh }) : h(Card, { title: 'QQ' }, h('div', { className: 'dw-muted' }, 'QQ 通道未开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'wechat') return h('div', { className: 'dw-pane' }, snap.wechat ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: ctx.refresh }) : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。')))
+        if (tab === 'telegram') return h('div', { className: 'dw-pane' }, snap.telegram ? h(Telegram, { telegram: snap.telegram, zone: snap.timeZone, onSaved: ctx.refresh }) : h(Card, { title: 'Telegram' }, h('div', { className: 'dw-muted' }, 'Telegram 通道未开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'phone') return h(Phone, { worldId: snap.worldId })
         if (tab === 'computer') return h('div', { className: 'dw-pane' }, snap.computer ? h(Computer, { computer: snap.computer, zone: snap.timeZone }) : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'inbox' && inbox) return h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: ctx.refresh }))
         if (tab === 'appearance') return h(Appearance, { entries: snap.headerEntries, refresh: ctx.refresh })
         return null
       },
-      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Balcony: Balcony, Appearance: Appearance },
+      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Telegram: Telegram, Balcony: Balcony, Appearance: Appearance },
     }
   }
 
