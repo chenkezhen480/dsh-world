@@ -49,12 +49,7 @@ export interface WorldConfig {
       weightsDir?: string;
     };
     policy?: {
-      enabled?: boolean;
       sleepWindow?: 'follow-life' | [string, string];
-      reflectionMinCooldownMinutes?: number;
-      reflectionRecoveryMinutes?: number;
-      unansweredDecay?: number;
-      maxUnanswered?: number;
       unknownAckTimeoutMinutes?: number;
     };
   };

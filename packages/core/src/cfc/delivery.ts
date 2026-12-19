@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { AffectPolicyState } from './backends.ts';
 import type { CfcState, AffectEventV3 } from './engine.ts';
 import type { ActivePoint, Checkpoint } from './lifecycle.ts';
 import { bindDelivery, settle, type Pending, type Prepared, type Receipt, type Turn } from './turn.ts';
@@ -23,7 +22,6 @@ export interface CfcDeliveryState {
   waitingSince?: string;
   deliveredClues?: string[];
   expressed?: string;
-  policyState?: AffectPolicyState;
   pending: Entry[];
   quarantined?: Entry[];
   terminal: Terminal[];
@@ -100,7 +98,6 @@ export function createCfcDeliveryLedger(options: Options) {
         revision: old.revision,
         ...(old.deliveredClues && { deliveredClues: [...old.deliveredClues] }),
         ...(old.expressed && { expressed: old.expressed }),
-        ...(old.policyState && { policyState: structuredClone(old.policyState) }),
         pending: [],
         quarantined: [],
         terminal: appendTerminal(cleanTerminal, ...staleCancelled),
@@ -126,8 +123,10 @@ export function createCfcDeliveryLedger(options: Options) {
   } else {
     state = { version: 1, worldId, weightsId, ...(old && { checkpoint: structuredClone(old) }), revision: 0, pending: [], quarantined: [], terminal: [] };
   }
+  // Retire the old override metadata on the next normal save without touching delivery receipts.
+  if ('policyState' in state) delete state.policyState;
+  if (state.checkpoint && 'lastReflectionAt' in state.checkpoint) delete state.checkpoint.lastReflectionAt;
   if (state.version !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 ||
-      (state.policyState && (!Number.isSafeInteger(state.policyState.unansweredProactiveCount) || state.policyState.unansweredProactiveCount < 0)) ||
       !Array.isArray(state.pending) || !Array.isArray(state.terminal)) throw new Error('Invalid CfC delivery ledger');
   state.quarantined ??= [];
   let transaction: { next: CfcDeliveryState; committed: boolean } | undefined;
@@ -164,10 +163,6 @@ export function createCfcDeliveryLedger(options: Options) {
     }
     persist({ ...state, pending: state.pending.map(value => value.scope.id === entry.scope.id ? entry : value) });
   }
-  function currentPolicyState(): AffectPolicyState {
-    return { unansweredProactiveCount: 0, ...(transaction?.next ?? state).policyState };
-  }
-
   function makeScope(binding: DeliveryBinding): Scope | undefined {
     if (![binding.homeSessionId, binding.conversationId, binding.turnId].every(value => value.trim()) ||
         state.pending.some(entry => sameBinding(entry.scope, binding)) ||
@@ -198,15 +193,9 @@ export function createCfcDeliveryLedger(options: Options) {
       (status === 'sent' && attempt?.origin.action === 'recall' &&
         (!attempt.origin.clue_id || !options.authorizeClue(attempt.origin.clue_id, options.now(), attempt)));
     const clue = status === 'sent' && attempt && attempt.origin.action !== 'followup' ? attempt.origin.clue_id : undefined;
-    const nextPolicy = currentPolicyState();
-    if (!stale && status === 'sent' && pending && pending.kind !== 'chat') {
-      nextPolicy.unansweredProactiveCount += 1;
-      nextPolicy.lastConfirmedExpressionAt = receiptTs;
-    }
     const next: CfcDeliveryState = {
       ...state,
       ...(clue && { deliveredClues: [...new Set([...(state.deliveredClues ?? []), clue])] }),
-      policyState: nextPolicy,
       pending: state.pending.filter(value => value !== entry),
       quarantined: (state.quarantined ?? []).filter(value => value !== entry),
       terminal: appendTerminal(state.terminal, terminal(entry, status, receiptTs, stale)),
@@ -237,7 +226,6 @@ export function createCfcDeliveryLedger(options: Options) {
     quarantinedEntries: () => (state.quarantined ?? []).map(e => ({
       id: e.scope.id, route: e.route ? { ...e.route } : undefined, quarantinedAt: e.quarantinedAt,
     })),
-    policyState: () => currentPolicyState(),
     expressed: () => state.expressed,
     waitingSince: () => (transaction?.next ?? state).waitingSince,
     clueDelivered: (id: string) => state.deliveredClues?.includes(id) === true,
@@ -269,12 +257,8 @@ export function createCfcDeliveryLedger(options: Options) {
       const routedUnknown = state.pending.filter(entry => !!entry.route && entry.phase === 'unknown')
         .map(entry => ({ ...entry, quarantinedAt: entry.quarantinedAt ?? now }));
       const stillDispatching = state.pending.filter(entry => !!entry.route && entry.phase !== 'unknown');
-      const nextPolicy = currentPolicyState();
-      nextPolicy.unansweredProactiveCount = 0;
-      nextPolicy.lastPartnerArrivalAt = now;
       const next: CfcDeliveryState = {
         ...state, revision: state.revision + 1, waitingSince: undefined,
-        policyState: nextPolicy,
         pending: stillDispatching,
         quarantined: [...(state.quarantined ?? []), ...routedUnknown],
         terminal: appendTerminal(state.terminal, ...dropped.map(entry => terminal(entry, 'cancelled', now, true))),

@@ -60,7 +60,6 @@ for (const channel of ['room', 'qq', 'wechat']) {
     assert.equal(h.ledger.receive({ ...ack, transportId: 'wrong' }, h.signal, h.apply), 'ignored');
     assert.equal(h.ledger.receive({ ...ack, channel: channel === 'qq' ? 'room' : 'qq' }, h.signal, h.apply), 'ignored');
     assert.equal(h.ledger.receive({ ...ack, status: 'unknown' }, h.signal, h.apply), 'hold');
-    assert.equal(h.disk().policyState?.unansweredProactiveCount ?? 0, 0);
     assert.equal(h.events.length, 0);
     assert.equal(h.ledger.claim(origin, binding, h.signal), undefined);
     assert.equal(h.ledger.receive(ack, h.signal, h.apply), 'committed');
@@ -72,7 +71,6 @@ for (const channel of ['room', 'qq', 'wechat']) {
     assert.equal(h.disk().waitingSince, actual);
     assert.equal(h.disk().checkpoint.anchor.lastEventTs, ts);
     assert.equal(h.ledger.receive(ack, h.signal, h.apply), 'ignored');
-    assert.equal(h.disk().policyState?.unansweredProactiveCount, 1);
   });
 }
 
@@ -89,33 +87,35 @@ test('crash recovery holds original id, and failed atomic write preserves both s
   assert.equal(next.events.length, 0);
   assert.equal(next.disk().checkpoint, undefined);
   assert.equal(next.disk().waitingSince, undefined);
-  assert.equal(next.ledger.policyState().unansweredProactiveCount, 0);
   assert.equal(next.disk().quarantined.length, 1);
   next.knobs.diskError = false;
   assert.equal(next.ledger.receive(ack, next.signal, next.apply), 'committed');
   assert.equal(next.events.length, 1);
-  assert.equal(next.disk().policyState.unansweredProactiveCount, 1);
 });
 
-test('only confirmed outreach counts, even without a question, until a real partner message arrives', () => {
+test('loading a legacy counter drops the retired metadata without losing receipts or waiting state', () => {
   const h = harness();
   const ack = prepare(h, 'qq', { ...visible, expectsReply: false });
   assert.equal(h.ledger.receive(ack, h.signal, h.apply), 'committed');
   assert.equal(h.disk().waitingSince, undefined);
-  assert.equal(h.disk().policyState?.unansweredProactiveCount, 1);
   const second = prepare(h, 'wechat', visible, 'second');
   assert.equal(h.ledger.receive(second, h.signal, h.apply), 'committed');
   const failed = prepare(h, 'room', visible, 'third');
   assert.equal(h.ledger.receive({ ...failed, status: 'failed' }, h.signal, h.apply), 'committed');
-  const next = harness(h.disk());
-  assert.equal(next.ledger.policyState().unansweredProactiveCount, 2);
+  const saved = h.disk();
+  assert.equal(saved.waitingSince, actual);
+  assert.equal('policyState' in saved, false);
+  const next = harness({ ...saved, policyState: { unansweredProactiveCount: 10 } });
+  assert.equal(next.ledger.waitingSince(), actual);
+  assert.equal(next.ledger.receive(second, next.signal, next.apply), 'ignored');
   next.knobs.diskError = true;
   assert.throws(next.arrive, /rename/);
-  assert.equal(next.ledger.policyState().unansweredProactiveCount, 2);
+  assert.equal(next.ledger.waitingSince(), actual);
   next.knobs.diskError = false;
   assert.ok(next.arrive());
-  assert.equal(next.disk().policyState.unansweredProactiveCount, 0);
+  assert.equal('policyState' in next.disk(), false);
   assert.equal(next.disk().waitingSince, undefined);
+  assert.deepEqual(next.disk().terminal, saved.terminal);
 });
 
 test('the clock samples the new wait in the same transaction and sees the old wait after rollback', () => {
@@ -142,7 +142,6 @@ test('known receipt after stop is retained; stale real delivery cannot update ne
   assert.equal(next.ledger.receive(ack, next.signal, next.apply), 'stale');
   assert.equal(next.disk().pending.length, 0);
   assert.equal(next.disk().terminal.at(-1).stale, true);
-  assert.equal(next.ledger.policyState().unansweredProactiveCount, 0);
   assert.equal(next.events.length, 0);
   assert.equal(next.disk().waitingSince, undefined);
 });
@@ -198,7 +197,6 @@ test('actual World clock rolls h back when saving the real ACK fails, then commi
     assert.equal(ledger.receive(ack, signal, commit), 'committed');
     assert.notDeepEqual(engine.dumpState().h, before.h);
     assert.deepEqual(h.disk().checkpoint.anchor, engine.dumpState());
-    assert.equal(ledger.policyState().unansweredProactiveCount, 0);
     assert.equal(ledger.receive(ack, signal, commit), 'ignored');
   } finally {
     h.knobs.diskError = false;

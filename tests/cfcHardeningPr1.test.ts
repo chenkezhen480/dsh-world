@@ -4,10 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createAssistantMessage, createUserMessage, LlmRuntime, markAgentLoopRequest, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import {
-  applyAffectPolicy,
-  type AffectPolicyConfig,
-} from 'dsh-world-core/internal/cfc/backends';
 import { createCfcDeliveryLedger, type CfcDeliveryState } from 'dsh-world-core/internal/cfc/delivery';
 import { createCfcDream, type DreamEvidence, type DreamState } from 'dsh-world-core/internal/cfc/dream';
 import { acquireSharedQwenEmbedding, closeAllSharedQwenEmbeddings, createQwenEmbedding } from 'dsh-world-core/internal/cfc/embedding';
@@ -430,7 +426,7 @@ test('privateOutput projects tool history, avoids output double-count within 64K
   assert.ok(outChunks.some(c => c.type === 'finish' && c.reason.kind === 'error'));
 });
 
-test('lifecycle clamps NTP clock rollbacks without throwing and persists lastReflectionAt for policy', () => {
+test('lifecycle clamps NTP clock rollbacks without throwing', () => {
   const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { loadHead: false, timeZone: 'Asia/Shanghai' });
   let nowIso = '2026-12-17T12:00:00+08:00';
   let saved: unknown;
@@ -445,8 +441,6 @@ test('lifecycle clamps NTP clock rollbacks without throwing and persists lastRef
     timers: { set: () => 1, clear() {} },
     claim: () => false,
     fault(err) { lcFaults.push(err); },
-    policy: { enabled: true, reflectionMinCooldownMinutes: 30, reflectionRecoveryMinutes: 45 },
-    policyState: () => ({ unansweredProactiveCount: 0 }),
     tickMs: 60_000,
   });
   const owner = lc.start();
@@ -458,36 +452,6 @@ test('lifecycle clamps NTP clock rollbacks without throwing and persists lastRef
   assert.ok(lcFaults.length >= 1, 'clock rollback reports diagnostic fault without crashing');
   assert.equal(lc.partnerArrived(owner, false), true);
   lc.stop();
-});
-
-test('AffectPolicy enforces reflection cooldown and unanswered decay', () => {
-  const policy: AffectPolicyConfig = {
-    enabled: true,
-    reflectionMinCooldownMinutes: 30,
-    reflectionRecoveryMinutes: 45,
-    unansweredDecay: 0.72,
-    maxUnanswered: 3,
-  };
-  const raw = { expression_urge: 0.8, reflection_urge: 0.9 };
-  const duringCooldown = applyAffectPolicy(
-    raw,
-    { lastReflectionAt: '2026-12-17T12:00:00+08:00', unansweredProactiveCount: 1 },
-    policy,
-    Date.parse('2026-12-17T12:20:00+08:00'),
-  );
-  assert.equal(duringCooldown.reflection_urge, 0);
-  assert.ok(Math.abs(duringCooldown.expression_urge - 0.8 * 0.72) < 1e-6);
-
-  const capped = applyAffectPolicy(raw, { unansweredProactiveCount: 3 }, policy, Date.parse('2026-12-17T12:20:00+08:00'));
-  assert.equal(capped.expression_urge, 0);
-
-  const recovered = applyAffectPolicy(
-    raw,
-    { lastReflectionAt: '2026-12-17T12:00:00+08:00', unansweredProactiveCount: 0 },
-    policy,
-    Date.parse('2026-12-17T13:15:00+08:00'),
-  );
-  assert.ok(recovered.reflection_urge > 0.5 && recovered.reflection_urge < 0.9);
 });
 
 test('dream accepts expression feedback, quarantines poisoned items after 3 rejections, and verifies engineWeightsId', async () => {

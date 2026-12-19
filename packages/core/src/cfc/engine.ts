@@ -6,8 +6,7 @@
  * with ZERO leaked decay formulas in input.
  */
 
-import type { AffectPolicyConfig, AffectPolicyState, RawAffectPoint } from './backends.ts';
-import { applyAffectPolicy } from './backends.ts';
+import type { RawAffectPoint } from './backends.ts';
 
 export interface VACfCWeightsV3 {
   version: string;
@@ -192,8 +191,6 @@ export interface ProbeContext {
   considered?: boolean;
   deferred?: boolean;
   canRead?(ref: string): boolean;
-  policy?: Readonly<AffectPolicyConfig>;
-  policyState?: Readonly<AffectPolicyState>;
 }
 export const validCfcThreshold = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= MIN_CFC_THRESHOLD && value <= MAX_CFC_THRESHOLD;
@@ -615,9 +612,7 @@ export class VACfCEngineV3TS {
     ctx?: ProbeContext
   ): AffectProbeResultV3 {
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
-    const policyEval = applyAffectPolicy(raw, ctx?.policyState, ctx?.policy, curMs);
-    const uExpr = policyEval.expression_urge;
-    const uRefl = policyEval.reflection_urge;
+    const { expression_urge: uExpr, reflection_urge: uRefl } = raw;
     const base = {
       valence: raw.valence,
       arousal: raw.arousal,
@@ -636,9 +631,7 @@ export class VACfCEngineV3TS {
       curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead
     );
     const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
-    const reflectionDue = Boolean(
-      policyEval.reflectionBlockedReason !== 'reflection_cooldown' && (ctx?.deferred || uRefl >= this.thrRecall)
-    );
+    const reflectionDue = ctx?.deferred || uRefl >= this.thrRecall;
     if (this.alarmInProgress || alarmRunning) {
       return {
         ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
@@ -649,7 +642,7 @@ export class VACfCEngineV3TS {
       return { ...base, action: "none", blocked_by: "partner_busy", clue_id: null };
     }
 
-    const eligibleExpr = (waitingReply || hasThought) && policyEval.expressionBlockedReason !== 'max_unanswered';
+    const eligibleExpr = waitingReply || hasThought;
     const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
     if (eligibleExpr && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
       if (hasReflectionThought && (!waitingReply || reflectionRef !== null)) {

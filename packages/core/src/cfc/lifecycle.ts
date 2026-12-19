@@ -1,4 +1,4 @@
-import type { AffectEngineBackend, AffectPolicyConfig, AffectPolicyState } from './backends.ts';
+import type { AffectEngineBackend } from './backends.ts';
 import type { AffectEventV3, AffectProbeResultV3, CfcState } from './engine.ts';
 
 export type LifecycleEngine = Pick<
@@ -24,8 +24,6 @@ export interface Checkpoint {
   afterEvent?: Point;
   stoppedAt?: Point;
   considered?: string;
-  reflectionSince?: string;
-  lastReflectionAt?: string;
   recentThoughts?: ThoughtSummary[];
 }
 interface Options {
@@ -43,8 +41,6 @@ interface Options {
   claim(point: ActivePoint, signal: AbortSignal): boolean;
   fault(error: unknown): void;
   observe?(point: Point, signal: AbortSignal): void;
-  policy?: Readonly<AffectPolicyConfig>;
-  policyState?: () => Readonly<AffectPolicyState> | undefined;
   reflection?: {
     expressed(): string | undefined;
     waiting(): boolean;
@@ -70,21 +66,9 @@ export function createWorldClock(options: Options) {
   let current: Point | undefined;
   let offlineMs: number | undefined;
   let lastTs: string | null = null;
-  let lastReflectionAt: string | undefined;
   let recentThoughts: ThoughtSummary[] = [];
   let deferred = false;
   let reflectionBackoffUntil = 0;
-
-  function effectivePolicyState(): Readonly<AffectPolicyState> | undefined {
-    const ext = options.policyState?.();
-    if (!ext && !lastReflectionAt) return undefined;
-    return {
-      unansweredProactiveCount: ext?.unansweredProactiveCount ?? 0,
-      ...(ext?.lastPartnerArrivalAt ? { lastPartnerArrivalAt: ext.lastPartnerArrivalAt } : {}),
-      ...(ext?.lastConfirmedExpressionAt ? { lastConfirmedExpressionAt: ext.lastConfirmedExpressionAt } : {}),
-      ...((ext?.lastReflectionAt ?? lastReflectionAt) ? { lastReflectionAt: ext?.lastReflectionAt ?? lastReflectionAt } : {}),
-    };
-  }
 
   function read(ts: string, clampRollback = false): Point {
     const time = epoch(ts);
@@ -95,20 +79,16 @@ export function createWorldClock(options: Options) {
       effectiveTs = lastTs;
     }
     const { running } = options.alarm();
-    const policy = options.reflection;
-    const probeCtx = (policy || options.policy?.enabled) ? {
-      ...(policy ? {
-        expressed: policy.expressed(), waiting: policy.waiting(),
-        considered: !!considered, deferred, canRead: policy.canRead,
-      } : {}),
-      ...(options.policy?.enabled ? { policy: options.policy, policyState: effectivePolicyState() } : {}),
-    } : undefined;
+    const reflection = options.reflection;
+    const probeCtx = reflection && {
+      expressed: reflection.expressed(), waiting: reflection.waiting(),
+      considered: !!considered, deferred, canRead: reflection.canRead,
+    };
     return Object.freeze({ ts: effectiveTs, ...engine.probe(effectiveTs, undefined, undefined, running, probeCtx) });
   }
 
   function save(stoppedAt?: Point) {
     options.save({ worldId, weightsId, anchor: engine.dumpState(), afterEvent, considered, stoppedAt,
-      ...(lastReflectionAt && { lastReflectionAt }),
       ...(recentThoughts.length && { recentThoughts }) });
   }
 
@@ -155,11 +135,9 @@ export function createWorldClock(options: Options) {
     const claim = considered;
     const queued = deferred;
     const previousThoughts = recentThoughts;
-    const previousReflectionAt = lastReflectionAt;
     try {
       deferred = false; // A new stimulus supersedes the pre-alarm thought.
       change();
-      if (thought) lastReflectionAt = ts;
       const sample = read(ts);
       if (thought) {
         const entry = { createdAt: ts, summary: thought.summary, memoryRefs: [...thought.memoryRefs],
@@ -168,9 +146,9 @@ export function createWorldClock(options: Options) {
       }
       if (realStep) afterEvent = sample;
       considered = undefined;
-      // Preserve reflection failure backoff when a reflection just succeeded; clear it only on non-reflection events.
-      if (!thought) reflectionBackoffUntil = 0;
       save();
+      // Back off failed attempts only. Successful events already update the recurrent state.
+      reflectionBackoffUntil = 0;
       lastTs = ts;
       current = sample;
       return true;
@@ -180,7 +158,6 @@ export function createWorldClock(options: Options) {
       considered = claim;
       deferred = queued;
       recentThoughts = previousThoughts;
-      lastReflectionAt = previousReflectionAt;
       throw error;
     }
   }
@@ -213,7 +190,6 @@ export function createWorldClock(options: Options) {
             partnerBusyActive: false,
           });
           afterEvent = undefined;
-          lastReflectionAt = saved.lastReflectionAt;
           recentThoughts = saved.recentThoughts?.slice(-recentLimit) ?? [];
           considered = undefined;
           offlineMs = undefined;
@@ -241,14 +217,12 @@ export function createWorldClock(options: Options) {
         }
         engine.loadState(saved.anchor);
         afterEvent = saved.afterEvent;
-        lastReflectionAt = saved.lastReflectionAt;
         recentThoughts = saved.recentThoughts?.slice(-recentLimit) ?? [];
         considered = options.reflection && saved.considered ? 'expression' : saved.considered;
         lastTs = saved.anchor.lastEventTs ?? null;
         if (losslessCompatible) save();
       } else {
         afterEvent = undefined;
-        lastReflectionAt = undefined;
         recentThoughts = [];
         considered = undefined;
         lastTs = null;

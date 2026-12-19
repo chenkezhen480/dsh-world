@@ -104,12 +104,7 @@ export const coreConfigFields = {
       weightsDir: z.string(),
     }),
     policy: z.object({
-      enabled: z.boolean().default(false).description('开启额外的主动表达衰减与思考冷却策略，默认使用 CfC 原值'),
       sleepWindow: z.union([z.const('follow-life'), z.tuple([z.string().pattern(CLOCK_TIME), z.string().pattern(CLOCK_TIME)])]).default('follow-life'),
-      reflectionMinCooldownMinutes: z.number(),
-      reflectionRecoveryMinutes: z.number(),
-      unansweredDecay: z.number(),
-      maxUnanswered: z.number(),
       unknownAckTimeoutMinutes: z.number(),
     }),
   }),

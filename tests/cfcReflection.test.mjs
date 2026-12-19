@@ -50,17 +50,23 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   assert.equal(probe(at, { expressed: at }).action, 'followup');
 });
 
-test('past outreach is metadata by default and affects expression only with an explicit policy', () => {
+test('neither old settings nor unanswered counts can scale or silence native CfC urges', () => {
   const { engine } = createCfcSdk();
   engine.onEvent({ type: 'self_emotional_hook', ts });
   const at = '2026-12-15T14:00:00+08:00';
-  const probe = (unansweredProactiveCount, policy) => engine.probe(at, null, null, false, {
-    waiting: true, policy, policyState: { unansweredProactiveCount },
-  });
-  const initial = probe(0);
+  const raw = engine.evaluateRaw(at, null, { waiting: true });
+  const initial = engine.probe(at, null, null, false, { waiting: true });
   assert.equal(initial.action, 'followup');
-  for (const count of [1, 2, 3, 10]) assert.deepEqual(probe(count), initial);
-  assert.equal(probe(3, { enabled: true, maxUnanswered: 3 }).expression_urge, 0);
+  for (const count of [0, 1, 2, 3, 10]) {
+    const point = engine.probe(at, null, null, false, {
+      waiting: true,
+      policy: { enabled: true, unansweredDecay: .72, maxUnanswered: 3, reflectionMinCooldownMinutes: 30 },
+      policyState: { unansweredProactiveCount: count, lastReflectionAt: at },
+    });
+    assert.equal(point.expression_urge, raw.expression_urge);
+    assert.equal(point.reflection_urge, raw.reflection_urge);
+    assert.deepEqual(point, initial);
+  }
 });
 
 test('a silent expression stays consumed across restart and a change in the leading cause', () => {
@@ -245,6 +251,8 @@ test('a failed reflection releases the alarm timer even when no pulse can be com
   assert.deepEqual(f.faults, ['reflection']);
   assert.equal(releases, 1);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
+  await f.tick();
+  assert.equal(f.calls.length, 1, 'failed requests should not be retried on every clock tick');
 });
 
 test('reflection chooses scoped memory, changes VA privately and only expresses after an independent crossing', async t => {
@@ -296,10 +304,10 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   f.world.roomEvent('home', { type: 'assistant/message', time, seq: 12, data: { turn: 2, stream: [], message: { id: 'out-2', content: [{ type: 'text', text: '想和你聊聊。' }] } } });
   f.world.roomEvent('home', { type: 'turn/end', time, data: { turn: 2, reason: { kind: 'completed' } } });
   assert.ok(f.state().waitingSince);
-  assert.equal(f.state().policyState?.unansweredProactiveCount, 1);
+  assert.equal('policyState' in f.state(), false);
   const { engine } = createCfcSdk();
   engine.loadState(f.state().checkpoint.anchor);
-  const expected = engine.probe(later, null, null, false, { waiting: true, policyState: f.state().policyState });
+  const expected = engine.probe(later, null, null, false, { waiting: true });
   assert.equal(f.state().checkpoint.afterEvent.expression_urge, expected.expression_urge);
   assert.equal(f.state().checkpoint.afterEvent.valence, expected.valence);
   assert.equal(expected.expression_urge, engine.evaluateRaw(later, null, { waiting: true }).expression_urge);
@@ -361,7 +369,6 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   assert.equal(silent.silent, true);
   assert.equal(silent.scoreStatus, 'unscored');
   assert.equal(silent.replyMessage, undefined);
-  assert.equal(f.state().policyState?.unansweredProactiveCount ?? 0, 0);
   assert.equal(f.state().waitingSince, undefined);
   assert.deepEqual(f.faults, []);
 });

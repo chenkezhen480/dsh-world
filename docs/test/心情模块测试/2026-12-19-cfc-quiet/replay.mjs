@@ -22,17 +22,20 @@ function firstAction(time, type) {
 const noon = Date.parse('2026-12-15T12:00:00+08:00');
 engine.onEvent({ ts: local(noon), type: 'self_emotional_hook', pulse_v: -.22, pulse_a: .55 });
 const sampleAt = local(noon + 120 * 60_000);
-const byCount = [0, 1, 2, 3, 10].map(unanswered => {
-  const policyState = { unansweredProactiveCount: unanswered };
-  const raw = engine.evaluateRaw(sampleAt);
-  const point = engine.probe(sampleAt, null, null, false, { policyState });
-  const optional = engine.probe(sampleAt, null, null, false, { policyState, policy: { enabled: true } });
+function probe(ts, stage) {
+  const raw = engine.evaluateRaw(ts);
+  const point = engine.probe(ts);
   if (raw.expression_urge !== point.expression_urge || raw.reflection_urge !== point.reflection_urge) {
-    throw new Error('Unanswered count changed the default CfC score');
+    throw new Error('The decision did not use the native CfC scores');
   }
-  return { unanswered, action: point.action, expression: point.expression_urge, reflection: point.reflection_urge,
-    v: point.valence, a: point.arousal, optionalExpression: optional.expression_urge, optionalAction: optional.action };
-});
+  return { ts, stage, action: point.action, expression: point.expression_urge,
+    reflection: point.reflection_urge, v: point.valence, a: point.arousal };
+}
+const samples = [probe(sampleAt, 'before')];
+engine.onEvent({ ts: sampleAt, type: 'self_followup_sent', expectsReply: true, pulse_v: -.10, pulse_a: -.18 });
+for (const minutes of [0, 15, 60, 120]) {
+  samples.push(probe(local(noon + (120 + minutes) * 60_000), 'after'));
+}
 
 const rows = times.map(time => [local(time), ...firstAction(time, 'partner_reply'), ...firstAction(time, 'self_emotional_hook')]);
 if (process.argv.includes('--csv')) {
@@ -40,7 +43,7 @@ if (process.argv.includes('--csv')) {
   for (const row of rows) console.log(row.join(','));
 } else {
   console.log({ weightsId, thresholds: engine.thresholds(), sampleAt });
-  console.table(byCount);
+  console.table(samples);
   console.table(rows.map(([start, quiet, quietMinutes, , , waiting, waitingMinutes]) =>
     ({ start, quiet, quietMinutes, waiting, waitingMinutes })));
 }

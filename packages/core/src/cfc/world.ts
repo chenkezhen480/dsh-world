@@ -7,7 +7,7 @@ import { createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
 import { abortable } from '../abortable.ts';
 import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
-import type { AffectPolicyConfig, AffectPulse } from './backends.ts';
+import type { AffectPulse } from './backends.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
 import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { validDreamVersion } from './dreamTrainer.ts';
@@ -52,7 +52,6 @@ interface Options {
   /** Staged reasoning preset for proactive turns ('inherit' keeps live Agent session effort). */
   proactiveReasoningPreset?: ReasoningPreset;
   sleepWindow?: [string, string];
-  policy?: Readonly<AffectPolicyConfig>;
   unknownAckTimeoutMs?: number;
   now?: () => Date;
   alarm(): { running?: boolean };
@@ -223,9 +222,7 @@ export function createWorldCfc(options: Options) {
     }) : undefined;
     const clock = createWorldClock({
       worldId: options.worldId, weightsId, compatibleWeightsIds: legacyWeightsIds, engine, tickMs: 1000, now, alarm: options.alarm,
-      policy: options.policy,
       load: ledger.loadCheckpoint, save: ledger.saveCheckpoint,
-      policyState: ledger.policyState,
       timers: { set: (fn, ms) => setTimeout(fn, ms).unref(), clear: id => clearTimeout(id as NodeJS.Timeout) },
       claim(point, signal) { return claim(point, signal); },
       fault: () => options.fault('clock'),

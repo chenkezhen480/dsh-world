@@ -1,5 +1,5 @@
 import { cfcWeightsDir } from 'dsh-world-core/internal/cfc/weights';
-import { applyAffectPolicy } from 'dsh-world-core/internal/cfc/backends';
+import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import {
 } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createLockedDshPrivateHost, streamCfcPrivateOutput, type CfcPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
 import { reflect, type ReflectionRoom } from 'dsh-world-core/internal/cfc/reflection';
-import { createCfcSdk, loadEngineWeights, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
+import { createCfcSdk, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 import { Faults } from 'dsh-world-core/internal/faults';
 import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
@@ -411,51 +411,37 @@ test('v4.1 share levels and observe context truncation use the verified settings
   assert.ok(!prompt.includes('第0轮'), 'must drop oldest turns beyond maxTurns/char budget');
 });
 
-test('48-hour closed-loop simulation with default AffectPolicy prevents reflection spam and caps unanswered proactive sends at 3', () => {
-  const { engine } = loadEngineWeights();
-  const { VACfCEngineV3TS } = Object.assign({ VACfCEngineV3TS: undefined }, {});
-  void VACfCEngineV3TS;
-  assert.ok(engine);
-  // Drive real VACfCEngineV3TS with AffectPolicy across 48 hours (15-min ticks = 192 steps).
-  const startMs = Date.parse('2026-12-17T08:00:00+08:00');
-  const fmt = (ms: number) => {
-    const d = new Date(ms + 8 * 3_600_000);
-    return d.toISOString().replace('Z', '+08:00');
-  };
-  let lastReflectionAt: string | undefined;
-  let unanswered = 0;
-  let reflections = 0;
-  let proactives = 0;
-  const policy = { enabled: true, reflectionMinCooldownMinutes: 30, reflectionRecoveryMinutes: 45, unansweredDecay: 0.72, maxUnanswered: 3 };
-
-  // Dynamic import to construct real engine cleanly.
-  return import('dsh-world-core/internal/cfc/engine').then(({ VACfCEngineV3TS: Engine }) => {
-    const eng = new Engine(engine, ['23:00', '07:30'], undefined, 'Asia/Shanghai');
-    eng.onEvent({ type: 'self_emotional_hook', ts: fmt(startMs), pulse_v: 0.45, pulse_a: 0.40 });
-    for (let step = 1; step <= 192; step++) {
-      const ts = fmt(startMs + step * 15 * 60_000);
-      const pt = eng.probe(ts, null, null, false, {
-        policy,
-        policyState: { lastReflectionAt, unansweredProactiveCount: unanswered },
-      });
-      if (pt.action === 'reflection') {
-        if (lastReflectionAt) {
-          const gapMin = (Date.parse(ts) - Date.parse(lastReflectionAt)) / 60_000;
-          assert.ok(gapMin >= 30, `reflection violated 30m hard cooldown: gap=${gapMin}m`);
-        }
-        reflections++;
-        lastReflectionAt = ts;
-        eng.onEvent({ type: 'reflected', ts, pulse_v: 0.1, pulse_a: 0.05, clue_id: `c-${step}`, clue_valence: 0.3, clue_urgency: 0.65 });
-      } else if (pt.action === 'followup' || pt.action === 'expression' || pt.action === 'recall') {
-        proactives++;
-        unanswered++;
-        assert.ok(unanswered <= 3, `unanswered proactive count exceeded hard cap 3: ${unanswered}`);
-        eng.onEvent({ type: 'expression_sent', ts, pulse_v: 0.05, pulse_a: 0.05, clue_id: pt.clue_id ?? undefined });
-      }
+for (const expectsReply of [false, true]) test(
+  '48-hour closed loop keeps both CfC scores intact with expectsReply=' + expectsReply, () => {
+  const timeZone = 'Asia/Shanghai';
+  const { engine } = createCfcSdk(['23:00', '07:30'], undefined, undefined, { loadHead: false, timeZone });
+  const start = Date.parse('2026-12-17T08:00:00+08:00');
+  const at = (step: number) => formatLocalTime(new Date(start + step * 15 * 60_000), timeZone);
+  engine.onEvent({ type: 'self_emotional_hook', ts: at(0), pulse_v: .45, pulse_a: .40 });
+  let reflections = 0, expressions = 0, followups = 0, asleep = 0;
+  for (let step = 1; step <= 192; step++) {
+    const ts = at(step);
+    const raw = engine.evaluateRaw(ts);
+    const point = engine.probe(ts);
+    assert.equal(point.expression_urge, raw.expression_urge);
+    assert.equal(point.reflection_urge, raw.reflection_urge);
+    if (point.blocked_by === 'sleep_window') {
+      assert.equal(point.action, 'none');
+      asleep++;
+    } else if (point.action === 'reflection') {
+      reflections++;
+      engine.onEvent({ type: 'reflected', ts, pulse_v: .1, pulse_a: .05,
+        clue_id: 'c-' + step, clue_valence: .3, clue_urgency: .65 });
+    } else if (point.action !== 'none') {
+      if (point.action === 'followup') followups++;
+      else expressions++;
+      engine.onEvent({ type: point.action === 'followup' ? 'self_followup_sent' : 'expression_sent',
+        ts, expectsReply, pulse_v: .05, pulse_a: .05, clue_id: point.clue_id ?? undefined });
     }
-    assert.ok(proactives <= 3, `48h unanswered proactive sends must cap at 3, got ${proactives}`);
-    assert.ok(reflections <= 32, `reflections over 48h must stay bounded, got ${reflections}`);
-  });
+  }
+  assert.ok(asleep && followups);
+  if (expectsReply) assert.ok(reflections && expressions && followups > 3);
+  else assert.equal(followups, 1);
 });
 
 test('CoreConfigSchema + resolveCfcBackend defaults minimal experimental config to llm-inline with staged reasoning', async () => {
@@ -689,11 +675,6 @@ test('ordinary installs expose the switch and leave independent thought to CfC',
   const parsed = await CoreConfigSchema['~standard'].validate({ cfc: {} });
   assert.ok('value' in parsed);
   assert.notEqual((parsed.value as { cfc?: { experimental?: boolean } }).cfc?.experimental, false);
-  const now = Date.parse('2026-12-15T12:00:00+08:00');
-  const p = applyAffectPolicy({ expression_urge: .8, reflection_urge: .7 },
-    { lastReflectionAt: new Date(now).toISOString(), unansweredProactiveCount: 1 }, { enabled: true }, now);
-  assert.equal(p.reflection_urge, .7);
-  assert.equal(p.expression_urge, .576);
 });
 
 test('inline observer keeps turned-down requests and only includes complete prior pairs', () => {

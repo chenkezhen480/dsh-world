@@ -125,8 +125,6 @@ export function createWorldCfcController(deps: {
     const leg = isLegacyCustom() ? deps.legacyConfig : undefined;
     const cfg = deps.legacyConfig;
     const resolved = resolveCfcBackend(cfg);
-    const rawPolicy = cfg?.policy;
-    const policy = rawPolicy?.enabled === true ? rawPolicy : undefined;
     return {
       experimental,
       enabled: experimental && sw.enabled,
@@ -150,8 +148,7 @@ export function createWorldCfcController(deps: {
       } : undefined),
       localQwen: cfg?.scorer?.localQwen,
       weightsDir: cfg?.engine?.weightsDir,
-      policy,
-      unknownAckTimeoutMs: rawPolicy?.unknownAckTimeoutMinutes ? rawPolicy.unknownAckTimeoutMinutes * 60_000 : undefined,
+      unknownAckTimeoutMs: cfg?.policy?.unknownAckTimeoutMinutes ? cfg.policy.unknownAckTimeoutMinutes * 60_000 : undefined,
       recallThreshold: sw.recallThreshold,
       expressionThreshold: sw.expressionThreshold,
     };
@@ -309,7 +306,7 @@ export function createWorldCfcController(deps: {
       p.scorerType, p.engineType, p.calibration,
       sigWeightsDir, sigModelPath, sigPythonPath,
       p.observeOnly, p.moodPrompt, p.diagnosticLog, p.finalOnly, p.proactive, p.dream,
-      p.reasoning.proactive ?? '', p.policy,
+      p.reasoning.proactive ?? '', p.unknownAckTimeoutMs,
     ]);
     if (active && activeStarted && activeSignature === nextSignature) {
       active.setThresholds({ recall: p.recallThreshold, expression: p.expressionThreshold });
@@ -336,7 +333,7 @@ export function createWorldCfcController(deps: {
       previewEnabled: deps.legacyConfig?.llm?.preview !== false,
       inlineScorer, observeContextTurns: p.observeContextTurns,
       proactiveReasoningPreset: p.reasoning.proactive,
-      sleepWindow, policy: p.policy, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
+      sleepWindow, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
       thresholds: { recall: p.recallThreshold, expression: p.expressionThreshold },
       alarm: deps.alarm,
       role: startRole,
