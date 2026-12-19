@@ -9,6 +9,7 @@ import { createTelegramApi, type TelegramMessage, type TelegramUpdate } from '..
 import { resolveTelegramConfig, type TelegramConfig } from '../../src/ecosystem/telegram/config.ts';
 import { createTelegramTextLine, type TelegramInboundNotice, type TelegramTextLineConfig, type TelegramTextLineReplyInput } from '../../src/ecosystem/telegram/index.ts';
 import { createTelegramModule } from '../../src/ecosystem/telegram/module.ts';
+import { createTelegramMedia } from '../../src/ecosystem/telegram/media.ts';
 import { openTelegramState } from '../../src/ecosystem/telegram/state.ts';
 import { hostFixture, textResponse } from '../hostFixture.ts';
 import { startFakeBotApi } from './fakeBotApi.ts';
@@ -263,4 +264,71 @@ test('M5b textline：相册 media_group_id 合批 → admitAlbum 一次、captio
   assert.equal(albumCalls[0]!.length, 2);
   assert.equal(h.replies[0]!.text, '看这两张');
   assert.deepEqual(h.replies[0]!.images, [{ type: 'text', text: '[相册2张]' }]);
+});
+
+test('M5b-fix F1：batch 模式相册只 admit 一次（getFile 2 次 / saveImages 2 次）', async t => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-album-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  fake.addFile({ file_id: 'p1', file_path: 'a/1.png', bytes: PNG });
+  fake.addFile({ file_id: 'p2', file_path: 'a/2.png', bytes: PNG });
+  const saved: unknown[] = [];
+  const store = {
+    saveImages: async (inputs: unknown[]) => {
+      saved.push(...inputs);
+      return inputs.map((_, i) => ({ attachmentId: `x${saved.length}-${i}`, mediaType: 'image/png', bytes: 1, width: 1, height: 1 }));
+    },
+  };
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const media = createTelegramMedia({ api, store: store as never, roomDir: dir });
+  let replies = 0;
+  const line = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'], batchQuietMs: 30 }, media,
+    reply: () => { replies += 1; return 'ok'; }, sleep: async () => {},
+  });
+  t.after(() => line.stop());
+  const albumMsg = (id: number) => ({
+    update_id: id,
+    message: {
+      message_id: id, date: 1_700_000_000 + id,
+      chat: { id: 42, type: 'private' as const, first_name: 'C' },
+      from: { id: 42, is_bot: false, first_name: 'C' },
+      photo: [{ file_id: `p${id}`, file_unique_id: `u${id}`, width: 1, height: 1 }],
+      media_group_id: 'g1',
+    },
+  });
+  fake.pushUpdate(albumMsg(1));
+  fake.pushUpdate(albumMsg(2));
+  await line.pollOnce({ timeout: 0 });
+  await waitFor(() => replies === 1, 'album replied');
+  assert.equal(fake.requestsFor('getFile').length, 2, '两张图各一次 getFile');
+  assert.equal(saved.length, 2, '两张图各一次 saveImages');
+});
+
+test('M5b-fix F1：batch 模式单条相册回退单条 admit（不丢图）', async t => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-album-single-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  fake.addFile({ file_id: 'p1', file_path: 'a/1.png', bytes: PNG });
+  const saved: unknown[] = [];
+  const store = { saveImages: async (inputs: unknown[]) => { saved.push(...inputs); return inputs.map(() => ({ attachmentId: 'x', mediaType: 'image/png', bytes: 1, width: 1, height: 1 })); } };
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const media = createTelegramMedia({ api, store: store as never, roomDir: dir });
+  let replies = 0;
+  const line = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'], batchQuietMs: 30 }, media,
+    reply: () => { replies += 1; return 'ok'; }, sleep: async () => {},
+  });
+  t.after(() => line.stop());
+  fake.pushUpdate({ update_id: 1, message: { message_id: 1, date: 1_700_000_001, chat: { id: 42, type: 'private', first_name: 'C' }, from: { id: 42, is_bot: false, first_name: 'C' }, photo: [{ file_id: 'p1', file_unique_id: 'u1', width: 1, height: 1 }], media_group_id: 'solo' } });
+  await line.pollOnce({ timeout: 0 });
+  await waitFor(() => replies === 1, 'single album replied');
+  assert.equal(fake.requestsFor('getFile').length, 1);
+  assert.equal(saved.length, 1);
 });
