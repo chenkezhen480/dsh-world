@@ -9,10 +9,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import type { TelegramUpdate } from '../../src/ecosystem/telegram/api.ts';
 
+export interface FakeBotApiUploadedFile {
+  name: string;
+  bytes: Buffer;
+}
+
 export interface FakeBotApiCall {
   method: string;
   path: string;
   params: Record<string, unknown>;
+  /** multipart 上传的文件字段（字段名 → name + bytes）；JSON 请求没有。 */
+  files?: Record<string, FakeBotApiUploadedFile>;
+  /** 请求的 content-type 原文（断言 multipart/form-data 用）。 */
+  contentType?: string;
 }
 
 export interface FakeBotApiFile {
@@ -78,17 +87,30 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
     };
   }
 
-  async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  async function readRequest(req: IncomingMessage): Promise<{ params: Record<string, unknown>; files: Record<string, FakeBotApiUploadedFile>; contentType: string }> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
-    const raw = Buffer.concat(chunks).toString('utf8').trim();
-    if (!raw) return {};
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch {
-      return {};
+    const buffer = Buffer.concat(chunks);
+    const contentType = String(req.headers['content-type'] ?? '');
+    if (contentType.toLowerCase().startsWith('multipart/form-data')) {
+      const form = await new Response(buffer, { headers: { 'content-type': contentType } }).formData();
+      const params: Record<string, unknown> = {};
+      const files: Record<string, FakeBotApiUploadedFile> = {};
+      for (const [key, value] of form.entries()) {
+        if (typeof value === 'string') params[key] = value;
+        else files[key] = { name: value.name, bytes: Buffer.from(await value.arrayBuffer()) };
+      }
+      return { params, files, contentType };
     }
+    const raw = buffer.toString('utf8').trim();
+    let params: Record<string, unknown> = {};
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) params = parsed as Record<string, unknown>;
+      } catch { /* 不是 JSON → {} */ }
+    }
+    return { params, files: {}, contentType };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -111,8 +133,12 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
     const botPrefix = `/bot${token}/`;
     if (req.method === 'POST' && pathname.startsWith(botPrefix)) {
       const method = pathname.slice(botPrefix.length);
-      const params = await readBody(req);
-      calls.push({ method, path: pathname, params });
+      const requested = await readRequest(req);
+      const params = requested.params;
+      calls.push({
+        method, path: pathname, params, contentType: requested.contentType,
+        ...(Object.keys(requested.files).length ? { files: requested.files } : {}),
+      });
 
       const hanging = hangCounts.get(method) ?? 0;
       if (hanging > 0) {
@@ -169,7 +195,10 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
       }
 
       if (method === 'sendMediaGroup') {
-        const media = Array.isArray(params.media) ? params.media : [];
+        let media: unknown[] = Array.isArray(params.media) ? params.media : [];
+        if (!Array.isArray(media) || media.length === 0) {
+          try { const parsed: unknown = JSON.parse(String(params.media ?? '')); if (Array.isArray(parsed)) media = parsed; } catch { /* 不是 JSON */ }
+        }
         respondJson(res, 200, { ok: true, result: media.map(() => makeMessage(params)) });
         return;
       }

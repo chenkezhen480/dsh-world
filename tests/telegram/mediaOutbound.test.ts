@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { realpathSync } from 'node:fs';
 import test from 'node:test';
 import { AttachmentId, type AttachmentStore, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
@@ -86,12 +85,18 @@ test('出站五类：planBubbleSends steps → sendPhoto / sendDocument / sendVo
   assert.equal(result.handled, 1);
   assert.deepEqual(sendMethods(fake), ['sendPhoto', 'sendDocument', 'sendVoice', 'sendVideo', 'sendSticker']);
   const sends = fake.calls.filter(call => call.method.startsWith('send'));
-  assert.equal(sends[0]!.params.photo, realpathSync(join(roomDir, '图片', 'a.png')));
-  assert.equal(sends[1]!.params.document, realpathSync(join(roomDir, '文档', 'a.txt')));
-  assert.equal(sends[2]!.params.voice, realpathSync(join(roomDir, '录音', 'a.ogg')));
-  assert.equal(sends[3]!.params.video, realpathSync(join(roomDir, '视频', 'a.mp4')));
+  const uploads: [number, string, string, string][] = [
+    [0, 'photo', 'a.png', 'png'], [1, 'document', 'a.txt', 'doc'], [2, 'voice', 'a.ogg', 'ogg'], [3, 'video', 'a.mp4', 'mp4'],
+  ];
+  for (const [index, field, name, text] of uploads) {
+    const call = sends[index]!;
+    assert.match(call.contentType ?? '', /^multipart\/form-data; boundary=/, `${field} 走 multipart/form-data`);
+    assert.equal(call.files?.[field]?.name, name, `${field} 字段带 filename`);
+    assert.deepEqual(call.files?.[field]?.bytes, Buffer.from(text), `${field} 字段带文件字节（不是 JSON 路径）`);
+    assert.equal(call.params[field], undefined, 'multipart 时 path 不再进 JSON 字段');
+  }
   assert.equal(sends[4]!.params.sticker, '我的贴纸');
-  assert.deepEqual(sends[0]!.params.reply_parameters, { message_id: 101, allow_sending_without_reply: true });
+  assert.deepEqual(JSON.parse(sends[0]!.params.reply_parameters as string), { message_id: 101, allow_sending_without_reply: true });
   assert.equal('reply_parameters' in sends[1]!.params, false, '只有整条回复的第一条带 reply_parameters');
   assert.equal(result.sent, 5);
 });
@@ -110,9 +115,16 @@ test('出站媒体组：连续 2+ [[img:]] → sendMediaGroup（≤10）；11 �
   await line.pollOnce({ timeout: 0 });
   const group = fake.requestsFor('sendMediaGroup');
   assert.equal(group.length, 1);
-  assert.equal((group[0]!.params.media as unknown[]).length, 2);
-  assert.equal((group[0]!.params.media as { caption?: string }[])[0]!.caption, '第一张');
-  assert.deepEqual(group[0]!.params.reply_parameters, { message_id: 101, allow_sending_without_reply: true });
+  assert.match(group[0]!.contentType ?? '', /^multipart\/form-data; boundary=/);
+  const media = JSON.parse(group[0]!.params.media as string) as { type: string; media: string; caption?: string }[];
+  assert.equal(media.length, 2);
+  assert.equal(media[0]!.media, 'attach://file0');
+  assert.equal(media[1]!.media, 'attach://file1');
+  assert.equal(media[0]!.caption, '第一张');
+  assert.equal(group[0]!.files?.file0?.name, 'a.png');
+  assert.deepEqual(group[0]!.files?.file0?.bytes, Buffer.from('a'));
+  assert.equal(group[0]!.files?.file1?.name, 'b.png');
+  assert.deepEqual(JSON.parse(group[0]!.params.reply_parameters as string), { message_id: 101, allow_sending_without_reply: true });
 
   const photosBefore = fake.requestsFor('sendPhoto').length;
   replyText = Array.from({ length: 11 }, (_, index) => `[[img:${index}.png]]`).join('\n');
@@ -120,8 +132,11 @@ test('出站媒体组：连续 2+ [[img:]] → sendMediaGroup（≤10）；11 �
   fake.pushUpdate(privateUpdate(2, 'hi2'));
   await line.pollOnce({ timeout: 0 });
   const groups = fake.requestsFor('sendMediaGroup');
-  assert.equal((groups.at(-1)!.params.media as unknown[]).length, 10);
+  assert.equal((JSON.parse(groups.at(-1)!.params.media as string) as unknown[]).length, 10);
   assert.equal(fake.requestsFor('sendPhoto').length, photosBefore + 1, '11 张的尾块 1 张走 sendPhoto');
+  const tailPhoto = fake.requestsFor('sendPhoto').at(-1)!;
+  assert.equal(tailPhoto.files?.photo?.name, '10.png');
+  assert.deepEqual(tailPhoto.files?.photo?.bytes, Buffer.from('x'));
 });
 
 test('出站大小：10MB 照片 / 50MB 文件等于允许，超过才拒；roomFilesOnly 必须房间内；voice 只认 ogg/opus', async t => {
