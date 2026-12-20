@@ -55,6 +55,9 @@ test('the memory tools reach every world session with no life line at all, not o
     'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
   );
   const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
+  const query = properties.query as { type: string; description: string };
+  assert.equal(query.type, 'string');
+  assert.match(query.description, /\{"query":"[^"]+ [^"]+"\}/);
   assert.ok(!('limit' in properties), 'the page size belongs to the program, so the schema never offers limit');
   assert.deepEqual((properties.role as { enum: string[] }).enum, ['user', 'assistant']);
   const found = JSON.parse(lastToolResult(s.requests[1]!));

@@ -202,7 +202,8 @@ export function createLockedDshPrivateHost(
       const chunks = Reflect.apply(raw, runtime, [withThoughts(request, text, true)]) as AsyncIterable<StreamChunk>;
       for await (const chunk of chunks) {
         if (chunk.type !== 'finish') { yield chunk; continue; }
-        if (chunk.reason.kind === 'error') { yield fail(); return; }
+        // This is the public reply. DSH needs the original failure and retry hints
+        // in agent/request-error. Only the provider replay may carry the preview.
         const { replayState: _replay, ...finish } = chunk;
         yield finish;
       }

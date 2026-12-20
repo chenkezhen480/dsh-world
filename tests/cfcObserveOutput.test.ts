@@ -453,6 +453,64 @@ test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted p
   }
 });
 
+test('a bad memory_find call after a preview can retry through DSH and execute once', async t => {
+  const requests: GenerateOptions[] = [];
+  const failure = { code: 'INVALID_TOOL_ARGUMENTS', message: 'memory_find requires JSON', providerRetryAfterMs: 1 };
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    requests.push(request);
+    if (requests.length > 2) { yield* textResponse('找到了。'); return; }
+    const invalid = requests.length === 1;
+    const block = {
+      type: 'tool-call' as const, id: ToolCallId('lookup-' + requests.length), name: 'memory_find',
+      arguments: invalid ? '{"query": 潮汐}' : '{"query":"潮汐"}',
+    };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: block.arguments };
+    yield { type: 'block-end', index: 0, block };
+    // DeepSeek validates the complete argument string after the last block.
+    if (invalid) yield { type: 'finish', reason: { kind: 'error', failure }, replayState: { response: 'PRIVATE-REPLAY' } };
+    else yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  });
+  const failures: unknown[] = [];
+  ctx.on('agent/request-error', async ({ failure }) => {
+    failures.push(failure);
+    if (failures.length === 1 && failure.code === 'INVALID_TOOL_ARGUMENTS') return { kind: 'retry' };
+  });
+  const queries: string[] = [];
+  ctx.tools.register(defineTool({
+    name: 'memory_find', description: 'test', parameters: { query: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_args, text) => content(text) },
+    execute: async ({ query }) => { queries.push(query); return '退潮'; },
+  }));
+  const store = createArchiveStore({ ...config, root });
+  let previews = 0;
+  const observations: string[] = [];
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } }, isHome: id => id === 'home',
+    cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
+    cfc: {
+      async previewInput() { previews++; return 'PRIVATE-PREVIEW'; },
+      observeOutput({ replyText }) { observations.push(replyText); return true; },
+    },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'), meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(native('帮我查一下潮汐'));
+  await agent.whenIdle();
+  assert.deepEqual(failures, [failure]);
+  assert.deepEqual(errors, []);
+  assert.equal(previews, 1);
+  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('PRIVATE-PREVIEW')), [true, false, false]);
+  assert.deepEqual(queries, ['潮汐']);
+  assert.match(JSON.stringify(requests[2]!.messages), /退潮/);
+  assert.deepEqual(observations, ['找到了。']);
+  assert.doesNotMatch(JSON.stringify(agent.session.snapshotEvents()), /PRIVATE-PREVIEW|PRIVATE-REPLAY/);
+});
+
 test('a session leaving the workspace during preview cannot submit its assembled home prompt', async t => {
   let admitted = true, previews = 0, requests = 0;
   const { ctx, root, cleanup } = await hostFixture(t, () => { requests++; return textResponse('reply'); });
