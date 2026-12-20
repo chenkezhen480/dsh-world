@@ -74,6 +74,25 @@ for (const channel of ['room', 'qq', 'wechat']) {
   });
 }
 
+test('Telegram lost ACK is terminal unknown, never delivered, and does not block an independent claim', () => {
+  const h = harness(), ack = prepare(h, 'telegram');
+  assert.equal(h.ledger.receive({ ...ack, status: 'unknown', target: 'wrong' }, h.signal, h.apply), 'ignored');
+  h.knobs.diskError = true;
+  assert.throws(() => h.ledger.receive({ ...ack, status: 'unknown' }, h.signal, h.apply), /rename/);
+  assert.equal(h.disk().pending.length, 1);
+  h.knobs.diskError = false;
+  assert.equal(h.ledger.receive({ ...ack, status: 'unknown' }, h.signal, h.apply), 'committed');
+  assert.equal(h.disk().terminal.at(-1).status, 'unknown');
+  assert.equal(h.events.length, 0);
+  assert.equal(h.ledger.feedbackTargets().length, 0);
+  assert.equal(h.ledger.receive(ack, h.signal, h.apply), 'ignored');
+  const next = harness(h.disk());
+  assert.deepEqual(next.ledger.recover(), []);
+  const fresh = next.ledger.claim({ ...origin, clue_id: 'different-clue' }, { ...binding, turnId: 'next' }, next.signal);
+  assert.ok(fresh);
+  assert.notEqual(fresh.id, ack.id);
+});
+
 test('crash recovery holds original id, and failed atomic write preserves both states', () => {
   const first = harness(), ack = prepare(first, 'wechat');
   const next = harness(first.disk());

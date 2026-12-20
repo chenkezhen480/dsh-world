@@ -125,6 +125,41 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
 });
 
+test('Telegram restart closes an unprovable prior dispatch without resending', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-telegram-recover-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createCfcDeliveryLedger } = await import('dsh-world-core/internal/cfc/delivery');
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const dir = join(worldDir, 'cfc'); mkdirSync(dir);
+  const file = join(dir, 'state.json');
+  const ts = '2026-12-14T15:06:35+08:00';
+  const { weightsId } = createCfcSdk();
+  const setup = createCfcDeliveryLedger({ worldId: 'w', weightsId, now: () => ts, load: () => undefined,
+    save: value => writeFileSync(file, JSON.stringify(value)), authorizeRoute: () => true, canWake: () => true, authorizeClue: () => true });
+  const signal = new AbortController().signal;
+  const binding = { homeSessionId: 'home', conversationId: 'home', turnId: 'telegram-prior' };
+  const attempt = setup.claim({ ts, action: 'recall', clue_id: 'hint', blocked_by: null }, binding, signal);
+  assert.ok(attempt);
+  const turn = { ...binding, worldId: 'w', revision: attempt.revision, kind: 'recall', clueId: 'hint', triggerId: attempt.triggerId, origin: attempt.origin };
+  assert.equal(setup.prepare(turn, { visible: 'checked', expectsReply: true }, attempt.id), attempt.id);
+  const route = { channel: 'telegram', target: '12345', transportId: 'old-request' };
+  assert.equal(setup.beginDispatch(attempt.id, route, signal), true);
+  const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: true,
+    moodPrompt: false, now: () => new Date(ts), alarm: () => ({}),
+    proactive: () => assert.fail('should never resend'), fault: code => { assert.equal(code, 'recovery'); },
+  });
+  t.after(() => cfc.stop());
+  cfc.start();
+  const deadline = Date.now() + 3500;
+  while (JSON.parse(readFileSync(file)).pending.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+  const state = JSON.parse(readFileSync(file));
+  assert.equal(state.pending.length, 0);
+  assert.deepEqual(state.terminal.filter(entry => entry.id === attempt.id).map(entry => [entry.status, entry.route]), [['unknown', route]]);
+  assert.equal(state.waitingSince, undefined);
+  assert.equal(cfc.dreamTargets().length, 0);
+});
+
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-migrate-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));

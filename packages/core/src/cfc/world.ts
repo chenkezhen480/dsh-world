@@ -199,7 +199,8 @@ export function createWorldCfc(options: Options) {
           }
           for (const [id, receipt] of pendingAcks) if (ledger.receive(receipt, signal, apply) !== 'hold') pendingAcks.delete(id);
           awaitingProof = awaitingProof.filter(({ id, route, receipt }) => {
-            const proved = receipt ?? options.proof?.(route);
+            const proved = receipt ?? options.proof?.(route) ??
+              (route.channel === 'telegram' ? { status: 'unknown' as const, ts: point.ts } : undefined);
             return !proved || ledger.receive({ id, ...route, ...proved }, signal, apply) === 'hold';
           });
         }

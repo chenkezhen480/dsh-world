@@ -287,6 +287,13 @@ export function createCfcDeliveryLedger(options: Options) {
       if (!entry?.route || !sameRoute(entry.route, value) || !channelStatuses.has(value.status)) return 'ignored';
       date(value.ts);
       const receipt = entry.evidence ?? { id: value.id, ...routeFrom(value), status: value.status, ts: value.ts };
+      // Telegram has no transport-history lookup for sendMessage. Closing an
+      // unprovable send as unknown releases the ledger without applying an event.
+      if (receipt.status === 'unknown' && entry.route.channel === 'telegram') {
+        persist({ ...state, pending: state.pending.filter(other => other !== entry),
+          terminal: appendTerminal(state.terminal, terminal(entry, 'unknown', receipt.ts, entry.scope.revision !== state.revision)) });
+        return 'committed';
+      }
       if (receipt.status !== 'unknown') {
         const result = close(entry, receipt.status, receipt.ts, signal, apply);
         if (result !== 'hold') return result;

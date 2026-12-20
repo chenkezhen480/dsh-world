@@ -18,3 +18,7 @@ cfc:
 当 VA-CfC 原有条件允许它主动发消息时，才会往该私聊发送，不会因为开关打开就立即发一条。关闭时把 `telegram.enabled` 设回 `false`；如要恢复原渠道，也请还原 `cfc.proactiveChannel`。缺少有效 Token 或私聊 ID 时不发送，不回退到其他收件人。请求结果无法确认时由既有账本标记未知，不自动重发。无 SDK 或额外依赖，需能访问 Telegram Bot API。
 
 本地回归测试使用假 Bot API 验证默认关闭、私聊目标、响应确认和失败处理。真实账号验收应使用单独的测试机器人与测试聊天，核对只发一次，关闭后不再发。
+
+When a Telegram receipt is lost, the world records that dispatch as unknown.
+It does not retry the message or treat it as delivered. A later independent
+proactive turn is not blocked by that receipt.
