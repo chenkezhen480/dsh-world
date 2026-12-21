@@ -463,7 +463,7 @@ export function createWorldCfc(options: Options) {
         const anchor = engine.dumpState();
         const excluded = new Set([...anchor.deliveredClueIds, ...(anchor.reflectedRefs ?? [])]);
         const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
-        const result = await reflect(room, point, call, current, excluded, recent, inlineScorer);
+        const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer), call);
         if (!current() || !room.allowed()) return;
         let pulse: AffectPulse;
         const recordedAt = currentTime().toISOString();
@@ -486,7 +486,7 @@ export function createWorldCfc(options: Options) {
           ts: sample.ts, triggeredAt: point.ts, recordedAt, kind: 'reflection', stage: 'committed',
           provider: room.provider, model: room.model,
           innerVoice: result.innerVoice, ref: result.ref, memoryRefs: result.memoryRefs, pulse,
-          degraded: result.pulseDegraded,
+          reflectionCalls: result.reflectionCalls, degraded: result.pulseDegraded,
           ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
         });
         options.healthy?.('reflection');

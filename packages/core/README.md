@@ -15,7 +15,9 @@ Open the VA-CfC tab in World Console, download the v4.1.0 weights and confirm th
 
 With VA-CfC enabled, an ordinary private turn typically makes two additional model requests. The first previews the incoming message on a copy of the state and adds latency. The second observes the final reply and commits one update. Set `cfc.llm.preview` to `false` to skip the first request.
 
-Private observations are appended as **plaintext** to `<DSH_HOME>/worlds/<worldId>/cfc/inner-voice.jsonl` with timestamps and references to archived messages. Set `cfc.diagnosticLog` to `false` to stop new entries. Existing records are retained. See the [upgrade guide](https://github.com/chenkezhen480/dsh-world/blob/dev/CHANGELOG.md#升级前请看) for configuration and migration details.
+During private reflection, the model can finish immediately or follow multiple leads in authorized records. Set `cfc.llm.reflectionMaxCalls` to an integer from 1 to 12 to limit paid requests per reflection. The default is 7 including the final response. All rounds share a 90-second deadline. Only the completed thought updates CfC.
+
+Private observations are appended as **plaintext** to `<DSH_HOME>/worlds/<worldId>/cfc/inner-voice.jsonl` with timestamps and references to archived messages. Completed reflections include the request count in `reflectionCalls`. Set `cfc.diagnosticLog` to `false` to stop new entries. Existing records are retained. See the [upgrade guide](https://github.com/chenkezhen480/dsh-world/blob/dev/CHANGELOG.md#升级前请看) for configuration and migration details.
 
 ## Excluded (provided by `dsh-world` full bundle or external plugins)
 - External channels & senses: QQ, WeChat, Balcony/Bridge, Computer/CUA, Windows Inbox, Cottage (`dsh-world-room`), Listen (`listen_song` / `dsh-listen`), Mobile companion ([dsh-an-shore](https://github.com/lin12318nnn/dsh-an-shore)), and Memory Starmap video background.

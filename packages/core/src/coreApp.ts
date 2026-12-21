@@ -9,7 +9,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import z from '@deepseek-ai/schemastery';
 import { canonicalPath, createArchiveSelection, createWorkspaceMembership } from './archiveSelection.ts';
 import { cfcPartnerInput } from './cfc/partnerInput.ts';
-import { privateMemoryReader } from './cfc/reflection.ts';
+import { DEFAULT_REFLECTION_MAX_CALLS, MAX_REFLECTION_CALLS, privateMemoryReader } from './cfc/reflection.ts';
 import { roomDeliveryProof } from './cfc/roomProof.ts';
 import type { createWorldCfc } from './cfc/world.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
@@ -86,6 +86,8 @@ export const coreConfigFields = {
       reasoning: z.object({ observe: z.string(), reflect: z.string(), proactive: z.string() }),
       maxTokens: z.object({ observe: z.number(), reflect: z.number() }),
       observeContextTurns: z.number(),
+      reflectionMaxCalls: z.number().step(1).min(1).max(MAX_REFLECTION_CALLS).default(DEFAULT_REFLECTION_MAX_CALLS)
+        .description('每次独处思考的私有模型请求上限，含最后一次收尾'),
     }),
     scorer: z.object({
       type: z.union([z.const('local-qwen'), z.const('llm-inline')]),
@@ -653,6 +655,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
             provider, model, host: cfcHost, memory: memoryService,
             reasoningPreset: cfcBackend.reasoning,
             maxTokens: config.cfc?.llm?.maxTokens,
+            reflectionMaxCalls: config.cfc?.llm?.reflectionMaxCalls,
             allowed: () => life === runtime && power.running() && runtime.isHome(homeId) && inWorldSession(agent.session)
               && store.channelType(homeId) !== 'group' && agent.status === 'idle' && !hasRealQueuedInput(agent)
               && cfcHost.supports(provider, model) && runtime.cfcCanWake(),

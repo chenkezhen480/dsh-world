@@ -30,6 +30,7 @@ export interface WorldConfig {
       reasoning?: { observe?: string; reflect?: string; proactive?: string };
       maxTokens?: { observe?: number; reflect?: number };
       observeContextTurns?: number;
+      reflectionMaxCalls?: number;
     };
     scorer?: {
       /** Default without a configured local embedding path: 'llm-inline'. */

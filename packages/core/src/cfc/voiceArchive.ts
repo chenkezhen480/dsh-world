@@ -15,6 +15,7 @@ interface VoiceSample extends VoiceSource {
   ts: string;
   recordedAt: string;
   triggeredAt?: string;
+  reflectionCalls?: number;
   kind: Turn['kind'] | 'preview' | 'alarm' | 'reflection';
   stage: 'preview' | 'committed' | 'decision';
   innerVoice: string;

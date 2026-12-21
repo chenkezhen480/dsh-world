@@ -322,26 +322,30 @@ export function buildInlineReflectionContract(scale: InlineScoringScale = 'level
         pulseV: { type: 'number', minimum: -1, maximum: 1 },
         pulseA: { type: 'number', minimum: -1, maximum: 1 },
         clueValence: { anyOf: [{ type: 'number', minimum: -1, maximum: 1 }, { type: 'null' }] },
-        clueUrgency: { anyOf: [{ type: 'number', minimum: 0, maximum: 1 }, { type: 'null' }] },
+        clueUrgency: { type: 'number', minimum: 0, maximum: 1 },
       }
     : {
         vLevel: { type: 'integer', minimum: -3, maximum: 3 },
         aLevel: { type: 'integer', minimum: -3, maximum: 3 },
         clueVLevel: { anyOf: [{ type: 'integer', minimum: -3, maximum: 3 }, { type: 'null' }] },
-        shareLevel: { anyOf: [{ type: 'integer', minimum: 0, maximum: 3 }, { type: 'null' }] },
+        shareLevel: { type: 'integer', minimum: 0, maximum: 3 },
       };
   const vaNames = scale === 'numeric'
     ? ['pulseV', 'pulseA', 'clueValence', 'clueUrgency'] as const
     : ['vLevel', 'aLevel', 'clueVLevel', 'shareLevel'] as const;
 
   const clueGuide = scale === 'numeric'
-    ? '如果 ref 不为 null，请额外评估这条记忆线索本身的效价 clueValence（-1 到 +1）与想分享给对方的急切度 clueUrgency（0 到 1，0=只留在心里，0.3=微微泛起念头，0.48=近期想提一句，0.80=很想立刻分享）；若 ref 为 null，两者均填 null。'
-    : '如果 ref 不为 null，请额外评估这条记忆线索本身的效价 clueVLevel（整数 -3 到 +3）与想分享给对方的急切度 shareLevel（整数 0 到 3：0=只留在心里不想打扰，1=轻轻记起暂不主动提，2=近期挺想提一句，3=非常想立刻跟对方说）；若 ref 为 null，两者均填 null。';
+    ? 'clueValence（-1 到 +1）只评估这次选中的旧记录本身的效价，没有选中旧记录就填 null。'
+    : 'clueVLevel（整数 -3 到 +3）只评估这次选中的旧记录本身的效价，没有选中旧记录就填 null。';
+  const shareGuide = scale === 'numeric'
+    ? 'clueUrgency（0 到 1）表示我有多想把这个念头说给对方听。0 表示只想留在心里，0.3 表示有点想提，0.48 表示近期挺想聊，0.80 表示很想立刻分享。'
+    : 'shareLevel（整数 0 到 3）表示我有多想把这个念头说给对方听。0 表示只想留在心里，1 表示有点想提，2 表示近期挺想聊，3 表示很想立刻分享。';
 
   return {
     vaFields,
     vaNames,
-    guide: [scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE, clueGuide].join('\n'),
+    guide: [scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE, clueGuide,
+      shareGuide, '每个念头都要评估分享意愿，包括没查过旧记录、刚刚想到的事。平静时也可以想分享，情绪强烈时也可以只想自己留着。'].join('\n'),
   };
 }
 

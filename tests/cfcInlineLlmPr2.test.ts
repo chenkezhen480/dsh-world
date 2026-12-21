@@ -323,6 +323,41 @@ test('inline reflection uses reflect=low effort, only the audited home route, an
   });
 });
 
+for (const [scale, fields, urgency, action] of [
+  ['levels', { vLevel: 0, aLevel: -1, clueVLevel: null, shareLevel: 3 }, .8, 'expression'],
+  ['levels', { vLevel: 0, aLevel: -1, clueVLevel: null, shareLevel: 0 }, 0, 'none'],
+  ['numeric', { pulseV: 0, pulseA: -.15, clueValence: null, clueUrgency: .8 }, .8, 'expression'],
+  ['numeric', { pulseV: 0, pulseA: -.15, clueValence: null, clueUrgency: null }, undefined, 'none'],
+] as const) {
+  test(`a fresh thought without a memory carries ${scale} sharing intent ${urgency} into CfC`, async () => {
+    const { engine } = createCfcSdk(undefined, undefined, undefined, { loadHead: false });
+    engine.onEvent({ type: 'partner_reply', ts: '2026-12-17T12:00:00+08:00', pulse_v: 0, pulse_a: 0 });
+    const ts = '2026-12-17T12:43:00+08:00';
+    const point = { ts, ...engine.probe(ts) };
+    assert.equal(point.action, 'reflection');
+    const room: ReflectionRoom = {
+      host: {
+        protocol: 'dsh-world-cfc-private-v1', supports: () => true,
+        dispatch: () => textResponse(JSON.stringify({
+          innerVoice: '看着窗外云的形状慢慢变了。', summary: '我在窗边看云。', ...fields,
+        })),
+      },
+      provider: 'test', model: 'test', identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => true, spent() {},
+    };
+    const out = await reflect(room, point, new AbortController().signal, () => true, new Set(), undefined,
+      createInlineAffectScorer({ scale }));
+    assert.equal(out.ref, null);
+    assert.deepEqual(out.memoryRefs, []);
+    assert.equal(out.pulseDegraded, urgency === undefined);
+    assert.equal(out.inlinePulse?.clue_urgency, urgency);
+    assert.equal(out.inlinePulse?.clue_valence, undefined);
+    engine.onEvent({ ts, type: 'reflected', clue_id: out.ref, ...out.inlinePulse });
+    assert.equal(engine.probe(ts).action, action);
+  });
+}
+
 test('controller defaults experimental scorer to llm-inline with staged reasoning and weights-only installer downloads zero Python', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-pr2-ctrl-'));
   const sharedDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-pr2-shared-'));
