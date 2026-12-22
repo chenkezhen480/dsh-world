@@ -250,5 +250,33 @@
       "contextVtable": 152614872,
       "emoticonVtable": null
     }
+  },
+  {
+    "version": "4.2.1.56",
+    "size": 211892776,
+    "sha256": "e2759adad09473b0ded1dcc3156c2e616ced2ee318bebc9e2aaa74a56c2431a0",
+    "timestamp": 1797341217,
+    "imageSize": 212414464,
+    "addresses": {
+      "application": 115296,
+      "scheduler": 121168,
+      "schedule": 2881088,
+      "context": 120928,
+      "provider": 3383152,
+      "manager": 7144496,
+      "text": 92843168,
+      "image": 65978384,
+      "emoticon": null,
+      "copyWide": 590240,
+      "validateGif": null,
+      "probeGif": null,
+      "releaseProbe": null,
+      "send": 24280944,
+      "allocate": 129308088,
+      "free": 129308156,
+      "accountRoot": 203926536,
+      "contextVtable": 157014296,
+      "emoticonVtable": null
+    }
   }
 ]

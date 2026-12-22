@@ -46,3 +46,10 @@ installer URL, and both installer and DLL signatures were verified. Comparison
 covered all twelve entry functions, direct callees, scheduler literals,
 account-root references and context and manager RTTI. The existing native
 bridge ABI and static-image sticker path are retained.
+
+The 4.2.1.56 mapping was independently compared with the fingerprint-verified
+4.2.0.53 memory snapshot (the 4.2.1.11 installation had been removed by the
+updater). Comparison covered function entry instructions, direct call targets,
+scheduler literals, account-root references and the context and manager RTTI.
+The 4.2.1.56 build maps the text and image paths only; the native GIF and file
+slots are left unmapped. The existing request ABI is unchanged.
