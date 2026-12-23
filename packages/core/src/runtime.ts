@@ -871,10 +871,14 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             { role: world.cfc?.roleContract?.(), reasoningPreset: world.cfc?.proactiveReasoningPreset?.() })
           : preview && host?.withContext ? host.withContext(request, preview) : fallback();
         for await (const chunk of stream) {
-          if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') yield {
-            ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: `dsh-world: 模型总容量不足，完整近期记忆未被裁剪。${chunk.reason.failure.message}` } },
-          } satisfies StreamChunk;
-          else yield chunk;
+          if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') {
+            // billion-context 本地拒绝也用这个错误码，请求没到模型，不能说成模型容量不足。
+            const cause = chunk.reason.failure.message.includes('billion-context refused this request locally')
+              ? '请求被本地的 billion-context 拒绝，未转发给模型' : '模型总容量不足';
+            yield {
+              ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: `dsh-world: ${cause}，完整近期记忆未被裁剪。${chunk.reason.failure.message}` } },
+            } satisfies StreamChunk;
+          } else yield chunk;
         }
       }));
       // Already-open sessions can start a turn before the background archive catch-up finishes.

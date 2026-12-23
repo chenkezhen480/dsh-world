@@ -430,6 +430,19 @@ test('overflow remains eligible for host recovery and reports an explicit capaci
   assert.equal(errors.length, 1);
   assert.match(String((errors[0] as { error: Error }).error), /容量不足/);
 });
+test('a billion-context local refusal is not reported as the model running out of capacity', async t => {
+  // billion-context 按体积在本地拒绝时沿用同一错误码；OpenAI 与 Anthropic 两种返回里都带的只有这句话。
+  const refusal = '400: {"message":"prompt is too long (request body exceeded the local byte limit)。{\\"error\\":{\\"message\\":\\"billion-context refused this request locally: it is not attributed to a bili-managed session\\"}}"}';
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* () { yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: refusal } } }; });
+  const store = createArchiveStore({ ...config, root }); const world = createWorldRuntime(ctx, config, store); await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
+  const handle = await ctx.agents.create({ sessionId: SessionId('local-refusal'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
+  handle.agent.followup(user('hello')); await handle.agent.whenIdle();
+  assert.equal(errors.length, 1);
+  const reported = String((errors[0] as { error: Error }).error);
+  assert.doesNotMatch(reported, /模型总容量不足/);
+  assert.match(reported, /本地的 billion-context 拒绝，未转发给模型/);
+  assert.ok(reported.includes(refusal));
+});
 test('automatic tool-free compaction is followed by the latest turns of the default window before the next conversation request', async t => {
   const requests: GenerateOptions[] = []; const summaries: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
