@@ -17,13 +17,13 @@ import { record } from './fixtures.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const marker = 'PRIVATE-REFLECTION-TEST';
-const voice = { innerVoice: marker, summary: '我还惦记着那次散步。', vLevel: 0, aLevel: 0, clueVLevel: null, shareLevel: 0 };
+const voice = { innerVoice: marker, summary: '我还惦记着那次散步。', vLevel: 0, aLevel: 0, clueVLevel: 0, shareLevel: 2 };
 const original = '旧事原文，仅供私下阅读';
 const ts = '2026-12-15T12:00:00+08:00';
 const later = '2026-12-15T15:00:00+08:00';
 
 function competingUrges() {
-  const sdk = createCfcSdk();
+  const sdk = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   const at = '2026-12-15T15:00:00Z';
   const next = '2026-12-15T15:15:00Z';
   sdk.engine.onEvent({ type: 'self_emotional_hook', ts: '2026-12-15T14:00:00Z' });
@@ -290,14 +290,14 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   await f.tick();
   assert.equal(f.calls.length, 3);
   assert.equal(f.sends.length, 0);
-  f.world.setThresholds({ expression: .3 });
+  f.world.setThresholds({ expression: .15 });
   await f.tick();
   assert.equal(f.sends.length, 1);
   const [{ id, prompt }] = f.sends;
   assert.match(prompt, /可见摘录/);
   assert.doesNotMatch(prompt, /PRIVATE-REFLECTION/);
   const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
-  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true }, scope.signal);
+  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true, vLevel: 0, aLevel: 0 }, scope.signal);
   assert.equal(f.state().waitingSince, undefined);
   const time = Date.parse(later);
   f.world.roomEvent('home', { type: 'assistant/message', time, seq: 12, data: { turn: 2, stream: [], message: { id: 'out-2', content: [{ type: 'text', text: '想和你聊聊。' }] } } });
@@ -474,7 +474,7 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   f.world.setThresholds({ expression: .05 });
   await f.tick();
   const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: f.sends[0].id, current: () => true });
-  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false }, scope.signal);
+  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
   f.world.roomEvent('home', { type: 'turn/end', time: Date.parse(later), data: { turn: 1, reason: { kind: 'completed' } } });
   f.world.stop(); f.world.start();
   await f.tick();
@@ -580,7 +580,7 @@ test('DSH private adapter and SQLite keep each step of a reflection loop private
     provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
     host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
     excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner'])),
-  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set(), undefined, createInlineAffectScorer());
   assert.equal(result.context, '潮汐公园的晚霞很美');
   assert.equal(result.innerVoice, marker);
   assert.equal(publicCalls, 0);
@@ -619,7 +619,7 @@ test('reflection receives diary and wiki catalogs and can find/read wiki & diary
     provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
     host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
     excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner']), { diaryDir, wikiDir }),
-  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set(), undefined, createInlineAffectScorer());
   assert.ok(JSON.stringify(calls[0]).includes('2026-12-16'));
   assert.ok(JSON.stringify(calls[0]).includes('章鱼的睡眠'));
   assert.ok(result.context.includes('章鱼睡觉时皮肤会变色'));

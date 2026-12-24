@@ -190,6 +190,8 @@ export function createWorldCfcController(deps: {
     return { available: true };
   };
 
+  const legacyBypassEnv = () => isLegacyCustom() && !deps.legacyConfig?.scorer?.type;
+
   function hostActive(): boolean {
     const p = effectivePolicy();
     if (!p.experimental || !activeStarted) return false;
@@ -198,7 +200,7 @@ export function createWorldCfcController(deps: {
     const route = activeRoute(p);
     const routeOk = isRouteAudited(route, p);
     const checkingRunning = Boolean(active && activeHasRole && env.status === 'checking');
-    const envOk = envReadyFor(env);
+    const envOk = envReadyFor(env) || legacyBypassEnv();
     return Boolean(active && baseHost && avail.available && !p.observeOnly && p.innerVoice && routeOk && (checkingRunning || envOk));
   }
 
@@ -222,11 +224,12 @@ export function createWorldCfcController(deps: {
     const route = activeRoute(p);
     const routeOk = isRouteAudited(route, p);
     const legacy = isLegacyCustom();
+    const bypassEnv = legacyBypassEnv();
     const envReady = envReadyFor(env);
     // Keep already-active WorldCfc alive while recheck runs; only stop if verification finishes non-ready.
     const checkingAlive = Boolean(active && activeStarted && env.status === 'checking');
     const canStart = lifeRunning && p.enabled && deps.hasLifeStore
-      && (p.observeOnly || checkingAlive || (envReady && (!p.innerVoice || (routeOk && avail.available))));
+      && (p.observeOnly || bypassEnv || checkingAlive || (envReady && (!p.innerVoice || (routeOk && avail.available))));
     if (!canStart) {
       active?.stop();
       active = undefined;
@@ -237,13 +240,13 @@ export function createWorldCfcController(deps: {
       if (p.enabled && !avail.available && avail.reason) setSlotFault('start', avail.reason);
       else if (p.enabled && !p.observeOnly && p.innerVoice && !routeOk && route?.provider && route?.model) {
         setSlotFault('start', `模型路由已变更为 ${route.provider}/${route.model}，请在控制台重新勾选确认私有独白告知`);
-      } else if (p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && !envReady) {
+      } else if (!bypassEnv && p.enabled && lifeRunning && !p.observeOnly && env.status !== 'checking' && env.status !== 'installing' && env.status !== 'uninstalling' && !envReady) {
         setSlotFault('start', env.error ? `VA-CfC 动力学权重未就绪：${env.error}` : 'VA-CfC 动力学权重未就绪');
       }
       deps.onStateChange?.();
       return;
     }
-    const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && routeOk && avail.available && envReady);
+    const legacyHostOk = Boolean(!p.observeOnly && p.innerVoice && routeOk && avail.available && (envReady || bypassEnv));
     if (legacy && p.innerVoice && !legacyHostOk) {
       deps.faults.set('cfc-private', 'CfC 内心 OS 需要已审核的精确模型路由、就绪打分后端和支持的 DSH 版本。');
     }

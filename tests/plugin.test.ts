@@ -2191,9 +2191,9 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
       assert.equal(request.tools?.length ?? 0, 0);
       if (prompt.includes('expectsReply')) {
         chatPrivateCalls++;
-        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, expectsReply: true }));
+        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, vLevel: 0, aLevel: 0, expectsReply: true }));
       } else {
-        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。' }));
+        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。', vLevel: 0, aLevel: 0 }));
       }
       return;
     }
