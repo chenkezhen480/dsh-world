@@ -811,7 +811,7 @@ function worldConsole(react, worldId, createExtension) {
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
       var scorerLabel = '家会话大模型'
-      var engineLabel = 'VA-CfC v4.1'
+      var engineLabel = 'VA-CfC v4.2'
       var legacyVectorNote = cfc.backend && cfc.backend.legacyVectorRemoved
         ? '插件已移除内置的向量评分，当前改用家会话大模型评分（不会改动你自己本地的向量服务或模型）。'
         : ''
