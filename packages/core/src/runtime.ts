@@ -38,7 +38,7 @@ function scopeChanged(): StreamChunk {
   } } };
 }
 
-const LOCAL_BYTE_GATE_ERROR = /bili_gate_|local byte limit|request body.*exceed|http 422/i;
+const LOCAL_BYTE_GATE_ERROR = /bili_gate_|billion-context refused this request locally|local byte limit|request body.*exceed|http 422/i;
 function formatOversizeError(message: string, requestMessages: readonly { source?: UserMessage['source']; content?: readonly { type: string; text?: string }[] }[]): string {
   const bytes = requestMessages.reduce((total, item) => {
     if (item.source?.kind !== memorySource || !item.content) return total;

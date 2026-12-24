@@ -585,3 +585,54 @@ test('a session leaving the workspace during preview cannot submit its assembled
   assert.ok(agent.session.snapshotEvents().some(event => event.type === 'turn/end'
     && event.data.reason.kind === 'error' && event.data.reason.error.code === 'DSH_WORLD_SCOPE_CHANGED'));
 });
+
+test('a step-1 tool call after preview keeps finish.replayState for step 2', async t => {
+  const requests: GenerateOptions[] = [];
+  const toolReplay = { response: { kind: 'pi-ai', version: 2 }, blocks: [{ type: 'tool-call', thoughtSignature: 'sig-step1-tool' }] };
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    requests.push(request);
+    if (requests.length === 1) {
+      const block = { type: 'tool-call' as const, id: ToolCallId('call-preview-tool'), name: 'cancel_alarm', arguments: '{}' };
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: block.id, name: block.name, argumentsDelta: block.arguments };
+      yield { type: 'block-end', index: 0, block };
+      yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: toolReplay };
+      return;
+    }
+    yield* textResponse('闹钟已取消。');
+  });
+  let ran = 0;
+  ctx.tools.register(defineTool({
+    name: 'cancel_alarm', description: 'test', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, text) => content(text) },
+    execute: async () => { ran++; return '已取消'; },
+  }));
+  const store = createArchiveStore({ ...config, root });
+  const observations: string[] = [];
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } }, isHome: id => id === 'home',
+    cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
+    cfc: {
+      async previewInput() { return 'PRIVATE-PREVIEW'; },
+      observeOutput({ replyText }) { observations.push(replyText); return true; },
+    },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'), meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(native('帮我取消闹钟'));
+  await agent.whenIdle();
+
+  assert.deepEqual(errors, []);
+  assert.equal(ran, 1);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('PRIVATE-PREVIEW')), [true, false]);
+  const replayedAssistant = requests[1]!.messages.find(m => m.role === 'assistant');
+  assert.ok(replayedAssistant && replayedAssistant.role === 'assistant');
+  assert.deepEqual(replayedAssistant.source.replayState, toolReplay);
+  assert.deepEqual(observations, ['闹钟已取消。']);
+  assert.doesNotMatch(JSON.stringify(agent.session.snapshotEvents()), /PRIVATE-PREVIEW/);
+});

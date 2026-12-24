@@ -202,8 +202,9 @@ export function createLockedDshPrivateHost(
       const chunks = Reflect.apply(raw, runtime, [withThoughts(request, text, true)]) as AsyncIterable<StreamChunk>;
       for await (const chunk of chunks) {
         if (chunk.type !== 'finish') { yield chunk; continue; }
-        // This is the public reply. DSH needs the original failure and retry hints
-        // in agent/request-error. Only the provider replay may carry the preview.
+        // Keep replayState on tool-calls turns so providers such as Gemini retain thought_signature
+        // for the next step; strip it on other finishes that may carry preview-bound metadata.
+        if (chunk.reason.kind === 'tool-calls') { yield chunk; continue; }
         const { replayState: _replay, ...finish } = chunk;
         yield finish;
       }

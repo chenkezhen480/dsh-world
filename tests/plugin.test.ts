@@ -447,6 +447,20 @@ test('local byte-gate refusal is not mislabeled as model context window exceeded
   assert.match(message, /bili_gate_oversize_refusal_unattributed_bytes/);
   assert.match(message, /记忆块约 [\d.]+ KB/);
 });
+test('local byte-gate refusal without bili_gate code is still recognized (#200)', async t => {
+  const raw = '400: billion-context refused this request locally on /messages';
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* () {
+    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: raw } } };
+  });
+  const store = createArchiveStore({ ...config, root });
+  const world = createWorldRuntime(ctx, config, store); await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
+  const handle = await ctx.agents.create({ sessionId: SessionId('byte-gate-nocode'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
+  handle.agent.followup(user('看看')); await handle.agent.whenIdle();
+  assert.equal(errors.length, 1);
+  const message = String((errors[0] as { error: Error }).error);
+  assert.doesNotMatch(message, /模型总容量不足/);
+  assert.match(message, /本地网关|字节上限/);
+});
 test('automatic tool-free compaction is followed by the latest turns of the default window before the next conversation request', async t => {
   const requests: GenerateOptions[] = []; const summaries: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
