@@ -91,7 +91,7 @@ export interface WorldConfig {
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */
-  qqNative?: { wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
+  qqNative?: { wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; replyTimeoutMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
     /** 群里什么时候接话：mention 只接被叫到的（被 @ / 被引用她的话 / 命中关键词），all 每句都接。 */
     groupTrigger?: 'mention' | 'all';
     /** 每个群自己的规矩，键是群号；没写的群照 groupTrigger 走。 */

@@ -26,7 +26,7 @@ export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
-  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean };
+  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean; headerEntries?: { cottage: boolean; memory: boolean } };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
   diaryDates(before?: string): DiaryDatePage;
@@ -71,6 +71,8 @@ export interface ConsoleActions {
   setColdHours(hours: number | undefined): void;
   /** Whether automatic first-step memory lookup on trigger keywords runs (on unless turned off). */
   setAutoRecall?(on: boolean): void;
+  /** Visibility toggles for the top conversation header entries (`小屋` / `记忆`). */
+  setHeaderEntries?(patch: { cottage?: boolean; memory?: boolean }): { cottage: boolean; memory: boolean };
   setArchiveScope(scope: MemoryArchiveScope): boolean;
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
@@ -314,6 +316,15 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/wechat-adapter': {
       if (!actions.restartWechatAdapter) return { status: 404, body: { error: '微信扩展未启用' } };
       return await actions.restartWechatAdapter() ? ok() : bad('适配器不是由插件管理的，请在配置里写 wechatAdapter');
+    }
+    case '/console/appearance': {
+      if (!actions.setHeaderEntries) return { status: 404, body: { error: 'not found' } };
+      const keys = Object.keys(body ?? {});
+      if (!keys.length || keys.some(key => key !== 'cottage' && key !== 'memory')) return bad('appearance 只能设置 cottage 或 memory');
+      const { cottage, memory } = body ?? {};
+      if (!optionalFlag(cottage) || !optionalFlag(memory)) return bad('入口显示开关必须是 true 或 false');
+      const patch = { ...(cottage === undefined ? {} : { cottage }), ...(memory === undefined ? {} : { memory }) };
+      return ok(actions.setHeaderEntries(patch));
     }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');

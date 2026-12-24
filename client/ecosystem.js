@@ -103,6 +103,18 @@ function createEcosystemConsole(c) {
         if (!isFinite(sec) || sec < 0 || sec > 30) { setMsg('填 0 到 30 之间的秒数（一批最多等 30 秒）'); return }
         change({ batchQuietMs: Math.round(sec * 1000) })
       }
+      // 单轮回复超时：默认 10 分钟，允许 1–60 分钟。
+      var timeoutState = useState(''), timeoutMin = timeoutState[0], setTimeoutMin = timeoutState[1]
+      useEffect(function () {
+        var ms = props.native && typeof props.native.replyTimeoutMs === 'number' ? String(Math.round(props.native.replyTimeoutMs / 60000)) : ''
+        setTimeoutMin(function (cur) { return cur === '' ? ms : cur })
+      }, [props.native && props.native.replyTimeoutMs])
+      function saveTimeout(nextMin) {
+        var min = nextMin !== undefined ? nextMin : Number(String(timeoutMin).trim())
+        if (!Number.isInteger(min) || min < 1 || min > 60) { setMsg('填 1 到 60 之间的整数分钟数'); return }
+        setTimeoutMin(String(min))
+        change({ replyTimeoutMs: min * 60000 })
+      }
       // 白名单：谁的话能进来。一行一个号（私聊或群）加备注，存的时候仍是 allowPrivate/allowGroups 两个数组；
       // 备注走 aliases，只影响显示。每行有自己的 key：号码是正在改的字，拿它当 key 的话每敲一个字输入框都会重建。
       var savedAliases = (props.native && props.native.aliases) || {}
@@ -411,6 +423,18 @@ function createEcosystemConsole(c) {
             h('span', { key: 's', className: 'dw-muted' }, ms ? '连着发几句：' + (ms / 1000) + ' 秒内合成一次问' : '连着发几句：每句单独回'),
             h('input', { key: 'i', type: 'number', min: 0, max: 30, step: 1, 'aria-label': '合批窗口（秒）', style: { width: 64 }, disabled: busy, value: quiet, onChange: function (e) { setQuiet(e.target.value) } }),
             h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: saveQuiet }, '存'),
+          ])
+        })(props.native),
+        (function (n) {
+          if (!n) return null
+          var ms = typeof n.replyTimeoutMs === 'number' ? n.replyTimeoutMs : 600000
+          return h('div', { key: 'timeout', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, '回复超时：' + Math.round(ms / 60000) + ' 分钟'),
+            [10, 20, 30].map(function (m) {
+              return h('button', { key: 'p' + m, className: 'dw-btn', disabled: busy, onClick: function () { saveTimeout(m) } }, m + ' 分钟')
+            }),
+            h('input', { key: 'i', type: 'number', min: 1, max: 60, step: 1, 'aria-label': '回复超时（分钟）', style: { width: 64 }, disabled: busy, value: timeoutMin, onChange: function (e) { setTimeoutMin(e.target.value) } }),
+            h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { saveTimeout() } }, '存'),
           ])
         })(props.native),
         (function (n) {
@@ -882,9 +906,45 @@ function createEcosystemConsole(c) {
             h('button', { className: 'dw-btn', type: 'button', onClick: copyYaml }, '复制配置示例'),
             h(Status, { msg: copyMsg }))))
     }
+    function Appearance(props) {
+      var saved = props.entries || {}
+      var entriesState = useState({ cottage: saved.cottage !== false, memory: saved.memory !== false }), entries = entriesState[0], setEntries = entriesState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      useEffect(function () {
+        var next = props.entries || {}
+        setEntries({ cottage: next.cottage !== false, memory: next.memory !== false })
+      }, [props.entries && props.entries.cottage, props.entries && props.entries.memory])
+      function toggle(key, nextVal, label) {
+        var patch = {}
+        patch[key] = nextVal
+        setBusy(true); setMsg('')
+        post('appearance', patch).then(function (state) {
+          var merged = state && typeof state === 'object' ? { cottage: state.cottage !== false, memory: state.memory !== false } : { cottage: key === 'cottage' ? nextVal : entries.cottage, memory: key === 'memory' ? nextVal : entries.memory }
+          setEntries(merged)
+          setMsg('已' + (nextVal ? '显示' : '隐藏') + '顶部「' + label + '」入口。')
+          notifyLaunchChange()
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      function row(key, label) {
+        var shown = entries[key]
+        return h('div', { key: key, className: 'dw-setting' }, [
+          h('span', { key: 'l' }, label),
+          h('span', { key: 's', className: 'dw-muted' }, shown ? '当前显示在会话顶部' : '当前已隐藏'),
+          h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { toggle(key, !shown, label) } }, shown ? '隐藏' : '显示'),
+        ])
+      }
+      return h('div', { className: 'dw-pane' },
+        h(Card, { title: '会话顶部入口' },
+          row('cottage', '小屋'),
+          row('memory', '记忆'),
+          h('div', { className: 'dw-muted' }, '只控制会话顶部快捷按钮是否显示，不会停用小屋或记忆功能本身。'),
+          h(Status, { msg: msg })))
+    }
     return {
       tabs: function () {
-        return [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC']]
+        return [['overview', '概览'], ['room', '小屋'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['qq', 'QQ'], ['wechat', '微信'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱'], ['cfc', 'VA-CfC'], ['appearance', '外观']]
       },
       overviewCards: function (snap, props) {
         return [
@@ -900,9 +960,10 @@ function createEcosystemConsole(c) {
         if (tab === 'phone') return h(Phone, { worldId: snap.worldId })
         if (tab === 'computer') return h('div', { className: 'dw-pane' }, snap.computer ? h(Computer, { computer: snap.computer, zone: snap.timeZone }) : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'inbox' && inbox) return h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: ctx.refresh }))
+        if (tab === 'appearance') return h(Appearance, { entries: snap.headerEntries, refresh: ctx.refresh })
         return null
       },
-      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Balcony: Balcony },
+      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Balcony: Balcony, Appearance: Appearance },
     }
   }
 
@@ -1128,15 +1189,15 @@ function createEcosystemConsole(c) {
 
     return function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
-      var visibleState = useState(true), visible = visibleState[0], setVisible = visibleState[1]
+      var stateTuple = useState({ visible: true, entries: { cottage: true, memory: true } }), launch = stateTuple[0], setLaunch = stateTuple[1]
       useEffect(function () {
         var alive = true, seq = 0
         function check() {
           var id = ++seq
-          selectedWorldRunning().then(function (ok) {
-            if (alive && id === seq) setVisible(ok)
+          selectedWorldHeader().then(function (next) {
+            if (alive && id === seq) setLaunch(next)
           }, function () {
-            if (alive && id === seq) setVisible(false)
+            if (alive && id === seq) setLaunch({ visible: false, entries: { cottage: true, memory: true } })
           })
         }
         check()
@@ -1150,26 +1211,35 @@ function createEcosystemConsole(c) {
         }
       }, [])
       function close() { setOpen(null) }
-      if (!visible && !open) return null
+      var showCottage = launch.entries.cottage !== false
+      var showMemory = launch.entries.memory !== false
+      if ((!launch.visible || (!showCottage && !showMemory)) && !open) return null
       function entry(id, label, path) {
         return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
             h('path', { d: path })), label)
       }
       return h('span', { className: 'dw-cottage-launch' },
-        entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4'),
-        entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4'),
+        showCottage ? entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4') : null,
+        showMemory ? entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4') : null,
         h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
     }
   }
-  async function selectedWorldRunning() {
+  async function selectedWorldHeader() {
     var result = await loadWorldSelection()
     var worldId = initialWorld(result)
-    if (!worldId) return false
+    if (!worldId) return { visible: false, entries: { cottage: true, memory: true } }
     var response = await fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' })
-    if (!response.ok) return false
+    if (!response.ok) return { visible: false, entries: { cottage: true, memory: true } }
     var view = await response.json()
-    return !!(view && view.running === true)
+    var raw = view && view.headerEntries
+    return {
+      visible: !!(view && view.running === true),
+      entries: {
+        cottage: !raw || raw.cottage !== false,
+        memory: !raw || raw.memory !== false,
+      },
+    }
   }
 
   function applyEcosystemSlots(ctx, react, require) {

@@ -51,6 +51,8 @@ export interface SnapshotDeps {
   coldHours?(): number;
   /** Whether first-step automatic memory lookup on trigger keywords is enabled. */
   autoRecall?(): boolean;
+  /** Visibility of the top conversation header shortcuts (`小屋` / `记忆`). */
+  headerEntries?(): { cottage: boolean; memory: boolean };
   /** Current auto-recall trigger keywords (built-in + custom). */
   recallTriggers?(): readonly string[];
   selectedArchiveScope?(): MemoryArchiveScope;
@@ -124,6 +126,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       balcony,
       balconyPort: deps.balconyPort?.() ?? 0,
       update: deps.update?.() ?? null,
+      headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true },
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,
       computer: deps.computer?.() ?? null,
@@ -144,7 +147,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       const homeSessionId = (running ? deps.life()?.snapshot().homeSessionId : undefined) ?? null;
       const home = homeSessionId ? deps.ctx.agents.get(SessionId(homeSessionId)) : undefined;
       const room = deps.room?.() as { current?: boolean } | undefined;
-      return { name: deps.names().companion, running, homeSessionId, status: home?.status ?? 'cold', roomReady: room?.current === true };
+      return { name: deps.names().companion, running, homeSessionId, status: home?.status ?? 'cold', roomReady: room?.current === true, headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true } };
     },
     invalidate() { cached = undefined; },
     activity: (day, outsideOnly) => lifeStore?.activity(day).filter(record => !outsideOnly || record.outside).reverse() ?? [],

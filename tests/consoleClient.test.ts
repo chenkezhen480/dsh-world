@@ -1733,3 +1733,193 @@ test('MoodTrail clears stale points and errors on stop and ignores non-finite st
   assert.equal(all(restarted, el => el.type === 'circle' && el.props?.className === 'dw-va-dot').length, 0);
   assert.doesNotMatch(JSON.stringify(restarted), /NaN/);
 });
+
+test('Appearance tab toggles 小屋 and 记忆 header entries and CottageLaunch respects them independently (#191)', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const slots: unknown[] = [];
+  const effects: Array<() => void | (() => void)> = [];
+  const posts: Array<{ url: string; body: unknown }> = [];
+  let hookIdx = 0;
+  let refreshed = 0;
+  let headerEntries = { cottage: true, memory: false };
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState(initial: unknown) {
+      const i = hookIdx++;
+      if (!(i in slots)) slots[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [slots[i], (next: unknown) => { slots[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[i]) : next; }];
+    },
+    useEffect(fn: () => void | (() => void)) { effects.push(fn); },
+    useRef: (current: unknown) => { const i = hookIdx++; return slots[i] ??= { current }; },
+  };
+  let plugin!: { apply(ctx: unknown): void; __test(id: string): Record<string, unknown> };
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(init.body ?? '{}');
+        posts.push({ url, body });
+        headerEntries = { ...headerEntries, ...body };
+        return { ok: true, json: async () => headerEntries };
+      }
+      if (url.startsWith('/dsh-world/worlds?')) {
+        return { ok: true, json: async () => ({ worldIds: ['fish'], nextOffset: null, defaultWorldId: 'fish' }) };
+      }
+      if (url.endsWith('/console/cottage-view')) {
+        return { ok: true, json: async () => ({ running: true, roomReady: true, headerEntries }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    window: {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } },
+    },
+  });
+  const tested = plugin.__test('fish') as { Appearance?: (p: Record<string, unknown>) => El; View: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? (typeof (node as El).type === 'function'
+      ? text(((node as El).type as (p: unknown) => unknown)({ ...(node as El).props, children: (node as El).children }))
+      : text((node as El).children)) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const buttons = (node: unknown, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => buttons(n, out));
+    else if (node && typeof node === 'object') {
+      const el = node as El;
+      if (el.type === 'button') out.push(el);
+      buttons(el.children, out);
+    }
+    return out;
+  };
+  assert.ok(tested.Appearance, 'Appearance component should be exported for testing');
+  const viewSnap = { worldId: 'fish', timeZone: 'UTC', now: '2026-12-24T00:00:00Z', running: true, health: [],
+    memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 },
+    budget: { daily: null, today: 0 }, headerEntries };
+  hookIdx = 0;
+  assert.match(text(tested.View({ snap: viewSnap, refresh: () => {} })), /外观/);
+
+  slots.length = 0; hookIdx = 0;
+  const card = tested.Appearance!({ entries: { cottage: true, memory: true }, refresh: () => { refreshed++; } });
+  assert.match(text(card), /小屋/);
+  assert.match(text(card), /记忆/);
+  const hideBtns = buttons(card).filter(b => text(b) === '隐藏');
+  assert.equal(hideBtns.length, 2);
+  (hideBtns[1]!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/appearance', body: { memory: false } }]);
+  assert.equal(refreshed, 1);
+
+  let headerRender!: () => El;
+  plugin.apply({
+    slots: {
+      inject: (_: string, load: () => void) => load(),
+      register: (meta: Record<string, unknown>, render: () => El) => {
+        if (meta.name === 'conversation.session.header.actions') headerRender = render;
+        return () => {};
+      },
+    },
+  });
+  slots.length = 0; effects.length = 0;
+  const renderLaunch = () => { hookIdx = 0; const n = headerRender(); return (n.type as (p: unknown) => El | null)(n.props); };
+  renderLaunch();
+  for (const fn of effects.splice(0)) fn();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const onlyCottage = renderLaunch();
+  assert.ok(onlyCottage);
+  assert.match(text(onlyCottage), /小屋/);
+  assert.doesNotMatch(text(onlyCottage), /记忆/);
+
+  headerEntries = { cottage: false, memory: true };
+  slots.length = 0; effects.length = 0;
+  renderLaunch();
+  for (const fn of effects.splice(0)) fn();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const onlyMemory = renderLaunch();
+  assert.ok(onlyMemory);
+  assert.doesNotMatch(text(onlyMemory), /小屋/);
+  assert.match(text(onlyMemory), /记忆/);
+
+  headerEntries = { cottage: false, memory: false };
+  slots.length = 0; effects.length = 0;
+  renderLaunch();
+  for (const fn of effects.splice(0)) fn();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(renderLaunch(), null);
+});
+
+test('Qq card edits replyTimeoutMs with 10/20/30 minute presets and custom input (#191)', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const slots: unknown[] = [];
+  const effects: Array<() => void | (() => void)> = [];
+  const posts: Array<{ url: string; body: unknown }> = [];
+  let hookIdx = 0;
+  let refreshed = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
+    useState(initial: unknown) {
+      const i = hookIdx++;
+      if (!(i in slots)) slots[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      return [slots[i], (next: unknown) => { slots[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[i]) : next; }];
+    },
+    useEffect(fn: () => void | (() => void)) { effects.push(fn); },
+    useRef: (current: unknown) => { const i = hookIdx++; return slots[i] ??= { current }; },
+  };
+  let plugin!: { __test(id: string): Record<string, unknown> };
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST') {
+        posts.push({ url, body: JSON.parse(init.body ?? '{}') });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    },
+    window: {
+      __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } },
+    },
+  });
+  const tested = plugin.__test('fish') as { Qq: (p: Record<string, unknown>) => El };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? (typeof (node as El).type === 'function'
+      ? text(((node as El).type as (p: unknown) => unknown)({ ...(node as El).props, children: (node as El).children }))
+      : text((node as El).children)) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const findAll = (node: unknown, match: (el: El) => boolean, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => findAll(n, match, out));
+    else if (node && typeof node === 'object') {
+      const el = node as El;
+      if (match(el)) out.push(el);
+      findAll(el.children, match, out);
+    }
+    return out;
+  };
+  const native = {
+    enabled: true, connected: true, url: 'ws://127.0.0.1:3003',
+    allowPrivate: 0, allowGroups: 0, allowPrivateIds: [], allowGroupsIds: [],
+    autoReply: true, forwardOwn: true, ownerAlwaysReply: false, splitSentences: false,
+    aliases: {}, groupTrigger: 'mention', groupTriggers: {}, groupKeywords: [],
+    mutedUntil: null, batchQuietMs: 10_000, replyTimeoutMs: 10 * 60_000,
+    conversations: 0, answering: 0, sent: 0, failed: 0, rejected: 0, dropped: 0, outbox: 0, blocked: 0, unanswered: 0, recentBlocked: [],
+  };
+  const render = () => { hookIdx = 0; return tested.Qq({ native, onSaved: () => { refreshed++; } }); };
+  render();
+  for (const fn of effects.splice(0)) fn();
+  const tree = render();
+  const preset20 = findAll(tree, el => el.type === 'button' && text(el) === '20 分钟')[0];
+  assert.ok(preset20, 'should show 20 分钟 preset button');
+  for (const label of ['10 分钟', '20 分钟', '30 分钟']) {
+    assert.ok(findAll(tree, el => el.type === 'button' && text(el) === label).length > 0, label);
+  }
+  (preset20!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/qq/native', body: { replyTimeoutMs: 20 * 60_000 } }]);
+  assert.equal(refreshed, 1);
+
+  const timeoutInput = findAll(tree, el => el.type === 'input' && el.props?.['aria-label'] === '回复超时（分钟）')[0];
+  assert.ok(timeoutInput, 'should render custom reply timeout input');
+  (timeoutInput!.props!.onChange as (e: unknown) => void)({ target: { value: '45' } });
+  const updated = render();
+  const row = findAll(updated, el => el.type === 'div' && el.props?.className === 'dw-setting' && findAll(el, c => c.type === 'input' && c.props?.['aria-label'] === '回复超时（分钟）').length > 0)[0]!;
+  const saveBtn = findAll(row, el => el.type === 'button' && text(el) === '存')[0]!;
+  (saveBtn.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts[1], { url: '/dsh-world/worlds/fish/qq/native', body: { replyTimeoutMs: 45 * 60_000 } });
+});

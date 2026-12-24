@@ -1212,3 +1212,30 @@ test('splitSentences 端到端：开启后一次回复分多条发往 QQ（#165�
   await waitForReply(channel);
   assert.deepEqual(wire.sent.map(item => item.text), ['第一句长一点的回复。', '第二句长一点的回复！']);
 });
+
+test('QQ replyTimeoutMs is configurable dynamically via createQqHome and module status/update (#191)', async t => {
+  const { ctx, cleanup } = await hostFixture(t, async function* () {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    yield* textResponse('太晚了');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('qq-timeout'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  let timeoutMs = 40;
+  const home = createQqHome({ ctx, home: async () => agent, replyTimeoutMs: () => timeoutMs });
+  cleanup.push(home.stop);
+  const id = speakerIdentity({ channel: 'qq', accountId: 'bot', conversationType: 'private', conversationId: '3475994805', speakerId: 'qq:3475994805' });
+  await assert.rejects(() => home.ask('等会儿', id), /QQ home reply timed out/);
+  timeoutMs = 1_000;
+  assert.equal((await home.ask('再等会儿', id)).text, '太晚了');
+
+  const dir = mkdtempSync(join(tmpdir(), 'dw-qq-timeout-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stateFile = join(dir, 'qq-native.json');
+  const wire = fakeTransport();
+  const make = () => createQqNativeModule({
+    ctx, home: async () => agent, config: () => configOf(), stateFile, logger: quiet, transport: wire.factory,
+  });
+  const channel = make();
+  await channel.start(); cleanup.push(channel.stop);
+  assert.equal(channel.status().replyTimeoutMs, 10 * 60_000);
+  assert.equal(channel.update({ replyTimeoutMs: 20 * 60_000 }).replyTimeoutMs, 20 * 60_000);
+  assert.equal(make().status().replyTimeoutMs, 20 * 60_000);
+});
