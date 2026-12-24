@@ -75,9 +75,10 @@ const CUT_FLOOR_RATIO = 0.6;
 /**
  * 把一段过长的纯文本拆成几条，按字数（码点）算。优先在换行处断，其次句末标点，再次空格，最后硬切。
  * 拆出来的段按顺序接回去必须逐字等于原句：不 trim、不吞空格和缩进、不吞空行，拆条只改变分几次发，
- * 不改变她说了什么。超过 `maxChunks` 时最后一条带着剩下的全部内容（宁可让 QQ 拒一条，也不截掉话）。
+ * 不改变她说了什么。默认不再强行把余量塞进最后一条，以免单条超长被 QQ 整段拒收；调用方显式传入
+ * `maxChunks` 时才限制条数。
  */
-export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks = MAX_MESSAGE_CHUNKS): string[] {
+export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks = Infinity): string[] {
   const chars = Array.from(text);
   if (chars.length <= limit) return [text];
   const floor = Math.floor(limit * CUT_FLOOR_RATIO);
@@ -102,6 +103,45 @@ export function splitLongText(text: string, limit = MAX_MESSAGE_CHARS, maxChunks
   }
   chunks.push(chars.slice(start).join(''));
   return chunks;
+}
+
+/** 仅当一条带标记消息里的文本合计超过 `limit` 时按字数拆成多条，短图文保持完整不分家。 */
+function splitLongParts(parts: QqPart[], limit = MAX_MESSAGE_CHARS): QqPart[][] {
+  let total = 0;
+  for (const part of parts) if (part.type === 'text') total += Array.from(part.text).length;
+  if (total <= limit) return [parts];
+  const result: QqPart[][] = [];
+  let current: QqPart[] = [];
+  let currentChars = 0;
+  const flush = () => {
+    if (!current.length) return;
+    result.push(current);
+    current = [];
+    currentChars = 0;
+  };
+  for (const part of parts) {
+    if (part.type !== 'text') {
+      current.push(part);
+      continue;
+    }
+    const len = Array.from(part.text).length;
+    if (currentChars + len <= limit) {
+      current.push(part);
+      currentChars += len;
+      continue;
+    }
+    if (currentChars > 0) flush();
+    const pieces = splitLongText(part.text, limit);
+    for (let i = 0; i < pieces.length - 1; i++) {
+      current.push({ type: 'text', text: pieces[i]! });
+      flush();
+    }
+    const tail = pieces[pieces.length - 1]!;
+    current.push({ type: 'text', text: tail });
+    currentChars = Array.from(tail).length;
+  }
+  flush();
+  return result;
 }
 
 export interface PlanReplyOptions {
@@ -246,8 +286,8 @@ export function planReply(raw: string, options?: PlanReplyOptions): ReplyPlan {
     const kept = parts.filter(part => part.type !== 'text' || part.text.trim());
     if (kept.length) messages.push(kept);
   }
-  // 拆条放在还原代码块之后：读者看到的是最终文本，长度也按最终文本算。纯文本段才拆，
-  // 带图片/语音的段本来就不长，拆开只会把一条消息里的图和字分家。
+  // 拆条放在还原代码块之后：读者看到的是最终文本，长度也按最终文本算。
+  // 短图文（文本 ≤ MAX_MESSAGE_CHARS）原样保留不分家；长段里的超长 text 同样按上限拆开避免整段被 QQ 拒收。
   const expanded: ReplyPlan['messages'] = [];
   for (const message of messages) {
     if (typeof message === 'string' && options?.splitSentences) {
@@ -262,7 +302,8 @@ export function planReply(raw: string, options?: PlanReplyOptions): ReplyPlan {
     if (typeof message === 'string') {
       delivered.push(...splitLongText(code.restore(message)));
     } else {
-      delivered.push(message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part));
+      const restored = message.map(part => part.type === 'text' ? { ...part, text: code.restore(part.text) } : part);
+      delivered.push(...splitLongParts(restored));
     }
   }
   // [[quote]] 只挂在第一条消息头上：一条消息只能引用一次，放在拆条之后以免超长首段拆出后丢失引用或重排。
