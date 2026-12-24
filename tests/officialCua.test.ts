@@ -15,7 +15,7 @@ import { Faults } from 'dsh-world-core/internal/faults';
 import { foldQuietWakes, hasConversation, injectedSources, isInjectedRuntimeMessage } from '../src/compaction.ts';
 import { createBrowser } from '../src/ecosystem/computer/browser/browser.ts';
 import { createComputerModule, desktopSupported, isKdeWayland, moduleLimits } from '../src/ecosystem/computer/index.ts';
-import { CUA_PROMPT_SECTION, createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, isInteractiveTurn, type OfficialCuaState } from '../src/ecosystem/computer/cua.ts';
+import { CUA_PROMPT_SECTION, createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, isExternalChannelTurn, isInteractiveTurn, type OfficialCuaState } from '../src/ecosystem/computer/cua.ts';
 import { createDesktopDriver, defaultHelperCommand, kdeWaylandBinary } from '../src/ecosystem/computer/desktop/driver.ts';
 import { executable } from '../src/ecosystem/computer/desktop/programs.ts';
 import { createWorldRuntime, guardWorldContext } from 'dsh-world-core/internal/runtime';
@@ -221,14 +221,37 @@ test('unattended turns reject official CUA approvals with NO_PROVIDER (non-persi
   assert.equal(uiAsked, 3);
 });
 
-test('cuaToolRefusal enforces world desktop switch, home scoping, and foreground exclusivity', () => {
-  assert.equal(cuaToolRefusal({ name: 'read_file', isHome: false, desktopEnabled: false, officialState: 'off', foregroundActive: false }), undefined);
-  assert.match(cuaToolRefusal({ name: 'cua_run_code', isHome: false, desktopEnabled: true, officialState: 'ready', foregroundActive: false }) ?? '', /只在我的家会话里开放/);
+test('cuaToolRefusal allows local non-home sessions while blocking external channels and honoring home switches (#204)', () => {
+  assert.equal(cuaToolRefusal({ name: 'read_file', isHome: false, externalChannel: true, desktopEnabled: false, officialState: 'off', foregroundActive: false }), undefined);
+  assert.equal(cuaToolRefusal({ name: 'cua_run_code', isHome: false, desktopEnabled: false, officialState: 'off', foregroundActive: false }), undefined);
+  assert.match(cuaToolRefusal({ name: 'cua_run_code', isHome: false, externalChannel: true, desktopEnabled: true, officialState: 'ready', foregroundActive: false }) ?? '', /不对外来渠道会话开放/);
   assert.match(cuaToolRefusal({ name: 'cua', isHome: true, desktopEnabled: false, officialState: 'ready', foregroundActive: false }) ?? '', /「我用电脑」开关目前是关着的/);
   assert.match(cuaToolRefusal({ name: 'cua_run_code', isHome: true, desktopEnabled: true, officialState: 'ready', foregroundActive: true }) ?? '', /内置「前台模式」/);
   assert.match(cuaToolRefusal({ name: 'cua_run_code', isHome: true, desktopEnabled: true, officialState: 'starting', foregroundActive: false }) ?? '', /正在启动准备中/);
   assert.match(cuaToolRefusal({ name: 'cua_run_code', isHome: true, desktopEnabled: true, officialState: 'off', foregroundActive: false }) ?? '', /当前未开启/);
   assert.equal(cuaToolRefusal({ name: 'cua_run_code', isHome: true, desktopEnabled: true, officialState: 'ready', foregroundActive: false }), undefined);
+});
+
+test('isExternalChannelTurn distinguishes local DSH input from channel-identified input (#204)', () => {
+  const makeSession = (events: Array<{ type: string; data?: unknown }>) => ({
+    seq: events.length,
+    eventAt: (seq: number) => events[seq],
+  }) as unknown as import('@deepseek-ai/dsh-session').Session;
+  assert.equal(isExternalChannelTurn(makeSession([
+    { type: 'turn/start' },
+    { type: 'user/message', data: { source: { kind: 'user' } } },
+  ])), false);
+  assert.equal(isExternalChannelTurn(makeSession([
+    { type: 'turn/start' },
+    { type: 'user/message', data: { source: { kind: 'user', identity: { channel: 'qq', conversationType: 'group', conversationId: '200', accountId: '1', speakerId: 'qq:100' } } } },
+  ])), true);
+  assert.equal(isExternalChannelTurn(makeSession([
+    { type: 'turn/start' },
+    { type: 'user/message', data: { source: { kind: 'user', identity: { channel: 'wechat', conversationType: 'private', conversationId: 'wx', accountId: '1', speakerId: 'wechat:wx' } } } },
+    { type: 'turn/end' },
+    { type: 'turn/start' },
+    { type: 'user/message', data: { source: { kind: 'user' } } },
+  ])), false);
 });
 
 test('computer module hot-swaps smoothly between built-in fallback, official CUA, and Windows foreground mode', async t => {

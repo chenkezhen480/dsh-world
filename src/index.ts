@@ -29,7 +29,7 @@ import { isWeather, WEATHERS } from './cottage/life.ts';
 import { createBalcony, type Balcony } from './ecosystem/bridge/balcony.ts';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
 import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
-import { createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, type OfficialCuaState } from './ecosystem/computer/cua.ts';
+import { createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, isExternalChannelTurn, type OfficialCuaState } from './ecosystem/computer/cua.ts';
 import { localCuaGuidance } from './ecosystem/computer/cuaGuidance.ts';
 import { createComputerModule, foregroundSupported, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
@@ -134,6 +134,8 @@ export function apply(ctx: Context, config: Config): void {
       };
       const allowOfficialCua = (agent: Agent): boolean =>
         lifeRunning() && core.isHome(agent.id) && core.power.desktopEnabled() && officialCua.ready() && !foregroundActive();
+      const externalChannel = (agent: Agent): boolean =>
+        core.store.channelType(agent.id) !== undefined || isExternalChannelTurn(agent.session);
       return {
         partnerAccounts() {
           const owner = qqOwner();
@@ -143,10 +145,12 @@ export function apply(ctx: Context, config: Config): void {
           ];
         },
         extraPrompt: agent => allowOfficialCua(agent) ? localCuaGuidance(agent) : undefined,
-        suppressStepMessage: (agent, message) => isCuaPtcModeReminder(message) && !allowOfficialCua(agent),
+        suppressStepMessage: (agent, message) =>
+          isCuaPtcModeReminder(message) && (externalChannel(agent) || (core.isHome(agent.id) && !allowOfficialCua(agent))),
         toolGuard: ({ name, agent }) => cuaToolRefusal({
           name,
           isHome: lifeRunning() && agent !== undefined && core.isHome(agent.id),
+          externalChannel: agent !== undefined && externalChannel(agent),
           desktopEnabled: core.power.desktopEnabled(),
           officialState: officialCua.state(),
           foregroundActive: foregroundActive(),
