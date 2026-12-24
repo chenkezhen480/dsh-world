@@ -167,14 +167,15 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     const nextCursor: ArchiveCursor | undefined = rows.length > query.limit && last && lastRecord ? { date: last.day, occurredAt: lastRecord.occurredAt, recordId: lastRecord.recordId, maxSequence } : undefined;
     return { records, ...(nextCursor ? { nextCursor } : {}) };
   }
-  async function updateRecord(recordId: string, revise: (record: ConversationRecord) => Pick<ConversationRecord, 'content' | 'wechatDelivery'> & Partial<SpeakerIdentity>): Promise<void> {
+  async function updateRecord(recordId: string, revise: (record: ConversationRecord) => Pick<ConversationRecord, 'content' | 'delivery' | 'wechatDelivery'> & Partial<SpeakerIdentity>): Promise<void> {
     transaction(() => {
       const row = db.prepare('SELECT day, body FROM records WHERE recordId=? LIMIT 1').get(recordId) as unknown as StoredRow | undefined;
       if (!row) throw new Error('Archive record not found');
       const record = decode(row);
       const updated = { ...record, ...revise(record) };
       const body = JSON.stringify(updated);
-      if (updated.wechatDelivery) db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(updated.wechatDelivery), recordId);
+      const deliveryState = updated.delivery ?? updated.wechatDelivery;
+      if (deliveryState) db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(deliveryState), recordId);
       if (body === row.body) return;
       db.prepare('UPDATE records SET body=? WHERE recordId=?').run(body, recordId);
       db.prepare("UPDATE archiveMeta SET value=value+1 WHERE key='revision'").run();

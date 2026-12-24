@@ -40,9 +40,9 @@ export function createWechatHome(deps: { ctx: Context; openTools?: boolean | ((a
       handedOver.catch(() => {});
       // Checked again after every wait: the session may leave her world meanwhile.
       const agent = admit(deps.inWorld, await Promise.race([deps.home(identity), handedOver]));
-      // Her home takes words at her next step, the way the partner's words in DSH reach her while she is busy; any other
-      // session, and a picture with no words (context, not someone speaking), waits for the turn under way to end.
-      const midTurn = Boolean(text || reference) && deps.midTurn?.(agent) === true;
+      // Her home takes WeChat messages (including image/sticker-only ones) at her next step, the way the partner's
+      // words in DSH reach her while she is busy; any other session waits for the turn under way to end.
+      const midTurn = deps.midTurn?.(agent) === true;
       if (!midTurn) await Promise.race([agent.whenIdle(), handedOver]);
       admit(deps.inWorld, agent);
       if ((reference?.image || [...context, ...media].some(message => message.image || message.reference?.image)) && !deps.images) throw new Error('Image admission is unavailable');

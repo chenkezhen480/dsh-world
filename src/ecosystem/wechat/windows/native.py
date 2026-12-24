@@ -2,9 +2,12 @@
 import json
 import os
 import time
+from time import monotonic as _monotonic
 from pathlib import Path
 from snapshot import NotSent, SnapshotBusy, SnapshotTimeout, checkedSnapshot, fileStamp, hasCurrentWalFrames
 from binding import findAccountProcess, checkAccountProcess, WechatOffline
+
+ACCOUNT_CHECK_INTERVAL_SECONDS = 300
 
 
 def connect(config, stateDir):
@@ -19,13 +22,24 @@ def connect(config, stateDir):
     config = {**config, 'processId': process.pid}
     started = process.create_time()
 
-    def checkProcess():
+    verifiedAt = None
+
+    def checkProcess(force=False):
+        nonlocal verifiedAt
         try:
-            checkAccountProcess(psutil.Process(config['processId']), config, started)
+            process = psutil.Process(config['processId'])
+            if process.create_time() != started or process.name().lower() != 'weixin.exe':
+                raise WechatOffline('原微信进程已退出或变化')
+            now = _monotonic()
+            if force or verifiedAt is None or now - verifiedAt >= ACCOUNT_CHECK_INTERVAL_SECONDS:
+                checkAccountProcess(process, config, started)
+                verifiedAt = now
         except (psutil.NoSuchProcess, psutil.ZombieProcess) as error:
             raise WechatOffline('原微信进程已退出') from error
+        except (psutil.AccessDenied, PermissionError) as error:
+            raise WechatOffline('绑定的微信进程或数据库访问受限，暂不能安全收发') from error
 
-    checkProcess()
+    checkProcess(force=True)
 
     class ScopedDatabase(WeChatDB):
         def _merge_wal(self, dst, wal_path, key, from_frame):
@@ -39,7 +53,7 @@ def connect(config, stateDir):
             try:
                 return checkedSnapshot(self, rel, super()._open_unlocked)
             except Exception:
-                checkProcess()
+                checkProcess(force=True)
                 raise
 
         def _warn_once(self, key, message, *args):
@@ -65,7 +79,7 @@ def connect(config, stateDir):
                     raise SnapshotBusy('读取期间消息分片发生变化，本轮不推进消息位置')
                 return rows
             except Exception:
-                checkProcess()
+                checkProcess(force=True)
                 raise
 
         def _auto_diagnose_key_failure(self, rel):
@@ -108,7 +122,7 @@ def connect(config, stateDir):
     try:
         database = ScopedDatabase(db_dir=str(root), account=account, workdir=str(stateDir / 'decrypted'), keys_file=str(stateDir / 'keys.json'))
     except Exception:
-        checkProcess()
+        checkProcess(force=True)
         raise
     if database.account != account or database.wxid != config['selfId']:
         raise RuntimeError('账号标识与配置不符')
@@ -216,6 +230,7 @@ def connect(config, stateDir):
         return confirmedPrefix(confirmed, sent, skip)
 
     def probe():
+        checkProcess(force=True)
         nativeSender = getSender()
         return dict(version=nativeSender.profile['version'], **nativeSender.send(config['chats'][0]['id'], 0))
 

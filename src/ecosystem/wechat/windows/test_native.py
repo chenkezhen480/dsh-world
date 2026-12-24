@@ -27,7 +27,7 @@ class ConfirmationTest(unittest.TestCase):
             def get_message_row(self, _chat, _id, *, shard):
                 return dict(server_id=serverId)
 
-        process = SimpleNamespace(pid=123, create_time=lambda: 1)
+        process = SimpleNamespace(pid=123, create_time=lambda: 1, name=lambda: 'Weixin.exe')
         transport = Mock(profile=profile or dict(version='4.1.15.56', addresses={name: 1 for name in STICKER_CALLS}))
         modules = {
             'wechatauto.db': SimpleNamespace(WeChatDB=Database),

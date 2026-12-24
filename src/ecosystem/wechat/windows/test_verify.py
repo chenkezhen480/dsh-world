@@ -34,7 +34,7 @@ class VerifyTest(unittest.TestCase):
             def get_message_row(self, _chat, localId, *, shard):
                 return dict(server_id=serverId, content=f'raw-{localId}')
 
-        process = SimpleNamespace(pid=123, create_time=lambda: 1)
+        process = SimpleNamespace(pid=123, create_time=lambda: 1, name=lambda: 'Weixin.exe')
         modules = {
             'wechatauto.db': SimpleNamespace(WeChatDB=Database),
             'wechatauto.param': SimpleNamespace(WxParam=SimpleNamespace(ENABLE_FILE_LOGGER=False)),

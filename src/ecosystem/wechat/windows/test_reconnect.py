@@ -189,7 +189,7 @@ class ReconnectTest(unittest.TestCase):
         from native import connect
         class Database:
             def __init__(self, **kwargs): self.account=kwargs['account']; self.wxid='wxid_bot'
-        process = SimpleNamespace(pid=10, create_time=lambda: 100)
+        process = SimpleNamespace(pid=10, create_time=lambda: 100, name=lambda: 'Weixin.exe')
         nativeSender = SimpleNamespace(profile=dict(version='4.1.15.56'), send=Mock(return_value=dict(stage=1, status=0)), close=Mock())
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -232,18 +232,48 @@ class ReconnectTest(unittest.TestCase):
             def __init__(self, **kwargs): self.account=kwargs['account'];self.wxid='wxid_bot'
             def _open_unlocked(self, _rel):return None
             def get_message_row(self, *_args, **_kwargs):return self._open_unlocked('message/message_0.db')
-        process=SimpleNamespace(pid=10,create_time=lambda:100)
+        process=SimpleNamespace(pid=10,create_time=lambda:100,name=lambda:'Weixin.exe')
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             config=dict(account='bot',selfId='wxid_bot',dbDir=directory,moduleFile=str(root/'wechat.json'))
             for offline in [False,True]:
                 with self.subTest(offline=offline), patch('wechatauto.db.WeChatDB',Database), patch('native.findAccountProcess',return_value=process), patch('psutil.Process',return_value=process), patch('native.checkAccountProcess') as check, patch('native.checkedSnapshot',side_effect=FileNotFoundError('WAL disappeared')):
-                    if offline:check.side_effect=[None,None,WechatOffline('微信退出')]
+                    if offline:check.side_effect=[None,WechatOffline('微信退出')]
                     database,send=connect(config,root)
                     try:
                         with self.assertRaises(WechatOffline if offline else FileNotFoundError):
                             database.get_message_row('group',1)
                     finally:send.close()
+
+    def test_account_check_caches_handle_scan_but_detects_process_change_and_force(self):
+        from native import ACCOUNT_CHECK_INTERVAL_SECONDS, connect
+        class Database:
+            def __init__(self, **kwargs): self.account=kwargs['account'];self.wxid='wxid_bot'
+            def _message_dbs(self): return []
+            def _db_path(self, _): return ''
+            def _wal_path(self, _): return None
+            def get_messages(self, *_args, **_kwargs): return []
+        now = [100.0]
+        process = SimpleNamespace(pid=10, create_time=lambda: 100, name=lambda: 'Weixin.exe')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = dict(account='bot', selfId='wxid_bot', dbDir=directory, moduleFile=str(root/'wechat.json'), chats=[dict(id='private')])
+            with patch('wechatauto.db.WeChatDB', Database), patch('native.findAccountProcess', return_value=process), patch('psutil.Process', return_value=process), patch('native.checkAccountProcess') as check, patch('native._monotonic', side_effect=lambda: now[0]), patch('sender.NativeSender', return_value=SimpleNamespace(profile=dict(version='4.2.1.57'), send=Mock(return_value=dict(stage=1, status=0)), close=Mock())):
+                database, send = connect(config, root)
+                try:
+                    self.assertEqual(check.call_count, 1)
+                    database._find_weixin_pids()
+                    database._find_weixin_pids()
+                    self.assertEqual(check.call_count, 1, 'cached within TTL')
+                    now[0] += ACCOUNT_CHECK_INTERVAL_SECONDS
+                    database._find_weixin_pids()
+                    self.assertEqual(check.call_count, 2, 're-verified after TTL')
+                    send.probe()
+                    self.assertEqual(check.call_count, 3, 'probe forces re-verification')
+                    process.create_time = lambda: 101
+                    with self.assertRaises(WechatOffline):
+                        database._find_weixin_pids()
+                finally: send.close()
 
 
 if __name__ == '__main__':unittest.main()

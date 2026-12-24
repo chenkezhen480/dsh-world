@@ -1,4 +1,6 @@
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { appName, type SpeakerIdentity } from './channelIdentity.ts';
+import type {} from './hostContract.ts';
 import type { ConversationRecord, DeliveryState } from './types.ts';
 
 export type ChannelOutgoingMessage =
@@ -40,13 +42,36 @@ export function channelOutgoingMessages(value: unknown): ChannelOutgoingMessage[
 export const deliveryOf = (record: Pick<ConversationRecord, 'delivery' | 'wechatDelivery'>): DeliveryState | undefined =>
   record.delivery ?? record.wechatDelivery;
 
+function deliveryHeaderDetail(delivery?: DeliveryState): string {
+  if (!delivery) return '已记录';
+  if (delivery.status === 'pending') return '发送尚未确认';
+  const detail = delivery.status === 'sent' ? '整批已确认' : delivery.status === 'failed' ? '整批未发送' : `第 ${delivery.confirmed + 1} 条结果不明，后续未发送`;
+  return `已确认发送 ${delivery.confirmed}/${delivery.total}；${detail}`;
+}
+
 export function formatChannelOutgoing(identity: SpeakerIdentity, messages: readonly ChannelOutgoingMessage[], delivery?: DeliveryState): string {
-  const detail = !delivery ? '已记录'
-    : delivery.status === 'sent' ? `已确认发送 ${delivery.confirmed}/${delivery.total}`
-    : delivery.status === 'pending' ? '发送尚未确认'
-    : delivery.status === 'failed' ? '整批未发送'
-    : `第 ${delivery.confirmed + 1} 条结果不明，后续未发送`;
-  return `${appName(identity.channel)}回复给 ${identity.conversationId}（${detail}）：\n${replyText(messages)}`;
+  return `${appName(identity.channel)}回复给 ${identity.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyText(messages)}`;
+}
+
+/** Builds the unified `dsh-world-channel-outgoing` context message deferred onto a session log by channel send tools. */
+export function channelOutgoingMessage(input: {
+  worldId?: string | undefined;
+  identity: SpeakerIdentity;
+  messages: readonly ChannelOutgoingMessage[];
+  delivery: DeliveryState;
+  note: string;
+}) {
+  return createUserMessage({
+    source: {
+      kind: 'dsh-world-channel-outgoing',
+      form: 'recall',
+      ...(input.worldId ? { worldId: input.worldId } : {}),
+      identity: input.identity,
+      messages: [...input.messages],
+      delivery: input.delivery,
+    },
+    content: [{ type: 'text', text: input.note }],
+  });
 }
 
 /** A stored channel reply is its delivery status line, then the words she sent. */
@@ -54,6 +79,16 @@ export const replyWords = (record: Pick<ConversationRecord, 'content'>) => recor
 
 export function wechatDeliveryPatch(record: ConversationRecord, delivery: DeliveryState): Pick<ConversationRecord, 'content' | 'wechatDelivery'> {
   if (delivery.status === 'pending') return { content: record.content, wechatDelivery: delivery };
-  const detail = delivery.status === 'sent' ? '整批已确认' : delivery.status === 'failed' ? '整批未发送' : `第 ${delivery.confirmed + 1} 条结果不明，后续未发送`;
-  return { content: `微信回复给 ${record.conversationId}（已确认发送 ${delivery.confirmed}/${delivery.total}；${detail}）：\n${replyWords(record)}`, wechatDelivery: delivery };
+  return { content: `微信回复给 ${record.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyWords(record)}`, wechatDelivery: delivery };
+}
+
+/** Updates either a unified `delivery` record or a legacy `wechatDelivery` record without migrating old rows. */
+export function channelDeliveryPatch(
+  record: ConversationRecord,
+  delivery: DeliveryState,
+): Pick<ConversationRecord, 'content' | 'delivery' | 'wechatDelivery'> {
+  if (!record.delivery) return wechatDeliveryPatch(record, delivery);
+  if (delivery.status === 'pending') return { content: record.content, delivery };
+  const label = record.channel ? `${appName(record.channel)}回复给` : '回复给';
+  return { content: `${label} ${record.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyWords(record)}`, delivery };
 }

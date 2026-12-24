@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
@@ -495,9 +495,12 @@ export function createQqNativeModule(deps: {
           ? { status: 'sent' as const, confirmed: 1, total: 1 }
           : { status: 'uncertain' as const, confirmed: 0, total: 1 };
         const target = chatLabel('qq', kind, conversationName ?? targetId);
-        context.deferContext(createUserMessage({
-          source: { kind: 'dsh-world-channel-outgoing', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), identity, messages: [{ type: 'text', text }], delivery },
-          content: [{ type: 'text', text: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）` }],
+        context.deferContext(channelOutgoingMessage({
+          worldId: deps.worldId,
+          identity,
+          messages: [{ type: 'text', text }],
+          delivery,
+          note: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）`,
         }));
       },
       sendPoke: target => {

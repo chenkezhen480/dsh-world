@@ -48,3 +48,16 @@
 - 外部渠道（微信、原生 QQ、阳台、外置桥等）投递进会话时，附加的聊天上下文、工具提示、引用说明与状态信息放在 `dsh-world-channel-context` 等非 `user` 消息里，不要把格式化模板或状态文案塞进 `source.kind === 'user'`。
 - 若协议必须在 `user` 文本中携带来源头（`IDENTITY_HEADER_LINE`）、引用块（`【引用 {...}】\n> ...`）、纯媒体占位（`【收到微信图片】`）或外置桥快照包装（`【本次消息快照】`），这些包装只供模型阅读，不属于人类发言正文。
 - 所有消费人类正文的下游链路（归档、`memoryRecall.ts` 触发判定与检索词生成、情绪/事件观察等）必须先剥离包装与引用元数据，复用 `IDENTITY_HEADER_LINE` 与 `extractRecallSourceText`，并补充自动联想与归档的回归测试。
+
+## 渠道出站协议（`dsh-world-channel-outgoing`）
+
+- 外部渠道主动发送工具（`wechat_send`、`qq_send` 及后续新渠道）一律复用 `packages/core/src/channelDelivery.ts` 的 `channelOutgoingMessage()`，通过 `context.deferContext(...)` 写入 `dsh-world-channel-outgoing`（`form: 'recall'`）；不要在各渠道手拼 `source`，也不为此引入继承式基类。
+- **无损 JSON 序列化**：写入 DSH 会话日志的 `source` 中，可选字段为 `undefined` 时必须省略该键（如 `...(worldId ? { worldId } : {})`）。
+- 边界与流转：在宿主会话里它不是真人发言（不计入人类轮次、不触发自动联想）；归档（`archive.ts`）将其投影为 `role: 'assistant'` 并保留 `identity` 与 `delivery`；重放（`sourceArchive.ts`）与近期记忆块（`history.ts`）统一通过 `deliveryOf(record)` 读取状态，即使原消息仍在热会话中也会保留 `sent` 状态。
+- 同步渠道（如 QQ）发完直接写 `sent` / `uncertain`；异步队列渠道（如微信）先写 `pending`，会话落盘后转 `queued`，回执到达时用 `channelDeliveryPatch()` 同步更新 `records` 与 `channelDeliveries`。
+- **老数据兼容（零迁移）**：继续读取与更新旧 `dsh-world-wechat-outgoing` / `wechatDelivery` 记录，不改写已有归档原件。
+
+## 其他注意事项
+
+- **微信 Windows 适配器防卡死**：`native.py` 每次检查必做轻量的 `create_time()` 与 `name()` 校验，重型 `open_files()` / `fileUsers()` 账号独占核验按 TTL 缓存（默认 300s），仅在首次绑定、过期、`probe()` 或异常恢复时 `force=True` 重验；`adapter.py` 除了单点 `restartIfOperationStalls()`，还要保留独立的 `LoopWatchdog` 守护线程兜底主循环、`poll`、`report`、`askWhileSending` 与 `speakerName` 的静默停摆，且不嵌套 `faulthandler.dump_traceback_later`。
+- **Issue 关闭时机**：已修复的问题保持 open，等包含修复的新版本发布后再关闭。
