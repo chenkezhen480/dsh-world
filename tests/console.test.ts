@@ -951,3 +951,30 @@ test('appearance header entry switches default on, validate writes, and survive 
   assert.deepEqual(res.body, { cottage: true, memory: false });
   assert.equal((await handleConsole(prefix, sources, fakeActions().actions, { method: 'POST', url: `${prefix}/console/appearance`, write: true, body: { memory: false } })).status, 404);
 });
+
+
+test('CfC reset-dream route enforces owner/write guard, dream active check, and idle 409 conflict', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  let dreamOn = true;
+  let idle = true;
+  let resets = 0;
+  const actions: ConsoleActions = {
+    ...fakeActions().actions,
+    cfcActive: () => ({ proactive: true, dream: dreamOn }),
+    cfcResetDream: () => {
+      if (!idle) return false;
+      resets++;
+      return true;
+    },
+  };
+  const post = (write = true) => handleConsole(prefix, sources, actions, {
+    method: 'POST', url: `${prefix}/console/cfc/reset-dream`, write, body: {},
+  });
+  assert.equal((await post(false)).status, 403);
+  assert.equal((await post(true)).status, 200);
+  assert.equal(resets, 1);
+  idle = false;
+  assert.equal((await post(true)).status, 409);
+  dreamOn = false;
+  assert.equal((await post(true)).status, 404);
+});

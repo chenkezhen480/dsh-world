@@ -1936,3 +1936,82 @@ test('Qq card edits replyTimeoutMs with 10/20/30 minute presets and custom input
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(posts[1], { url: '/dsh-world/worlds/fish/qq/native', body: { replyTimeoutMs: 45 * 60_000 } });
 });
+
+
+test('VA-CfC tab shows local mood curve evolution status, hides manual rating buttons, and inline-confirms factory reset', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const posts: { url: string; body: unknown }[] = [];
+  const stateValues: unknown[] = [];
+  let hookIdx = 0;
+  let refreshed = 0;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const idx = hookIdx++;
+      if (!(idx in stateValues)) stateValues[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [stateValues[idx], (next: unknown) => {
+        stateValues[idx] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateValues[idx]) : next;
+      }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST') posts.push({ url, body: init.body ? JSON.parse(init.body) : {} });
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish') as { VaCfc: (p: Record<string, unknown>) => unknown };
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (Array.isArray(node)) { for (const child of node) { const hit = findButton(child, label); if (hit) return hit; } return undefined; }
+    if (!node || typeof node !== 'object') return undefined;
+    const el = node as El;
+    if (el.type === 'button' && text(el) === label) return el;
+    return findButton(el.children, label);
+  };
+
+  const cfc = {
+    enabled: true, running: true, audited: true, available: true, recallThreshold: 0.45, expressionThreshold: 0.45,
+    env: { status: 'ready', sharedDir: '/shared/cfc' },
+    dream: {
+      active: true, trainedNights: 12, experienceCount: 48, divergenceNorm: 0.842,
+      stageLabel: '明显个性', canRollback: true, canReset: true, lastTrainedNight: '2026-12-23',
+    },
+    state: { moodLabel: '平静', valence: 0.1, arousal: 0.0, followupUrge: 0.2, recallUrge: 0.1, replyExpectation: 0.4, ts: '2026-12-24T10:00:00+08:00' },
+  };
+  const render = () => { hookIdx = 0; return expand(react.createElement(tested.VaCfc as never, { cfc, running: true, zone: 'Asia/Shanghai', refresh: () => { refreshed++; } })); };
+  const view = render();
+  const renderedText = text(view);
+  assert.match(renderedText, /本地心境曲线演化/);
+  assert.match(renderedText, /明显个性/);
+  assert.match(renderedText, /已演化 12 晚/);
+  assert.match(renderedText, /48/);
+  assert.doesNotMatch(renderedText, /受欢迎/);
+  assert.doesNotMatch(renderedText, /打扰了/);
+
+  const resetTrigger = findButton(view, '重置回出厂 v4.2.0');
+  assert.ok(resetTrigger, 'must render factory reset trigger');
+  (resetTrigger!.props!.onClick as () => void)();
+  assert.equal(posts.length, 0, 'first click only opens inline confirmation');
+
+  const confirming = render();
+  const confirmBtn = findButton(confirming, '确认重置');
+  assert.ok(confirmBtn, 'must render inline confirm button');
+  (confirmBtn!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/cfc/reset-dream', body: {} }]);
+  assert.equal(refreshed, 1);
+});

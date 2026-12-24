@@ -748,8 +748,8 @@ function worldConsole(react, worldId, createExtension) {
       var auditedState = useState(Boolean(cfc && cfc.audited)), audited = auditedState[0], setAudited = auditedState[1]
       var rcState = useState(String((cfc && cfc.recallThreshold) != null ? cfc.recallThreshold : 0.45)), rc = rcState[0], setRc = rcState[1]
       var exState = useState(String((cfc && cfc.expressionThreshold) != null ? cfc.expressionThreshold : 0.45)), ex = exState[0], setEx = exState[1]
-      var dreamTargetsState = useState([]), dreamTargets = dreamTargetsState[0], setDreamTargets = dreamTargetsState[1]
       var dreamMsgState = useState(''), dreamMsg = dreamMsgState[0], setDreamMsg = dreamMsgState[1]
+      var confirmResetDreamState = useState(false), confirmResetDream = confirmResetDreamState[0], setConfirmResetDream = confirmResetDreamState[1]
       useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [
         cfc && cfc.audited,
         cfc && cfc.route && cfc.route.provider,
@@ -757,10 +757,6 @@ function worldConsole(react, worldId, createExtension) {
       ])
       useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
       useEffect(function () { if (cfc && cfc.expressionThreshold != null) setEx(String(cfc.expressionThreshold)) }, [cfc && cfc.expressionThreshold])
-      useEffect(function () {
-        if (!cfc || !cfc.dream || !cfc.dream.active) { setDreamTargets([]); return }
-        api('cfc/feedback').then(function (data) { setDreamTargets(list(data && data.deliveries)) }, function () {})
-      }, [cfc && cfc.dream && cfc.dream.active, cfc && cfc.dream && cfc.dream.targets])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界未启用 VA-CfC 控制台。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
       var envReady = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
@@ -786,17 +782,13 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setMsg('')
         post('cfc/quarantine/clear', {}).then(function (res) { setBusy(false); setMsg('已归档 ' + ((res && res.cleared) || 0) + ' 条未知回执'); props.refresh() }, function (e) { setBusy(false); setMsg('清理失败：' + (e.message || e)) })
       }
-      function sendDreamFeedback(deliveryId, outcome) {
-        setBusy(true); setDreamMsg('')
-        post('cfc/feedback', { deliveryId: deliveryId, outcome: outcome }).then(function () {
-          setBusy(false); setDreamMsg('已记录夜训反馈，将在下次休眠空闲时生效')
-          setDreamTargets(function (prev) { return prev.filter(function (x) { return x.id !== deliveryId }) })
-          props.refresh()
-        }, function (e) { setBusy(false); setDreamMsg('反馈失败：' + (e.message || e)) })
-      }
       function rollbackDream() {
-        setBusy(true); setDreamMsg('')
-        post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版夜训权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
+        setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
+        post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
+      }
+      function resetDream() {
+        setConfirmResetDream(false); setBusy(true); setDreamMsg('')
+        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 v4.2.0 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
         var rcVal = Number(rc), exVal = Number(ex)
@@ -877,17 +869,21 @@ function worldConsole(react, worldId, createExtension) {
             h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { saveThresholds(false) } }, '保存阈值'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { saveThresholds(true) } }, '恢复默认')),
           h(Status, { msg: thrMsg })),
-        cfc.dream && cfc.dream.active ? h(Card, { title: '夜训反馈与权重回滚' },
-          h('div', { className: 'dw-muted' }, '对近期已送达的主动表达标注偏好，夜训会在睡眠空闲时微调输出偏置；效果不理想可随时回滚上一版权重。'),
-          dreamTargets.length ? dreamTargets.slice(0, 6).map(function (item) {
-            return h('div', { key: item.id, className: 'dw-setting' },
-              h('span', null, item.action + ' · ' + (item.deliveredAt || item.id.slice(0, 8))),
-              h('span', { style: { display: 'flex', gap: 6 } },
-                h('button', { className: 'dw-btn', disabled: busy, onClick: function () { sendDreamFeedback(item.id, 'welcomed') } }, '受欢迎'),
-                h('button', { className: 'dw-btn', disabled: busy, onClick: function () { sendDreamFeedback(item.id, 'rejected') } }, '打扰了')))
-          }) : h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '暂无待标注的主动表达记录。'),
-          h('div', { className: 'dw-setting', style: { marginTop: 8 } },
-            h('button', { className: 'dw-btn', disabled: busy, onClick: rollbackDream }, '回滚上一版夜训权重')),
+        cfc.dream && cfc.dream.active ? h(Card, { title: '本地心境曲线演化' },
+          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 149 个本地参数（冻结 v4.2.0 出厂底座，不额外消耗模型额度）。'),
+          h('div', { className: 'dw-row', style: { marginTop: 8 } },
+            h('span', { className: 'dw-k' }, '当前阶段'),
+            h('span', null, (cfc.dream.stageLabel || '出厂基线')
+              + ' · 已演化 ' + Number(cfc.dream.trainedNights || 0) + ' 晚'
+              + ' · 近 14 天体验样本 ' + Number(cfc.dream.experienceCount || 0) + ' 条')),
+          h('div', { className: 'dw-setting', style: { marginTop: 8, gap: 8 } },
+            h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canRollback, onClick: rollbackDream }, '回滚上一版'),
+            !confirmResetDream
+              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 v4.2.0')
+              : h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } },
+                  h('button', { className: 'dw-btn primary', disabled: busy, onClick: resetDream }, '确认重置'),
+                  h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmResetDream(false) } }, '取消'))),
+          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 149 参数本地补丁与近 14 天体验缓冲池，恢复出厂 v4.2.0 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
           h(Status, { msg: dreamMsg })) : null)
     }
     function Health(props) {

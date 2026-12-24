@@ -47,6 +47,7 @@ export interface ConsoleActions {
   cfcSetThresholds?(patch: { recall?: number | null; expression?: number | null }): Promise<string | undefined> | string | undefined;
   cfcClue?(ref: string, expiresMinutes: number): boolean;
   cfcRollback?(): boolean;
+  cfcResetDream?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall' | 'expression'; deliveredAt: string }[];
   cfcTrail?(): TrailPoint[];
   cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
@@ -187,6 +188,9 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/cfc/rollback':
       if (!actions.cfcRollback || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
       return actions.cfcRollback() ? ok() : { status: 409, body: { error: '世界未空闲或没有可回滚的权重' } };
+    case '/console/cfc/reset-dream':
+      if (!actions.cfcResetDream || (actions.cfcActive && !actions.cfcActive().dream)) return { status: 404, body: { error: 'CfC 夜训未开启' } };
+      return actions.cfcResetDream() ? ok() : { status: 409, body: { error: '世界未空闲或已是出厂基线' } };
     case '/console/cfc/quarantine/clear': {
       if (!actions.cfcClearQuarantine) return { status: 404, body: { error: 'VA-CfC 不可用' } };
       const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : undefined;

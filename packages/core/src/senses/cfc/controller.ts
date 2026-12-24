@@ -459,7 +459,20 @@ export function createWorldCfcController(deps: {
         },
         ...(Object.keys(healthEntries).length ? { health: healthEntries } : {}),
         quarantined: active?.quarantinedCount() ?? 0,
-        dream: { active: Boolean(active && activeStarted && p.dream), targets: active?.dreamTargets().length ?? 0 },
+        dream: (() => {
+          const st = active?.dreamStatus();
+          return {
+            active: Boolean(active && activeStarted && p.dream),
+            targets: active?.dreamTargets().length ?? 0,
+            trainedNights: st?.trainedNights ?? 0,
+            experienceCount: st?.experienceCount ?? 0,
+            divergenceNorm: st?.divergenceNorm ?? 0,
+            stageLabel: st?.stageLabel ?? '出厂基线',
+            canRollback: st?.canRollback ?? false,
+            canReset: st?.canReset ?? false,
+            ...(st?.lastTrainedNight ? { lastTrainedNight: st.lastTrainedNight } : {}),
+          };
+        })(),
         ...(point ? {
           state: {
             moodLabel: moodLabelZh(point.mood_label),

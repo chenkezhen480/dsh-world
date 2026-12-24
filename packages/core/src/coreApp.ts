@@ -769,7 +769,16 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           return undefined;
         },
         cfcClue: (ref, minutes) => cfc!.seedClue(ref, minutes),
-        cfcRollback: () => cfc!.rollbackDream(),
+        cfcRollback: () => {
+          const ok = cfc!.rollbackDream();
+          if (ok) sources.invalidate();
+          return ok;
+        },
+        cfcResetDream: () => {
+          const ok = cfc!.resetDream();
+          if (ok) sources.invalidate();
+          return ok;
+        },
         cfcFeedbackTargets: () => cfc!.dreamTargets(),
         cfcTrail: () => cfc!.trail(),
         cfcFeedback: (id, value) => cfc!.recordDreamFeedback(id, value),
