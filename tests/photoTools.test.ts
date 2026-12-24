@@ -136,3 +136,50 @@ test('photo tools preserve legitimate index zero and reject zero pagination limi
   assert.equal(results[3]!.data.message.isError, true);
   assert.match(msgText(3), /must be an integer/);
 });
+
+test('keep_photo and forget_photo support batch items/ids with per-item outcomes and single-call compatibility (#197)', async t => {
+  const s = setup(t);
+  s.say('user/message', image('older'));
+  s.say('user/message', image('newer'));
+  writeFileSync(join(s.room, '桌面.png'), PNG);
+
+  await assert.rejects(s.run('keep_photo', { items: [] }), /至少 1 项/);
+  await assert.rejects(s.run('keep_photo', { items: Array.from({ length: 21 }, () => ({ index: 0 })) }), /最多 20/);
+
+  const kept = JSON.parse(await s.run('keep_photo', {
+    items: [
+      { index: 0, description: '新图', tags: ['a'] },
+      { index: 99, description: '越界' },
+      { path: '桌面.png', description: '本地图' },
+    ],
+  }) as string) as { kept: number; failed: number; results: Array<{ ok: boolean; photo?: { id: string; attachmentId: string }; error?: string }> };
+  assert.equal(kept.kept, 2);
+  assert.equal(kept.failed, 1);
+  assert.equal(kept.results[0]!.ok, true);
+  assert.equal(kept.results[0]!.photo!.attachmentId, 'newer');
+  assert.equal(kept.results[1]!.ok, false);
+  assert.match(kept.results[1]!.error!, /index 超出范围/);
+  assert.equal(kept.results[2]!.ok, true);
+  assert.equal(kept.results[2]!.photo!.attachmentId, 'from-file');
+  assert.equal(s.store.list().total, 2);
+
+  await assert.rejects(s.run('forget_photo', {}), /id/);
+  await assert.rejects(s.run('forget_photo', { ids: [] }), /至少 1/);
+  await assert.rejects(s.run('forget_photo', { ids: Array.from({ length: 21 }, (_, i) => `photo-${i}`) }), /最多 20/);
+
+  const forgotten = JSON.parse(await s.run('forget_photo', {
+    ids: [kept.results[0]!.photo!.id, 'photo-missing', kept.results[2]!.photo!.id],
+  }) as string) as { forgotten: number; failed: number; results: Array<{ ok: boolean; id: string; error?: string }> };
+  assert.equal(forgotten.forgotten, 2);
+  assert.equal(forgotten.failed, 1);
+  assert.equal(forgotten.results[0]!.ok, true);
+  assert.equal(forgotten.results[1]!.ok, false);
+  assert.match(forgotten.results[1]!.error!, /找不到这张照片/);
+  assert.equal(forgotten.results[2]!.ok, true);
+  assert.equal(s.store.list().total, 0);
+
+  s.leave();
+  await assert.rejects(s.run('keep_photo', { items: [{ index: 0 }] }), /世界工作区/);
+  await assert.rejects(s.run('forget_photo', { ids: ['photo-missing'] }), /世界工作区/);
+  s.stay();
+});
