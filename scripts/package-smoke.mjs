@@ -36,8 +36,8 @@ if (externalDir && existsSync(externalDir)) {
   assert.equal(cfc.engine.probe('2026-12-14T15:15:00+08:00').action, 'followup');
   cfc.engine.onEvent({ type: 'partner_reply', ts: '2026-12-14T15:20:00+08:00' });
   assert.equal(cfc.engine.probe('2026-12-14T18:20:00+08:00').action, 'reflection');
-  assert.equal(cfc.dimension, 128);
-  assert.ok(Number.isFinite(cfc.head.predictVA(new Array(cfc.dimension).fill(1)).pulse_v));
+  assert.match(cfc.engineWeightsId, /^[a-f0-9]{64}$/);
+  assert.ok(Number.isFinite(cfc.engine.probe('2026-12-14T18:20:00+08:00').valence));
 }
 const { createBridge } = await import(new URL('./node_modules/dsh-world/lib/ecosystem/qq-native/onebot.js', import.meta.url));
 const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });

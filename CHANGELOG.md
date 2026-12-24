@@ -1,5 +1,54 @@
 # 更新日志
 
+## 0.9.3 — 2026-12-24
+
+本次汇总版本将 VA-CfC 升级至 **v4.2.0**（新增回复预期头并移除硬锁门控）、上线心境轨迹卡片、落地统一渠道出站协议 **`dsh-world-channel-outgoing`**、将近期记忆块改为按单条计（默认 100 条）、大幅提升 Windows 微信适配器稳定性并适配 `4.2.1.57` / `4.2.2.8`，同时修复了前缀缓存被替换打穿、`opencode-go` `MissingSessionID`、QQ 拆分与持久化、CUA 权限边界等多项问题，并完成 `DSH 0.3.0-rc.5` 兼容验证。
+
+完整版 `dsh-world@0.9.3` 依赖同版本的 `dsh-world-core@0.9.3`。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：开箱即用。默认 `llm-inline`（四档 `expectLevel`）评分、近期记忆块默认 100 条原文、微信与 QQ 出站统一写入 `dsh-world-channel-outgoing`。
+- **老用户**：零迁移平滑升级。已有 `archive.sqlite`、`conversations/`、日记、自述与旧 `dsh-world-wechat-outgoing` / `wechatDelivery` 记录全部保留且兼容读写；已移除插件内置 `local-qwen` 向量评分与 Python/Qwen 下载，旧配置自动回退家会话大模型评分并在控制台提示（不会改动用户自己的本地向量服务）；使用旧版 v4.1.0 权重的世界仍可无损兼容并按需升级 v4.2.0。
+- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变，回放时自动保留最新送达回执。
+
+### VA-CfC v4.2.0 与心境体验
+
+- **支持 v4.2.0 `expect_head`**：新增连续回复预期头，内联评分器升级为四档 `expectLevel`，移除硬锁的 `partner_busy` / `waitingReply` / `waitingSince` 门控；修复 v4.1 无损保护、反思时间戳泄露、反思解除静音与 `waitingSince` 对齐。
+- **控制台心境轨迹与实时状态**：VA-CfC 页签新增**心境轨迹**卡片及 `GET /console/cfc/trail`（停止时清空并校验 V/A）；控制台状态实时展示 `replyExpectation`。
+- **移除插件内置向量评分**：不再包含 `local-qwen` 向量评分与 Python/Qwen 下载路径，减少体积与安装失败。
+- **修复 `opencode-go` 等 provider 报 HTTP 400 `MissingSessionID`**：`privateJson()`、`previewInput()`、`observeOutput()`、`reflect()` 优先透传真实 `homeSessionId`，缺失时兜底 `'dsh-world-cfc'`，消除 `CfC 心境时钟异常（event）` 与零脉冲拖低心境。
+- **稳定性与缓存修复**：
+  - 临时提醒改为**只往后追加**，不再用 `surfaceOp: 'replace'` 修改历史中段打穿前缀 KV 缓存（`#196`）；
+  - 同 step 重试时复用已产出的 CfC 预览感受（`#195`）；
+  - 开启前置感受后，`tool-calls` 保留 `finish.replayState`，工具参数错误可由 DSH 正常重试；
+  - 独处思考支持多轮查阅，并保留新念头的分享意愿。
+
+### 记忆与统一渠道出站协议
+
+- **近期记忆块按单条计（默认 100 条）**：不再将多步工具输出整轮打包成一条（`#200`），默认原文条数调至 100 条。
+- **统一渠道出站协议 `dsh-world-channel-outgoing`**：在 `packages/core/src/channelDelivery.ts` 新增共用纯函数 `channelOutgoingMessage()` 与 `channelDeliveryPatch()`，接入 `qq_send` 与 `wechat_send`；归档、重放与近期记忆块统一通过 `deliveryOf(record)` 读取状态，零迁移兼容旧 `dsh-world-wechat-outgoing` / `wechatDelivery`。
+- **`memory_find` 零命中区分原因**：明确提示是早于库里最早一条记录、该时间窗无记录，还是有记录但字面未匹配。
+
+### 微信与 QQ
+
+- **适配 Windows 微信 `4.2.1.57` 与 `4.2.2.8` 原生发送**。
+- **修复 Windows 微信适配器卡死与静默停摆**：
+  - `native.py` 每次仍校验 `create_time()` 与 `name()`，重型 `open_files()` / `fileUsers()` 账号独占核验按 300s TTL 缓存，仅在首次绑定、过期、`probe()` 或异常恢复时强制重验；
+  - `adapter.py` 新增独立守护线程 `LoopWatchdog`（300s），兜底主循环、`poll`、`report`、`askWhileSending`、`speakerName` 等静默停摆场景，超时导出全线程堆栈并退出交由 supervisor 拉起。
+- **微信纯图片/表情包插话**：在家会话中不再阻塞等 `agent.whenIdle()`，改为与文本一样通过 `agent.steer` 进入当前轮次下一步。
+- **QQ**：控制台 QQ 页开放回复超时配置（`#191`）；出队持久化失败暂不重发并记录告警（`#205`）；超长纯文本与带标记段均按单条上限拆分（`#206`）。
+
+### 控制台、生活线、相册、信箱与兼容
+
+- **外观页与批量相册**：控制台新增「外观」页统一控制小屋记忆入口开关（`#191`）；`keep_photo` / `forget_photo` 支持批量存删（`#197`）。
+- **电脑控制权限边界**：放行本机普通非家会话使用 DSH 官方电脑控制，继续拦截外部渠道会话（`#204`）。
+- **信箱与闹钟**：优化出厂 `inboxIgnore` 默认过滤（`dsh-*`、shell 系等）、10 分钟同窗口重闪去抖及多条汇总头部；明确生活线闹钟作用域（不涵盖宿主定时任务）。
+- **宿主与工具链兼容**：兼容并升级测试宿主至 `DSH 0.3.0-rc.5`；兼容 pnpm 11 卸载（`--config.ignore-scripts=true`）与无码字节超限报错文案。
+- **文档与约定**：精简重写 `CLAUDE.md` 并同步根目录 `AGENTS.md`，补充渠道出站协议与微信适配器防卡死约定；`README.md` 标题调整为「0.9系列核心更新」。
+
+[对比 v0.9.2 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/v0.9.2...v0.9.3)
+
 ## 0.9.2 — VA-CfC v4.1、回复前感受与内置听歌环境安装
 
 这次更新改变了她在私聊里感受一条消息的顺序。她先读你刚刚说的话，带着读完后的感受回复。等她说完，世界才根据这段完整的交流更新心境。独处时，VA-CfC 继续随时间推演她想不想思考、有没有话想说。
