@@ -443,3 +443,9 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 ## 许可
 
 [MIT](LICENSE)。微信原生发送引擎单独适用非商业许可，见该模块的许可说明。VA-CfC 训练代码、合成语料与模型权重单独托管，不包含在本插件包内。
+
+### VA-CfC 主动表达渠道
+
+启用 QQ 模块后，可在控制台 QQ 页独立选择小屋、主人 QQ 私聊、微信伙伴或沿用插件配置。选择按世界保存到 `cfc-channel.json`，下次主动表达生效；没有设置时沿用插件 config 的 `cfc.proactiveChannel`（`room` / `qq` / `wechat`，默认 `room`）。手改插件配置后重新加载插件。此选择不启用 CfC，也不转发生活闹钟。
+
+QQ 仅发送给显式配置且在私聊白名单内的 ownerQQ，要求打开「DSH 排程结果」推送、在线且未静音；仅支持 1800 字符内的纯文本。渠道不可用时跳过，不改发别处。

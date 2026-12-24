@@ -1790,7 +1790,20 @@ function createEcosystemConsole(c) {
               : h('button', { key: 'o', className: 'dw-btn', disabled: busy, onClick: openGate }, '开始回话'),
           ])
         })(props.native),
-        // 单独控制 DSH 排程的结果推送。
+        props.native && props.native.cfcChannel ? (function (n) {
+          var labels = { inherit: '沿用插件配置', room: '小屋', qq: '主人 QQ 私聊', wechat: '微信伙伴' }
+          var hint = n.cfcReadOnly ? '设置损坏，限小屋。' : n.cfcDestination === 'qq'
+            ? '须开启下方排程推送、填写主人 QQ 并加入私聊白名单，在线且未静音。'
+            : '外部渠道不可用时跳过，不自动转发独处闹钟。'
+          return h('div', { key: 'cfc-channel', className: 'dw-setting' }, [
+            h('span', { key: 's' }, 'VA-CfC 主动表达'),
+            h('select', { key: 'channel', 'aria-label': 'VA-CfC 主动表达渠道', value: n.cfcChannel, disabled: busy || n.cfcReadOnly,
+              onChange: function (e) { change({ cfcChannel: e.target.value }, function (state) { return '主动表达：' + labels[state.cfcDestination] + '，下次触发生效。' }) }
+            }, Object.keys(labels).map(function (id) { return h('option', { key: id, value: id }, labels[id]) })),
+            h('span', { key: 'hint', className: 'dw-muted' }, '当前：' + labels[n.cfcDestination] + '。' + hint),
+          ])
+        })(props.native) : null,
+        // 排程推送开关也约束 CfC 的 QQ 出站。
         props.native ? (function (n) {
           return h('div', { key: 'fo', className: 'dw-setting' }, [
             h('span', { key: 's', className: 'dw-muted' }, n.forwardOwn === false ? 'DSH 排程结果留在家里' : 'DSH 排程结果也推到你的 QQ'),

@@ -35,6 +35,7 @@ import { createComputerModule, foregroundSupported, moduleLimits, type ComputerM
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
 import type { QqNativeModule } from './ecosystem/qq-native/index.ts';
 import { usesQqHome } from './ecosystem/qq-native/routing.ts';
+import { createCfcChannel } from './ecosystem/qq/cfcChannel.ts';
 import { qqRoute } from './ecosystem/qq/route.ts';
 import { createWechatRecorder } from './ecosystem/wechat/archive.ts';
 import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.ts';
@@ -110,10 +111,14 @@ export function apply(ctx: Context, config: Config): void {
 
   const qqOwner = () => qqNative?.currentOwner() ?? config.qqNative?.ownerQQ ?? '';
 
-  createWorldCore(ctx, config, {
+  const cfcChannel = createCfcChannel(config.cfc);
+  createWorldCore(ctx, { ...config, cfc: cfcChannel.config }, {
     packageManifestUrl: new URL('../package.json', import.meta.url),
     bridge: config.bridge,
     createRuntimeHooks(core: WorldCoreHandle): WorldCoreRuntimeHooks {
+      if (!cfcChannel.load(join(core.worldDir, 'cfc-channel.json'))) {
+        core.faults.set('cfc-channel', '主动表达渠道设置损坏，已保留原文件并限制为小屋');
+      }
       currentHomeId = core.storedHome;
       officialCua = createOfficialCua({
         ctx: core.ctx,
@@ -162,8 +167,14 @@ export function apply(ctx: Context, config: Config): void {
       const { worldId, worldDir, prefix, store, power, faults, elsewhere, options, names, inWorldSession, archiveSession } = core;
 
       const senses = createSenses({ worldDir, roomDir: options.roomDir, config: config.listen, enabled: power.listenEnabled, faults });
+      const qqStatus = () => qqNative ? { ...qqNative.status(), ...cfcChannel.status() } : null;
       const unregisterQq = webServer.register(
-        qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
+        qqRoute(prefix, config.allowedHosts, qqStatus, patch => {
+          if (!qqNative) return null;
+          if (patch.cfcChannel !== undefined) cfcChannel.set(patch.cfcChannel);
+          else qqNative.update(patch);
+          return qqStatus();
+        }, rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
       );
       lifeCtx.effect(() => () => unregisterQq(), 'dsh-world qq route');
 
@@ -472,9 +483,9 @@ export function apply(ctx: Context, config: Config): void {
         cfcOutlet(channel, agent) {
           const target = channel === 'qq' ? qqNative?.currentOwner() : power.wechatPartner();
           if (!target) return undefined;
-          const available = () => channel === 'qq'
+          const available = () => cfcChannel.current() === channel && (channel === 'qq'
             ? qqNative?.cfcAvailable(target) === true
-            : power.wechatPartner() === target && wechat?.cfcAvailable(target) === true;
+            : power.wechatPartner() === target && wechat?.cfcAvailable(target) === true);
           return {
             target,
             available,
@@ -482,6 +493,7 @@ export function apply(ctx: Context, config: Config): void {
               if (!available()) return 'failed';
               if (channel === 'qq') return await qqNative?.cfcSend({ target, transportId: route.transportId, bodyDigest: route.bodyDigest }, text, signal) ?? 'failed';
               await lifeCtx.sessions.flush(agent.session);
+              if (!available()) return 'failed';
               return wechat?.cfcSend(route.transportId, target, agent.id, text, signal) ?? 'failed';
             },
           };
@@ -498,7 +510,7 @@ export function apply(ctx: Context, config: Config): void {
         },
         snapshotExtras: {
           wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined,
-          native: () => qqNative?.status() ?? null,
+          native: qqStatus,
           balcony: () => balcony?.status() ?? null,
           balconyPort: savedBalconyPort,
           modules: () => ({

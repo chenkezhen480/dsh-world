@@ -1,0 +1,33 @@
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createCfcChannel } from '../src/ecosystem/qq/cfcChannel.ts';
+
+test('CfC 渠道继承、跨重载和世界隔离，控制器持有的配置可读到下一次选择', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'qq-cfc-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'cfc-channel.json');
+  const base = { proactiveChannel: 'wechat' as const, proactive: false };
+  const policy = createCfcChannel(base);
+  const cfg = policy.config;
+  assert.ok(policy.load(file));
+  assert.equal(cfg.proactiveChannel, 'wechat');
+  policy.set('qq');
+  assert.equal(cfg.proactiveChannel, 'qq');
+  assert.equal(cfg.proactive, false);
+  assert.equal(base.proactiveChannel, 'wechat');
+  const other = createCfcChannel(undefined);
+  other.load(join(dir, 'second.json'));
+  assert.equal(other.current(), 'room');
+  other.load(file);
+  assert.equal(other.current(), 'qq');
+  policy.set('inherit');
+  assert.equal(policy.current(), 'wechat');
+  writeFileSync(file, '"wrong"');
+  assert.equal(policy.load(file), false);
+  assert.equal(policy.current(), 'room');
+  assert.throws(() => policy.set('qq'));
+  assert.equal(readFileSync(file, 'utf8'), '"wrong"');
+});

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from 'dsh-world-core/internal/http';
+import { isChannelChoice, type ChannelChoice } from './cfcChannel.ts';
 import { MAX_BATCH_MS } from '../qq-native/batch.ts';
 import { MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS } from '../qq-native/home.ts';
 
@@ -39,6 +40,7 @@ export interface NativePatch {
   groupTrigger?: 'mention' | 'all';
   groupTriggers?: Record<string, 'mention' | 'all'>;
   groupKeywords?: string[];
+  cfcChannel?: ChannelChoice;
   forwardOwn?: boolean;
   ownerAlwaysReply?: boolean;
   splitSentences?: boolean;
@@ -118,6 +120,10 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
     case '/native': {
       if (!setNative) return bad('原生通道没有接上');
       const patch: NativePatch = {};
+      if (body?.cfcChannel !== undefined) {
+        if (!isChannelChoice(body.cfcChannel) || Object.keys(body).length !== 1) return bad('请单独指定主动表达渠道：inherit、room、qq 或 wechat');
+        return ok(setNative({ cfcChannel: body.cfcChannel }));
+      }
       if (typeof body?.autoReply === 'boolean') patch.autoReply = body.autoReply;
       for (const key of ['allowPrivate', 'allowGroups'] as const) {
         if (body?.[key] === undefined) continue;

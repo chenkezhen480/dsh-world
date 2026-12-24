@@ -200,3 +200,14 @@ test('POST /native 校验 ownerAlwaysReply 与 splitSentences 布尔开关', asy
   assert.equal((await call(route, request('POST', '/native', { headers: WRITE, body: { ownerAlwaysReply: true, splitSentences: false } }))).status, 200);
   assert.deepEqual(patches, [{ ownerAlwaysReply: true, splitSentences: false }]);
 });
+
+test('主动表达渠道只接受单项明确选择，仍需要写请求头', async () => {
+  const patches: unknown[] = [];
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return {}; });
+  const post = (body: unknown) => call(route, request('POST', '/native', { headers: WRITE, body }));
+  assert.equal((await call(route, request('POST', '/native', { body: { cfcChannel: 'qq' } }))).status, 400);
+  assert.equal((await post({ cfcChannel: 'group' })).status, 400);
+  assert.equal((await post({ cfcChannel: 'qq', forwardOwn: true })).status, 400);
+  for (const cfcChannel of ['room', 'qq', 'wechat', 'inherit']) assert.equal((await post({ cfcChannel })).status, 200);
+  assert.deepEqual(patches, ['room', 'qq', 'wechat', 'inherit'].map(cfcChannel => ({ cfcChannel })));
+});
