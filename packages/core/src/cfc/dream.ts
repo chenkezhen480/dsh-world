@@ -143,10 +143,14 @@ export function createCfcDream(options:Options) {
       running = (async()=>{
         try {
           options.save({...state,attemptedNight:nightId});
-          const candidate = await (options.train ?? trainDream)({active:state.active?.biases,
+          const candidate = await (options.train ?? trainDream)({
+            active: state.active?.biases,
+            activeDelta: state.active?.delta,
+            trainedNights: state.active?.trainedNights,
             ...(options.weightsDir ? { weightsDir: options.weightsDir } : {}),
             expectedEngineId,
-            examples:selected.map(({origin,target})=>({origin,target}))},signal);
+            examples: selected.map(({ origin, target }) => ({ origin, target })),
+          }, signal);
           if (signal.aborted || !sleepEligible || !options.idle()) return 'cancelled';
           if (!candidate || !validDreamVersion(candidate, options.weightsDir, expectedEngineId)) {
             const latest = read();

@@ -7,6 +7,7 @@
  */
 
 import type { RawAffectPoint } from './backends.ts';
+import { applyAdapterToWeights, validateAdapterDelta } from './dreamAdapter.ts';
 
 export interface VACfCWeightsV3 {
   version: string;
@@ -121,7 +122,7 @@ function silu(x: number[]): number[] {
   return x.map((v) => v * sigmoid(v));
 }
 
-function parseLocalHourMin(isoTs: string, timeZone?: string): { hour: number; minute: number; epochMs: number } {
+export function parseLocalHourMin(isoTs: string, timeZone?: string): { hour: number; minute: number; epochMs: number } {
   const epochMs = Date.parse(isoTs);
   if (isoTs.endsWith('Z') && Number.isFinite(epochMs)) {
     if (timeZone) {
@@ -207,6 +208,7 @@ export class VACfCEngineV3TS {
   private reflectedRefs: string[] = [];
   private sleepWindow: [string, string];
   private readonly timeZone?: string;
+  private readonly factoryModel: VACfCWeightsV3;
   private w: Record<string, any>;
   private readonly hasExpectHead: boolean;
   private readonly factoryBiases: readonly [number, number, number, number];
@@ -233,6 +235,7 @@ export class VACfCEngineV3TS {
     if (thresholds) this.setThresholds(thresholds);
     this.sleepWindow = sleepWindowOverride ?? weightsJson.sleep_window_local ?? ["00:00", "07:00"];
     this.timeZone = timeZone;
+    this.factoryModel = weightsJson;
     this.w = weightsJson.weights;
     this.hasExpectHead = Boolean(this.w['expect_head.0.weight']);
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
@@ -255,12 +258,24 @@ export class VACfCEngineV3TS {
     this.thrRecall = next.recall ?? this.thrRecall;
   }
 
-  // Only these output biases can change; hidden coordinates and their meaning stay unchanged.
+  // Only these output biases can change under legacy v4.1 bias mode; hidden coordinates stay unchanged.
   setDreamBiases(biases = this.factoryBiases): void {
     if (biases.length !== 4 || !biases.every((value, i) => Number.isFinite(value) && Math.abs(value-this.factoryBiases[i]) <= 0.075)) {
       throw new RangeError('Invalid CfC dream readout biases');
     }
-    this.w = { ...this.w, 'affect_head.3.bias': [biases[0], biases[1]], 'urge_head.3.bias': [biases[2], biases[3]] };
+    this.w = { ...this.factoryModel.weights, 'affect_head.3.bias': [biases[0], biases[1]], 'urge_head.3.bias': [biases[2], biases[3]] };
+  }
+
+  /** Hot-swap the 149-param additive v4.2 local adapter without mutating hidden state `h`. Pass null/undefined to restore factory weights. */
+  setDreamAdapter(delta?: readonly number[] | null): void {
+    if (!delta) {
+      this.w = this.factoryModel.weights;
+      return;
+    }
+    if (!this.hasExpectHead || !validateAdapterDelta(delta)) {
+      throw new RangeError('Invalid CfC v4.2 local adapter');
+    }
+    this.w = applyAdapterToWeights(this.factoryModel, delta).weights;
   }
 
   dumpState(): CfcState {
