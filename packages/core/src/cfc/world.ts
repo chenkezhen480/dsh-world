@@ -17,7 +17,8 @@ import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from 
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
-import { privateJson, resolvePrivateCallControls, type CfcRoleContract, type CfcRoleOutput, type ReasoningPreset } from './privateOutput.ts';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcRoleContract, type CfcRoleOutput, type ReasoningPreset } from './privateOutput.ts';
 import { createCfcSdk } from './sdk.ts';
 import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, type Prepared, type Turn } from './turn.ts';
@@ -262,7 +263,7 @@ export function createWorldCfc(options: Options) {
         const prompt = buildObservePromptText({ ...input, kind: 'chat', maxTurns: options.observeContextTurns });
         const contract = previewContract(inlineScorer);
         const raw = await abortable(privateJson(room.host, {
-          provider, model, signal, ...controls, system: room.identity(),
+          provider, model, sessionId: SessionId(room.sessionId ?? CFC_PRIVATE_SESSION_ID), signal, ...controls, system: room.identity(),
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
         }, contract.instruction, contract.schema, current, room.spent), signal) as Record<string, unknown>;
         if (!current()) return;
@@ -338,6 +339,7 @@ export function createWorldCfc(options: Options) {
             {
               provider,
               model,
+              sessionId: SessionId(room.sessionId ?? CFC_PRIVATE_SESSION_ID),
               signal: call,
               ...controls,
               system: room.identity(),

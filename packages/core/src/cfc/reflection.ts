@@ -1,13 +1,14 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import type { TokenUsage } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import type { MemoryService } from '../memory.ts';
 import { decodeRef, fileRef, type MemoryStore } from '../memoryStore.ts';
 import type { AffectPulse } from './backends.ts';
 import type { InlineAffectScorer } from './inlineScorer.ts';
 import type { Point } from './lifecycle.ts';
 import { moodLabelZh } from './mood.ts';
-import { privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
+import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { createReflectionMemory } from './reflectionMemory.ts';
 import { parseRole } from './turn.ts';
 
@@ -18,6 +19,7 @@ export interface ReflectionRoom {
   host: CfcPrivateHost;
   provider: string;
   model: string;
+  sessionId?: string;
   identity(): string;
   memory: Pick<MemoryService, 'find' | 'read'> & Partial<Pick<MemoryService, 'catalogs'>>;
   excerpt(ref: string): string | undefined;
@@ -135,7 +137,7 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
     }
     const prompt = last ? promptInstruction + '\n本次按收尾格式填写全部必填字段，不再查阅。' : promptInstruction;
     const response = await privateJson(room.host, {
-      provider, model, signal,
+      provider, model, sessionId: SessionId(room.sessionId ?? CFC_PRIVATE_SESSION_ID), signal,
       ...controls,
       system: identity, messages: [{ role: 'user', content: [{ type: 'text', text: facts.join('\n') }] }],
     }, prompt, { oneOf: choices }, current, room.spent);

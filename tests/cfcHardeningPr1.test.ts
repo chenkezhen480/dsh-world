@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createAssistantMessage, createUserMessage, LlmRuntime, markAgentLoopRequest, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { createCfcDeliveryLedger, type CfcDeliveryState } from 'dsh-world-core/internal/cfc/delivery';
 import { createCfcDream, type DreamEvidence, type DreamState } from 'dsh-world-core/internal/cfc/dream';
 import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 import {
+  CFC_PRIVATE_SESSION_ID,
   privateJson,
   projectPrivateRoleMessages,
   resolvePrivateCallControls,
@@ -663,6 +665,32 @@ test('privateJson records usage even when cancellation races with the final usag
     u => spent.push({ inputTokens: u.inputTokens, outputTokens: u.outputTokens }),
   ), /Expired/);
   assert.deepEqual(spent, [{ inputTokens: 21, outputTokens: 9 }]);
+});
+
+test('privateJson supplies a fallback sessionId when omitted and preserves an explicit one', async () => {
+  const seen: Array<string | undefined> = [];
+  const host: CfcPrivateHost = {
+    protocol: 'dsh-world-cfc-private-v1',
+    finalOnly: true,
+    supports: () => true,
+    async *dispatch(request) {
+      seen.push(request.sessionId);
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: '{"ok":true}' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  await privateJson(
+    host,
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: text('hi') }], signal: new AbortController().signal },
+    'inst', {}, () => true, () => {},
+  );
+  await privateJson(
+    host,
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', sessionId: SessionId('home-123'), messages: [{ role: 'user', content: text('hi') }], signal: new AbortController().signal },
+    'inst', {}, () => true, () => {},
+  );
+  assert.deepEqual(seen, [CFC_PRIVATE_SESSION_ID, 'home-123']);
 });
 
 test('lossless weightsId migration preserves non-empty Dream active version and snapshots', async t => {

@@ -1,6 +1,9 @@
 import { BlockAssembler, isAgentLoopRequest, LlmRuntime, type GenerateOptions, type LlmResolvedModelInfo, type ReasoningEffortId, type RequestMessage, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import type { AffectPulse } from './backends.ts';
 import { parseRole, roleInstruction, roleSchema } from './turn.ts';
+
+export const CFC_PRIVATE_SESSION_ID = SessionId('dsh-world-cfc');
 
 const maxOutputChars = 64 * 1024;
 const maxChunks = 32 * 1024;
@@ -338,7 +341,10 @@ async function collectPrivate(chunks: AsyncIterable<StreamChunk>, valid: () => b
 export async function privateJson(host: CfcPrivateHost, request: GenerateOptions, instruction: string, schema: object,
   valid: () => boolean, spent: (usage: TokenUsage, model: string, provider?: string) => void): Promise<unknown> {
   if (!valid() || !host.supports(request.provider, request.model) || containsTools(request)) throw new Error('Private route unavailable');
-  const collected = await collectPrivate(host.dispatch(request, { instruction, schema }), valid);
+  // Providers such as opencode-go require a per-session routing header (e.g. x-opencode-session);
+  // private calls without a sessionId fail with HTTP 400 before producing JSON.
+  const routed = request.sessionId ? request : { ...request, sessionId: CFC_PRIVATE_SESSION_ID };
+  const collected = await collectPrivate(host.dispatch(routed, { instruction, schema }), valid);
   // Idempotent call-level accounting: record valid usage once even when truncated, aborted, or invalid JSON.
   if (collected.usage) spent(collected.usage, request.model, request.provider);
   if (collected.error) throw collected.error;

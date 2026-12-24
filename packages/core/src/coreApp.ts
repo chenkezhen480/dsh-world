@@ -648,7 +648,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           const model = live?.model;
           if (!provider || !model || !cfcHost.supports(provider, model)) return;
           return {
-            provider, model, host: cfcHost, memory: memoryService,
+            provider, model, sessionId: homeId, host: cfcHost, memory: memoryService,
             reasoningPreset: cfcBackend.reasoning,
             maxTokens: config.cfc?.llm?.maxTokens,
             reflectionMaxCalls: config.cfc?.llm?.reflectionMaxCalls,
