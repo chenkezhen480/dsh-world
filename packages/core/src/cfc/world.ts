@@ -163,6 +163,7 @@ export function createWorldCfc(options: Options) {
           && Date.parse(anchor.activeClueExpiresTs) > Date.parse(at) && !anchor.deliveredClueIds.includes(id) && !!options.clue?.(id);
       },
       authorizeExpression(point) {
+        if (!point.reflection_ts && point.reply_expectation !== undefined) return point.clue_id === null;
         const thought = ledger.loadCheckpoint()?.anchor.thought;
         return !!thought && thought.ts === point.reflection_ts && thought.ref === point.clue_id &&
           (!thought.ref || !!options.reflection?.()?.excerpt(thought.ref));
@@ -353,18 +354,21 @@ export function createWorldCfc(options: Options) {
           if (!current()) return;
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError('Invalid observation payload');
           const rec = raw as Record<string, unknown>;
-          const allowed = new Set<string>(inlineObserve.required);
+          const allowed = new Set<string>([...inlineObserve.required, ...(input.kind === 'chat' ? ['expectsReply'] : [])]);
           if (!Object.keys(rec).every(k => allowed.has(k))) throw new TypeError('Invalid observation keys');
           const rawVoice = typeof rec.innerVoice === 'string' ? [...rec.innerVoice.trim()].slice(0, 64).join('') : rec.innerVoice;
+          const expParsed = input.kind === 'chat'
+            ? inlineScorer!.parseExpect(rec)
+            : { expectReply: 0, expectsReply: false, degraded: false };
           const { innerVoice, expectsReply } = parseRole({
             reply: 'ok',
             innerVoice: rawVoice,
-            expectsReply: input.kind === 'chat' ? rec.expectsReply : false,
+            expectsReply: expParsed.expectsReply,
           });
           const recordedAt = currentTime().toISOString();
           const parsed = inlineScorer!.parsePulse(rec);
           const pulse = parsed.pulse;
-          const scorerDegraded = parsed.degraded;
+          const scorerDegraded = parsed.degraded || expParsed.degraded;
           if (scorerDegraded) options.fault('scorer');
           else options.healthy?.('scorer');
           if (!current()) return;
@@ -373,9 +377,9 @@ export function createWorldCfc(options: Options) {
             if (!clock.event(owner, { ts, type: 'schedule_reminder', ...pulse })) return;
           } else {
             const event: AffectEventV3 = expectsReply
-              ? { ts, type: 'self_emotional_hook', ...pulse }
-              : { ts, type: 'partner_reply', ...pulse };
-            if (!ledger.recordObservation(owner, expectsReply ? ts : undefined, () => clock.event(owner, event))) return;
+              ? { ts, type: 'self_emotional_hook', ...pulse, expect_reply: expParsed.expectReply }
+              : { ts, type: 'partner_reply', ...pulse, expect_reply: expParsed.expectReply };
+            if (!ledger.recordObservation(owner, expParsed.expectReply > 0 ? ts : undefined, () => clock.event(owner, event))) return;
           }
           const after = clock.snapshot().afterEvent;
           if (after) trail.event(after, input.kind);
@@ -385,6 +389,7 @@ export function createWorldCfc(options: Options) {
             inputMessages: input.inputMessages, replyMessage: input.replyMessage,
             degraded: scorerDegraded,
             expectsReply: input.kind === 'chat' ? expectsReply : false,
+            ...(input.kind === 'chat' ? { expectReply: expParsed.expectReply } : {}),
             pulse,
             ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
           });
@@ -460,7 +465,7 @@ export function createWorldCfc(options: Options) {
     function claim(point: ActivePoint, signal: AbortSignal): boolean {
       const room = scorerActive ? options.proactive?.() : undefined;
       const waitingSince = ledger.waitingSince();
-      if (thinking || !room || !room.allow(false) || (point.action === 'followup' && !waitingSince)) return false;
+      if (thinking || !room || !room.allow(false) || (point.action === 'followup' && point.reply_expectation === undefined && !waitingSince)) return false;
       const binding = { homeSessionId: room.homeSessionId, conversationId: room.homeSessionId, turnId: randomUUID() };
       const attempt = ledger.claim(point, binding, signal);
       if (!attempt) return false;
@@ -479,7 +484,7 @@ export function createWorldCfc(options: Options) {
             if (!clue) throw new Error('Missing recall cue');
             moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '' };
           } else {
-            moment = { kind: 'followup', waitingSince: Date.parse(waitingSince ?? '') };
+            moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined };
           }
           const pending = pendingThoughtBlock();
           const prompt = [pending?.text, renderMood(attempt.origin, { now: Date.parse(attempt.origin.ts), moment, afterEvent: referenceAtClaim })].filter(Boolean).join('\n\n');
@@ -504,18 +509,20 @@ export function createWorldCfc(options: Options) {
           ? (raw as CfcRoleOutput)
           : inlineScorer!.roleContract.parse(raw);
         const expectsReply = turn.kind === 'chat' && turn.intent ? false : parsed.expectsReply;
+        const expectReply = turn.kind === 'chat' && turn.intent ? 0 : (parsed.expectReply ?? (parsed.expectsReply ? 0.65 : 0));
         if (parsed.pulseDegraded) options.fault('scorer');
         else if (parsed.reply !== null) options.healthy?.('scorer');
         return {
           visible: parsed.reply,
           feeling: parsed.innerVoice, degraded: parsed.pulseDegraded,
           expectsReply,
+          expectReply,
           ...(parsed.reply !== null && parsed.pulse ? { pulse: { pulse_v: parsed.pulse.pulse_v, pulse_a: parsed.pulse.pulse_a } } : {}),
         };
       },
       capture: logInnerVoice && ((turn, position, prepared) => {
         const timestamp = currentTime();
-        const { feeling, pulse, expectsReply, degraded } = prepared;
+        const { feeling, pulse, expectsReply, expectReply, degraded } = prepared;
         const silent = prepared.visible === null;
         const sourceSessionId = turn.homeSessionId;
         const kind = turn.kind;
@@ -524,7 +531,7 @@ export function createWorldCfc(options: Options) {
         return replyMessage => logInnerVoice({
           ts: formatLocalTime(timestamp, options.timeZone), recordedAt: timestamp.toISOString(), triggeredAt,
           kind, stage: 'decision', sourceSessionId, turnId: conversationTurnId(sourceSessionId, position), replyMessage,
-          innerVoice: feeling, pulse, expectsReply, silent, degraded,
+          innerVoice: feeling, pulse, expectsReply, ...(expectReply !== undefined ? { expectReply } : {}), silent, degraded,
         });
       }),
       stage(turn, prepared, position) {

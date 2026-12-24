@@ -332,7 +332,7 @@ for (const [scale, fields, urgency, action] of [
   test(`a fresh thought without a memory carries ${scale} sharing intent ${urgency} into CfC`, async () => {
     const { engine } = createCfcSdk();
     engine.onEvent({ type: 'partner_reply', ts: '2026-12-17T12:00:00+08:00', pulse_v: 0, pulse_a: 0 });
-    const ts = '2026-12-17T12:43:00+08:00';
+    const ts = '2026-12-17T13:30:00+08:00';
     const point = { ts, ...engine.probe(ts) };
     assert.equal(point.action, 'reflection');
     const room: ReflectionRoom = {
@@ -468,7 +468,7 @@ for (const expectsReply of [false, true]) test(
     }
   }
   assert.ok(asleep && followups);
-  if (expectsReply) assert.ok(reflections && expressions && followups > 3);
+  if (expectsReply) assert.ok(reflections && expressions && followups >= 1 && followups <= 3, `expected natural 1-3 backoff, got f=${followups} e=${expressions} r=${reflections}`);
   else assert.equal(followups, 1);
 });
 

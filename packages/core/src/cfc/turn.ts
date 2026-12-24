@@ -3,8 +3,7 @@ import type { ActivePoint } from './lifecycle.ts';
 
 export const replyExpectationInstruction = [
   '分清对方的感受和我自己的反应。innerVoice 只写我实际感受到的，平静也可以。',
-  '看我整段话最后的意思。只有我确实在等一个回答、确认或约好的回音时，expectsReply 才填 true，即使没用问号。',
-  '随口分享、引用、反问、道晚安或让对方先忙等自然收尾填 false。对方可以接话，不等于我在等回复。',
+  '看我整段话最后的意思，评估这一瞬间我有多期待对方回复。道晚安或让对方先忙等自然收尾记最低档，对方可以接话不等于我在等回复。',
 ].join('\n');
 
 // Supply this contract at the model boundary. Never use a provider's reasoning channel.
@@ -62,23 +61,26 @@ export interface Prepared {
   feeling: string;
   degraded?: boolean;
   expectsReply: boolean;
+  expectReply?: number;
   pulse?: Pulse;
 }
 
 // No raw user text, reply or innerVoice in the pending receipt record.
 export type Pending = Binding & {
   kind: Turn['kind']; triggerId?: string; clueId?: string; intent?: 'busy' | 'closed';
-  messageId: string | null; expectsReply: boolean; pulse?: Pulse;
+  messageId: string | null; expectsReply: boolean; expectReply?: number; pulse?: Pulse;
 };
 
-export function bindDelivery(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, messageId: string | null): Pending {
+export function bindDelivery(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'expectReply' | 'pulse'>, messageId: string | null): Pending {
   if ((prepared.visible === null) !== (messageId === null) || messageId?.trim() === '') {
     throw new Error('投递编号与正文不匹配');
   }
   const { worldId, homeSessionId, conversationId, turnId, revision, kind } = turn;
   return {
     worldId, homeSessionId, conversationId, turnId, revision, kind, messageId,
-    expectsReply: prepared.expectsReply, pulse: prepared.pulse,
+    expectsReply: prepared.expectsReply,
+    ...(prepared.expectReply !== undefined ? { expectReply: prepared.expectReply } : {}),
+    pulse: prepared.pulse,
     ...(turn.kind === 'chat' ? { intent: turn.intent } : { triggerId: turn.triggerId }),
     ...(turn.kind === 'recall' ? { clueId: turn.clueId } : {}),
     ...(turn.kind === 'expression' && turn.origin.clue_id ? { clueId: turn.origin.clue_id } : {}),
@@ -105,15 +107,18 @@ export function settle(p: Pending | undefined, receipt: Receipt, currentRevision
   if (receipt.status === 'unknown') return { kind: 'hold' };
   const ts = receipt.ts;
   if (!Number.isFinite(Date.parse(ts)) || !/(Z|[+-]\d\d:\d\d)$/.test(ts)) throw new RangeError('回执时间无效');
+  const expectReply = typeof p.expectReply === 'number' && Number.isFinite(p.expectReply)
+    ? Math.max(0, Math.min(1, p.expectReply))
+    : (p.expectsReply ? 0.65 : 0);
   if (p.kind === 'chat') {
     const type = p.intent === 'busy' ? 'partner_declared_busy' : p.intent === 'closed' ? 'calm_chat_closed'
       : receipt.status === 'sent' && p.expectsReply ? 'self_emotional_hook' : 'partner_reply';
     // No embedding: preserve the factual event without inventing a warm partner reply.
     const pulse = p.pulse ?? { pulse_v: 0, pulse_a: 0 };
-    return { kind: 'close', event: { ts, type, ...pulse } };
+    return { kind: 'close', event: { ts, type, ...pulse, expect_reply: receipt.status === 'sent' && !p.intent ? expectReply : 0 } };
   }
   if (receipt.status !== 'sent') return { kind: 'close' };
-  const common = { ts, ...p.pulse, expectsReply: p.expectsReply };
+  const common = { ts, ...p.pulse, expectsReply: p.expectsReply, expect_reply: expectReply };
   if (p.kind === 'followup') return { kind: 'close', event: { ...common, type: 'self_followup_sent' } };
   if (p.kind === 'expression') return { kind: 'close', event: { ...common, type: 'expression_sent', clue_id: p.clueId } };
   if (!p.clueId) throw new Error('缺少原始线索编号');

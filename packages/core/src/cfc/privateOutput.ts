@@ -11,6 +11,7 @@ const privateCapability = 'dsh-world-cfc-private-v1' as const;
 const instructions = `${roleInstruction}\nJSON Schema: ${JSON.stringify(roleSchema)}`;
 
 export type CfcRoleOutput = ReturnType<typeof parseRole> & {
+  expectReply?: number;
   pulse?: AffectPulse;
   pulseDegraded?: boolean;
 };

@@ -42,8 +42,9 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   assert.equal(probe(next, { waiting: false }).action, 'expression');
   assert.equal(probe(at, { expressed: at }).action, 'followup');
   assert.equal(probe(at, { canRead: () => false }).action, 'followup');
-  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'none');
-  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'none');
+  // Under v4.2, learned expectation lives in h(t) rather than an external waiting boolean override.
+  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'followup');
+  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'followup');
   engine.setThresholds({ expression: .95 });
   assert.equal(probe(next, { waiting: false }).action, 'expression');
   engine.setThresholds({ expression: .45 });
@@ -54,7 +55,7 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
 test('neither old settings nor unanswered counts can scale or silence native CfC urges', () => {
   const { engine } = createCfcSdk();
   engine.onEvent({ type: 'self_emotional_hook', ts });
-  const at = '2026-12-15T14:00:00+08:00';
+  const at = '2026-12-15T12:25:00+08:00';
   const raw = engine.evaluateRaw(at, null, { waiting: true });
   const initial = engine.probe(at, null, null, false, { waiting: true });
   assert.equal(initial.action, 'followup');
@@ -290,7 +291,7 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   await f.tick();
   assert.equal(f.calls.length, 3);
   assert.equal(f.sends.length, 0);
-  f.world.setThresholds({ expression: .15 });
+  f.world.setThresholds({ expression: .08 });
   await f.tick();
   assert.equal(f.sends.length, 1);
   const [{ id, prompt }] = f.sends;
@@ -537,7 +538,9 @@ test('time alone may awaken reflection, never expression, and existing priority 
   assert.equal(engine.probe('2026-12-16T02:00:00+08:00', null, null, false).blocked_by, 'sleep_window');
   assert.deepEqual(engine.dumpState(), anchor);
   engine.partnerArrived(true);
-  assert.equal(engine.probe(later, null, null, false).blocked_by, 'partner_busy');
+  const arrived = engine.probe(later, null, null, false);
+  assert.equal(arrived.blocked_by, null);
+  assert.equal(arrived.action, 'none');
 });
 
 test('one private pulse can trigger expression without replaying the pulse, and partner arrival cancels it', () => {

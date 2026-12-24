@@ -124,7 +124,7 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
-  assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
 });
 
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {

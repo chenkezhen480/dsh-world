@@ -12,6 +12,8 @@ export interface AffectCalibration {
   clueVLevels: readonly [number, number, number, number, number, number, number];
   /** 4-level discrete anchor table mapping shareLevel (0..3) -> clue_urgency. */
   shareLevels: readonly [number, number, number, number];
+  /** 4-level discrete anchor table mapping expectLevel (0..3) -> instantaneous expect_reply. */
+  expectLevels: readonly [number, number, number, number];
   /** Optional linear post-scaling (clamped to [-1, 1]) for per-model calibration. */
   scaleV?: number;
   scaleA?: number;
@@ -28,6 +30,7 @@ export const DEFAULT_V4_CALIBRATION: Readonly<AffectCalibration> = Object.freeze
   aLevels: Object.freeze([-0.52, -0.32, -0.15, 0.00, 0.18, 0.40, 0.62] as const),
   clueVLevels: Object.freeze([-0.72, -0.48, -0.24, 0.00, 0.24, 0.48, 0.72] as const),
   shareLevels: Object.freeze([0.00, 0.30, 0.48, 0.80] as const),
+  expectLevels: Object.freeze([0.00, 0.30, 0.65, 1.00] as const),
   scaleV: 1.0,
   scaleA: 1.0,
   biasV: 0.0,
@@ -57,6 +60,7 @@ export function resolveCalibration(base?: Partial<AffectCalibration>): AffectCal
   const aRaw = pick('aLevels');
   const cvRaw = pick('clueVLevels');
   const shRaw = pick('shareLevels');
+  const exRaw = pick('expectLevels');
   const num = (v: unknown, fallback: number, lo: number, hi: number) =>
     typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback;
   return {
@@ -64,6 +68,7 @@ export function resolveCalibration(base?: Partial<AffectCalibration>): AffectCal
     aLevels: validMonotonicTuple(aRaw, 7, -1, 1) ? aRaw as AffectCalibration['aLevels'] : DEFAULT_V4_CALIBRATION.aLevels,
     clueVLevels: validMonotonicTuple(cvRaw, 7, -1, 1) ? cvRaw as AffectCalibration['clueVLevels'] : DEFAULT_V4_CALIBRATION.clueVLevels,
     shareLevels: validMonotonicTuple(shRaw, 4, 0, 1) ? shRaw as AffectCalibration['shareLevels'] : DEFAULT_V4_CALIBRATION.shareLevels,
+    expectLevels: validMonotonicTuple(exRaw, 4, 0, 1) ? exRaw as AffectCalibration['expectLevels'] : DEFAULT_V4_CALIBRATION.expectLevels,
     scaleV: num(pick('scaleV'), 1.0, 0.25, 2.0),
     scaleA: num(pick('scaleA'), 1.0, 0.25, 2.0),
     biasV: num(pick('biasV'), 0.0, -0.5, 0.5),
@@ -118,6 +123,27 @@ export function parsePulseFromFields(
   return { pulse: { pulse_v: 0, pulse_a: 0 }, degraded: true };
 }
 
+export function parseExpectFromFields(
+  rec: Record<string, unknown>,
+  scale: InlineScoringScale = 'levels',
+  cal: AffectCalibration = DEFAULT_V4_CALIBRATION,
+): { expectReply: number; expectsReply: boolean; degraded: boolean } {
+  if (scale === 'numeric') {
+    if (isFiniteInRange(rec.expectReply, 0, 1)) {
+      const val = round4(rec.expectReply);
+      return { expectReply: val, expectsReply: val >= 0.35, degraded: false };
+    }
+  } else if (isIntInRange(rec.expectLevel, 0, 3)) {
+    const val = mapShareLevel4(rec.expectLevel, cal.expectLevels);
+    return { expectReply: val, expectsReply: val >= 0.35, degraded: false };
+  }
+  if (typeof rec.expectsReply === 'boolean') {
+    const val = rec.expectsReply ? cal.expectLevels[2] : 0;
+    return { expectReply: val, expectsReply: rec.expectsReply, degraded: false };
+  }
+  return { expectReply: 0, expectsReply: false, degraded: true };
+}
+
 export function parseClueToneFromFields(
   rec: Record<string, unknown>,
   scale: InlineScoringScale = 'levels',
@@ -146,8 +172,25 @@ const NUMERIC_ANCHOR_GUIDE = [
   '- pulseA（唤醒变化，-1.0 到 +1.0 浮点数，负值表示平静/困倦，正值表示提神/紧张/兴奋）。',
 ].join('\n');
 
-/** Fixed 5-field proactive inline contract: reply -> innerVoice -> expectsReply -> vLevel -> aLevel. */
+const EXPECT_LEVEL_GUIDE = [
+  'expectLevel（整数 0 到 3）表示我刚说出去的这句话本身有多期待对方回复（仅描述这一轮，不锁定后续）：',
+  '- 0：自然收尾、道晚安、让对方先忙、纯回应，不在等回复。',
+  '- 1：随口一提或轻量分享，对方回不回都行。',
+  '- 2：明确提出问题或话题，期待对方给个回音。',
+  '- 3：紧要确认或很牵挂的约定，非常期待对方回应。',
+].join('\n');
+
+const EXPECT_NUMERIC_GUIDE = [
+  'expectReply（0.0 到 1.0 浮点数）表示我刚说出去的这句话本身有多期待对方回复：',
+  '0 表示自然收尾不等回复，0.30 表示随口一提，0.65 表示明确提问等回音，1.00 表示紧要确认或强烈牵挂。',
+].join('\n');
+
+/** Fixed 5-field proactive inline contract: reply -> innerVoice -> expectLevel/expectReply -> vLevel/pulseV -> aLevel/pulseA. */
 export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', cal: AffectCalibration = DEFAULT_V4_CALIBRATION) {
+  const expectFieldName = scale === 'numeric' ? 'expectReply' as const : 'expectLevel' as const;
+  const expectFieldSchema = scale === 'numeric'
+    ? { expectReply: { type: 'number', minimum: 0, maximum: 1 } }
+    : { expectLevel: { type: 'integer', minimum: 0, maximum: 3 } };
   const vaFields = scale === 'numeric'
     ? {
         pulseV: { type: 'number', minimum: -1, maximum: 1 },
@@ -161,11 +204,11 @@ export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', ca
   const schema = {
     type: 'object',
     additionalProperties: false,
-    required: ['reply', 'innerVoice', 'expectsReply', ...vaNames],
+    required: ['reply', 'innerVoice', expectFieldName, ...vaNames],
     properties: {
       reply: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }] },
       innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
-      expectsReply: { type: 'boolean' },
+      ...expectFieldSchema,
       ...vaFields,
     },
   } as const;
@@ -173,18 +216,19 @@ export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', ca
     '【系统输出格式要求（覆盖上文的自然对话与工具形式）】',
     '我把想说的话、此刻的感受与情绪变化写在同一个合法 JSON 对象里，以 `{` 开头、以 `}` 结尾，使用标准 ASCII 英文双引号。',
     '我不在 JSON 外写正文、问候、解释或 Markdown 代码块，也不调用或模拟任何工具。',
-    `请严格按顺序输出以下五个字段：reply、innerVoice、expectsReply、${vaNames[0]}、${vaNames[1]}。`,
-    '我把对方能看到的正文写进 reply。如果我选择沉默，reply 填 null，expectsReply 填 false，情绪档位填 0。',
+    `请严格按顺序输出以下五个字段：reply、innerVoice、${expectFieldName}、${vaNames[0]}、${vaNames[1]}。`,
+    `我把对方能看到的正文写进 reply。如果我选择沉默，reply 填 null，${expectFieldName} 填 0，情绪档位填 0。`,
     'innerVoice 是我此刻的简短感受和缘由，用第一人称写，最多 64 个字。我不把独白或最近的念头原文照抄进 reply。',
     '我不写推理过程、行动计划、工具指令、评分或对方的隐私原文，也不重复旧独白。',
     replyExpectationInstruction,
+    scale === 'numeric' ? EXPECT_NUMERIC_GUIDE : EXPECT_LEVEL_GUIDE,
     scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE,
   ].join('\n');
 
   const parse = (raw: unknown) => {
     if (typeof raw !== 'object' || !raw || Array.isArray(raw)) throw new TypeError('角色输出格式无效');
     const rec = raw as Record<string, unknown>;
-    const allowedKeys = new Set(['reply', 'innerVoice', 'expectsReply', vaNames[0], vaNames[1]]);
+    const allowedKeys = new Set(['reply', 'innerVoice', expectFieldName, 'expectsReply', vaNames[0], vaNames[1]]);
     if (!Object.keys(rec).every(k => allowedKeys.has(k))) {
       throw new TypeError('角色字段无效，禁止转发原始响应');
     }
@@ -194,21 +238,28 @@ export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', ca
     if (rawReply && rawInner && rawReply.includes(rawInner)) {
       throw new Error('private field copied into reply');
     }
+    const silent = rec.reply === null;
+    if (silent && rec.expectsReply === true) {
+      throw new TypeError('角色字段无效，禁止转发原始响应');
+    }
+    const expRes = silent
+      ? { expectReply: 0, expectsReply: false, degraded: false }
+      : parseExpectFromFields(rec, scale, cal);
     const base = parseRole({
       reply: rec.reply,
       innerVoice: rec.innerVoice,
-      expectsReply: rec.expectsReply,
+      expectsReply: expRes.expectsReply,
     });
     if (base.reply?.replace(/\s+/gu, ' ').includes(base.innerVoice)) {
       throw new Error('private field copied into reply');
     }
     // Silent turn carries no pulse.
     if (base.reply === null) {
-      return { ...base, pulse: undefined as AffectPulse | undefined, pulseDegraded: false };
+      return { ...base, expectReply: 0, pulse: undefined as AffectPulse | undefined, pulseDegraded: false };
     }
-    // Graceful pulse degradation: NEVER discard a valid visible reply when only VA fields are missing/malformed.
+    // Graceful pulse & expect degradation: NEVER discard a valid visible reply when only numeric fields are missing/malformed.
     const { pulse, degraded } = parsePulseFromFields(rec, scale, cal);
-    return { ...base, pulse, pulseDegraded: degraded };
+    return { ...base, expectReply: expRes.expectReply, pulse, pulseDegraded: degraded || expRes.degraded };
   };
 
   return { schema, instruction, parse };
@@ -218,6 +269,10 @@ export function buildInlineObserveContract(
   kind: 'chat' | 'alarm',
   scale: InlineScoringScale = 'levels',
 ) {
+  const expectFieldName = scale === 'numeric' ? 'expectReply' as const : 'expectLevel' as const;
+  const expectFieldSchema = scale === 'numeric'
+    ? { expectReply: { type: 'number', minimum: 0, maximum: 1 } }
+    : { expectLevel: { type: 'integer', minimum: 0, maximum: 3 } };
   const vaFields = scale === 'numeric'
     ? {
         pulseV: { type: 'number', minimum: -1, maximum: 1 },
@@ -229,7 +284,7 @@ export function buildInlineObserveContract(
       };
   const vaNames = scale === 'numeric' ? ['pulseV', 'pulseA'] as const : ['vLevel', 'aLevel'] as const;
   const required = kind === 'chat'
-    ? (['innerVoice', 'expectsReply', ...vaNames] as const)
+    ? (['innerVoice', expectFieldName, ...vaNames] as const)
     : (['innerVoice', ...vaNames] as const);
   const schema = {
     type: 'object',
@@ -237,7 +292,7 @@ export function buildInlineObserveContract(
     required,
     properties: {
       innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
-      ...(kind === 'chat' ? { expectsReply: { type: 'boolean' } } : {}),
+      ...(kind === 'chat' ? expectFieldSchema : {}),
       ...vaFields,
     },
   } as const;
@@ -247,7 +302,7 @@ export function buildInlineObserveContract(
       : '我刚结束一轮自己定下的闹钟或日程，现在只用 JSON 记录此刻真实感受与本轮情绪增量，不向对方说话。',
     'innerVoice 是我此刻第一人称的简短感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
     ...(kind === 'chat'
-      ? [replyExpectationInstruction]
+      ? [replyExpectationInstruction, scale === 'numeric' ? EXPECT_NUMERIC_GUIDE : EXPECT_LEVEL_GUIDE]
       : []),
     scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE,
     `只输出 ${required.join('、')} 这 ${required.length} 个字段。`,
@@ -356,6 +411,7 @@ export interface InlineAffectScorer extends AffectScorerBackend {
   observeContract(kind: 'chat' | 'alarm'): ReturnType<typeof buildInlineObserveContract>;
   reflectionContract(): ReturnType<typeof buildInlineReflectionContract>;
   parsePulse(rec: Record<string, unknown>): { pulse: AffectPulse; degraded: boolean };
+  parseExpect(rec: Record<string, unknown>): { expectReply: number; expectsReply: boolean; degraded: boolean };
   parseClueTone(rec: Record<string, unknown>): { clue_valence?: number; clue_urgency?: number };
 }
 
@@ -384,6 +440,7 @@ export function createInlineAffectScorer(options: {
     observeContract: kind => buildInlineObserveContract(kind, scale),
     reflectionContract: () => buildInlineReflectionContract(scale),
     parsePulse: rec => parsePulseFromFields(rec, scale, cal),
+    parseExpect: rec => parseExpectFromFields(rec, scale, cal),
     parseClueTone: rec => parseClueToneFromFields(rec, scale, cal),
     health: () => ({ ok: true }),
     close() {},

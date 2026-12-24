@@ -26,9 +26,10 @@ test('普通私聊绑定投递时不序列化隐私原文，结算按期待标�
   const p = prepared();
   const pending = bindDelivery(chat, p, 'm');
   for (const value of [p.feeling, p.visible, chat.userText]) assert.ok(!JSON.stringify(pending).includes(value));
-  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...pulse });
+  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...pulse, expect_reply: 0 });
   const hooked = bindDelivery(chat, prepared({ expectsReply: true }), 'm');
   assert.equal(settle(hooked, receipt, 1).event.type, 'self_emotional_hook');
+  assert.equal(settle(hooked, receipt, 1).event.expect_reply, 0.65);
   for (const status of ['failed', 'cancelled']) {
     assert.equal(settle(hooked, { ...receipt, status }, 1).event.type, 'partner_reply');
   }

@@ -4,7 +4,7 @@ import type { ActivePoint, ThoughtSummary } from './lifecycle.ts';
 export type Moment =
   | { kind: 'chat' }
   | { kind: 'alarm' }
-  | { kind: 'followup'; waitingSince: number }
+  | { kind: 'followup'; waitingSince?: number }
   | { kind: 'expression'; excerpt?: string; waitingSince?: number }
   | { kind: 'recall'; clueId: string; excerpt: string };
 

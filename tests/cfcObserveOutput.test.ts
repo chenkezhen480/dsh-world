@@ -148,8 +148,8 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
     assert.equal(ref.occurredAt, record.occurredAt);
   }
   const st = JSON.parse(rawState);
-  assert.equal(st.checkpoint.anchor.unansweredHookActive, true);
-  assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince');
+  assert.ok(st.checkpoint.afterEvent.reply_expectation > 0.35, `expected learned reply_expectation > 0.35, got ${st.checkpoint.afterEvent.reply_expectation}`);
+  assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince display timestamp');
   assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
