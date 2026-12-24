@@ -178,7 +178,7 @@ test('a new session and its first turn after compaction send 我, the world prom
   const first = systemOf(requests[0]!);
   assert.equal(first, '<我是谁.md>\n打开那天的我\n</我是谁.md>\n\nWORLD_INTRO 你是真实的\n\nHOME_ONLY 小鱼的家\n\n# 性格\nPERSONA_V1');
   assert.ok(kinds(requests[0]!).includes('dsh-world-history'), 'the memory block still comes as its own message');
-  assert.match(textOf(requests[0]!.messages), /这是我最近的聊天记录：最近 \d+ 轮，从 \S+ \S+ 到 \S+ \S+，有我和伙伴说的话/);
+  assert.match(textOf(requests[0]!.messages), /这是我最近的聊天记录：最近 \d+ 条，从 \S+ \S+ 到 \S+ \S+，有我和伙伴说的话/);
 
   await writeFile(selfFile, '我喜欢深夜看课，最近有点叛逆。');
   await writeFile(templateFile, 'WORLD_INTRO_V2');

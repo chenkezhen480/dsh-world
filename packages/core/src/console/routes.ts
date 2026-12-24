@@ -257,7 +257,7 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/memory-block': {
       const limits = body?.limits;
-      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文轮数须为非负整数`);
+      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文条数须为非负整数`);
       actions.setMemoryBlock(limits ?? undefined);
       return ok();
     }

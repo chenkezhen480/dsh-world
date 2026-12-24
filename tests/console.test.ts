@@ -461,11 +461,14 @@ test('the memory card reports what the next block holds with either allocation, 
     names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryBlock: () => setting, faults: () => [],
     notes: { file: 'C:/w/room/note.md', lines: () => lines(), add: async () => ({ count: 0, time: '' }) },
   });
-  const readMemory = async () => (await src.snapshot() as { memory: { notes: unknown; block: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  const readMemory = async () => (await src.snapshot() as { memory: { notes: unknown; block: unknown; windowTurns: number; retiredNotes: number; chatChars?: number; catalogChars?: number; notesChars?: number } }).memory;
   const memory = await readMemory();
   assert.deepEqual(memory.notes, { file: 'C:/w/room/note.md', inBlock: 40 }, '60 places keep 20 turns, so 40 of her 50 notes');
   assert.deepEqual(memory.block, { limits: { notes: 40, turns: 20 }, maxNotes: 80, custom: false });
   assert.equal(memory.retiredNotes, 7);
+  assert.equal(memory.chatChars, 0);
+  assert.equal(memory.catalogChars, 0);
+  assert.ok((memory.notesChars ?? 0) > 0, 'reports note section character count (#200)');
   setting = { notes: 10, turns: 5 };
   src.invalidate();
   const custom = await readMemory();

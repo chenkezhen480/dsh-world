@@ -592,7 +592,7 @@ test('the memory card saves independent block limits and cold-session hours', as
     return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
   };
   const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
-  const mem = { turns: 3, windowTurns: 100, block: { limits: { notes: 50, turns: 50 }, maxNotes: 80, custom: false }, notes: { file: 'room/note.md', inBlock: 4 }, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
+  const mem = { turns: 3, windowTurns: 100, chatChars: 1200, catalogChars: 300, notesChars: 500, block: { limits: { notes: 50, turns: 50 }, maxNotes: 80, custom: false }, notes: { file: 'room/note.md', inBlock: 4 }, coldHours: 24, archiveScope: 'workspace', selectedArchiveScope: 'workspace', approxTokens: 10, records: 3, sessions: 1 };
   let tree: El[] = [];
   const render = () => { at = 0; tree = expand(component({ mem, onSaved: () => { refreshed++; } })); };
   const label = '久未开口后重新读取（小时）';
@@ -615,10 +615,11 @@ test('the memory card saves independent block limits and cold-session hours', as
   assert.equal(input().props!.value, '24', 'empty goes back to the default and shows it');
   const setting = (label: string) => tree.find(el => el.type === 'input' && el.props!['aria-label'] === label)!;
   assert.equal(setting('笔记条数')?.props!.value, '50');
-  assert.equal(setting('原文轮数')?.props!.value, '50');
-  assert.deepEqual(tree.find(el => el.props?.className === 'dw-block-limits')!.children.flatMap(expand).filter(el => el.type === 'input').map(el => el.props!['aria-label']), ['笔记条数', '原文轮数']);
+  assert.equal(setting('原文条数')?.props!.value, '50');
+  assert.deepEqual(tree.find(el => el.props?.className === 'dw-block-limits')!.children.flatMap(expand).filter(el => el.type === 'input').map(el => el.props!['aria-label']), ['笔记条数', '原文条数']);
+  assert.match(text(tree), /聊天 1200 字 · 目录 300 字 · 笔记 500 字/);
   setting('笔记条数').props!.onChange({ target: { value: '0' } }); render();
-  setting('原文轮数').props!.onChange({ target: { value: '15' } }); render();
+  setting('原文条数').props!.onChange({ target: { value: '15' } }); render();
   tree.find(el => el.type === 'button' && text(el.children) === '保存记忆块')!.props!.onClick();
   await new Promise(setImmediate);
   assert.equal(requests.at(-1)!.url, '/dsh-world/worlds/fish/console/memory-block');

@@ -74,7 +74,7 @@ test('her newest notes fill the places the last 20 turns leave; with none, the b
 });
 
 test('a rebuilt memory block uses the two limits independently, including zero', async t => {
-  const limits = { notes: 1, turns: 1 };
+  const limits = { notes: 1, turns: 2 };
   const { file, open, say } = await world(t, limits);
   await writeFile(file, '- 2026-11-04 旧笔记\n- 2026-11-05 新笔记\n');
   const home = await open('home');

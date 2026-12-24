@@ -14,7 +14,7 @@ import { conversationMessageRef, conversationTurnId, isOrdinarySession, type Con
 import { compactsWhole, llmError } from './compaction.ts';
 import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
-import { createHistory, DELTA_MAX_TURNS, excludePresentMessages, GROUP_PRIVACY, renderHistory, renderHistoryDelta } from './history.ts';
+import { createHistory, DELTA_MAX_TURNS, excludePresentRecords, GROUP_PRIVACY, renderHistoryDelta, renderRecentMessages } from './history.ts';
 import { createHistorySync } from './historySync.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
 import { autoRecall, recallQuery, recallTriggerTool, RECALL_SOURCE } from './memoryRecall.ts';
@@ -36,6 +36,19 @@ function scopeChanged(): StreamChunk {
   return { type: 'finish', reason: { kind: 'error', failure: {
     code: 'DSH_WORLD_SCOPE_CHANGED', message: scopeChangedMessage,
   } } };
+}
+
+const LOCAL_BYTE_GATE_ERROR = /bili_gate_|local byte limit|request body.*exceed|http 422/i;
+function formatOversizeError(message: string, requestMessages: readonly { source?: UserMessage['source']; content?: readonly { type: string; text?: string }[] }[]): string {
+  const bytes = requestMessages.reduce((total, item) => {
+    if (item.source?.kind !== memorySource || !item.content) return total;
+    return total + item.content.reduce((sum, block) => sum + (block.type === 'text' && typeof block.text === 'string' ? Buffer.byteLength(block.text, 'utf8') : 0), 0);
+  }, 0);
+  const kb = (bytes / 1024).toFixed(1);
+  if (LOCAL_BYTE_GATE_ERROR.test(message)) {
+    return `dsh-world: 请求被本地网关/字节上限拒绝，未发给模型（本次注入记忆块约 ${kb} KB）。${message}`;
+  }
+  return `dsh-world: 模型总容量不足，完整近期记忆未被裁剪（本次注入记忆块约 ${kb} KB）。${message}`;
 }
 
 const memorySource = 'dsh-world-history';
@@ -540,12 +553,12 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const syncedSeq = store.lastSequence(), syncedAt = now();
     // The reads are independent, and the first step waits for all of them.
     const setting = memoryBlock();
-    const [allTurns, catalogs, notes] = await Promise.all([history.loadRecentTurns(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
+    const [allMessages, catalogs, notes] = await Promise.all([history.loadRecentMessages(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
     const shares = blockShares(setting, notes.length);
-    const shown = shares.notes ? notes.slice(-shares.notes) : [], turns = allTurns.slice(0, shares.turns);
+    const shown = shares.notes ? notes.slice(-shares.notes) : [], recent = allMessages.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
-    const visibleTurns = excludePresentMessages(turns, present);
-    const rendered = renderHistory(visibleTurns, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
+    const visibleMessages = excludePresentRecords(recent, present);
+    const rendered = renderRecentMessages(visibleMessages, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
     const sections = [
       ['chat', rendered],
       ['catalog', catalogs.join('\n\n')],
@@ -558,7 +571,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       content: [{ type: 'text', text: text + privacy }],
       source: { kind: memorySource, form: 'recall', worldId: config.worldId, scope: blockScope, syncedSeq, syncedAt, batch: { id, size, part } },
     }));
-    const messageIds = visibleTurns.flatMap(turn => turn.messages.map(message => message.sourceMessageId));
+    const messageIds = visibleMessages.map(message => message.sourceMessageId);
     return { blocks, syncedSeq, syncedAt, messageIds };
   }
   async function historyDelta(session: Session): Promise<{ message?: UserMessage; commit(): void }> {
@@ -876,7 +889,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           : preview && host?.withContext ? host.withContext(request, preview) : fallback();
         for await (const chunk of stream) {
           if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') yield {
-            ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: `dsh-world: 模型总容量不足，完整近期记忆未被裁剪。${chunk.reason.failure.message}` } },
+            ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: formatOversizeError(chunk.reason.failure.message, request.messages) } },
           } satisfies StreamChunk;
           else yield chunk;
         }

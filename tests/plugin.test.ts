@@ -87,7 +87,7 @@ test('the memory block carries as many recent turns as the console window says, 
   const first = await ctx.agents.create({ sessionId: SessionId('w1'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   first.agent.followup(user('hi')); await first.agent.whenIdle();
   assert.ok(textOf(requests[0]).includes('newest turn')); assert.ok(!textOf(requests[0]).includes('older turn'));
-  window = 3; // the first session's own turn is now the newest
+  window = 4; // the first session's own user+assistant records now take the newest 2 slots
   const second = await ctx.agents.create({ sessionId: SessionId('w2'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   second.agent.followup(user('hi')); await second.agent.whenIdle();
   assert.ok(textOf(requests.at(-1)!).includes('older turn'), 'a new session reads the new window');
@@ -304,7 +304,7 @@ test('memory refresh in a long history lands the fresh block at the tail, not wh
   const resumed = await ctx.agents.resume({ resumeSessionId: SessionId('long-history'), agentOptions: options });
   const { agent } = resumed;
   const store = createArchiveStore({ ...config, root });
-  await store.commitRecords([record('long-seed', { content: 'FRESH_ARCHIVED_MEMORY' })]);
+  await store.commitRecords([record('long-seed', { content: 'FRESH_ARCHIVED_MEMORY', occurredAt: new Date(Date.now() + 60_000).toISOString() })]);
   const world = createWorldRuntime(ctx, config, store);
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   requests.length = 0;
@@ -430,6 +430,23 @@ test('overflow remains eligible for host recovery and reports an explicit capaci
   assert.equal(errors.length, 1);
   assert.match(String((errors[0] as { error: Error }).error), /容量不足/);
 });
+test('local byte-gate refusal is not mislabeled as model context window exceeded (#200)', async t => {
+  const raw = '400: {"error":{"code":"bili_gate_oversize_refusal_unattributed_bytes","message":"billion-context refused this request locally: body (8,530,620 B) exceeded the local byte limit (8,388,608 B)"}}';
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* () {
+    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: raw } } };
+  });
+  const store = createArchiveStore({ ...config, root });
+  await store.commitRecords([record('seed', { turnId: 'seed:1', content: '一点记忆内容' })]);
+  const world = createWorldRuntime(ctx, config, store); await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
+  const handle = await ctx.agents.create({ sessionId: SessionId('byte-gate'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
+  handle.agent.followup(user('看看')); await handle.agent.whenIdle();
+  assert.equal(errors.length, 1);
+  const message = String((errors[0] as { error: Error }).error);
+  assert.doesNotMatch(message, /模型总容量不足/);
+  assert.match(message, /本地网关|字节上限/);
+  assert.match(message, /bili_gate_oversize_refusal_unattributed_bytes/);
+  assert.match(message, /记忆块约 [\d.]+ KB/);
+});
 test('automatic tool-free compaction is followed by the latest turns of the default window before the next conversation request', async t => {
   const requests: GenerateOptions[] = []; const summaries: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
@@ -455,10 +472,10 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
     assert.match(textOf({ ...summary, messages: [summary.messages.at(-1)!] }), /【每轮提示】.*不要写进摘要/s);
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
-  const turns = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line));
-  assert.equal(turns.length, DEFAULT_MEMORY_BLOCK.turns);
-  assert.ok(turns.some(turn => turn.session === 'auto-com' && turn.messages.some((message: { content: string }) => message.content === 'first')));
-  assert.ok(!turns.some(turn => turn.messages.some((message: { content: string }) => message.content === 'seed-message-0')));
+  const entries = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line) as { session: string; content: string });
+  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns);
+  assert.ok(entries.some(entry => entry.session === 'auto-com' && entry.content === 'first'));
+  assert.ok(!entries.some(entry => entry.content === 'seed-message-0'));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);
   // Memory block ahead of the new input; the host's own order after it.
   for (const [request, text] of [[requests[0], 'first'], [requests[1], 'second']] as const) {
@@ -1353,6 +1370,7 @@ test('her world waits for start in the console; start builds the home and greets
   assert.equal((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).running, false);
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   await until(async () => (await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).life?.homeSessionId === homeSessionId, 'the same home');
+  await ctx.agents.get(SessionId(homeSessionId!))?.whenIdle();
   await again.dispose();
   const archive = createArchiveStore({ ...config, root });
   const records = await archive.readPage({ limit: 50 }).then(page => page.records).finally(() => archive.close());
