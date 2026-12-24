@@ -277,7 +277,7 @@ test('in a group what she finds and reads is still hers, and comes with the remi
   assert.ok(!('note' in JSON.parse(lastToolResult(s.requests[4]!))) && !('note' in JSON.parse(lastToolResult(s.requests[5]!))), 'not said outside a group');
 });
 
-test('automatic recall uses the original input once at the first step and retires its previous preview', async t => {
+test('automatic recall uses the original input once at the first step and preserves its previous preview for prefix cache (#196)', async t => {
   const searches: Array<{ input: Record<string, unknown>; except?: string }> = [];
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_trigger_add', { keyword: '潮汐' }) : textResponse('好'), {
     autoRecall: true, memory: real => ({ ...real, find: (input, except) => { searches.push({ input, except }); return real.find(input, except); } }),
@@ -297,10 +297,12 @@ test('automatic recall uses the original input once at the first step and retire
   assert.equal(previews(s.requests[1]!).length, 1, 'same preview, no new lookup on the tool step');
   agent.followup(user('你好')); await agent.whenIdle();
   assert.equal(searches.length, 1);
-  assert.equal(previews(s.requests.at(-1)!).length, 0);
+  assert.deepEqual(s.requests.at(-1)!.messages.slice(0, s.requests[1]!.messages.length), s.requests[1]!.messages, 'previous recall preview stays intact for prefix cache (#196)');
+  assert.equal(previews(s.requests.at(-1)!).length, 1);
   agent.followup(user('潮汐')); await agent.whenIdle();
   assert.equal(searches.length, 2, 'the newly learned cue applies on a future turn');
   assert.deepEqual(searches[1]!.input, { query: '潮汐', limit: 3 });
+  assert.equal(previews(s.requests.at(-1)!).length, 2, 'a new recall preview appends without replacing the older one (#196)');
   assert.equal(s.errors.length, 0);
 });
 

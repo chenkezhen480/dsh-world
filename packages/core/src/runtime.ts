@@ -51,6 +51,7 @@ const turnPromptSource = 'dsh-world-turn-prompt';
 const lookBackSource = 'dsh-world-look-back';
 /** Her alarm as it is at this turn's first step: the facts that keep what she says about her time and what is scheduled together. */
 const alarmStateSource = 'dsh-world-alarm-state';
+const ALARM_STOPPED = '【我的闹钟】\n生活线已停止，上面的闹钟状态已撤回。';
 const isRecall = (source: UserMessage['source'] | undefined, worldId?: string) => (source?.kind === memorySource || source?.kind === historyDeltaSource) && (worldId === undefined || source.worldId === undefined || source.worldId === worldId);
 type RequestPosition = { turn: number; step: number };
 const promptRecord = 'plugin:dsh-world/system-prompt';
@@ -398,18 +399,21 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     return event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
   }
   /**
-   * Her alarm at a turn's first step. Only the newest snapshot is live: an older one is retired when a new one arrives,
-   * with the same empty-node retirement the memory block uses, and an unchanged one is left where it is, so a turn costs
-   * nothing until the alarm actually moves. Nothing is said while the life line is not running, and a snapshot left from
-   * a stopped life line is retired rather than shown again.
+   * Her alarm at a turn's first step. Updates append at the tail instead of replacing earlier nodes mid-history, so the
+   * provider KV prefix cache stays intact (#196); an unchanged state writes nothing, and a stopped life line appends a
+   * single withdrawal notice.
    */
-  function alarmSnapshot(session: Session, state: MemoryState, head: UserMessage[]): void {
+  function alarmSnapshot(session: Session, head: UserMessage[]): void {
     const text = world?.alarmState?.();
     const shown = recallNodes(session, source => source?.kind === alarmStateSource);
+    const previous = shown.length ? noticeWords(session, shown.at(-1)!) : undefined;
     // Still the truth she already has: say nothing, write nothing.
-    if (text !== undefined && shown.length && noticeWords(session, shown.at(-1)!) === text) return;
-    if (shown.length) state.retiring = [...new Set([...state.retiring, ...shown])];
-    if (text !== undefined) head.push(turnNotice(alarmStateSource, text));
+    if (text !== undefined && previous === text) return;
+    if (text === undefined) {
+      if (shown.length && previous !== ALARM_STOPPED) head.push(turnNotice(alarmStateSource, ALARM_STOPPED));
+      return;
+    }
+    head.push(turnNotice(alarmStateSource, text));
   }
   function recentPartnerTurns(session: Session, currentTurnNum: number): RecentPrivateTurn[] {
     if (!world) return [];
@@ -456,10 +460,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     if (step !== 1 && privateChat && !alarmWake) return false;
     pendingMoodConsume.delete(session);
     const old = recallNodes(session, source => source.kind === cfcMoodSource);
-    if (old.length) state.retiring = [...new Set([...state.retiring, ...old])];
+    // Keep prior mood nodes in place on private/alarm turns so the prefix cache holds (#196);
+    // still retire them when crossing into a group or unverified speaker so private context never leaks.
+    const retired = old.length > 0 && !privateChat;
+    if (retired) state.retiring = [...new Set([...state.retiring, ...old])];
     const kind = step === 1 && inputs.length && privateChat ? 'chat'
       : alarmWake && world && !inGroup(session) ? 'alarm' : undefined;
-    if (!kind) return old.length > 0;
+    if (!kind) return retired;
     const notice = world?.cfc?.moodNotice?.(kind);
     if (notice?.text) {
       const message = createUserMessage({ content: [{ type: 'text', text: notice.text }], source: {
@@ -468,7 +475,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       (kind === 'chat' ? head : tail).push(message);
       if (notice.consume) pendingMoodConsume.set(session, { id: message.id, consume: notice.consume });
     }
-    return old.length > 0;
+    return retired;
   }
   /** The turn is already open when the first pre-step runs. Do not find words from that same turn. */
   function currentTurnId(session: Session): string | undefined {
@@ -730,12 +737,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         }
         let recall: UserMessage | undefined;
         if (step === 1 && world?.recallTriggers && service) {
-          // Old previews belong to the previous turn, not to the persistent memory block.
-          const previous = recallNodes(agent.session, source => source?.kind === RECALL_SOURCE);
-          if (previous.length) {
-            state.retiring = [...new Set([...state.retiring, ...previous])];
-            decision = { ...decision, startsRequestSeries: true };
-          }
+          // Leave prior recall previews in place so the prefix cache stays intact (#196).
           if (world.autoRecallEnabled?.() !== false) {
             const text = decision.messages.filter(message => message.source?.kind === 'user')
               .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
@@ -763,7 +765,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (turnPrompt) head.push(turnNotice(turnPromptSource, `【每轮提示】\n${turnPrompt}`));
         if (news && step === 1) head.push(news);
         if (delta?.message && step === 1) head.push(delta.message);
-        if (step === 1) alarmSnapshot(agent.session, state, head);
+        if (step === 1) alarmSnapshot(agent.session, head);
         const users = decision.messages.filter(message => message.source.kind === 'user');
         if (world && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
           cfcInput.delete(agent.session);
@@ -786,11 +788,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
               .join('\n').trim();
             cfcTurn.set(agent.session, { kind: 'alarm', triggerText: alarmText, inputMessages: [] });
           }
-          const previous = recallNodes(agent.session, source => source.kind === cfcTriggerSource);
-          if (previous.length) {
-            state.retiring = [...new Set([...state.retiring, ...previous])];
-            decision = { ...decision, startsRequestSeries: true };
-          }
+          // Leave prior proactive triggers in place so the prefix cache holds (#196); compaction strips them.
         }
         const tail: UserMessage[] = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (cfcMoodNotice(agent.session, state, step, decision.messages, head, tail)) decision = { ...decision, startsRequestSeries: true };
