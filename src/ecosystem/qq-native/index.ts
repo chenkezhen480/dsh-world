@@ -19,6 +19,7 @@ import type { NativePatch } from '../qq/route.ts';
 import { insideDir, reassembleOnChange, type InWorld } from 'dsh-world-core/internal/worldScope';
 import { offerToolGroup, type ToolCatalog } from 'dsh-world-core/internal/toolCatalog';
 import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
+import { createQzoneWatch, type QzoneSnapshot } from './qzone.ts';
 import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
@@ -203,6 +204,8 @@ export interface QqNativeConfig {
 }
 
 export interface QqNativeStatus {
+  qzoneWatch: boolean;
+  qzoneStatus: string;
   enabled: boolean;
   connected: boolean;
   url: string;
@@ -263,6 +266,7 @@ export interface QqNativeStatus {
 
 /** 传输层交给通道的那几件（默认是 onebot.js 的 createBridge，测试可以换掉）。 */
 export interface QqTransport {
+  qzoneSnapshot?(active: () => boolean): Promise<QzoneSnapshot>;
   start(): Promise<void>;
   stop(): Promise<void>;
   getState(): string;
@@ -350,6 +354,7 @@ export function createQqNativeModule(deps: {
   inWorld?: InWorld;
   /** Whether the session is her home now: what she says there on her own goes to the owner too. */
   isHome?(sessionId: string): boolean;
+  wakeForQzone?(): Promise<boolean>;
   /** Conversation bound to the current session, used to omit its own QQ news. */
   sessionKey?(sessionId: string): string | undefined;
   partnerMessage?(identity: SpeakerIdentity, text: string, sentAt: number): void;
@@ -597,6 +602,7 @@ export function createQqNativeModule(deps: {
 
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
   type Overrides = {
+    qzoneWatch?: boolean;
     autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
     allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; replyTimeoutMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
@@ -611,7 +617,7 @@ export function createQqNativeModule(deps: {
       if (!record(value)) return false;
       const { mutedUntil, batchQuietMs, replyTimeoutMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
-      return ['autoReply', 'forwardOwn', 'ownerAlwaysReply', 'splitSentences'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+      return ['autoReply', 'qzoneWatch', 'forwardOwn', 'ownerAlwaysReply', 'splitSentences'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
         && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
@@ -685,6 +691,19 @@ export function createQqNativeModule(deps: {
     const until = config.mutedUntil.trim();
     return until && Date.now() < Date.parse(until) ? until : null;
   };
+
+  const qzone = createQzoneWatch({
+    online() {
+      const config = settings();
+      return !stopped && !!overrides.qzoneWatch && config.enabled && !mutedUntil(config) && client?.getState() === 'online';
+    },
+    async read(active) {
+      if (!client?.qzoneSnapshot) throw new OneBotApiError({ status: 'failed', retcode: 1404 });
+      return client.qzoneSnapshot(active);
+    },
+    wake: async () => await deps.wakeForQzone?.() ?? false,
+    warn: message => deps.logger.warn(message),
+  });
 
   async function sendNow({ kind, target, parts }: Outgoing): Promise<string> {
     if (!client) throw new Error('QQ 通道没连上');
@@ -1431,6 +1450,8 @@ export function createQqNativeModule(deps: {
       allowGroupsIds: [...config.allowGroups],
       autoReply: config.autoReply,
       forwardOwn: config.forwardOwn,
+      qzoneWatch: !!overrides.qzoneWatch,
+      qzoneStatus: qzone.status(),
       ownerAlwaysReply: Boolean(config.ownerAlwaysReply),
       splitSentences: Boolean(config.splitSentences),
       aliases: { ...(config.aliases ?? {}) },
@@ -1696,13 +1717,27 @@ export function createQqNativeModule(deps: {
     groupSpokeSince: (now: Date, since: number) => lastGroupInput >= since && lastGroupInput <= now.getTime(),
     elsewhere: {
       look: session => `${deps.toolCatalog && !deps.toolCatalog.isOpen(session, 'qq') ? '先用 open_tool_group 打开 qq。' : ''}QQ 群或私聊用 qq_history 看；想主动发往别的会话时用 qq_send，被当前 QQ 会话叫醒时直接写回复即可`,
-      news: (now, session) => !stopped && client?.getState() === 'online' ? presence.unread(now, deps.sessionKey?.(session.id)) : [],
+      news: (now, session) => {
+        if (stopped || client?.getState() !== 'online') return [];
+        const news = presence.unread(now, deps.sessionKey?.(session.id));
+        if (deps.isHome?.(session.id) && (!deps.inWorld || deps.inWorld(session))) news.push(...qzone.news());
+        return news;
+      },
     } satisfies ElsewhereSource,
     /**
      * 面板上拨的那些：会不会自己回、静默到几点（null 立刻恢复）、白名单（整组换掉，空数组谁都不收）
      * 以及连接配置热更新。一次请求里给的几项一起生效。
      */
     update(patch: NativePatch): QqNativeStatus {
+      if (patch.qzoneWatch !== undefined) {
+        if (overridesReadOnly) throw new Error('QQ 设置文件损坏，已保留原件');
+        const next = { ...overrides, qzoneWatch: patch.qzoneWatch };
+        try { if (deps.stateFile) writeJsonState(deps.stateFile, next, true); }
+        catch { throw new Error('QQ 空间监听设置保存失败'); }
+        overrides.qzoneWatch = patch.qzoneWatch;
+        qzone.restart(started && !stopped && patch.qzoneWatch);
+        return status();
+      }
       if (patch.autoReply !== undefined) overrides.autoReply = patch.autoReply;
       if (patch.mutedUntil !== undefined) overrides.mutedUntil = patch.mutedUntil;
       if (patch.allowPrivate !== undefined) overrides.allowPrivate = patch.allowPrivate;
@@ -1735,6 +1770,7 @@ export function createQqNativeModule(deps: {
         void client?.stop();
         client = undefined;
         startClient(next);
+        qzone.restart(!!overrides.qzoneWatch);
       }
       return status();
     },
@@ -1745,6 +1781,7 @@ export function createQqNativeModule(deps: {
       started = true;
       startClient(config);
       outbox.start();
+      qzone.restart(!!overrides.qzoneWatch);
       disposers.push(forwardOwnTurns());
       if (deps.inWorld) for (const agent of deps.ctx.agents.list()) attach(agent);
     },
@@ -1757,6 +1794,7 @@ export function createQqNativeModule(deps: {
       for (const agent of attached.keys()) detach(agent);
       presence.clear();
       batches.clear();
+      qzone.restart(false);
       outbox.stop();
       home.stop();
       void client?.stop();

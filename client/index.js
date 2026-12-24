@@ -1800,6 +1800,15 @@ function createEcosystemConsole(c) {
           ])
         })(props.native) : null,
         props.native ? (function (n) {
+          return h('div', { key: 'qzone-watch', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, '空间评论唤醒 · ' + (n.qzoneStatus || '未开启')),
+            h('button', { key: 'toggle', className: 'dw-btn', disabled: busy, onClick: function () {
+              change({ qzoneWatch: !n.qzoneWatch }, function (state) { return state.qzoneWatch ? '首次检查只建立基线。' : '已停止空间检查。' })
+            } }, n.qzoneWatch ? '关闭' : '开启'),
+            h('span', { key: 'detail', className: 'dw-muted' }, '需适配器支持。每 5 分钟检查最近 3 条说说，新增评论会唤醒家会话并消耗模型额度。只报数量，不自动公开回复。'),
+          ])
+        })(props.native) : null,
+        props.native ? (function (n) {
           return h('div', { key: 'oar', className: 'dw-setting' }, [
             h('span', { key: 's', className: 'dw-muted' }, n.ownerAlwaysReply ? '群里主人（ownerQQ）说话不用 @ 也必接' : '群里主人说话照常按触发规则判断'),
             n.ownerAlwaysReply

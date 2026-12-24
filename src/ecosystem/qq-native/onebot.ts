@@ -1,6 +1,7 @@
 // 原生 OneBot v11 传输桥：事件分发、串行出站发送、文件上传与扩展能力。
 // 不再依赖外部 @snowluma/sdk，编解码见 ./onebot-codec.ts，WebSocket 客户端见 ./onebot-ws.ts。
 
+import { readQzone } from './qzone.ts';
 import { openAsBlob } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
@@ -468,6 +469,14 @@ export function createBridge(options: Loose) {
       return serial('发收藏表情', async bot => {
         const raw = await bot.request('send_custom_face', groupId != null ? { emoji_id: emoji, group_id: Number(groupId) } : { emoji_id: emoji, user_id: Number(userId) });
         return { messageId: String(raw?.data?.message_id ?? '') };
+      });
+    },
+
+    async qzoneSnapshot(active: () => boolean) {
+      const bot = client;
+      return readQzone(async (action, params) => {
+        if (!bot || bot !== client || !active()) throw new Error('空间检查已停止');
+        return bot.call(action, params, SEND_TIMEOUT_MS);
       });
     },
 
