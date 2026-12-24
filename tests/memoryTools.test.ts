@@ -55,6 +55,9 @@ test('the memory tools reach every world session with no life line at all, not o
     'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
   );
   const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
+  const query = properties.query as { type: string; description: string };
+  assert.equal(query.type, 'string');
+  assert.match(query.description, /\{"query":"[^"]+ [^"]+"\}/);
   assert.ok(!('limit' in properties), 'the page size belongs to the program, so the schema never offers limit');
   assert.deepEqual((properties.role as { enum: string[] }).enum, ['user', 'assistant']);
   const found = JSON.parse(lastToolResult(s.requests[1]!));
@@ -251,13 +254,17 @@ test('a multiword lookup returns the full line, including evidence near the end'
   assert.equal(text, content);
 });
 
-test('words that find nothing say the match is literal and how else to look; a browse that finds nothing says nothing', async t => {
-  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '房子' }) : index === 1 ? call('memory_find', { kinds: ['diary'] }) : textResponse('好'));
-  await s.store.commitRecords([record('b1', { content: '他说周六去看城西那套两居室', sourceSessionId: 'chat', turnId: 'chat:1' })]);
+test('words that find nothing distinguish literal misses, empty windows, and dates before the earliest record', async t => {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '房子' })
+    : index === 1 ? call('memory_find', { kinds: ['diary'] })
+      : index === 2 ? call('memory_find', { from: '2025-01-01T00:00:00+09:00', to: '2025-01-02T00:00:00+09:00' })
+        : textResponse('好'));
+  await s.store.commitRecords([record('b1', { content: '他说周六去看城西那套两居室', sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)), { items: [], remaining: 0, note: NO_LITERAL_MATCH });
-  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [], remaining: 0 }, 'no words, no note');
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [], remaining: 0, note: '这段时间里没有对应的聊天、日记或认识页记录。' });
+  assert.match(JSON.parse(lastToolResult(s.requests[3]!)).note, /早于记忆库最早一条/);
 });
 
 test('in a group what she finds and reads is still hers, and comes with the reminder that it is not for telling there (#71)', async t => {
@@ -274,7 +281,7 @@ test('in a group what she finds and reads is still hers, and comes with the remi
   assert.ok(!('note' in JSON.parse(lastToolResult(s.requests[4]!))) && !('note' in JSON.parse(lastToolResult(s.requests[5]!))), 'not said outside a group');
 });
 
-test('automatic recall uses the original input once at the first step and retires its previous preview', async t => {
+test('automatic recall uses the original input once at the first step and preserves its previous preview for prefix cache (#196)', async t => {
   const searches: Array<{ input: Record<string, unknown>; except?: string }> = [];
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_trigger_add', { keyword: '潮汐' }) : textResponse('好'), {
     autoRecall: true, memory: real => ({ ...real, find: (input, except) => { searches.push({ input, except }); return real.find(input, except); } }),
@@ -294,10 +301,12 @@ test('automatic recall uses the original input once at the first step and retire
   assert.equal(previews(s.requests[1]!).length, 1, 'same preview, no new lookup on the tool step');
   agent.followup(user('你好')); await agent.whenIdle();
   assert.equal(searches.length, 1);
-  assert.equal(previews(s.requests.at(-1)!).length, 0);
+  assert.deepEqual(s.requests.at(-1)!.messages.slice(0, s.requests[1]!.messages.length), s.requests[1]!.messages, 'previous recall preview stays intact for prefix cache (#196)');
+  assert.equal(previews(s.requests.at(-1)!).length, 1);
   agent.followup(user('潮汐')); await agent.whenIdle();
   assert.equal(searches.length, 2, 'the newly learned cue applies on a future turn');
   assert.deepEqual(searches[1]!.input, { query: '潮汐', limit: 3 });
+  assert.equal(previews(s.requests.at(-1)!).length, 2, 'a new recall preview appends without replacing the older one (#196)');
   assert.equal(s.errors.length, 0);
 });
 

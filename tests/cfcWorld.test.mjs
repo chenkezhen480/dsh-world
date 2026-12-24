@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 
 test('World CfC saves the stop view without moving the anchor and resumes the same curve', t => {
@@ -57,7 +58,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     now: () => new Date('2026-12-14T07:15:00Z'), alarm: () => ({}), dreamIdle: () => true,
     proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 15 分钟/); resolveTrigger(id); return true; } }),
-    role: { modelPath: 'test', embedding: () => ({ embedPair: async () => [1, ...new Array(127).fill(0)], close: () => {} }) },
+    inlineScorer: createInlineAffectScorer(),
     fault: code => assert.fail(code),
   });
   t.after(() => cfc.stop());
@@ -70,7 +71,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const scope = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
   assert.ok(scope);
   const marker = 'DO-NOT-PERSIST-THIS-INNER-VOICE';
-  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false }, scope.signal);
+  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
   assert.equal(JSON.parse(readFileSync(stateFile)).pending.length, 1);
   const at = Date.parse('2026-12-14T07:15:00Z');
   cfc.roomEvent('home', { type: 'assistant/message', time: at, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '房间消息' }] } } });
@@ -123,7 +124,7 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
-  assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
 });
 
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {
@@ -199,4 +200,26 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   assert.equal(migrated.revision, 7);
   assert.equal(migrated.waitingSince, undefined);
   assert.notEqual(cfc.snapshot().current.mood_label, 'restless');
+});
+
+test('World CfC trail refills committed archive points on start and adds a drift point each tick', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-trail-world-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  mkdirSync(join(worldDir, 'cfc'));
+  const marker = 'DO-NOT-LEAK-INNER-VOICE';
+  writeFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), JSON.stringify({ stage: 'committed', kind: 'chat',
+    ts: '2026-12-14T14:30:00+08:00', valence: .25, arousal: -.15, innerVoice: marker }) + '\n');
+  const faults = [];
+  const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: true,
+    moodPrompt: false, now: () => new Date('2026-12-14T07:00:00Z'), alarm: () => ({}), fault: code => faults.push(code) });
+  t.after(() => cfc.stop());
+  assert.ok(cfc.start());
+  assert.deepEqual(cfc.trail(), [{ t: '2026-12-14T14:30:00+08:00', v: .25, a: -.15, k: 'chat' }]);
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  const trail = cfc.trail();
+  assert.equal(trail.length, 2);
+  assert.equal(trail[1].k, undefined);
+  assert.ok(!JSON.stringify(trail).includes(marker));
+  assert.deepEqual(faults, []);
 });

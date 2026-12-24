@@ -149,15 +149,36 @@ test('by default Windows\' own programs are not news: what DSH starting redraws,
   const { inbox, told, state, pass } = world([...DEFAULT_INBOX_IGNORE]);
   await inbox.look();
   // What she was told each time DSH started, and spent a turn looking for.
-  state.flashes = [flash('控制台窗口主机', 'conhost'), flash('远程桌面', 'msrdc'), flash('Windows 资源管理器', 'explorer'), flash('Microsoft Edge', 'msedge')];
+  state.flashes = [flash('控制台窗口主机', 'conhost'), flash('远程桌面', 'msrdc'), flash('Windows 资源管理器', 'explorer'), flash('dsh-cua-windows', 'dsh-cua-windows'), flash('niu', 'niu'), flash('PowerShell', 'powershell'), flash('Microsoft Edge', 'msedge')];
   state.notifications = [
     { id: 1, app: '安全和维护', appId: 'Windows.SystemToast.SecurityAndMaintenance', at: '2026-11-16T10:20:00.000Z', texts: ['请重启'] },
     { id: 2, app: 'Windows 安全中心', appId: 'Microsoft.Windows.SecHealthUI_cw5n1h2txyewy!SecHealthUI', at: '2026-11-16T10:20:00.000Z', texts: ['已扫描'] },
     { id: 3, app: '', appId: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App', at: '2026-11-16T10:21:00.000Z', texts: ['完成'] },
+    { id: 4, app: 'QQ音乐', appId: 'Tencent.QQMusic', at: '2026-11-16T10:21:00.000Z', texts: ['播放完毕'] },
   ];
   await inbox.look(); pass(10_000); await inbox.look();
   assert.equal(told.length, 1);
-  assert.deepEqual(told[0]!.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2, line.indexOf('：'))), ['Microsoft.WindowsTerminal', 'Microsoft Edge'], 'a program that only starts like a Windows one still counts');
+  assert.deepEqual(told[0]!.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2, line.indexOf('：'))), ['QQ音乐', 'Microsoft Edge']);
+});
+
+test('repeat flashes from the same window are deduped for 10 minutes, and 3+ programs get a count summary', async () => {
+  const { inbox, told, state, pass } = world();
+  await inbox.look();
+  state.flashes = [flash('Edge', 'msedge')];
+  await inbox.look(); pass(10_000); await inbox.look();
+  assert.equal(told.length, 1);
+
+  pass(5 * 60_000);
+  state.flashes = [flash('Edge', 'msedge')];
+  await inbox.look(); pass(10_000); await inbox.look();
+  assert.equal(told.length, 1, 'same window flash within 10 minutes is ignored');
+
+  pass(5 * 60_000);
+  state.flashes = [flash('Edge', 'msedge'), flash('Firefox', 'firefox'), flash('Mail', 'outlook')];
+  state.notifications = [posted(10, 'Mail', ['新邮件'])];
+  await inbox.look(); pass(10_000); await inbox.look();
+  assert.equal(told.length, 2);
+  assert.match(told[1]!, /^外面有动静（共 3 个程序、1 条通知，任务栏上看到的）/);
 });
 
 test('the console is offered the names in the words she got, newest first, until it stops (#61)', async () => {

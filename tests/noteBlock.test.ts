@@ -74,7 +74,7 @@ test('her newest notes fill the places the last 20 turns leave; with none, the b
 });
 
 test('a rebuilt memory block uses the two limits independently, including zero', async t => {
-  const limits = { notes: 1, turns: 1 };
+  const limits = { notes: 1, turns: 2 };
   const { file, open, say } = await world(t, limits);
   await writeFile(file, '- 2026-11-04 旧笔记\n- 2026-11-05 新笔记\n');
   const home = await open('home');
@@ -157,7 +157,7 @@ for (const scenario of ['partial-live', 'partial-restart', 'complete-restart', '
   assert.deepEqual(errors, []);
 });
 
-test('her alarm opens each turn as it actually is, replaced when it moves, and never archived', async t => {
+test('her alarm opens each turn as it actually is, appends updates without breaking prefix cache (#196), and is never archived', async t => {
   let snapshot: string | undefined = '【我的闹钟】\n下次提醒：2026-12-09 21:00\n留下的念头：回来看看有没有回信。';
   const { open, say, store, errors } = await world(t, 100, [], () => snapshot);
   const snapshots = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-alarm-state');
@@ -173,24 +173,24 @@ test('her alarm opens each turn as it actually is, replaced when it moves, and n
   const systemPromptsBefore = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
   snapshot = '【我的闹钟】\n下次提醒：2026-12-09 22:30\n留下的念头：回来看看有没有回信。';
   const moved = await say(home, user('那我晚点再回来'));
-  assert.equal(snapshots(moved).length, 1, 'the old snapshot is retired as the new one arrives');
-  assert.equal(textOf(snapshots(moved)[0]!), snapshot);
-  assert.doesNotMatch(JSON.stringify(moved.messages), /21:00/, 'only the newest state is in the request');
+  assert.deepEqual(moved.messages.slice(0, same.messages.length), same.messages, 'alarm update appends instead of replacing mid-history (#196)');
+  assert.equal(snapshots(moved).length, 2, 'the old snapshot stays in place and the new one appends');
+  assert.equal(textOf(snapshots(moved).at(-1)!), snapshot);
   const systemPromptsAfter = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length > 0).length;
-  assert.equal(systemPromptsAfter, systemPromptsBefore, 'retiring an alarm notice must not trigger a DSH 0.3 system prompt rebuild (#168)');
-  const retirements = home.session.snapshotEvents().flatMap(event => event.type === 'system/message' && event.data.message.content.length === 0 ? [event.data.message] : []);
-  assert.ok(retirements.length >= 1, 'retiring the old alarm snapshot writes an empty system node');
-  for (const message of retirements) {
-    assert.deepEqual((message.source as { sections?: unknown }).sections, [], 'retiring a user notice must carry sections: [] so DSH 0.3 does not rebuild the system prompt (#168)');
-  }
+  assert.equal(systemPromptsAfter, systemPromptsBefore, 'updating an alarm notice must not trigger a DSH 0.3 system prompt rebuild (#168)');
+  const retirements = home.session.snapshotEvents().filter(event => event.type === 'system/message' && event.data.message.content.length === 0);
+  assert.equal(retirements.length, 0, 'updating an alarm snapshot does not write an empty retirement node (#196)');
 
   const elsewhere = await say(await open('qq'), user('在群里说了句'));
-  assert.equal(textOf(snapshots(elsewhere)[0]!), snapshot, 'every world session reads the same state');
+  assert.equal(textOf(snapshots(elsewhere).at(-1)!), snapshot, 'every world session reads the same state');
 
   snapshot = undefined;
   const gone = await say(home, user('生活线停了'));
-  assert.equal(snapshots(gone).length, 0, 'a stopped life line leaves no stale state behind');
-  assert.doesNotMatch(JSON.stringify(gone.messages), /22:30/);
+  assert.deepEqual(gone.messages.slice(0, moved.messages.length), moved.messages, 'stopping life line appends withdrawal instead of replacing mid-history (#196)');
+  assert.equal(snapshots(gone).length, 3, 'a withdrawal notice is appended once when life line stops');
+  assert.match(textOf(snapshots(gone).at(-1)!), /生活线已停止/);
+  const stillGone = await say(home, user('还在吗'));
+  assert.equal(snapshots(stillGone).length, 3, 'withdrawal is not repeated while life line remains stopped');
 
   const archived = (await store.readPage({ limit: 50 })).records.map(record => record.content).join('\n');
   assert.match(archived, /在吗/);

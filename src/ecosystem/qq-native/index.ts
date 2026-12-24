@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
+import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
-import { createQqHome } from './home.ts';
+import { createQqHome, MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS, QQ_REPLY_TIMEOUT_MS } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
 import { createOutbox } from './outbox.ts';
@@ -174,6 +175,8 @@ export interface QqNativeConfig {
   contextMessages: number;
   /** 同一会话这几毫秒内说的话攒成一条再问她；0 = 一条一问。 */
   batchQuietMs: number;
+  /** 单轮回复等待超时（毫秒，1–60 分钟，默认 10 分钟）。 */
+  replyTimeoutMs?: number;
   /** 群里什么时候接话：mention 只接被叫到的（被 @ / 被引用她的消息 / 命中关键词），all 每句都接。 */
   groupTrigger: 'mention' | 'all';
   /** 每个群自己的规矩，键是群号；没写的群照 groupTrigger 走。 */
@@ -254,6 +257,8 @@ export interface QqNativeStatus {
   mutedUntil: string | null;
   /** 同一个人连发几句合成一次问的窗口（毫秒）。 */
   batchQuietMs: number;
+  /** 单轮回复等待超时（毫秒）。 */
+  replyTimeoutMs: number;
 }
 
 /** 传输层交给通道的那几件（默认是 onebot.js 的 createBridge，测试可以换掉）。 */
@@ -365,6 +370,7 @@ export function createQqNativeModule(deps: {
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
   });
   const presence = createQqPresence();
+  let lastSelfId = '';
   let lastGroupInput = -Infinity;
   const attached = new Map<Agent, () => void>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
@@ -374,6 +380,7 @@ export function createQqNativeModule(deps: {
     home: async identity => { const agent = await deps.home(identity); attach(agent); return agent; },
     inWorld: deps.inWorld,
     timeZone: deps.timeZone,
+    replyTimeoutMs: () => settings().replyTimeoutMs ?? QQ_REPLY_TIMEOUT_MS,
     logger: deps.logger,
   });
   const seen = recentIds(SEEN_LIMIT);
@@ -475,6 +482,27 @@ export function createQqNativeModule(deps: {
         presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
         return true;
       },
+      recordOutgoing: (kind, targetId, text, confirmed, context) => {
+        if (!context?.deferContext) return;
+        const c = settings();
+        const accountId = lastSelfId || '0';
+        const conversationName = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : undefined);
+        const identity = speakerIdentity({
+          channel: 'qq', accountId, conversationType: kind, conversationId: targetId,
+          speakerId: `qq:${accountId}`, ...(conversationName ? { conversationName } : {}),
+        });
+        const delivery = confirmed
+          ? { status: 'sent' as const, confirmed: 1, total: 1 }
+          : { status: 'uncertain' as const, confirmed: 0, total: 1 };
+        const target = chatLabel('qq', kind, conversationName ?? targetId);
+        context.deferContext(channelOutgoingMessage({
+          worldId: deps.worldId,
+          identity,
+          messages: [{ type: 'text', text }],
+          delivery,
+          note: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）`,
+        }));
+      },
       sendPoke: target => {
         if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
         return client.sendPoke(target);
@@ -570,7 +598,7 @@ export function createQqNativeModule(deps: {
   // 拨过的开关写在 stateFile 里，重载不丢；配置里那个是出厂默认。
   type Overrides = {
     autoReply?: boolean; bridge?: { port?: number }; mutedUntil?: string | null;
-    allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number;
+    allowPrivate?: string[]; allowGroups?: string[]; batchQuietMs?: number; replyTimeoutMs?: number;
     groupTrigger?: 'mention' | 'all'; groupTriggers?: Record<string, 'mention' | 'all'>;
     groupKeywords?: string[]; forwardOwn?: boolean; ownerAlwaysReply?: boolean; splitSentences?: boolean; aliases?: Record<string, string>;
     wsUrl?: string; accessToken?: string; ownerQQ?: string; clientPath?: string; webuiUrl?: string;
@@ -581,13 +609,14 @@ export function createQqNativeModule(deps: {
     const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
     const loaded = readJsonState(deps.stateFile, (value): value is Overrides => {
       if (!record(value)) return false;
-      const { mutedUntil, batchQuietMs, groupTrigger, groupTriggers, aliases, bridge } = value;
+      const { mutedUntil, batchQuietMs, replyTimeoutMs, groupTrigger, groupTriggers, aliases, bridge } = value;
       const validTrigger = (trigger: unknown) => trigger === 'mention' || trigger === 'all';
       return ['autoReply', 'forwardOwn', 'ownerAlwaysReply', 'splitSentences'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
         && ['wsUrl', 'accessToken', 'ownerQQ', 'clientPath', 'webuiUrl'].every(key => value[key] === undefined || typeof value[key] === 'string')
         && ['allowPrivate', 'allowGroups', 'groupKeywords'].every(key => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(item => typeof item === 'string')))
         && (mutedUntil == null || typeof mutedUntil === 'string')
         && (batchQuietMs === undefined || Number.isFinite(batchQuietMs))
+        && (replyTimeoutMs === undefined || (typeof replyTimeoutMs === 'number' && Number.isInteger(replyTimeoutMs) && replyTimeoutMs >= MIN_QQ_REPLY_TIMEOUT_MS && replyTimeoutMs <= MAX_QQ_REPLY_TIMEOUT_MS))
         && (groupTrigger === undefined || validTrigger(groupTrigger))
         && (groupTriggers === undefined || (record(groupTriggers) && Object.values(groupTriggers).every(validTrigger)))
         && (aliases === undefined || (record(aliases) && Object.values(aliases).every(alias => typeof alias === 'string')))
@@ -637,6 +666,7 @@ export function createQqNativeModule(deps: {
       ...(overrides.allowPrivate === undefined ? {} : { allowPrivate: overrides.allowPrivate }),
       ...(overrides.allowGroups === undefined ? {} : { allowGroups: overrides.allowGroups }),
       ...(overrides.batchQuietMs === undefined ? {} : { batchQuietMs: overrides.batchQuietMs }),
+      ...(overrides.replyTimeoutMs === undefined ? {} : { replyTimeoutMs: overrides.replyTimeoutMs }),
       ...(overrides.groupTriggers === undefined ? {} : { groupTriggers: overrides.groupTriggers }),
       ...(overrides.groupKeywords === undefined ? {} : { groupKeywords: overrides.groupKeywords }),
       ...(overrides.forwardOwn === undefined ? {} : { forwardOwn: overrides.forwardOwn }),
@@ -684,6 +714,10 @@ export function createQqNativeModule(deps: {
     ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
     restoreTtlMs: RESTORE_OUTBOX_TTL_MS,
     stillAllowed: canDeliver,
+    onPersistError: error => {
+      stats.lastError = `QQ 待发队列落盘失败，暂不重发（避免重复发送）：${errorText(error)}`;
+      deps.logger.warn(stats.lastError);
+    },
     dropped: (_item, reason, error) => {
       if (reason === 'error') {
         stats.failed += 1;
@@ -885,6 +919,7 @@ export function createQqNativeModule(deps: {
     if (!config.enabled) return;
     const messageId = message.messageId;
     const selfId = message.selfId;
+    if (selfId) lastSelfId = selfId;
     const userId = message.userId;
     // Her own words come back through the same socket; answering them would be talking to herself.
     if (!userId || userId === selfId) return;
@@ -1424,6 +1459,7 @@ export function createQqNativeModule(deps: {
       outbox: outbox.size,
       mutedUntil: mutedUntil(config),
       batchQuietMs: config.batchQuietMs,
+      replyTimeoutMs: config.replyTimeoutMs ?? QQ_REPLY_TIMEOUT_MS,
     };
   }
 
@@ -1672,6 +1708,7 @@ export function createQqNativeModule(deps: {
       if (patch.allowPrivate !== undefined) overrides.allowPrivate = patch.allowPrivate;
       if (patch.allowGroups !== undefined) overrides.allowGroups = patch.allowGroups;
       if (patch.batchQuietMs !== undefined) overrides.batchQuietMs = patch.batchQuietMs;
+      if (patch.replyTimeoutMs !== undefined) overrides.replyTimeoutMs = patch.replyTimeoutMs;
       if (patch.groupTrigger !== undefined) overrides.groupTrigger = patch.groupTrigger;
       // 整组换掉，不是逐个合：面板那边是把每个群的下拉一起交上来的，合进去的话，某个群被删掉的行会一直留着。
       // 给空对象就是全部回到全局默认。

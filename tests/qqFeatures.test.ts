@@ -2,7 +2,7 @@
 // the panel's whitelist, @全体, and her own words reaching the owner.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1139,12 +1139,16 @@ test('拆条不丢字：缩进、空格、空行原样接回去，条数有上�
   assert.equal(splitLongText(spaced).join(''), spaced, '空行和行尾空格都不许被吃掉');
 
   const huge = 'x'.repeat(MAX_MESSAGE_CHARS * 30);
-  const capped = splitLongText(huge);
-  assert.equal(capped.length, MAX_MESSAGE_CHUNKS, '再长也只拆到上限，不无限排队');
-  assert.equal(capped.join(''), huge, '最后一条兜住剩下的全部内容');
+  const splitAll = splitLongText(huge);
+  assert.equal(splitAll.length, 30, '默认按单条上限完整切完，不把超长余量硬塞进第 12 条 (#206)');
+  for (const chunk of splitAll) assert.ok(Array.from(chunk).length <= MAX_MESSAGE_CHARS);
+  assert.equal(splitAll.join(''), huge);
+  const capped = splitLongText(huge, MAX_MESSAGE_CHARS, MAX_MESSAGE_CHUNKS);
+  assert.equal(capped.length, MAX_MESSAGE_CHUNKS, '显式传入 maxChunks 时仍按调用方上限收尾');
+  assert.equal(capped.join(''), huge);
 });
 
-test('超长纯文本在 planReply 里拆成几条，带媒体的段不拆', () => {
+test('超长纯文本与超长带标记段在 planReply 里都按上限拆分，短图文不拆 (#206)', () => {
   const long = Array.from({ length: 80 }, (_, i) => `第${i}段：这一句用来把长度顶上去，句末有标点。`).join('\n');
   const plan = planReply(long);
   assert.ok(plan.messages.length > 1);
@@ -1153,7 +1157,27 @@ test('超长纯文本在 planReply 里拆成几条，带媒体的段不拆', () 
 
   const mixed = `[[img:C:/a.png]]\n\n${'很长的字'.repeat(800)}`;
   const withMedia = planReply(mixed);
-  assert.equal(withMedia.messages.filter(message => Array.isArray(message)).length, 1, '图片那条原样保留，不拆开');
+  assert.equal(withMedia.messages.filter(message => Array.isArray(message)).length, 1, '短图文原样保留，不拆开');
+
+  const textLen = (message: string | QqPart[]) => typeof message === 'string'
+    ? Array.from(message).length
+    : message.reduce((sum, part) => sum + (part.type === 'text' ? Array.from(part.text).length : 0), 0);
+
+  const longFace = planReply(`[[quote]]${'字'.repeat(2000)}[[face:1]]`);
+  assert.equal(longFace.messages.length, 2);
+  for (const message of longFace.messages) assert.ok(textLen(message) <= MAX_MESSAGE_CHARS);
+  assert.deepEqual((longFace.messages[0] as QqPart[])[0], { type: 'reply', id: '' }, '[[quote]] 仍只挂第一条');
+  assert.ok(!(longFace.messages[1] as QqPart[]).some(part => part.type === 'reply'));
+  assert.ok((longFace.messages[1] as QqPart[]).some(part => part.type === 'face' && part.id === '1'));
+
+  const splitAroundFace = planReply(`${'甲'.repeat(1000)}[[face:2]]${'乙'.repeat(1000)}`);
+  assert.equal(splitAroundFace.messages.length, 2);
+  for (const message of splitAroundFace.messages) assert.ok(textLen(message) <= MAX_MESSAGE_CHARS);
+
+  const manyLongSentences = Array.from({ length: 18 }, (_, i) => `第${i}条：${'句'.repeat(400)}。`).join('');
+  const sentencePlan = planReply(manyLongSentences, { splitSentences: true });
+  assert.ok(sentencePlan.messages.length > MAX_MESSAGE_CHUNKS);
+  for (const message of sentencePlan.messages) assert.ok(textLen(message) <= MAX_MESSAGE_CHARS);
 });
 
 test('本地图片发成 base64://：中文目录可用，远程地址与读不到的路径保持原样', async t => {
@@ -1377,4 +1401,44 @@ test('a poke notice is not an automatic quote target even when it supplies an id
   qq.transport.notice('poke', { userId: '100', targetId: '9', selfId: '9', time: 4, messageId: 'notice-1' });
   await until(() => qq.transport.sent.length === 1, 'reply without notice quote');
   assert.deepEqual(qq.transport.sent[0]!.parts, [{ type: 'text', text: '在呀' }]);
+});
+
+test('a persisted QQ retry waits for a durable dequeue and reports the failure once (#205)', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const dir = mkdtempSync(join(tmpdir(), 'qq-outbox-durable-dequeue-'));
+  const file = join(dir, 'outbox.json'), backup = join(dir, 'old.json');
+  const delivered: string[] = [];
+  let offline = true, persistErrors = 0;
+  const outbox = createOutbox<string>({
+    file, intervalMs: 100,
+    send: async item => {
+      if (offline) throw new Error('transport offline');
+      delivered.push(item);
+    },
+    onPersistError: () => { persistErrors += 1; },
+    dropped: () => assert.fail('a transient persistence error must not drop the message'),
+  });
+  t.after(() => { outbox.stop(); rmSync(dir, { recursive: true, force: true }); });
+  outbox.start();
+  assert.equal(await outbox.send('queued'), false);
+  assert.equal(outbox.size, 1);
+
+  renameSync(file, backup);
+  mkdirSync(file);
+  offline = false;
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  assert.deepEqual(delivered, [], 'do not send while the stale on-disk record can be restored');
+  assert.equal(outbox.size, 1);
+  assert.equal(persistErrors, 1, 'report the failure once per streak');
+
+  rmSync(file, { recursive: true });
+  renameSync(backup, file);
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  assert.deepEqual(delivered, ['queued']);
+  assert.equal(outbox.size, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), []);
 });

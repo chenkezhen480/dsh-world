@@ -5,7 +5,7 @@ import { abortable } from './abortable.ts';
 import { conversationRecordId, extractConversationRecords, isOrdinarySession } from './archive.ts';
 import type { ArchiveStore } from './store.ts';
 import type { WorldConfig } from './types.ts';
-import { wechatDeliveryPatch } from './channelDelivery.ts';
+import { channelDeliveryPatch, deliveryOf } from './channelDelivery.ts';
 import { errorText, Faults } from './faults.ts';
 
 const pageSize = 128;
@@ -89,8 +89,8 @@ export function createSourceArchive(ctx: Context, config: WorldConfig, store: Ar
         if (store.delivery(id)) event = { ...event, data: { ...event.data, source: { ...event.data.source, worldId: config.worldId } } };
       }
       return extractConversationRecords(event, { ...config, header: source.header, inheritedEventCount: source.inheritedEventCount, turn, ...(turnFlags === 1 ? { reviewOnlyTurn: true } : {}) }).map(record => {
-        const delivery = record.wechatDelivery ? store.delivery(record.recordId) : undefined;
-        return delivery ? { ...record, ...wechatDeliveryPatch(record, delivery) } : record;
+        const delivery = deliveryOf(record) ? store.delivery(record.recordId) : undefined;
+        return delivery ? { ...record, ...channelDeliveryPatch(record, delivery) } : record;
       });
     });
     return { records, turn, turnFlags };

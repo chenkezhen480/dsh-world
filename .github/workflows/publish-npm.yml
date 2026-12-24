@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: chenkezhen480/VA-CFC
-          ref: 3b366126fd2028e1554b01000be11e5cf5080630
+          ref: 290e1e37a54dca6d899f188f3f846655cead5a0a
           path: .external/VA-CFC
           persist-credentials: false
 

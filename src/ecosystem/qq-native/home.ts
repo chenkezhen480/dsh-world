@@ -10,6 +10,8 @@ import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 
 /** A first turn also gets snapshots, the skill catalog, her persona and recall, and often runs past three minutes. */
 export const QQ_REPLY_TIMEOUT_MS = 10 * 60_000;
+export const MIN_QQ_REPLY_TIMEOUT_MS = 60_000;
+export const MAX_QQ_REPLY_TIMEOUT_MS = 60 * 60_000;
 
 const NUDGE_TEXT = '【刚才这一轮没有说出要发到 QQ 的话（只有思考，或只剩复述的记录、工具标签）】对方还在等，直接说出你的回复；若已通过工具发完（如图片/文件）或本轮确定不发文字，请只回复 [[silent]]。';
 
@@ -17,8 +19,8 @@ const NUDGE_TEXT = '【刚才这一轮没有说出要发到 QQ 的话（只有�
  * One home, serialized QQ requests; each caller receives only its own final answer. The same shape as the WeChat
  * home, except that QQ has no outbox: the caller sends the answer straight back.
  */
-export function createQqHome(deps: { ctx: Context; worldId?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; timeZone?: string | undefined; logger?: { warn(...args: unknown[]): void } }) {
-  const queue = createChannelQueue('QQ', { limit: 16, timeoutMs: QQ_REPLY_TIMEOUT_MS, timers: deps.timers });
+export function createQqHome(deps: { ctx: Context; worldId?: string; home(identity: SpeakerIdentity): Promise<Agent>; inWorld?: InWorld; timers?: LifeTimers; timeZone?: string | undefined; replyTimeoutMs?: () => number; logger?: { warn(...args: unknown[]): void } }) {
+  const queue = createChannelQueue('QQ', { limit: 16, timeoutMs: deps.replyTimeoutMs ?? QQ_REPLY_TIMEOUT_MS, timers: deps.timers });
   const replyTargets = new WeakMap<Agent, string>();
 
   async function askReply(agent: Agent, target: string, words: UserMessage, cancelled: Promise<never>, recall?: UserMessage, steps?: string[]) {

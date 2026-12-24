@@ -212,7 +212,8 @@ export function createPackageInstaller(deps: { name: string; label: string; rang
         return false;
       }
       if (declared) {
-        const result = await host.runProfilePnpm(context, ['remove', deps.name, '--ignore-scripts'], options);
+        // pnpm 11 rejects --ignore-scripts on `remove`; the --config. form works on both pnpm 10 and 11.
+        const result = await host.runProfilePnpm(context, ['remove', deps.name, '--config.ignore-scripts=true'], options);
         deps.signal.throwIfAborted();
         if (result.timedOut || result.incompatible?.length || result.exitCode !== 0) {
           throw new Error(result.output || `${deps.label}${tail}卸载失败，请稍后重试`);

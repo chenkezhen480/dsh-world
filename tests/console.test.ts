@@ -461,11 +461,14 @@ test('the memory card reports what the next block holds with either allocation, 
     names: () => ({ companion: '小鱼', partner: '伙伴' }), life: () => undefined, diaryDir: 'Z:/no/such/dir', running: () => true, dailyBudget: () => undefined, memoryBlock: () => setting, faults: () => [],
     notes: { file: 'C:/w/room/note.md', lines: () => lines(), add: async () => ({ count: 0, time: '' }) },
   });
-  const readMemory = async () => (await src.snapshot() as { memory: { notes: unknown; block: unknown; windowTurns: number; retiredNotes: number } }).memory;
+  const readMemory = async () => (await src.snapshot() as { memory: { notes: unknown; block: unknown; windowTurns: number; retiredNotes: number; chatChars?: number; catalogChars?: number; notesChars?: number } }).memory;
   const memory = await readMemory();
   assert.deepEqual(memory.notes, { file: 'C:/w/room/note.md', inBlock: 40 }, '60 places keep 20 turns, so 40 of her 50 notes');
   assert.deepEqual(memory.block, { limits: { notes: 40, turns: 20 }, maxNotes: 80, custom: false });
   assert.equal(memory.retiredNotes, 7);
+  assert.equal(memory.chatChars, 0);
+  assert.equal(memory.catalogChars, 0);
+  assert.ok((memory.notesChars ?? 0) > 0, 'reports note section character count (#200)');
   setting = { notes: 10, turns: 5 };
   src.invalidate();
   const custom = await readMemory();
@@ -491,15 +494,15 @@ test('snapshot workspace permissions follow the host catalog and refresh after i
   assert.equal((await src.snapshot() as { workspace: { defaultPermission: string } }).workspace.defaultPermission, 'workspace-write');
 });
 
-test('the memory window is kept in world.json, defaults to 50 notes and 50 turns and preserves legacy totals', t => {
+test('the memory window is kept in world.json, defaults to 50 notes and 100 messages and preserves legacy totals', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const power = createWorldSwitch(dir);
   assert.equal(power.memoryTurns(), DEFAULT_MEMORY_TURNS);
-  assert.deepEqual(power.memoryBlock(), { notes: 50, turns: 50 });
+  assert.deepEqual(power.memoryBlock(), { notes: 50, turns: 100 });
   power.setMemoryTurns(60);
   assert.equal(createWorldSwitch(dir).memoryTurns(), 60);
   power.setMemoryTurns(undefined);
-  assert.equal(createWorldSwitch(dir).memoryTurns(), 100);
+  assert.equal(createWorldSwitch(dir).memoryTurns(), 150);
   assert.equal('memoryTurns' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false, 'the default is not written out');
   // A count someone chose stays theirs when the default moves (it was 200 before 0.8.6).
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 200 }));
@@ -521,7 +524,7 @@ test('saving memory block limits persists the pair and rejects partial or out-of
   assert.deepEqual(reopened.memoryBlock(), { notes: 0, turns: 36 });
   assert.equal(reopened.coldHours(), 12);
   assert.equal((await save(null)).status, 200);
-  assert.deepEqual(createWorldSwitch(dir).memoryBlock(), { notes: 50, turns: 50 });
+  assert.deepEqual(createWorldSwitch(dir).memoryBlock(), { notes: 50, turns: 100 });
   assert.equal(createWorldSwitch(dir).coldHours(), 12);
 });
 
@@ -785,7 +788,7 @@ test('turning on desktop use in a new world leaves the independent inbox off aft
 });
 
 test('the cottage view reads only the running world and never reuses a cached home target', async () => {
-  let home = 'old-home', running = true;
+  let home = 'old-home', running = true, headerEntries = { cottage: true, memory: true };
   const src = consoleSources({
     ctx: { agents: new Map([['new-home', { status: 'idle' }]]) },
     config: { worldId: 'fish' },
@@ -793,6 +796,7 @@ test('the cottage view reads only the running world and never reuses a cached ho
     archive: {},
     life: () => ({ snapshot: () => ({ homeSessionId: home }) }),
     diaryDir: '/not-needed', running: () => running,
+    headerEntries: () => headerEntries,
     room: () => ({ current: true, life: { privateDetails: 'not needed' } }),
   } as unknown as Parameters<typeof consoleSources>[0]);
   const prefix = '/dsh-world/worlds/fish';
@@ -800,9 +804,10 @@ test('the cottage view reads only the running world and never reuses a cached ho
   const getView = (url = prefix + '/console/cottage-view', method = 'GET') => handleConsole(prefix, src, actions, { url, method, write: true });
   assert.equal(((await getView()).body as { homeSessionId: unknown }).homeSessionId, 'old-home');
   home = 'new-home';
-  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: true, homeSessionId: 'new-home', status: 'idle', roomReady: true } });
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: true, homeSessionId: 'new-home', status: 'idle', roomReady: true, headerEntries: { cottage: true, memory: true } } });
+  headerEntries = { cottage: true, memory: false };
   running = false;
-  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: false, homeSessionId: null, status: 'cold', roomReady: true } });
+  assert.deepEqual(await getView(), { status: 200, body: { name: '鱼', running: false, homeSessionId: null, status: 'cold', roomReady: true, headerEntries: { cottage: true, memory: false } } });
   assert.equal((await getView(prefix + '/console/cottage-view', 'POST')).status, 404);
   assert.equal((await getView('/dsh-world/worlds/another/console/cottage-view')).status, 404);
   assert.deepEqual(calls, []);
@@ -911,4 +916,38 @@ test('POST /console/bridge validates port 0..65535 and POST /console/bridge/line
   assert.equal((await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: false })).status, 403);
   const okLine = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: true });
   assert.deepEqual(okLine, { status: 200, body: { line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210' } });
+});
+
+test('cfc trail is a read-only GET that lists the mood path', async () => {
+  const points = [{ t: '2026-12-21T10:00:00+09:00', v: .1, a: -.2 }, { t: '2026-12-21T10:01:00+09:00', v: .3, a: .1, k: 'chat' as const }];
+  const reply = await get('/dsh-world/worlds/fish/console/cfc/trail', { ...fakeActions().actions, cfcTrail: () => points });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.body, { points });
+  assert.equal((await get('/dsh-world/worlds/fish/console/cfc/trail')).status, 404);
+});
+
+test('appearance header entry switches default on, validate writes, and survive a restart (#191)', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-world-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const power = createWorldSwitch(dir);
+  assert.deepEqual(power.headerEntries(), { cottage: true, memory: true });
+  power.setHeaderEntries({ memory: false });
+  assert.deepEqual(createWorldSwitch(dir).headerEntries(), { cottage: true, memory: false });
+  power.setHeaderEntries({ cottage: false });
+  assert.deepEqual(createWorldSwitch(dir).headerEntries(), { cottage: false, memory: false });
+  power.setHeaderEntries({ cottage: true, memory: true });
+  assert.deepEqual(createWorldSwitch(dir).headerEntries(), { cottage: true, memory: true });
+
+  const prefix = '/dsh-world/worlds/fish';
+  const actions: ConsoleActions = { ...fakeActions().actions, setHeaderEntries: patch => power.setHeaderEntries(patch) };
+  const post = (body: Record<string, unknown>, write = true) =>
+    handleConsole(prefix, sources, actions, { method: 'POST', url: `${prefix}/console/appearance`, write, body });
+  assert.equal((await post({ memory: false }, false)).status, 403);
+  assert.equal((await post({})).status, 400);
+  assert.equal((await post({ memory: 'no' })).status, 400);
+  assert.equal((await post({ other: true })).status, 400);
+  const res = await post({ memory: false });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { cottage: true, memory: false });
+  assert.equal((await handleConsole(prefix, sources, fakeActions().actions, { method: 'POST', url: `${prefix}/console/appearance`, write: true, body: { memory: false } })).status, 404);
 });

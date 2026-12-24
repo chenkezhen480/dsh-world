@@ -27,10 +27,11 @@ export function cfcRouteKey(provider?: string, model?: string): string | undefin
   return p && m ? `${p}/${m}` : undefined;
 }
 
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
+interface HeaderEntries { cottage: boolean; memory: boolean }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; headerEntries?: Partial<HeaderEntries>; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
-export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
+export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 100 });
 export const DEFAULT_MEMORY_TURNS = DEFAULT_MEMORY_BLOCK.notes + DEFAULT_MEMORY_BLOCK.turns;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
 export const DEFAULT_COLD_HOURS = 24, MAX_COLD_HOURS = 720;
@@ -43,7 +44,7 @@ export const DEFAULT_WECHAT_BUFFER_SECONDS = 3, MAX_WECHAT_BUFFER_SECONDS = 30;
  * button does, and she spent a turn each time looking for a button that was not there; Windows' own notifications are
  * about the machine. Named by executable or notification id, so they hold in every display language.
  */
-export const DEFAULT_INBOX_IGNORE: readonly string[] = ['conhost', 'OpenConsole', 'msrdc', 'mstsc', 'explorer', 'Windows.SystemToast', 'Microsoft.Windows'];
+export const DEFAULT_INBOX_IGNORE: readonly string[] = ['conhost', 'OpenConsole', 'powershell', 'pwsh', 'cmd', 'WindowsTerminal', 'Microsoft.WindowsTerminal', 'niu', 'msrdc', 'mstsc', 'explorer', 'dsh-*', 'Windows.SystemToast', 'Microsoft.Windows'];
 export const MAX_INBOX_NAMES = 50, MAX_INBOX_NAME = 100;
 
 /**
@@ -70,6 +71,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
     ...(stored?.autoRecall === false ? { autoRecall: false } : {}),
+    ...(parseHeaderEntries(stored?.headerEntries) ? { headerEntries: parseHeaderEntries(stored?.headerEntries) } : {}),
     ...(validMaxChars(stored?.selfMaxChars) ? { selfMaxChars: stored.selfMaxChars } : {}),
     ...(validMaxChars(stored?.wikiCatalogMaxChars) ? { wikiCatalogMaxChars: stored.wikiCatalogMaxChars } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
@@ -203,6 +205,24 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       const { autoRecall: _old, ...rest } = settings;
       save(on ? rest : { ...rest, autoRecall: false });
     },
+    /** Visibility of the top conversation header shortcuts (both default on; #191). */
+    headerEntries: (): HeaderEntries => ({
+      cottage: settings.headerEntries?.cottage !== false,
+      memory: settings.headerEntries?.memory !== false,
+    }),
+    setHeaderEntries(patch: Partial<HeaderEntries>): HeaderEntries {
+      const { headerEntries: old, ...rest } = settings;
+      const next: HeaderEntries = {
+        cottage: patch.cottage ?? old?.cottage !== false,
+        memory: patch.memory ?? old?.memory !== false,
+      };
+      const stored: Partial<HeaderEntries> = {
+        ...(next.cottage ? {} : { cottage: false }),
+        ...(next.memory ? {} : { memory: false }),
+      };
+      save(Object.keys(stored).length ? { ...rest, headerEntries: stored } : rest);
+      return next;
+    },
     selfMaxChars: () => settings.selfMaxChars ?? configured.selfMaxChars ?? DEFAULT_SELF_MAX_CHARS,
     setSelfMaxChars(maxChars: number): number {
       save({ ...settings, selfMaxChars: maxChars });
@@ -319,6 +339,14 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       return cfcSettings();
     },
   };
+}
+function parseHeaderEntries(raw: unknown): Partial<HeaderEntries> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const candidate = raw as Record<string, unknown>;
+  const result: Partial<HeaderEntries> = {};
+  if (candidate.cottage === false) result.cottage = false;
+  if (candidate.memory === false) result.memory = false;
+  return Object.keys(result).length ? result : undefined;
 }
 function parseStoredCfc(raw: unknown): WorldSettings['cfc'] | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;

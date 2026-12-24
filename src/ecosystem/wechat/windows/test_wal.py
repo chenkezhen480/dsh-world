@@ -44,7 +44,7 @@ class WalTest(unittest.TestCase):
             def _decrypt_file(self, source, destination, _):
                 shutil.copyfile(source, destination)
 
-        process = SimpleNamespace(pid=123, create_time=lambda: 1)
+        process = SimpleNamespace(pid=123, create_time=lambda: 1, name=lambda: 'Weixin.exe')
         self.enterContext(patch('wechatauto.db.WeChatDB', Database))
         self.enterContext(patch('native.findAccountProcess', return_value=process))
         self.enterContext(patch('native.checkAccountProcess'))

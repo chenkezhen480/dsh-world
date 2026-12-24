@@ -29,7 +29,7 @@ import { isWeather, WEATHERS } from './cottage/life.ts';
 import { createBalcony, type Balcony } from './ecosystem/bridge/balcony.ts';
 import { createBridge, type Bridge } from './ecosystem/bridge/bridge.ts';
 import { bridgeRoute, compactRoute } from './ecosystem/bridge/route.ts';
-import { createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, type OfficialCuaState } from './ecosystem/computer/cua.ts';
+import { createOfficialCua, cuaToolRefusal, isCuaPtcModeReminder, isExternalChannelTurn, type OfficialCuaState } from './ecosystem/computer/cua.ts';
 import { localCuaGuidance } from './ecosystem/computer/cuaGuidance.ts';
 import { createComputerModule, foregroundSupported, moduleLimits, type ComputerModule } from './ecosystem/computer/index.ts';
 import { inboxUnavailable, startInbox } from './ecosystem/inbox/index.ts';
@@ -71,6 +71,7 @@ export const Config = z.object({
     splitSentences: z.boolean().default(false).description('QQ 回复按句末标点拆成多条短消息发送（上限 12 条）'),
     contextMessages: z.number().default(6),
     batchQuietMs: z.number().default(10_000),
+    replyTimeoutMs: z.number().default(10 * 60_000).description('QQ 单轮回复超时时间（毫秒，1–60 分钟，默认 10 分钟）'),
     groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
     groupTriggers: z.dict(z.union([z.const('mention').description('只接被叫到的'), z.const('all').description('每句都接')])).default({}),
     groupKeywords: z.array(z.string()).default([]),
@@ -133,6 +134,8 @@ export function apply(ctx: Context, config: Config): void {
       };
       const allowOfficialCua = (agent: Agent): boolean =>
         lifeRunning() && core.isHome(agent.id) && core.power.desktopEnabled() && officialCua.ready() && !foregroundActive();
+      const externalChannel = (agent: Agent): boolean =>
+        core.store.channelType(agent.id) !== undefined || isExternalChannelTurn(agent.session);
       return {
         partnerAccounts() {
           const owner = qqOwner();
@@ -142,10 +145,12 @@ export function apply(ctx: Context, config: Config): void {
           ];
         },
         extraPrompt: agent => allowOfficialCua(agent) ? localCuaGuidance(agent) : undefined,
-        suppressStepMessage: (agent, message) => isCuaPtcModeReminder(message) && !allowOfficialCua(agent),
+        suppressStepMessage: (agent, message) =>
+          isCuaPtcModeReminder(message) && (externalChannel(agent) || (core.isHome(agent.id) && !allowOfficialCua(agent))),
         toolGuard: ({ name, agent }) => cuaToolRefusal({
           name,
           isHome: lifeRunning() && agent !== undefined && core.isHome(agent.id),
+          externalChannel: agent !== undefined && externalChannel(agent),
           desktopEnabled: core.power.desktopEnabled(),
           officialState: officialCua.state(),
           foregroundActive: foregroundActive(),
@@ -314,7 +319,7 @@ export function apply(ctx: Context, config: Config): void {
             config: () => ({
               enabled: power.qqEnabled(), wsUrl: q.wsUrl ?? 'ws://127.0.0.1:3003', accessToken: q.accessToken ?? '',
               allowPrivate: q.allowPrivate ?? [], ownerQQ: q.ownerQQ ?? '', allowGroups: q.allowGroups ?? [],
-              autoReply: q.autoReply ?? true, contextMessages: q.contextMessages ?? 6, batchQuietMs: q.batchQuietMs ?? 10_000,
+              autoReply: q.autoReply ?? true, contextMessages: q.contextMessages ?? 6, batchQuietMs: q.batchQuietMs ?? 10_000, replyTimeoutMs: q.replyTimeoutMs ?? 10 * 60_000,
               groupTrigger: q.groupTrigger ?? 'mention', groupTriggers: q.groupTriggers ?? {}, groupKeywords: q.groupKeywords ?? [],
               mutedUntil: q.mutedUntil ?? '', forwardOwn: q.forwardOwn ?? true, ownerAlwaysReply: q.ownerAlwaysReply ?? false, splitSentences: q.splitSentences ?? false, aliases: q.aliases ?? {},
               bindHomeSession: q.bindHomeSession ?? 'owner',

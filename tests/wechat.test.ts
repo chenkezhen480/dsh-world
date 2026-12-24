@@ -480,6 +480,36 @@ test('in her home a request ends once she has the words, so a second message is 
   assert.match(JSON.stringify(requests[2]!.messages), /还在玩吗/);
 });
 
+test('in her home an image-only WeChat message also reaches her at the next step of what she is doing', async t => {
+  let release!: () => void, entered!: () => void, step = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const busy = new Promise<void>(resolve => { entered = resolve; });
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => (async function* (): AsyncIterable<StreamChunk> {
+    requests.push(request);
+    if (step++) { yield* textResponse('看到了'); return; }
+    const call = { type: 'tool-call' as const, id: ToolCallId('work-img'), name: 'long_work', arguments: '{}' };
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+    yield { type: 'tool-call-delta', index: 0, id: call.id, name: call.name, argumentsDelta: call.arguments };
+    yield { type: 'block-end', index: 0, block: call };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  })());
+  cleanup.push(ctx.tools.register(defineTool({ name: 'long_work', description: 'test', parameters: {}, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => { entered(); await gate; return 'done'; } })));
+  const home = (await ctx.agents.create({ sessionId: SessionId('home-img'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const channel = createWechatHome({ ctx, home: async () => home, midTurn: () => true }); cleanup.push(channel.stop);
+  home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '去忙一件长的事' }] }));
+  await busy;
+  const partner = { ...identity, conversationType: 'private' as const, conversationId: 'wxid_partner' };
+  const media = [{ id: '1', identity: partner, text: '【微信图片】', occurredAt: '2026-12-24T07:00:00Z' }];
+  const reply = channel.ask('', partner, [], media);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release();
+  assert.equal((await reply).text, '');
+  await home.whenIdle();
+  assert.equal(home.session.snapshotEvents().filter(event => event.type === 'turn/end').length, 1, 'steered into the active turn');
+  assert.match(JSON.stringify(requests[1]!.messages), /收到微信图片/);
+});
+
 test('a request ends once she has the words: her turn being cut in on, or cancelled, afterwards does not fail it (a sticker held the chat)', async t => {
   const partner = { channel: 'wechat', accountId: 'wxid_bot', conversationType: 'private' as const, conversationId: 'wxid_partner', speakerId: 'wechat:wxid_partner', speakerName: '伙伴' };
   for (const after of ['cut in', 'cancelled'] as const) {

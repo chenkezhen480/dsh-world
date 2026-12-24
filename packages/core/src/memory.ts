@@ -8,6 +8,7 @@ import { errorText } from './faults.ts';
 import { bestMatch, matchingLines, queryTerms, sections, wikiMatchingLines, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
 import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
 import { recentDiaryCatalog } from './diaryMemory.ts';
+import { formatLocalTime } from './timeContext.ts';
 
 export { MEMORY_KINDS, MemoryError } from './memoryStore.ts';
 export { readStable } from './memoryFiles.ts';
@@ -22,8 +23,12 @@ export interface MemoryTextItem extends MemoryItemMeta {
   nextOffset?: number;
   totalChars?: number;
 }
+export type EmptyFindReason = 'beforeEarliest' | 'emptyWindow' | 'noMatch';
 export interface MemoryPage<Item = MemoryItem> {
   items: Item[]; remaining: number; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'scan'; elapsedMs: number };
+  /** Set only on empty non-feeling searches to distinguish missing archive history from literal misses. */
+  emptyReason?: EmptyFindReason;
+  earliest?: string;
 }
 export interface MemoryContent {
   ref: string; sourceId: string; kind: MemoryKind; version: string; title: string; time: string; timeBasis: ReadResult['timeBasis']; current: boolean;
@@ -325,11 +330,34 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     for (const { item } of page) if (item.kind === 'conversation' && item.origin?.sessionId && !canSee(item.origin.sessionId)) throw new MemoryError('scopeChanged', '查询期间可读范围变了，请重新查询');
     const remaining = Math.max(0, total - offset - page.length);
     if (store.snapshot().revisions !== revisions) throw new MemoryError('cursorExpired', '查询期间资料已经变化，请重新查询（cursorExpired）');
+    let emptyMeta: { emptyReason?: EmptyFindReason; earliest?: string } = {};
+    if (!page.length && !params.feeling && !params.linkedTo && !params.turnId && !params.cursor) {
+      const chatEarliest = asksForChat(params) ? store.earliest(sessions) : undefined;
+      const docEarliest = all.reduce<number | undefined>((min, doc) => {
+        if (params.kinds?.length && !params.kinds.includes(doc.kind)) return min;
+        return min === undefined || doc.timeMs < min ? doc.timeMs : min;
+      }, undefined);
+      const earliestMs = chatEarliest === undefined ? docEarliest
+        : docEarliest === undefined ? chatEarliest
+          : Math.min(chatEarliest, docEarliest);
+      const earliestDay = earliestMs === undefined ? undefined : formatLocalTime(new Date(earliestMs), timeZone).slice(0, 10);
+      if (params.toMs !== undefined && earliestMs !== undefined && params.toMs <= earliestMs) {
+        emptyMeta = { emptyReason: 'beforeEarliest', ...(earliestDay ? { earliest: earliestDay } : {}) };
+      } else if (params.query) {
+        const { query: _q, terms: _t, ...windowParams } = params;
+        const anyChat = asksForChat(windowParams) && store.has(windowParams, sessions);
+        const anyDoc = !params.role && all.some(doc => accepts(authorCandidate(doc, windowParams), windowParams));
+        emptyMeta = anyChat || anyDoc ? { emptyReason: 'noMatch' } : { emptyReason: 'emptyWindow' };
+      } else {
+        emptyMeta = { emptyReason: 'emptyWindow' };
+      }
+    }
     return {
       items: page.map(candidate => withRelations(project(candidate, params), all)),
       remaining,
       ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions, files, offset: offset + page.length }) } : {}),
       coverage: status(), search: { method: params.query || params.feeling ? 'scan' : 'browse', elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
+      ...emptyMeta,
     };
   }
 

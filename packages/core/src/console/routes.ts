@@ -1,4 +1,5 @@
 import type { DreamFeedback } from '../cfc/dream.ts';
+import type { TrailPoint } from '../cfc/trail.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
@@ -25,7 +26,7 @@ export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
-  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean };
+  cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean; headerEntries?: { cottage: boolean; memory: boolean } };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
   diaryDates(before?: string): DiaryDatePage;
@@ -47,6 +48,7 @@ export interface ConsoleActions {
   cfcClue?(ref: string, expiresMinutes: number): boolean;
   cfcRollback?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall' | 'expression'; deliveredAt: string }[];
+  cfcTrail?(): TrailPoint[];
   cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
   cfcClearQuarantine?(id?: string): number;
   /** Run one action after the home goes idle, or return a refusal. */
@@ -69,6 +71,8 @@ export interface ConsoleActions {
   setColdHours(hours: number | undefined): void;
   /** Whether automatic first-step memory lookup on trigger keywords runs (on unless turned off). */
   setAutoRecall?(on: boolean): void;
+  /** Visibility toggles for the top conversation header entries (`小屋` / `记忆`). */
+  setHeaderEntries?(patch: { cottage?: boolean; memory?: boolean }): { cottage: boolean; memory: boolean };
   setArchiveScope(scope: MemoryArchiveScope): boolean;
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
@@ -253,7 +257,7 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/memory-block': {
       const limits = body?.limits;
-      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文轮数须为非负整数`);
+      if (limits !== null && !validMemoryBlockLimits(limits)) return bad(`笔记条数须为 0 到 ${NOTE_LINES} 的整数，原文条数须为非负整数`);
       actions.setMemoryBlock(limits ?? undefined);
       return ok();
     }
@@ -313,6 +317,15 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (!actions.restartWechatAdapter) return { status: 404, body: { error: '微信扩展未启用' } };
       return await actions.restartWechatAdapter() ? ok() : bad('适配器不是由插件管理的，请在配置里写 wechatAdapter');
     }
+    case '/console/appearance': {
+      if (!actions.setHeaderEntries) return { status: 404, body: { error: 'not found' } };
+      const keys = Object.keys(body ?? {});
+      if (!keys.length || keys.some(key => key !== 'cottage' && key !== 'memory')) return bad('appearance 只能设置 cottage 或 memory');
+      const { cottage, memory } = body ?? {};
+      if (!optionalFlag(cottage) || !optionalFlag(memory)) return bad('入口显示开关必须是 true 或 false');
+      const patch = { ...(cottage === undefined ? {} : { cottage }), ...(memory === undefined ? {} : { memory }) };
+      return ok(actions.setHeaderEntries(patch));
+    }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');
       return ok({ ok: true, restartRequired: actions.setArchiveScope(body.scope) });
@@ -359,6 +372,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
+    case '/console/cfc/trail': return actions.cfcTrail ? ok({ points: actions.cfcTrail() }) : { status: 404, body: { error: 'VA-CfC 不可用' } };
     case '/console/cfc/feedback': return actions.cfcFeedbackTargets && (!actions.cfcActive || actions.cfcActive().dream)
       ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };

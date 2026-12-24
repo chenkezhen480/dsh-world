@@ -5,12 +5,14 @@ import faulthandler
 from http.client import IncompleteRead
 from math import ceil
 import json
+import os
 import re
 import sqlite3
 import sys
 import time
+from time import monotonic as _monotonic
 from concurrent.futures import Future
-from threading import Thread
+from threading import Event, Thread
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
@@ -42,6 +44,7 @@ CONTROL_TIMEOUT_SECONDS = 5
 REPLY_TIMEOUT_SECONDS = 190
 RECONNECT_LOG_INTERVAL_SECONDS = 30
 OPERATION_STALL_SECONDS = 300
+LOOP_STALL_SECONDS = 300
 # Exit code for "a person must check WeChat and run acknowledge"; the plugin stops restarting the adapter on it.
 EXIT_NEEDS_HUMAN = 2
 # Exit code for "the native bridge must be built again"; the plugin builds it and starts the adapter again.
@@ -65,6 +68,45 @@ def restartIfOperationStalls():
         yield
     finally:
         faulthandler.cancel_dump_traceback_later()
+
+
+class LoopWatchdog:
+    """Daemon heartbeat watchdog that catches silent stalls outside narrow faulthandler blocks."""
+
+    def __init__(self, timeout=LOOP_STALL_SECONDS, *, clock=_monotonic, onTimeout=None):
+        self._timeout = timeout
+        self._clock = clock
+        self._onTimeout = onTimeout
+        self._stopped = Event()
+        self._lastBeat = clock()
+        self._thread = Thread(target=self._run, name='wechat-watchdog', daemon=True)
+
+    def beat(self):
+        self._lastBeat = self._clock()
+
+    def _trip(self):
+        if self._onTimeout is not None:
+            self._onTimeout()
+            return
+        logLine(f'微信适配器主循环超过 {self._timeout} 秒未推进，导出线程堆栈并退出等待重启。', file=sys.stderr)
+        faulthandler.dump_traceback(file=2, all_threads=True)
+        os._exit(1)
+
+    def _run(self):
+        interval = max(0.05, min(5.0, self._timeout / 4))
+        while not self._stopped.wait(interval):
+            if self._clock() - self._lastBeat > self._timeout:
+                self._trip()
+                return
+
+    def __enter__(self):
+        self.beat()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self._stopped.set()
+        self._thread.join(timeout=1)
 
 
 class NeedsHuman(RuntimeError):
@@ -629,8 +671,9 @@ def settleReply(config, store, send, chat, prepared, replyId, previous, unknown=
     return store.reply(replyId)
 
 
-def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=reportReceipt):
+def flushOutgoing(config, database, store, send, *, poll=pollOutgoing, report=reportReceipt, beat=None):
     for _ in range(config.get('pageSize', 50)):
+        if beat is not None: beat()
         if config.get('_presence') is not None:
             config['_presence']['groups'] = store.presence.snapshot(config)
         work = poll(config)
@@ -737,7 +780,7 @@ def baselineChat(database, store, chatId, pageSize):
     store.baseline(chatId, seq, rows)
 
 
-def askWhileSending(config, message, database, store, send, ask, report, poll, fail):
+def askWhileSending(config, message, database, store, send, ask, report, poll, fail, beat=None):
     result = Future()
     def request():
         try: result.set_result(ask(config['moduleFile'], message))
@@ -745,8 +788,9 @@ def askWhileSending(config, message, database, store, send, ask, report, poll, f
     # Only HTTP waits on this thread; all database/native operations stay on the one sender thread.
     Thread(target=request, daemon=True).start()
     while True:
+        if beat is not None: beat()
         try:
-            flushOutgoing(config, database, store, send, poll=poll, report=report)
+            flushOutgoing(config, database, store, send, poll=poll, report=report, beat=beat)
         except HomeRequestError as error:
             logLine(f'微信发送队列暂时无法同步，继续等待本轮结果：{error}', file=sys.stderr)
         except SnapshotBusy:
@@ -760,10 +804,15 @@ def askWhileSending(config, message, database, store, send, ask, report, poll, f
         time.sleep(config.get('pollSeconds', 2))
 
 
-def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll=pollOutgoing):
+def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll=pollOutgoing, *, watchdog=None):
+    if watchdog is None:
+        with LoopWatchdog(LOOP_STALL_SECONDS) as own:
+            return watch(config, database, store, send, ask, report, poll, watchdog=own)
+    beat = watchdog.beat
     pageSize = config.get('pageSize', 50)
     paused, held = None, {}
     while True:
+        beat()
         try:
             # An unconfirmed message holds back only its own chat: a failed group request used to stop private chats too.
             pending = store.pendingChats()
@@ -771,7 +820,8 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             # Send and settle first: the host hands a job out once, so a receipt reported before the send queue is
             # polled would close that job for good — and an adapter restarted mid-send would never be able to check its
             # own reply against WeChat's store. Only what no job can still explain is posted after.
-            flushOutgoing(config, database, store, send, poll=poll, report=report)
+            flushOutgoing(config, database, store, send, poll=poll, report=report, beat=beat)
+            beat()
             flushReceipts(config['moduleFile'], store, report)
             for chatId, key in pending.items():
                 if held.get(chatId) != key:
@@ -780,12 +830,13 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
             held = pending
             paused = None
             for chat in config['chats']:
+                beat()
                 if chat['id'] in pending:
                     batch = store.activeBatch(chat['id']) if config.get('_inboundReceipts') else None
                     if batch is not None:
                         payload, entries = batch
                         try:
-                            askWhileSending(config, payload, database, store, send, ask, report, poll, lambda _error: None)
+                            askWhileSending(config, payload, database, store, send, ask, report, poll, lambda _error: None, beat=beat)
                         except (HomeBusy, HomeRequestError):
                             continue
                         store.completeBatch(chat['id'], entries)
@@ -795,6 +846,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     seedPresence(database, store, config, chat)
                     unreadRows = newMessages(database, chat['id'], store.cursor(chat['id']), pageSize)
                 for row in unreadRows:
+                    beat()
                     if store.seen(chat['id'], messageKey(row)):
                         continue
                     if chat['id'].endswith('@chatroom') and row['type'] != '系统消息':
@@ -811,7 +863,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                             store.fault(chat['id'], row, f"暂不支持的私聊消息类型：{row['type']}", rejected=True)
                         else:
                             store.finish(chat['id'], messageKey(row), int(row['sort_seq']))
-                        flushOutgoing(config, database, store, send, poll=poll, report=report)
+                        flushOutgoing(config, database, store, send, poll=poll, report=report, beat=beat)
                         continue
                     if message.get('reference', {}).get('error'):
                         store.fault(chat['id'], row, message['reference']['error'])
@@ -826,7 +878,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                     if config.get('_inboundReceipts'):
                         message['deliveryId'] = uuid4().hex
                     store.beginBatch(chat['id'], rows, message)
-                    try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error))
+                    try: askWhileSending(config, message, database, store, send, ask, report, poll, lambda error: store.failBatch(chat['id'], rows, error), beat=beat)
                     except HomeBusy as error:
                         # She is still busy and has not seen it: hand the same messages over on a later poll.
                         if 'deliveryId' not in message:
@@ -838,7 +890,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
                             raise
                         break
                     store.finishBatch(chat['id'], rows)
-                    flushOutgoing(config, database, store, send, poll=poll, report=report)
+                    flushOutgoing(config, database, store, send, poll=poll, report=report, beat=beat)
             config['_presence'] = dict(observedAt=datetime.now(timezone.utc).isoformat(), groups=store.presence.snapshot(config))
         except (NeedsHuman, HomeRequestError) as error:
             if paused != str(error):
@@ -847,6 +899,7 @@ def watch(config, database, store, send, ask=askHome, report=reportReceipt, poll
         except SnapshotBusy:
             # Re-read an unstable snapshot next poll; no message is re-sent here.
             pass
+        beat()
         time.sleep(config.get('pollSeconds', 2))
 
 

@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { createHistory, renderHistory } from '../history.ts';
+import { createHistory, renderRecentMessages } from '../history.ts';
 import { createDiaryReader } from '../life/diary.ts';
 import type { LifeStore } from '../life/lifeStore.ts';
 import type { LifeRuntime } from '../life/runtime.ts';
@@ -51,6 +51,8 @@ export interface SnapshotDeps {
   coldHours?(): number;
   /** Whether first-step automatic memory lookup on trigger keywords is enabled. */
   autoRecall?(): boolean;
+  /** Visibility of the top conversation header shortcuts (`小屋` / `记忆`). */
+  headerEntries?(): { cottage: boolean; memory: boolean };
   /** Current auto-recall trigger keywords (built-in + custom). */
   recallTriggers?(): readonly string[];
   selectedArchiveScope?(): MemoryArchiveScope;
@@ -95,12 +97,19 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
     let lines: string[] = [], noteFailure: string | undefined;
     if (deps.notes) try { lines = await deps.notes.lines(); } catch (error) { noteFailure = errorText(error); }
     const shares = blockShares(setting, lines.length), shown = shares.notes ? lines.slice(-shares.notes) : [];
-    const turns = await history.loadRecentTurns(shares.turns, deps.archiveSession);
+    const recent = await history.loadRecentMessages(shares.turns, deps.archiveSession);
     const custom = typeof setting !== 'number';
     const limits = custom ? setting : { notes: blockShares(setting, NOTE_LINES).notes, turns: shares.turns };
     const windowTurns = custom ? setting.notes + setting.turns : setting;
     const archiveScope = config.archiveScope ?? 'workspace';
     const selectedArchiveScope = deps.selectedArchiveScope?.() ?? archiveScope;
+    const chatText = renderRecentMessages(recent, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' });
+    const notesText = shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '';
+    let catalogText = '';
+    if (deps.longTerm) try {
+      const catalogs = await deps.longTerm.catalogs();
+      catalogText = [catalogs.wiki.text, catalogs.diary.text].filter((text): text is string => Boolean(text)).join('\n\n');
+    } catch { /* catalog health is already reported elsewhere */ }
     const native = deps.native?.() ?? null;
     const balcony = deps.balcony?.() ?? null;
     return {
@@ -115,8 +124,9 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],
-      memory: { index: deps.longTerm?.status() ?? null, turns: turns.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
-        approxTokens: estimateTokens((shown.length && deps.notes ? notesSection(shown, deps.notes.file) : '') + renderHistory(turns, config.timeZone, deps.names(), { homeOnly: archiveScope === 'home' })), oldest: turns.at(-1)?.messages[0]?.occurredAt, ...archive.stats() },
+      memory: { index: deps.longTerm?.status() ?? null, turns: recent.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
+        chatChars: chatText.length, catalogChars: catalogText.length, notesChars: notesText.length,
+        approxTokens: estimateTokens(notesText + catalogText + chatText), oldest: recent.at(-1)?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
@@ -124,6 +134,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       balcony,
       balconyPort: deps.balconyPort?.() ?? 0,
       update: deps.update?.() ?? null,
+      headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true },
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,
       computer: deps.computer?.() ?? null,
@@ -144,7 +155,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       const homeSessionId = (running ? deps.life()?.snapshot().homeSessionId : undefined) ?? null;
       const home = homeSessionId ? deps.ctx.agents.get(SessionId(homeSessionId)) : undefined;
       const room = deps.room?.() as { current?: boolean } | undefined;
-      return { name: deps.names().companion, running, homeSessionId, status: home?.status ?? 'cold', roomReady: room?.current === true };
+      return { name: deps.names().companion, running, homeSessionId, status: home?.status ?? 'cold', roomReady: room?.current === true, headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true } };
     },
     invalidate() { cached = undefined; },
     activity: (day, outsideOnly) => lifeStore?.activity(day).filter(record => !outsideOnly || record.outside).reverse() ?? [],

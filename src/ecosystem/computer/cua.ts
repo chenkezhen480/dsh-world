@@ -117,18 +117,40 @@ export function isInteractiveTurn(session: Session): boolean {
 }
 
 /**
+ * Whether the current open turn contains an inbound message originating from an external channel
+ * (QQ, WeChat, Balcony, etc.) carrying a structured `identity`.
+ */
+export function isExternalChannelTurn(session: Session): boolean {
+  for (let seq = session.seq - 1; seq >= 0; seq--) {
+    const event = session.eventAt(SessionSeq(seq));
+    if (!event) continue;
+    if (event.type === 'turn/start' || event.type === 'turn/end') return false;
+    if (event.type !== 'user/message') continue;
+    const { source } = event.data;
+    if (source.kind === 'user' && 'identity' in source && source.identity != null) return true;
+  }
+  return false;
+}
+
+/**
  * Decides whether a world session may invoke DSH's official CUA tool (`cua_run_code` / `cua`).
- * Returns a Chinese refusal reason when blocked, or `undefined` when allowed.
+ * Ordinary local non-home DSH sessions are left alone so official Computer Use keeps working (#204);
+ * external channel sessions remain blocked so remote chats cannot drive the partner's desktop.
  */
 export function cuaToolRefusal(input: {
   name: string;
   isHome: boolean;
+  externalChannel?: boolean;
   desktopEnabled: boolean;
   officialState: OfficialCuaState;
   foregroundActive: boolean;
 }): string | undefined {
   if (!CUA_TOOL_NAMES.has(input.name)) return undefined;
-  if (!input.isHome) return '电脑控制只在我的家会话里开放，这里不能操作伙伴的电脑。';
+  if (!input.isHome) {
+    return input.externalChannel
+      ? '电脑控制不对外来渠道会话开放，这里不能操作伙伴的电脑。'
+      : undefined;
+  }
   if (!input.desktopEnabled) return '世界控制台里的「我用电脑」开关目前是关着的，不能操作伙伴的电脑；请伙伴在世界控制台开启后再用。';
   if (input.foregroundActive) return '当前正在使用内置「前台模式」接管屏幕，请用 desktop 工具操作；想切回 DSH 官方电脑控制，请先在世界控制台退出前台模式。';
   if (input.officialState === 'starting') return 'DSH 官方「电脑使用」正在启动准备中，请稍后再试。';

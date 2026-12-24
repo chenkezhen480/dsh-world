@@ -124,6 +124,16 @@ test('合批窗口只收 0 到 30 秒的整数毫秒：一批从第一句起最�
   assert.deepEqual(patches, [{ batchQuietMs: 0 }, { batchQuietMs: 30_000 }]);
 });
 
+test('QQ 回复超时只收 1 到 60 分钟的整数毫秒（#191）', async () => {
+  const patches: unknown[] = [];
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return { ok: true }; });
+  const post = (body: unknown) => call(route, request('POST', '/native', { headers: WRITE, body }));
+  for (const bad of [0, 59_999, 3_600_001, 60_000.5, '600000', null]) assert.equal((await post({ replyTimeoutMs: bad })).status, 400, String(bad));
+  assert.equal((await post({ replyTimeoutMs: 60_000 })).status, 200);
+  assert.equal((await post({ replyTimeoutMs: 3_600_000 })).status, 200);
+  assert.deepEqual(patches, [{ replyTimeoutMs: 60_000 }, { replyTimeoutMs: 3_600_000 }]);
+});
+
 test('原生通道没有接上时，写接口说清楚，而不是静默成功', async () => {
   const route = qqRoute('/dsh-world/worlds/fish', [], undefined, undefined);
   assert.equal((await call(route, request('GET', '/native'))).status, 200);

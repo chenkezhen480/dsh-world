@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
@@ -16,13 +17,13 @@ import { record } from './fixtures.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const marker = 'PRIVATE-REFLECTION-TEST';
-const voice = { innerVoice: marker, summary: '我还惦记着那次散步。' };
+const voice = { innerVoice: marker, summary: '我还惦记着那次散步。', vLevel: 0, aLevel: 0, clueVLevel: 0, shareLevel: 2 };
 const original = '旧事原文，仅供私下阅读';
 const ts = '2026-12-15T12:00:00+08:00';
 const later = '2026-12-15T15:00:00+08:00';
 
 function competingUrges() {
-  const sdk = createCfcSdk();
+  const sdk = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   const at = '2026-12-15T15:00:00Z';
   const next = '2026-12-15T15:15:00Z';
   sdk.engine.onEvent({ type: 'self_emotional_hook', ts: '2026-12-15T14:00:00Z' });
@@ -41,8 +42,9 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   assert.equal(probe(next, { waiting: false }).action, 'expression');
   assert.equal(probe(at, { expressed: at }).action, 'followup');
   assert.equal(probe(at, { canRead: () => false }).action, 'followup');
-  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'none');
-  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'none');
+  // Under v4.2, learned expectation lives in h(t) rather than an external waiting boolean override.
+  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'followup');
+  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'followup');
   engine.setThresholds({ expression: .95 });
   assert.equal(probe(next, { waiting: false }).action, 'expression');
   engine.setThresholds({ expression: .45 });
@@ -53,7 +55,7 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
 test('neither old settings nor unanswered counts can scale or silence native CfC urges', () => {
   const { engine } = createCfcSdk();
   engine.onEvent({ type: 'self_emotional_hook', ts });
-  const at = '2026-12-15T14:00:00+08:00';
+  const at = '2026-12-15T12:25:00+08:00';
   const raw = engine.evaluateRaw(at, null, { waiting: true });
   const initial = engine.probe(at, null, null, false, { waiting: true });
   assert.equal(initial.action, 'followup');
@@ -97,10 +99,11 @@ function fixture(t, results, lifecycle = {}) {
   let now = ts, available = true, canRead = true;
   const room = {
     begin: lifecycle.begin,
+    reflectionMaxCalls: lifecycle.reflectionMaxCalls,
     provider: 'test', model: 'test', identity: () => '角色',
     allowed: () => available, spent: cost => usage.push(cost),
-    excerpt: ref => canRead && ref === 'own' ? '可见摘录' : undefined,
-    memory: {
+    excerpt: lifecycle.excerpt ?? (ref => canRead && ref === 'own' ? '可见摘录' : undefined),
+    memory: lifecycle.memory ?? {
       async find(input) {
         searches.push(input);
         return { items: [{ ref: 'group', excerpt: 'FORBIDDEN' }, { ref: 'own', excerpt: '摘录' }] };
@@ -123,10 +126,8 @@ function fixture(t, results, lifecycle = {}) {
   const world = createWorldCfc({
     worldId: 'world', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     previewEnabled: lifecycle.previewEnabled,
+    inlineScorer: lifecycle.inlineScorer ?? createInlineAffectScorer(),
     alarm: lifecycle.alarm ?? (() => ({})), now: () => new Date(now), fault: code => faults.push(code),
-    role: { modelPath: 'test', embedding: () => ({
-      async embedPair(prev, curr) { vectors.push({ prev, curr }); return Array.from({ length: 128 }, (_, i) => i === 19 ? 1 : 0); }, close() {},
-    }) },
     reflection: () => room,
     thresholds: { expression: .95 },
     proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends.push({ id, prompt }); return true; } }),
@@ -151,16 +152,15 @@ test('a superseded private preview cannot score or commit the previous letter', 
   const after = f.state();
   assert.equal(await Promise.race([result, setImmediate('still waiting')]), undefined,
     'a provider ignoring cancellation must not block the public turn');
-  old.resolve({ innerVoice: '我有点担心。', focus: '先回家' });
+  old.resolve({ innerVoice: '我有点担心。', vLevel: 0, aLevel: 0, focus: '先回家' });
   await setImmediate();
   assert.deepEqual(f.state(), after);
   assert.equal(existsSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl')), false);
-  assert.deepEqual(f.vectors, []);
   assert.deepEqual(f.faults, []);
 });
 
 test('private samples append across the legacy rotation limit without overwriting earlier data', async t => {
-  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }]);
+  const f = fixture(t, [{ innerVoice: '我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }]);
   const file = join(f.worldDir, 'cfc', 'inner-voice.jsonl');
   const old = '{"old":true}\n'.repeat(170000);
   writeFileSync(file, old);
@@ -175,7 +175,7 @@ test('private samples append across the legacy rotation limit without overwritin
 });
 
 test('a blocked sample file reports a separate fault without losing the actual observation', async t => {
-  const f = fixture(t, [{ innerVoice: '我在等他。', expectsReply: true }]);
+  const f = fixture(t, [{ innerVoice: '我在等他。', vLevel: 0, aLevel: 0, expectsReply: true }]);
   mkdirSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl'));
   f.world.observeOutput({ kind: 'chat', triggerText: '快回家了。', replyText: '到了告诉我。' });
   await setImmediate();
@@ -184,20 +184,20 @@ test('a blocked sample file reports a separate fault without losing the actual o
 });
 
 test('disabling preview skips dispatch and keeps final observation active', async t => {
-  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }], { previewEnabled: false });
+  const f = fixture(t, [{ innerVoice: '我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }], { previewEnabled: false });
   const triggerText = '到家啦。';
   assert.equal(await f.world.previewInput({ triggerText }), undefined);
   assert.equal(f.calls.length, 0);
   assert.ok(f.world.observeOutput({ kind: 'chat', triggerText, replyText: '好，晚安。' }));
   await setImmediate();
   assert.equal(f.calls.length, 1);
-  assert.equal(f.vectors.length, 1);
+  assert.equal(f.voices().length, 1);
   assert.deepEqual(f.faults, []);
 });
 
 test('a late private observation cannot reopen the wait after the partner has replied', async t => {
   const old = Promise.withResolvers();
-  const f = fixture(t, [old.promise, { innerVoice: '知道他到家了，我放心了。', expectsReply: false }]);
+  const f = fixture(t, [old.promise, { innerVoice: '知道他到家了，我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }]);
   f.world.partnerArrived();
   assert.ok(f.world.observeOutput({ kind: 'chat', triggerText: '我先回家了。', replyText: '到家告诉我一声。' }));
   await setImmediate();
@@ -208,10 +208,10 @@ test('a late private observation cannot reopen the wait after the partner has re
   const closed = f.state();
   assert.equal(closed.waitingSince, undefined);
   assert.equal(closed.checkpoint.anchor.unansweredHookActive, false);
-  old.resolve({ innerVoice: '我还在等他报平安。', expectsReply: true });
+  old.resolve({ innerVoice: '我还在等他报平安。', vLevel: 0, aLevel: 0, expectsReply: true });
   await setImmediate();
   assert.deepEqual(f.state(), closed);
-  assert.deepEqual(f.vectors.map(pair => pair.prev), ['到家啦。']);
+  assert.deepEqual(f.voices().map(v => v.innerVoice), ['知道他到家了，我放心了。']);
   assert.deepEqual(f.faults, []);
 });
 
@@ -238,7 +238,6 @@ test('the clock defers one crossing through the alarm, then holds the timer unti
   pending.resolve(voice);
   await setImmediate();
   assert.equal(finishes, 1);
-  assert.equal(f.vectors.length, 1);
   assert.ok(f.state().checkpoint.anchor.thought);
   assert.equal(f.sends.length, 0);
   assert.deepEqual(f.faults, []);
@@ -264,7 +263,8 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   assert.equal(f.searches[0].query, '旧事');
   assert.equal(f.reads[0].ref, 'own');
   assert.doesNotMatch(JSON.stringify(f.calls), /FORBIDDEN/);
-  assert.deepEqual(f.vectors, [{ prev: original, curr: marker }]);
+  assert.equal(f.voices().length, 1);
+  assert.equal(f.voices()[0].innerVoice, marker);
   const after = f.state();
   assert.equal(after.checkpoint.recentThoughts[0].summary, voice.summary);
   assert.deepEqual(after.checkpoint.recentThoughts[0].memoryRefs, ['own']);
@@ -291,14 +291,14 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   await f.tick();
   assert.equal(f.calls.length, 3);
   assert.equal(f.sends.length, 0);
-  f.world.setThresholds({ expression: .3 });
+  f.world.setThresholds({ expression: .08 });
   await f.tick();
   assert.equal(f.sends.length, 1);
   const [{ id, prompt }] = f.sends;
   assert.match(prompt, /可见摘录/);
   assert.doesNotMatch(prompt, /PRIVATE-REFLECTION/);
   const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
-  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true }, scope.signal);
+  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true, vLevel: 0, aLevel: 0 }, scope.signal);
   assert.equal(f.state().waitingSince, undefined);
   const time = Date.parse(later);
   f.world.roomEvent('home', { type: 'assistant/message', time, seq: 12, data: { turn: 2, stream: [], message: { id: 'out-2', content: [{ type: 'text', text: '想和你聊聊。' }] } } });
@@ -326,6 +326,123 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   assert.deepEqual(f.faults, []);
 });
 
+test('private reflection follows a second association and commits only the chosen thought and final scores', async t => {
+  const final = Promise.withResolvers();
+  const f = fixture(t, [
+    { memory_find: '散步' }, { memory_read: 1 }, { memory_find: '木桥' }, { memory_read: 2 }, final.promise,
+  ], {
+    inlineScorer: createInlineAffectScorer(),
+    excerpt: ref => ref.startsWith('allowed-') ? '可读' : undefined,
+    memory: {
+      async find({ query }) {
+        return { items: [{ ref: 'group', excerpt: 'GROUP-SECRET' }, { ref: 'allowed-' + query, excerpt: query }] };
+      },
+      async read({ ref }) { return { ref, content: ref === 'allowed-散步' ? '一座木桥' : '河畔的风' }; },
+    },
+  });
+  const before = f.state().checkpoint.anchor;
+  await f.tick();
+  assert.equal(f.calls.length, 5);
+  assert.deepEqual(f.state().checkpoint.anchor, before);
+  assert.equal(existsSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl')), false);
+  assert.match(JSON.stringify(f.calls[2]), /一座木桥/);
+  assert.match(JSON.stringify(f.calls[4]), /河畔的风/);
+  assert.doesNotMatch(JSON.stringify(f.calls), /GROUP-SECRET|allowed-/);
+  final.resolve({ ...voice, memoryId: 1, vLevel: 1, aLevel: -1, clueVLevel: 2, shareLevel: 2 });
+  await setImmediate();
+  assert.deepEqual(f.faults, []);
+  assert.equal(f.usage.length, 5);
+  assert.equal(f.voices().length, 1);
+  const [sample] = f.voices();
+  assert.equal(sample.reflectionCalls, 5);
+  assert.equal(sample.ref, 'allowed-散步');
+  assert.deepEqual(sample.memoryRefs, ['allowed-散步', 'allowed-木桥']);
+  assert.deepEqual(sample.pulse, { pulse_v: .22, pulse_a: -.15, clue_valence: .48, clue_urgency: .48 });
+  assert.equal(f.state().checkpoint.recentThoughts.length, 1);
+  assert.equal(f.state().checkpoint.anchor.thought.ref, sample.ref);
+  assert.equal(f.voices().length, 1);
+  assert.equal(f.sends.length, 0);
+  assert.doesNotMatch(JSON.stringify([f.state(), sample]), /一座木桥|河畔的风/);
+});
+
+test('reflection can page a search and a long record, then finish on a new idea', async t => {
+  const cursors = [], offsets = [];
+  const f = fixture(t, [
+    { memory_find: '旧事' }, { memory_find: '旧事' }, { memory_read: 1 }, { memory_read: 1 },
+    { ...voice, memoryId: null },
+  ], {
+    memory: {
+      async find({ cursor }) {
+        cursors.push(cursor);
+        return cursor ? { items: [{ ref: 'own', excerpt: '摘录' }] } : { items: [], nextCursor: 'PRIVATE-CURSOR' };
+      },
+      async read({ ref, offset = 0 }) {
+        offsets.push(offset);
+        return offset ? { ref, content: '下半页' } : { ref, content: '上半页', nextOffset: 3 };
+      },
+    },
+  });
+  await f.tick();
+  assert.deepEqual(cursors, [undefined, 'PRIVATE-CURSOR']);
+  assert.deepEqual(offsets, [0, 3]);
+  assert.match(JSON.stringify(f.calls.at(-1)), /上半页.*下半页/);
+  assert.doesNotMatch(JSON.stringify(f.calls), /PRIVATE-CURSOR/);
+  assert.equal(f.voices()[0].ref, null);
+  assert.deepEqual(f.voices()[0].memoryRefs, ['own']);
+  assert.equal(f.state().checkpoint.anchor.thought.ref, null);
+});
+
+test('the last budgeted request only accepts a final thought, never another lookup', async t => {
+  const f = fixture(t, [{ memory_find: '散步' }, { memory_read: 1 }, voice], { reflectionMaxCalls: 2 });
+  await f.tick();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.searches.length, 1);
+  assert.deepEqual(f.faults, ['reflection']);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+  assert.equal(f.reads.length + f.sends.length, 0);
+});
+
+test('a reflection loop cannot bind an unread search result as a clue', async t => {
+  const f = fixture(t, [{ memory_find: '散步' }, { ...voice, memoryId: 1 }]);
+  await f.tick();
+  assert.deepEqual(f.faults, ['reflection']);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+  assert.equal(f.reads.length + f.sends.length, 0);
+});
+
+test('a new message releases a reflection loop stuck mid-lookup without waiting for the reader', async t => {
+  const pending = Promise.withResolvers();
+  let releases = 0;
+  const f = fixture(t, [{ memory_find: '散步' }, { memory_read: 1 }, voice], {
+    begin: () => () => { releases++; },
+    memory: {
+      async find() { return { items: [{ ref: 'own', excerpt: '散步' }] }; },
+      read: () => pending.promise,
+    },
+  });
+  await f.tick();
+  f.world.partnerArrived();
+  await setImmediate();
+  assert.equal(releases, 1);
+  pending.resolve({ ref: 'own', content: '散步' });
+  await setImmediate();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.faults, []);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+});
+
+test('a revoked excerpt stops the next lookup even when the model already requested it', async t => {
+  const next = Promise.withResolvers();
+  const f = fixture(t, [{ memory_find: '旧事' }, next.promise, voice]);
+  await f.tick();
+  f.revoke();
+  next.resolve({ memory_read: 1 });
+  await setImmediate();
+  assert.equal(f.reads.length, 0);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.state().checkpoint.anchor.thought, undefined);
+});
+
 test('chat carries only an unconsumed thought and revoking its memory permission hides it', async t => {
   const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 1 }, voice]);
   await f.tick();
@@ -339,7 +456,7 @@ test('chat carries only an unconsumed thought and revoking its memory permission
 });
 
 test('the next private reflection receives a separate summary without replaying the private voice', async t => {
-  const f = fixture(t, [voice, { innerVoice: marker, summary: '我想去看看黄昏的云。' }]);
+  const f = fixture(t, [voice, { innerVoice: marker, summary: '我想去看看黄昏的云。', vLevel: 0, aLevel: 0, clueVLevel: null, shareLevel: 0 }]);
   await f.tick();
   f.advance(4);
   f.world.setThresholds({ recall: .05, expression: .95 });
@@ -358,12 +475,12 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   f.world.setThresholds({ expression: .05 });
   await f.tick();
   const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: f.sends[0].id, current: () => true });
-  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false }, scope.signal);
+  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
   f.world.roomEvent('home', { type: 'turn/end', time: Date.parse(later), data: { turn: 1, reason: { kind: 'completed' } } });
   f.world.stop(); f.world.start();
   await f.tick();
   assert.equal(f.sends.length, 1);
-  assert.equal(f.vectors.length, 1);
+  assert.equal(f.voices().filter(v => v.stage === 'committed').length, 1);
   assert.equal(f.state().terminal[0].status, 'silent');
   const silent = f.voices().at(-1);
   assert.equal(silent.silent, true);
@@ -384,7 +501,6 @@ for (const cause of ['input', 'stop', 'busy']) test('discard late private work o
   wait.resolve(voice);
   await setImmediate();
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
-  assert.equal(f.vectors.length, 0);
   assert.equal(f.sends.length, 0);
 });
 
@@ -392,7 +508,7 @@ test('unknown memory ordinal and public reply are rejected before any embedding'
   const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 2, reply: '不应出现' }]);
   await f.tick(); await f.tick();
   assert.deepEqual(f.faults, ['reflection']);
-  assert.equal(f.vectors.length + f.sends.length + f.reads.length, 0);
+  assert.equal(f.sends.length + f.reads.length, 0);
 });
 
 test('the first action after a neutral exchange depends on whether an answer is expected', () => {
@@ -422,7 +538,9 @@ test('time alone may awaken reflection, never expression, and existing priority 
   assert.equal(engine.probe('2026-12-16T02:00:00+08:00', null, null, false).blocked_by, 'sleep_window');
   assert.deepEqual(engine.dumpState(), anchor);
   engine.partnerArrived(true);
-  assert.equal(engine.probe(later, null, null, false).blocked_by, 'partner_busy');
+  const arrived = engine.probe(later, null, null, false);
+  assert.equal(arrived.blocked_by, null);
+  assert.equal(arrived.action, 'reflection');
 });
 
 test('one private pulse can trigger expression without replaying the pulse, and partner arrival cancels it', () => {
@@ -438,8 +556,11 @@ test('one private pulse can trigger expression without replaying the pulse, and 
   assert.notEqual(engine.probe(late, null, null, false).action, 'expression');
 });
 
-test('DSH private adapter and SQLite only expose authorized partner records and do not open a public session', async t => {
-  const responses = [{ memory_find: '潮汐' }, { memory_read: 1 }, voice];
+test('DSH private adapter and SQLite keep each step of a reflection loop private across searches', async t => {
+  const responses = [
+    { memory_find: '潮汐' }, { memory_read: 1 }, { memory_find: '晚霞' }, { memory_read: 2 },
+    { ...voice, memoryId: 1 },
+  ];
   const calls = [];
   const { ctx, root, cleanup } = await hostFixture(t, request => {
     calls.push(request);
@@ -455,17 +576,22 @@ test('DSH private adapter and SQLite only expose authorized partner records and 
     record('a1', { role: 'user', sourceSessionId: 'home', content: '潮汐公园的晚霞很美' }),
     record('a2', { role: 'user', sourceSessionId: 'group', conversationType: 'group', content: '潮汐 GROUP-SECRET' }),
     record('a3', { role: 'user', sourceSessionId: 'external', conversationType: 'private', speakerId: 'qq:other', content: '潮汐 PRIVATE-SECRET' }),
+    record('a4', { role: 'user', sourceSessionId: 'home', content: '晚霞映红了远处的小船' }),
+    record('a5', { role: 'user', sourceSessionId: 'group', conversationType: 'group', content: '晚霞 GROUP-SECRET' }),
   ]);
   const result = await reflect({
     provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
     host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
     excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner'])),
-  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set(), undefined, createInlineAffectScorer());
   assert.equal(result.context, '潮汐公园的晚霞很美');
   assert.equal(result.innerVoice, marker);
   assert.equal(publicCalls, 0);
   assert.equal(ctx.agents.list().length, 0);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
+  assert.equal(result.memoryRefs.length, 2);
+  assert.match(JSON.stringify(calls.at(-1)), /晚霞映红了远处的小船/);
+  assert.ok(result.memoryRefs.every(ref => !JSON.stringify(calls).includes(ref)));
   assert.ok(JSON.stringify(calls[0]).includes('不在原地反复咀嚼'));
   assert.doesNotMatch(JSON.stringify(calls), /GROUP-SECRET|PRIVATE-SECRET/);
 });
@@ -496,7 +622,7 @@ test('reflection receives diary and wiki catalogs and can find/read wiki & diary
     provider: 'test', model: 'test', identity: () => '角色', allowed: () => true, spent() {},
     host: createLockedDshPrivateHost(ctx.llm, () => true), memory,
     excerpt: privateMemoryReader(store.memory, 'home', () => true, () => new Set(['qq:owner']), { diaryDir, wikiDir }),
-  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set());
+  }, { ts, mood_label: 'calm', clue_id: null }, new AbortController().signal, () => true, new Set(), undefined, createInlineAffectScorer());
   assert.ok(JSON.stringify(calls[0]).includes('2026-12-16'));
   assert.ok(JSON.stringify(calls[0]).includes('章鱼的睡眠'));
   assert.ok(result.context.includes('章鱼睡觉时皮肤会变色'));

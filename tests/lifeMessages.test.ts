@@ -65,6 +65,6 @@ test('the alarm tools explain in English how to wake for yourself, even after a 
   assert.doesNotMatch(descriptions.plan, /\p{Script=Han}/u);
   assert.match(descriptions.plan, /your own next wake time[^\n]*brief note[^\n]*replaces[^\n]*Speaking about a time/);
   assert.match(descriptions.plan, /either at[^\n]*timezone offset[^\n]*after_minutes[^\n]*at least 1 minute[^\n]*one or two minutes/i);
-  assert.equal(descriptions.check, 'Check the currently scheduled reminder and remaining time.');
+  assert.equal(descriptions.check, 'Check the currently scheduled life-line reminder and remaining time (does not include host schedule_create tasks).');
   assert.equal(descriptions.cancel, 'Cancel the current temporary reminder. Any remaining plan_day nodes still ring; otherwise wake at the morning fallback (07:30).');
 });

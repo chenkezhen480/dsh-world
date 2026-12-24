@@ -8,12 +8,19 @@ from contextlib import closing, nullcontext
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 from pathlib import Path
-from adapter import HomeBusy, HomeRequestError, MessageStore, flushOutgoing, main, watch
+from adapter import HomeBusy, HomeRequestError, LoopWatchdog, MessageStore, flushOutgoing, main, watch
 from outgoing import SendUnconfirmed
 from snapshot import NotSent
 
 
 class SendingTest(unittest.TestCase):
+    def test_loop_watchdog_trips_when_heartbeat_stops_advancing(self):
+        tripped = threading.Event()
+        with LoopWatchdog(0.15, onTimeout=tripped.set) as watchdog:
+            self.assertFalse(tripped.wait(0.08))
+            watchdog.beat()
+            self.assertTrue(tripped.wait(0.5))
+
     def test_outgoing_reads_and_each_send_get_separate_stall_deadlines(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -21,6 +21,7 @@ export interface WorldConfig {
     /** Append private inner-voice samples and archive references locally unless explicitly disabled. */
     diagnosticLog?: boolean;
     privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
+    /** @deprecated Built-in Qwen embedding scorer was removed; kept so legacy configs still load. */
     embedding?: { modelPath: string; pythonPath?: string };
     proactive?: boolean;
     proactiveChannel?: 'room' | 'qq' | 'wechat';
@@ -30,9 +31,10 @@ export interface WorldConfig {
       reasoning?: { observe?: string; reflect?: string; proactive?: string };
       maxTokens?: { observe?: number; reflect?: number };
       observeContextTurns?: number;
+      reflectionMaxCalls?: number;
     };
     scorer?: {
-      /** Default without a configured local embedding path: 'llm-inline'. */
+      /** @deprecated Built-in 'local-qwen' scorer was removed; runtime always uses 'llm-inline'. */
       type?: 'local-qwen' | 'llm-inline';
       calibration?: 'levels' | 'numeric';
       localQwen?: {
@@ -89,7 +91,7 @@ export interface WorldConfig {
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */
-  qqNative?: { wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
+  qqNative?: { wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; replyTimeoutMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
     /** 群里什么时候接话：mention 只接被叫到的（被 @ / 被引用她的话 / 命中关键词），all 每句都接。 */
     groupTrigger?: 'mention' | 'all';
     /** 每个群自己的规矩，键是群号；没写的群照 groupTrigger 走。 */
@@ -131,6 +133,7 @@ export interface ConversationRecord extends Partial<SpeakerIdentity> {
   content: string;
   status: 'complete' | 'interrupted';
   wechatDelivery?: DeliveryState;
+  delivery?: DeliveryState;
 }
 export interface ArchiveScope {
   worldId: string;

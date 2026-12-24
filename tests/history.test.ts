@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
-import { createHistory, renderHistory, excludePresentMessages } from 'dsh-world-core/internal/history';
+import { createHistory, renderHistory, excludePresentMessages, excludePresentRecords, renderRecentMessages } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 
 async function setup(t: test.TestContext) {
@@ -178,4 +178,53 @@ test('legacy blank records do not consume recent turn or page slots', async t =>
   assert.ok(page.nextCursor);
   assert.equal((await store.readPage({ limit: 1, before: page.nextCursor })).records[0]?.content, '  原文\n');
   assert.deepEqual((await history.loadRecentTurns(1)).map(turn => turn.messages.map(message => message.recordId)), [['old']]);
+});
+
+test('loadRecentMessages and renderRecentMessages count each user/assistant output as one line and skip unanswered turns', async t => {
+  const { store, history } = await setup(t);
+  await store.commitRecords([
+    record('u1', { turnId: 't1', role: 'user', sourceSeq: 1, occurredAt: '2026-10-20T01:00:00.000Z', content: '问一' }),
+    record('a1', { turnId: 't1', role: 'assistant', sourceSeq: 2, occurredAt: '2026-10-20T01:00:05.000Z', content: '先查一下' }),
+    record('a2', { turnId: 't1', role: 'assistant', sourceSeq: 3, occurredAt: '2026-10-20T01:00:10.000Z', content: '最终回答' }),
+    record('u-pending', { turnId: 't2', role: 'user', sourceSeq: 4, occurredAt: '2026-10-20T02:00:00.000Z', content: '还没回' }),
+  ]);
+  const latestTwo = await history.loadRecentMessages(2);
+  assert.deepEqual(latestTwo.map(item => item.recordId), ['a2', 'a1']);
+  const text = renderRecentMessages(latestTwo, 'UTC', { companion: '鲸鲸', partner: '伙伴' });
+  assert.ok(text.startsWith('这是我最近的聊天记录：最近 2 条，从 2026-10-20 01:00 到 2026-10-20 01:00'), text);
+  const parsed = rows(text);
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(parsed.map(row => [row.role, row.content]), [['鲸鲸', '最终回答'], ['鲸鲸', '先查一下']]);
+  assert.equal(excludePresentRecords(latestTwo, new Set([latestTwo[0]!.sourceMessageId])).length, 1);
+});
+
+test('unified channel outgoing delivery renders via/sent without header line for QQ and WeChat', async () => {
+  const { extractConversationRecords } = await import('dsh-world-core/internal/archive');
+  const qqEvent = {
+    type: 'user/message', seq: 1, time: Date.parse('2026-10-23T12:00:00.000Z'), surfaceOp: 'append',
+    data: {
+      id: 'qq-out-1', role: 'user',
+      source: {
+        kind: 'dsh-world-channel-outgoing', form: 'recall', worldId: 'fish',
+        identity: { channel: 'qq', accountId: '999', conversationType: 'group', conversationId: '200', conversationName: '小群', speakerId: 'qq:999' },
+        messages: [{ type: 'text', text: '主动发到群里' }],
+        delivery: { status: 'sent', confirmed: 1, total: 1 },
+      },
+      content: [{ type: 'text', text: '（已发往QQ群「小群」。）' }],
+    },
+  };
+  const extracted = extractConversationRecords(qqEvent as never, {
+    worldId: 'fish', header: { id: 'home', origin: 'user', delegationDepth: 0 } as never, inheritedEventCount: 0, turn: 1,
+  });
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0]!.role, 'assistant');
+  assert.deepEqual(extracted[0]!.delivery, { status: 'sent', confirmed: 1, total: 1 });
+  const text = renderRecentMessages(extracted, 'UTC', { companion: '鲸鲸', partner: '伙伴' });
+  const [row] = rows(text);
+  assert.equal(row.role, '鲸鲸');
+  assert.equal(row.via, 'QQ群「小群」');
+  assert.equal(row.sent, '已发');
+  assert.equal(row.content, '主动发到群里');
+  assert.doesNotMatch(text, /QQ回复给/);
+  assert.ok(excludePresentRecords(extracted, new Set(['qq-out-1']))[0]!.content === '');
 });

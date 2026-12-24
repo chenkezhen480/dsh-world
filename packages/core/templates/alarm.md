@@ -68,12 +68,12 @@
 ## 结尾提醒
 
 ## plan_next 说明
-Set your own next wake time and leave yourself a brief note. You do not need to wait for anyone to contact you. A new alarm replaces the current one. Speaking about a time does not change the alarm; use this tool to reschedule it.
+Set your own next wake time and leave yourself a brief note. You do not need to wait for anyone to contact you. A new alarm replaces the current one. Speaking about a time does not change the alarm; use this tool to reschedule it. This sets the life-line alarm, separate from host schedule_create tasks.
 
 Provide either at (ISO timestamp with timezone offset) or after_minutes (minutes from now). Set the alarm at least 1 minute ahead; one or two minutes is fine if you want to return soon.
 
 ## check_alarm 说明
-Check the currently scheduled reminder and remaining time.
+Check the currently scheduled life-line reminder and remaining time (does not include host schedule_create tasks).
 
 ## cancel_alarm 说明
 Cancel the current temporary reminder. Any remaining plan_day nodes still ring; otherwise wake at the morning fallback ({{fallbackWakeTime}}).

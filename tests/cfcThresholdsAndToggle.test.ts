@@ -55,12 +55,12 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   assert.equal(world.event(owner, { ts: nowTs, type: 'self_emotional_hook' }), true);
   const e = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
   e.onEvent({ ts: nowTs, type: 'self_emotional_hook' });
-  const thirteenMinLater = '2026-12-16T10:13:00+08:00';
-  const midFollowup = e.probe(thirteenMinLater);
+  const nineMinLater = '2026-12-16T10:09:00+08:00';
+  const midFollowup = e.probe(nineMinLater);
   assert.equal(midFollowup.followup_urge > 0.45 && midFollowup.followup_urge < 0.95, true);
   assert.equal(midFollowup.action, 'none');
   e.setThresholds({ followup: 0.45 });
-  assert.equal(e.probe(thirteenMinLater).action, 'followup');
+  assert.equal(e.probe(nineMinLater).action, 'followup');
 
   const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
   r.onEvent({ ts: nowTs, type: 'partner_reply' });
@@ -145,7 +145,7 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
   let envReady = false;
   const fakeInstaller = {
     snapshot: () => envReady
-      ? { status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'missing-model'), pythonPath: 'python' }
+      ? { status: 'ready' as const, sharedDir: dir, source: 'shared' as const, weightsDir: dir }
       : { status: 'missing' as const, sharedDir: dir },
     recheck: async () => fakeInstaller.snapshot(),
     install: async () => fakeInstaller.snapshot(),
@@ -163,7 +163,7 @@ test('createWorldCfcController supports hot toggle on/off preserving state.json 
     alarm: () => ({}),
   });
   assert.match(ctrl.toggle({ enabled: true, audited: false }, true) ?? '', /隐私/);
-  assert.match(ctrl.toggle({ enabled: true, audited: true }, true) ?? '', /环境/);
+  assert.match(ctrl.toggle({ enabled: true, audited: true }, true) ?? '', /权重|下载/);
   envReady = true;
   assert.equal(ctrl.toggle({ enabled: true, audited: true }, true), undefined);
   assert.equal(ctrl.hostActive(), true);
@@ -195,8 +195,8 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   const { createWorldCfcController } = await import('dsh-world-core/internal/senses/cfc/controller');
   const { Faults } = await import('dsh-world-core/internal/faults');
 
-  let snap: { status: 'missing' | 'checking' | 'uninstalling' | 'ready'; sharedDir: string; source?: 'shared'; modelPath?: string; pythonPath?: string } = {
-    status: 'ready', sharedDir: dir, source: 'shared', modelPath: join(dir, 'm'), pythonPath: 'py',
+  let snap: { status: 'missing' | 'checking' | 'uninstalling' | 'ready'; sharedDir: string; source?: 'shared'; weightsDir?: string } = {
+    status: 'ready', sharedDir: dir, source: 'shared', weightsDir: dir,
   };
   const subs = new Set<() => void>();
   const fakeInstaller = {
@@ -235,6 +235,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   assert.equal(ctrl.host?.finalOnly, true);
   assert.equal(ctrl.features().proactive, true);
   assert.equal(ctrl.snapshot(true).running, true);
+  assert.equal(ctrl.snapshot(true).backend?.legacyVectorRemoved, true);
 
   // Switching installer into 'checking' must NOT stop the running WorldCfc.
   snap = { status: 'checking', sharedDir: dir };
@@ -282,9 +283,9 @@ test('VA-CfC remains available and toggleable when local HTTP bridge is enabled'
     worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true, bridge: true,
     llm: Object.create(LlmRuntime.prototype), power,
     installer: {
-      snapshot: () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
-      recheck: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
-      install: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, modelPath: join(dir, 'model'), pythonPath: 'python' }),
+      snapshot: () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, weightsDir: dir }),
+      recheck: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, weightsDir: dir }),
+      install: async () => ({ status: 'ready' as const, sharedDir: dir, source: 'shared' as const, weightsDir: dir }),
       uninstall: async () => ({ status: 'missing' as const, sharedDir: dir }),
       cancel: () => {}, subscribe: () => () => {}, dispose: () => {},
     },

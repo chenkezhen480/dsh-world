@@ -5,6 +5,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { conversationRecordId } from 'dsh-world-core/internal/archive';
 import { replyingToWechat } from 'dsh-world-core/internal/life/partner';
+import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { chatLabel, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
@@ -14,6 +15,10 @@ interface Target { id: string; name: string }
 interface Job { id: string; accountId: string; chatId: string; messages: ReturnType<typeof replyMessages> }
 interface Row { id: string; sessionId: string; messageId: string; status: string; body: string; confirmed: number; error: string | null; adapterId: string | null }
 const adapterIdentity = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const isWechatOutgoing = (event: SessionEvent): event is Extract<SessionEvent, { type: 'user/message' }> & { data: { source: { kind: 'dsh-world-channel-outgoing' | 'dsh-world-wechat-outgoing'; identity: unknown; messages: unknown } } } =>
+  event.type === 'user/message'
+  && ((event.data.source.kind === 'dsh-world-channel-outgoing' && event.data.source.identity.channel === 'wechat')
+    || event.data.source.kind === 'dsh-world-wechat-outgoing');
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
 export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): void; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void>; cfcReceipt?(receipt: WechatReceipt, target: string): void; cfcAllowed?(id: string, target: string): boolean }) {
@@ -111,7 +116,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     }
   }
   async function release(sessionId: string, event: SessionEvent, turn: number): Promise<void> {
-    if (event.type !== 'user/message' || event.data.source.kind !== 'dsh-world-wechat-outgoing') return;
+    if (!isWechatOutgoing(event)) return;
     const id = conversationRecordId(deps.worldId, sessionId, event.data.id);
     const row = rowOf(id);
     if (!row || row.status !== 'staged') return;
@@ -131,7 +136,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     await release(session.id, event, turn.data.turn);
   }
   const dispose = deps.ctx.on('session/event', (session, event) => {
-    if (stopped || event.type !== 'user/message' || event.data.source.kind !== 'dsh-world-wechat-outgoing') return;
+    if (stopped || !isWechatOutgoing(event)) return;
     const job = Promise.resolve().then(() => ready(session, event)).catch(error => {
       fail(conversationRecordId(deps.worldId, session.id, event.data.id), String(error), true);
       deps.ctx.logger.error(error);
@@ -158,7 +163,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
             if (!events.length) break;
             for (const event of events) {
               if (event.type === 'turn/start') turn = event.data.turn;
-              if (event.type === 'user/message' && event.data.id === row.messageId && event.data.source.kind === 'dsh-world-wechat-outgoing') {
+              if (isWechatOutgoing(event) && event.data.id === row.messageId) {
                 await release(row.sessionId, event, turn);
                 found = true; break;
               }
@@ -199,7 +204,13 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     const identity = target(chatId);
     admit(deps.inWorld, agent);
     context.signal.throwIfAborted();
-    const message = createUserMessage({ source: { kind: 'dsh-world-wechat-outgoing', form: 'recall', worldId: deps.worldId, identity, messages }, content: [{ type: 'text', text: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条。发送确认前不要重发。）` }] });
+    const message = channelOutgoingMessage({
+      worldId: deps.worldId,
+      identity,
+      messages,
+      delivery: { status: 'pending', confirmed: 0, total: messages.length },
+      note: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条。发送确认前不要重发。）`,
+    });
     const id = conversationRecordId(deps.worldId, agent.id, message.id);
     transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: identity.accountId, chatId, messages } satisfies Job)));
     context.deferContext(message);

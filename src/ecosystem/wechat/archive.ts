@@ -2,8 +2,7 @@ import type { ArchiveStore } from 'dsh-world-core/internal/store';
 import { conversationRecordId } from 'dsh-world-core/internal/archive';
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { WechatMessage } from './messages.ts';
-import { replyText } from './messages.ts';
-import { replyWords, wechatDeliveryPatch } from 'dsh-world-core/internal/channelDelivery';
+import { channelDeliveryPatch, deliveryOf, formatChannelOutgoing, replyWords, wechatDeliveryPatch } from 'dsh-world-core/internal/channelDelivery';
 import type { ConversationRecord, DeliveryState } from 'dsh-world-core/internal/types';
 
 export { replyWords, wechatDeliveryPatch };
@@ -20,7 +19,8 @@ export function createWechatRecorder(store: Pick<ArchiveStore, 'commitRecords' |
     const sourceMessageId = reply.messageId;
     const recordId = conversationRecordId(worldId, reply.sessionId, sourceMessageId);
     if (!archived(reply.sessionId)) { store.registerDelivery(recordId, reply.messages.length); return recordId; }
-    const content = `微信待发送给 ${reply.identity.conversationId}（已生成，发送尚未确认）：\n` + replyText(reply.messages);
+    const delivery: DeliveryState = { status: 'pending', confirmed: 0, total: reply.messages.length };
+    const content = formatChannelOutgoing(reply.identity, reply.messages, delivery);
     const projection: ConversationRecord = {
       schemaVersion: 1, worldId, recordId,
       sourceSessionId: reply.sessionId, sourceMessageId, sourceSeq: reply.seq,
@@ -28,15 +28,17 @@ export function createWechatRecorder(store: Pick<ArchiveStore, 'commitRecords' |
       content, status: 'complete', channel: 'wechat', accountId: reply.identity.accountId,
       conversationId: reply.identity.conversationId, speakerId: `wechat:${reply.identity.accountId}`,
       conversationType: reply.identity.conversationType, conversationName: reply.identity.conversationName,
-      wechatDelivery: { status: 'pending', confirmed: 0, total: reply.messages.length },
+      delivery,
     };
     await store.commitRecords([projection]);
     // Source archiving may win the insert; enrich the same final message in either order.
-    await store.updateRecord(recordId, current => current.wechatDelivery ? { content: current.content, wechatDelivery: current.wechatDelivery } : {
-      content, wechatDelivery: projection.wechatDelivery, channel: projection.channel, accountId: projection.accountId,
-      conversationId: projection.conversationId, speakerId: projection.speakerId,
-      conversationType: projection.conversationType, conversationName: projection.conversationName,
-    });
+    await store.updateRecord(recordId, current => deliveryOf(current)
+      ? { content: current.content, ...(current.delivery ? { delivery: current.delivery } : { wechatDelivery: current.wechatDelivery }) }
+      : {
+        content, delivery: projection.delivery, channel: projection.channel, accountId: projection.accountId,
+        conversationId: projection.conversationId, speakerId: projection.speakerId,
+        conversationType: projection.conversationType, conversationName: projection.conversationName,
+      });
     return recordId;
   }
   function confirmedDelivery(previous: DeliveryState, receipt: WechatReceipt): DeliveryState {
@@ -52,10 +54,9 @@ export function createWechatRecorder(store: Pick<ArchiveStore, 'commitRecords' |
       confirmedDelivery(store.delivery(receipt.id)!, receipt);
     }
     await store.updateRecord(receipt.id, record => {
-      const previous = record.wechatDelivery;
+      const previous = deliveryOf(record);
       if (record.worldId !== worldId || record.channel !== 'wechat' || !previous) throw new Error('Not a WeChat reply');
-      const wechatDelivery = confirmedDelivery(previous, receipt);
-      return wechatDeliveryPatch(record, wechatDelivery);
+      return channelDeliveryPatch(record, confirmedDelivery(previous, receipt));
     });
   }
   return { record, receipt };

@@ -33,7 +33,7 @@ class PreSendSnapshotTimeoutTest(unittest.TestCase):
 
             def get_message_row(self, _chat, _id, *, shard): return dict(server_id=1)
 
-        process = SimpleNamespace(pid=123, create_time=lambda: 1)
+        process = SimpleNamespace(pid=123, create_time=lambda: 1, name=lambda: 'Weixin.exe')
         transport = Mock()
         modules = {
             'wechatauto.db': SimpleNamespace(WeChatDB=Database),

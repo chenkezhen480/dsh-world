@@ -1,6 +1,6 @@
 {
   "name": "dsh-world",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Cross-session memory, persona and life routines for DSH, with a world console, tool-free compaction, native QQ and Windows WeChat messaging, group history and quoted replies",
   "license": "MIT",
   "publishConfig": {
@@ -88,13 +88,14 @@
         "0.3.0-rc.1": "compatible",
         "0.3.0-rc.2": "compatible",
         "0.3.0-rc.3": "compatible",
-        "0.3.0-rc.4": "compatible"
+        "0.3.0-rc.4": "compatible",
+        "0.3.0-rc.5": "compatible"
       }
     }
   },
   "dependencies": {
     "date-holidays": "^3.40.0",
-    "dsh-world-core": "0.9.2",
+    "dsh-world-core": "0.9.3",
     "js-yaml": "5.5.0",
     "ws": "^8.18.0"
   },
@@ -130,27 +131,27 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-agent-loop": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-compaction-basic": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session-persistence-jsonl": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-token-meter": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-agent-loop": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-token-meter": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.5",
     "@types/node": "^22.16.0",
     "typescript": "^5.9.3",
     "@deepseek-ai/cordis": "4.2.1",
     "@deepseek-ai/schemastery": "3.20.1",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-attachment": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-commands": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-compaction": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-session-store": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.4"
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-commands": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-compaction": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-store": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.5"
   }
 }

@@ -38,7 +38,6 @@ try {
   for (const required of [
     join(corePkg, 'templates', 'world-prompt.md'),
     join(corePkg, 'templates', 'alarm.md'),
-    join(corePkg, 'assets', 'cfc', 'qwen-embedding.py'),
     join(corePkg, 'client', 'index.js'),
     join(corePkg, 'cordis.patch.yml'),
   ]) {

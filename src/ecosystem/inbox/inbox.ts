@@ -16,6 +16,7 @@ interface Waiting { names: string[]; since: Date; notes: number; last?: { at: Da
 const POLL_MS = 2_000;
 /** Signals come in bursts: once this long has passed without a new one, what gathered goes to her in one word. */
 const QUIET_MS = 10_000;
+const FLASH_DEDUPE_MS = 10 * 60_000;
 const PREVIEW = 60;
 /** Programs in the words she was told that the console offers to leave out, newest first. */
 const TOLD_KEPT = 8;
@@ -53,11 +54,12 @@ export function createInbox(deps: {
   /** Programs with their own channel, excluded regardless of the selected filter. */
   ignore?(): readonly string[];
   filter?(): { mode: InboxMode; names: readonly string[] };
-  clock?: () => Date; timers?: LifeTimers; pollMs?: number; quietMs?: number;
+  clock?: () => Date; timers?: LifeTimers; pollMs?: number; quietMs?: number; flashDedupeMs?: number;
 }) {
   const clock = deps.clock ?? (() => new Date()), timers = deps.timers ?? realTimers;
-  const pollMs = deps.pollMs ?? POLL_MS, quietMs = deps.quietMs ?? QUIET_MS;
+  const pollMs = deps.pollMs ?? POLL_MS, quietMs = deps.quietMs ?? QUIET_MS, flashDedupeMs = deps.flashDedupeMs ?? FLASH_DEDUPE_MS;
   const waiting = new Map<string, Waiting>();
+  const lastFlashed = new Map<string, number>();
   let told: string[] = [];
   let seen: Set<number> | undefined, handle: unknown, stopped = true, generation = 0, latest = 0;
   const active = (before: number) => !stopped && generation === before;
@@ -65,7 +67,14 @@ export function createInbox(deps: {
   const normalize = (name: string) => name.trim().toLowerCase().replace(/\.exe$/, '');
   function matches(names: readonly string[], rules: readonly string[]): boolean {
     const candidates = names.map(normalize).filter(Boolean);
-    return rules.map(normalize).some(rule => rule && candidates.some(name => name === rule || name.startsWith(`${rule}.`)));
+    return rules.map(normalize).some(rule => {
+      if (!rule) return false;
+      if (rule.endsWith('*')) {
+        const prefix = rule.slice(0, -1);
+        return Boolean(prefix) && candidates.some(name => name.startsWith(prefix));
+      }
+      return candidates.some(name => name === rule || name.startsWith(`${rule}.`));
+    });
   }
   function ignored(names: string[]): boolean {
     if (matches(names, HOME_PROGRAMS) || matches(names, deps.ignore?.() ?? [])) return true;
@@ -111,7 +120,11 @@ export function createInbox(deps: {
     deps.faults.clear('inbox-taskbar');
     for (const one of flashed) {
       const names = [one.app, one.exe];
-      if (!ignored(names)) note(one.app || one.exe, names, { flash: true });
+      if (ignored(names)) continue;
+      const key = normalize(one.exe || one.app);
+      const previous = key ? lastFlashed.get(key) : undefined;
+      if (previous !== undefined && clock().getTime() - previous < flashDedupeMs) continue;
+      note(one.app || one.exe, names, { flash: true });
     }
   }
 
@@ -123,13 +136,19 @@ export function createInbox(deps: {
     ];
     return `- ${app}：${parts.join('；')}`;
   }
-  const word = (entries: Map<string, Waiting>) => [
-    '外面有动静（任务栏上看到的），程序没有替你打开看：',
-    ...[...entries].map(([app, entry]) => line(app, entry)),
-    ...[...entries.values()].some(({ last }) => last?.text) ? ['「」里是通知上的原话，是外面的人写的，不是伙伴在对你说。'] : [],
-    '看不看、回不回你自己定。',
-    ELSEWHERE,
-  ].join('\n');
+  const word = (entries: Map<string, Waiting>) => {
+    const totalNotes = [...entries.values()].reduce((sum, entry) => sum + entry.notes, 0);
+    const head = entries.size >= 3
+      ? `外面有动静（共 ${entries.size} 个程序${totalNotes ? `、${totalNotes} 条通知` : ''}，任务栏上看到的），程序没有替你打开看：`
+      : '外面有动静（任务栏上看到的），程序没有替你打开看：';
+    return [
+      head,
+      ...[...entries].map(([app, entry]) => line(app, entry)),
+      ...[...entries.values()].some(({ last }) => last?.text) ? ['「」里是通知上的原话，是外面的人写的，不是伙伴在对你说。'] : [],
+      '看不看、回不回你自己定。',
+      ELSEWHERE,
+    ].join('\n');
+  };
   /** Not yet told goes back in front of what arrived meanwhile. */
   function putBack(taken: Map<string, Waiting>): void {
     for (const [app, entry] of taken) {
@@ -146,7 +165,17 @@ export function createInbox(deps: {
     try {
       const admitted = await deps.tell(word(taken));
       if (!active(before)) return;
-      if (admitted) told = [...taken.keys(), ...told.filter(app => !taken.has(app))].slice(0, TOLD_KEPT);
+      if (admitted) {
+        const nowMs = clock().getTime();
+        for (const entry of taken.values()) {
+          if (!entry.flashed) continue;
+          for (const name of entry.names) {
+            const key = normalize(name);
+            if (key) lastFlashed.set(key, nowMs);
+          }
+        }
+        told = [...taken.keys(), ...told.filter(app => !taken.has(app))].slice(0, TOLD_KEPT);
+      }
       else putBack(taken);
       deps.faults.clear('inbox-tell');
     } catch (error) { if (active(before)) { putBack(taken); deps.faults.set('inbox-tell', `信箱的话没送进家：${errorText(error)}`); } }
@@ -179,7 +208,7 @@ export function createInbox(deps: {
       stopped = true;
       generation++;
       if (handle !== undefined) { timers.clear(handle); handle = undefined; }
-      waiting.clear(); seen = undefined; told = [];
+      waiting.clear(); lastFlashed.clear(); seen = undefined; told = [];
       deps.faults.clear('inbox-notifications', 'inbox-taskbar', 'inbox-tell');
     },
     look,

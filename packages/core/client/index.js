@@ -152,6 +152,18 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-block-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px}.dw-block-limits label{display:grid;gap:4px;min-width:0}.dw-block-limits input{box-sizing:border-box;width:100%;min-width:0}',
       '.dw pre.dw-diary{white-space:pre-wrap;margin:10px 0 0;font-family:var(--serif)}',
       '.dw select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 6px}',
+      '.dw-va-plot{display:block;width:100%;max-width:420px;aspect-ratio:1;margin:4px auto 0;overflow:visible}',
+      '.dw-va-frame{fill:color-mix(in srgb,var(--gold) 4%,transparent);stroke:var(--line);stroke-width:.006}',
+      '.dw-va-axis{stroke:var(--line);stroke-width:.005;stroke-dasharray:.02 .02}',
+      '.dw-va-quad{font:.065px var(--serif);fill:var(--soft);letter-spacing:.006px}',
+      '.dw-va-path{stroke:var(--gold);stroke-width:.012;stroke-linecap:round}',
+      '.dw-va-event{stroke:#fffaf0;stroke-width:.007}',
+      '.dw-va-dot{fill:var(--gold);stroke:#fffaf0;stroke-width:.009}',
+      '.dw-va-halo{fill:var(--glow);opacity:.45;transform-box:fill-box;transform-origin:center}',
+      '@media (prefers-reduced-motion:no-preference){.dw-va-halo{animation:dw-va-pulse 1.6s ease-out 3}}',
+      '@keyframes dw-va-pulse{from{transform:scale(1);opacity:1}to{transform:scale(3.2);opacity:0}}',
+      '.dw-va-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;font-size:11.5px;color:var(--soft)}',
+      '.dw-va-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}',
       '@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}',
     ].join('')
     function ensureStyle() {
@@ -550,12 +562,13 @@ function worldConsole(react, worldId, createExtension) {
         }, failedTo(setMsg))
       }
       return h(Card, { title: '记忆', delay: 180 }, mem ? [
-        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + turns), h('span', { className: 'dw-muted' }, ' / ' + total + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原文 ' + turns + ' 轮')),
+        h('div', { key: 'm' }, h('span', { className: 'dw-big' }, inBlock + turns), h('span', { className: 'dw-muted' }, ' / ' + total + ' 个位置 · 笔记 ' + inBlock + ' 条 + 原文 ' + turns + ' 条')),
         h('div', { key: 'b', className: 'dw-meter' }, h('i', { style: { width: (total ? Math.min(100, Math.round((inBlock + turns) / total * 100)) : 0) + '%' } })),
         h('div', { key: 'd', className: 'dw-muted' }, '约 ' + mem.approxTokens + ' token · 归档 ' + mem.records + ' 条 · 来自 ' + mem.sessions + ' 个会话' + (mem.retiredNotes ? ' · 移出笔记的 ' + mem.retiredNotes + ' 条' : '')),
+        typeof mem.chatChars === 'number' ? h('div', { key: 'sz', className: 'dw-muted' }, '聊天 ' + mem.chatChars + ' 字 · 目录 ' + (mem.catalogChars || 0) + ' 字 · 笔记 ' + (mem.notesChars || 0) + ' 字') : null,
         notes && notes.failure ? h('div', { key: 'nf', className: 'dw-muted', role: 'status' }, '笔记暂时读不到。' + notes.failure) : null,
         block ? h('div', { key: 'block' },
-          h('div', { className: 'dw-block-limits' }, limitField('notes', '笔记条数'), limitField('turns', '原文轮数')),
+          h('div', { className: 'dw-block-limits' }, limitField('notes', '笔记条数'), limitField('turns', '原文条数')),
           h('div', { className: 'dw-muted' }, block.custom ? '两项独立读取，填 0 可停用对应内容。' : '沿用以前的分配。保存后按两项分别读取，填 0 可停用对应内容。'),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', disabled: saving, onClick: function () { saveBlock(false) } }, '保存记忆块'),
@@ -643,6 +656,61 @@ function worldConsole(react, worldId, createExtension) {
         h(Status, { msg: msg }))
     }
     /** 微信：适配器每约 2 秒来问一次，最近一次来问的时间就是连接状态；两个读取参数在它下次来问时同步。 */
+    var TRAIL_KINDS = { chat: ['聊天', '#c49a52'], alarm: ['闹钟', '#7a8f6a'], followup: ['追问', '#c4553a'], expression: ['分享', '#d98a4e'], recall: ['回忆', '#6f7fb3'], reflection: ['自主思考', '#9a6fb0'] }
+    var VA_QUADRANTS = [['愉快 · 激动', .95, -.9, 'end'], ['愉快 · 放松', .95, .95, 'end'], ['低落 · 乏力', -.95, .95, 'start'], ['难受 · 紧张', -.95, -.9, 'start']]
+    function signedVa(n) { return (n >= 0 ? '+' : '') + Number(n).toFixed(2) }
+    /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。越早的路线越淡。 */
+    function TrailPlot(props) {
+      var pts = list(props.points), n = pts.length, zone = props.zone
+      var cur = props.now || pts[n - 1]
+      var label = n
+        ? '最近 24 小时心境轨迹，共 ' + n + ' 个点，从 V ' + signedVa(pts[0].v) + ' A ' + signedVa(pts[0].a) + ' 移到 V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a)
+        : '最近 24 小时还没有心境轨迹'
+      var kids = [
+        h('rect', { key: 'frame', x: -1, y: -1, width: 2, height: 2, rx: .04, className: 'dw-va-frame' }),
+        h('line', { key: 'ax', x1: -1, y1: 0, x2: 1, y2: 0, className: 'dw-va-axis' }),
+        h('line', { key: 'ay', x1: 0, y1: -1, x2: 0, y2: 1, className: 'dw-va-axis' }),
+      ]
+      VA_QUADRANTS.forEach(function (q, i) { kids.push(h('text', { key: 'q' + i, x: q[1], y: q[2], textAnchor: q[3], className: 'dw-va-quad' }, q[0])) })
+      for (var i = 1; i < n; i++) {
+        kids.push(h('line', { key: 's' + i, x1: pts[i - 1].v, y1: -pts[i - 1].a, x2: pts[i].v, y2: -pts[i].a, className: 'dw-va-path', strokeOpacity: (.15 + .85 * i / (n - 1)).toFixed(3) }))
+      }
+      var seen = {}
+      pts.forEach(function (p, i) {
+        var kind = p.k && TRAIL_KINDS[p.k]
+        if (!kind) return
+        seen[p.k] = true
+        kids.push(h('circle', { key: 'e' + i, cx: p.v, cy: -p.a, r: .025, fill: kind[1], className: 'dw-va-event' },
+          h('title', null, local(p.t, zone) + ' ' + kind[0] + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a))))
+      })
+      // Keyed by the newest stored point so the pulse replays once a minute, not on every poll.
+      if (cur) kids.push(h('g', { key: 'now-' + (n ? pts[n - 1].t : cur.t) },
+        h('circle', { cx: cur.v, cy: -cur.a, r: .035, className: 'dw-va-halo' }),
+        h('circle', { cx: cur.v, cy: -cur.a, r: .03, className: 'dw-va-dot' }, h('title', null, '此刻 · V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a)))))
+      var legend = Object.keys(TRAIL_KINDS).filter(function (k) { return seen[k] }).map(function (k) {
+        return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0])
+      })
+      return h('div', null,
+        h('svg', { viewBox: '-1.12 -1.12 2.24 2.24', role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
+        h('div', { className: 'dw-va-legend' }, legend, h('span', { key: 'axes' }, '横轴效价 V，纵轴唤醒度 A；越早的路线越淡')))
+    }
+    /** 轨迹不在快照里：每次快照带来新的此刻，再单独拉一次。 */
+    function MoodTrail(props) {
+      var cfc = props.cfc, state = cfc.state
+      var pointsState = useState([]), points = pointsState[0], setPoints = pointsState[1]
+      var errState = useState(''), err = errState[0], setErr = errState[1]
+      useEffect(function () {
+        if (!cfc.running) { setPoints([]); setErr(''); return }
+        var live = true
+        api('cfc/trail').then(function (r) { if (live) { setPoints(list(r && r.points)); setErr('') } }, function (e) { if (live) setErr('读取失败：' + (e.message || e)) })
+        return function () { live = false }
+      }, [cfc.running, state && state.ts])
+      return h(Card, { title: '心境轨迹 · 最近 24 小时' },
+        cfc.running
+          ? h(TrailPlot, { points: points, zone: props.zone, now: state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null })
+          : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
+        h(Status, { msg: err }))
+    }
     function cfcStatusText(cfc) {
       if (!cfc) return ''
       var env = cfc.env || {}
@@ -660,13 +728,16 @@ function worldConsole(react, worldId, createExtension) {
             + (typeof st.reflectionUrge === 'number' && typeof st.expressionUrge === 'number'
               ? ' · 思考 ' + st.reflectionUrge.toFixed(3) + ' · 表达 ' + st.expressionUrge.toFixed(3)
               : ' · 追问 ' + Number(st.followupUrge || 0).toFixed(2) + ' · 回忆 ' + Number(st.recallUrge || 0).toFixed(2))
+            + (typeof st.replyExpectation === 'number' && Number.isFinite(st.replyExpectation)
+              ? ' · 期待 ' + st.replyExpectation.toFixed(3)
+              : '')
         }
         return '运行中'
       }
       if (env.status === 'failed' && !cfc.envReady) return '环境未就绪：' + (env.error || '检查或安装失败')
       if (!cfc.available) return '不可用：' + (cfc.reason || '未满足运行条件')
       var readyNow = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
-      if (!readyNow) return cfc.backend && cfc.backend.scorer === 'llm-inline' ? '未下载动力学权重' : '未安装环境'
+      if (!readyNow) return '未下载动力学权重'
       if (!cfc.enabled) return '已关闭'
       return '已开启，世界启动后生效'
     }
@@ -694,7 +765,6 @@ function worldConsole(react, worldId, createExtension) {
       }, [cfc && cfc.dream && cfc.dream.active, cfc && cfc.dream && cfc.dream.targets])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界未启用 VA-CfC 控制台。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
-      var isInline = !cfc.backend || cfc.backend.scorer === 'llm-inline'
       var envReady = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
       var canUninstall = !installing && !checking && !uninstalling && (env.status === 'ready' || env.status === 'failed' || envReady)
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
@@ -742,8 +812,11 @@ function worldConsole(react, worldId, createExtension) {
           props.refresh()
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
-      var scorerLabel = isInline ? '家会话大模型' : '本地 Qwen3-Embedding'
-      var engineLabel = 'VA-CfC v4.1'
+      var scorerLabel = '家会话大模型'
+      var engineLabel = 'VA-CfC v4.2'
+      var legacyVectorNote = cfc.backend && cfc.backend.legacyVectorRemoved
+        ? '插件已移除内置的向量评分，当前改用家会话大模型评分（不会改动你自己本地的向量服务或模型）。'
+        : ''
       var reasoningNote = cfc.backend && cfc.backend.reasoning
         ? ' 思考预设：观察 ' + (cfc.backend.reasoning.observe || 'default') + ' / 思考 ' + (cfc.backend.reasoning.reflect || 'default') + ' / 主动 ' + (cfc.backend.reasoning.proactive || 'inherit') + '。'
         : ''
@@ -769,6 +842,7 @@ function worldConsole(react, worldId, createExtension) {
             h('span', null, h('b', null, cfcStatusText(cfc))),
             h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || !envReady || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),
           !cfc.available && cfc.reason ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, cfc.reason) : null,
+          legacyVectorNote ? h('div', { className: 'dw-muted', role: 'status', style: { marginTop: 6 } }, legacyVectorNote) : null,
           healthEntries.length ? h('div', { style: { marginTop: 8 } }, healthEntries.map(function (item) {
             return h('div', { key: item[0], className: 'dw-bad' }, '● [' + item[0] + '] ' + item[1])
           })) : null,
@@ -776,21 +850,22 @@ function worldConsole(react, worldId, createExtension) {
             h('span', { className: 'dw-muted' }, '当前有 ' + quarantined + ' 条待核实未知投递回执已隔离（不影响正常对话，到期自动归档）。'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: clearQuarantine }, '立即归档未知回执')) : null,
           h(Status, { msg: msg })),
-        h(Card, { title: isInline ? '情绪动力学权重（无需 Python）' : '本地向量与 Python 环境' },
+        h(MoodTrail, { cfc: cfc, zone: props.zone }),
+        h(Card, { title: '情绪动力学权重（无需 Python）' },
           KV([['共享目录', env.sharedDir || '—'], ['当前状态', cfcStatusText(cfc)]]),
-          isInline ? h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '大模型评分仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或本地向量模型。') : null,
+          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
           installing && pct != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: pct + '%' } })) : null,
           env.status === 'failed' && env.error ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, env.error) : null,
           h('div', { className: 'dw-setting' },
             installing
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { runInstall('cancel') } }, '取消安装')
-              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(envReady ? 'recheck' : 'install') } }, envReady ? '重新检查' : env.status === 'failed' ? '重试下载' : (isInline ? '下载权重' : '安装环境')),
+              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(envReady ? 'recheck' : 'install') } }, envReady ? '重新检查' : env.status === 'failed' ? '重试下载' : '下载权重'),
             canUninstall && !confirmUninstall
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true) } }, '卸载服务')
               : null),
           canUninstall && confirmUninstall
             ? h('div', { style: { marginTop: 8 } },
-                h('div', { className: 'dw-muted' }, isInline ? '确认卸载并清理 VA-CfC 共享权重目录？将停止服务并删除共享权重文件（保留心境存档）。' : '确认卸载 VA-CfC 本地环境？将停止服务并删除共享目录内的 Python、向量模型与权重（保留心境存档）。'),
+                h('div', { className: 'dw-muted' }, '确认卸载并清理插件的 VA-CfC 共享目录？将停止服务并删除共享权重及插件此前下载的旧文件（保留心境存档，不会改动你自己的本地向量模型）。'),
                 h('div', { className: 'dw-setting', style: { marginTop: 6 } },
                   h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { runInstall('uninstall') } }, '确认卸载'),
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))
@@ -1129,7 +1204,7 @@ function worldConsole(react, worldId, createExtension) {
         activeTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
         activeTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
         activeTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone }) : null,
-        activeTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, refresh: props.refresh }) : null,
+        activeTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
         ext && typeof ext.renderTab === 'function' ? ext.renderTab(activeTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null)
     }
 
@@ -1174,7 +1249,7 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
