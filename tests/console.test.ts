@@ -494,15 +494,15 @@ test('snapshot workspace permissions follow the host catalog and refresh after i
   assert.equal((await src.snapshot() as { workspace: { defaultPermission: string } }).workspace.defaultPermission, 'workspace-write');
 });
 
-test('the memory window is kept in world.json, defaults to 50 notes and 50 turns and preserves legacy totals', t => {
+test('the memory window is kept in world.json, defaults to 50 notes and 100 messages and preserves legacy totals', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-switch-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const power = createWorldSwitch(dir);
   assert.equal(power.memoryTurns(), DEFAULT_MEMORY_TURNS);
-  assert.deepEqual(power.memoryBlock(), { notes: 50, turns: 50 });
+  assert.deepEqual(power.memoryBlock(), { notes: 50, turns: 100 });
   power.setMemoryTurns(60);
   assert.equal(createWorldSwitch(dir).memoryTurns(), 60);
   power.setMemoryTurns(undefined);
-  assert.equal(createWorldSwitch(dir).memoryTurns(), 100);
+  assert.equal(createWorldSwitch(dir).memoryTurns(), 150);
   assert.equal('memoryTurns' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')), false, 'the default is not written out');
   // A count someone chose stays theirs when the default moves (it was 200 before 0.8.6).
   writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: false, memoryTurns: 200 }));
@@ -524,7 +524,7 @@ test('saving memory block limits persists the pair and rejects partial or out-of
   assert.deepEqual(reopened.memoryBlock(), { notes: 0, turns: 36 });
   assert.equal(reopened.coldHours(), 12);
   assert.equal((await save(null)).status, 200);
-  assert.deepEqual(createWorldSwitch(dir).memoryBlock(), { notes: 50, turns: 50 });
+  assert.deepEqual(createWorldSwitch(dir).memoryBlock(), { notes: 50, turns: 100 });
   assert.equal(createWorldSwitch(dir).coldHours(), 12);
 });
 

@@ -31,7 +31,7 @@ interface HeaderEntries { cottage: boolean; memory: boolean }
 interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; headerEntries?: Partial<HeaderEntries>; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set. */
-export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 50 });
+export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 50, turns: 100 });
 export const DEFAULT_MEMORY_TURNS = DEFAULT_MEMORY_BLOCK.notes + DEFAULT_MEMORY_BLOCK.turns;
 /** Hours a session stays silent before its next turn re-reads her memory block and prompt (#36); see `runtime.ts`. */
 export const DEFAULT_COLD_HOURS = 24, MAX_COLD_HOURS = 720;
