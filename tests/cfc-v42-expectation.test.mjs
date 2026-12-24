@@ -9,7 +9,22 @@ import { createCfcSdk, compatibleLegacyWeightsIds, OFFICIAL_V4_LEGACY_COMBINED_S
 import { VA_CFC_WEIGHTS_REVISION } from 'dsh-world-core/internal/cfc/weights';
 
 const weightsPath = resolveCfcWeightFile('engine');
-const v41WeightsPath = resolve('..', 'VA-CFC', 'v4_1', 'weights', 'va_cfc_v4_weights.json');
+const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_2', 'state.py')))
+  ?? [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(existsSync)
+  ?? resolve('..', 'va-cfc');
+const v41WeightsPath = resolve(vaCfcRoot, 'v4_1', 'weights', 'va_cfc_v4_weights.json');
+
+function runPython(args) {
+  for (const bin of process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python']) {
+    try {
+      return execFileSync(bin, args, { encoding: 'utf8' });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') continue;
+      throw err;
+    }
+  }
+  throw new Error('python3/python executable not found');
+}
 
 test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5 across all 5 outputs', () => {
   assert.equal(VA_CFC_WEIGHTS_REVISION, 'v4.2.0');
@@ -42,7 +57,7 @@ test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5
 
   const pyScript = `
 import json, sys
-sys.path.insert(0, r'${resolve('..', 'VA-CFC').replace(/\\/g, '\\\\')}')
+sys.path.insert(0, r'${vaCfcRoot.replace(/\\/g, '\\\\')}')
 from v4_2.state import PurePythonVACfCEngineV42
 eng = PurePythonVACfCEngineV42(r'${weightsPath.replace(/\\/g, '\\\\')}')
 out = []
@@ -54,7 +69,7 @@ for ev in json.loads(sys.argv[1]):
         eng.on_event(ev)
 print(json.dumps(out))
 `;
-  const pyOut = JSON.parse(execFileSync('python', ['-c', pyScript, JSON.stringify(events)], { encoding: 'utf8' }));
+  const pyOut = JSON.parse(runPython(['-c', pyScript, JSON.stringify(events)]));
   assert.equal(tsPoints.length, pyOut.length);
   for (let i = 0; i < tsPoints.length; i++) {
     for (let j = 0; j < 5; j++) {

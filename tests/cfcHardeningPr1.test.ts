@@ -196,8 +196,9 @@ test('engine handles UTC Z timezone conversion, preserves thought across schedul
 test('lossless weightsId migration preserves hidden state h and waitingSince from legacy combined v4.1 hash', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-migrate-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
-  const v41Dir = join('..', 'VA-CFC', 'v4_1', 'weights');
-  if (!existsSync(join(v41Dir, 'va_cfc_v4_weights.json'))) return;
+  const v41Dir = [join('..', 'va-cfc', 'v4_1', 'weights'), join('..', 'VA-CFC', 'v4_1', 'weights')]
+    .find(d => existsSync(join(d, 'va_cfc_v4_weights.json')));
+  if (!v41Dir) return;
   const { engine: weights, engineWeightsId } = loadEngineWeights(v41Dir);
 
   const seed = new VACfCEngineV3TS(weights, undefined, undefined, 'Asia/Shanghai');
@@ -697,8 +698,9 @@ test('privateJson supplies a fallback sessionId when omitted and preserves an ex
 test('lossless weightsId migration preserves non-empty Dream active version and snapshots', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-mig-dream-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
-  const v41Dir = join('..', 'VA-CFC', 'v4_1', 'weights');
-  if (!existsSync(join(v41Dir, 'va_cfc_v4_weights.json'))) return;
+  const v41Dir = [join('..', 'va-cfc', 'v4_1', 'weights'), join('..', 'VA-CFC', 'v4_1', 'weights')]
+    .find(d => existsSync(join(d, 'va_cfc_v4_weights.json')));
+  if (!v41Dir) return;
   const { dreamVersion } = await import('dsh-world-core/internal/cfc/dreamTrainer');
   const { engine: weights, engineWeightsId } = loadEngineWeights(v41Dir);
   const aBias = weights.weights['affect_head.3.bias'] as number[];
