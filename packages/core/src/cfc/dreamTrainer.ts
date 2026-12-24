@@ -93,7 +93,7 @@ function replayReal(rows: DreamExample[], weights: VACfCWeightsV3) {
 function canaries(weights: VACfCWeightsV3): boolean {
   const engine = new VACfCEngineV3TS(weights);
   const origin = '2026-12-14T15:15:00+08:00';
-  engine.onEvent({ ts: '2026-12-14T15:00:00+08:00', type: 'self_emotional_hook' });
+  engine.onEvent({ ts: '2026-12-14T15:00:00+08:00', type: 'self_emotional_hook', expect_reply: 1.0 });
   if (engine.probe(origin).action !== 'followup' || engine.probe(origin, 10).action !== 'followup' ||
       engine.probe(origin, undefined, undefined, true).blocked_by !== 'alarm_in_progress' ||
       engine.probe('2026-12-15T03:00:00+08:00').blocked_by !== 'sleep_window') return false;
@@ -102,6 +102,13 @@ function canaries(weights: VACfCWeightsV3): boolean {
   engine.onEvent({ ts: '2026-12-14T15:45:00+08:00', type: 'memory_fragment_spark', clue_id: 'guard', clue_urgency: 0.8, clue_valence: -0.5 });
   engine.onEvent({ ts: '2026-12-14T16:00:00+08:00', type: 'clue_handed_off', clue_id: 'guard', expectsReply: false });
   if (engine.probe('2026-12-14T16:05:00+08:00').action === 'recall') return false;
+
+  if (weights.weights['expect_head.0.weight']) {
+    const free = new VACfCEngineV3TS(weights);
+    free.onEvent({ ts: '2026-12-15T12:00:00+08:00', type: 'partner_declared_busy', pulse_v: -0.04, pulse_a: -0.25 });
+    if (free.probe('2026-12-15T12:30:00+08:00').blocked_by !== null) return false;
+    if (free.probe('2026-12-15T15:15:00+08:00').action !== 'reflection') return false;
+  }
 
   const refl = new VACfCEngineV3TS(weights);
   refl.onEvent({ ts: '2026-12-15T12:00:00+08:00', type: 'partner_reply' });
@@ -129,11 +136,14 @@ export function fitDream({ examples, active, weightsDir, expectedEngineId }: Dre
     const reg = biases.reduce((sum,x,i)=>sum + (x - immutable[i])**2,0) / 4;
     return .75*loss(replay(anchors,w)) + .25*loss(replayReal(examples,w)) + .02*reg;
   };
+  const activeAxes = dims.map(axis => examples.some(ex => targetFor(ex.target, axis) !== undefined));
+  if (!activeAxes.some(Boolean)) return null;
   let b: DreamBiases = [...start];
-  // Small central differences on four final biases. Freeze the entire CfC cell and semantic head.
+  // Small central differences on targeted final biases only. Freeze the CfC cell, expect_head, and untargeted axes.
   const epsilon = .001;
   for (let step=0; step<25; step++) {
     const dx = b.map((_,i) => {
+      if (!activeAxes[i]) return 0;
       const high: [number,number,number,number] = [...b], low: typeof high = [...b];
       high[i] += epsilon; low[i] -= epsilon;
       return (score(high) - score(low))/(2*epsilon);
