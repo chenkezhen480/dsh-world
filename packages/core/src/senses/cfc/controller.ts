@@ -18,6 +18,7 @@ export interface CfcLiveStateView {
   recallUrge: number;
   reflectionUrge?: number;
   expressionUrge?: number;
+  replyExpectation?: number;
   ts: string;
 }
 
@@ -466,6 +467,7 @@ export function createWorldCfcController(deps: {
             recallUrge: point.recall_urge,
             reflectionUrge: point.reflection_urge,
             expressionUrge: point.expression_urge,
+            ...(typeof point.reply_expectation === 'number' ? { replyExpectation: point.reply_expectation } : {}),
             ts: point.ts,
           },
         } : {}),

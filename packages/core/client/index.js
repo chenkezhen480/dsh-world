@@ -728,6 +728,9 @@ function worldConsole(react, worldId, createExtension) {
             + (typeof st.reflectionUrge === 'number' && typeof st.expressionUrge === 'number'
               ? ' · 思考 ' + st.reflectionUrge.toFixed(3) + ' · 表达 ' + st.expressionUrge.toFixed(3)
               : ' · 追问 ' + Number(st.followupUrge || 0).toFixed(2) + ' · 回忆 ' + Number(st.recallUrge || 0).toFixed(2))
+            + (typeof st.replyExpectation === 'number' && Number.isFinite(st.replyExpectation)
+              ? ' · 期待 ' + st.replyExpectation.toFixed(3)
+              : '')
         }
         return '运行中'
       }

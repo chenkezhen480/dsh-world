@@ -1374,6 +1374,18 @@ test('Health displays concrete VA-CfC live coordinates when cfc.state is present
     },
   }));
   assert.match(shown, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678/);
+  assert.doesNotMatch(shown, /期待/);
+  const shownWithExpect = text(react.createElement(tested.Health as never, {
+    faults: [], running: true,
+    cfc: {
+      enabled: true, running: true, audited: true, available: true,
+      expressionThreshold: 0.45, recallThreshold: 0.45,
+      env: { status: 'ready', sharedDir: '/shared/cfc' },
+      state: { moodLabel: '平静', valence: 0.1234, arousal: -0.0512, followupUrge: 0.2345, recallUrge: 0.041,
+        reflectionUrge: 0.345, expressionUrge: 0.678, replyExpectation: 0.642, ts: '2026-12-16T14:00:00+09:00' },
+    },
+  }));
+  assert.match(shownWithExpect, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678 · 期待 0\.642/);
 });
 
 test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused and reappears when switched to a running world', async () => {
