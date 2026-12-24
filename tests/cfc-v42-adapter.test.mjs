@@ -248,3 +248,361 @@ test('fitDream 149-param Huber+BCE+MSE differentiates anxious vs sensitive and r
   assert.ok(pSadMid.valence < baseMid.valence - 0.03, `3 sensitive samples must outweigh 1 inverted outlier on V: ${pSadMid.valence} vs ${baseMid.valence}`);
   assert.ok(pSadMid.reply_expectation < baseMid.reply_expectation - 0.02, `3 sensitive samples must outweigh 1 inverted outlier on expect: ${pSadMid.reply_expectation} vs ${baseMid.reply_expectation}`);
 });
+
+import { mkdtempSync, readFileSync as readFs, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCfcDream } from 'dsh-world-core/internal/cfc/dream';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
+import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
+
+test('Review Focus #1: empty-days anti-drift skips re-training when no new lived experience arrived', async () => {
+  const base = factoryWeights();
+  const eng = new VACfCEngineV3TS(base);
+  eng.onEvent({ ts: '2026-12-01T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
+  const anchor = eng.dumpState();
+
+  let state;
+  let idle = true;
+  const dream = createCfcDream({
+    worldId: 'w-drift',
+    load: () => state,
+    save: next => { state = structuredClone(next); },
+    idle: () => idle,
+    fault: () => assert.fail('unexpected fault'),
+  });
+  const owner = new AbortController();
+
+  assert.equal(dream.recordExperience({
+    source: 'reflection',
+    recordedAt: '2026-12-01T14:00:00+08:00',
+    origin: { ts: '2026-12-01T14:00:00+08:00', anchor },
+    target: { valence: -0.45, arousal: -0.30, expect: 0.14, expression: 0.15 },
+    secretText: 'never-persisted-text',
+  }), true);
+  assert.equal(JSON.stringify(state).includes('never-persisted-text'), false, 'raw text must never enter DreamState');
+
+  // Night 1 publishes
+  assert.equal(await dream.tick(owner.signal, '2026-12-02T03:00:00+08:00', true), 'published');
+  assert.equal(dream.status('2026-12-02T03:05:00+08:00').trainedNights, 1);
+  assert.equal(dream.status('2026-12-02T03:05:00+08:00').experienceCount, 1);
+  const deltaAfterNight1 = [...state.active.delta];
+
+  // Nights 2 and 3 have ZERO new experiences -> MUST skip!
+  assert.equal(await dream.tick(owner.signal, '2026-12-03T03:00:00+08:00', true), 'skip');
+  assert.equal(await dream.tick(owner.signal, '2026-12-04T03:00:00+08:00', true), 'skip');
+  assert.deepEqual(state.active.delta, deltaAfterNight1);
+
+  // Day 4 adds a new experience -> Night 4 publishes again
+  assert.equal(dream.recordExperience({
+    source: 'proactive-silent',
+    recordedAt: '2026-12-04T14:30:00+08:00',
+    origin: { ts: '2026-12-04T14:30:00+08:00', anchor },
+    target: { valence: -0.42, arousal: -0.25, expect: 0.15, expression: 0.14 },
+  }), true);
+  assert.equal(await dream.tick(owner.signal, '2026-12-05T03:00:00+08:00', true), 'published');
+  assert.equal(dream.status('2026-12-05T03:05:00+08:00').trainedNights, 2);
+
+  // 14-day TTL pruning: experiences older than 14 days drop from active count
+  assert.equal(dream.status('2026-12-20T03:00:00+08:00').experienceCount, 0);
+});
+
+test('Review Focus #5: reset-to-factory blocks when busy, preserves hidden state, and can be undone via rollback', async () => {
+  const base = factoryWeights();
+  const eng = new VACfCEngineV3TS(base);
+  eng.onEvent({ ts: '2026-12-01T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
+  const anchor = eng.dumpState();
+
+  let state;
+  let idle = true;
+  const dream = createCfcDream({
+    worldId: 'w-reset',
+    load: () => state,
+    save: next => { state = structuredClone(next); },
+    idle: () => idle,
+    fault: () => assert.fail('unexpected fault'),
+  });
+  const owner = new AbortController();
+
+  assert.equal(dream.reset(owner.signal), false, 'fresh factory state has nothing to reset');
+  dream.recordExperience({
+    source: 'reflection',
+    recordedAt: '2026-12-01T14:00:00+08:00',
+    origin: { ts: '2026-12-01T14:00:00+08:00', anchor },
+    target: { valence: -0.45, arousal: -0.30, expect: 0.14, expression: 0.15 },
+  });
+  assert.equal(await dream.tick(owner.signal, '2026-12-02T03:00:00+08:00', true), 'published');
+  const activeBeforeReset = structuredClone(state.active);
+
+  // Busy guard: must refuse reset while not idle
+  idle = false;
+  assert.equal(dream.reset(owner.signal), false);
+  assert.deepEqual(state.active, activeBeforeReset);
+
+  // Idle reset: clears active & experiences, pushes active onto snapshots for undo
+  idle = true;
+  assert.equal(dream.reset(owner.signal), true);
+  assert.equal(state.active, null);
+  assert.equal((state.experiences ?? []).length, 0);
+  assert.equal(dream.status('2026-12-02T04:00:00+08:00').stageLabel, '出厂基线');
+  assert.equal(dream.status('2026-12-02T04:00:00+08:00').canRollback, true);
+
+  // Rollback undoes the accidental factory reset!
+  assert.equal(dream.rollback(owner.signal), true);
+  assert.deepEqual(state.active, activeBeforeReset);
+});
+
+test('Review Focus #3 + 3-source auto-collection in createWorldCfc: reflection, rhythm-warm boundaries, and resetDream', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-v42-learn-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clockMs = Date.parse('2026-12-10T10:00:00+08:00');
+  const replies = [];
+  const host = {
+    supports: () => true,
+    async *dispatch() {
+      const next = replies.shift();
+      assert.ok(next, 'unexpected private host call');
+      const body = JSON.stringify(next);
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: body };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: body } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  let idle = true;
+  const cfc = createWorldCfc({
+    worldId: 'w-auto',
+    worldDir: dir,
+    timeZone: 'Asia/Shanghai',
+    observeOnly: false,
+    moodPrompt: false,
+    diagnosticLog: false,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date(clockMs),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => idle,
+    reflection: () => ({
+      provider: 'p', model: 'm', host,
+      identity: () => 'id',
+      allowed: () => true,
+      observeAllowed: () => true,
+      memory: {
+        find: () => ({ items: [], more: false }),
+        read: () => undefined,
+      },
+      excerpt: () => undefined,
+    }),
+    fault: code => assert.fail(`unexpected fault: ${code}`),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const waitObs = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 15));
+      if (replies.length === 0) break;
+    }
+    await new Promise(r => setTimeout(r, 30));
+  };
+
+  // Turn 1: high expectation (expectLevel=2) at 10:00
+  replies.push({ innerVoice: '等你回我', expectLevel: 2, vLevel: 1, aLevel: 1 });
+  assert.equal(cfc.observeOutput({ kind: 'chat', triggerText: '在吗', replyText: '今晚一起吃饭吗？' }), true);
+  await waitObs();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 0);
+
+  // Case A: partner replies after 2 hours (12:00) warmly -> records ONE rhythm-warm experience!
+  clockMs = Date.parse('2026-12-10T12:00:00+08:00');
+  cfc.partnerArrived();
+  replies.push({ innerVoice: '你忙完回来真好', expectLevel: 0, vLevel: 2, aLevel: -1 });
+  assert.equal(cfc.observeOutput({ kind: 'chat', triggerText: '刚忙完，晚上一起吃！', replyText: '好呀等你' }), true);
+  await waitObs();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1);
+
+  // Case B: a second unrelated warm turn without a new high-expect send MUST NOT duplicate rhythm-warm!
+  clockMs = Date.parse('2026-12-10T14:00:00+08:00');
+  cfc.partnerArrived();
+  replies.push({ innerVoice: '聊得很开心', expectLevel: 2, vLevel: 2, aLevel: 0 });
+  assert.equal(cfc.observeOutput({ kind: 'chat', triggerText: '哈哈', replyText: '你晚上想吃啥？' }), true);
+  await waitObs();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'must not duplicate rhythm-warm');
+
+  // Case C: reply too fast (< 45m, at +20m) MUST NOT record rhythm-warm!
+  clockMs = Date.parse('2026-12-10T14:20:00+08:00');
+  cfc.partnerArrived();
+  replies.push({ innerVoice: '秒回好开心', expectLevel: 2, vLevel: 2, aLevel: 1 });
+  assert.equal(cfc.observeOutput({ kind: 'chat', triggerText: '火锅吧', replyText: '好呀几点的？' }), true);
+  await waitObs();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'reply <45m must not record rhythm-warm');
+
+  // Case D: negative reply after 2h (vLevel=-2) MUST NOT record rhythm-warm!
+  clockMs = Date.parse('2026-12-10T16:20:00+08:00');
+  cfc.partnerArrived();
+  replies.push({ innerVoice: '有点失落', expectLevel: 0, vLevel: -2, aLevel: -1 });
+  assert.equal(cfc.observeOutput({ kind: 'chat', triggerText: '算了不吃了', replyText: '好吧' }), true);
+  await waitObs();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'negative reply must not record rhythm-warm');
+
+  // Verify persisted state.json contains ONLY numeric rhythm-warm experience and ZERO chat text!
+  const persisted = readFs(join(dir, 'cfc', 'state.json'), 'utf8');
+  assert.equal(persisted.includes('今晚一起吃饭吗'), false);
+  assert.equal(persisted.includes('你忙完回来真好'), false);
+  assert.equal(persisted.includes('"rhythm-warm"'), true);
+
+  // resetDream clears experiences and respects idle guard
+  idle = false;
+  assert.equal(cfc.resetDream(), false);
+  idle = true;
+  assert.equal(cfc.resetDream(), true);
+  assert.equal(cfc.dreamStatus()?.experienceCount, 0);
+});
+
+test('End-to-end Trauma -> Healing plasticity across 16 slow-growth nights', async () => {
+  const base = factoryWeights();
+  const eng = new VACfCEngineV3TS(base);
+  eng.onEvent({ ts: '2026-12-01T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
+  const anchor = eng.dumpState();
+
+  let state;
+  const dream = createCfcDream({
+    worldId: 'w-heal',
+    load: () => state,
+    save: next => { state = structuredClone(next); },
+    idle: () => true,
+    fault: () => assert.fail('unexpected fault'),
+  });
+  const owner = new AbortController();
+
+  // Phase 1: 8 nights of sensitive neglect
+  for (let d = 1; d <= 8; d++) {
+    const day = String(d).padStart(2, '0');
+    const nextDay = String(d + 1).padStart(2, '0');
+    dream.recordExperience({
+      source: 'reflection',
+      recordedAt: `2026-12-${day}T14:00:00+08:00`,
+      origin: { ts: `2026-12-${day}T14:00:00+08:00`, anchor },
+      target: { valence: -0.48, arousal: -0.32, expect: 0.12, expression: 0.14 },
+    });
+    assert.equal(await dream.tick(owner.signal, `2026-12-${nextDay}T03:00:00+08:00`, true), 'published');
+  }
+  const eTrauma = new VACfCEngineV3TS(base);
+  eTrauma.setDreamAdapter(state.active.delta);
+  eTrauma.loadState(anchor);
+  const vAfterTrauma = eTrauma.probe('2026-12-01T14:00:00+08:00').valence;
+
+  // Phase 2: 10 nights of warm reassurance (after old trauma experiences age & fade)
+  for (let d = 15; d <= 24; d++) {
+    const day = String(d).padStart(2, '0');
+    const nextDay = String(d + 1).padStart(2, '0');
+    dream.recordExperience({
+      source: 'rhythm-warm',
+      recordedAt: `2026-12-${day}T14:00:00+08:00`,
+      origin: { ts: `2026-12-${day}T14:00:00+08:00`, anchor },
+      target: { valence: 0.30, arousal: -0.08, expect: 0.45, expression: 0.30 },
+    });
+    assert.equal(await dream.tick(owner.signal, `2026-12-${nextDay}T03:00:00+08:00`, true), 'published');
+  }
+  const eHealed = new VACfCEngineV3TS(base);
+  eHealed.setDreamAdapter(state.active.delta);
+  eHealed.loadState(anchor);
+  const vAfterHealing = eHealed.probe('2026-12-01T14:00:00+08:00').valence;
+
+  assert.ok(vAfterTrauma < -0.20, `expected negative V after trauma, got ${vAfterTrauma}`);
+  assert.ok(vAfterHealing > vAfterTrauma + 0.15, `expected healing V (${vAfterHealing}) > trauma V (${vAfterTrauma}) + 0.15`);
+});
+
+test('Sources 1 & 2 auto-collection in createWorldCfc: solitude reflection and proactive sent vs silent decisions', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-v42-src12-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clockMs = Date.parse('2026-12-12T10:00:00+08:00');
+  const enqueued = [];
+  const replies = [];
+  const host = {
+    supports: () => true,
+    async *dispatch() {
+      const next = replies.shift();
+      assert.ok(next, 'unexpected private host call');
+      const body = JSON.stringify(next);
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: body };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: body } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  const cfc = createWorldCfc({
+    worldId: 'w-src12',
+    worldDir: dir,
+    timeZone: 'Asia/Shanghai',
+    observeOnly: false,
+    moodPrompt: false,
+    diagnosticLog: false,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date(clockMs),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => true,
+    proactive: () => ({
+      homeSessionId: 'home',
+      allow: () => true,
+      enqueue: (triggerId, prompt) => { enqueued.push({ triggerId, prompt }); return true; },
+    }),
+    reflection: () => ({
+      provider: 'p', model: 'm', host,
+      identity: () => 'id',
+      allowed: () => true,
+      observeAllowed: () => true,
+      memory: {
+        find: () => ({ items: [], more: false }),
+        read: () => undefined,
+      },
+      excerpt: () => undefined,
+    }),
+    fault: code => assert.fail(`unexpected fault: ${code}`),
+  });
+  const owner = cfc.start();
+  t.after(() => cfc.stop());
+
+  // 1. Seed a high-expect hook -> advance 30 min -> proactive followup claim fires!
+  assert.equal(cfc.event(owner, { ts: '2026-12-12T10:00:00+08:00', type: 'self_emotional_hook', pulse_v: 0.1, pulse_a: 0.2, expect_reply: 0.65 }), true);
+  clockMs = Date.parse('2026-12-12T10:30:00+08:00');
+  for (let i = 0; i < 40 && enqueued.length === 0; i++) await new Promise(r => setTimeout(r, 40));
+  assert.equal(enqueued.length, 1, 'expected proactive followup wake');
+
+  // She chooses SILENCE (reply: null) -> records 'proactive-silent' experience!
+  const trig1 = enqueued.shift().triggerId;
+  const scope1 = cfc.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: trig1, current: () => true });
+  assert.ok(scope1);
+  await scope1.onRole({ reply: null, innerVoice: '算了大概在忙，不打扰了', expectLevel: 0, vLevel: -1, aLevel: -1 }, scope1.signal);
+  cfc.roomEvent('home', { type: 'turn/end', time: clockMs, data: { turn: 1, reason: { kind: 'completed' } } });
+  const persisted1 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.ok(persisted1.dream?.experiences?.some(e => e.source === 'proactive-silent' && e.target.expression === 0.14 && e.target.expect === 0.15), 'must record proactive-silent experience');
+  assert.equal(JSON.stringify(persisted1).includes('算了大概在忙'), false);
+
+  // 2. Partner replies at 10:50, then a new urgent hook at 11:00 -> advance 25 min -> this time she SPEAKS (proactive-sent)!
+  clockMs = Date.parse('2026-12-12T10:50:00+08:00');
+  cfc.partnerArrived();
+  assert.equal(cfc.event(owner, { ts: '2026-12-12T10:50:00+08:00', type: 'partner_reply', pulse_v: 0.25, pulse_a: 0.0, expect_reply: 0.0 }), true);
+  clockMs = Date.parse('2026-12-12T11:00:00+08:00');
+  assert.equal(cfc.event(owner, { ts: '2026-12-12T11:00:00+08:00', type: 'self_emotional_hook', pulse_v: 0.05, pulse_a: 0.25, expect_reply: 1.0 }), true);
+  clockMs = Date.parse('2026-12-12T11:25:00+08:00');
+  for (let i = 0; i < 60 && enqueued.length === 0; i++) await new Promise(r => setTimeout(r, 40));
+  assert.equal(enqueued.length, 1, 'expected second proactive followup wake');
+  const trig2 = enqueued.shift().triggerId;
+  const scope2 = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: trig2, current: () => true });
+  assert.ok(scope2);
+  await scope2.onRole({ reply: '忙完了吗？', innerVoice: '还是有点惦记', expectLevel: 2, vLevel: -1, aLevel: 2 }, scope2.signal);
+  cfc.roomEvent('home', { type: 'assistant/message', time: clockMs, seq: 10, data: { turn: 2, stream: [], message: { id: 'm-2', content: [{ type: 'text', text: '忙完了吗？' }] } } });
+  cfc.roomEvent('home', { type: 'turn/end', time: clockMs, data: { turn: 2, reason: { kind: 'completed' } } });
+  const persisted2 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.ok(persisted2.dream?.experiences?.some(e => e.source === 'proactive-sent' && e.target.expression === 0.8), 'must record proactive-sent experience');
+  assert.equal(JSON.stringify(persisted2).includes('忙完了吗'), false);
+
+  // 3. Quiet partner_reply -> advance 3.5 hours -> solitude reflection triggers and records 'reflection' experience!
+  clockMs = Date.parse('2026-12-12T12:00:00+08:00');
+  assert.equal(cfc.event(owner, { ts: '2026-12-12T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.0, pulse_a: 0.0, expect_reply: 0.0 }), true);
+  replies.push({ summary: '我安静待了一会', innerVoice: '有点失落，留给自己吧', vLevel: -2, aLevel: -1, clueVLevel: null, shareLevel: 0 });
+  clockMs = Date.parse('2026-12-12T15:30:00+08:00');
+  for (let i = 0; i < 60 && replies.length > 0; i++) await new Promise(r => setTimeout(r, 40));
+  await new Promise(r => setTimeout(r, 50));
+  const persisted3 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.ok(persisted3.dream?.experiences?.some(e => e.source === 'reflection' && e.target.expression === 0.15 && e.target.valence < -0.3), 'must record reflection experience');
+});

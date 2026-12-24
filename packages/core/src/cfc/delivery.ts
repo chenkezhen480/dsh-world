@@ -304,7 +304,7 @@ export function createCfcDeliveryLedger(options: Options) {
       return !signal.aborted && !!entry && entry.scope.revision === state.revision && !entry.route &&
         (!entry.attempt || authorize(entry.attempt, 'dispatch'));
     },
-    prepare(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, id?: string): string | undefined {
+    prepare(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'expectReply' | 'pulse'>, id?: string): string | undefined {
       // Normal flow reserves an ID before generation. No implicit reservation for active turns.
       const scope = id === undefined && turn.kind === 'chat' ? makeScope(turn) : undefined;
       const entry = id === undefined ? (scope && { scope, phase: 'reserved' as const }) : lookup(id);

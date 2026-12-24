@@ -333,6 +333,8 @@ export function createWorldCfcController(deps: {
     cancelTrigger: id => active?.cancelTrigger(id),
     seedClue: (id, minutes) => active?.seedClue(id, minutes) ?? false,
     rollbackDream: () => active?.rollbackDream() ?? false,
+    resetDream: () => active?.resetDream() ?? false,
+    dreamStatus: () => active?.dreamStatus(),
     dreamTargets: () => active?.dreamTargets() ?? [],
     recordDreamFeedback: (id, val) => active?.recordDreamFeedback(id, val) ?? false,
     setThresholds: next => active?.setThresholds(next),

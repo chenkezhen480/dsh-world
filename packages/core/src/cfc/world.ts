@@ -9,9 +9,9 @@ import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
 import type { AffectPulse } from './backends.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
-import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback } from './dream.ts';
-import { validDreamVersion } from './dreamTrainer.ts';
-import { validCfcThreshold, type AffectEventV3, type CfcThresholds } from './engine.ts';
+import { createCfcDream, type DreamState, type DreamStatus, type DreamEvidence, type DreamFeedback } from './dream.ts';
+import { resolveAdapterDelta, validDreamVersion, type DreamVersion } from './dreamTrainer.ts';
+import { validCfcThreshold, type AffectEventV3, type CfcState, type CfcThresholds } from './engine.ts';
 import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
 import { reflect, type ReflectionRoom } from './reflection.ts';
@@ -131,15 +131,31 @@ export function createWorldCfc(options: Options) {
           ...dreamState,
           active: validActive,
           snapshots: validSnaps,
-          ...(migratedWeights ? { pending: [] } : {}),
+          ...(migratedWeights ? { pending: [], experiences: [], lastTrainedExperienceKey: undefined } : {}),
         };
       }
     }
-    engine.setDreamBiases(dreamState?.active?.biases);
+    const applyDreamVersion = (version?: DreamVersion | null) => {
+      const delta = resolveAdapterDelta(version, options.weightsDir);
+      if (delta) engine.setDreamAdapter(delta);
+      else if (version?.biases) engine.setDreamBiases(version.biases);
+      else engine.setDreamAdapter(null);
+    };
+    applyDreamVersion(dreamState?.active);
     const active = new Map<string, Active>();
     const triggerThoughts = new Map<string, string[]>();
     const visible = new Map<string, DeliveryRoute>();
     const outbound = new Map<string, { outlet: CfcOutlet; text: string; permitted: () => boolean }>();
+    const proactiveMeta = new Map<string, {
+      action: 'followup' | 'expression';
+      originTs: string;
+      originAnchor?: CfcState;
+      pulse?: AffectPulse;
+      expectReply?: number;
+      degraded?: boolean;
+    }>();
+    let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
+    let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     const pendingAcks = new Map<string, DeliveryAck>();
     let awaitingProof: ReturnType<ReturnType<typeof createCfcDeliveryLedger>['recover']> = [];
     let lastProofCheck = 0;
@@ -175,7 +191,7 @@ export function createWorldCfc(options: Options) {
       },
     });
     const dream = options.dreamIdle ? createCfcDream({
-      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, idle: options.dreamIdle,
+      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone, idle: options.dreamIdle,
       load: () => dreamState,
       save(next) {
         const checkpoint = ledger.loadCheckpoint();
@@ -184,7 +200,7 @@ export function createWorldCfc(options: Options) {
         dreamState = next;
         try {
           if (next.active?.id === previous?.active?.id) ledger.saveCheckpoint(checkpoint);
-          else if (!clock.rebaseReadout(owner, () => engine.setDreamBiases(next.active?.biases), () => engine.setDreamBiases(previous?.active?.biases))) {
+          else if (!clock.rebaseReadout(owner, () => applyDreamVersion(next.active), () => applyDreamVersion(previous?.active))) {
             throw new Error('CfC world no longer running');
           }
         } catch (error) { dreamState = previous; throw error; }
@@ -376,12 +392,41 @@ export function createWorldCfc(options: Options) {
           if (input.kind === 'alarm') {
             if (!clock.event(owner, { ts, type: 'schedule_reminder', ...pulse })) return;
           } else {
+            const waited = arrivedWaitAnchor;
+            arrivedWaitAnchor = undefined;
             const isV42 = clock.snapshot().current?.reply_expectation !== undefined;
             const useHookType = isV42 ? expParsed.expectReply >= 0.9 : expectsReply;
             const event: AffectEventV3 = useHookType
               ? { ts, type: 'self_emotional_hook', ...pulse, expect_reply: expParsed.expectReply }
               : { ts, type: 'partner_reply', ...pulse, expect_reply: expParsed.expectReply };
             if (!ledger.recordObservation(owner, expectsReply ? ts : undefined, () => clock.event(owner, event))) return;
+            if (!scorerDegraded) {
+              if (waited && dream) {
+                const gapMs = Date.parse(ts) - Date.parse(waited.ts);
+                if (gapMs >= 45 * 60_000 && gapMs <= 6 * 3600_000 && pulse.pulse_v >= 0) {
+                  const midTs = formatLocalTime(new Date(Date.parse(waited.ts) + 30 * 60_000), options.timeZone);
+                  try {
+                    dream.recordExperience({
+                      source: 'rhythm-warm',
+                      recordedAt: ts,
+                      origin: { ts: midTs, anchor: waited.anchor },
+                      target: {
+                        expression: 0.20,
+                        expect: 0.42,
+                        valence: Math.max(0, Math.min(0.35, pulse.pulse_v * 0.4)),
+                        arousal: Math.max(-0.35, Math.min(0, pulse.pulse_a * 0.5)),
+                      },
+                      weight: 1.0,
+                    });
+                  } catch { /* non-fatal experience capture */ }
+                }
+              }
+              lastWaitAnchor = expParsed.expectReply >= 0.60
+                ? { anchor: engine.dumpState(), ts, expectReply: expParsed.expectReply }
+                : undefined;
+            } else {
+              lastWaitAnchor = undefined;
+            }
           }
           const after = clock.snapshot().afterEvent;
           if (after) trail.event(after, input.kind);
@@ -438,6 +483,24 @@ export function createWorldCfc(options: Options) {
               Date.parse(sample.ts) >= Date.parse(anchor.activeClueExpiresTs))) return;
         if (!clock.reflect(signal, { type: 'reflected', ts: sample.ts, clue_id: result.ref, ...pulse },
           { summary: result.summary, memoryRefs: result.memoryRefs })) return;
+        if (!result.pulseDegraded && dream && anchor.h) {
+          const share = pulse.clue_urgency ?? 0;
+          const wasWaiting = Boolean(lastWaitAnchor || ledger.waitingSince());
+          try {
+            dream.recordExperience({
+              source: 'reflection',
+              recordedAt: sample.ts,
+              origin: { ts: sample.ts, anchor },
+              target: {
+                valence: pulse.pulse_v,
+                arousal: pulse.pulse_a,
+                ...(share <= 0.05 ? { expression: 0.15, ...(wasWaiting ? { expect: 0.15 } : {}) } : {}),
+                ...(share >= 0.45 ? { expression: 0.72 } : {}),
+              },
+              weight: 1.0,
+            });
+          } catch { /* non-fatal experience capture */ }
+        }
         const after = clock.snapshot().afterEvent;
         if (after) trail.event(after, 'reflection');
         logInnerVoice?.({
@@ -540,6 +603,17 @@ export function createWorldCfc(options: Options) {
         const id = reservations.get(turn.turnId);
         const complete: Turn = turn.kind === 'chat' ? { ...turn, userText: '' } : turn;
         if (!id || !ledger.prepare(complete, prepared, id)) throw new Error('CfC role turn not available to stage');
+        if (turn.kind === 'followup' || turn.kind === 'expression') {
+          const wakeEntry = active.get(id);
+          proactiveMeta.set(id, {
+            action: turn.kind,
+            originTs: turn.origin.ts,
+            originAnchor: wakeEntry?.attempt.originAnchor,
+            pulse: prepared.pulse,
+            expectReply: prepared.expectReply,
+            degraded: prepared.degraded,
+          });
+        }
         if (prepared.visible !== null) {
           const wake = turn.kind === 'chat' ? undefined : active.get(id)?.room;
           const outlet = wake?.outlet;
@@ -559,20 +633,54 @@ export function createWorldCfc(options: Options) {
         visible.delete(id);
         const external = outbound.get(id);
         outbound.delete(id);
+        const recordProactiveExp = (finalStatus: 'sent' | 'silent') => {
+          const meta = proactiveMeta.get(id);
+          proactiveMeta.delete(id);
+          if (!meta || meta.degraded || !meta.originAnchor || !dream) return;
+          try {
+            dream.recordExperience({
+              source: finalStatus === 'sent' ? 'proactive-sent' : 'proactive-silent',
+              recordedAt: now(),
+              origin: { ts: meta.originTs, anchor: meta.originAnchor },
+              target: finalStatus === 'sent'
+                ? {
+                    expression: 0.80,
+                    ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
+                    ...(meta.action === 'followup' && meta.expectReply !== undefined ? { expect: Math.max(0.05, Math.min(0.90, meta.expectReply)) } : {}),
+                  }
+                : {
+                    expression: 0.14,
+                    ...(meta.action === 'followup' ? { expect: 0.15 } : {}),
+                    ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
+                  },
+              weight: 1.2,
+            });
+          } catch { /* non-fatal experience capture */ }
+        };
         if (route && status !== 'silent') {
           const acknowledge = (outcome: Confirmed) => {
             const ack = { id, ...route, status: outcome, ts: now() };
-            if (owner.aborted) { rememberAck(ack); return; }
+            if (owner.aborted) { rememberAck(ack); proactiveMeta.delete(id); return; }
             if (outcome !== 'unknown') pendingAcks.set(id, ack);
-            if (ledger.receive(ack, owner, apply) !== 'hold') pendingAcks.delete(id);
+            const settled = ledger.receive(ack, owner, apply);
+            if (settled !== 'hold') {
+              pendingAcks.delete(id);
+              if (settled === 'committed' && outcome === 'sent') recordProactiveExp('sent');
+              else proactiveMeta.delete(id);
+            }
           };
           if (external && status === 'sent') {
             void Promise.resolve().then(() => owner.aborted || !external.permitted() ? 'cancelled' as const
               : external.outlet.send(route, external.text, owner)).then(acknowledge, () => acknowledge('unknown'))
               .catch(() => options.fault('delivery'));
           } else acknowledge(status);
-        } else if (status === 'silent') ledger.finishSilent(id, owner, apply);
-        else ledger.cancelBeforeDispatch(id, owner, apply);
+        } else if (status === 'silent') {
+          if (ledger.finishSilent(id, owner, apply) === 'committed') recordProactiveExp('silent');
+          else proactiveMeta.delete(id);
+        } else {
+          proactiveMeta.delete(id);
+          ledger.cancelBeforeDispatch(id, owner, apply);
+        }
       },
     }) : undefined;
 
@@ -607,6 +715,7 @@ export function createWorldCfc(options: Options) {
     function cancelTrigger(triggerId: string) {
       const attempt = active.get(triggerId)?.attempt;
       if (!attempt) return;
+      proactiveMeta.delete(attempt.id);
       ledger.cancelBeforeDispatch(attempt.id, owner, apply);
       active.delete(triggerId); reservations.delete(attempt.turnId); triggerThoughts.delete(triggerId);
     }
@@ -615,11 +724,35 @@ export function createWorldCfc(options: Options) {
       if (!route || route.target !== target) return false;
       const ack = { ...route, status, ts: now() };
       if (status !== 'unknown') pendingAcks.set(route.id, ack);
-      if (ledger.receive(ack, owner, apply) !== 'hold') pendingAcks.delete(route.id);
+      const settled = ledger.receive(ack, owner, apply);
+      if (settled !== 'hold') {
+        pendingAcks.delete(route.id);
+        const meta = proactiveMeta.get(route.id);
+        proactiveMeta.delete(route.id);
+        if (settled === 'committed' && status === 'sent' && meta && !meta.degraded && meta.originAnchor && dream) {
+          try {
+            dream.recordExperience({
+              source: 'proactive-sent',
+              recordedAt: now(),
+              origin: { ts: meta.originTs, anchor: meta.originAnchor },
+              target: {
+                expression: 0.80,
+                ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
+                ...(meta.action === 'followup' && meta.expectReply !== undefined ? { expect: Math.max(0.05, Math.min(0.90, meta.expectReply)) } : {}),
+              },
+              weight: 1.2,
+            });
+          } catch { /* non-fatal experience capture */ }
+        }
+      }
       return true;
     }
+    const onPartnerArrived = () => {
+      arrivedWaitAnchor = lastWaitAnchor;
+      lastWaitAnchor = undefined;
+    };
     return { engine, clock, ledger, owner, apply, native, reserveRoom, cancelTrigger, dream, channelReceipt,
-      pendingThoughtBlock, previewInput, observeOutput, interrupt: () => { thinking?.abort(); observing?.abort(); } };
+      pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived, interrupt: () => { thinking?.abort(); observing?.abort(); } };
   }
 
   return {
@@ -635,6 +768,7 @@ export function createWorldCfc(options: Options) {
     },
     partnerArrived(busy = false) {
       run?.interrupt();
+      run?.onPartnerArrived();
       try { if (run) return run.ledger.partnerArrived(run.owner, () => run!.clock.partnerArrived(run!.owner, busy)); }
       catch { options.fault('event'); }
       return false;
@@ -692,6 +826,14 @@ export function createWorldCfc(options: Options) {
     rollbackDream() {
       try { return !!(run?.dream && options.dreamIdle?.() && run.dream.rollback(run.owner)); }
       catch { options.fault('dream'); return false; }
+    },
+    resetDream() {
+      try { return !!(run?.dream && options.dreamIdle?.() && run.dream.reset(run.owner)); }
+      catch { options.fault('dream'); return false; }
+    },
+    dreamStatus(): DreamStatus | undefined {
+      try { return run?.dream?.status(now()); }
+      catch { return undefined; }
     },
     dreamTargets() { return run?.dream ? run.ledger.feedbackTargets() : []; },
     recordDreamFeedback(deliveryId: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>) {
