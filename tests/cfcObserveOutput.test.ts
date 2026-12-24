@@ -478,11 +478,88 @@ test('a bad memory_find call after a preview can retry through DSH and execute o
   assert.deepEqual(failures, [failure]);
   assert.deepEqual(errors, []);
   assert.equal(previews, 1);
-  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('PRIVATE-PREVIEW')), [true, false, false]);
+  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('PRIVATE-PREVIEW')), [true, true, false]);
   assert.deepEqual(queries, ['潮汐']);
   assert.match(JSON.stringify(requests[2]!.messages), /退潮/);
   assert.deepEqual(observations, ['找到了。']);
   assert.doesNotMatch(JSON.stringify(agent.session.snapshotEvents()), /PRIVATE-PREVIEW|PRIVATE-REPLAY/);
+});
+
+test('IMAGE_OFFLOAD_REQUIRED passes through withContext and retry reuses the cached preview without re-running it (#194, #195)', async t => {
+  const requests: GenerateOptions[] = [];
+  const offloadFailure = { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'too many images', offloadImages: 2 };
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    requests.push(request);
+    if (requests.length === 1) {
+      yield { type: 'finish', reason: { kind: 'error', failure: offloadFailure }, replayState: { response: 'PRIVATE-REPLAY' } };
+      return;
+    }
+    yield* textResponse('收到新图了。');
+  });
+  const failures: unknown[] = [];
+  ctx.on('agent/request-error', async ({ failure }) => {
+    failures.push(failure);
+    if (failures.length === 1 && failure.code === 'IMAGE_OFFLOAD_REQUIRED' && Number.isInteger(failure.offloadImages) && failure.offloadImages! > 0) {
+      return { kind: 'retry' };
+    }
+  });
+  const store = createArchiveStore({ ...config, root });
+  let previews = 0;
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } }, isHome: id => id === 'home',
+    cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
+    cfc: {
+      async previewInput() { previews++; return 'CACHED-PREVIEW'; },
+    },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'), meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(native('看这张新图'));
+  await agent.whenIdle();
+  assert.deepEqual(failures, [offloadFailure]);
+  assert.deepEqual(errors, []);
+  assert.equal(previews, 1);
+  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('CACHED-PREVIEW')), [true, true]);
+  assert.doesNotMatch(JSON.stringify(agent.session.snapshotEvents()), /CACHED-PREVIEW|PRIVATE-REPLAY/);
+});
+
+test('an empty preview does not mark step 1 as completed, so a retry can preview again (#195)', async t => {
+  const requests: GenerateOptions[] = [];
+  const failure = { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'too many images', offloadImages: 2 };
+  const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
+    requests.push(request);
+    if (requests.length === 1) {
+      yield { type: 'finish', reason: { kind: 'error', failure } };
+      return;
+    }
+    yield* textResponse('好了。');
+  });
+  ctx.on('agent/request-error', async ({ failure: f }) =>
+    requests.length === 1 && f.code === 'IMAGE_OFFLOAD_REQUIRED' ? { kind: 'retry' } : undefined);
+  const store = createArchiveStore({ ...config, root });
+  let previews = 0;
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: 'TA' } }, isHome: id => id === 'home',
+    cfcHost: createLockedDshPrivateHost(ctx.llm, () => true),
+    cfc: {
+      async previewInput() { previews++; return previews === 1 ? undefined : 'RETRY-PREVIEW'; },
+    },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId('home'), meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  agent.followup(native('试试看'));
+  await agent.whenIdle();
+  assert.deepEqual(errors, []);
+  assert.equal(previews, 2);
+  assert.deepEqual(requests.map(req => JSON.stringify(req.messages).includes('RETRY-PREVIEW')), [false, true]);
 });
 
 test('a session leaving the workspace during preview cannot submit its assembled home prompt', async t => {

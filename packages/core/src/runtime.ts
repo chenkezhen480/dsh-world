@@ -263,7 +263,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const cfcInput = new WeakMap<Session, { userText?: string; triggerId?: string }>();
   const cfcTurn = new WeakMap<Session, {
     inputMessages: ConversationMessageRef[]; replyMessage?: ConversationMessageRef;
-    kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; previewed?: boolean;
+    kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; preview?: string;
   }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
@@ -837,10 +837,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const tracked = agent && cfcTurn.get(agent.session);
         let preview: string | undefined;
         if (agent && owned && host && !input && state?.position.step === 1 && tracked?.kind === 'chat'
-          && !tracked.previewed && world?.isHome(agent.id) && !inGroup(agent.session)) {
-          tracked.previewed = true;
-          tracked.recentTurns = recentPartnerTurns(agent.session, state.position.turn);
-          if (host.withContext && host.supports(request.provider, request.model)) {
+          && world?.isHome(agent.id) && !inGroup(agent.session)
+          && host.withContext && host.supports(request.provider, request.model)) {
+          if (tracked.preview) {
+            // Reuse this step's preview across recoverable DSH retries without re-running previewInput (#195).
+            if (!request.signal?.aborted) preview = tracked.preview;
+          } else {
+            tracked.recentTurns ??= recentPartnerTurns(agent.session, state.position.turn);
             const text = await world.cfc?.previewInput?.({
               sourceSessionId: agent.id, turnId: conversationTurnId(agent.id, state.position.turn),
               inputMessages: tracked.inputMessages,
@@ -854,7 +857,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
               return;
             }
             if (text && !request.signal?.aborted && tracked === cfcTurn.get(agent.session)
-              && (world.cfcHostActive?.() ?? true) && host.supports(request.provider, request.model)) preview = text;
+              && (world.cfcHostActive?.() ?? true) && host.supports(request.provider, request.model)) {
+              tracked.preview = text;
+              preview = text;
+            }
           }
         }
         const fallback = input?.triggerId ? async function* () {
