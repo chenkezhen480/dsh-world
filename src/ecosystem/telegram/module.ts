@@ -11,7 +11,9 @@ import { realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
+import { chatLabel, conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { createChannelSessions } from 'dsh-world-core/internal/channelSessions';
 import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
 import { errorText } from 'dsh-world-core/internal/faults';
@@ -29,7 +31,7 @@ import { createTelegramMedia, TELEGRAM_ROOM_FILES_DIR, type TelegramMedia } from
 import { createTelegramPresence, telegramElsewhereSource } from './presence.ts';
 import { splitReplyBubbles } from './replies.ts';
 import { openTelegramState, type TelegramCounters } from './state.ts';
-import { createTelegramTools, type TelegramChatAdmin, type TelegramHistoryRow } from './tools.ts';
+import { createTelegramTools, type TelegramChatAdmin, type TelegramHistoryRow, type TelegramSendOutcome } from './tools.ts';
 import { INVISIBLE_ONLY, stripHostNoise } from '../shared/replyText.ts';
 
 export interface TelegramModuleLogger {
@@ -240,16 +242,44 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
     return rows.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt)).slice(-limit);
   }
 
-  async function sendToolMessage(_kind: 'group' | 'private', targetId: string, text: string): Promise<boolean> {
-    if (!api) return false;
+  async function sendToolMessage(_kind: 'group' | 'private', targetId: string, text: string): Promise<TelegramSendOutcome> {
+    if (!api) return 'unavailable';
     try {
       for (const bubble of splitReplyBubbles(text)) await api.sendMessage({ chat_id: targetId, text: bubble });
-      return true;
+      return 'sent';
     } catch (error) {
       lastError = errorText(error);
       deps.logger.warn('Telegram 工具发消息失败：', error);
-      return false;
+      return 'uncertain';
     }
+  }
+
+  /** 把 telegram_send 主动发出的话写入统一的渠道出站记录，进入归档与近期记忆块。 */
+  async function recordOutgoing(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean, context: ToolRunContext): Promise<void> {
+    if (!context.deferContext || !line) return;
+    let accountId: string;
+    try {
+      accountId = String((await line.getBot()).id);
+    } catch {
+      return;
+    }
+    const conversationName = presence.chatName(kind, targetId);
+    const identity = speakerIdentity({
+      channel: 'telegram', accountId, conversationType: kind, conversationId: targetId,
+      speakerId: `telegram:${accountId}`,
+      ...(conversationName === undefined ? {} : { conversationName }),
+    });
+    const delivery = confirmed
+      ? { status: 'sent' as const, confirmed: 1, total: 1 }
+      : { status: 'uncertain' as const, confirmed: 0, total: 1 };
+    const target = chatLabel('telegram', kind, conversationName ?? targetId);
+    context.deferContext(channelOutgoingMessage({
+      worldId: deps.worldId,
+      identity,
+      messages: [{ type: 'text', text }],
+      delivery,
+      note: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）`,
+    }));
   }
 
   async function chatAdmins(groupId: string): Promise<TelegramChatAdmin[]> {
@@ -306,6 +336,7 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       chatName: (kind, id) => presence.chatName(kind, id),
       readHistory: readTelegramHistory,
       send: sendToolMessage,
+      recordOutgoing,
       recall: async (chatId, messageId) => {
         if (!api) throw new Error('Telegram 通道没启动');
         await api.deleteMessage({ chat_id: chatId, message_id: Number(messageId) });

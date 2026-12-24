@@ -20,7 +20,7 @@ function makeDeps(over: Partial<TelegramToolsDeps> = {}) {
     markRead: (kind, id) => { calls.push(`markRead:${kind}:${id}`); },
     chatName: (kind, id) => kind === 'group' && id === '-100123' ? '测试群' : undefined,
     readHistory: async () => [{ role: 'user', speakerName: '小明', occurredAt: '2026-12-19T00:00:00.000Z', text: '在吗', id: '11' }],
-    send: async () => { calls.push('send'); return true; },
+    send: async () => { calls.push('send'); return 'sent'; },
     recall: async () => { calls.push('recall'); },
     react: async () => { calls.push('react'); },
     admins: async () => [{ id: '42', name: 'camden', role: 'creator' }],
@@ -69,7 +69,7 @@ test('telegram_history：读本地归档、markRead，非法目标被白名单�
 test('telegram_send：白名单校验、主动回复提示、发送结果', async () => {
   const sent: Array<[string, string, string]> = [];
   const { get } = makeDeps({
-    send: async (kind, targetId, text) => { sent.push([kind, targetId, text]); return text !== '失败'; },
+    send: async (kind, targetId, text) => { sent.push([kind, targetId, text]); return text !== '失败' ? 'sent' : 'uncertain'; },
     activeReplyTarget: () => 'group:-100123',
   });
   const send = get('telegram_send');
@@ -81,6 +81,19 @@ test('telegram_send：白名单校验、主动回复提示、发送结果', asyn
   const ok = await send.execute({ kind: 'private', targetId: '42', text: '你好' }, toolCtx());
   assert.match(String(ok), /已发送/);
   assert.deepEqual(sent, [['private', '42', '你好']]);
+});
+
+test('telegram_send：sent / uncertain 记 outgoing，unavailable 不记', async () => {
+  const recorded: Array<[string, string, string, boolean]> = [];
+  const { get } = makeDeps({
+    send: async (_kind, _targetId, text) => text === '没发出' ? 'unavailable' : text === '不明' ? 'uncertain' : 'sent',
+    recordOutgoing: (kind, targetId, text, confirmed) => { recorded.push([kind, targetId, text, confirmed]); },
+  });
+  const send = get('telegram_send');
+  assert.match(String(await send.execute({ kind: 'private', targetId: '42', text: '好的' }, toolCtx())), /已发送/);
+  assert.match(String(await send.execute({ kind: 'private', targetId: '42', text: '不明' }, toolCtx())), /未能确认送达/);
+  assert.match(String(await send.execute({ kind: 'private', targetId: '42', text: '没发出' }, toolCtx())), /未能确认送达/);
+  assert.deepEqual(recorded, [['private', '42', '好的', true], ['private', '42', '不明', false]]);
 });
 
 test('telegram_recall / telegram_react：校验 chatId/messageId 并如实传递错误', async () => {

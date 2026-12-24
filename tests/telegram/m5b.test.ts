@@ -230,6 +230,49 @@ test('M5b module：in-world agent 挂上 7 个 telegram 工具；stop 后卸下'
   for (const name of names) assert.equal(agent.ctx.tools.get(name, agent), undefined, `stop 后 ${name} 卸下`);
 });
 
+test('M5b module：telegram_send 主动发消息写入 dsh-world-channel-outgoing，近期记忆块按 via/sent/正文渲染', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('ok'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-outgoing-agent'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const config = resolveTelegramConfig({ enabled: true, botToken: fake.token, allowUsers: ['42'], allowGroups: [String(GROUP)] });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({ ...moduleDeps({ ctx, config, api, inWorld: () => true }), worldId: 'fish' } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+  const deferred: unknown[] = [];
+  const res = await tool.execute(
+    { kind: 'group', targetId: String(GROUP), text: '主动问候' },
+    { agent, deferContext: (msg: unknown) => deferred.push(msg) } as unknown as Parameters<typeof tool.execute>[1],
+  );
+  assert.match(String(res), /已发送 Telegram 群消息/);
+  assert.equal(deferred.length, 1);
+  const msg = deferred[0] as { source: { kind: string; form: string; worldId?: string; identity: { channel: string; accountId: string; conversationType?: string; conversationId: string; speakerId: string }; messages: Array<{ type: string; text: string }>; delivery: { status: string; confirmed: number; total: number } } };
+  assert.equal(msg.source.kind, 'dsh-world-channel-outgoing');
+  assert.equal(msg.source.form, 'recall');
+  assert.equal(msg.source.worldId, 'fish');
+  assert.equal(msg.source.identity.channel, 'telegram');
+  assert.equal(msg.source.identity.accountId, '777');
+  assert.equal(msg.source.identity.speakerId, 'telegram:777');
+  assert.equal(msg.source.identity.conversationType, 'group');
+  assert.equal(msg.source.identity.conversationId, String(GROUP));
+  assert.deepEqual(msg.source.messages, [{ type: 'text', text: '主动问候' }]);
+  assert.deepEqual(msg.source.delivery, { status: 'sent', confirmed: 1, total: 1 });
+  const { extractConversationRecords } = await import('dsh-world-core/internal/archive');
+  const extracted = extractConversationRecords({ type: 'user/message', seq: 1, time: Date.parse('2026-10-23T12:00:00.000Z'), surfaceOp: 'append', data: msg } as never, {
+    worldId: 'fish', header: { id: 'home', origin: 'user', delegationDepth: 0 } as never, inheritedEventCount: 0, turn: 1,
+  });
+  assert.equal(extracted.length, 1);
+  const { renderRecentMessages } = await import('dsh-world-core/internal/history');
+  const text = renderRecentMessages(extracted, 'UTC', { companion: '鲸鲸', partner: '伙伴' });
+  const row = JSON.parse(text.split('\n')[1]!);
+  assert.equal(row.via, 'Telegram群「-100123」');
+  assert.equal(row.sent, '已发');
+  assert.equal(row.content, '主动问候');
+});
+
 test('M5b module：401 fault 通过 onFault 报出去（core faults 列表用）', async t => {
   const fake = await startFakeBotApi();
   t.after(() => fake.close());

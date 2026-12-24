@@ -8,6 +8,9 @@ import { readFile, stat } from 'node:fs/promises';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { TelegramGroupTrigger } from './config.ts';
 
+/** Result of an outgoing Telegram tool send: delivered, attempted with unknown result, or never attempted. */
+export type TelegramSendOutcome = 'sent' | 'uncertain' | 'unavailable';
+
 const MAX_READ_BYTES = 2 * 1024 * 1024;
 const isTelegramId = (raw: string): boolean => /^-?\d{1,20}$/.test(raw);
 const EMOJI_LIMIT = 16;
@@ -48,7 +51,8 @@ export interface TelegramToolsDeps {
   markRead(kind: 'group' | 'private', id: string): void;
   chatName?(kind: 'group' | 'private', id: string): string | undefined;
   readHistory(kind: 'group' | 'private', targetId: string, limit: number): Promise<TelegramHistoryRow[]>;
-  send(kind: 'group' | 'private', targetId: string, text: string): Promise<boolean>;
+  send(kind: 'group' | 'private', targetId: string, text: string): Promise<TelegramSendOutcome>;
+  recordOutgoing?(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean, context: ToolRunContext): void | Promise<void>;
   recall(chatId: string, messageId: string): Promise<void>;
   react(chatId: string, messageId: string, emoji: string): Promise<void>;
   admins?(groupId: string): Promise<TelegramChatAdmin[]>;
@@ -158,7 +162,7 @@ export function createTelegramTools(deps: TelegramToolsDeps) {
         text: { type: 'string', required: true, description: 'Message text to send' },
       },
       output: telegramTextOutput,
-      execute: async ({ kind, targetId, text }) => {
+      execute: async ({ kind, targetId, text }, context) => {
         if (deps.isStopped()) throw new Error('Telegram 通道已停止');
         if (kind !== 'group' && kind !== 'private') throw new Error("kind 必须是 'group' 或 'private'");
         if (typeof targetId !== 'string' || !targetId.trim()) throw new Error('必须提供 targetId');
@@ -168,7 +172,9 @@ export function createTelegramTools(deps: TelegramToolsDeps) {
         if (deps.activeReplyTarget?.() === `${kind}:${id}`) {
           return '这一轮就是由当前 Telegram 会话叫醒的：请直接把要说的话写在最终回复里，系统会自动投递，不要再用 telegram_send 发往当前会话，以免重复发送两条。';
         }
-        if (!await deps.send(kind, id, text)) return '消息未能确认送达，请查看 Telegram 通道状态。';
+        const outcome = await deps.send(kind, id, text);
+        if (outcome !== 'unavailable') await deps.recordOutgoing?.(kind, id, text, outcome === 'sent', context);
+        if (outcome !== 'sent') return '消息未能确认送达，请查看 Telegram 通道状态。';
         deps.markRead(kind, id);
         return `已发送 Telegram ${kind === 'group' ? '群' : '私聊'}消息到 ${id}。`;
       },
