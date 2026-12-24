@@ -9,7 +9,7 @@ import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
 import type { AffectPulse } from './backends.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
-import { createCfcDream, type DreamState, type DreamStatus, type DreamEvidence, type DreamFeedback } from './dream.ts';
+import { createCfcDream, normalizeDreamState, type DreamState, type DreamStatus, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { resolveAdapterDelta, validDreamVersion, type DreamVersion } from './dreamTrainer.ts';
 import { validCfcThreshold, type AffectEventV3, type CfcState, type CfcThresholds } from './engine.ts';
 import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
@@ -121,25 +121,26 @@ export function createWorldCfc(options: Options) {
     let thinking: AbortController | undefined;
     let observing: AbortController | undefined;
     let dreamState = saved && 'dream' in saved ? saved.dream : undefined;
-    if (dreamState) {
+    if (dreamState && typeof dreamState === 'object') {
+      const normalized = normalizeDreamState(dreamState);
       const losslessCompatible = Boolean(saved && saved.weightsId !== weightsId && legacyWeightsIds.has(saved.weightsId));
       const migratedWeights = Boolean(saved && saved.weightsId !== weightsId && !losslessCompatible);
-      const validActive = !migratedWeights && dreamState.active && validDreamVersion(dreamState.active, options.weightsDir, weightsId) ? dreamState.active : null;
-      const validSnaps = migratedWeights ? [] : (dreamState.snapshots ?? []).filter(s => s === null || validDreamVersion(s, options.weightsDir, weightsId));
-      if (migratedWeights || validActive !== dreamState.active || validSnaps.length !== (dreamState.snapshots?.length ?? 0)) {
-        dreamState = {
-          ...dreamState,
-          active: validActive,
-          snapshots: validSnaps,
-          ...(migratedWeights ? { pending: [], experiences: [], lastTrainedExperienceKey: undefined } : {}),
-        };
-      }
+      const validActive = !migratedWeights && normalized.active && validDreamVersion(normalized.active, options.weightsDir, weightsId) ? normalized.active : null;
+      const validSnaps = migratedWeights ? [] : normalized.snapshots.filter(s => s === null || validDreamVersion(s, options.weightsDir, weightsId));
+      dreamState = {
+        ...normalized,
+        active: validActive,
+        snapshots: validSnaps,
+        ...(migratedWeights ? { pending: [], experiences: [], lastTrainedExperienceKey: undefined } : {}),
+      };
+    } else if (dreamState !== undefined) {
+      dreamState = undefined;
     }
-    const applyDreamVersion = (version?: DreamVersion | null) => {
+    const applyDreamVersion = (version?: DreamVersion | null, target = engine) => {
       const delta = resolveAdapterDelta(version, options.weightsDir);
-      if (delta) engine.setDreamAdapter(delta);
-      else if (version?.biases) engine.setDreamBiases(version.biases);
-      else engine.setDreamAdapter(null);
+      if (delta) target.setDreamAdapter(delta);
+      else if (version?.biases) target.setDreamBiases(version.biases);
+      else target.setDreamAdapter(null);
     };
     applyDreamVersion(dreamState?.active);
     const active = new Map<string, Active>();
@@ -293,7 +294,7 @@ export function createWorldCfc(options: Options) {
         const pulse = result.pulse;
         if (!current()) return;
         const copy = createEngine();
-        copy.setDreamBiases(dreamState?.active?.biases);
+        applyDreamVersion(dreamState?.active, copy);
         copy.loadState(engine.dumpState());
         const ts = clock.sample().ts;
         copy.onEvent({ ts, type: 'partner_reply', ...pulse });
@@ -314,11 +315,20 @@ export function createWorldCfc(options: Options) {
 
     function observeOutput(input: OutputObservation): boolean {
       const room = scorerActive ? options.reflection?.() : undefined;
-      if (!scorerActive || !room || owner.aborted) return false;
-      if (room.observeAllowed && !room.observeAllowed()) return false;
+      if (!scorerActive || !room || owner.aborted) {
+        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+        return false;
+      }
+      if (room.observeAllowed && !room.observeAllowed()) {
+        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+        return false;
+      }
       const trigger = observationText(input.triggerText);
       const reply = observationText(input.replyText);
-      if (!reply) return false;
+      if (!reply) {
+        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+        return false;
+      }
       thinking?.abort();
       observing?.abort();
       const controller = new AbortController();
@@ -446,6 +456,9 @@ export function createWorldCfc(options: Options) {
             options.fault('event');
           }
         } finally {
+          if (input.kind === 'chat' && observing === controller && !controller.signal.aborted) {
+            arrivedWaitAnchor = undefined;
+          }
           if (observing === controller) observing = undefined;
         }
       })();
@@ -747,9 +760,16 @@ export function createWorldCfc(options: Options) {
       }
       return true;
     }
-    const onPartnerArrived = () => {
-      arrivedWaitAnchor = lastWaitAnchor;
-      lastWaitAnchor = undefined;
+    const onPartnerArrived = (busy = false) => {
+      if (busy) {
+        lastWaitAnchor = undefined;
+        arrivedWaitAnchor = undefined;
+        return;
+      }
+      if (lastWaitAnchor) {
+        arrivedWaitAnchor = lastWaitAnchor;
+        lastWaitAnchor = undefined;
+      }
     };
     return { engine, clock, ledger, owner, apply, native, reserveRoom, cancelTrigger, dream, channelReceipt,
       pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived, interrupt: () => { thinking?.abort(); observing?.abort(); } };
@@ -768,7 +788,7 @@ export function createWorldCfc(options: Options) {
     },
     partnerArrived(busy = false) {
       run?.interrupt();
-      run?.onPartnerArrived();
+      run?.onPartnerArrived(busy);
       try { if (run) return run.ledger.partnerArrived(run.owner, () => run!.clock.partnerArrived(run!.owner, busy)); }
       catch { options.fault('event'); }
       return false;

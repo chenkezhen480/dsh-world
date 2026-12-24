@@ -606,3 +606,233 @@ test('Sources 1 & 2 auto-collection in createWorldCfc: solitude reflection and p
   const persisted3 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
   assert.ok(persisted3.dream?.experiences?.some(e => e.source === 'reflection' && e.target.expression === 0.15 && e.target.valence < -0.3), 'must record reflection experience');
 });
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { checkPhysiologicalCanaries } from 'dsh-world-core/internal/cfc/dreamTrainer';
+
+test('Review Fix #1: previewInput applies active 149-param cfc-adapter-v2 instead of factory weights', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-rev1-preview-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = factoryWeights();
+  const eng = new VACfCEngineV3TS(base);
+  eng.onEvent({ ts: '2026-12-10T10:00:00+08:00', type: 'partner_reply', pulse_v: 0.0, pulse_a: 0.0, expect_reply: 0.0 });
+  const seedAnchor = eng.dumpState();
+
+  const delta = zeroAdapter();
+  delta[0] = 0.60; // strongly positive valence shift in affect_head.3.bias[0]
+  const activeVer = dreamAdapterVersion(delta, factoryEngineId(), 5);
+  mkdirSync(join(dir, 'cfc'), { recursive: true });
+  writeFileSync(join(dir, 'cfc', 'state.json'), JSON.stringify({
+    version: 1,
+    worldId: 'w-rev1',
+    weightsId: factoryEngineId(),
+    revision: 1,
+    pending: [],
+    terminal: [],
+    checkpoint: { worldId: 'w-rev1', weightsId: factoryEngineId(), anchor: seedAnchor, recentThoughts: [] },
+    dream: { active: activeVer, snapshots: [], pending: [], seen: [], experiences: [] },
+  }));
+
+  const makeHost = () => ({
+    supports: () => true,
+    async *dispatch() {
+      const body = JSON.stringify({ innerVoice: '正常打招呼', focus: '你好', vLevel: 0, aLevel: 0 });
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: body };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: body } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  });
+
+  const cfc = createWorldCfc({
+    worldId: 'w-rev1', worldDir: dir, timeZone: 'Asia/Shanghai',
+    observeOnly: false, moodPrompt: false, diagnosticLog: false,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date('2026-12-10T10:30:00+08:00'),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => true,
+    reflection: () => ({
+      provider: 'p', model: 'm', host: makeHost(),
+      identity: () => 'id', allowed: () => true, observeAllowed: () => true,
+      memory: { find: () => ({ items: [], more: false }), read: () => undefined },
+      excerpt: () => undefined,
+    }),
+    fault: code => assert.fail(`unexpected fault: ${code}`),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+
+  const previewStr = await cfc.previewInput({ triggerText: '你好' });
+  assert.equal(typeof previewStr, 'string', 'previewInput should return preview string');
+  const preview = JSON.parse(previewStr.slice(previewStr.indexOf('{')));
+  // Under factory weights, neutral pulse at +30m gives V near 0.0; with delta[0]=+0.60, V must be strongly positive!
+  const factoryCopy = new VACfCEngineV3TS(base, undefined, undefined, 'Asia/Shanghai');
+  factoryCopy.loadState(seedAnchor);
+  factoryCopy.onEvent({ ts: '2026-12-10T10:30:00+08:00', type: 'partner_reply', pulse_v: 0, pulse_a: 0 });
+  const factoryV = factoryCopy.probe('2026-12-10T10:30:00+08:00').valence;
+  assert.ok(preview.valence > factoryV + 0.30, `previewInput must reflect active 149-param adapter: got V=${preview.valence} vs factory=${factoryV}`);
+});
+
+test('Review Fix #2: double partnerArrived preserves rhythm-warm, busy clears it, and failed observeOutput does not leak anchor to later turn', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-rev2-rhythm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clockMs = Date.parse('2026-12-10T10:00:00+08:00');
+  const queue = [];
+  const host = {
+    supports: () => true,
+    async *dispatch() {
+      const next = queue.shift();
+      if (next === 'THROW') throw new Error('simulated model error');
+      const body = JSON.stringify(next);
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: body };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: body } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  const faults = [];
+  const cfc = createWorldCfc({
+    worldId: 'w-rev2', worldDir: dir, timeZone: 'Asia/Shanghai',
+    observeOnly: false, moodPrompt: false, diagnosticLog: false,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date(clockMs),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => true,
+    reflection: () => ({
+      provider: 'p', model: 'm', host,
+      identity: () => 'id', allowed: () => true, observeAllowed: () => true,
+      memory: { find: () => ({ items: [], more: false }), read: () => undefined },
+      excerpt: () => undefined,
+    }),
+    fault: code => { faults.push(code); },
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+  const flush = async () => {
+    for (let i = 0; i < 40 && queue.length > 0; i++) await new Promise(r => setTimeout(r, 15));
+    await new Promise(r => setTimeout(r, 40));
+  };
+
+  // Scenario A: High-expect turn at 10:00, then TWO rapid partnerArrived() at 12:00 -> must STILL record rhythm-warm!
+  queue.push({ innerVoice: '等你回我', expectLevel: 2, vLevel: 1, aLevel: 1 });
+  cfc.observeOutput({ kind: 'chat', triggerText: '在吗', replyText: '晚上一起吃吗？' });
+  await flush();
+  clockMs = Date.parse('2026-12-10T12:00:00+08:00');
+  cfc.partnerArrived();
+  cfc.partnerArrived(); // second rapid message!
+  queue.push({ innerVoice: '回来真好', expectLevel: 2, vLevel: 2, aLevel: -1 });
+  cfc.observeOutput({ kind: 'chat', triggerText: '刚忙完，马上来', replyText: '好呀几点的？' });
+  await flush();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'rapid double partnerArrived must not drop valid rhythm-warm');
+
+  // Scenario B: partnerArrived(true) (busy) at 14:00 clears both anchors -> warm turn must NOT credit rhythm-warm
+  clockMs = Date.parse('2026-12-10T14:00:00+08:00');
+  cfc.partnerArrived(true);
+  queue.push({ innerVoice: '你先忙吧', expectLevel: 2, vLevel: 1, aLevel: -1 });
+  cfc.observeOutput({ kind: 'chat', triggerText: '开会先忙', replyText: '忙完告诉我一声？' });
+  await flush();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'partnerArrived(true) must clear waiting anchor');
+
+  // Scenario C: Failed observeOutput at 16:00 must clear arrivedWaitAnchor so a later 16:10 turn does NOT leak it!
+  clockMs = Date.parse('2026-12-10T16:00:00+08:00');
+  cfc.partnerArrived();
+  queue.push('THROW');
+  cfc.observeOutput({ kind: 'chat', triggerText: '回来了', replyText: '嗯嗯' });
+  await flush();
+  clockMs = Date.parse('2026-12-10T16:10:00+08:00');
+  queue.push({ innerVoice: '哈哈', expectLevel: 0, vLevel: 2, aLevel: 0 });
+  cfc.observeOutput({ kind: 'chat', triggerText: '顺便发个图', replyText: '好看' });
+  await flush();
+  assert.equal(cfc.dreamStatus()?.experienceCount, 1, 'failed observeOutput must not leak arrivedWaitAnchor to a later turn');
+});
+
+test('Review Fix #3: malformed dream.snapshots, experiences, pending, and seen in state.json never crash startup or training', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-rev3-corrupt-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = factoryWeights();
+  const eng = new VACfCEngineV3TS(base);
+  eng.onEvent({ ts: '2026-12-10T10:00:00+08:00', type: 'partner_reply', pulse_v: 0.1, pulse_a: 0.1, expect_reply: 0.0 });
+  const anchor = eng.dumpState();
+
+  mkdirSync(join(dir, 'cfc'), { recursive: true });
+  writeFileSync(join(dir, 'cfc', 'state.json'), JSON.stringify({
+    version: 1,
+    worldId: 'w-rev3',
+    weightsId: factoryEngineId(),
+    revision: 1,
+    pending: [],
+    terminal: [],
+    checkpoint: { worldId: 'w-rev3', weightsId: factoryEngineId(), anchor, recentThoughts: [] },
+    dream: {
+      active: null,
+      snapshots: 'not-an-array',
+      pending: 'not-an-array',
+      seen: 12345,
+      experiences: [null, 'corrupt-str', { key: 'k1', recordedAt: '2026-12-10T11:00:00+08:00', source: 'reflection', origin: { ts: '2026-12-10T11:00:00+08:00', anchor: { h: 'bad' } }, target: { valence: 0.1 } }],
+    },
+  }));
+
+  const faults = [];
+  const cfc = createWorldCfc({
+    worldId: 'w-rev3', worldDir: dir, timeZone: 'Asia/Shanghai',
+    observeOnly: true, moodPrompt: false, diagnosticLog: false,
+    now: () => new Date('2026-12-10T12:00:00+08:00'),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => true,
+    fault: code => { faults.push(code); },
+  });
+  const owner = cfc.start();
+  t.after(() => cfc.stop());
+  assert.ok(owner, 'world must start cleanly even with malformed dream state');
+  assert.deepEqual(faults, []);
+  const st = cfc.dreamStatus();
+  assert.ok(st);
+  assert.equal(st.experienceCount, 0);
+  assert.equal(st.stageLabel, '出厂基线');
+});
+
+test('Review Fix #5: run48hClosedLoop is timezone-deterministic under TZ=UTC vs TZ=Asia/Shanghai', () => {
+  const probeScript = `
+    import { factoryWeights, run48hClosedLoop } from './packages/core/src/cfc/dreamTrainer.ts';
+    const w = structuredClone(factoryWeights());
+    w.weights['urge_head.3.bias'][0] += 4.0;
+    w.weights['expect_head.3.bias'][0] += 4.0;
+    console.log(JSON.stringify(run48hClosedLoop(w)));
+  `;
+  const runInTz = tz => JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '-e', probeScript], {
+    env: { ...process.env, TZ: tz },
+    encoding: 'utf8',
+  }).trim());
+  const utc = runInTz('UTC');
+  const sh = runInTz('Asia/Shanghai');
+  assert.deepEqual(utc, sh, `48h closed-loop counts must not shift under TZ=UTC: utc=${JSON.stringify(utc)} vs sh=${JSON.stringify(sh)}`);
+  assert.ok(utc.followups >= 1, '48h closed-loop must actually exercise awake followups even under TZ=UTC');
+});
+
+test('Review Fix #6: fitDream enforces strict joint objective improvement and non-degrading lived loss', () => {
+  const base = factoryWeights();
+  assert.equal(checkPhysiologicalCanaries(base), true);
+
+  const eng = new VACfCEngineV3TS(base, undefined, undefined, 'Asia/Shanghai');
+  eng.onEvent({ ts: '2026-12-24T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
+  const anchor = eng.dumpState();
+  const pf = buildProbeFeature('2026-12-24T12:45:00+08:00', anchor, 'Asia/Shanghai');
+
+  // Start at a non-zero adapter delta[0] = 0.08 whose valence ALREADY matches the lived sample exactly.
+  // Anchor + L2 pull delta[0] back toward 0, strictly worsening lived loss by ~5e-5 (> 0, < 1e-3).
+  // Spec §5.3 #5 requires rejecting any candidate that degrades lived loss!
+  const startDelta = zeroAdapter();
+  startDelta[0] = 0.08;
+  const startW = applyAdapterToWeights(base, startDelta).weights;
+  const startOut = stepForwardCached(startW, pf.feat, pf.hPrev, pf.dtHours);
+  const res = fitDream({
+    activeDelta: startDelta,
+    trainedNights: 3,
+    timeZone: 'Asia/Shanghai',
+    examples: [{
+      origin: { ts: '2026-12-24T12:45:00+08:00', anchor },
+      target: { valence: startOut.v },
+    }],
+  });
+  assert.equal(res, null, 'must reject update that degrades lived loss even by < 1e-3');
+});

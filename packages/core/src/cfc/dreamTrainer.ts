@@ -156,8 +156,8 @@ function replayReal(rows: DreamExample[], weights: VACfCWeightsV3) {
   });
 }
 
-function run48hClosedLoop(weights: VACfCWeightsV3): { followups: number; expressions: number; reflections: number } {
-  const eng = new VACfCEngineV3TS(weights);
+export function run48hClosedLoop(weights: VACfCWeightsV3): { followups: number; expressions: number; reflections: number } {
+  const eng = new VACfCEngineV3TS(weights, undefined, undefined, 'Asia/Shanghai');
   const t0 = Date.parse('2026-12-20T12:00:00+08:00');
   eng.onEvent({ ts: '2026-12-20T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
   let followups = 0, expressions = 0, reflections = 0;
@@ -246,6 +246,23 @@ const safeBce = (p: number, y: number) => {
   const pc = Math.max(1e-7, Math.min(1 - 1e-7, p));
   return -(y * Math.log(pc) + (1 - y) * Math.log(1 - pc));
 };
+const logit = (p: number) => {
+  const pc = Math.max(1e-7, Math.min(1 - 1e-7, p));
+  return Math.log(pc / (1 - pc));
+};
+const huberBce = (p: number, y: number, cap: number) => {
+  const pc = Math.max(1e-7, Math.min(1 - 1e-7, p));
+  const diff = pc - y;
+  if (diff > cap && y + cap < 1 - 1e-7) {
+    const pCap = y + cap;
+    return safeBce(pCap, y) + cap * (logit(pc) - logit(pCap));
+  }
+  if (diff < -cap && y - cap > 1e-7) {
+    const pCap = y - cap;
+    return safeBce(pCap, y) + cap * (logit(pCap) - logit(pc));
+  }
+  return safeBce(pc, y);
+};
 const huberMse = (diff: number, cap: number) => {
   const a = Math.abs(diff);
   return a <= cap ? diff * diff : 2 * cap * a - cap * cap;
@@ -296,21 +313,39 @@ function fitAdapterV42(
   const livedWeight = 0.45;
   const l2Reg = 0.030;
 
-  const livedLossOf = (candDelta: readonly number[]) => {
+  const evalObjectives = (candDelta: readonly number[]) => {
     const w = applyAdapterToWeights(base, candDelta).weights;
-    let total = 0;
+    let anchorLoss = 0;
+    for (const smp of anchors) {
+      const f = stepForwardCached(w, smp.feat, smp.hPrev, smp.dtHours);
+      anchorLoss += (f.v - smp.target.v) ** 2
+        + (f.a - smp.target.a) ** 2
+        + safeBce(f.expect, smp.target.expect)
+        + safeBce(f.uExpr, smp.target.uExpr)
+        + safeBce(f.uRefl, smp.target.uRefl);
+    }
+    anchorLoss /= anchors.length;
+
+    let livedLoss = 0;
     for (const smp of lived) {
       const f = stepForwardCached(w, smp.feat, smp.hPrev, smp.dtHours);
       const t = smp.target;
       let err = 0;
       if (t.v !== undefined) err += huberMse(f.v - t.v, 0.40);
       if (t.a !== undefined) err += huberMse(f.a - t.a, 0.40);
-      if (t.expect !== undefined) err += safeBce(f.expect, t.expect);
-      if (t.uExpr !== undefined) err += safeBce(f.uExpr, t.uExpr);
-      if (t.uRefl !== undefined) err += safeBce(f.uRefl, t.uRefl);
-      total += err * smp.weight;
+      if (t.expect !== undefined) err += huberBce(f.expect, t.expect, 0.30);
+      if (t.uExpr !== undefined) err += huberBce(f.uExpr, t.uExpr, 0.30);
+      if (t.uRefl !== undefined) err += huberBce(f.uRefl, t.uRefl, 0.30);
+      livedLoss += err * smp.weight;
     }
-    return total / lived.length;
+    livedLoss /= lived.length;
+
+    let l2Loss = 0;
+    for (let i = 0; i < ADAPTER_DIM; i++) l2Loss += candDelta[i]! * candDelta[i]!;
+    return {
+      joint: anchorWeight * anchorLoss + livedWeight * livedLoss + l2Reg * l2Loss,
+      lived: livedLoss,
+    };
   };
 
   for (let s = 0; s < steps; s++) {
@@ -355,14 +390,14 @@ function fitAdapterV42(
 
   const result = dreamAdapterVersion(delta, currentEngineId, trainedNights + 1);
   if (!result.delta || !validDreamVersion(result, weightsDir, currentEngineId)) return null;
+  const moved = result.delta.some((x, i) => Math.abs(x - start[i]!) > 1e-6);
+  if (!moved) return null;
   const candidate = applyAdapterToWeights(base, result.delta);
   if (!checkPhysiologicalCanaries(candidate)) return null;
 
-  // Accept if lived loss improved OR delta genuinely moved toward anchor-regularized equilibrium without degrading lived loss > 1e-3
-  const beforeLived = livedLossOf(start);
-  const afterLived = livedLossOf(result.delta);
-  const moved = result.delta.some((x, i) => Math.abs(x - start[i]!) > 1e-6);
-  if (!moved || afterLived > beforeLived + 1e-3) return null;
+  const beforeObj = evalObjectives(start);
+  const afterObj = evalObjectives(result.delta);
+  if (!(afterObj.joint < beforeObj.joint && afterObj.lived <= beforeObj.lived)) return null;
   return result;
 }
 

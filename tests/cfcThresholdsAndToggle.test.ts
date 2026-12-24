@@ -75,7 +75,7 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   const candidate = fitDream({
     examples: [{ origin: { ts: '2026-12-14T15:15:00+08:00', anchor: e.dumpState() }, target: { valence: 0.2 } }],
   });
-  assert.ok(candidate === null || Array.isArray(candidate.biases));
+  assert.ok(candidate === null || Array.isArray(candidate.delta) || Array.isArray(candidate.biases));
 });
 
 test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while honoring legacy config.cfc as initial default', async t => {

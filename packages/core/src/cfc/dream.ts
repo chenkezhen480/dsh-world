@@ -113,10 +113,71 @@ function sanitizeAnchor(anchor: CfcState, weightsDir?: string): CfcState | undef
   };
 }
 
+function isValidAnchorShape(anchor: unknown): anchor is CfcState {
+  if (!anchor || typeof anchor !== 'object') return false;
+  const a = anchor as Record<string, unknown>;
+  return Array.isArray(a.h) && a.h.length === 24 && a.h.every(x => typeof x === 'number' && Number.isFinite(x))
+    && typeof a.lastEventTs === 'string' && validTs(a.lastEventTs);
+}
+
+function isValidTargetShape(target: unknown): target is DreamExperienceTarget {
+  if (!target || typeof target !== 'object') return false;
+  const t = target as Record<string, unknown>;
+  return validAxis(t.valence as number | undefined) || validAxis(t.arousal as number | undefined)
+    || validProb(t.expect as number | undefined) || validProb(t.expression as number | undefined)
+    || validProb(t.reflection as number | undefined);
+}
+
+function isValidExperience(item: unknown): item is DreamExperience {
+  if (!item || typeof item !== 'object') return false;
+  const e = item as Record<string, unknown>;
+  const origin = e.origin as Record<string, unknown> | undefined;
+  return typeof e.key === 'string' && e.key.length > 0
+    && typeof e.recordedAt === 'string' && validTs(e.recordedAt)
+    && VALID_SOURCES.has(e.source as DreamExperienceSource)
+    && typeof e.weight === 'number' && Number.isFinite(e.weight) && e.weight > 0
+    && Boolean(origin && typeof origin === 'object' && typeof origin.ts === 'string' && validTs(origin.ts) && isValidAnchorShape(origin.anchor))
+    && isValidTargetShape(e.target);
+}
+
+function isValidQueued(item: unknown): item is Queued {
+  if (!item || typeof item !== 'object') return false;
+  const q = item as Record<string, unknown>;
+  const origin = q.origin as Record<string, unknown> | undefined;
+  return typeof q.key === 'string' && q.key.length > 0
+    && Boolean(origin && typeof origin === 'object' && typeof origin.ts === 'string' && validTs(origin.ts) && isValidAnchorShape(origin.anchor))
+    && Boolean(q.target && typeof q.target === 'object');
+}
+
+export function normalizeDreamState(raw: DreamState | undefined): DreamState {
+  if (!raw || typeof raw !== 'object') return empty();
+  const r = raw as unknown as Record<string, unknown>;
+  const snapshots = Array.isArray(r.snapshots)
+    ? r.snapshots.filter((s): s is DreamVersion | null => s === null || (Boolean(s) && typeof s === 'object' && typeof (s as Record<string, unknown>).id === 'string'))
+    : [];
+  const pending = Array.isArray(r.pending) ? r.pending.filter(isValidQueued) : [];
+  const quarantined = Array.isArray(r.quarantined) ? r.quarantined.filter(isValidQueued) : undefined;
+  const seen = Array.isArray(r.seen) ? r.seen.filter((s): s is string => typeof s === 'string') : [];
+  const experiences = Array.isArray(r.experiences) ? r.experiences.filter(isValidExperience) : [];
+  const active = r.active && typeof r.active === 'object' && typeof (r.active as Record<string, unknown>).id === 'string'
+    ? (r.active as DreamVersion) : null;
+  return {
+    active,
+    snapshots,
+    pending,
+    ...(quarantined?.length ? { quarantined } : {}),
+    seen,
+    ...(typeof r.attemptedNight === 'string' ? { attemptedNight: r.attemptedNight } : {}),
+    experiences,
+    ...(typeof r.lastTrainedExperienceKey === 'string' ? { lastTrainedExperienceKey: r.lastTrainedExperienceKey } : {}),
+  };
+}
+
 function pruneExperiences(list: readonly DreamExperience[] | undefined, nowMs: number): DreamExperience[] {
-  if (!list?.length) return [];
+  if (!Array.isArray(list) || !list.length) return [];
   return list
-    .filter(item => {
+    .filter((item): item is DreamExperience => {
+      if (!isValidExperience(item)) return false;
       const t = Date.parse(item.recordedAt);
       return Number.isFinite(t) && (nowMs - t) <= EXPERIENCE_TTL_MS && (t - nowMs) <= 86_400_000;
     })
@@ -151,7 +212,7 @@ export function trainDream(request: DreamTrainRequest, signal: AbortSignal): Pro
 }
 
 export function createCfcDream(options: Options) {
-  const read = () => options.load() ?? empty();
+  const read = () => normalizeDreamState(options.load());
   let running: Promise<string> | undefined;
   let sleepEligible = false;
   let work: AbortController | undefined;
