@@ -21,6 +21,7 @@ import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
 import { privateJson, resolvePrivateCallControls, type CfcRoleContract, type CfcRoleOutput, type ReasoningPreset } from './privateOutput.ts';
 import { createCfcRoleRuntime } from './roleRuntime.ts';
 import { createCfcSdk } from './sdk.ts';
+import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, replyExpectationInstruction, type Prepared, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'embedding' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
@@ -123,6 +124,9 @@ export function createWorldCfc(options: Options) {
   let run: ReturnType<typeof startRun> | undefined;
   const currentThresholds: CfcThresholds = { ...options.thresholds };
   let currentSleepWindow: [string, string] | undefined = options.sleepWindow ? [...options.sleepWindow] : undefined;
+  // World-level so stop/start keeps the path; refilled from the archive once per process.
+  const trail = createCfcTrail();
+  let trailSeeded = false;
   const pausedAcks = new Map<string, DeliveryAck>();
   function rememberAck(ack: DeliveryAck) {
     if (ack.status === 'unknown') return;
@@ -143,6 +147,11 @@ export function createWorldCfc(options: Options) {
       scorer: inlineScorer ? 'llm-inline' : 'local-qwen', scale: inlineScorer?.scale,
       onWrite: success => success ? options.healthy?.('voiceArchive') : options.fault('voiceArchive'),
     });
+    if (!trailSeeded) {
+      trailSeeded = true;
+      try { trail.seed(readTrailSeed(options.worldDir, Date.parse(now()))); }
+      catch { options.fault('voiceArchive'); }
+    }
     let thinking: AbortController | undefined;
     let observing: AbortController | undefined;
     let dreamState = saved && 'dream' in saved ? saved.dream : undefined;
@@ -234,6 +243,7 @@ export function createWorldCfc(options: Options) {
         start: (point, signal) => { void think(point, signal); },
       } : undefined,
       observe(point, signal) {
+        trail.tick(point);
         if (dream) void dream.tick(signal, point.ts, point.blocked_by === 'sleep_window');
         if (Date.parse(point.ts) - lastProofCheck >= 5000) {
           lastProofCheck = Date.parse(point.ts);
@@ -424,6 +434,7 @@ export function createWorldCfc(options: Options) {
             if (!ledger.recordObservation(owner, expectsReply ? ts : undefined, () => clock.event(owner, event))) return;
           }
           const after = clock.snapshot().afterEvent;
+          if (after) trail.event(after, input.kind);
           logInnerVoice?.({
             ts, recordedAt, kind: input.kind, stage: 'committed', provider, model, innerVoice,
             sourceSessionId: input.sourceSessionId, turnId: input.turnId,
@@ -482,6 +493,7 @@ export function createWorldCfc(options: Options) {
         if (!clock.reflect(signal, { type: 'reflected', ts: sample.ts, clue_id: result.ref, ...pulse },
           { summary: result.summary, memoryRefs: result.memoryRefs })) return;
         const after = clock.snapshot().afterEvent;
+        if (after) trail.event(after, 'reflection');
         logInnerVoice?.({
           ts: sample.ts, triggeredAt: point.ts, recordedAt, kind: 'reflection', stage: 'committed',
           provider: room.provider, model: room.model,
@@ -771,6 +783,7 @@ export function createWorldCfc(options: Options) {
     },
     roleContract: (): CfcRoleContract | undefined => (!options.observeOnly ? options.inlineScorer?.roleContract : undefined),
     proactiveReasoningPreset: (): ReasoningPreset | undefined => options.proactiveReasoningPreset,
+    trail: () => trail.list(Date.parse(now())),
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };
 }

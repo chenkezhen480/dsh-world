@@ -912,3 +912,11 @@ test('POST /console/bridge validates port 0..65535 and POST /console/bridge/line
   const okLine = await handleConsole(prefix, src, actions, { url: prefix + '/console/bridge/line', method: 'POST', write: true });
   assert.deepEqual(okLine, { status: 200, body: { line: 'DSH_QQ_BRIDGE_URL=ws://127.0.0.1:3210' } });
 });
+
+test('cfc trail is a read-only GET that lists the mood path', async () => {
+  const points = [{ t: '2026-12-21T10:00:00+09:00', v: .1, a: -.2 }, { t: '2026-12-21T10:01:00+09:00', v: .3, a: .1, k: 'chat' as const }];
+  const reply = await get('/dsh-world/worlds/fish/console/cfc/trail', { ...fakeActions().actions, cfcTrail: () => points });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.body, { points });
+  assert.equal((await get('/dsh-world/worlds/fish/console/cfc/trail')).status, 404);
+});

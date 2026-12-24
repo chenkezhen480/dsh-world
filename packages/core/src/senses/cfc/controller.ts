@@ -386,6 +386,8 @@ export function createWorldCfcController(deps: {
     clearQuarantined: id => active?.clearQuarantined(id) ?? 0,
     roleContract: () => active?.roleContract?.(),
     proactiveReasoningPreset: () => active?.proactiveReasoningPreset?.(),
+    // A stopped world keeps its path in memory, but the console only shows a running one.
+    trail: () => (active && activeStarted ? active.trail() : []),
     snapshot: () => active?.snapshot() ?? { running: false },
   };
 
