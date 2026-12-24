@@ -46,3 +46,22 @@ installer URL, and both installer and DLL signatures were verified. Comparison
 covered all twelve entry functions, direct callees, scheduler literals,
 account-root references and context and manager RTTI. The existing native
 bridge ABI and static-image sticker path are retained.
+
+The 4.2.1.57 mapping was independently derived offline from the locally
+installed, Tencent Authenticode-signed x64 Weixin.dll. All 14 mapped RVAs
+were verified against bridge.cpp calling conventions and object layouts
+(including Completion destruction in text, message type 3 and staged path in
+image, the {uint64, String, Shared} result layout and == 0 caller check in
+send, both account-root references, and contextVtable's slots and +0x48
+account string). The native GIF slots remain unmapped and the existing request
+ABI and static-image sticker path are retained.
+
+The 4.2.2.8 mapping was extracted offline from Tencent's official installer at
+https://dldir1v6.qq.com/weixin/Universal/Windows/WeChatWin_4.2.2.exe, and both
+the installer and DLL Authenticode signatures were verified. Comparison with
+the verified 4.2.1.57 DLL confirmed all twelve entry functions (matching sizes
+and key callees, including Completion destruction in text, message type 3 and
+staged path in image, and the result == 0 caller check in send), both
+account-root references, and all eleven contextVtable slots. The native GIF
+slots remain unmapped and the existing request ABI and static-image sticker
+path are retained.

@@ -250,5 +250,61 @@
       "contextVtable": 152614872,
       "emoticonVtable": null
     }
+  },
+  {
+    "version": "4.2.1.57",
+    "size": 211900976,
+    "sha256": "1854c90a8a228c3f4e33b355f64e70a82c4c32d99b3dc7314418ec11a84ba7c4",
+    "timestamp": 1797510209,
+    "imageSize": 212422656,
+    "addresses": {
+      "application": 115296,
+      "scheduler": 121168,
+      "schedule": 2881088,
+      "context": 120928,
+      "provider": 3383152,
+      "manager": 7146352,
+      "text": 92851120,
+      "image": 65985328,
+      "emoticon": null,
+      "copyWide": 590240,
+      "validateGif": null,
+      "probeGif": null,
+      "releaseProbe": null,
+      "send": 24286976,
+      "allocate": 129316280,
+      "free": 129316348,
+      "accountRoot": 203934728,
+      "contextVtable": 157022408,
+      "emoticonVtable": null
+    }
+  },
+  {
+    "version": "4.2.2.8",
+    "size": 215861808,
+    "sha256": "a57e1f34493c9f108a07cd864894a6d537a51d93fdc777a52e422b9fa618a796",
+    "timestamp": 1797609494,
+    "imageSize": 216383488,
+    "addresses": {
+      "application": 116432,
+      "scheduler": 122304,
+      "schedule": 3011856,
+      "context": 122064,
+      "provider": 3517168,
+      "manager": 7255600,
+      "text": 95599856,
+      "image": 67757232,
+      "emoticon": null,
+      "copyWide": 590736,
+      "validateGif": null,
+      "probeGif": null,
+      "releaseProbe": null,
+      "send": 24743056,
+      "allocate": 131976968,
+      "free": 131977036,
+      "accountRoot": 207711944,
+      "contextVtable": 159698200,
+      "emoticonVtable": null
+    }
   }
 ]
