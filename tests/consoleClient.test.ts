@@ -1616,3 +1616,53 @@ test('Room tab offers inline-confirmed 卸载小屋 button and posts to room/uni
   assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/room/uninstall', body: {} }]);
   assert.equal(refreshed, 1);
 });
+
+test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { VaCfc: unknown; TrailPlot: unknown };
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const all = (node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => all(n, pick, out));
+    else if (node && typeof node === 'object') { const el = node as El; if (pick(el)) out.push(el); all(el.children, pick, out); }
+    return out;
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+
+  const running = { enabled: true, running: true, audited: true, available: true, recallThreshold: .45, expressionThreshold: .45,
+    env: { status: 'ready', sharedDir: '/shared/cfc' },
+    state: { moodLabel: '平静', valence: .3, arousal: .1, followupUrge: 0, recallUrge: 0, ts: '2026-12-21T10:02:00+09:00' } };
+  assert.match(text(expand(react.createElement(tested.VaCfc as never, { cfc: running, running: true, zone: 'Asia/Tokyo', refresh: () => {} }))), /心境轨迹 · 最近 24 小时/);
+  assert.match(text(expand(react.createElement(tested.VaCfc as never, { cfc: { ...running, running: false, state: undefined }, running: true, zone: 'UTC', refresh: () => {} }))), /VA-CfC 运行后/);
+
+  const plot = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', now: null, points: [
+    { t: '2026-12-21T10:00:00+09:00', v: -.2, a: .1 },
+    { t: '2026-12-21T10:01:00+09:00', v: .1, a: .2, k: 'chat' },
+    { t: '2026-12-21T10:02:00+09:00', v: .3, a: .1, k: 'reflection' },
+  ] }));
+  const svg = all(plot, el => el.type === 'svg')[0];
+  assert.equal(svg.props!.role, 'img');
+  assert.match(String(svg.props!['aria-label']), /3 个点/);
+  assert.equal(all(plot, el => el.type === 'line' && el.props?.className === 'dw-va-path').length, 2);
+  assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-event').length, 2);
+  assert.match(text(plot), /愉快 · 激动/);
+  assert.match(text(plot), /聊天/);
+  assert.match(text(plot), /自主思考/);
+  const empty = expand(react.createElement(tested.TrailPlot as never, { zone: 'UTC', now: null, points: [] }));
+  assert.match(String(all(empty, el => el.type === 'svg')[0].props!['aria-label']), /还没有/);
+});
