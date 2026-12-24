@@ -20,9 +20,10 @@ export function createOutbox<T>(options: {
   let flushing = false;
   let epoch = 0, stopped = false;
 
-  function persist(): void {
-    if (!options.file) return;
-    try { writeJsonState(options.file, waiting); } catch { /* Best effort for offline queue persistence. */ }
+  function persist(): boolean {
+    if (!options.file) return true;
+    try { writeJsonState(options.file, waiting); return true; }
+    catch { return false; }
   }
 
   function restore(): void {
@@ -49,7 +50,12 @@ export function createOutbox<T>(options: {
         if (index < 0) continue;
         waiting.splice(index, 1);
         // A replacement sender must never restore a message already in flight.
-        persist();
+        // If the durable dequeue fails, leave this entry pending and retry persistence
+        // on the next flush rather than sending with a stale on-disk record.
+        if (!persist()) {
+          waiting.splice(index, 0, entry);
+          return;
+        }
         if (Date.now() - entry.since > ttlMs || entry.tries >= maxTries) { options.dropped(entry.item, 'ttl'); continue; }
         if (options.stillAllowed && !options.stillAllowed(entry.item)) { options.dropped(entry.item, 'cancelled'); continue; }
         try { await options.send(entry.item); }
