@@ -681,32 +681,30 @@ export class VACfCEngineV3TS {
     const reflectionDue = ctx?.deferred || uRefl >= this.thrRecall;
 
     if (this.hasExpectHead) {
+      const { reflection_ts: rawReflectionTs, ...baseNoReflTs } = base;
       if (this.alarmInProgress || alarmRunning) {
         return {
-          ...base, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
+          ...baseNoReflTs, action: "none", blocked_by: "alarm_in_progress", clue_id: null,
           ...(reflectionDue && { defer_reflection: true as const }),
         };
       }
-      if (this.partnerRepliedSinceEvent) {
-        return { ...base, action: "none", blocked_by: null, clue_id: null };
-      }
       const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
-      if (uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
+      if (!this.partnerRepliedSinceEvent && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
         if (hasReflectionThought) {
-          return { ...base, action: "expression", blocked_by: null, clue_id: reflectionRef };
+          return { ...baseNoReflTs, ...(rawReflectionTs && { reflection_ts: rawReflectionTs }), action: "expression", blocked_by: null, clue_id: reflectionRef };
         }
         if (hasClue) {
-          return { ...base, action: "recall", blocked_by: null, clue_id: this.activeClueId };
+          return { ...baseNoReflTs, action: "recall", blocked_by: null, clue_id: this.activeClueId };
         }
         if ((raw.reply_expectation ?? 0) >= EXPECT_FOLLOWUP_THRESHOLD) {
-          return { ...base, action: "followup", blocked_by: null, clue_id: null };
+          return { ...baseNoReflTs, action: "followup", blocked_by: null, clue_id: null };
         }
-        return { ...base, action: "expression", blocked_by: null, clue_id: null };
+        return { ...baseNoReflTs, action: "expression", blocked_by: null, clue_id: null };
       }
       if (reflectionDue) {
-        return { ...base, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };
+        return { ...baseNoReflTs, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };
       }
-      return { ...base, action: "none", blocked_by: null, clue_id: null };
+      return { ...baseNoReflTs, action: "none", blocked_by: null, clue_id: null };
     }
 
     const waitingReply = this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;

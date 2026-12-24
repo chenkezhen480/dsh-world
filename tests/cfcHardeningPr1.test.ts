@@ -193,11 +193,12 @@ test('engine handles UTC Z timezone conversion, preserves thought across schedul
   assert.deepEqual(reloaded.dumpState().thought, dumped.thought);
 });
 
-test('lossless weightsId migration preserves hidden state h and waitingSince from legacy combined v4 hash', async t => {
+test('lossless weightsId migration preserves hidden state h and waitingSince from legacy combined v4.1 hash', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-migrate-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
-  const { engine: weights, engineWeightsId } = loadEngineWeights();
-  assert.equal(engineWeightsId, OFFICIAL_V4_ENGINE_SHA256);
+  const v41Dir = join('..', 'VA-CFC', 'v4_1', 'weights');
+  if (!existsSync(join(v41Dir, 'va_cfc_v4_weights.json'))) return;
+  const { engine: weights, engineWeightsId } = loadEngineWeights(v41Dir);
 
   const seed = new VACfCEngineV3TS(weights, undefined, undefined, 'Asia/Shanghai');
   seed.onEvent({ type: 'self_emotional_hook', ts: '2026-12-17T10:00:00+08:00', pulse_v: 0.7, pulse_a: 0.6 });
@@ -227,7 +228,7 @@ test('lossless weightsId migration preserves hidden state h and waitingSince fro
 
   const faults: string[] = [];
   const cfc = createWorldCfc({
-    worldId: 'fish', worldDir, timeZone: 'Asia/Shanghai',
+    worldId: 'fish', worldDir, weightsDir: v41Dir, timeZone: 'Asia/Shanghai',
     observeOnly: false, moodPrompt: true,
     now: () => new Date('2026-12-17T02:10:00.000Z'), // 10:10+08:00
     alarm: () => ({}),
@@ -237,8 +238,8 @@ test('lossless weightsId migration preserves hidden state h and waitingSince fro
   cfc.stop();
 
   const migrated = JSON.parse(readFileSync(statePath, 'utf8')) as CfcDeliveryState;
-  assert.equal(migrated.weightsId, OFFICIAL_V4_ENGINE_SHA256);
-  assert.equal(migrated.checkpoint?.weightsId, OFFICIAL_V4_ENGINE_SHA256);
+  assert.equal(migrated.weightsId, engineWeightsId);
+  assert.equal(migrated.checkpoint?.weightsId, engineWeightsId);
   assert.deepEqual(migrated.checkpoint?.anchor.h, savedAnchor.h, 'hidden state h must survive weightsId split migration');
   assert.equal(migrated.waitingSince, '2026-12-17T10:00:00+08:00');
   assert.equal(migrated.revision, 7);
@@ -696,17 +697,19 @@ test('privateJson supplies a fallback sessionId when omitted and preserves an ex
 test('lossless weightsId migration preserves non-empty Dream active version and snapshots', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-mig-dream-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const v41Dir = join('..', 'VA-CFC', 'v4_1', 'weights');
+  if (!existsSync(join(v41Dir, 'va_cfc_v4_weights.json'))) return;
   const { dreamVersion } = await import('dsh-world-core/internal/cfc/dreamTrainer');
-  const { engine: weights } = loadEngineWeights();
+  const { engine: weights, engineWeightsId } = loadEngineWeights(v41Dir);
   const aBias = weights.weights['affect_head.3.bias'] as number[];
   const uBias = weights.weights['urge_head.3.bias'] as number[];
   const validDreamVer = dreamVersion(
     [aBias[0]! + 0.01, aBias[1]!, uBias[0]! + 0.01, uBias[1]!],
-    OFFICIAL_V4_ENGINE_SHA256,
+    engineWeightsId,
   );
   const prevDreamVer = dreamVersion(
     [aBias[0]! - 0.01, aBias[1]!, uBias[0]!, uBias[1]! - 0.01],
-    OFFICIAL_V4_ENGINE_SHA256,
+    engineWeightsId,
   );
   const seed = new VACfCEngineV3TS(weights, undefined, undefined, 'Asia/Shanghai');
   seed.onEvent({ type: 'partner_reply', ts: '2026-12-17T10:00:00+08:00', pulse_v: 0.4, pulse_a: 0.2 });
@@ -719,7 +722,7 @@ test('lossless weightsId migration preserves non-empty Dream active version and 
     dream: { active: validDreamVer, snapshots: [null, prevDreamVer], pending: [], seen: [] },
   }));
   const cfc = createWorldCfc({
-    worldId: 'fish', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
+    worldId: 'fish', worldDir, weightsDir: v41Dir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     now: () => new Date('2026-12-17T02:10:00.000Z'), alarm: () => ({}),
     dreamIdle: () => true,
     fault: slot => assert.fail(`unexpected fault: ${slot}`),
@@ -727,7 +730,7 @@ test('lossless weightsId migration preserves non-empty Dream active version and 
   assert.ok(cfc.start());
   cfc.stop();
   const migrated = JSON.parse(readFileSync(statePath, 'utf8'));
-  assert.equal(migrated.weightsId, OFFICIAL_V4_ENGINE_SHA256);
+  assert.equal(migrated.weightsId, engineWeightsId);
   assert.equal(migrated.dream?.active?.id, validDreamVer.id, 'valid Dream active version must survive lossless weightsId migration');
   assert.equal(migrated.dream?.snapshots?.[0], null);
   assert.equal(migrated.dream?.snapshots?.[1]?.id, prevDreamVer.id, 'non-null Dream snapshot version must survive lossless weightsId migration');

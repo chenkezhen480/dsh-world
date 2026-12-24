@@ -540,7 +540,7 @@ test('time alone may awaken reflection, never expression, and existing priority 
   engine.partnerArrived(true);
   const arrived = engine.probe(later, null, null, false);
   assert.equal(arrived.blocked_by, null);
-  assert.equal(arrived.action, 'none');
+  assert.equal(arrived.action, 'reflection');
 });
 
 test('one private pulse can trigger expression without replaying the pulse, and partner arrival cancels it', () => {

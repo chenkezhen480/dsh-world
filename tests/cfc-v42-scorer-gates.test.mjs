@@ -69,3 +69,52 @@ test('v4.2 delivery ledger and mood renderer allow followup without waitingSince
   const freeClaim = ledger.claim(freeOrigin, { ...binding, turnId: 't2' }, signal);
   assert.ok(freeClaim, 'v4.2 free expression without reflection_ts must be allowed');
 });
+
+test('Review Fix #4: expectLevel=1 (0.30) does not set waitingSince and L2 chat uses partner_reply with expect_reply', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createWorldCfc } = await import('dsh-world-core/internal/cfc/world');
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-r4-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  let replyJson = JSON.stringify({ innerVoice: '随口聊一句。', expectLevel: 1, vLevel: 1, aLevel: 0 });
+  const cfc = createWorldCfc({
+    worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date('2026-12-24T04:00:00Z'),
+    alarm: () => ({}),
+    reflection: () => ({
+      provider: 'test', model: 'test',
+      host: {
+        protocol: 'dsh-world-cfc-private-v1', supports: () => true,
+        async *dispatch() {
+          yield { type: 'block-start', index: 0, blockType: 'text' };
+          yield { type: 'text-delta', index: 0, text: replyJson };
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: replyJson } };
+          yield { type: 'finish', reason: { kind: 'stop' } };
+        },
+      },
+      identity: () => '我是鱼。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, observeAllowed: () => true, spent() {},
+    }),
+    fault: (c) => assert.fail(`unexpected fault ${c}`),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+  cfc.observeOutput({ kind: 'chat', triggerText: '刚吃了碗面', replyText: '听着好香呀', provider: 'test', model: 'test' });
+  const stateFile = join(worldDir, 'cfc', 'state.json');
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    try {
+      const st = JSON.parse(readFileSync(stateFile, 'utf8'));
+      if (st.checkpoint?.afterEvent) {
+        assert.equal(st.waitingSince, undefined, 'casual expectLevel=1 (0.30) must not set waitingSince');
+        assert.ok(st.checkpoint.afterEvent.reply_expectation > 0.05 && st.checkpoint.afterEvent.reply_expectation < 0.45);
+        return;
+      }
+    } catch {}
+    await new Promise(r => setTimeout(r, 15));
+  }
+  assert.fail('timed out waiting for observeOutput');
+});

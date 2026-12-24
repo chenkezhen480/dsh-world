@@ -376,10 +376,12 @@ export function createWorldCfc(options: Options) {
           if (input.kind === 'alarm') {
             if (!clock.event(owner, { ts, type: 'schedule_reminder', ...pulse })) return;
           } else {
-            const event: AffectEventV3 = expectsReply
+            const isV42 = clock.snapshot().current?.reply_expectation !== undefined;
+            const useHookType = isV42 ? expParsed.expectReply >= 0.9 : expectsReply;
+            const event: AffectEventV3 = useHookType
               ? { ts, type: 'self_emotional_hook', ...pulse, expect_reply: expParsed.expectReply }
               : { ts, type: 'partner_reply', ...pulse, expect_reply: expParsed.expectReply };
-            if (!ledger.recordObservation(owner, expParsed.expectReply > 0 ? ts : undefined, () => clock.event(owner, event))) return;
+            if (!ledger.recordObservation(owner, expectsReply ? ts : undefined, () => clock.event(owner, event))) return;
           }
           const after = clock.snapshot().afterEvent;
           if (after) trail.event(after, input.kind);
