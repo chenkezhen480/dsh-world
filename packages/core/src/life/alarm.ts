@@ -5,6 +5,7 @@ import { ALARM_MARK, fillMessage, readAlarmMessages, type AlarmMessages } from '
 
 const MIN_ALARM_MS = 60_000;
 const LATE_NOTICE_MS = 2 * 60_000;
+const STALE_REVIEW_MS = 6 * 60 * 60_000;
 const EARLIEST_DAY_START = '08:00';
 const FALLBACK_DAY_END = '23:30';
 const DEFAULT_DAY_SCHEDULE: DailySchedule = { review: FALLBACK_DAY_END, wake: EARLIEST_DAY_START };
@@ -140,11 +141,14 @@ export interface ReviewFiles {
 /** The evening look back: the day, where to read it, and her 「我」 to rewrite if she has changed. */
 export function reviewText(review: Review, now: Date, files: ReviewFiles, timeZone: string, fallbackWakeTime: string, messages: AlarmMessages = readAlarmMessages(undefined), extra: Record<string, string> = {}): string {
   const base = { wikiCatalogMaxChars: String(DEFAULT_WIKI_CATALOG_MAX_CHARS), ...extra, timeZone, fallbackWakeTime };
-  const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(now.getTime() - Date.parse(review.at), messages, base) };
+  const late = now.getTime() - Date.parse(review.at);
+  const values = { ...base, date: review.day, reviewFrom: local(files.from, timeZone), reviewTo: local(files.to, timeZone), diaryDir: files.diaryDir, selfFile: files.selfFile, wikiDir: files.wikiDir ?? '', noteFile: files.noteFile ?? '', conversations: files.conversations ?? '', activity: files.activity ?? '', snapshot: files.snapshot ?? '', late: lateNotice(late, messages, base, late >= STALE_REVIEW_MS) };
   return withTail(fillMessage(messages, files.quiet ? '清静回顾' : '每日回顾', values, { hasConversations: files.hasConversations, conversations: Boolean(files.conversations), activity: Boolean(files.activity), snapshot: Boolean(files.snapshot), wikiDir: Boolean(files.wikiDir), noteFile: Boolean(files.noteFile) }), messages, base);
 }
-function lateNotice(late: number, messages: AlarmMessages, values: Record<string, string>): string {
-  return late >= LATE_NOTICE_MS ? fillMessage(messages, '晚到说明', { ...values, lateBy: formatDuration(late) }) : '';
+function lateNotice(late: number, messages: AlarmMessages, values: Record<string, string>, staleReview = false): string {
+  if (late < LATE_NOTICE_MS) return '';
+  const text = fillMessage(messages, '晚到说明', { ...values, lateBy: formatDuration(late) });
+  return staleReview ? `${text}${text ? ' ' : ''}（已晚到超过 6 小时，不必按原时间重做。）` : text;
 }
 function withTail(body: string, messages: AlarmMessages, values: Record<string, string>): string {
   const tail = fillMessage(messages, '结尾提醒', values);
@@ -157,11 +161,12 @@ export function planReply(at: Date, replaced: Alarm | undefined, timeZone: strin
   return `记下了，到 ${local(at, timeZone)} 提醒我。${old}`;
 }
 export function checkReply(alarm: Alarm | undefined, now: Date, timeZone: string): string {
-  if (!alarm) return '现在没有闹钟。';
+  const scope = '（只包含生活线闹钟，不含宿主 schedule_create 定时任务。）';
+  if (!alarm) return `现在没有闹钟。${scope}`;
   const left = Date.parse(alarm.at) - now.getTime();
   const when = `${local(alarm.at, timeZone)}（${left > 0 ? `还有 ${formatDuration(left)}` : '已经到点，正在叫我'}）`;
-  if (alarm.source === 'plan') return `下次提醒在 ${when}${alarm.note ? `，留的念头是「${alarm.note}」` : ''}。`;
-  return `我现在没有自己定的闹钟。下一次会在 ${when}按平常的时间叫我。`;
+  if (alarm.source === 'plan') return `下次提醒在 ${when}${alarm.note ? `，留的念头是「${alarm.note}」` : ''}。${scope}`;
+  return `我现在没有自己定的闹钟。下一次会在 ${when}按平常的时间叫我。${scope}`;
 }
 /**
  * Her alarm as it actually is, told to every world session at its turn's first step: what is set, when, and the thought

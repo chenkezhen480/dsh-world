@@ -69,7 +69,12 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: 
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     ...(page.coverage.state === 'ready' ? {} : { coverage: page.coverage }),
     ...withNote(
-      !page.items.length ? (feeling ? '没找到对应的日记感受索引，可以换个线索，不必硬找。' : query ? NO_LITERAL_MATCH : undefined) : undefined,
+      !page.items.length
+        ? (feeling ? '没找到对应的日记感受索引，可以换个线索，不必硬找。'
+          : page.emptyReason === 'beforeEarliest' ? `这段时间早于记忆库最早一条（${page.earliest ?? ''}），更早的没有留档。`
+            : page.emptyReason === 'emptyWindow' ? '这段时间里没有对应的聊天、日记或认识页记录。'
+              : query ? NO_LITERAL_MATCH : undefined)
+        : undefined,
       page.coverage.state === 'partial' ? '有些来源没能读到，这次结果可能不全。' : undefined,
       page.nextCursor ? `还有 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找。` : undefined,
       page.items.some(item => item.nextOffset !== undefined) ? '想接着读截断的那条原话，用 memory_read，带上它的 ref，把 nextOffset 填进 offset。' : undefined,

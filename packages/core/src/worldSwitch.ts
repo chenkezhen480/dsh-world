@@ -44,7 +44,7 @@ export const DEFAULT_WECHAT_BUFFER_SECONDS = 3, MAX_WECHAT_BUFFER_SECONDS = 30;
  * button does, and she spent a turn each time looking for a button that was not there; Windows' own notifications are
  * about the machine. Named by executable or notification id, so they hold in every display language.
  */
-export const DEFAULT_INBOX_IGNORE: readonly string[] = ['conhost', 'OpenConsole', 'msrdc', 'mstsc', 'explorer', 'Windows.SystemToast', 'Microsoft.Windows'];
+export const DEFAULT_INBOX_IGNORE: readonly string[] = ['conhost', 'OpenConsole', 'powershell', 'pwsh', 'cmd', 'WindowsTerminal', 'Microsoft.WindowsTerminal', 'niu', 'msrdc', 'mstsc', 'explorer', 'dsh-*', 'Windows.SystemToast', 'Microsoft.Windows'];
 export const MAX_INBOX_NAMES = 50, MAX_INBOX_NAME = 100;
 
 /**

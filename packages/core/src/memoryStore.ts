@@ -182,6 +182,14 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     const { where, values } = findFilter(params, sessions, head());
     return Boolean(db.prepare(`SELECT 1 FROM records WHERE ${where} LIMIT 1`).get(...values));
   }
+  function earliest(sessions: readonly string[]): number | undefined {
+    if (!sessions.length) return undefined;
+    const row = db.prepare(`SELECT MIN(${SQL_INSTANT}) AS first FROM records WHERE ${SESSION} IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT}`)
+      .get(JSON.stringify(sessions)) as { first?: string | null } | undefined;
+    if (!row?.first) return undefined;
+    const ms = Date.parse(`${row.first}Z`);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
   function item(record: ConversationRecord): MemoryItemMeta {
     const timeMs = Date.parse(record.occurredAt);
     return {
@@ -212,6 +220,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, between, count, has, item, byRecordId, refSession, read, sessionIds, snapshot };
+  return { find, between, count, has, earliest, item, byRecordId, refSession, read, sessionIds, snapshot };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

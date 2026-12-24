@@ -1027,9 +1027,9 @@ test('check_alarm tells her what is next; cancel_alarm puts her own alarm back t
   const s = await setup(t, () => textResponse('嗯'));
   await s.start();
   assert.ok(['check_alarm', 'cancel_alarm'].every(name => toolNames(s.requests[0]!).includes(name)));
-  assert.equal(s.life.checkAlarm(), '我现在没有自己定的闹钟。下一次会在 2026-10-24T09:00:00+09:00（还有 21 小时）按平常的时间叫我。');
+  assert.equal(s.life.checkAlarm(), '我现在没有自己定的闹钟。下一次会在 2026-10-24T09:00:00+09:00（还有 21 小时）按平常的时间叫我。（只包含生活线闹钟，不含宿主 schedule_create 定时任务。）');
   s.life.planNext({ after_minutes: 90 }, '看 B 站');
-  assert.equal(s.life.checkAlarm(), '下次提醒在 2026-10-23T13:30:00+09:00（还有 1 小时 30 分），留的念头是「看 B 站」。');
+  assert.equal(s.life.checkAlarm(), '下次提醒在 2026-10-23T13:30:00+09:00（还有 1 小时 30 分），留的念头是「看 B 站」。（只包含生活线闹钟，不含宿主 schedule_create 定时任务。）');
   assert.equal(s.life.cancelAlarm(), '取消了 2026-10-23T13:30:00+09:00 的提醒：「看 B 站」。不另定的话，我就休息到 2026-10-24T09:00:00+09:00。');
   assert.deepEqual(s.alarm(), { at: '2026-10-24T00:00:00.000Z', source: 'fallback' });
   assert.equal(s.life.cancelAlarm(), '现在没有我自己定的闹钟，不用取消。下一次会在 2026-10-24T09:00:00+09:00 按平常的时间叫我。');
@@ -1123,6 +1123,8 @@ test('the alarm state says what is set and what for; nothing set, no thought, al
   assert.equal(alarm.alarmStateText(set('fallback'), now, config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（默认早晨提醒）');
   assert.equal(alarm.alarmStateText(set('plan'), new Date('2026-12-09T12:01:00.000Z'), config.timeZone), '【我的闹钟】\n下次提醒：2026-12-09 21:00（已经到点）');
   assert.equal(alarm.alarmStateText(undefined, now, config.timeZone), '【我的闹钟】\n现在没有闹钟。');
+  const stale = alarm.reviewText({ at: '2026-10-22T14:00:00.000Z', day: '2026-10-22' }, new Date('2026-10-23T03:00:00.000Z'), { from: 0, to: 1, hasConversations: false, diaryDir: 'd', selfFile: 's' }, config.timeZone, '09:00');
+  assert.match(stale, /已晚到超过 6 小时，不必按原时间重做/);
 
   const s = await setup(t, () => textResponse('嗯'));
   await s.start();

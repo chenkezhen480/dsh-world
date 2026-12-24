@@ -254,13 +254,17 @@ test('a multiword lookup returns the full line, including evidence near the end'
   assert.equal(text, content);
 });
 
-test('words that find nothing say the match is literal and how else to look; a browse that finds nothing says nothing', async t => {
-  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '房子' }) : index === 1 ? call('memory_find', { kinds: ['diary'] }) : textResponse('好'));
-  await s.store.commitRecords([record('b1', { content: '他说周六去看城西那套两居室', sourceSessionId: 'chat', turnId: 'chat:1' })]);
+test('words that find nothing distinguish literal misses, empty windows, and dates before the earliest record', async t => {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_find', { query: '房子' })
+    : index === 1 ? call('memory_find', { kinds: ['diary'] })
+      : index === 2 ? call('memory_find', { from: '2025-01-01T00:00:00+09:00', to: '2025-01-02T00:00:00+09:00' })
+        : textResponse('好'));
+  await s.store.commitRecords([record('b1', { content: '他说周六去看城西那套两居室', sourceSessionId: 'earlier', turnId: 'earlier:1' })]);
   const agent = await create(s.ctx, 'chat');
   agent.followup(user('想想')); await agent.whenIdle();
   assert.deepEqual(JSON.parse(lastToolResult(s.requests[1]!)), { items: [], remaining: 0, note: NO_LITERAL_MATCH });
-  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [], remaining: 0 }, 'no words, no note');
+  assert.deepEqual(JSON.parse(lastToolResult(s.requests[2]!)), { items: [], remaining: 0, note: '这段时间里没有对应的聊天、日记或认识页记录。' });
+  assert.match(JSON.parse(lastToolResult(s.requests[3]!)).note, /早于记忆库最早一条/);
 });
 
 test('in a group what she finds and reads is still hers, and comes with the reminder that it is not for telling there (#71)', async t => {
