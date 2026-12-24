@@ -34,6 +34,7 @@ export interface QqToolsDeps {
   getGroupHistory?(groupId: string, count: number, beforeSeq?: string): Promise<QqHistoryRow[]>;
   getContext(kind: 'group' | 'private', id: string): ChannelContextMessage[];
   sendMessage(kind: 'group' | 'private', targetId: string, text: string): Promise<boolean>;
+  recordOutgoing?(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean, context: ToolRunContext): void;
   sendPoke?(target: { groupId?: string; userId: string }): Promise<void>;
   publishQzone?(content: string): Promise<{ tid: string }>;
   resolveAtText?(groupId: string, text: string): Promise<string>;
@@ -192,7 +193,7 @@ export function createQqTools(deps: QqToolsDeps) {
         userId: { type: 'string', description: 'Target QQ number (required for group poke: action=poke, kind=group)' },
       },
       output: qqTextOutput,
-      execute: async ({ action = 'message', kind, targetId, text, userId }) => {
+      execute: async ({ action = 'message', kind, targetId, text, userId }, context) => {
         if (deps.isStopped()) throw new Error('QQ 通道已停止');
         if (action !== 'message' && action !== 'poke' && action !== 'qzone') {
           throw new Error("action 只能是 'message'、'poke' 或 'qzone'；普通消息可省略 action，不要传空字符串");
@@ -220,7 +221,9 @@ export function createQqTools(deps: QqToolsDeps) {
         if (deps.activeReplyTarget?.() === `${kind}:${targetId}`) {
           return '这一轮就是由当前 QQ 会话叫醒的：请直接把要说的话写在最终回复里，系统会自动投递，不要再用 qq_send 发往当前会话，以免重复发送两条。';
         }
-        if (!await deps.sendMessage(kind, targetId, text)) return '部分或全部内容尚未确认送达，请查看 QQ 通道状态。';
+        const confirmed = await deps.sendMessage(kind, targetId, text);
+        deps.recordOutgoing?.(kind, targetId, text, confirmed, context);
+        if (!confirmed) return '部分或全部内容尚未确认送达，请查看 QQ 通道状态。';
         deps.markRead(kind, targetId);
         return `已发送 QQ ${kind === 'group' ? '群' : '私聊'}消息到 ${targetId}。`;
       },

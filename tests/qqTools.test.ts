@@ -391,3 +391,43 @@ test('QQ 工具通过真实 DSH 调度拒绝空枚举并避免误发送', async 
   assert.match(msgText(4), /must be an integer/);
   assert.equal(results[5]!.data.message.isError, false);
 });
+
+test('qq_send 主动发消息时写入统一的 dsh-world-channel-outgoing 上下文记录', async t => {
+  const deferred: unknown[] = [];
+  let onGroupMessage: ((msg: Record<string, unknown>) => void) | undefined;
+  const { ctx, cleanup } = await hostFixture(t, () => textResponse('好'));
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('qq-out-test'), agentOptions: { provider: 'test', model: 'test' } });
+  const qq = createQqNativeModule({
+    ctx, worldId: 'fish',
+    home: async () => agent,
+    config: () => configOf({ groupTrigger: 'all', batchQuietMs: 0, forwardOwn: false }),
+    logger: quiet,
+    transport: options => {
+      onGroupMessage = options.onGroupMessage as typeof onGroupMessage;
+      return {
+        start: async () => {}, stop: async () => {}, getState: () => 'online',
+        sendGroup: async () => ({ messageId: 'g1' }),
+        sendPrivate: async () => ({ messageId: 'p1' }),
+      };
+    },
+  });
+  qq.start(); cleanup.push(qq.stop);
+  onGroupMessage?.({ kind: 'group', messageId: 'seed', groupId: '200', userId: '101', selfId: '999', text: '准备' });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  await agent.whenIdle();
+  const tool = agent.ctx.tools.get('qq_send', agent)!;
+  const res = await tool.execute(
+    { kind: 'group', targetId: '200', text: '主动问候' },
+    { agent, deferContext: (msg: unknown) => deferred.push(msg) } as unknown as Parameters<typeof tool.execute>[1],
+  );
+  assert.match(String(res), /已发送 QQ 群消息/);
+  assert.equal(deferred.length, 1);
+  const msg = deferred[0] as { source: { kind: string; worldId: string; identity: { channel: string; conversationId: string; conversationType: string }; messages: Array<{ type: string; text: string }>; delivery: { status: string; confirmed: number; total: number } } };
+  assert.equal(msg.source.kind, 'dsh-world-channel-outgoing');
+  assert.equal(msg.source.worldId, 'fish');
+  assert.equal(msg.source.identity.channel, 'qq');
+  assert.equal(msg.source.identity.conversationType, 'group');
+  assert.equal(msg.source.identity.conversationId, '200');
+  assert.deepEqual(msg.source.messages, [{ type: 'text', text: '主动问候' }]);
+  assert.deepEqual(msg.source.delivery, { status: 'sent', confirmed: 1, total: 1 });
+});

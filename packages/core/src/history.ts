@@ -2,7 +2,7 @@ import { shortenArchivedImages } from './images.ts';
 import { formatLocalTime } from './timeContext.ts';
 import type { ArchiveCursor, ArchiveReader, ConversationRecord, ConversationTurn } from './types.ts';
 import { homeTitle, type WorldNames } from './worldPrompt.ts';
-import { replyWords } from './channelDelivery.ts';
+import { deliveryOf, replyWords } from './channelDelivery.ts';
 import { appName, chatLabel, chatName } from './channelIdentity.ts';
 
 const pageSize = 128;
@@ -75,7 +75,7 @@ export function excludePresentRecords(records: readonly ConversationRecord[], so
   return records.flatMap(record => {
     if (!sourceMessageIds.has(record.sourceMessageId)) return [record];
     // The retained host message has the words but not the adapter's later delivery result.
-    return record.wechatDelivery ? [{ ...record, content: '' }] : [];
+    return deliveryOf(record) ? [{ ...record, content: '' }] : [];
   });
 }
 
@@ -161,10 +161,11 @@ function createMessageFormatter(all: readonly ConversationRecord[], timeZone: st
   const format = (message: ConversationRecord) => {
     const via = !message.channel ? undefined : withPartner(message) ? appName(message.channel)
       : chatLabel(message.channel, message.conversationType, (message.conversationId && chats.get(message.conversationId)) || message.conversationId || '');
-    const words = message.wechatDelivery ? replyWords(message) : message.content;
+    const delivery = deliveryOf(message);
+    const words = delivery ? replyWords(message) : message.content;
     return {
       role: speaker(message), time: minute(message.occurredAt), ...(via ? { via } : {}),
-      ...(message.wechatDelivery ? { sent: sentState(message.wechatDelivery) } : {}),
+      ...(delivery ? { sent: sentState(delivery) } : {}),
       ...(words ? { content: shortenArchivedImages(shortenLocalImages(words)) } : {}), ...(message.status === 'interrupted' ? { interrupted: true } : {}),
     };
   };
@@ -174,7 +175,7 @@ function historyFields(all: readonly ConversationRecord[], selfName: string, opt
   return [
     `role 是谁说的（${selfName} 就是我）`,
     ...all.some(message => message.channel) ? ['via 是在哪儿说的（没有 via 就是在 DSH 里）'] : [],
-    ...all.some(message => message.wechatDelivery) ? ['我发到别处的话带 sent，写着送没送到'] : [],
+    ...all.some(message => deliveryOf(message)) ? ['我发到别处的话带 sent，写着送没送到'] : [],
     ...all.some(message => message.status === 'interrupted') ? ['interrupted 表示那条回复被打断'] : [],
     options.homeOnly ? 'session 是当时所在的会话，换过家或更早在别的窗口里聊的会不一样' : 'session 相同的是同一个对话窗口',
     // A zone named here invited converting times that are already local, and some models then moved them by hours.

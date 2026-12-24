@@ -8,7 +8,7 @@ import type { Spend, SpendTurn } from './types.ts';
 export const TURNS_KEPT = 8;
 const SNIPPET = 24;
 /** What the harness and the plugin put around a turn: never what started it. */
-const AROUND = new Set([...injectedSources, 'runtime-context', 'skill-catalog', 'dsh-world-channel-context', 'dsh-world-wechat-outgoing']);
+const AROUND = new Set([...injectedSources, 'runtime-context', 'skill-catalog', 'dsh-world-channel-context', 'dsh-world-channel-outgoing', 'dsh-world-wechat-outgoing']);
 const CHANNELS: Record<string, string> = { wechat: '微信', qq: 'QQ' };
 
 const snippet = (message: UserMessage) => {

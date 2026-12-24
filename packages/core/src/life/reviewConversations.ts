@@ -4,7 +4,7 @@ import { formatLocalTime } from '../timeContext.ts';
 import type { ConversationRecord } from '../types.ts';
 import type { WorldNames } from '../worldPrompt.ts';
 import { appName, chatLabel, IDENTITY_HEADER_LINE } from '../channelIdentity.ts';
-import { replyWords } from '../channelDelivery.ts';
+import { deliveryOf, replyWords } from '../channelDelivery.ts';
 import { ALARM_MARK } from './messages.ts';
 
 export const DEFAULT_REVIEW_CHAT_MAX_CHARS = 18_000;
@@ -72,7 +72,8 @@ function deliveryNote(delivery: ConversationRecord['wechatDelivery']): string {
 }
 
 function cleanDialogueText(record: ConversationRecord): string | undefined {
-  const raw = record.wechatDelivery ? replyWords(record) : record.content;
+  const delivery = deliveryOf(record);
+  const raw = delivery ? replyWords(record) : record.content;
   const trimmed = raw.trimStart();
   if (trimmed.startsWith(ALARM_MARK) || trimmed.startsWith(LEGACY_ALARM_MARK)) return undefined;
   const lines = raw.replace(/\r\n?/g, '\n').split('\n').filter(line => !IDENTITY_HEADER_LINE.test(line));
@@ -89,7 +90,7 @@ function cleanDialogueText(record: ConversationRecord): string | undefined {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   if (!cleaned) return undefined;
-  return cleaned + deliveryNote(record.wechatDelivery);
+  return cleaned + deliveryNote(delivery);
 }
 
 function isGroupHit(record: ConversationRecord, meta: ReviewChannelMeta, companionName: string): boolean {

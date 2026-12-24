@@ -133,6 +133,7 @@ export interface ConversationRecord extends Partial<SpeakerIdentity> {
   content: string;
   status: 'complete' | 'interrupted';
   wechatDelivery?: DeliveryState;
+  delivery?: DeliveryState;
 }
 export interface ArchiveScope {
   worldId: string;

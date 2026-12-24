@@ -85,9 +85,9 @@ function worldPromptDigest(message: SystemMessage): string | undefined {
   const block = message.content[section?.contentIndex ?? 0];
   return block?.type === 'text' ? digestPrompt(block.text) : undefined;
 }
-type ChannelSource = Extract<UserMessage['source'], { kind: 'dsh-world-channel-context' | 'dsh-world-wechat-outgoing' | 'dsh-world-wechat-delivery' }>;
+type ChannelSource = Extract<UserMessage['source'], { kind: 'dsh-world-channel-context' | 'dsh-world-channel-outgoing' | 'dsh-world-wechat-outgoing' | 'dsh-world-wechat-delivery' }>;
 const isChannelSource = (source: UserMessage['source'] | undefined): source is ChannelSource =>
-  source?.kind === 'dsh-world-channel-context' || source?.kind === 'dsh-world-wechat-outgoing' || source?.kind === 'dsh-world-wechat-delivery';
+  source?.kind === 'dsh-world-channel-context' || source?.kind === 'dsh-world-channel-outgoing' || source?.kind === 'dsh-world-wechat-outgoing' || source?.kind === 'dsh-world-wechat-delivery';
 
 function recallNodes(session: Session, match: (source: UserMessage['source']) => boolean): SessionSeq[] {
   return session.surface.nodes.filter(seq => {

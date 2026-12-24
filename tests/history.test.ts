@@ -197,3 +197,34 @@ test('loadRecentMessages and renderRecentMessages count each user/assistant outp
   assert.deepEqual(parsed.map(row => [row.role, row.content]), [['鲸鲸', '最终回答'], ['鲸鲸', '先查一下']]);
   assert.equal(excludePresentRecords(latestTwo, new Set([latestTwo[0]!.sourceMessageId])).length, 1);
 });
+
+test('unified channel outgoing delivery renders via/sent without header line for QQ and WeChat', async () => {
+  const { extractConversationRecords } = await import('dsh-world-core/internal/archive');
+  const qqEvent = {
+    type: 'user/message', seq: 1, time: Date.parse('2026-10-23T12:00:00.000Z'), surfaceOp: 'append',
+    data: {
+      id: 'qq-out-1', role: 'user',
+      source: {
+        kind: 'dsh-world-channel-outgoing', form: 'recall', worldId: 'fish',
+        identity: { channel: 'qq', accountId: '999', conversationType: 'group', conversationId: '200', conversationName: '小群', speakerId: 'qq:999' },
+        messages: [{ type: 'text', text: '主动发到群里' }],
+        delivery: { status: 'sent', confirmed: 1, total: 1 },
+      },
+      content: [{ type: 'text', text: '（已发往QQ群「小群」。）' }],
+    },
+  };
+  const extracted = extractConversationRecords(qqEvent as never, {
+    worldId: 'fish', header: { id: 'home', origin: 'user', delegationDepth: 0 } as never, inheritedEventCount: 0, turn: 1,
+  });
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0]!.role, 'assistant');
+  assert.deepEqual(extracted[0]!.delivery, { status: 'sent', confirmed: 1, total: 1 });
+  const text = renderRecentMessages(extracted, 'UTC', { companion: '鲸鲸', partner: '伙伴' });
+  const [row] = rows(text);
+  assert.equal(row.role, '鲸鲸');
+  assert.equal(row.via, 'QQ群「小群」');
+  assert.equal(row.sent, '已发');
+  assert.equal(row.content, '主动发到群里');
+  assert.doesNotMatch(text, /QQ回复给/);
+  assert.ok(excludePresentRecords(extracted, new Set(['qq-out-1']))[0]!.content === '');
+});

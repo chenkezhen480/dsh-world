@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome, MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS, QQ_REPLY_TIMEOUT_MS } from './home.ts';
@@ -369,6 +370,7 @@ export function createQqNativeModule(deps: {
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
   });
   const presence = createQqPresence();
+  let lastSelfId = '';
   let lastGroupInput = -Infinity;
   const attached = new Map<Agent, () => void>();
   const inside = (agent: Agent) => !deps.inWorld || deps.inWorld(agent.session);
@@ -479,6 +481,24 @@ export function createQqNativeModule(deps: {
         const name = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : targetId);
         presence.markRead(kind, targetId, { name, speaker: '我自己', at, self: true });
         return true;
+      },
+      recordOutgoing: (kind, targetId, text, confirmed, context) => {
+        if (!context?.deferContext) return;
+        const c = settings();
+        const accountId = lastSelfId || '0';
+        const conversationName = c.aliases?.[targetId] || (kind === 'group' ? `群 ${targetId}` : undefined);
+        const identity = speakerIdentity({
+          channel: 'qq', accountId, conversationType: kind, conversationId: targetId,
+          speakerId: `qq:${accountId}`, ...(conversationName ? { conversationName } : {}),
+        });
+        const delivery = confirmed
+          ? { status: 'sent' as const, confirmed: 1, total: 1 }
+          : { status: 'uncertain' as const, confirmed: 0, total: 1 };
+        const target = chatLabel('qq', kind, conversationName ?? targetId);
+        context.deferContext(createUserMessage({
+          source: { kind: 'dsh-world-channel-outgoing', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), identity, messages: [{ type: 'text', text }], delivery },
+          content: [{ type: 'text', text: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）` }],
+        }));
       },
       sendPoke: target => {
         if (!client?.sendPoke) throw new Error('当前传输层不支持戳一戳');
@@ -892,6 +912,7 @@ export function createQqNativeModule(deps: {
     if (!config.enabled) return;
     const messageId = message.messageId;
     const selfId = message.selfId;
+    if (selfId) lastSelfId = selfId;
     const userId = message.userId;
     // Her own words come back through the same socket; answering them would be talking to herself.
     if (!userId || userId === selfId) return;
