@@ -9,6 +9,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 
@@ -38,13 +39,13 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
 
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     if (JSON.stringify(request.messages).includes('focus') && isPostTurnInnerVoice(request)) {
-      yield* textResponse(JSON.stringify({ innerVoice: '感到一丝牵挂', focus: '天气笔记' }));
+      yield* textResponse(JSON.stringify({ innerVoice: '感到一丝牵挂', vLevel: 1, aLevel: 0, focus: '天气笔记' }));
       return;
     }
     if (isPostTurnInnerVoice(request)) {
       privateReqs.push(request);
       assert.equal(request.tools, undefined, 'post-turn innerVoice call must have no tools');
-      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, expectsReply: true }));
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, vLevel: 1, aLevel: 0, expectsReply: true }));
       return;
     }
     publicReqs.push(request);
@@ -71,19 +72,12 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   }));
 
   const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
-  const vectors: Array<{ prev: string; curr: string }> = [];
   const faults: string[] = [];
   let now = new Date('2026-12-17T03:00:00.000Z'); // 11:00+08:00
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
     observeOnly: false, moodPrompt: true, now: () => now, alarm: () => ({}),
-    role: {
-      modelPath: 'test',
-      embedding: () => ({
-        async embedPair(prev, curr) { vectors.push({ prev, curr }); return [1, ...Array(127).fill(0)]; },
-        close() {},
-      }),
-    },
+    inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',
       memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
@@ -114,7 +108,8 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   agent.followup(native('帮我看看明天天气笔记'));
   await agent.whenIdle();
 
-  await waitFor(() => vectors.length === 2 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  const voiceFile = join(worldDir, 'cfc', 'inner-voice.jsonl');
+  await waitFor(() => existsSync(voiceFile) && readFileSync(voiceFile, 'utf8').trim().split('\n').length === 2 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
   assert.equal(toolRuns, 1);
   assert.equal(publicReqs.length, 2);
   for (const req of publicReqs) {
@@ -125,16 +120,13 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
   assert.match(JSON.stringify(publicReqs[0]!.messages), /读到来信后/);
   assert.doesNotMatch(JSON.stringify(publicReqs[1]!.messages), /读到来信后/);
-  assert.equal(vectors[0]!.curr, '感到一丝牵挂');
-  assert.equal(vectors[1]!.prev, '帮我看看明天天气笔记 最近我心里有点烦，等会要去忙了。');
-  assert.equal(vectors[1]!.curr, innerSecret);
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret), 'innerVoice must never persist in state.json');
-  const log = readFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), 'utf8');
+  const log = readFileSync(voiceFile, 'utf8');
   const [preview, observed] = log.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(preview.kind, 'preview');
-  assert.equal(preview.innerVoice, vectors[0]!.curr);
+  assert.equal(preview.innerVoice, '感到一丝牵挂');
   assert.equal(preview.inputMessages.length, 1);
   assert.equal(preview.replyMessage, undefined);
   assert.equal(observed.kind, 'chat');
@@ -143,7 +135,7 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   assert.equal(observed.turnId, preview.turnId);
   assert.equal(observed.inputMessages.length, 2);
   assert.deepEqual(preview.inputMessages[0], observed.inputMessages[0]);
-  assert.equal(observed.scorer, 'local-qwen');
+  assert.equal(observed.scorer, 'llm-inline');
   assert.equal(observed.recordedAt, now.toISOString());
   assert.doesNotMatch(log, /天气笔记|我帮你翻过笔记|最近我心里有点烦|check_note/);
   await waitFor(() => store.hasRecord(observed.replyMessage.recordId));
@@ -169,16 +161,14 @@ test('the private observer distinguishes her feeling from the partner’s and se
   const privateReqs: GenerateOptions[] = [];
   const { ctx } = await hostFixture(t, async function* (request) {
     privateReqs.push(request);
-    yield* textResponse(JSON.stringify({ innerVoice: '我有点心疼，想让他安心休息。', expectsReply: false }));
+    yield* textResponse(JSON.stringify({ innerVoice: '我有点心疼，想让他安心休息。', vLevel: -1, aLevel: 0, expectsReply: false }));
   });
   const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
-  const vectors: string[] = [];
+  const stateFile = join(worldDir, 'cfc', 'state.json');
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
     observeOnly: false, moodPrompt: true, alarm: () => ({}), fault: assert.fail,
-    role: { modelPath: 'test', embedding: () => ({
-      async embedPair(prev) { vectors.push(prev); return Array(128).fill(.01); }, close() {},
-    }) },
+    inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',
       memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
@@ -191,16 +181,14 @@ test('the private observer distinguishes her feeling from the partner’s and se
   cfc.partnerArrived();
   cfc.observeOutput({ kind: 'chat', triggerText: '我今天很难过。' + middle + '先去睡了。',
     replyText: '还想说说吗？' + middle + '不用回了，晚安。' });
-  await waitFor(() => vectors.length === 1);
+  await waitFor(() => existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
   const messages = JSON.stringify(privateReqs[0]!.messages);
-  assert.match(messages, /对方刚才说：我今天很难过。.*先去睡了。/u);
-  assert.match(messages, /我刚刚回复：还想说说吗？.*不用回了，晚安。/u);
+  assert.match(messages, /我今天很难过。.*先去睡了。/u);
+  assert.match(messages, /还想说说吗？.*不用回了，晚安。/u);
   assert.ok(!messages.includes(middle));
-  assert.equal([...vectors[0]!].length, 400);
-  assert.ok(vectors[0]!.endsWith('先去睡了。'));
   assert.match(messages, /对方的感受/u);
   assert.match(messages, /收尾/u);
-  const state = JSON.parse(readFileSync(join(worldDir, 'cfc', 'state.json'), 'utf8'));
+  const state = JSON.parse(readFileSync(stateFile, 'utf8'));
   assert.equal(state.waitingSince, undefined);
   assert.equal(state.checkpoint.anchor.unansweredHookActive, false);
 });
@@ -218,7 +206,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
     if (isPostTurnInnerVoice(request)) {
       privateReqs.push(request);
       assert.equal(request.tools, undefined);
-      yield* textResponse(JSON.stringify({ innerVoice: innerSecret }));
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, vLevel: -1, aLevel: -1 }));
       return;
     }
     publicReqs.push(request);
@@ -240,18 +228,11 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
   }));
 
   const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
-  const vectors: Array<{ prev: string; curr: string }> = [];
   const faults: string[] = [];
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
     observeOnly: false, moodPrompt: true, diagnosticLog: false, now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
-    role: {
-      modelPath: 'test',
-      embedding: () => ({
-        async embedPair(prev, curr) { vectors.push({ prev, curr }); return [-1, ...Array(127).fill(0)]; },
-        close() {},
-      }),
-    },
+    inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',
       memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
@@ -284,12 +265,11 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
   }));
   await agent.whenIdle();
 
-  await waitFor(() => vectors.length === 1 && existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
+  await waitFor(() => existsSync(stateFile) && Boolean(JSON.parse(readFileSync(stateFile, 'utf8')).checkpoint?.anchor?.lastEventTs));
   assert.equal(toolRuns, 1);
   assert.equal(publicReqs.length, 2);
   assert.equal(privateReqs.length, 1);
   assert.ok((privateReqs[0]!.maxTokens ?? 0) >= 1024, 'observeOutput must leave enough maxTokens headroom for reasoning models');
-  assert.equal(vectors[0]!.curr, innerSecret);
 
   const rawState = readFileSync(stateFile, 'utf8');
   assert.ok(!rawState.includes(innerSecret));
@@ -318,8 +298,8 @@ test('evening review life turn updates CfC and transient observeOutput failure n
         return;
       }
       yield* textResponse(JSON.stringify(observeCalls === 1
-        ? { innerVoice: '今晚回顾完觉得踏实多了。' }
-        : { innerVoice: '早安打完招呼心里亮堂了一点。', expectsReply: false }));
+        ? { innerVoice: '今晚回顾完觉得踏实多了。', vLevel: 1, aLevel: 0 }
+        : { innerVoice: '早安打完招呼心里亮堂了一点。', vLevel: 1, aLevel: 0, expectsReply: false }));
       return;
     }
     yield* textResponse('今晚记好了。');
@@ -331,10 +311,7 @@ test('evening review life turn updates CfC and transient observeOutput failure n
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
     observeOnly: false, moodPrompt: true, previewEnabled: false, now: () => new Date('2026-12-17T15:00:00.000Z'), alarm: () => ({}),
-    role: {
-      modelPath: 'test',
-      embedding: () => ({ async embedPair() { return [1, ...Array(127).fill(0)]; }, close() {} }),
-    },
+    inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',
       memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
@@ -394,7 +371,7 @@ test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted p
 
   const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
     if (isPostTurnInnerVoice(request)) {
-      yield* textResponse(JSON.stringify({ innerVoice: innerSecret }));
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, vLevel: 0, aLevel: 0 }));
       return;
     }
     yield* textResponse('好，记下来了。');
@@ -405,10 +382,7 @@ test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted p
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
     observeOnly: false, moodPrompt: true, diagnosticLog: true,
     now: () => new Date('2026-12-17T14:30:00.000Z'), alarm: () => ({}),
-    role: {
-      modelPath: 'test',
-      embedding: () => ({ async embedPair() { return [0.5, ...Array(127).fill(0)]; }, close() {} }),
-    },
+    inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',
       memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },

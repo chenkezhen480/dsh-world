@@ -64,8 +64,8 @@ flowchart LR
 - **夜间安全微调**：睡眠窗口空闲时，基于真实已送达的交互反馈，在隔离 Worker 中对最终 4 维读出偏置做微幅校准，并经金丝雀门控与回放集校验，随时可一键回滚。
 - **一键安装 / 卸载与权重解耦**：
   - `dsh-world` 插件包内**不再内置权重 JSON 与回放数据**，训练代码、评测报告与 [v4.1.0 权重说明](https://github.com/chenkezhen480/VA-CFC/blob/v4.1.0/v4_1/README.md) 公开托管于研究仓库 **[chenkezhen480/VA-CFC](https://github.com/chenkezhen480/VA-CFC)**（附预印本论文 [Zenodo DOI: 10.5281/zenodo.25276087](https://doi.org/10.5281/zenodo.25276087)）。
-  - **默认安装**。在控制台「VA-CfC」页安装 v4.1.0 引擎权重和夜训回放，按 SHA-256 校验。默认的 `llm-inline` 无需 Python、PyTorch、Qwen 或 SemanticVAHead。所有世界共用 `~/.dsh/worlds/.senses/cfc/weights/v4.1.0/`。也可用 `DSH_CFC_WEIGHTS_DIR` 指向同版文件目录。
-  - **保留本地评分**。将 `cfc.scorer.type` 设为 `local-qwen`，安装器会同时准备 Qwen3-Embedding-0.6B、SemanticVAHead 和 Python 环境。未指定评分方式但已配置本地向量模型路径时，继续使用本地评分。生成内心 OS 仍需家会话模型。
+  - **默认安装**。在控制台「VA-CfC」页安装 v4.1.0 引擎权重和夜训回放，按 SHA-256 校验。无需 Python、PyTorch 或内置向量模型。所有世界共用 `~/.dsh/worlds/.senses/cfc/weights/v4.1.0/`，也可用 `DSH_CFC_WEIGHTS_DIR` 指向同版文件目录。
+  - **已移除插件内置向量评分**。插件不再提供内置 `local-qwen` 向量评分或 Python/Qwen 下载；旧配置里若仍留着 `cfc.scorer.type: 'local-qwen'` 或 `cfc.embedding.modelPath`，会自动改用家会话大模型评分（`llm-inline`）并在控制台提示，不会改动你自己的本地向量服务或模型。
   - **从 v4.0.0 升级**。在控制台再点一次安装即可，旧权重文件保留。切换权重版本会按最近心境重新初始化隐状态，并停用旧夜训偏置。同版引擎只切换评分方式时保留隐状态。卸载服务保留各世界的 `cfc/state.json`。
 
 ### 📱 手机端（`dsh-an-shore` · 岸 · 潮生）

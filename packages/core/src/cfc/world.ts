@@ -11,7 +11,6 @@ import type { AffectPulse } from './backends.ts';
 import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, type DeliveryAck, type Reservation } from './delivery.ts';
 import { createCfcDream, type DreamState, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { validDreamVersion } from './dreamTrainer.ts';
-import { acquireSharedQwenEmbedding, type QwenEmbedding } from './embedding.ts';
 import { validCfcThreshold, type AffectEventV3, type CfcThresholds } from './engine.ts';
 import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
@@ -19,12 +18,11 @@ import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
 import { privateJson, resolvePrivateCallControls, type CfcRoleContract, type CfcRoleOutput, type ReasoningPreset } from './privateOutput.ts';
-import { createCfcRoleRuntime } from './roleRuntime.ts';
 import { createCfcSdk } from './sdk.ts';
 import { createCfcTrail, readTrailSeed } from './trail.ts';
-import { parseRole, replyExpectationInstruction, type Prepared, type Turn } from './turn.ts';
+import { parseRole, type Prepared, type Turn } from './turn.ts';
 
-export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'embedding' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
+export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
 type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
 type CfcOutlet = {
   channel: 'qq' | 'wechat'; target: string;
@@ -45,7 +43,7 @@ interface Options {
   moodPrompt: boolean;
   /** Append private local samples unless explicitly disabled. */
   diagnosticLog?: boolean;
-  /** Optional inline same-session LLM scorer (replaces local Qwen embedding + semantic VA head). */
+  /** Inline same-session LLM scorer (required when observeOnly is false). */
   inlineScorer?: InlineAffectScorer;
   /** Number of recent private turns (0..5, default 4) shown to inline observeOutput scorer. */
   observeContextTurns?: number;
@@ -56,15 +54,6 @@ interface Options {
   unknownAckTimeoutMs?: number;
   now?: () => Date;
   alarm(): { running?: boolean };
-  role?: {
-    modelPath: string;
-    pythonPath?: string;
-    device?: 'auto' | 'cpu' | 'cuda';
-    cpuDtype?: 'float32' | 'bfloat16';
-    maxTokens?: number;
-    idleTimeoutMinutes?: number;
-    embedding?: () => QwenEmbedding;
-  };
   proactive?: () => RoomWake | undefined;
   reflection?: () => ReflectionRoom | undefined;
   dreamIdle?: () => boolean;
@@ -88,29 +77,6 @@ export interface OutputObservation extends VoiceSource {
 
 type PreviewInput = Omit<OutputObservation, 'kind' | 'replyText'> & { signal?: AbortSignal };
 const PREVIEW_TIMEOUT_MS = 10_000;
-
-const chatObserveSchema = {
-  type: 'object', additionalProperties: false, required: ['innerVoice', 'expectsReply'],
-  properties: {
-    innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
-    expectsReply: { type: 'boolean' },
-  },
-} as const;
-const alarmObserveSchema = {
-  type: 'object', additionalProperties: false, required: ['innerVoice'],
-  properties: { innerVoice: { type: 'string', minLength: 1, maxLength: 64 } },
-} as const;
-const chatObserveInstruction = [
-  '我刚结束一轮对话，现在只用 JSON 记录此刻真实感受，不向对方说话。',
-  'innerVoice 是我此刻第一人称的简短感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
-  replyExpectationInstruction,
-  '只输出 innerVoice 和 expectsReply 两个字段。',
-].join('\n');
-const alarmObserveInstruction = [
-  '我刚结束一轮自己定下的闹钟或日程，现在只用 JSON 记录此刻真实感受，不向对方说话。',
-  'innerVoice 是我此刻第一人称的简短感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
-  '只输出 innerVoice 一个字段。',
-].join('\n');
 
 function readState(file: string): Stored | Checkpoint | undefined {
   try { return JSON.parse(readFileSync(file, 'utf8')); }
@@ -137,14 +103,13 @@ export function createWorldCfc(options: Options) {
   function startRun() {
     const saved = readState(file);
     const inlineScorer = !options.observeOnly ? options.inlineScorer : undefined;
-    const needLocalHead = !inlineScorer && Boolean(!options.observeOnly && options.role);
-    const { engine, createEngine, weightsId, legacyWeightsIds, head, dimension } = createCfcSdk(
+    const { engine, createEngine, weightsId, legacyWeightsIds } = createCfcSdk(
       currentSleepWindow, currentThresholds, options.weightsDir,
-      { timeZone: options.timeZone, loadHead: needLocalHead },
+      { timeZone: options.timeZone },
     );
     const logInnerVoice = options.diagnosticLog === false ? undefined : createVoiceArchive({
       worldDir: options.worldDir, worldId: options.worldId, weightsId,
-      scorer: inlineScorer ? 'llm-inline' : 'local-qwen', scale: inlineScorer?.scale,
+      scorer: 'llm-inline', scale: inlineScorer?.scale,
       onWrite: success => success ? options.healthy?.('voiceArchive') : options.fault('voiceArchive'),
     });
     if (!trailSeeded) {
@@ -178,12 +143,7 @@ export function createWorldCfc(options: Options) {
     let awaitingProof: ReturnType<ReturnType<typeof createCfcDeliveryLedger>['recover']> = [];
     let lastProofCheck = 0;
     const reservations = new Map<string, string>();
-    const role = !options.observeOnly && !inlineScorer && options.role && head ? createCfcRoleRuntime({
-      head, dimension,
-      embedding: options.role.embedding?.() ?? acquireSharedQwenEmbedding(options.role),
-      fault: () => options.fault('embedding'),
-    }) : undefined;
-    const scorerActive = Boolean(inlineScorer || role);
+    const scorerActive = Boolean(inlineScorer);
     const ledger = createCfcDeliveryLedger({
       worldId: options.worldId, weightsId, compatibleWeightsIds: legacyWeightsIds,
       unknownAckTimeoutMs: options.unknownAckTimeoutMs,
@@ -267,7 +227,7 @@ export function createWorldCfc(options: Options) {
       awaitingProof = ledger.recover();
       if (awaitingProof.length) options.fault('recovery');
     } catch (error) {
-      try { clock.stop(); } finally { if (role) role.close(); }
+      clock.stop();
       throw error;
     }
     const apply = (event: AffectEventV3) => {
@@ -310,11 +270,9 @@ export function createWorldCfc(options: Options) {
           || !Object.keys(raw).every(k => contract.schema.required.includes(k))) throw new Error('Invalid preview');
         const { innerVoice } = parseRole({ reply: null, expectsReply: false, innerVoice: raw.innerVoice });
         const recordedAt = currentTime().toISOString();
-        const result = inlineScorer?.parsePulse(raw);
-        if (result?.degraded) throw new Error('Invalid preview pulse');
-        let degraded = false;
-        const pulse = result?.pulse ?? await abortable(role!.feel(observationText(input.triggerText), innerVoice, signal,
-          () => { degraded = true; }), signal);
+        const result = inlineScorer!.parsePulse(raw);
+        if (result.degraded) throw new Error('Invalid preview pulse');
+        const pulse = result.pulse;
         if (!current()) return;
         const copy = createEngine();
         copy.setDreamBiases(dreamState?.active?.biases);
@@ -323,7 +281,7 @@ export function createWorldCfc(options: Options) {
         copy.onEvent({ ts, type: 'partner_reply', ...pulse });
         const point = copy.probe(ts);
         logInnerVoice?.({
-          ts, recordedAt, kind: 'preview', stage: 'preview', provider, model, innerVoice, pulse, degraded,
+          ts, recordedAt, kind: 'preview', stage: 'preview', provider, model, innerVoice, pulse, degraded: false,
           sourceSessionId: input.sourceSessionId, turnId: input.turnId, inputMessages: input.inputMessages,
           valence: point.valence, arousal: point.arousal, mood: point.mood_label,
         });
@@ -356,24 +314,20 @@ export function createWorldCfc(options: Options) {
         const last = ledger.loadCheckpoint()?.anchor.lastEventTs;
         return last && Date.parse(last) > Date.parse(cur) ? last : cur;
       };
-      const prompt = inlineScorer
-        ? buildObservePromptText({
-            kind: input.kind,
-            triggerText: trigger || (input.kind === 'chat' ? '（无文字）' : '（闹钟/日程唤醒）'),
-            replyText: reply,
-            recentTurns: input.recentTurns,
-            maxTurns: options.observeContextTurns ?? 4,
-          })
-        : input.kind === 'chat'
-          ? `对方刚才说：${trigger || '（无文字）'}\n我刚刚回复：${reply}`
-          : `本轮唤醒：${trigger || '（闹钟/日程唤醒）'}\n我刚刚写下或说了：${reply}`;
+      const prompt = buildObservePromptText({
+        kind: input.kind,
+        triggerText: trigger || (input.kind === 'chat' ? '（无文字）' : '（闹钟/日程唤醒）'),
+        replyText: reply,
+        recentTurns: input.recentTurns,
+        maxTurns: options.observeContextTurns ?? 4,
+      });
       const provider = input.provider || room.provider;
       const model = input.model || room.model;
-      const inlineObserve = inlineScorer?.observeContract(input.kind);
+      const inlineObserve = inlineScorer!.observeContract(input.kind);
       void (async () => {
         try {
           const controls = await resolvePrivateCallControls(room.host, provider, model, {
-            preset: room.reasoningPreset?.observe ?? (inlineScorer ? 'least' : undefined),
+            preset: room.reasoningPreset?.observe ?? 'least',
             requestedMaxTokens: room.maxTokens?.observe,
             fallbackMaxTokens: 4096,
             signal: call,
@@ -389,21 +343,16 @@ export function createWorldCfc(options: Options) {
               system: room.identity(),
               messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
             },
-            inlineObserve ? inlineObserve.instruction : (input.kind === 'chat' ? chatObserveInstruction : alarmObserveInstruction),
-            inlineObserve ? inlineObserve.schema : (input.kind === 'chat' ? chatObserveSchema : alarmObserveSchema),
+            inlineObserve.instruction,
+            inlineObserve.schema,
             current,
             room.spent,
           );
           if (!current()) return;
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError('Invalid observation payload');
           const rec = raw as Record<string, unknown>;
-          if (inlineObserve && inlineScorer) {
-            const allowed = new Set<string>(inlineObserve.required);
-            if (!Object.keys(rec).every(k => allowed.has(k))) throw new TypeError('Invalid observation keys');
-          } else {
-            const expectedKeys = input.kind === 'chat' ? 2 : 1;
-            if (Object.keys(rec).length !== expectedKeys) throw new TypeError('Invalid observation keys');
-          }
+          const allowed = new Set<string>(inlineObserve.required);
+          if (!Object.keys(rec).every(k => allowed.has(k))) throw new TypeError('Invalid observation keys');
           const rawVoice = typeof rec.innerVoice === 'string' ? [...rec.innerVoice.trim()].slice(0, 64).join('') : rec.innerVoice;
           const { innerVoice, expectsReply } = parseRole({
             reply: 'ok',
@@ -411,18 +360,11 @@ export function createWorldCfc(options: Options) {
             expectsReply: input.kind === 'chat' ? rec.expectsReply : false,
           });
           const recordedAt = currentTime().toISOString();
-          let embedFailed = false;
-          let scorerDegraded = false;
-          let pulse: AffectPulse;
-          if (inlineScorer) {
-            const parsed = inlineScorer.parsePulse(rec);
-            pulse = parsed.pulse;
-            scorerDegraded = parsed.degraded;
-            if (scorerDegraded) options.fault('scorer');
-            else options.healthy?.('scorer');
-          } else {
-            pulse = await role!.feel(trigger || reply, innerVoice, call, () => { embedFailed = true; });
-          }
+          const parsed = inlineScorer!.parsePulse(rec);
+          const pulse = parsed.pulse;
+          const scorerDegraded = parsed.degraded;
+          if (scorerDegraded) options.fault('scorer');
+          else options.healthy?.('scorer');
           if (!current()) return;
           const ts = nextTs();
           if (input.kind === 'alarm') {
@@ -439,13 +381,12 @@ export function createWorldCfc(options: Options) {
             ts, recordedAt, kind: input.kind, stage: 'committed', provider, model, innerVoice,
             sourceSessionId: input.sourceSessionId, turnId: input.turnId,
             inputMessages: input.inputMessages, replyMessage: input.replyMessage,
-            degraded: embedFailed || scorerDegraded,
+            degraded: scorerDegraded,
             expectsReply: input.kind === 'chat' ? expectsReply : false,
             pulse,
             ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
           });
           options.healthy?.('event');
-          if (!inlineScorer && !embedFailed) options.healthy?.('embedding');
         } catch {
           if (!owner.aborted && !controller.signal.aborted) {
             options.fault('event');
@@ -476,15 +417,11 @@ export function createWorldCfc(options: Options) {
         const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer), call);
         if (!current() || !room.allowed()) return;
-        let pulse: AffectPulse;
         const recordedAt = currentTime().toISOString();
-        if (inlineScorer && result.inlinePulse) {
-          pulse = result.inlinePulse;
-          if (result.pulseDegraded) options.fault('scorer');
-          else options.healthy?.('scorer');
-        } else {
-          pulse = await role!.reflection(result.context, result.innerVoice, !!result.ref, call);
-        }
+        if (!result.inlinePulse) throw new Error('Missing inline reflection pulse');
+        const pulse: AffectPulse = result.inlinePulse;
+        if (result.pulseDegraded) options.fault('scorer');
+        else options.healthy?.('scorer');
         if (!current() || !room.allowed() || result.memoryRefs.some(id => !room.excerpt(id))) return;
         const sample = clock.sample();
         if (sample.blocked_by ||
@@ -502,7 +439,6 @@ export function createWorldCfc(options: Options) {
           ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
         });
         options.healthy?.('reflection');
-        if (!inlineScorer) options.healthy?.('embedding');
       } catch {
         if (!signal.aborted && !controller.signal.aborted) options.fault('reflection');
       } finally {
@@ -557,29 +493,23 @@ export function createWorldCfc(options: Options) {
     }
 
     const native = scorerActive ? createNativeCfcChat({
-      async prepare(turn, raw, signal) {
-        let prepared: Prepared;
-        if (inlineScorer) {
-          if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
-              (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
-            throw new Error('交接与推演点不匹配');
-          }
-          const parsed: CfcRoleOutput = (raw && typeof raw === 'object' && 'pulse' in (raw as Record<string, unknown>))
-            ? (raw as CfcRoleOutput)
-            : inlineScorer.roleContract.parse(raw);
-          const expectsReply = turn.kind === 'chat' && turn.intent ? false : parsed.expectsReply;
-          if (parsed.pulseDegraded) options.fault('scorer');
-          else if (parsed.reply !== null) options.healthy?.('scorer');
-          prepared = {
-            visible: parsed.reply,
-            feeling: parsed.innerVoice, degraded: parsed.pulseDegraded,
-            expectsReply,
-            ...(parsed.reply !== null && parsed.pulse ? { pulse: { pulse_v: parsed.pulse.pulse_v, pulse_a: parsed.pulse.pulse_a } } : {}),
-          };
-        } else {
-          prepared = await role!.prepare(turn, raw, signal);
+      async prepare(turn, raw) {
+        if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
+            (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
+          throw new Error('交接与推演点不匹配');
         }
-        return prepared;
+        const parsed: CfcRoleOutput = (raw && typeof raw === 'object' && 'pulse' in (raw as Record<string, unknown>))
+          ? (raw as CfcRoleOutput)
+          : inlineScorer!.roleContract.parse(raw);
+        const expectsReply = turn.kind === 'chat' && turn.intent ? false : parsed.expectsReply;
+        if (parsed.pulseDegraded) options.fault('scorer');
+        else if (parsed.reply !== null) options.healthy?.('scorer');
+        return {
+          visible: parsed.reply,
+          feeling: parsed.innerVoice, degraded: parsed.pulseDegraded,
+          expectsReply,
+          ...(parsed.reply !== null && parsed.pulse ? { pulse: { pulse_v: parsed.pulse.pulse_v, pulse_a: parsed.pulse.pulse_a } } : {}),
+        };
       },
       capture: logInnerVoice && ((turn, position, prepared) => {
         const timestamp = currentTime();
@@ -677,7 +607,7 @@ export function createWorldCfc(options: Options) {
       if (ledger.receive(ack, owner, apply) !== 'hold') pendingAcks.delete(route.id);
       return true;
     }
-    return { engine, clock, ledger, owner, apply, role, native, reserveRoom, cancelTrigger, dream, channelReceipt,
+    return { engine, clock, ledger, owner, apply, native, reserveRoom, cancelTrigger, dream, channelReceipt,
       pendingThoughtBlock, previewInput, observeOutput, interrupt: () => { thinking?.abort(); observing?.abort(); } };
   }
 
@@ -690,7 +620,7 @@ export function createWorldCfc(options: Options) {
       const current = run;
       run = undefined;
       try { current?.clock.stop(); } catch { options.fault('stop'); }
-      finally { if (current?.role) current.role.close(); if (current?.native) current.native.clear(); }
+      finally { if (current?.native) current.native.clear(); }
     },
     partnerArrived(busy = false) {
       run?.interrupt();
@@ -739,7 +669,7 @@ export function createWorldCfc(options: Options) {
     cancelTrigger(id: string) { try { run?.cancelTrigger(id); } catch { options.fault('delivery'); } },
     seedClue(id: string, expiresMinutes: number) {
       try {
-        if (!run || !(run.role || options.inlineScorer) || !options.proactive || !options.clue?.(id)) return false;
+        if (!run || !options.inlineScorer || !options.proactive || !options.clue?.(id)) return false;
         const anchor = run.ledger.loadCheckpoint()?.anchor;
         if (anchor?.activeClueId === id && Date.parse(anchor.activeClueExpiresTs ?? '') > Date.parse(now()) ||
             anchor?.reflectedRefs?.includes(id) || anchor?.deliveredClueIds.includes(id) || run.ledger.clueDelivered(id)) return false;

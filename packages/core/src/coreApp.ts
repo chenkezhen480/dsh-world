@@ -77,7 +77,7 @@ export const coreConfigFields = {
     innerVoice: z.boolean(),
     diagnosticLog: z.boolean().default(true).description('将内心 OS 和时间、记忆索引追加到本世界的私有文件，可关闭'),
     privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
-    embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }),
+    embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }).description('已弃用：插件已移除内置 Qwen 向量评分，保留仅兼容旧配置'),
     proactive: z.boolean(),
     proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
     dream: z.object({ enabled: z.boolean() }),
@@ -90,7 +90,7 @@ export const coreConfigFields = {
         .description('每次独处思考的私有模型请求上限，含最后一次收尾'),
     }),
     scorer: z.object({
-      type: z.union([z.const('local-qwen'), z.const('llm-inline')]),
+      type: z.union([z.const('local-qwen'), z.const('llm-inline')]).description('已弃用：插件仅保留家会话大模型评分（llm-inline）'),
       calibration: z.union([z.const('levels'), z.const('numeric')]).default('levels'),
       localQwen: z.object({
         modelPath: z.string(),
@@ -343,14 +343,12 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     worlds.cfcInstallers ??= new Map();
     worlds.cfcInstallerRefs ??= new Map();
     const cfcSharedDir = resolve(sharedCfcDir(dshHome));
-    const installerMode = cfcBackend.installerMode;
     cfcInstaller = createCfcInstaller({
-      sharedDir: cfcSharedDir, worldId, mode: installerMode,
+      sharedDir: cfcSharedDir, worldId,
       weightsDir: config.cfc?.engine?.weightsDir,
-      configured: config.cfc?.embedding, registry: worlds.cfcInstallers,
+      registry: worlds.cfcInstallers,
     });
-    cfcInstaller.configure?.(worldId, config.cfc?.embedding);
-    cfcInstaller.setMode?.(worldId, installerMode, config.cfc?.engine?.weightsDir);
+    cfcInstaller.setOwner?.(worldId, config.cfc?.engine?.weightsDir);
     let cfcRefs = worlds.cfcInstallerRefs.get(cfcSharedDir);
     if (!cfcRefs) worlds.cfcInstallerRefs.set(cfcSharedDir, cfcRefs = new Set());
     cfcRefs.add(worldId);
@@ -391,8 +389,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     const controllerRef = cfcController;
     ctx.effect(() => () => {
       controllerRef.dispose();
-      installerRef.configure?.(worldId, undefined);
-      installerRef.setMode?.(worldId, undefined);
+      installerRef.removeOwner?.(worldId);
       cfcRefs.delete(worldId);
       if (!cfcRefs.size) {
         worlds.cfcInstallerRefs?.delete(cfcSharedDir);
@@ -401,9 +398,8 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     }, 'dsh-world cfc');
     const sharedPaths = sharedCfcPaths(cfcSharedDir);
     if (power.cfcSettings().enabled || config.cfc?.enabled || existsSync(sharedPaths.weightsDir)
-        || Boolean(config.cfc?.engine?.weightsDir) || Boolean(process.env.DSH_CFC_WEIGHTS_DIR?.trim())
-        || (existsSync(sharedPaths.modelDir) && existsSync(sharedPaths.venvPython))) {
-      void cfcInstaller.recheck(cfcBackend.installerMode).catch(() => {});
+        || Boolean(config.cfc?.engine?.weightsDir) || Boolean(process.env.DSH_CFC_WEIGHTS_DIR?.trim())) {
+      void cfcInstaller.recheck().catch(() => {});
     }
   } else if (power.cfcSettings().enabled || config.cfc?.enabled) {
     ctx.logger.info(`dsh-world(${worldId}): 配置已暂停 VA-CfC，保留 cfc/state.json`);
@@ -753,12 +749,12 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         cfcActive: cfcController.features,
         cfcInstall: async action => {
           if (action === 'cancel') cfcInstaller!.cancel();
-          else if (action === 'recheck') void cfcInstaller!.recheck(cfcBackend.installerMode);
+          else if (action === 'recheck') void cfcInstaller!.recheck();
           else if (action === 'uninstall') {
-            await cfcInstaller!.uninstall({ ownerId: worldId, scope: cfcBackend.installerMode });
+            await cfcInstaller!.uninstall({ ownerId: worldId });
             if (power.cfcSettings().enabled) power.setCfcSettings({ enabled: false });
             cfcController!.reconcile(Boolean(life && power.running()));
-          } else void cfcInstaller!.install(cfcBackend.installerMode);
+          } else void cfcInstaller!.install();
           sources.invalidate();
           return cfcInstaller!.snapshot();
         },

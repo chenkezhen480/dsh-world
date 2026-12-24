@@ -5,13 +5,13 @@ Standalone digital-life core for DSH (`dsh-world` core package).
 ## Included
 - **Memory stack**: archive (`archive.sqlite` + daily JSONL), recent memory block + warm cross-session incremental delta sync, notes (`note_add`), diary & cognitive wiki (`认识/`), literal search (`memory_find`, `memory_read`, `wiki_open`), auto-recall triggers, and tool-free compaction (`dsh-world-core/compaction`).
 - **World prompt & layered persona**: `world-prompt.md`, layered `persona.md`, self-evolving `我.md`, multi-world switching & workspace scope guard.
-- **VA-CfC v4.1.0** tracks valence and arousal over time and drives independent reflection and proactive contact. The default scorer uses the confirmed home model. The local Qwen3 embedding worker is optional.
+- **VA-CfC v4.1.0** tracks valence and arousal over time and drives independent reflection and proactive contact. Affect scoring runs inline on the confirmed home model (no local Python or Qwen embedding worker required).
 - **`plan-next` life core & album**: self-scheduled alarms, daily plan, evening review, partner contact clock, and local SQLite photo album (`photos/album.sqlite`).
 - **Minimal World Console**: 7 core tabs (概览、人设、世界提示词、记录、档案、相册、VA-CfC).
 
 ## Using VA-CfC in 0.9.2
 
-Open the VA-CfC tab in World Console, download the v4.1.0 weights and confirm the provider and model before enabling the feature. Existing v4.0.0 files can stay in place. The default `llm-inline` scorer needs no local Python environment. To keep local vector scoring, select `local-qwen` under `cfc.scorer.type`. Both modes use the home model to generate private observations.
+Open the VA-CfC tab in World Console, download the v4.1.0 weights and confirm the provider and model before enabling the feature. Existing v4.0.0 files can stay in place. No local Python or built-in vector model is needed. Legacy `local-qwen` or `cfc.embedding.modelPath` configs automatically fall back to the home model with a console notice (your own local vector services or models are untouched).
 
 With VA-CfC enabled, an ordinary private turn typically makes two additional model requests. The first previews the incoming message on a copy of the state and adds latency. The second observes the final reply and commits one update. Set `cfc.llm.preview` to `false` to skip the first request.
 

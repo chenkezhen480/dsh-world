@@ -1,14 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { VACfCEngineV3TS, PureTSSemanticVAHead } from 'dsh-world-core/internal/cfc/engine';
+import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
-import { prepareTurn, bindDelivery, settle } from 'dsh-world-core/internal/cfc/turn';
-import { activeContext, renderMood } from 'dsh-world-core/internal/cfc/mood';
+import { bindDelivery, settle } from 'dsh-world-core/internal/cfc/turn';
+import { renderMood } from 'dsh-world-core/internal/cfc/mood';
 
 const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
-const semantic = JSON.parse(readFileSync(resolveCfcWeightFile('head'), 'utf8'));
-const head = new PureTSSemanticVAHead(semantic);
 const ts = '2026-12-14T15:00:00+08:00';
 const later = '2026-12-14T15:15:00+08:00';
 const identity = { worldId: 'w', homeSessionId: 'home', conversationId: 'c', turnId: 't', revision: 1 };
@@ -20,58 +18,37 @@ const memory = new VACfCEngineV3TS(weights);
 memory.onEvent({ ts, type: 'memory_fragment_spark', clue_id: 'A', clue_valence: -.6, clue_urgency: .81 });
 const recall = { ...identity, kind: 'recall', triggerId: 'r1', clueId: 'A', origin: { ...memory.probe(later), ts: later } };
 const receipt = { ...identity, status: 'sent', ts, messageId: 'm' };
-const role = { reply: '你刚才那句「还好吗？」我记住啦。', innerVoice: '我有点舍不得。', expectsReply: false };
-const vector = semantic.clue_tone_prototypes.caring_urgent;
-const score = { head, dimension: semantic.mrl_dim, embed: async () => vector, reportEmbeddingFailure: assert.fail };
+const pulse = { pulse_v: .2, pulse_a: .1 };
+const prepared = (over = {}) => ({ visible: '你刚才那句「还好吗？」我记住啦。', feeling: '我有点舍不得。', expectsReply: false, pulse, ...over });
 const engine = () => new VACfCEngineV3TS(weights);
 
-test('普通私聊只编码用户原话与角色感受一次，引用问号不创建期待', async () => {
-  const inputs = [];
-  const p = await prepareTurn(chat, role, { ...score, embed: async s => { inputs.push(s); return vector; } });
-  assert.deepEqual(inputs, [semantic.instruction + 'Prev: 我先去忙了\nCurr: 我有点舍不得。']);
-  assert.equal(p.visible, role.reply);
-  assert.deepEqual(p.pulse, head.predictVA(vector));
+test('普通私聊绑定投递时不序列化隐私原文，结算按期待标记选择事件类型', () => {
+  const p = prepared();
   const pending = bindDelivery(chat, p, 'm');
-  for (const value of [role.innerVoice, role.reply, chat.userText]) assert.ok(!JSON.stringify(pending).includes(value));
-  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...p.pulse });
-});
-
-test('没有问号也可以期待回复，只有已送达才能开启等待', async () => {
-  const p = await prepareTurn(chat, { ...role, reply: '等你回来告诉我呀', expectsReply: true }, score);
-  const pending = bindDelivery(chat, p, 'm');
-  assert.equal(settle(pending, receipt, 1).event.type, 'self_emotional_hook');
+  for (const value of [p.feeling, p.visible, chat.userText]) assert.ok(!JSON.stringify(pending).includes(value));
+  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...pulse });
+  const hooked = bindDelivery(chat, prepared({ expectsReply: true }), 'm');
+  assert.equal(settle(hooked, receipt, 1).event.type, 'self_emotional_hook');
   for (const status of ['failed', 'cancelled']) {
-    assert.equal(settle(pending, { ...receipt, status }, 1).event.type, 'partner_reply');
+    assert.equal(settle(hooked, { ...receipt, status }, 1).event.type, 'partner_reply');
   }
-  assert.equal(settle(pending, { ...receipt, status: 'unknown' }, 1).kind, 'hold');
-  const busy = { ...chat, intent: 'busy' };
-  const result = await prepareTurn(busy, { ...role, expectsReply: true }, score);
-  assert.equal(result.expectsReply, false);
-  assert.equal(settle(bindDelivery(busy, result, 'm'), receipt, 1).event.type, 'partner_declared_busy');
+  assert.equal(settle(hooked, { ...receipt, status: 'unknown' }, 1).kind, 'hold');
+  const busy = bindDelivery({ ...chat, intent: 'busy' }, prepared({ expectsReply: false }), 'm');
+  assert.equal(settle(busy, receipt, 1).event.type, 'partner_declared_busy');
 });
 
-test('拒绝畸形结构，错误不包含原始响应，不能把沉默当成发送', async () => {
-  for (const raw of [role.reply, { ...role, innerVoice: '' }, { ...role, innerVoice: '嗯'.repeat(65) },
-    { ...role, expectsReply: 'true' }, { ...role, extra: 'x' }, { ...role, reply: null, expectsReply: true }]) {
-    await assert.rejects(prepareTurn(chat, raw, score), e => e instanceof TypeError && !e.message.includes(role.reply));
-  }
-  const result = await prepareTurn(chat, { ...role, reply: null }, score);
-  assert.throws(() => bindDelivery(chat, result, 'm'));
-  const p = bindDelivery(chat, result, null);
+test('不能把沉默当成发送，主动沉默不写情绪也不核销线索', () => {
+  const silent = prepared({ visible: null, pulse: undefined });
+  assert.throws(() => bindDelivery(chat, silent, 'm'));
+  const p = bindDelivery(chat, silent, null);
   assert.equal(settle(p, { ...receipt, messageId: null, status: 'sent' }, 1).kind, 'ignore');
   assert.equal(settle(p, { ...receipt, messageId: null, status: 'silent' }, 1).event.type, 'partner_reply');
+  const recallSilent = bindDelivery(recall, silent, null);
+  assert.deepEqual(settle(recallSilent, { ...receipt, messageId: null, status: 'silent', triggerId: 'r1' }, 1), { kind: 'close' });
 });
 
-test('主动沉默不编码、不写情绪、不核销线索', async () => {
-  let calls = 0;
-  const result = await prepareTurn(recall, { ...role, reply: null }, { ...score, embed: async () => { calls++; return vector; } });
-  const pending = bindDelivery(recall, result, null);
-  assert.equal(calls, 0);
-  assert.deepEqual(settle(pending, { ...receipt, messageId: null, status: 'silent', triggerId: 'r1' }, 1), { kind: 'close' });
-});
-
-test('回执严格核对世界、家、对话、回合、版本、触发和消息，按原线索核销', async () => {
-  const p = bindDelivery(recall, await prepareTurn(recall, role, score), 'm');
+test('回执严格核对世界、家、对话、回合、版本、触发和消息，按原线索核销', () => {
+  const p = bindDelivery(recall, prepared(), 'm');
   const ack = { ...receipt, triggerId: 'r1' };
   for (const key of [...Object.keys(identity), 'messageId', 'triggerId']) {
     assert.equal(settle(p, { ...ack, [key]: 'wrong' }, 1).kind, 'ignore');
@@ -94,13 +71,8 @@ test('回执严格核对世界、家、对话、回合、版本、触发和消�
   assert.equal(afterHandoff.clue_id, null);
 });
 
-test('主动表达没有伪造新用户消息，追问成功后允许明确结束等待', async () => {
-  let input;
-  const result = await prepareTurn(follow, role, { ...score, embed: async text => { input = text; return vector; } });
-  assert.equal(input, semantic.instruction + 'Prev: ' + activeContext(follow.origin) + '\nCurr: ' + role.innerVoice);
-  assert.ok(!input.includes('(none)'));
-  await assert.rejects(prepareTurn({ ...recall, clueId: 'B' }, role, score));
-  const event = settle(bindDelivery(follow, result, 'm'), { ...receipt, ts: later, triggerId: 'tr' }, 1).event;
+test('追问成功后明确结束等待，缺少脉冲的聊天回退为零脉冲', () => {
+  const event = settle(bindDelivery(follow, prepared(), 'm'), { ...receipt, ts: later, triggerId: 'tr' }, 1).event;
   assert.equal(event.type, 'self_followup_sent');
   assert.equal(event.expectsReply, false);
   const e = engine();
@@ -108,17 +80,9 @@ test('主动表达没有伪造新用户消息，追问成功后允许明确结�
   assert.equal(e.probe(later).action, 'followup');
   e.onEvent(event);
   assert.equal(e.probe('2026-12-14T16:00:00+08:00').action, 'none');
-});
-
-test('向量异常仍保留有效正文，不把异常传入心境', async () => {
-  for (const bad of [[], Array(128).fill(0), Array(128).fill(NaN)]) {
-    let errors = 0;
-    const p = await prepareTurn(chat, role, { ...score, embed: async () => bad, reportEmbeddingFailure: () => errors++ });
-    assert.equal(errors, 1);
-    assert.equal(p.visible, role.reply);
-    assert.equal(p.pulse, undefined);
-    assert.equal(settle(bindDelivery(chat, p, 'm'), receipt, 1).event.pulse_v, 0);
-  }
+  const fallback = settle(bindDelivery(chat, prepared({ pulse: undefined }), 'm'), receipt, 1).event;
+  assert.equal(fallback.pulse_v, 0);
+  assert.equal(fallback.pulse_a, 0);
 });
 
 test('同一标签不同强度，正常私聊不会继承主动表达提示', () => {

@@ -1648,6 +1648,8 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
     env: { status: 'ready', sharedDir: '/shared/cfc' },
     state: { moodLabel: '平静', valence: .3, arousal: .1, followupUrge: 0, recallUrge: 0, ts: '2026-12-21T10:02:00+09:00' } };
   assert.match(text(expand(react.createElement(tested.VaCfc as never, { cfc: running, running: true, zone: 'Asia/Tokyo', refresh: () => {} }))), /心境轨迹 · 最近 24 小时/);
+  assert.match(text(expand(react.createElement(tested.VaCfc as never, { cfc: { ...running, backend: { scorer: 'llm-inline', engine: 'va-cfc-v4', preview: true, diagnosticLog: true, legacyVectorRemoved: true } }, running: true, zone: 'Asia/Tokyo', refresh: () => {} }))), /插件已移除内置的向量评分.*不会改动你自己本地的向量服务或模型/);
+  assert.doesNotMatch(text(expand(react.createElement(tested.VaCfc as never, { cfc: running, running: true, zone: 'Asia/Tokyo', refresh: () => {} }))), /插件已移除内置的向量评分/);
   assert.match(text(expand(react.createElement(tested.VaCfc as never, { cfc: { ...running, running: false, state: undefined }, running: true, zone: 'UTC', refresh: () => {} }))), /VA-CfC 运行后/);
 
   const plot = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', now: null, points: [

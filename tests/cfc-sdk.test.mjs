@@ -15,13 +15,3 @@ test('factory CfC SDK keeps each world’s event anchor and sleep gate independe
   assert.equal(awake.weightsId, sleeping.weightsId);
   assert.match(awake.weightsId, /^[a-f0-9]{64}$/);
 });
-
-test('factory semantic head packages a 128-dimensional local scorer and one instruction', () => {
-  const { head, dimension } = createCfcSdk();
-  assert.equal(dimension, 128);
-  const pair = head.formatForEmbedding(' 今天还得加班 ', ' 我有点舍不得 ');
-  assert.match(pair, /^Instruct: .+\nQuery: Prev: 今天还得加班\nCurr: 我有点舍不得$/);
-  const pulse = head.predictVA(Array.from({ length: dimension }, (_, i) => i + 1));
-  assert.ok(Number.isFinite(pulse.pulse_v) && Math.abs(pulse.pulse_v) <= 1);
-  assert.ok(Number.isFinite(pulse.pulse_a) && Math.abs(pulse.pulse_a) <= 1);
-});

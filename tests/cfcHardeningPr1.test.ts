@@ -6,7 +6,6 @@ import test from 'node:test';
 import { createAssistantMessage, createUserMessage, LlmRuntime, markAgentLoopRequest, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { createCfcDeliveryLedger, type CfcDeliveryState } from 'dsh-world-core/internal/cfc/delivery';
 import { createCfcDream, type DreamEvidence, type DreamState } from 'dsh-world-core/internal/cfc/dream';
-import { acquireSharedQwenEmbedding, closeAllSharedQwenEmbeddings, createQwenEmbedding } from 'dsh-world-core/internal/cfc/embedding';
 import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 import {
@@ -245,7 +244,7 @@ test('lossless weightsId migration preserves hidden state h and waitingSince fro
 });
 
 test('delivery unknown quarantining keeps observations flowing, blocks duplicate claims, and expires as expired_unknown', () => {
-  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { loadHead: false, timeZone: 'Asia/Shanghai' });
+  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   let clockIso = '2026-12-17T10:00:00+08:00';
   let stored: CfcDeliveryState | undefined;
   const ledger = createCfcDeliveryLedger({
@@ -427,7 +426,7 @@ test('privateOutput projects tool history, avoids output double-count within 64K
 });
 
 test('lifecycle clamps NTP clock rollbacks without throwing', () => {
-  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { loadHead: false, timeZone: 'Asia/Shanghai' });
+  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   let nowIso = '2026-12-17T12:00:00+08:00';
   let saved: unknown;
   const lcFaults: unknown[] = [];
@@ -455,7 +454,7 @@ test('lifecycle clamps NTP clock rollbacks without throwing', () => {
 });
 
 test('dream accepts expression feedback, quarantines poisoned items after 3 rejections, and verifies engineWeightsId', async () => {
-  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { loadHead: false, timeZone: 'Asia/Shanghai' });
+  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   engine.onEvent({ type: 'partner_reply', ts: '2026-12-17T10:00:00+08:00', pulse_v: 0.3, pulse_a: 0.2 });
   const anchor = engine.dumpState();
   let state: DreamState | undefined;
@@ -489,49 +488,6 @@ test('dream accepts expression feedback, quarantines poisoned items after 3 reje
   assert.equal(trainCalls, 3);
   assert.equal(state?.pending.length, 0, 'item failing 3 times must be quarantined');
   assert.equal(state?.quarantined?.length, 1);
-});
-
-test('embedding keeps warm worker alive across single-request abort and shares pooled workers across worlds', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-embed-pool-'));
-  t.after(() => {
-    closeAllSharedQwenEmbeddings();
-    rmSync(dir, { recursive: true, force: true });
-  });
-  const fakeScript = join(dir, 'fake_worker.py');
-  writeFileSync(fakeScript, [
-    'import json, math, os, sys, time',
-    'pid = os.getpid()',
-    'x = float((pid % 900) + 50) / 1000.0',
-    'y = math.sqrt(max(0.0, 1.0 - x * x))',
-    'for line in sys.stdin:',
-    '  req = json.loads(line)',
-    '  if "slow" in req.get("prefix", "") + req.get("suffix", "") + req.get("previous", ""):',
-    '    time.sleep(0.15)',
-    '  vec = [x, y] + [0.0] * 126',
-    '  sys.stdout.write(json.dumps({"id": req.get("id"), "vector": vec}) + "\\n")',
-    '  sys.stdout.flush()',
-  ].join('\n'));
-
-  const emb = createQwenEmbedding({ modelPath: dir, workerPath: fakeScript, pythonPath: process.platform === 'win32' ? 'python' : 'python3', coldStartTimeoutMs: 5000, timeoutMs: 5000 });
-  t.after(() => emb.close());
-  const fmt = (_p: string, c: string) => c;
-  const v1 = await emb.embedPair('', 'fast1', fmt);
-  const abortCtrl = new AbortController();
-  const slowPromise = emb.embedPair('', 'slow', fmt, abortCtrl.signal);
-  setTimeout(() => abortCtrl.abort(), 30);
-  await assert.rejects(slowPromise, /cancelled|abort/i);
-  const v2 = await emb.embedPair('', 'fast2', fmt);
-  assert.equal(v2[0], v1[0], 'warm worker PID must stay identical after single-request abort');
-
-  const h1 = acquireSharedQwenEmbedding({ modelPath: dir, workerPath: fakeScript, pythonPath: process.platform === 'win32' ? 'python' : 'python3' });
-  const h2 = acquireSharedQwenEmbedding({ modelPath: dir, workerPath: fakeScript, pythonPath: process.platform === 'win32' ? 'python' : 'python3' });
-  const p1 = await h1.embedPair('', 'a', fmt);
-  const p2 = await h2.embedPair('', 'b', fmt);
-  assert.equal(p1[0], p2[0], 'shared pool must reuse the same worker across worlds');
-  h1.close();
-  const p3 = await h2.embedPair('', 'c', fmt);
-  assert.equal(p3[0], p1[0], 'closing first handle must keep shared worker alive for second handle');
-  h2.close();
 });
 
 test('qq-native persists durable cfcSend proofs across restarts', async t => {
@@ -631,7 +587,7 @@ test('CoreConfigSchema preserves omitted cfc overrides so console toggle activat
 });
 
 test('delivery recover() quarantines crashed dispatching entries so pending() unblocks and timeout expires them', () => {
-  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { loadHead: false, timeZone: 'Asia/Shanghai' });
+  const { engine, weightsId } = createCfcSdk(undefined, undefined, undefined, { timeZone: 'Asia/Shanghai' });
   let clockIso = '2026-12-17T10:00:00+08:00';
   let stored: CfcDeliveryState | undefined;
   const makeLedger = () => createCfcDeliveryLedger({
@@ -671,10 +627,10 @@ test('installer clears inflight cleanly after queued install short-circuits on r
   let verifyCalls = 0;
   const inst = createCfcInstaller({
     sharedDir,
-    verifyReady: async () => {
+    verifyWeights: async () => {
       verifyCalls++;
       await new Promise(r => setTimeout(r, 20));
-      return { ready: true as const, modelPath: join(sharedDir, 'm'), pythonPath: 'py', weightsDir: join(sharedDir, 'w'), source: 'shared' as const };
+      return { ready: true as const, weightsDir: join(sharedDir, 'w'), source: 'shared' as const };
     },
   });
   t.after(() => inst.dispose());

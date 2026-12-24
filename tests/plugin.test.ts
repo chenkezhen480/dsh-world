@@ -2208,8 +2208,6 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
     experimental: true, enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true,
     privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
-    // Missing local model exercises the verified zero-pulse fallback, not a paid provider.
-    embedding: { modelPath: join(root, 'missing-local-embedding') },
   } });
   cleanup.push(() => plugin.dispose());
   await plugin.await();
@@ -2250,7 +2248,6 @@ test('hot-disabling VA-CfC withdraws an already queued cfc trigger without calli
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true, cfc: {
     experimental: true, enabled: true, observeOnly: false, innerVoice: true, moodPrompt: true, proactive: true,
     privateRoute: { provider: 'test', model: 'test', audited: true, finalOnly: true },
-    embedding: { modelPath: join(root, 'missing-local-embedding') },
   } });
   cleanup.push(() => plugin.dispose());
   await plugin.await();

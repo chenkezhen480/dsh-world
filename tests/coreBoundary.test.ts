@@ -59,7 +59,6 @@ test('packages/core/package.json stays lean with zero channel dependencies or he
   for (const required of [
     join(coreRoot, 'templates', 'world-prompt.md'),
     join(coreRoot, 'templates', 'alarm.md'),
-    join(coreRoot, 'assets', 'cfc', 'qwen-embedding.py'),
     join(coreRoot, 'cordis.patch.yml'),
   ]) {
     assert.ok(existsSync(required), `missing required core asset: ${relative(coreRoot, required)}`);

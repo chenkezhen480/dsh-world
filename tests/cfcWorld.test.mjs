@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 
 test('World CfC saves the stop view without moving the anchor and resumes the same curve', t => {
@@ -57,7 +58,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     now: () => new Date('2026-12-14T07:15:00Z'), alarm: () => ({}), dreamIdle: () => true,
     proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 15 分钟/); resolveTrigger(id); return true; } }),
-    role: { modelPath: 'test', embedding: () => ({ embedPair: async () => [1, ...new Array(127).fill(0)], close: () => {} }) },
+    inlineScorer: createInlineAffectScorer(),
     fault: code => assert.fail(code),
   });
   t.after(() => cfc.stop());
@@ -70,7 +71,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const scope = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
   assert.ok(scope);
   const marker = 'DO-NOT-PERSIST-THIS-INNER-VOICE';
-  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false }, scope.signal);
+  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
   assert.equal(JSON.parse(readFileSync(stateFile)).pending.length, 1);
   const at = Date.parse('2026-12-14T07:15:00Z');
   cfc.roomEvent('home', { type: 'assistant/message', time: at, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '房间消息' }] } } });

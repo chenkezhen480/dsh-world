@@ -733,7 +733,7 @@ function worldConsole(react, worldId, createExtension) {
       if (env.status === 'failed' && !cfc.envReady) return '环境未就绪：' + (env.error || '检查或安装失败')
       if (!cfc.available) return '不可用：' + (cfc.reason || '未满足运行条件')
       var readyNow = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
-      if (!readyNow) return cfc.backend && cfc.backend.scorer === 'llm-inline' ? '未下载动力学权重' : '未安装环境'
+      if (!readyNow) return '未下载动力学权重'
       if (!cfc.enabled) return '已关闭'
       return '已开启，世界启动后生效'
     }
@@ -761,7 +761,6 @@ function worldConsole(react, worldId, createExtension) {
       }, [cfc && cfc.dream && cfc.dream.active, cfc && cfc.dream && cfc.dream.targets])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界未启用 VA-CfC 控制台。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
-      var isInline = !cfc.backend || cfc.backend.scorer === 'llm-inline'
       var envReady = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
       var canUninstall = !installing && !checking && !uninstalling && (env.status === 'ready' || env.status === 'failed' || envReady)
       var pct = env.totalBytes > 0 && env.downloadedBytes >= 0 ? Math.min(100, Math.round(env.downloadedBytes * 100 / env.totalBytes)) : null
@@ -809,8 +808,11 @@ function worldConsole(react, worldId, createExtension) {
           props.refresh()
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
-      var scorerLabel = isInline ? '家会话大模型' : '本地 Qwen3-Embedding'
+      var scorerLabel = '家会话大模型'
       var engineLabel = 'VA-CfC v4.1'
+      var legacyVectorNote = cfc.backend && cfc.backend.legacyVectorRemoved
+        ? '插件已移除内置的向量评分，当前改用家会话大模型评分（不会改动你自己本地的向量服务或模型）。'
+        : ''
       var reasoningNote = cfc.backend && cfc.backend.reasoning
         ? ' 思考预设：观察 ' + (cfc.backend.reasoning.observe || 'default') + ' / 思考 ' + (cfc.backend.reasoning.reflect || 'default') + ' / 主动 ' + (cfc.backend.reasoning.proactive || 'inherit') + '。'
         : ''
@@ -836,6 +838,7 @@ function worldConsole(react, worldId, createExtension) {
             h('span', null, h('b', null, cfcStatusText(cfc))),
             h('button', { className: 'dw-btn primary', disabled: busy || (!cfc.enabled && (!cfc.available || !envReady || !audited)), onClick: toggle }, cfc.enabled ? '关闭 VA-CfC' : '开启 VA-CfC')),
           !cfc.available && cfc.reason ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, cfc.reason) : null,
+          legacyVectorNote ? h('div', { className: 'dw-muted', role: 'status', style: { marginTop: 6 } }, legacyVectorNote) : null,
           healthEntries.length ? h('div', { style: { marginTop: 8 } }, healthEntries.map(function (item) {
             return h('div', { key: item[0], className: 'dw-bad' }, '● [' + item[0] + '] ' + item[1])
           })) : null,
@@ -844,21 +847,21 @@ function worldConsole(react, worldId, createExtension) {
             h('button', { className: 'dw-btn', disabled: busy, onClick: clearQuarantine }, '立即归档未知回执')) : null,
           h(Status, { msg: msg })),
         h(MoodTrail, { cfc: cfc, zone: props.zone }),
-        h(Card, { title: isInline ? '情绪动力学权重（无需 Python）' : '本地向量与 Python 环境' },
+        h(Card, { title: '情绪动力学权重（无需 Python）' },
           KV([['共享目录', env.sharedDir || '—'], ['当前状态', cfcStatusText(cfc)]]),
-          isInline ? h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '大模型评分仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或本地向量模型。') : null,
+          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
           installing && pct != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: pct + '%' } })) : null,
           env.status === 'failed' && env.error ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, env.error) : null,
           h('div', { className: 'dw-setting' },
             installing
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { runInstall('cancel') } }, '取消安装')
-              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(envReady ? 'recheck' : 'install') } }, envReady ? '重新检查' : env.status === 'failed' ? '重试下载' : (isInline ? '下载权重' : '安装环境')),
+              : h('button', { className: 'dw-btn primary', disabled: busy || checking || uninstalling, onClick: function () { runInstall(envReady ? 'recheck' : 'install') } }, envReady ? '重新检查' : env.status === 'failed' ? '重试下载' : '下载权重'),
             canUninstall && !confirmUninstall
               ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(true) } }, '卸载服务')
               : null),
           canUninstall && confirmUninstall
             ? h('div', { style: { marginTop: 8 } },
-                h('div', { className: 'dw-muted' }, isInline ? '确认卸载并清理 VA-CfC 共享权重目录？将停止服务并删除共享权重文件（保留心境存档）。' : '确认卸载 VA-CfC 本地环境？将停止服务并删除共享目录内的 Python、向量模型与权重（保留心境存档）。'),
+                h('div', { className: 'dw-muted' }, '确认卸载并清理插件的 VA-CfC 共享目录？将停止服务并删除共享权重及插件此前下载的旧文件（保留心境存档，不会改动你自己的本地向量模型）。'),
                 h('div', { className: 'dw-setting', style: { marginTop: 6 } },
                   h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { runInstall('uninstall') } }, '确认卸载'),
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))

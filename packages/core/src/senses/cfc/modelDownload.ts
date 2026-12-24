@@ -5,30 +5,11 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { cfcWeightFiles, VA_CFC_WEIGHTS_REVISION, type WeightManifestEntry } from '../../cfc/weights.ts';
 import { insideDir } from '../../worldScope.ts';
 
-export const QWEN_EMBEDDING_REPO = 'Qwen/Qwen3-Embedding-0.6B';
-export const QWEN_EMBEDDING_REVISION = '97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3';
-export const QWEN_MODEL_SAFETENSORS_SHA256 = '0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd';
-export const DEFAULT_HF_HOSTS = ['https://huggingface.co', 'https://hf-mirror.com'] as const;
-
-export interface ModelManifestEntry {
+interface SizeEntry {
   path: string;
   size: number;
   sha256?: string;
 }
-
-/** Immutable commit manifest for Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3. */
-export const QWEN_EMBEDDING_MANIFEST: readonly ModelManifestEntry[] = [
-  { path: '1_Pooling/config.json', size: 313 },
-  { path: 'config.json', size: 727 },
-  { path: 'config_sentence_transformers.json', size: 215 },
-  { path: 'generation_config.json', size: 117 },
-  { path: 'merges.txt', size: 1_671_853 },
-  { path: 'model.safetensors', size: 1_191_586_416, sha256: QWEN_MODEL_SAFETENSORS_SHA256 },
-  { path: 'modules.json', size: 349 },
-  { path: 'tokenizer.json', size: 11_423_705, sha256: 'def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a' },
-  { path: 'tokenizer_config.json', size: 9_706 },
-  { path: 'vocab.json', size: 2_776_833 },
-];
 
 export async function fileSha256(file: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash('sha256');
@@ -46,7 +27,7 @@ function safeModelTarget(root: string, rel: string): string {
   return absTarget;
 }
 
-async function alreadyValid(file: string, entry: ModelManifestEntry, signal: AbortSignal): Promise<boolean> {
+async function alreadyValid(file: string, entry: SizeEntry, signal: AbortSignal): Promise<boolean> {
   try {
     const info = await stat(file);
     if (!info.isFile() || info.size !== entry.size) return false;
@@ -174,91 +155,6 @@ export async function downloadToFile(options: {
   }
   await rename(part, options.dest);
   return bytes;
-}
-
-async function invalidModelEntry(dir: string, manifest: readonly ModelManifestEntry[], signal: AbortSignal) {
-  for (const entry of manifest) {
-    signal.throwIfAborted();
-    if (!await alreadyValid(safeModelTarget(dir, entry.path), entry, signal)) return entry;
-  }
-}
-
-export async function downloadQwenEmbeddingModel(options: {
-  modelDir: string;
-  tmpDir: string;
-  hosts?: readonly string[];
-  manifest?: readonly ModelManifestEntry[];
-  revision?: string;
-  fetch?: typeof fetch;
-  signal: AbortSignal;
-  connectTimeoutMs?: number;
-  stallTimeoutMs?: number;
-  onProgress?(progress: { downloadedBytes: number; totalBytes: number; file: string }): void;
-}): Promise<void> {
-  const hosts = options.hosts ?? DEFAULT_HF_HOSTS;
-  const manifest = options.manifest ?? QWEN_EMBEDDING_MANIFEST;
-  const revision = options.revision ?? QWEN_EMBEDDING_REVISION;
-  const totalBytes = manifest.reduce((sum, entry) => sum + entry.size, 0);
-
-  for (const entry of manifest) safeModelTarget(options.tmpDir, entry.path);
-  if (!await invalidModelEntry(options.modelDir, manifest, options.signal)) {
-    options.onProgress?.({ downloadedBytes: totalBytes, totalBytes, file: QWEN_EMBEDDING_REPO });
-    return;
-  }
-  await mkdir(options.tmpDir, { recursive: true });
-
-  let completedBytes = 0;
-  for (const entry of manifest) {
-    options.signal.throwIfAborted();
-    const target = safeModelTarget(options.tmpDir, entry.path);
-    if (await alreadyValid(target, entry, options.signal)) {
-      completedBytes += entry.size;
-      options.onProgress?.({ downloadedBytes: completedBytes, totalBytes, file: entry.path });
-      continue;
-    }
-    await rm(target, { force: true });
-
-    let lastError: unknown;
-    let downloaded = false;
-    for (const host of hosts) {
-      options.signal.throwIfAborted();
-      const url = `${host.replace(/\/+$/, '')}/${QWEN_EMBEDDING_REPO}/resolve/${revision}/${entry.path}`;
-      try {
-        const bytes = await downloadToFile({
-          url, dest: target, label: entry.path, signal: options.signal,
-          fetcher: options.fetch,
-          connectTimeoutMs: options.connectTimeoutMs,
-          stallTimeoutMs: options.stallTimeoutMs,
-          expectedSize: entry.size,
-          expectedSha256: entry.sha256,
-          onBytes: fileBytes => options.onProgress?.({ downloadedBytes: completedBytes + fileBytes, totalBytes, file: entry.path }),
-        });
-        completedBytes += bytes;
-        downloaded = true;
-        break;
-      } catch (error) {
-        if (options.signal.aborted) throw options.signal.reason;
-        lastError = error;
-      }
-    }
-    if (!downloaded) throw new Error(`下载 ${entry.path} 失败：${lastError instanceof Error ? lastError.message : String(lastError)}`);
-  }
-
-  // Re-verify all required files before atomic promotion.
-  const invalid = await invalidModelEntry(options.tmpDir, manifest, options.signal);
-  if (invalid) throw new Error(`模型校验失败：${invalid.path}`);
-  const backup = `${options.modelDir}.old-${Date.now()}`;
-  let movedOld = false;
-  try {
-    try { await rename(options.modelDir, backup); movedOld = true; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    await mkdir(dirname(options.modelDir), { recursive: true });
-    await rename(options.tmpDir, options.modelDir);
-  } catch (error) {
-    if (movedOld) await rename(backup, options.modelDir).catch(() => {});
-    throw error;
-  }
-  if (movedOld) await rm(backup, { recursive: true, force: true }).catch(() => {});
 }
 
 export const VA_CFC_WEIGHTS_REPO = 'chenkezhen480/VA-CFC';

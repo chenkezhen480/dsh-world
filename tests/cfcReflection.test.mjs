@@ -17,7 +17,7 @@ import { record } from './fixtures.ts';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
 const marker = 'PRIVATE-REFLECTION-TEST';
-const voice = { innerVoice: marker, summary: '我还惦记着那次散步。' };
+const voice = { innerVoice: marker, summary: '我还惦记着那次散步。', vLevel: 0, aLevel: 0, clueVLevel: null, shareLevel: 0 };
 const original = '旧事原文，仅供私下阅读';
 const ts = '2026-12-15T12:00:00+08:00';
 const later = '2026-12-15T15:00:00+08:00';
@@ -125,11 +125,8 @@ function fixture(t, results, lifecycle = {}) {
   const world = createWorldCfc({
     worldId: 'world', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     previewEnabled: lifecycle.previewEnabled,
-    inlineScorer: lifecycle.inlineScorer,
+    inlineScorer: lifecycle.inlineScorer ?? createInlineAffectScorer(),
     alarm: lifecycle.alarm ?? (() => ({})), now: () => new Date(now), fault: code => faults.push(code),
-    role: { modelPath: 'test', embedding: () => ({
-      async embedPair(prev, curr) { vectors.push({ prev, curr }); return Array.from({ length: 128 }, (_, i) => i === 19 ? 1 : 0); }, close() {},
-    }) },
     reflection: () => room,
     thresholds: { expression: .95 },
     proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends.push({ id, prompt }); return true; } }),
@@ -154,16 +151,15 @@ test('a superseded private preview cannot score or commit the previous letter', 
   const after = f.state();
   assert.equal(await Promise.race([result, setImmediate('still waiting')]), undefined,
     'a provider ignoring cancellation must not block the public turn');
-  old.resolve({ innerVoice: '我有点担心。', focus: '先回家' });
+  old.resolve({ innerVoice: '我有点担心。', vLevel: 0, aLevel: 0, focus: '先回家' });
   await setImmediate();
   assert.deepEqual(f.state(), after);
   assert.equal(existsSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl')), false);
-  assert.deepEqual(f.vectors, []);
   assert.deepEqual(f.faults, []);
 });
 
 test('private samples append across the legacy rotation limit without overwriting earlier data', async t => {
-  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }]);
+  const f = fixture(t, [{ innerVoice: '我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }]);
   const file = join(f.worldDir, 'cfc', 'inner-voice.jsonl');
   const old = '{"old":true}\n'.repeat(170000);
   writeFileSync(file, old);
@@ -178,7 +174,7 @@ test('private samples append across the legacy rotation limit without overwritin
 });
 
 test('a blocked sample file reports a separate fault without losing the actual observation', async t => {
-  const f = fixture(t, [{ innerVoice: '我在等他。', expectsReply: true }]);
+  const f = fixture(t, [{ innerVoice: '我在等他。', vLevel: 0, aLevel: 0, expectsReply: true }]);
   mkdirSync(join(f.worldDir, 'cfc', 'inner-voice.jsonl'));
   f.world.observeOutput({ kind: 'chat', triggerText: '快回家了。', replyText: '到了告诉我。' });
   await setImmediate();
@@ -187,20 +183,20 @@ test('a blocked sample file reports a separate fault without losing the actual o
 });
 
 test('disabling preview skips dispatch and keeps final observation active', async t => {
-  const f = fixture(t, [{ innerVoice: '我放心了。', expectsReply: false }], { previewEnabled: false });
+  const f = fixture(t, [{ innerVoice: '我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }], { previewEnabled: false });
   const triggerText = '到家啦。';
   assert.equal(await f.world.previewInput({ triggerText }), undefined);
   assert.equal(f.calls.length, 0);
   assert.ok(f.world.observeOutput({ kind: 'chat', triggerText, replyText: '好，晚安。' }));
   await setImmediate();
   assert.equal(f.calls.length, 1);
-  assert.equal(f.vectors.length, 1);
+  assert.equal(f.voices().length, 1);
   assert.deepEqual(f.faults, []);
 });
 
 test('a late private observation cannot reopen the wait after the partner has replied', async t => {
   const old = Promise.withResolvers();
-  const f = fixture(t, [old.promise, { innerVoice: '知道他到家了，我放心了。', expectsReply: false }]);
+  const f = fixture(t, [old.promise, { innerVoice: '知道他到家了，我放心了。', vLevel: 0, aLevel: 0, expectsReply: false }]);
   f.world.partnerArrived();
   assert.ok(f.world.observeOutput({ kind: 'chat', triggerText: '我先回家了。', replyText: '到家告诉我一声。' }));
   await setImmediate();
@@ -211,10 +207,10 @@ test('a late private observation cannot reopen the wait after the partner has re
   const closed = f.state();
   assert.equal(closed.waitingSince, undefined);
   assert.equal(closed.checkpoint.anchor.unansweredHookActive, false);
-  old.resolve({ innerVoice: '我还在等他报平安。', expectsReply: true });
+  old.resolve({ innerVoice: '我还在等他报平安。', vLevel: 0, aLevel: 0, expectsReply: true });
   await setImmediate();
   assert.deepEqual(f.state(), closed);
-  assert.deepEqual(f.vectors.map(pair => pair.prev), ['到家啦。']);
+  assert.deepEqual(f.voices().map(v => v.innerVoice), ['知道他到家了，我放心了。']);
   assert.deepEqual(f.faults, []);
 });
 
@@ -241,7 +237,6 @@ test('the clock defers one crossing through the alarm, then holds the timer unti
   pending.resolve(voice);
   await setImmediate();
   assert.equal(finishes, 1);
-  assert.equal(f.vectors.length, 1);
   assert.ok(f.state().checkpoint.anchor.thought);
   assert.equal(f.sends.length, 0);
   assert.deepEqual(f.faults, []);
@@ -267,7 +262,8 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   assert.equal(f.searches[0].query, '旧事');
   assert.equal(f.reads[0].ref, 'own');
   assert.doesNotMatch(JSON.stringify(f.calls), /FORBIDDEN/);
-  assert.deepEqual(f.vectors, [{ prev: original, curr: marker }]);
+  assert.equal(f.voices().length, 1);
+  assert.equal(f.voices()[0].innerVoice, marker);
   const after = f.state();
   assert.equal(after.checkpoint.recentThoughts[0].summary, voice.summary);
   assert.deepEqual(after.checkpoint.recentThoughts[0].memoryRefs, ['own']);
@@ -363,7 +359,8 @@ test('private reflection follows a second association and commits only the chose
   assert.deepEqual(sample.pulse, { pulse_v: .22, pulse_a: -.15, clue_valence: .48, clue_urgency: .48 });
   assert.equal(f.state().checkpoint.recentThoughts.length, 1);
   assert.equal(f.state().checkpoint.anchor.thought.ref, sample.ref);
-  assert.equal(f.vectors.length + f.sends.length, 0);
+  assert.equal(f.voices().length, 1);
+  assert.equal(f.sends.length, 0);
   assert.doesNotMatch(JSON.stringify([f.state(), sample]), /一座木桥|河畔的风/);
 });
 
@@ -401,7 +398,7 @@ test('the last budgeted request only accepts a final thought, never another look
   assert.equal(f.searches.length, 1);
   assert.deepEqual(f.faults, ['reflection']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
-  assert.equal(f.reads.length + f.vectors.length + f.sends.length, 0);
+  assert.equal(f.reads.length + f.sends.length, 0);
 });
 
 test('a reflection loop cannot bind an unread search result as a clue', async t => {
@@ -409,7 +406,7 @@ test('a reflection loop cannot bind an unread search result as a clue', async t 
   await f.tick();
   assert.deepEqual(f.faults, ['reflection']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
-  assert.equal(f.reads.length + f.vectors.length + f.sends.length, 0);
+  assert.equal(f.reads.length + f.sends.length, 0);
 });
 
 test('a new message releases a reflection loop stuck mid-lookup without waiting for the reader', async t => {
@@ -458,7 +455,7 @@ test('chat carries only an unconsumed thought and revoking its memory permission
 });
 
 test('the next private reflection receives a separate summary without replaying the private voice', async t => {
-  const f = fixture(t, [voice, { innerVoice: marker, summary: '我想去看看黄昏的云。' }]);
+  const f = fixture(t, [voice, { innerVoice: marker, summary: '我想去看看黄昏的云。', vLevel: 0, aLevel: 0, clueVLevel: null, shareLevel: 0 }]);
   await f.tick();
   f.advance(4);
   f.world.setThresholds({ recall: .05, expression: .95 });
@@ -482,7 +479,7 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   f.world.stop(); f.world.start();
   await f.tick();
   assert.equal(f.sends.length, 1);
-  assert.equal(f.vectors.length, 1);
+  assert.equal(f.voices().filter(v => v.stage === 'committed').length, 1);
   assert.equal(f.state().terminal[0].status, 'silent');
   const silent = f.voices().at(-1);
   assert.equal(silent.silent, true);
@@ -503,7 +500,6 @@ for (const cause of ['input', 'stop', 'busy']) test('discard late private work o
   wait.resolve(voice);
   await setImmediate();
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
-  assert.equal(f.vectors.length, 0);
   assert.equal(f.sends.length, 0);
 });
 
@@ -511,7 +507,7 @@ test('unknown memory ordinal and public reply are rejected before any embedding'
   const f = fixture(t, [{ memory_find: '旧事' }, { memory_read: 2, reply: '不应出现' }]);
   await f.tick(); await f.tick();
   assert.deepEqual(f.faults, ['reflection']);
-  assert.equal(f.vectors.length + f.sends.length + f.reads.length, 0);
+  assert.equal(f.sends.length + f.reads.length, 0);
 });
 
 test('the first action after a neutral exchange depends on whether an answer is expected', () => {

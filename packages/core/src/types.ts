@@ -21,6 +21,7 @@ export interface WorldConfig {
     /** Append private inner-voice samples and archive references locally unless explicitly disabled. */
     diagnosticLog?: boolean;
     privateRoute?: { provider: string; model: string; audited: boolean; finalOnly?: boolean };
+    /** @deprecated Built-in Qwen embedding scorer was removed; kept so legacy configs still load. */
     embedding?: { modelPath: string; pythonPath?: string };
     proactive?: boolean;
     proactiveChannel?: 'room' | 'qq' | 'wechat';
@@ -33,7 +34,7 @@ export interface WorldConfig {
       reflectionMaxCalls?: number;
     };
     scorer?: {
-      /** Default without a configured local embedding path: 'llm-inline'. */
+      /** @deprecated Built-in 'local-qwen' scorer was removed; runtime always uses 'llm-inline'. */
       type?: 'local-qwen' | 'llm-inline';
       calibration?: 'levels' | 'numeric';
       localQwen?: {

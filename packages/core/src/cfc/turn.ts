@@ -1,6 +1,5 @@
-import type { AffectEventV3, PureTSSemanticVAHead } from './engine.ts';
+import type { AffectEventV3 } from './engine.ts';
 import type { ActivePoint } from './lifecycle.ts';
-import { activeContext } from './mood.ts';
 
 export const replyExpectationInstruction = [
   '分清对方的感受和我自己的反应。innerVoice 只写我实际感受到的，平静也可以。',
@@ -54,16 +53,7 @@ export type Turn = Binding & (
   | { kind: 'recall'; triggerId: string; clueId: string; origin: ActivePoint }
 );
 
-export type Pulse = ReturnType<PureTSSemanticVAHead['predictVA']>;
-type ScoringBase = {
-  head: Pick<PureTSSemanticVAHead, 'formatForEmbedding' | 'predictVA'>;
-  dimension: number;
-  reportEmbeddingFailure(): void;
-};
-export type Scoring = ScoringBase & (
-  | { embed(text: string): Promise<number[]> }
-  | { embedPair(prev: string, curr: string): Promise<number[]> }
-);
+export type Pulse = { pulse_v: number; pulse_a: number };
 
 // Only the visible field belongs on the public channel.
 // Keep this object private and short-lived. Do not serialize it into messages or logs.
@@ -73,43 +63,6 @@ export interface Prepared {
   degraded?: boolean;
   expectsReply: boolean;
   pulse?: Pulse;
-}
-
-export async function scoreFeeling(scoring: Scoring, prev: string, innerVoice: string) {
-  const vector = 'embedPair' in scoring
-    ? await scoring.embedPair(prev, innerVoice)
-    : await scoring.embed(scoring.head.formatForEmbedding(prev, innerVoice));
-  const slice = vector.slice(0, scoring.dimension);
-  if (slice.length !== scoring.dimension || !slice.every(Number.isFinite) || Math.hypot(...slice) < 1e-12) {
-    throw new RangeError('向量无效');
-  }
-  const pulse = scoring.head.predictVA(slice);
-  if (![pulse.pulse_v, pulse.pulse_a].every(n => Number.isFinite(n) && Math.abs(n) <= 1)) {
-    throw new RangeError('情绪脉冲无效');
-  }
-  return { pulse, vector: slice };
-}
-
-export async function prepareTurn(turn: Turn, raw: unknown, scoring: Scoring): Promise<Prepared> {
-  if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
-      (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
-    throw new Error('交接与推演点不匹配');
-  }
-  const { reply, innerVoice, expectsReply } = parseRole(raw);
-  const result: Prepared = {
-    visible: reply, feeling: innerVoice,
-    expectsReply: turn.kind === 'chat' && turn.intent ? false : expectsReply,
-  };
-  // No real partner input, no expression: do not feed a silent self-generated thought back.
-  if (turn.kind !== 'chat' && reply === null) return result;
-  const prev = turn.kind === 'chat' ? turn.userText : activeContext(turn.origin);
-  try {
-    result.pulse = (await scoreFeeling(scoring, prev, innerVoice)).pulse;
-  } catch {
-    // The provider's exception may include prompt text. Report the failure without the payload.
-    scoring.reportEmbeddingFailure();
-  }
-  return result;
 }
 
 // No raw user text, reply or innerVoice in the pending receipt record.
