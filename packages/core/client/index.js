@@ -699,14 +699,14 @@ function worldConsole(react, worldId, createExtension) {
       var pointsState = useState([]), points = pointsState[0], setPoints = pointsState[1]
       var errState = useState(''), err = errState[0], setErr = errState[1]
       useEffect(function () {
-        if (!cfc.running) return
+        if (!cfc.running) { setPoints([]); setErr(''); return }
         var live = true
         api('cfc/trail').then(function (r) { if (live) { setPoints(list(r && r.points)); setErr('') } }, function (e) { if (live) setErr('读取失败：' + (e.message || e)) })
         return function () { live = false }
       }, [cfc.running, state && state.ts])
       return h(Card, { title: '心境轨迹 · 最近 24 小时' },
         cfc.running
-          ? h(TrailPlot, { points: points, zone: props.zone, now: state && typeof state.valence === 'number' ? { t: state.ts, v: state.valence, a: state.arousal } : null })
+          ? h(TrailPlot, { points: points, zone: props.zone, now: state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null })
           : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
         h(Status, { msg: err }))
     }

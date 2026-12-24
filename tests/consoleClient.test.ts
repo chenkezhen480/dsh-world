@@ -1666,3 +1666,68 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
   const empty = expand(react.createElement(tested.TrailPlot as never, { zone: 'UTC', now: null, points: [] }));
   assert.match(String(all(empty, el => el.type === 'svg')[0].props!['aria-label']), /还没有/);
 });
+
+test('MoodTrail clears stale points and errors on stop and ignores non-finite state coordinates', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const slots: unknown[] = [];
+  const effects: (() => void | (() => void))[] = [];
+  let at = 0;
+  let fetchImpl: () => Promise<{ ok: boolean; status?: number; json: () => Promise<unknown> }> = async () => ({ ok: true, json: async () => ({ points: [] }) });
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const i = at++;
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (cur: unknown) => unknown)(slots[i]) : v; }];
+    },
+    useEffect(fn: () => void | (() => void), deps: unknown[]) {
+      const i = at++;
+      const prev = slots[i] as unknown[] | undefined;
+      if (!prev || deps.some((d, j) => !Object.is(d, prev[j]))) effects.push(fn);
+      slots[i] = deps;
+    },
+    useRef: (current: unknown) => { const i = at++; return slots[i] ??= { current }; },
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, { fetch: () => fetchImpl(), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const { MoodTrail } = loaded!.factory(() => react).__test('fish') as { MoodTrail: (p: Record<string, unknown>) => unknown };
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const all = (node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => all(n, pick, out));
+    else if (node && typeof node === 'object') { const el = node as El; if (pick(el)) out.push(el); all(el.children, pick, out); }
+    return out;
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const render = (cfc: Record<string, unknown>) => { at = 0; return expand(MoodTrail({ cfc, zone: 'UTC' })); };
+  const flush = async () => { for (const fn of effects.splice(0)) fn(); await new Promise(resolve => setImmediate(resolve)); };
+
+  // 1. Load a point while running, then trigger a fetch error.
+  fetchImpl = async () => ({ ok: true, json: async () => ({ points: [{ t: '2026-12-21T10:00:00Z', v: .2, a: .1 }] }) });
+  render({ running: true, state: { ts: '2026-12-21T10:00:00Z', valence: .2, arousal: .1 } });
+  await flush();
+  assert.match(String(all(render({ running: true, state: { ts: '2026-12-21T10:00:00Z', valence: .2, arousal: .1 } }), el => el.type === 'svg')[0].props!['aria-label']), /1 个点/);
+
+  fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
+  render({ running: true, state: { ts: '2026-12-21T10:01:00Z', valence: .2, arousal: .1 } });
+  await flush();
+  assert.match(text(render({ running: true, state: { ts: '2026-12-21T10:01:00Z', valence: .2, arousal: .1 } })), /读取失败/);
+
+  // 2. Stopping clears the previous error and stale points before any restart fetch finishes.
+  render({ running: false });
+  await flush();
+  assert.doesNotMatch(text(render({ running: false })), /读取失败/);
+  fetchImpl = () => new Promise(() => {});
+  const restarted = render({ running: true, state: { ts: '2026-12-21T10:02:00Z', valence: .2, arousal: Number.NaN } });
+  const svg = all(restarted, el => el.type === 'svg')[0];
+  assert.match(String(svg.props!['aria-label']), /还没有/);
+  assert.equal(all(restarted, el => el.type === 'circle' && el.props?.className === 'dw-va-dot').length, 0);
+  assert.doesNotMatch(JSON.stringify(restarted), /NaN/);
+});
