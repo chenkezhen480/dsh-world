@@ -711,6 +711,10 @@ export function createQqNativeModule(deps: {
     ...(deps.stateFile ? { file: join(dirname(deps.stateFile), 'qq-native-outbox.json') } : {}),
     restoreTtlMs: RESTORE_OUTBOX_TTL_MS,
     stillAllowed: canDeliver,
+    onPersistError: error => {
+      stats.lastError = `QQ 待发队列落盘失败，暂不重发（避免重复发送）：${errorText(error)}`;
+      deps.logger.warn(stats.lastError);
+    },
     dropped: (_item, reason, error) => {
       if (reason === 'error') {
         stats.failed += 1;

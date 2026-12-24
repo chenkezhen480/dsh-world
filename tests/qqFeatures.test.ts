@@ -2,7 +2,7 @@
 // the panel's whitelist, @全体, and her own words reaching the owner.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1377,4 +1377,44 @@ test('a poke notice is not an automatic quote target even when it supplies an id
   qq.transport.notice('poke', { userId: '100', targetId: '9', selfId: '9', time: 4, messageId: 'notice-1' });
   await until(() => qq.transport.sent.length === 1, 'reply without notice quote');
   assert.deepEqual(qq.transport.sent[0]!.parts, [{ type: 'text', text: '在呀' }]);
+});
+
+test('a persisted QQ retry waits for a durable dequeue and reports the failure once (#205)', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const dir = mkdtempSync(join(tmpdir(), 'qq-outbox-durable-dequeue-'));
+  const file = join(dir, 'outbox.json'), backup = join(dir, 'old.json');
+  const delivered: string[] = [];
+  let offline = true, persistErrors = 0;
+  const outbox = createOutbox<string>({
+    file, intervalMs: 100,
+    send: async item => {
+      if (offline) throw new Error('transport offline');
+      delivered.push(item);
+    },
+    onPersistError: () => { persistErrors += 1; },
+    dropped: () => assert.fail('a transient persistence error must not drop the message'),
+  });
+  t.after(() => { outbox.stop(); rmSync(dir, { recursive: true, force: true }); });
+  outbox.start();
+  assert.equal(await outbox.send('queued'), false);
+  assert.equal(outbox.size, 1);
+
+  renameSync(file, backup);
+  mkdirSync(file);
+  offline = false;
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  assert.deepEqual(delivered, [], 'do not send while the stale on-disk record can be restored');
+  assert.equal(outbox.size, 1);
+  assert.equal(persistErrors, 1, 'report the failure once per streak');
+
+  rmSync(file, { recursive: true });
+  renameSync(backup, file);
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  assert.deepEqual(delivered, ['queued']);
+  assert.equal(outbox.size, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), []);
 });

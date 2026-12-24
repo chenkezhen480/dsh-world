@@ -12,17 +12,28 @@ export function createOutbox<T>(options: {
   dropped(item: T, reason?: 'ttl' | 'stop' | 'cancelled' | 'error', error?: unknown): void;
   intervalMs?: number; ttlMs?: number; restoreTtlMs?: number; maxTries?: number;
   file?: string;
+  onPersistError?(error: unknown): void;
 }) {
   const ttlMs = options.ttlMs ?? 5 * 60_000, maxTries = options.maxTries ?? 40;
   const canRetry = options.retryable ?? (() => true);
   const waiting: Pending<T>[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
   let flushing = false;
-  let epoch = 0, stopped = false;
+  let epoch = 0, stopped = false, persistFailed = false;
 
-  function persist(): void {
-    if (!options.file) return;
-    try { writeJsonState(options.file, waiting); } catch { /* Best effort for offline queue persistence. */ }
+  function persist(): boolean {
+    if (!options.file) return true;
+    try {
+      writeJsonState(options.file, waiting);
+      persistFailed = false;
+      return true;
+    } catch (error) {
+      if (!persistFailed) {
+        persistFailed = true;
+        options.onPersistError?.(error);
+      }
+      return false;
+    }
   }
 
   function restore(): void {
@@ -49,7 +60,10 @@ export function createOutbox<T>(options: {
         if (index < 0) continue;
         waiting.splice(index, 1);
         // A replacement sender must never restore a message already in flight.
-        persist();
+        if (!persist()) {
+          waiting.splice(index, 0, entry);
+          return;
+        }
         if (Date.now() - entry.since > ttlMs || entry.tries >= maxTries) { options.dropped(entry.item, 'ttl'); continue; }
         if (options.stillAllowed && !options.stillAllowed(entry.item)) { options.dropped(entry.item, 'cancelled'); continue; }
         try { await options.send(entry.item); }
