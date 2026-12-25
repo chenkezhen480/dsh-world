@@ -10,12 +10,13 @@ import { consoleSources } from 'dsh-world-core/internal/console/snapshot';
 import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 import * as worldPlugin from '../../src/index.ts';
 import { resolveTelegramConfig } from '../../src/ecosystem/telegram/config.ts';
+import { WORLD_CHANNEL_REGISTRY } from '../../src/channels.ts';
 
 test('Telegram 显示名：appName / chatLabel / 会话标题（Telegram · 名）', async () => {
-  assert.equal(appName('telegram'), 'Telegram');
-  assert.equal(appName('wechat'), '微信');
-  assert.equal(chatLabel('telegram', 'group', '测试群'), 'Telegram群「测试群」');
-  assert.equal(chatLabel('telegram', 'private', 'Alice'), 'Telegram「Alice」');
+  assert.equal(appName('telegram', WORLD_CHANNEL_REGISTRY), 'Telegram');
+  assert.equal(appName('wechat', WORLD_CHANNEL_REGISTRY), '微信');
+  assert.equal(chatLabel('telegram', 'group', '测试群', WORLD_CHANNEL_REGISTRY), 'Telegram群「测试群」');
+  assert.equal(chatLabel('telegram', 'private', 'Alice', WORLD_CHANNEL_REGISTRY), 'Telegram「Alice」');
 
   const titles: string[] = [];
   const ctx = { on: () => () => {} } as never;
@@ -28,7 +29,7 @@ test('Telegram 显示名：appName / chatLabel / 会话标题（Telegram · 名�
     origin: () => 'http://127.0.0.1',
   } as never;
   const store = { channelSession: () => undefined, bindChannelSession: () => {} } as never;
-  const sessions = createChannelSessions({ ctx, host, store, roomDir: 'Z:/room', roomTitle: '房间', agentPreset: 'test' });
+  const sessions = createChannelSessions({ ctx, host, store, roomDir: 'Z:/room', roomTitle: '房间', agentPreset: 'test', channels: WORLD_CHANNEL_REGISTRY });
   await sessions.open({
     channel: 'telegram', accountId: '777', conversationType: 'group', conversationId: '-100123',
     conversationName: '测试群', speakerId: 'telegram:7',

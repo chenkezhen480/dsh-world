@@ -266,7 +266,8 @@ test('M5b module：telegram_send 主动发消息写入 dsh-world-channel-outgoin
   });
   assert.equal(extracted.length, 1);
   const { renderRecentMessages } = await import('dsh-world-core/internal/history');
-  const text = renderRecentMessages(extracted, 'UTC', { companion: '鲸鲸', partner: '伙伴' });
+  const { WORLD_CHANNEL_REGISTRY } = await import('../../src/channels.ts');
+  const text = renderRecentMessages(extracted, 'UTC', { companion: '鲸鲸', partner: '伙伴' }, { channels: WORLD_CHANNEL_REGISTRY });
   const row = JSON.parse(text.split('\n')[1]!);
   assert.equal(row.via, 'Telegram群「-100123」');
   assert.equal(row.sent, '已发');

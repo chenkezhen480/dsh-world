@@ -1,3 +1,4 @@
+import type { ChannelRegistry } from '../channelRegistry.ts';
 import { insideDir } from '../worldScope.ts';
 
 const shells = new Set(['pwsh', 'bash', 'powershell', 'shell']);
@@ -14,10 +15,6 @@ export function collectPaths(value: unknown, keyed: boolean, out: string[]): str
 
 /** Tools whose arguments mean nothing to a reader, said in words for the activity log. */
 const spoken: Record<string, (args: Record<string, unknown>) => string | undefined> = {
-  wechat_send: () => '给微信那边发了消息',
-  wechat_chats: () => '看了看微信能发给谁',
-  wechat_history: () => '翻了翻微信的聊天记录',
-  wechat_image: () => '看了一张微信群里的图片',
   sticker_search: () => '翻了翻表情库',
   sticker_save: () => '把一个表情包收进了表情库',
   sticker_edit: () => '改了改表情库里的表情',
@@ -43,12 +40,12 @@ const spoken: Record<string, (args: Record<string, unknown>) => string | undefin
 };
 
 /** Shell commands cannot be reliably scoped, so they always count as outside the room. The path check is lexical: symlinks/junctions, `~` and `%VAR%` are not resolved. */
-export function summarizeCall(tool: string, argumentsJson: string, roomDir: string): { summary: string; outside: boolean } {
+export function summarizeCall(tool: string, argumentsJson: string, roomDir: string, channels?: ChannelRegistry): { summary: string; outside: boolean } {
   let parsed: unknown;
   try { parsed = JSON.parse(argumentsJson); } catch { parsed = undefined; }
   const args = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
   if (shells.has(tool.toLowerCase())) return { summary: clip(typeof args.command === 'string' ? args.command : argumentsJson), outside: true };
-  const sentence = spoken[tool]?.(args);
+  const sentence = channels?.activityLabel(tool) ?? spoken[tool]?.(args);
   if (sentence !== undefined) return { summary: clip(sentence), outside: false };
   const paths = collectPaths(args, false, []);
   return { summary: clip(paths.length ? paths.join(', ') : argumentsJson), outside: paths.some(path => !insideDir(roomDir, path)) };

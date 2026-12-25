@@ -3,17 +3,15 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-compaction';
 import type { Session } from '@deepseek-ai/dsh-session';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
+import type { ChannelRegistry } from './channelRegistry.ts';
 import { registerScopedTool } from './worldScope.ts';
 
-const labels = {
-  qq: 'QQ chats, group members, and files',
-  wechat: 'WeChat chats, images, and stickers',
-  telegram: 'Telegram chats, members, reactions, and files',
+const coreLabels = {
   computer: 'Browser, computer, and saved procedures',
   photos: 'Album photos',
   listen_song: 'Listen to local music through audio measurements and spectral analysis',
 };
-type GroupName = keyof typeof labels;
+type GroupName = keyof typeof coreLabels | (string & {});
 type Dispose = () => void;
 interface Group { tools: readonly ToolDefinition[]; allowed(): boolean; close?: Dispose; closeAtTurnEnd?: boolean }
 interface CatalogEntry { groups: Map<GroupName, Group>; directory?: Dispose }
@@ -37,7 +35,9 @@ function closeGroup(group: Group): void {
   close?.();
 }
 
-export function createToolCatalog(ctx: Context) {
+export function createToolCatalog(ctx: Context, channels?: ChannelRegistry) {
+  const labels: Record<string, string> = { ...coreLabels, ...channels?.toolGroupLabels() };
+  const labelOf = (name: string) => labels[name] ?? name;
   const entries = new WeakMap<Session, CatalogEntry>();
   const openTurns = new WeakSet<Session>();
   ctx.on('agent/disposed', ({ agent }) => {
@@ -71,7 +71,7 @@ export function createToolCatalog(ctx: Context) {
     const names = [...entry.groups.keys()].sort();
     const tool = defineTool({
       name: 'open_tool_group',
-      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labels[name]}`).join('; ')}.`,
+      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labelOf(name)}`).join('; ')}.`,
       parameters: { group: { type: 'string', enum: names, required: true } },
       output: { schema: { type: 'string' }, render: (_args, text: string) => [{ type: 'text', text }] },
       execute: async ({ group: name }) => {
@@ -89,8 +89,8 @@ export function createToolCatalog(ctx: Context) {
         group.close ??= registerTools(agent, group.tools, () => group.close !== undefined && group.allowed());
         const available = group.tools.map(tool => tool.name).join('、');
         return alreadyOpen
-          ? `「${labels[key]}」目录已开启，可以直接使用：${available}。`
-          : `已打开「${labels[key]}」目录。下一步可用：${available}。`;
+          ? `「${labelOf(key)}」目录已开启，可以直接使用：${available}。`
+          : `已打开「${labelOf(key)}」目录。下一步可用：${available}。`;
       },
     });
     entry.directory = registerScopedTool(agent, tool, () => [...entry.groups.values()].some(group => group.allowed()));

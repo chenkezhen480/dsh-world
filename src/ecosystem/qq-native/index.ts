@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
 import { createQqHome, MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS, QQ_REPLY_TIMEOUT_MS } from './home.ts';
@@ -500,7 +501,7 @@ export function createQqNativeModule(deps: {
         const delivery = confirmed
           ? { status: 'sent' as const, confirmed: 1, total: 1 }
           : { status: 'uncertain' as const, confirmed: 0, total: 1 };
-        const target = chatLabel('qq', kind, conversationName ?? targetId);
+        const target = chatLabel('qq', kind, conversationName ?? targetId, WORLD_CHANNEL_REGISTRY);
         context.deferContext(channelOutgoingMessage({
           worldId: deps.worldId,
           identity,

@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { identityPrefix, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { WORLD_CHANNEL_REGISTRY } from '../../src/channels.ts';
 import { CONTEXT_END_NOTE, QUOTED_NOTE } from '../../src/ecosystem/shared/context.ts';
 import {
   createTelegramHome,
@@ -38,7 +39,7 @@ test('Telegram home：ask 把带 identity 的 user message 交给会话，返回
   const user = requests[0]!.messages.filter(message => message.source?.kind === 'user').at(-1)!;
   assert.equal(user.id, reply.id);
   assert.deepEqual((user.source as { identity?: unknown }).identity, privateIdentity);
-  assert.equal(textOf(user), identityPrefix(privateIdentity) + '在吗');
+  assert.equal(textOf(user), identityPrefix(privateIdentity, WORLD_CHANNEL_REGISTRY) + '在吗');
   // v6 §8：全局单队列 limit 16 / timeout 10 分钟，同 QQ。
   assert.equal(TELEGRAM_QUEUE_LIMIT, 16);
   assert.equal(TELEGRAM_REPLY_TIMEOUT_MS, 10 * 60_000);

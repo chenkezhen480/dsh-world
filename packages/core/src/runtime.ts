@@ -263,7 +263,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   let undecided = false;
   /** Archiving never fails on unknown membership: the session waits, and what it said is read in order later. */
   const archived = (sessionId: string) => { try { return archivedByScope(sessionId); } catch { undecided = true; return false; } };
-  const archive = createSourceArchive(ctx, config, store, archived);
+  const archive = createSourceArchive(ctx, config, store, archived, world?.channels);
   const history = createHistory(store);
   const names = () => world?.names?.() ?? world?.prompt.names ?? worldNames(config);
   const included = (session: Session) => inWorld(session, config, world?.inWorkspace);
@@ -559,7 +559,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     const shown = shares.notes ? notes.slice(-shares.notes) : [], recent = allMessages.slice(0, shares.turns);
     const present = new Set(session.deriveMessages().map(message => message.id));
     const visibleMessages = excludePresentRecords(recent, present);
-    const rendered = renderRecentMessages(visibleMessages, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service) });
+    const rendered = renderRecentMessages(visibleMessages, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service), ...(world?.channels ? { channels: world.channels } : {}) });
     const sections = [
       ['chat', rendered],
       ['catalog', catalogs.join('\n\n')],
@@ -585,6 +585,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       homeOnly: config.archiveScope === 'home',
       partnerAccounts: world?.partnerAccounts?.(),
       lookBack: Boolean(service),
+      ...(world?.channels ? { channels: world.channels } : {}),
       maxTurns: Math.min(DELTA_MAX_TURNS, limit),
     });
     if (!rendered) return { commit: prepared.commit };

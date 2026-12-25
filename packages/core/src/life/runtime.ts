@@ -18,6 +18,7 @@ import type { WorldConfig } from '../types.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS } from '../wiki.ts';
 import { homeTitle, roomTitle, worldNames } from '../worldPrompt.ts';
 import { admit, reassembleOnChange } from '../worldScope.ts';
+import type { ChannelRegistry } from '../channelRegistry.ts';
 import type { ToolCatalog } from '../toolCatalog.ts';
 import { alarmStateText, budgetText, cancelReply, greetingText, checkReply, nextLocalTime, nextReview, planReply, resolveAlarmTime, reviewOf, reviewText, reviewWindow, unplannedText, wakeText } from './alarm.ts';
 import { dayBounds, dayPlanRows, dayPlanText, localDay, makeDayPlan, nextDayItem, pendingDayItems } from './dayPlan.ts';
@@ -67,6 +68,7 @@ export interface LifeDeps {
   /** More tools for her home whose set changes at run time; registered again when the revision moves. */
   homeTools?: HomeTools;
   toolCatalog?: ToolCatalog;
+  channels?: ChannelRegistry;
   photos?: () => PhotoStore;
   /** Her room's workspace; the life line reaches only its sessions. Absent, every session of hers. */
   inWorkspace?: (sessionId: string) => boolean;
@@ -103,7 +105,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     try { work(); faults.clear('state'); }
     catch (error) { faults.set('state', `生活状态没能保存：${errorText(error)}`); ctx.logger.error(error); }
   }
-  const contact = deps.partner && createPartnerContact({ ...deps.partner, progress: state, timeZone, schedule: options.schedule, changed() {
+  const contact = deps.partner && createPartnerContact({ ...deps.partner, ...(deps.channels ? { channels: deps.channels } : {}), progress: state, timeZone, schedule: options.schedule, changed() {
     record(() => store.write(state));
   } });
   /** Her alarm wording, read when it is used; an unreadable template is a fault and the shipped one is used. */
@@ -690,7 +692,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     inWorld: includes,
     stopped: () => stopped,
   });
-  const journal = createJournal({ store, faults, roomDir: options.roomDir, logger: ctx.logger });
+  const journal = createJournal({ store, faults, roomDir: options.roomDir, logger: ctx.logger, ...(deps.channels ? { channels: deps.channels } : {}) });
 
   /** `resumed`: started again from the console; unless an alarm of her own is pending, she is told she is back. */
   async function start(options: { resumed?: boolean } = {}): Promise<void> {

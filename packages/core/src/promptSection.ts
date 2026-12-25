@@ -47,6 +47,8 @@ export interface WorldPromptSource {
   selfMaxChars?(): number;
   /** Her partner's own accounts on other apps (`channel:id`), so her memory says it was them. */
   partnerAccounts?(): ReadonlySet<string>;
+  /** External channel metadata registry injected by an outer bundle. */
+  channels?: import('./channelRegistry.ts').ChannelRegistry;
 }
 /** Her persona, template and 「我」 as last read for one session. */
 interface Sources { persona: string; names: WorldNames; template: string; self?: WorldSelfPrompt & { text: string } }

@@ -1,6 +1,7 @@
 import type { OutletConfig } from './outlets.ts';
 import type { SessionHeader } from '@deepseek-ai/dsh-session';
 import type { SpeakerIdentity } from './channelIdentity.ts';
+import type { ChannelRegistry } from './channelRegistry.ts';
 import type { MemoryArchiveScope } from './archiveSelection.ts';
 
 export interface WorldConfig {
@@ -159,6 +160,7 @@ export interface ArchiveScope {
   inheritedEventCount: number;
   turn: number;
   reviewOnlyTurn?: boolean;
+  channels?: ChannelRegistry;
 }
 export interface ArchiveCursor {
   date: string;

@@ -42,6 +42,7 @@ import { createAdapterSupervisor, type AdapterSupervisor } from './ecosystem/wec
 import { resolveTelegramConfig, telegramConfigSchema } from './ecosystem/telegram/config.ts';
 import type { TelegramModule } from './ecosystem/telegram/module.ts';
 import { telegramRoute } from './ecosystem/telegram/route.ts';
+import { WORLD_CHANNELS } from './channels.ts';
 import { createSenses } from './senses/index.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
@@ -118,6 +119,7 @@ export function apply(ctx: Context, config: Config): void {
   createWorldCore(ctx, config, {
     packageManifestUrl: new URL('../package.json', import.meta.url),
     bridge: config.bridge,
+    channels: WORLD_CHANNELS,
     createRuntimeHooks(core: WorldCoreHandle): WorldCoreRuntimeHooks {
       currentHomeId = core.storedHome;
       officialCua = createOfficialCua({
@@ -211,7 +213,7 @@ export function apply(ctx: Context, config: Config): void {
         if (balcony || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted) return balcony;
         const port = portOverride ?? savedBalconyPort();
         if (!port) return undefined;
-        const channels = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+        const channels = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
         const next = createBalcony({
           ctx: lifeCtx, worldId,
           session: identity => channels.open(identity),
@@ -265,7 +267,7 @@ export function apply(ctx: Context, config: Config): void {
         if (wechat) return;
         await wechatClosing;
         if (wechat || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted || !power.running() || !power.wechatEnabled()) return;
-        const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+        const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
         channels = groupSessions;
         const recorder = createWechatRecorder(store, config.worldId, archiveSession);
         wechat = createWechatModule({
@@ -312,7 +314,7 @@ export function apply(ctx: Context, config: Config): void {
         try {
           const { createQqNativeModule } = await import('./ecosystem/qq-native/index.ts');
           if (qqNative || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted || !power.running() || !power.qqEnabled()) return;
-          const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+          const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
           qqChannels = groupSessions;
           qqNative = createQqNativeModule({
             ctx: lifeCtx, toolCatalog, worldId, timeZone: config.timeZone, inWorld: inWorldSession,
@@ -359,6 +361,7 @@ export function apply(ctx: Context, config: Config): void {
           telegram = createTelegramModule({
             ctx: lifeCtx, worldId, timeZone: config.timeZone,
             host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset,
+            channels: core.channels,
             home: () => current.home(), inWorld: inWorldSession,
             logger: lifeCtx.logger,
             config: () => resolveTelegramConfig(config.telegram),

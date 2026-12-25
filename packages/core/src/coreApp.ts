@@ -44,6 +44,7 @@ import { createCfcInstaller, type CfcInstaller } from './senses/cfc/installer.ts
 import { inWorld } from './sourceArchive.ts';
 import { createArchiveStore, type ArchiveStore } from './store.ts';
 import { formatLocalTime } from './timeContext.ts';
+import { createChannelRegistry, type ChannelDescriptor, type ChannelRegistry } from './channelRegistry.ts';
 import { createToolCatalog, type ToolCatalog } from './toolCatalog.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
@@ -226,6 +227,7 @@ export interface WorldCoreHandle {
   readonly inWorldSession: (session: Session) => boolean;
   readonly archiveSession: (sessionId: string) => boolean;
   readonly partnerAccounts: () => ReadonlySet<string>;
+  readonly channels: ChannelRegistry;
   readonly isDisposed: () => boolean;
   readonly isRunning: () => boolean;
   readonly life: () => LifeRuntime | undefined;
@@ -259,12 +261,6 @@ export interface WorldCoreLifeExtension {
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
-  cfcOutlet?(channel: 'qq' | 'wechat', agent: Agent): {
-    target: string;
-    available(): boolean;
-    send(route: { transportId: string; target: string; bodyDigest?: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
-  } | undefined;
-  cfcProof?(route: { channel: 'room' | 'qq' | 'wechat'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
   snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'telegram' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;
@@ -276,6 +272,7 @@ export interface WorldCoreLifeExtension {
 export interface WorldCoreOptions {
   packageManifestUrl?: URL;
   bridge?: boolean;
+  channels?: readonly ChannelDescriptor[];
   createRuntimeHooks?(core: WorldCoreHandle): WorldCoreRuntimeHooks;
   createLifeExtension?(core: WorldCoreHandle, env: WorldCoreLifeEnv): WorldCoreLifeExtension;
 }
@@ -300,8 +297,9 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   }
   const manifest = readPackageManifest(extOptions.packageManifestUrl ?? new URL('../package.json', import.meta.url));
   const packageName = manifest.name || 'dsh-world';
+  const channels = createChannelRegistry(extOptions.channels);
   const faults = new Faults();
-  const store = createArchiveStore({ ...config, root: dshHome }, faults);
+  const store = createArchiveStore({ ...config, root: dshHome }, faults, channels);
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config);
   const memoryConfig = { ...config, archiveScope: power.archiveScope() };
 
@@ -465,6 +463,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     inWorldSession,
     archiveSession,
     partnerAccounts,
+    channels,
     isDisposed: () => disposed,
     isRunning: () => power.running(),
     life: () => lifeRef(),
@@ -489,7 +488,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         ...(runtimeHooks.suppressStepMessage ? { suppressStepMessage: runtimeHooks.suppressStepMessage } : {}),
         ...(runtimeHooks.toolGuard ? { toolGuard: runtimeHooks.toolGuard } : {}),
         memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
-        partnerAccounts, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
+        partnerAccounts, channels, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
       }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
@@ -522,7 +521,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   });
 
   ctx.inject(['sessionController', 'permissionPresets', 'webServer'], lifeCtx => {
-    const toolCatalog = createToolCatalog(lifeCtx);
+    const toolCatalog = createToolCatalog(lifeCtx, channels);
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
     let life: LifeRuntime | undefined;
@@ -544,7 +543,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
 
     lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
-      const words = roomTurnMessage(session);
+      const words = roomTurnMessage(session, channels.isSendTool);
       if (words) life.contact?.sent('屋子里', words.text, event.time, words.proactive);
     }), 'dsh-world home contact');
 
@@ -637,8 +636,10 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
             partnerAccounts: partnerAccounts(),
             presentMessageIds: present,
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
+            channels,
           }),
           toolCatalog,
+          channels,
           ...(ext.homeTools ? {
             homeTools: {
               tools: () => ext.homeTools!.tools?.() ?? [],

@@ -13,6 +13,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { chatLabel, conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { ChannelRegistry } from 'dsh-world-core/internal/channelRegistry';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { createChannelSessions } from 'dsh-world-core/internal/channelSessions';
 import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
@@ -61,6 +63,7 @@ export interface TelegramModuleDeps {
   stateFile?: string;
   /** 7 个工具挂到哪个 toolCatalog（缺省时工具组仍按 agent 注册，只是没有 open_tool_group 目录）。 */
   toolCatalog?: ToolCatalog;
+  channels?: ChannelRegistry;
   /** 她的家会话鉴定：forwardOwn 只看家会话里的轮次。 */
   isHome?(sessionId: string): boolean;
   /** fault 变化（core faults 列表用）。 */
@@ -134,9 +137,10 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   }
   const state = openTelegramState(deps.stateFile, { onFault: message => setFault(message) });
   const presence = createTelegramPresence();
+  const channels = deps.channels ?? WORLD_CHANNEL_REGISTRY;
   const sessions = createChannelSessions({
     ctx: deps.ctx, host: deps.host, store: deps.store,
-    roomDir: deps.roomDir, roomTitle: deps.roomTitle, agentPreset: deps.agentPreset,
+    roomDir: deps.roomDir, roomTitle: deps.roomTitle, agentPreset: deps.agentPreset, channels,
   });
   const home = createTelegramHome({
     ctx: deps.ctx,
@@ -272,7 +276,7 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
     const delivery = confirmed
       ? { status: 'sent' as const, confirmed: 1, total: 1 }
       : { status: 'uncertain' as const, confirmed: 0, total: 1 };
-    const target = chatLabel('telegram', kind, conversationName ?? targetId);
+    const target = chatLabel('telegram', kind, conversationName ?? targetId, channels);
     context.deferContext(channelOutgoingMessage({
       worldId: deps.worldId,
       identity,

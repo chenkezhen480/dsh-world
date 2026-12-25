@@ -8,6 +8,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
 import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
 import { channelContext, CONTEXT_END_NOTE, CONTEXT_IDENTITY_NOTE, contextJson, lateNote, QUOTED_NOTE, type ChannelContextMessage } from '../shared/context.ts';
@@ -59,7 +60,7 @@ export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
       queue.alive();
       const words = createUserMessage({
         source: { kind: 'user', identity, ...(options.sentAt ? { sentAt: options.sentAt } : {}) },
-        content: [{ type: 'text', text: identityPrefix(identity) + text }],
+        content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + text }],
       });
       const late = lateNote(options.sentAt);
       const parts = [

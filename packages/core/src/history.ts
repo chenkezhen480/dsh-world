@@ -4,6 +4,7 @@ import type { ArchiveCursor, ArchiveReader, ConversationRecord, ConversationTurn
 import { homeTitle, type WorldNames } from './worldPrompt.ts';
 import { deliveryOf, replyWords } from './channelDelivery.ts';
 import { appName, chatLabel, chatName } from './channelIdentity.ts';
+import type { ChannelRegistry } from './channelRegistry.ts';
 
 const pageSize = 128;
 function newestFirst(a: ConversationTurn, b: ConversationTurn): number {
@@ -138,6 +139,8 @@ export interface HistoryOptions {
   partnerAccounts?: ReadonlySet<string>;
   /** Her memory tools are there, so what is older than the block can be looked up. */
   lookBack?: boolean;
+  /** External channel registry for display labels. */
+  channels?: ChannelRegistry;
 }
 export interface HistoryDeltaOptions extends HistoryOptions {
   maxTurns?: number;
@@ -159,8 +162,8 @@ function createMessageFormatter(all: readonly ConversationRecord[], timeZone: st
   // Without a nickname of their own, a private chat's name is the person; an account is the last resort.
   const speaker = (message: ConversationRecord) => message.role === 'assistant' ? selfName : byPartner(message) ? names.partner : who(message) ?? message.role;
   const format = (message: ConversationRecord) => {
-    const via = !message.channel ? undefined : withPartner(message) ? appName(message.channel)
-      : chatLabel(message.channel, message.conversationType, (message.conversationId && chats.get(message.conversationId)) || message.conversationId || '');
+    const via = !message.channel ? undefined : withPartner(message) ? appName(message.channel, options.channels)
+      : chatLabel(message.channel, message.conversationType, (message.conversationId && chats.get(message.conversationId)) || message.conversationId || '', options.channels);
     const delivery = deliveryOf(message);
     const words = delivery ? replyWords(message) : message.content;
     return {

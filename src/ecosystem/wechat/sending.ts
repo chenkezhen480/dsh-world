@@ -7,6 +7,7 @@ import { conversationRecordId } from 'dsh-world-core/internal/archive';
 import { replyingToWechat } from 'dsh-world-core/internal/life/partner';
 import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { chatLabel, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { deliveryNotice, replyMessages, wechatSendTool, wechatTextOutput } from './messages.ts';
 import type { PreparedReply, WechatReceipt } from './archive.ts';
 import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
@@ -42,7 +43,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     const agent = row && deps.ctx.agents.get(SessionId(row.sessionId));
     if (!row || !agent) return;
     const job: Job = JSON.parse(row.body);
-    const chat = chatLabel('wechat', job.chatId.endsWith('@chatroom') ? 'group' : 'private', chats.find(chat => chat.id === job.chatId)?.name ?? job.chatId);
+    const chat = chatLabel('wechat', job.chatId.endsWith('@chatroom') ? 'group' : 'private', chats.find(chat => chat.id === job.chatId)?.name ?? job.chatId, WORLD_CHANNEL_REGISTRY);
     try { agent.inject(createUserMessage({ source: { kind: 'dsh-world-wechat-delivery', worldId: deps.worldId }, content: [{ type: 'text', text: deliveryNotice(chat, job.messages, outcome) }] })); }
     catch (error) { deps.ctx.logger.warn('dsh-world: WeChat delivery notice not delivered:', error); }
   }
@@ -208,7 +209,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
       identity,
       messages,
       delivery: { status: 'pending', confirmed: 0, total: messages.length },
-      note: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId)}，共 ${messages.length} 条。发送确认前不要重发。）`,
+      note: `（已排队发往${chatLabel('wechat', identity.conversationType, identity.conversationName ?? chatId, WORLD_CHANNEL_REGISTRY)}，共 ${messages.length} 条。发送确认前不要重发。）`,
     });
     const id = conversationRecordId(deps.worldId, agent.id, message.id);
     transaction(() => db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'staged',?)").run(id, agent.id, message.id, JSON.stringify({ id, accountId: identity.accountId, chatId, messages } satisfies Job)));
