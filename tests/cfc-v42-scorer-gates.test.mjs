@@ -55,8 +55,8 @@ test('v4.2 delivery ledger and mood renderer allow followup without waitingSince
   const fuClaim = ledger.claim(fuOrigin, binding, signal);
   assert.ok(fuClaim, 'v4.2 followup must be authorized even when waitingSince is undefined');
   const moodText = renderMood(fuOrigin, { now: Date.parse(ts), moment: { kind: 'followup' } });
-  assert.match(moodText, /【此刻心境】/);
-  assert.doesNotMatch(moodText, /已经过了/);
+  assert.match(moodText, /【主动唤醒参考】/);
+  assert.doesNotMatch(moodText, /已经过了|【此刻心境】|节律参考/);
 
   // Clear pending, then test v4.2 free expression with no reflection_ts and clue_id=null
   ledger.cancelBeforeDispatch(fuClaim.id, signal);

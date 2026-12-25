@@ -13,7 +13,7 @@ Standalone digital-life core for DSH (`dsh-world` core package).
 
 Open the VA-CfC tab in World Console, download the v4.2.0 weights and confirm the provider and model before enabling the feature. Existing v4.0.0 / v4.1.0 files can stay in place. No local Python or built-in vector model is needed. Legacy `local-qwen` or `cfc.embedding.modelPath` configs automatically fall back to the home model with a console notice (your own local vector services or models are untouched).
 
-With VA-CfC enabled, an ordinary private turn typically makes two additional model requests. The first previews the incoming message on a copy of the state and adds latency. The second observes the final reply and commits one update. Set `cfc.llm.preview` to `false` to skip the first request.
+With VA-CfC enabled, an ordinary private turn defaults to one post-turn private observation that commits one pulse update without adding pre-reply latency. Pre-reply preview is disabled by default (`cfc.llm.preview: true` opts in to previewing the incoming message on a copy of the state before replying). LLM prompts omit 10-bucket mood adjectives and only attach a calibration-symmetric `-3..+3` rhythm reference when `|vLevel| >= 2 || |aLevel| >= 2` (and `>= 2h` gap for private chat).
 
 During private reflection, the model can finish immediately or follow multiple leads in authorized records. Set `cfc.llm.reflectionMaxCalls` to an integer from 1 to 12 to limit paid requests per reflection. The default is 7 including the final response. All rounds share a 90-second deadline. Only the completed thought updates CfC.
 

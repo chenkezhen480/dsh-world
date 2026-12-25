@@ -81,7 +81,7 @@ test('renderMood emits zero mood adjectives across all 10 labels and all moment 
 
     // Strong chat & alarm emit neutral rhythm reference only
     const chatStrong = renderMood(strong, { now: Date.parse(ts), moment: { kind: 'chat', gapMs: 12 * 3_600_000 } });
-    assert.match(chatStrong, /【跨时段节律参考】距上次对话已过约 12 小时。/);
+    assert.match(chatStrong, /【跨时段节律参考】距上次事件已过约 12 小时。/);
     assert.match(chatStrong, /效价档位 -2/);
 
     const alarmStrong = renderMood(strong, { now: Date.parse(ts), moment: { kind: 'alarm' } });
@@ -224,7 +224,7 @@ test('createWorldCfc defaults previewEnabled=false and emits zero-call >=2h cros
   cfc.partnerArrived();
   const first = cfc.moodNotice('chat');
   assert.ok(first, 'expected cross-time inertia notice after 2.5h gap');
-  assert.match(first.text, /【跨时段节律参考】距上次对话已过约 2 小时。/);
+  assert.match(first.text, /【跨时段节律参考】距上次事件已过约 2 小时。/);
   assert.match(first.text, /效价档位 -[23]/);
   assert.equal(hostCalls, 0, 'cross-time inertia must cost zero LLM calls');
 
@@ -311,4 +311,12 @@ test('createWorldCfcController defaults backend.preview to false and honors expl
   const optInCtrl = makeCtrl({ llm: { preview: true } });
   t.after(() => optInCtrl.dispose());
   assert.equal(optInCtrl.snapshot().backend?.preview, true);
+});
+
+test('Review Fix #3: CoreConfigSchema cfc.llm.preview description reflects default-off behavior', async () => {
+  const { CoreConfigSchema } = await import('dsh-world-core/internal/coreApp');
+  const desc = (CoreConfigSchema as { dict?: Record<string, any> }).dict?.cfc?.dict?.llm?.dict?.preview?.meta?.description;
+  assert.equal(typeof desc, 'string');
+  assert.match(desc, /默认关闭/);
+  assert.doesNotMatch(desc, /默认开启/);
 });

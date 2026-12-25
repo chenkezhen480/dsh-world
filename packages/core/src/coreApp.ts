@@ -82,7 +82,7 @@ export const coreConfigFields = {
     proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
     dream: z.object({ enabled: z.boolean() }),
     llm: z.object({
-      preview: z.boolean().description('回复前增加一次私有感受请求，默认开启'),
+      preview: z.boolean().description('回复前增加一次私有感受请求，默认关闭（显式设为 true 开启）'),
       reasoning: z.object({ observe: z.string(), reflect: z.string(), proactive: z.string() }),
       maxTokens: z.object({ observe: z.number(), reflect: z.number() }),
       observeContextTurns: z.number(),

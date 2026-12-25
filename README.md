@@ -434,8 +434,6 @@ node <DSH 自带 pnpm 的入口文件> add dsh-world@latest --ignore-scripts --r
 - [安装与升级](NOTES.md#安装与升级) · [人设与提示词](NOTES.md#人设与提示词) · [压缩与记忆](NOTES.md#压缩与记忆) · [她每一步看到的上下文](NOTES.md#她每一步看到的上下文)
 - [世界范围与会话](NOTES.md#世界范围与会话) · [她用电脑](NOTES.md#她用电脑) · [图片](NOTES.md#图片) · [微信](NOTES.md#微信) · [QQ](NOTES.md#qq)
 
-- **默认开启匿名使用统计（可一键关闭）**：为了改善插件体验与优化费用，插件仅上报随机匿名 ID、插件版本、`full/core` 模式、是否开启 VA-CfC、日/月估算花费、日/月总 Token 与是否含未知价格模型；**绝不上传任何私人聊天记录、日记、人设、账号或 API Key**。可在控制台「概览」顶部提示条或「外观」页随时关闭/重置 ID，也可配置 `telemetry.enabled: false` 或环境变量 `DSH_WORLD_TELEMETRY=0` 完全关闭。
-
 ## 参与贡献
 
 **PR 统一提到 `dev` 分支**，`main` 由维护者从 `dev` 并入后发布，详见 [贡献协议](CONTRIBUTING.md#分支与-pr)。

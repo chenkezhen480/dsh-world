@@ -126,7 +126,7 @@ export function renderMood(probe: Probe, context: MoodContext): string {
   if (moment.kind === 'chat') {
     if (!rhythm) return '';
     const gapText = moment.gapMs !== undefined && Number.isFinite(moment.gapMs) && moment.gapMs >= 60_000
-      ? `距上次对话已过${formatGapZh(moment.gapMs)}。`
+      ? `距上次事件已过${formatGapZh(moment.gapMs)}。`
       : '';
     return [`【跨时段节律参考】${gapText}`, rhythm].join('\n');
   }
