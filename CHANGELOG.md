@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.9.6 — 2026-12-25
+
+本次版本精简官方电脑控制（`cua` / `cua_run_code`）系统提示词指引，并将会话压缩调整为**第一人称「我」视角**且**不再合并历史旧摘要**，解决长会话摘要滚雪球膨胀与第三人称漂移问题。
+
+完整版 `dsh-world@0.9.6` 依赖同版本的 `dsh-world-core@0.9.6`。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：开箱即用精简版 CUA 系统指引，以及第一人称、仅压缩新增对话的摘要策略。
+- **老用户**：`archive.sqlite`、`conversations/`、日记与自述零迁移；下次压缩时旧 `compact-checkpoint` 摘要节点会被直接跳过并替换为上次压缩至今的新摘要（更早历史仍在 `archive.sqlite` 与日记中，可用 `memory_find` 检索；近期对话仍由 `dsh-world-history` 带回）。热会话重启 DSH 或点一次「仅应用已保存设置」即可生效精简后的 CUA 指引。
+- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变。
+
+### 改动详情
+
+- **压缩改为仅压新增对话并强制第一人称「我」**（`packages/core/src/compaction.ts`）：
+  - 在 `summaryInstruction` 与分片合并提示词中明确要求以第一人称「我」叙述自己说过的话、做过的事与感受，禁止退回第三人称「她」「他」或名字旁白。
+  - 压缩前过滤掉旧 `compact-checkpoint`（置于 `foldQuietWakes` 之后、`toolFreeMessages` 之前），移除 `extractPriorSummary`、`newOnlyNote` 与跨压缩 `merge` 步骤；以后每次压缩只总结上次压缩至今的新增对话，避免摘要逐日滚雪球膨胀及旧摘要视角惯性残留（单段超窗时的分片 `combine` 仍保留）。
+  - 过滤旧摘要后若首条消息为 `assistant`，自动补一条起始 `user` 提示以兼容消息协议。
+  - 同步更新 `tests/compaction.test.ts` 回归测试并移除已废弃的 `extractPriorSummary` 单测。
+- **精简 CUA 系统提示词指引**（`src/ecosystem/computer/cuaGuidance.ts`）：将 `RAW_GUIDANCE` 与 `PROGRAM_GUIDANCE` 的大段英文 API 文档精简为各 4 行中文要点（具体签名以工具自身 schema 与 `getCapabilities()` 为准），显著降低系统提示词体积与每轮开销。
+
+[对比 v0.9.5 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/v0.9.5...v0.9.6)
+
 ## 0.9.5 — 2026-12-25
 
 本次版本升级至 **VA-CfC v4.3.0**（统一引擎、动态 `cfc-adapter-v3`、去除所有数值节律提示词、全会话统一轮次生命周期与单次提交主动结算）、合入可选 **Telegram 原生 Bot API 通道**（`#189`）、抽离内核 **渠道注册表（`createChannelRegistry`）** 消除硬编码渠道清单、将 **自动联想默认词表清空并改为具体事物触发**（同步强化工具与回顾提示词），并在控制台新增自适应并排/上下（`V+A` 置顶）的 **V+A 时间折线图** 与高对比 **此刻** 坐标点。
