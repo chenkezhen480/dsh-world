@@ -72,17 +72,13 @@ export function recallTriggerTool(triggers: RecallTriggers, inside: () => boolea
 const SNAPSHOT_HEADING = '【本次消息快照】';
 const QUOTED_BLOCK = /(?:^|\r?\n)【引用 \{[^\r\n]*\}】(?:\r?\n>[^\r\n]*)*/gu;
 
-/** 外部渠道的媒体占位（Telegram `[图片]` / `[语音 12 秒]` / `[文件 名字]` / `[贴纸 😀]` 等），匹配整行。 */
-const CHANNEL_MEDIA_PLACEHOLDER = /^\[(?:图片|动画|视频|音频|语音(?:\s+\d+\s*秒)?|文件(?:\s+[^\]]+)?|贴纸(?:\s+[^\]]+)?)\]$/u;
-
 function stripChannelWrappers(text: string): string {
   const withoutQuotes = text.replace(QUOTED_BLOCK, '');
   const lines = withoutQuotes
     .split(/\r?\n/u)
     .filter(line => {
       const trimmed = line.trim();
-      return trimmed !== '' && !IDENTITY_HEADER_LINE.test(trimmed) && trimmed !== '【收到微信图片】'
-        && !CHANNEL_MEDIA_PLACEHOLDER.test(trimmed);
+      return trimmed !== '' && !IDENTITY_HEADER_LINE.test(trimmed) && trimmed !== '【收到微信图片】';
     });
   return lines.join('\n').trim();
 }

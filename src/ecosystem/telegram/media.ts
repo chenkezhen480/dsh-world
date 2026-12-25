@@ -75,6 +75,7 @@ export function telegramMediaText(message: TelegramMessage): string {
   if (message.document !== undefined) return message.document.file_name ? `[文件 ${message.document.file_name}]` : '[文件]';
   if (message.voice !== undefined) return typeof message.voice.duration === 'number' ? `[语音 ${message.voice.duration} 秒]` : '[语音]';
   if (message.video !== undefined) return '[视频]';
+  if (message.animation !== undefined) return '[动画]';
   if (message.audio !== undefined) return '[音频]';
   if (message.sticker !== undefined) return message.sticker.emoji ? `[贴纸 ${message.sticker.emoji}]` : '[贴纸]';
   return '';

@@ -17,22 +17,6 @@ async function setup(t: test.TestContext) {
   t.after(async () => { for (const s of stores) s.close(); await rm(root, { recursive: true, force: true }); });
   return { root, open, path: (date: string) => join(root, 'worlds/fish/conversations', `${date}.jsonl`) };
 }
-test('readChannelPage 只返回指定渠道的记录并带游标分页', async t => {
-  const s = await setup(t); const store = s.open();
-  await store.commitRecords([
-    record('t1', { occurredAt: '2026-10-23T10:00:00.000Z', channel: 'telegram', conversationId: '42', conversationType: 'private', speakerId: 'telegram:42', content: 'tg-1' }),
-    record('w1', { occurredAt: '2026-10-23T10:05:00.000Z', channel: 'wechat', conversationId: 'wx1', conversationType: 'private', speakerId: 'wechat:wx1', content: 'wx-1' }),
-    record('t2', { occurredAt: '2026-10-23T10:10:00.000Z', channel: 'telegram', conversationId: '42', conversationType: 'private', speakerId: 'telegram:42', content: 'tg-2' }),
-  ]);
-  const first = await store.readChannelPage('telegram', { limit: 1 });
-  assert.deepEqual(first.records.map(r => r.content), ['tg-2']);
-  assert.ok(first.nextCursor);
-  const second = await store.readChannelPage('telegram', { limit: 10, before: first.nextCursor });
-  assert.deepEqual(second.records.map(r => r.content), ['tg-1']);
-  const all = await store.readPage({ limit: 10 });
-  assert.equal(all.records.length, 3);
-});
-
 test('midnight files preserve actual timestamps, turn identity and replay uniqueness', async t => {
   const s = await setup(t); const store = s.open();
   const records = [record('a', { occurredAt: '2026-10-23T14:59:59.000Z', turnId: 'same' }), record('b', { occurredAt: '2026-10-23T15:00:00.000Z', turnId: 'same' })];

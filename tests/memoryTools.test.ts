@@ -355,16 +355,6 @@ test('recall cues default empty (no abstract noise), deduplicate concrete entiti
     '潮汐',
     'native QQ header and quoted block are stripped leaving only the actual message cue (#170)',
   );
-  assert.equal(
-    recallQuery('【Telegram「Alice」，chatId 42】\n[图片]\n[语音 12 秒]\n潮汐的书', triggers.all()),
-    '潮汐',
-    'Telegram media placeholders are stripped from the recall source text',
-  );
-  assert.equal(
-    recallQuery('【Telegram「Alice」，chatId 42】\n[图片]\n语音 12 秒\n[贴纸 😀]', triggers.all()),
-    undefined,
-    'Telegram header and media-only message have no recall source text',
-  );
   // Concrete entity triggers embedded in an unspaced Chinese question or with different casing extract the canonical trigger.
   triggers.add('猫猫工作台');
   triggers.add('TypeScript');

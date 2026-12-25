@@ -8,9 +8,8 @@
  * - 文本按 Unicode 码点计长，1–4096（v6 §3.4）；纯文本发送，不默认传 parse_mode（v6 未规定解析模式）。
  * - 出站媒体（M4）：本地文件走 multipart/form-data（FormData + Blob，fetch 自定 boundary）；file_id / URL 仍走 JSON。
  */
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { Readable } from 'node:stream';
-import { randomUUID } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 export type TelegramParseMode = 'Markdown' | 'MarkdownV2' | 'HTML';
@@ -509,63 +508,19 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
     return form;
   }
 
-  /**
-   * Multipart body from a local file without reading it into memory (Node fetch accepts a ReadableStream
-   * with `duplex: 'half'`). Field boundary is random and stable for this request.
-   */
-  function filePartBody(fields: Array<[string, string]>, fileField: string, filePath: string, fileName: string): { body: ReadableStream<Uint8Array>; contentType: string } {
-    const boundary = `----dshworld${randomUUID().replaceAll('-', '')}`;
-    const safeName = fileName.replace(/[\r\n"]/g, '_');
-    const head = Buffer.from(
-      fields.map(([key, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`).join('')
-      + `--${boundary}\r\nContent-Disposition: form-data; name="${fileField}"; filename="${safeName}"\r\n`
-      + 'Content-Type: application/octet-stream\r\n\r\n',
-      'utf8',
-    );
-    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
-    async function* chunks(): AsyncGenerator<Uint8Array> {
-      yield head;
-      for await (const chunk of createReadStream(filePath)) yield chunk instanceof Uint8Array ? chunk : Buffer.from(chunk);
-      yield tail;
-    }
-    const body = Readable.toWeb(Readable.from(chunks())) as ReadableStream<Uint8Array>;
-    return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+  async function fileBlob(path: string): Promise<Blob> {
+    return new Blob([new Uint8Array(await readFile(path))]);
   }
 
-  /** multipart with several files (sendMediaGroup): fields + N file parts in one streaming body. */
-  function multiFilePartBody(fields: Array<[string, string]>, files: Array<{ field: string; path: string }>): { body: ReadableStream<Uint8Array>; contentType: string } {
-    const boundary = `----dshworld${randomUUID().replaceAll('-', '')}`;
-    const head = Buffer.from(
-      fields.map(([key, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`).join(''),
-      'utf8',
-    );
-    const tail = Buffer.from(`--${boundary}--\r\n`, 'utf8');
-    async function* chunks(): AsyncGenerator<Uint8Array> {
-      yield head;
-      for (const file of files) {
-        const safeName = basename(file.path).replace(/[\r\n"]/g, '_');
-        yield Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${safeName}"\r\nContent-Type: application/octet-stream\r\n\r\n`, 'utf8');
-        for await (const chunk of createReadStream(file.path)) yield chunk instanceof Uint8Array ? chunk : Buffer.from(chunk);
-        yield Buffer.from('\r\n', 'utf8');
-      }
-      yield tail;
-    }
-    const body = Readable.toWeb(Readable.from(chunks())) as ReadableStream<Uint8Array>;
-    return { body, contentType: `multipart/form-data; boundary=${boundary}` };
-  }
-
-  /** multipart/form-data 上传（流式文件体，避免 50MB 全量进内存）。 */
-  async function upload<T>(method: string, body: FormData | { body: ReadableStream<Uint8Array>; contentType: string }, timeoutMs = defaultTimeoutMs): Promise<T> {
+  /** multipart/form-data 上传（不手写 content-type：让 FormData 自己带 boundary）。 */
+  async function upload<T>(method: string, form: FormData, timeoutMs = defaultTimeoutMs): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     timer.unref?.();
     try {
       let response: Response;
       try {
-        const init = body instanceof FormData
-          ? { method: 'POST', body, signal: controller.signal }
-          : { method: 'POST', body: body.body, headers: { 'content-type': body.contentType }, signal: controller.signal, duplex: 'half' } as RequestInit;
-        response = await fetch(methodUrl(method), init);
+        response = await fetch(methodUrl(method), { method: 'POST', body: form, signal: controller.signal });
       } catch (cause) {
         throw networkOrTimeout(method, controller.signal.aborted, timeoutMs, cause);
       }
@@ -583,12 +538,9 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
   }
 
   async function sendUploaded<T>(method: string, field: string, file: string, rest: object): Promise<T> {
-    const fields: Array<[string, string]> = [];
-    for (const [key, value] of Object.entries(rest)) {
-      if (value === undefined) continue;
-      fields.push([key, typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)]);
-    }
-    return upload<T>(method, filePartBody(fields, field, file, basename(file)));
+    const form = paramsToForm(rest);
+    form.append(field, await fileBlob(file), basename(file));
+    return upload<T>(method, form);
   }
 
   async function call<T>(method: string, params: unknown, timeoutMs = defaultTimeoutMs): Promise<T> {
@@ -642,27 +594,9 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
         const declared = Number(response.headers.get('content-length'));
         if (Number.isFinite(declared) && declared > maxBytes) throw new TelegramFileTooLargeError(declared, maxBytes);
       }
-      // Read the body in chunks so a missing/lying content-length cannot balloon memory; abort as soon as the cap is crossed.
-      if (!response.body) {
-        const bytes = Buffer.from(await response.arrayBuffer());
-        if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw new TelegramFileTooLargeError(bytes.byteLength, maxBytes);
-        return bytes;
-      }
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      const reader = response.body.getReader();
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (maxBytes !== undefined && total > maxBytes) throw new TelegramFileTooLargeError(total, maxBytes);
-          chunks.push(value);
-        }
-      } finally {
-        void reader.cancel().catch(() => undefined);
-      }
-      return Buffer.concat(chunks, total);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw new TelegramFileTooLargeError(bytes.byteLength, maxBytes);
+      return bytes;
     } finally {
       clearTimeout(timer);
     }
@@ -734,12 +668,10 @@ export function createTelegramApi(options: TelegramApiOptions): TelegramApi {
       });
       if (files.length === 0) return call<TelegramMessage[]>('sendMediaGroup', params);
       const { media: _media, ...rest } = params;
-      const fields: Array<[string, string]> = [['media', JSON.stringify(media)]];
-      for (const [key, value] of Object.entries(rest)) {
-        if (value === undefined) continue;
-        fields.push([key, typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)]);
-      }
-      return upload<TelegramMessage[]>('sendMediaGroup', multiFilePartBody(fields, files));
+      const form = paramsToForm(rest);
+      form.append('media', JSON.stringify(media));
+      for (const file of files) form.append(file.field, await fileBlob(file.path), basename(file.path));
+      return upload<TelegramMessage[]>('sendMediaGroup', form);
     },
     setMessageReaction: (params) => call<boolean>('setMessageReaction', params),
     deleteMessage: (params) => call<boolean>('deleteMessage', params),

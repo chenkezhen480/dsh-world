@@ -155,27 +155,18 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       flushExports();
     } catch (error) { throw new Error(`dsh-world: archive write failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
-  async function pageQuery(query: PageQuery, channel?: string): Promise<RecordPage> {
+  async function readPage(query: PageQuery): Promise<RecordPage> {
     const before = query.before;
     const maxSequence = before?.maxSequence ?? lastSequence();
-    const channelFilter = channel === undefined ? '' : "AND json_extract(body,'$.channel')=? ";
-    const channelArgs = channel === undefined ? [] : [channel];
     const rows = (before
-      ? db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} ${channelFilter}AND (day, occurredAt, recordId)<(?,?,?) ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, ...channelArgs, before.date, before.occurredAt, before.recordId, query.limit + 1)
-      : db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} ${channelFilter}ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, ...channelArgs, query.limit + 1)) as unknown as StoredRow[];
+      ? db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} AND (day, occurredAt, recordId)<(?,?,?) ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, before.date, before.occurredAt, before.recordId, query.limit + 1)
+      : db.prepare(`SELECT * FROM records WHERE sequence<=? AND ${NON_BLANK_CONTENT} ORDER BY day DESC, occurredAt DESC, recordId DESC LIMIT ?`).all(maxSequence, query.limit + 1)) as unknown as StoredRow[];
     const page = rows.slice(0, query.limit);
     checkExports(page);
     const records = page.map(decode);
     const last = page.at(-1); const lastRecord = records.at(-1);
     const nextCursor: ArchiveCursor | undefined = rows.length > query.limit && last && lastRecord ? { date: last.day, occurredAt: lastRecord.occurredAt, recordId: lastRecord.recordId, maxSequence } : undefined;
     return { records, ...(nextCursor ? { nextCursor } : {}) };
-  }
-  async function readPage(query: PageQuery): Promise<RecordPage> {
-    return pageQuery(query);
-  }
-  /** Page through only the records of one channel, newest first (same cursor model as readPage). */
-  async function readChannelPage(channel: string, query: PageQuery): Promise<RecordPage> {
-    return pageQuery(query, channel);
   }
   async function updateRecord(recordId: string, revise: (record: ConversationRecord) => Pick<ConversationRecord, 'content' | 'delivery' | 'wechatDelivery'> & Partial<SpeakerIdentity>): Promise<void> {
     transaction(() => {
@@ -281,7 +272,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(revise(previous)), recordId);
     });
   }
-  return { commitRecords, hasRecord, updateRecord, readPage, readChannelPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
+  return { commitRecords, hasRecord, updateRecord, readPage, readSince, lastSequence, latestPartnerMessage, readTurn, progress, forgetProgress, sourcePage, retireNotes, stats, close,
     channelSession, channelKey, channelType, bindChannelSession, delivery, registerDelivery, updateDelivery, memory, snapshotTo };
 }
 export type ArchiveStore = ReturnType<typeof createArchiveStore>;

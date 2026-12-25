@@ -43,43 +43,11 @@ export interface TelegramAskOptions {
 
 export interface TelegramHome {
   ask(text: string, suppliedIdentity: SpeakerIdentity, options?: TelegramAskOptions): Promise<{ id: string; text: string }>;
-  /** Agent whose current turn is answering a Telegram message → `${kind}:${id}` (same shape as qq-native home). */
-  replyTarget(agent: Agent): string | undefined;
   stop(): Promise<unknown>;
 }
 
 export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
   const queue = createChannelQueue('Telegram', { limit: TELEGRAM_QUEUE_LIMIT, timeoutMs: TELEGRAM_REPLY_TIMEOUT_MS, timers: deps.timers });
-  // Mirrors qq-native/home.ts: record the chat being answered while the turn runs, so telegram_send
-  // can refuse to double-send when the model both replies directly and calls the tool (home sessions
-  // have no channelKey for the store-based fallback).
-  const replyTargets = new WeakMap<Agent, string>();
-
-  async function askReply(agent: Agent, target: string, words: UserMessage, cancelled: Promise<never>, recall?: UserMessage): Promise<string> {
-    let phase: 'waiting' | 'replying' | 'finished' = 'waiting';
-    const finish = () => {
-      if (phase === 'replying') replyTargets.delete(agent);
-      phase = 'finished';
-    };
-    const off = deps.ctx.on('session/event', (session, event) => {
-      if (session.id !== agent.id || phase === 'finished') return;
-      if (event.type === 'user/message') {
-        if (event.data.id === words.id) {
-          phase = 'replying';
-          replyTargets.set(agent, target);
-        } else if (phase === 'replying' && event.data.source.kind === 'user') finish();
-      } else if (phase === 'replying') {
-        if (event.type === 'turn/end') finish();
-      }
-    });
-    try {
-      return await askTurn(deps.ctx, agent, words, { name: 'Telegram', cancelled, context: recall, inWorld: deps.inWorld });
-    } finally {
-      finish();
-      off();
-    }
-  }
-
 
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, options: TelegramAskOptions = {}): Promise<{ id: string; text: string }> {
     const identity = speakerIdentity(suppliedIdentity);
@@ -104,11 +72,11 @@ export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
       const recall = notes.length || images.length
         ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), forMessageId: words.id }, content: [...notes, ...images] })
         : undefined;
-      const reply = await askReply(agent, `${identity.conversationType === 'group' ? 'group' : 'private'}:${identity.conversationId}`, words, cancelled, recall);
+      const reply = await askTurn(deps.ctx, agent, words, { name: 'Telegram', cancelled, context: recall, inWorld: deps.inWorld });
       queue.alive();
       return { id: words.id, text: reply };
     });
   }
 
-  return { ask, replyTarget: (agent: Agent) => replyTargets.get(agent), stop: queue.stop };
+  return { ask, stop: queue.stop };
 }
