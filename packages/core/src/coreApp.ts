@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -113,8 +113,8 @@ export const coreConfigFields = {
   selfFile: z.string(),
   selfMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_SELF_MAX_CHARS).description('「我」文件读入系统提示词的最大字符数'),
   wikiCatalogMaxChars: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_WIKI_CATALOG_MAX_CHARS).description('「认识目录」读入会话记忆的最大字符数'),
-  worldPromptFile: z.string(),
-  alarmTemplateFile: z.string(),
+  worldPromptFile: z.string().description('已弃用：世界提示词由插件内置统一维护，保留仅兼容旧配置'),
+  alarmTemplateFile: z.string().description('已弃用：闹钟与每日回顾模板由插件内置统一维护，保留仅兼容旧配置'),
   personaFile: z.string(),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
   telemetry: z.object({
@@ -291,14 +291,15 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   const selfFile = config.selfFile || selfFileIn(roomDir);
   const elsewhere = createElsewhere();
   const personaFile = config.personaFile || join(worldDir, 'persona.md');
-  const worldPromptFile = config.worldPromptFile || join(worldDir, 'world-prompt.md');
+  const legacyWorldPromptFile = config.worldPromptFile || join(worldDir, 'world-prompt.md');
+  const legacyAlarmFile = config.alarmTemplateFile || join(worldDir, 'alarm.md');
   const wikiDir = join(roomDir, WIKI_FOLDER);
   try { mkdirSync(wikiDir, { recursive: true }); faults.clear('wiki-dir'); }
   catch (error) { faults.set('wiki-dir', `认识页的文件夹建不出来：${errorText(error)}`); }
   const noteFile = join(roomDir, NOTE_FILE);
   const notes = createNotes({ file: noteFile, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
   const recallTriggers = createRecallTriggers(join(worldDir, 'memory-triggers.json'), () => invalidateConsole?.());
-  const options: LifeOptions = { worldDir, roomDir, diaryDir: config.diaryDir || join(worldDir, 'diary'), wikiDir, noteFile, selfFile, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime() }), timeZone: config.timeZone, alarmFile: config.alarmTemplateFile || join(worldDir, 'alarm.md') };
+  const options: LifeOptions = { worldDir, roomDir, diaryDir: config.diaryDir || join(worldDir, 'diary'), wikiDir, noteFile, selfFile, schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime() }), timeZone: config.timeZone };
   const names = () => worldNames({ ...config, companionName: readPersona(personaFile).名字 || config.companionName });
   const lifeStore = (() => {
     if (!config.life) return undefined;
@@ -441,7 +442,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   async function startMemory(skipPausedHistory = false): Promise<void> {
     if (memory || disposed) return;
     try {
-      const prompt = { file: worldPromptFile, persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
+      const prompt = { persona: personaFile, conversationsDir: join(worldDir, 'conversations'), names: names(), memoryTools: true, wikiDir, noteFile, ...(config.life ? { life: options } : {}) };
       memory = createWorldRuntime(ctx, { ...memoryConfig, selfFile }, store, {
         prompt, promptAssemblies: worlds.promptAssemblies, names, isHome: id => isHome(id),
         alarmState: () => alarmState(), archiveSession, inWorkspace,
@@ -790,7 +791,15 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         persona: readPersona(personaFile),
         selfMaxChars: power.selfMaxChars(),
         wikiCatalogMaxChars: power.wikiCatalogMaxChars(),
-        worldPrompt: existsSync(worldPromptFile) ? { text: readFileSync(worldPromptFile, 'utf8'), custom: true } : { text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'), custom: false },
+        worldPrompt: {
+          text: readFileSync(DEFAULT_TEMPLATE_FILE, 'utf8'),
+          custom: false,
+          managed: true,
+          legacyFiles: [
+            ...(existsSync(legacyWorldPromptFile) ? [legacyWorldPromptFile] : []),
+            ...(existsSync(legacyAlarmFile) ? [legacyAlarmFile] : []),
+          ],
+        },
       }),
       savePersona: persona => { writePersona(personaFile, { ...readPersona(personaFile), ...persona }); sources.invalidate(); },
       setSelfMaxChars: power.setSelfMaxChars,
@@ -813,7 +822,6 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); cfcController?.setSleepWindow(deriveSleepWindow()); sources.invalidate(); },
       setArchiveScope: scope => { power.setArchiveScope(scope); sources.invalidate(); return power.restartRequired(); },
-      saveWorldPrompt: text => { if (text.trim()) durableWrite(worldPromptFile, text); else rmSync(worldPromptFile, { force: true }); },
       ...(ext.consoleActions ?? {}),
     };
 

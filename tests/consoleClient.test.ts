@@ -887,7 +887,7 @@ test('the world prompt editor displays and saves each injection limit independen
   runInNewContext(await readFile('client/index.js', 'utf8'), {
     fetch: async (url: string, options: { method?: string; body?: string }) => {
       if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
-      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, ...JSON.parse(options.body!) } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200, wikiCatalogMaxChars: 3000 } };
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, ...JSON.parse(options.body!) } : { worldPrompt: { text: '模板', custom: false, managed: true, legacyFiles: ['/tmp/world-prompt.md'] }, selfMaxChars: 7200, wikiCatalogMaxChars: 3000 } };
     },
     window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
   });
@@ -897,7 +897,9 @@ test('the world prompt editor displays and saves each injection limit independen
   render(); mounted = true; for (const effect of effects) effect(); await flush();
   const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
   assert.equal(input.props!.value, '7200');
-  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'pre'));
+  assert.ok(!tree.some(el => el.type === 'textarea'));
+  assert.ok(tree.some(el => el.children.some(child => typeof child === 'string' && child.includes('/tmp/world-prompt.md'))));
   input.props!.onChange({ target: { value: '3200' } });
   render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
   await flush();
@@ -932,7 +934,7 @@ test('the world prompt editor displays and saves the current world self injectio
   runInNewContext(await readFile('client/index.js', 'utf8'), {
     fetch: async (url: string, options: { method?: string; body?: string }) => {
       if (options.method === 'POST') writes.push({ url, body: JSON.parse(options.body!) });
-      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, selfMaxChars: 3200 } : { worldPrompt: { text: '模板', custom: false }, selfMaxChars: 7200 } };
+      return { ok: true, json: async () => options.method === 'POST' ? { ok: true, selfMaxChars: 3200 } : { worldPrompt: { text: '模板', custom: false, managed: true, legacyFiles: [] }, selfMaxChars: 7200 } };
     },
     window: { __ModuleLoader__: { load: ({ factory }: any) => { component = factory(() => react).__test('fish').PromptEditor; } } },
   });
@@ -942,7 +944,8 @@ test('the world prompt editor displays and saves the current world self injectio
   render(); mounted = true; for (const effect of effects) effect(); await flush();
   const tree = render(), input = tree.find(el => el.type === 'input' && el.props?.['aria-label'] === '「我」注入上限（字）')!;
   assert.equal(input.props!.value, '7200');
-  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'textarea'));
+  assert.ok(tree.indexOf(input) < tree.findIndex(el => el.type === 'pre'));
+  assert.ok(!tree.some(el => el.type === 'textarea'));
   input.props!.onChange({ target: { value: '3200' } });
   render().find(el => el.type === 'form')!.props!.onSubmit({ preventDefault() {} });
   await flush();

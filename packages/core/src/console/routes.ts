@@ -55,10 +55,8 @@ export interface ConsoleActions {
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean } };
+  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; managed?: boolean; legacyFiles?: string[] } };
   savePersona(persona: Partial<Persona>): void;
-  /** An empty text goes back to the shipped template. */
-  saveWorldPrompt(text: string): void;
   setSelfMaxChars(maxChars: number): number;
   setWikiCatalogMaxChars(maxChars: number): number;
   roomActivity?(client: string, sequence: number, active: boolean): void;
@@ -363,7 +361,6 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       try { actions.setWorkspacePermission(body.permission); return ok(); }
       catch (error) { return bad(error instanceof Error ? error.message : String(error)); }
     }
-    case '/console/world-prompt': { if (typeof body?.text !== 'string') return bad('text must be a string'); actions.saveWorldPrompt(body.text); return ok(); }
     case '/console/bridge': {
       if (!validBalconyPort(body?.port)) return bad('port 必须是 0 到 65535 之间的整数');
       if (!actions.setBridge) return bad('阳台不可用');

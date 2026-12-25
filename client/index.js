@@ -341,12 +341,11 @@ function worldConsole(react, worldId, createExtension) {
       ]
     }
 
-    /** 世界提示词模板：自己的一份，或插件自带的。升级不会改你自己的一份。 */
+    /** 世界提示词模板：由插件内置统一维护，随版本自动更新；这里保留「我」与「认识目录」注入上限设置及只读预览。 */
     function PromptEditor() {
       var state = useState(null), prompt = state[0], setPrompt = state[1]
-      var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
       function savedLimit(field, value) {
         setPrompt(function (current) { return Object.assign({}, current, { [field]: value }) })
       }
@@ -354,19 +353,17 @@ function worldConsole(react, worldId, createExtension) {
       var wikiLimit = usePromptLimit(prompt && prompt.wikiCatalogMaxChars, 'wikiCatalogMaxChars', 'wiki-catalog-limit', '「认识目录」注入上限（字）', savedLimit)
       useEffect(load, [])
       if (!prompt) return h('div', { className: 'dw-muted' }, msg || '读取中…')
-      function save(value, done) {
-        post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
-      }
+      var legacyFiles = list(prompt.legacyFiles)
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
           selfLimit, wikiLimit,
-          h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
-            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} 和 {{#home}}…{{/home}} 等，见 README')),
-          h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
-        h('div', { className: 'dw-bar' },
-          h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。') } }, '保存'),
-          prompt.custom ? h('button', { className: 'dw-btn', onClick: function () { if (window.confirm('删掉你自己的这份，换回插件自带的模板？')) save('', '已换回插件自带的模板。') } }, '恢复默认') : null,
-          h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg)))
+          h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, '插件内置 · 随版本自动更新'), ' ',
+            h('span', { className: 'dw-muted' }, '世界提示词与闹钟模板由插件统一维护。额外想长期生效的约定可以直接写在「人设 → 补充」里。')),
+          legacyFiles.length ? h('div', { className: 'dw-muted', style: { marginBottom: 10, padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8 } },
+            '检测到旧版自定义模板文件已不再加载（原文件仍保留在磁盘未被删除），如需沿用其中内容可复制到「人设 → 补充」：',
+            legacyFiles.join('、')) : null,
+          h('pre', { className: 'dw-preview' }, prompt.text || '')),
+        msg ? h('div', { className: 'dw-bar' }, h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg)) : null)
     }
 
     function HomeApply(props) {
@@ -1013,7 +1010,7 @@ function worldConsole(react, worldId, createExtension) {
           h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
           h('ol', { className: 'dw-steps' },
             h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
-            h('li', null, '需要的话，在「世界提示词」里写你想对我说的话'),
+            h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
             h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
         life ? h('div', { className: 'dw-grid' },
           h(Card, { title: '此刻', delay: 0 },

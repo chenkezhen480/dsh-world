@@ -22,11 +22,10 @@ function fakeActions() {
     start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
     applyHome: action => { calls.push(action); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
-    prompts: () => ({ persona, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false } }),
+    prompts: () => ({ persona, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false, managed: true, legacyFiles: [] } }),
     setSelfMaxChars: maxChars => maxChars,
     setWikiCatalogMaxChars: maxChars => maxChars,
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
-    saveWorldPrompt: text => { calls.push(`world:${text}`); },
     setTurnPrompt: text => { calls.push(`turn-prompt:${text}`); return text; },
     setDailyBudget: yuan => { calls.push(`budget:${yuan}`); },
     setMemoryTurns: turns => { calls.push(`memory:${turns}`); },
@@ -362,8 +361,7 @@ test('console writes need the write mark, and change only what they name', async
   assert.equal((await post('/dsh-world/worlds/fish/console/persona', { 名字: '小鱼', 性格: '嘴硬' })).status, 200);
   assert.equal((await post('/dsh-world/worlds/fish/console/persona', { 名字: 3 })).status, 400);
   assert.equal((await post('/dsh-world/worlds/fish/console/persona', { 年龄: '3' })).status, 400, 'only known layers');
-  assert.equal((await post('/dsh-world/worlds/fish/console/world-prompt', { text: '我的模板' })).status, 200);
-  assert.equal((await post('/dsh-world/worlds/fish/console/world-prompt', {})).status, 400);
+  assert.equal((await post('/dsh-world/worlds/fish/console/world-prompt', { text: '我的模板' })).status, 404);
   assert.equal((await post('/dsh-world/worlds/fish/console/budget', { daily: 5 })).status, 200);
   assert.equal((await post('/dsh-world/worlds/fish/console/budget', { daily: null })).status, 200);
   for (const daily of [-1, '5', undefined]) assert.equal((await post('/dsh-world/worlds/fish/console/budget', { daily })).status, 400, String(daily));
@@ -374,7 +372,7 @@ test('console writes need the write mark, and change only what they name', async
   assert.equal((await post('/dsh-world/worlds/fish/console/memory', { coldHours: null })).status, 200);
   for (const coldHours of [0, 721, 1.5, '12']) assert.equal((await post('/dsh-world/worlds/fish/console/memory', { coldHours })).status, 400, String(coldHours));
   assert.equal((await post('/dsh-world/worlds/fish/console/nope', {})).status, 404);
-  assert.deepEqual(calls, ['start', 'stop', 'persona:{"名字":"小鱼","性格":"嘴硬"}', 'world:我的模板', 'budget:5', 'budget:undefined', 'memory:60', 'memory:undefined', 'cold:12', 'cold:undefined']);
+  assert.deepEqual(calls, ['start', 'stop', 'persona:{"名字":"小鱼","性格":"嘴硬"}', 'budget:5', 'budget:undefined', 'memory:60', 'memory:undefined', 'cold:12', 'cold:undefined']);
   const del = await handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'DELETE', url: '/dsh-world/worlds/fish/console/snapshot', write: false });
   assert.equal(del.status, 405); assert.equal(del.headers?.allow, 'GET, POST');
 });
