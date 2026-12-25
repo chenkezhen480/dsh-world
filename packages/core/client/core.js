@@ -150,8 +150,12 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-block-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px}.dw-block-limits label{display:grid;gap:4px;min-width:0}.dw-block-limits input{box-sizing:border-box;width:100%;min-width:0}',
       '.dw pre.dw-diary{white-space:pre-wrap;margin:10px 0 0;font-family:var(--serif)}',
       '.dw select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 6px}',
-      '.dw-va-plot{display:block;width:100%;max-width:420px;aspect-ratio:1;margin:4px auto 0;overflow:visible}',
-      '.dw-va-wrap{position:relative;width:100%;max-width:420px;margin:4px auto 0}',
+      '.dw-va-grid{container:va-charts/inline-size}',
+      '.dw-va-charts{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch}',
+      '.dw-va-col{min-width:0;display:flex;flex-direction:column}',
+      '.dw-va-col-line{border-top:1px dashed var(--line);padding-top:12px}',
+      '.dw-va-plot{display:block;width:100%;max-width:480px;aspect-ratio:208/228;margin:0;overflow:visible}',
+      '.dw-va-wrap{position:relative;width:100%;max-width:480px;margin:4px auto 0}',
       '.dw-va-wrap .dw-va-plot{margin:0}',
       '.dw-va-frame{fill:color-mix(in srgb,var(--gold) 4%,transparent);stroke:var(--line);stroke-width:.006}',
       '.dw-va-axis{stroke:var(--line);stroke-width:.005;stroke-dasharray:.02 .02}',
@@ -169,8 +173,9 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;font-size:11.5px;color:var(--soft)}',
       '.dw-va-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}',
       '.dw-va-legend i.dw-va-swatch-now{background:var(--ink);box-shadow:0 0 0 1.5px var(--dsw-alias-background-primary,#fffaf0),0 0 0 2.5px var(--ink)}',
-      '.dw-va-subhead{margin:16px 0 6px;padding-top:12px;border-top:1px dashed var(--line);font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
-      '.dw-va-line-wrap{position:relative;width:100%;margin-top:4px}',
+      '.dw-va-subhead{margin:0 0 8px;font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
+      '.dw-va-line-wrap{position:relative;width:100%;margin-block:auto}',
+      '@container va-charts (inline-size >= 680px){.dw-va-charts{grid-template-columns:minmax(300px,1fr) minmax(0,1.06fr);gap:20px}.dw-va-col-line{border-top:0;padding-top:0;border-left:1px dashed var(--line);padding-inline-start:20px}.dw-va-wrap{max-width:none}.dw-va-plot{max-width:none}}',
       '.dw-va-line-svg{display:block;width:100%;height:auto;overflow:visible}',
       '.dw-va-grid{stroke:var(--line);stroke-width:1}',
       '.dw-va-zero{stroke:var(--soft);stroke-width:1;stroke-opacity:.5;stroke-dasharray:4 4}',
@@ -684,7 +689,8 @@ function worldConsole(react, worldId, createExtension) {
       recall: ['回忆', '#6f7fb3', 'CfC 推送'],
       reflection: ['自主思考', '#9a6fb0', '自主思考'],
     }
-    var VA_QUADRANTS = [['愉快 · 激动', .95, -.9, 'end'], ['愉快 · 放松', .95, .95, 'end'], ['低落 · 乏力', -.95, .95, 'start'], ['难受 · 紧张', -.95, -.9, 'start']]
+    var VA_VIEW = { x: -1.04, y: -1.14, w: 2.08, h: 2.28 }
+    var VA_QUADRANTS = [['愉快 · 激动', .98, -1.05, 'end'], ['愉快 · 放松', .98, 1.10, 'end'], ['低落 · 乏力', -.98, 1.10, 'start'], ['难受 · 紧张', -.98, -1.05, 'start']]
     function signedVa(n) { return (n >= 0 ? '+' : '') + Number(n).toFixed(2) }
     function trailKindLabel(kind) {
       var info = kind && TRAIL_KINDS[kind]
@@ -744,39 +750,41 @@ function worldConsole(react, worldId, createExtension) {
       // Keyed by the newest stored point so the outer reticle pulse stays distinct without resetting on every poll.
       if (cur) {
         var cx = cur.v, cy = -cur.a
-        var flipX = cx > .52, flipY = cy < -.72
+        var flipX = cx > .52
+        var nowY = cy < -.72 ? cy + .095 : cy > .72 ? cy - .072 : cy + .022
         var nowTitle = '此刻' + (cur.t ? '（' + local(cur.t, zone) + '）' : '') + ' · V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a) + ' · V+A ' + signedVa(cur.v + cur.a)
         kids.push(h('g', { key: 'now-' + (n ? pts[n - 1].t : cur.t) },
           h('line', { x1: cx, y1: -1, x2: cx, y2: 1, className: 'dw-va-guide' }),
           h('line', { x1: -1, y1: cy, x2: 1, y2: cy, className: 'dw-va-guide' }),
-          h('circle', { cx: cx, cy: cy, r: .052, className: 'dw-va-now-halo' }),
+          h('circle', { cx: cx, cy: cy, r: .056, className: 'dw-va-now-halo' }),
           h('circle', {
-            cx: cx, cy: cy, r: .042, className: 'dw-va-now-ring', tabIndex: 0,
+            cx: cx, cy: cy, r: .044, className: 'dw-va-now-ring', tabIndex: 0,
             onMouseEnter: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
             onMouseLeave: function () { setHovered(null) },
             onFocus: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
             onBlur: function () { setHovered(null) },
           }, h('title', null, nowTitle)),
-          h('circle', { cx: cx, cy: cy, r: .018, className: 'dw-va-now-core' }),
+          h('circle', { cx: cx, cy: cy, r: .019, className: 'dw-va-now-core' }),
           h('text', {
-            x: flipX ? cx - .065 : cx + .065,
-            y: flipY ? cy + .095 : cy + .022,
+            x: flipX ? cx - .068 : cx + .068,
+            y: nowY,
             textAnchor: flipX ? 'end' : 'start',
             className: 'dw-va-now-label',
           }, '此刻')))
       }
       var tip = null
       if (hovered) {
-        var leftPct = (hovered.v + 1.12) / 2.24 * 100
-        var topPct = (-hovered.a + 1.12) / 2.24 * 100
+        var leftPct = (hovered.v - VA_VIEW.x) / VA_VIEW.w * 100
+        var topPct = (-hovered.a - VA_VIEW.y) / VA_VIEW.h * 100
         tip = trailTip(hovered, zone, leftPct, topPct)
       }
       var legend = Object.keys(TRAIL_KINDS).filter(function (k) { return seen[k] }).map(function (k) {
         return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0])
       })
-      return h('div', null,
+      return h('div', { className: 'dw-va-col' },
+        h('div', { className: 'dw-va-subhead' }, 'V - A 坐标平面'),
         h('div', { className: 'dw-va-wrap' },
-          h('svg', { viewBox: '-1.12 -1.12 2.24 2.24', role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
+          h('svg', { viewBox: VA_VIEW.x + ' ' + VA_VIEW.y + ' ' + VA_VIEW.w + ' ' + VA_VIEW.h, role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
           tip),
         h('div', { className: 'dw-va-legend' },
           legend,
@@ -799,10 +807,10 @@ function worldConsole(react, worldId, createExtension) {
         if (!raw.length || now.ms > raw[raw.length - 1].ms) raw.push(now)
         else raw[raw.length - 1] = Object.assign({}, raw[raw.length - 1], { v: now.v, a: now.a, sum: now.sum, isNow: true })
       }
-      var W = 600, H = 200, padL = 44, padR = 20, padT = 18, padB = 28
+      var W = 440, H = 310, padL = 46, padR = 22, padT = 24, padB = 34
       var plotW = W - padL - padR, plotH = H - padT - padB
       if (!raw.length) {
-        return h('div', null,
+        return h('div', { className: 'dw-va-col dw-va-col-line' },
           h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
           h('div', { className: 'dw-muted' }, '暂无可绘制的心境时间点。'))
       }
@@ -810,7 +818,7 @@ function worldConsole(react, worldId, createExtension) {
       if (maxT <= minT) { minT -= 30 * 60000; maxT += 30 * 60000 }
       var absMax = 0.5
       raw.forEach(function (p) { if (Math.abs(p.sum) > absMax) absMax = Math.abs(p.sum) })
-      var maxY = Math.min(2, Math.ceil(absMax * 2) / 2)
+      var maxY = Math.max(0.5, Math.ceil(absMax * 2) / 2)
       var sx = function (ms) { return padL + (ms - minT) / (maxT - minT) * plotW }
       var sy = function (val) { return padT + (maxY - val) / (2 * maxY) * plotH }
       var poly = raw.map(function (p) { return sx(p.ms).toFixed(1) + ',' + sy(p.sum).toFixed(1) }).join(' ')
@@ -843,7 +851,13 @@ function worldConsole(react, worldId, createExtension) {
         if (p.isNow) {
           kids.push(h('circle', { key: 'nd' + i, cx: px, cy: py, r: 5.5, className: 'dw-va-line-now-ring' }))
           kids.push(h('circle', { key: 'nc' + i, cx: px, cy: py, r: 2.3, className: 'dw-va-line-now-core' }))
-          kids.push(h('text', { key: 'nl' + i, x: px > W - 56 ? px - 9 : px + 9, y: py < padT + 14 ? py + 13 : py + 3.5, textAnchor: px > W - 56 ? 'end' : 'start', className: 'dw-va-line-now-label' }, '此刻'))
+          kids.push(h('text', {
+            key: 'nl' + i,
+            x: px > W - 56 ? px - 9 : px + 9,
+            y: py < padT + 14 ? py + 14 : py > H - padB - 14 ? py - 10 : py + 4,
+            textAnchor: px > W - 56 ? 'end' : 'start',
+            className: 'dw-va-line-now-label',
+          }, '此刻'))
         } else {
           kids.push(h('circle', {
             key: 'pt' + i, cx: px, cy: py, r: info ? 4.4 : 2.7,
@@ -864,7 +878,7 @@ function worldConsole(react, worldId, createExtension) {
       var legendKeys = ['reflection', 'followup', 'expression', 'recall', 'alarm', 'chat', 'group'].filter(function (k) {
         return k === 'reflection' || k === 'expression' || k === 'alarm' || k === 'chat' || seen[k]
       })
-      return h('div', null,
+      return h('div', { className: 'dw-va-col dw-va-col-line' },
         h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
         h('div', { className: 'dw-va-line-wrap' },
           h('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, className: 'dw-va-line-svg' }, kids),
@@ -890,9 +904,10 @@ function worldConsole(react, worldId, createExtension) {
       var now = state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null
       return h(Card, { title: '心境轨迹 · 最近 24 小时' },
         cfc.running
-          ? h('div', null,
-              h(TrailPlot, { points: points, zone: props.zone, now: now }),
-              h(TrailSumChart, { points: points, zone: props.zone, now: now }))
+          ? h('div', { className: 'dw-va-grid' },
+              h('div', { className: 'dw-va-charts' },
+                h(TrailPlot, { points: points, zone: props.zone, now: now }),
+                h(TrailSumChart, { points: points, zone: props.zone, now: now })))
           : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
         h(Status, { msg: err }))
     }

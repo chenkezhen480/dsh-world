@@ -1757,6 +1757,40 @@ test('TrailPlot separates the now marker and TrailSumChart plots V+A over time w
   assert.match(text(tip), /V \+0\.40 · A \+0\.20 · V\+A \+0\.60/);
   (hits[2]!.props!.onMouseLeave as () => void)();
   assert.equal(all(renderLine(), el => el.props?.role === 'tooltip').length, 0);
+
+  // 3. MoodTrail places both charts side-by-side in a container-queried grid when room permits.
+  assert.match(source, /container:va-charts\/inline-size/);
+  assert.match(source, /@container va-charts \(inline-size >= 680px\)/);
+  const { MoodTrail } = loaded!.factory(() => react).__test('fish') as { MoodTrail: unknown };
+  at = 0;
+  slots.length = 0;
+  const trail = expand(react.createElement(MoodTrail as never, { zone: 'Asia/Tokyo', cfc: { running: true, state: { ts: now.t, valence: now.v, arousal: now.a } } }));
+  const charts = all(trail, el => el.props?.className === 'dw-va-charts')[0];
+  assert.ok(charts);
+  assert.equal(charts.children.length, 2);
+
+  // 4. Extreme 1+1 and -1-1 keep labels clear of quadrant headings and axis ticks.
+  at = 0;
+  slots.length = 0;
+  const topCorner = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now: { t: now.t, v: 1, a: 1 } }));
+  const topLabel = all(topCorner, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0];
+  assert.ok(Number(topLabel.props!.y) > -0.95 && Number(topLabel.props!.y) < 0);
+  at = 0;
+  slots.length = 0;
+  const botCorner = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now: { t: now.t, v: -1, a: -1 } }));
+  const botLabel = all(botCorner, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0];
+  assert.ok(Number(botLabel.props!.y) < 0.96 && Number(botLabel.props!.y) > 0);
+  at = 0;
+  slots.length = 0;
+  const extremeLine = expand(react.createElement(tested.TrailSumChart as never, {
+    zone: 'Asia/Tokyo',
+    points: [{ t: '2026-12-21T10:00:00+09:00', v: 1, a: 1, k: 'expression' }],
+    now: { t: '2026-12-21T11:00:00+09:00', v: -1, a: -1 },
+  }));
+  const extSvg = all(extremeLine, el => el.type === 'svg')[0];
+  assert.match(String(extSvg.props!['aria-label']), /-2\.00 到 \+2\.00/);
+  const extNowLabel = all(extremeLine, el => el.type === 'text' && el.props?.className === 'dw-va-line-now-label')[0];
+  assert.ok(Number(extNowLabel.props!.y) < 276);
 });
 
 test('MoodTrail clears stale points and errors on stop and ignores non-finite state coordinates', async () => {
