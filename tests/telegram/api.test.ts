@@ -122,6 +122,33 @@ test('超时与网络错误映射成 TelegramApiError（timeout / network）', a
   assert.match(network.message, /网络错误/);
 });
 
+test('downloadFile 分块读：content-length 缺失且实际超过 maxBytes 时中途停止并报错', async t => {
+  const { createServer } = await import('node:http');
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    // 不带 content-length：一个 >maxBytes 的流式响应
+    const chunk = Buffer.alloc(1024, 0x41);
+    for (let i = 0; i < 64; i++) res.write(chunk);
+    res.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const api = createTelegramApi({ token: 'T', apiBase: `http://127.0.0.1:${port}` });
+  await assert.rejects(() => api.downloadFile('big.bin', { maxBytes: 4096 }), TelegramFileTooLargeError);
+});
+
+test('downloadFile 低于上限：照常返回完整字节', async t => {
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const bytes = Buffer.from('small-payload');
+  fake.addFile({ file_id: 'F2', file_path: 'files/small.bin', bytes });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const got = await api.downloadFile('files/small.bin', { maxBytes: 1024 });
+  assert.deepEqual(got, bytes);
+});
+
 test('getFile → fileUrl → downloadFile（/file/bot<token>/<path>）与大小上限', async t => {
   const fake = await startFakeBotApi();
   t.after(() => fake.close());

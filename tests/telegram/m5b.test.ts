@@ -104,6 +104,35 @@ test('M5b textline：batchQuietMs 把同一会话几句攒成一轮（合并正�
   assert.equal(h.state.data.counters.received, 2);
 });
 
+test('M5b textline：batchQuietMs 攒批期间 offset 不前进（重启/stop 不丢消息），整批回复后才推进', async t => {
+  const h = await textLine(t, { allowUsers: ['42'], batchQuietMs: 200 });
+  h.fake.pushUpdate(privateUpdate(100, 11, '第一句'));
+  const summary = await h.line.pollOnce({ timeout: 0 });
+  assert.equal(summary.handled, 1);
+  assert.equal(h.replies.length, 0);
+  // 还没有回复：offset 不能越过这条 update（否则重启后 getUpdates 不会再给这条消息）；
+  // 也不能先 remember 成「已处理」（否则窗口内别处 state.save() 会把它落盘，重投时被当重复丢掉）。
+  assert.equal(h.state.data.offset, 0);
+  assert.equal(h.state.hasRecent('update:100'), false);
+  await waitFor(() => h.replies.length === 1, 'batch flushed');
+  await waitFor(() => h.state.data.offset === 101, 'offset committed after batch reply');
+  assert.equal(h.state.hasRecent('update:100'), true, 'update remembered only after the batch reply is done');
+});
+
+test('M5b textline：距离上次攒批超过静默窗口后，下一条可独立入批并整批提交', async t => {
+  const h = await textLine(t, { allowUsers: ['42'], batchQuietMs: 30 });
+  h.fake.pushUpdate(privateUpdate(100, 11, '第一句'));
+  h.fake.pushUpdate(privateUpdate(101, 12, '第二句'));
+  await h.line.pollOnce({ timeout: 0 });
+  await waitFor(() => h.replies.length === 1, 'batch flushed');
+  await waitFor(() => h.state.data.offset === 102, 'offset after first batch');
+  h.fake.pushUpdate(privateUpdate(102, 13, '第三句'));
+  await h.line.pollOnce({ timeout: 0 });
+  await waitFor(() => h.replies.length === 2, 'second batch flushed');
+  assert.equal(h.replies[1]!.text, '第三句');
+  await waitFor(() => h.state.data.offset === 103, 'offset after second batch');
+});
+
 test('M5b textline：contextMessages 群聊上下文（含她上一轮的回复），没叫她的群消息也入上下文并报 onInbound', async t => {
   const h = await textLine(t, { allowGroups: [String(GROUP)], groupTrigger: 'mention', contextMessages: 4 });
   h.fake.pushUpdate(groupUpdate(100, 1, '大家好'));
@@ -275,6 +304,36 @@ test('M5b module：telegram_send 主动发消息写入 dsh-world-channel-outgoin
   assert.equal(row.content, '主动问候');
 });
 
+test('M5b home：回复进行中 replyTarget 记录当前私聊/群，回合结束清除（家会话防重复发）', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('好的'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-home-reply-target'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const { createTelegramHome } = await import('../../src/ecosystem/telegram/home.ts');
+  const home = createTelegramHome({ ctx, home: async () => agent });
+  t.after(() => home.stop());
+  const identity = {
+    channel: 'telegram', accountId: '777', conversationType: 'private', conversationId: '42',
+    speakerId: 'telegram:42', conversationName: 'Alice',
+  } as const;
+  assert.equal(home.replyTarget(agent), undefined);
+  const reply = await home.ask('在吗', identity as never);
+  assert.ok(reply.text.length > 0);
+  // 回合结束后不应残留 replyTarget（否则同一 agent 后续别的回复会被误拦）。
+  assert.equal(home.replyTarget(agent), undefined);
+});
+
+test('M5b textline：stop() 时把攒批中的消息先回掉（不丢半截批次），offset 在整批完成后推进', async t => {
+  const h = await textLine(t, { allowUsers: ['42'], batchQuietMs: 5000 });
+  h.fake.pushUpdate(privateUpdate(100, 11, '攒批里的话'));
+  const summary = await h.line.pollOnce({ timeout: 0 });
+  assert.equal(summary.handled, 1);
+  assert.equal(h.replies.length, 0);
+  assert.equal(h.state.data.offset, 0);
+  await h.line.stop();
+  assert.equal(h.replies.length, 1, 'stop flushed pending batch');
+  assert.equal(h.replies[0]!.text, '攒批里的话');
+  await waitFor(() => h.state.data.offset === 101, 'offset committed after stop flush');
+});
+
 test('M5b module：401 fault 通过 onFault 报出去（core faults 列表用）', async t => {
   const fake = await startFakeBotApi();
   t.after(() => fake.close());
@@ -376,4 +435,85 @@ test('M5b-fix F1：batch 模式单条相册回退单条 admit（不丢图）', a
   await waitFor(() => replies === 1, 'single album replied');
   assert.equal(fake.requestsFor('getFile').length, 1);
   assert.equal(saved.length, 1);
+});
+
+test('M5b-fix：ledger 攒批期间 only remember 落盘（不把未回复的 update 记成已处理）', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-ledger-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const replies: string[] = [];
+  const line = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'], batchQuietMs: 5000 },
+    reply: (i) => { replies.push(i.text); return '好'; }, sleep: async () => {}, random: () => 0,
+  });
+  t.after(() => line.stop());
+  fake.pushUpdate(privateUpdate(300, 21, '第一条'));
+  await line.pollOnce({ timeout: 0 });
+  // 还在窗口里：不能 remember 成「已处理」，否则窗口内其它 save() 会把它落盘、重投时被当重复丢掉。
+  assert.equal(state.data.offset, 0);
+  assert.equal(state.hasRecent('update:300'), false);
+  const reloaded = openTelegramState(join(dir, 'telegram.json'));
+  assert.equal(reloaded.hasRecent('update:300'), false, '未回复的 update 不落盘为已处理');
+  await line.stop();
+  assert.equal(state.hasRecent('update:300'), true, 'stop 收尾后才 remember');
+  assert.equal(state.data.offset, 301);
+});
+
+test('M5b-fix：攒批窗口内来了不走 batch 的 update，offset 不越过仍在攒批的旧 update', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-oob-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const replies: string[] = [];
+  const config = { allowUsers: [], allowGroups: [String(GROUP)], groupTrigger: 'mention' as const, batchQuietMs: 200 };
+  const line = createTelegramTextLine({
+    api, state, config,
+    reply: (i) => { replies.push(i.text); return '好'; }, sleep: async () => {}, random: () => 0,
+  });
+  t.after(() => line.stop());
+  // 200 是群 @（进 batch），201 是白名单外私聊（被忽略，但 handleUpdate 会提交它）
+  fake.pushUpdate(groupUpdate(200, 21, '@test_bot 你好', [{ type: 'mention', offset: 0, length: 9 }]));
+  fake.pushUpdate(privateUpdate(201, 22, '外面'));
+  await line.pollOnce({ timeout: 0 });
+  // 200 还在攒批里：offset 不能越过它（201 被 ignored 也不能把 offset 推过 200）。
+  assert.equal(state.data.offset, 0);
+  assert.equal(state.hasRecent('update:200'), false);
+  await waitFor(() => replies.length === 1, 'batch flushed');
+  await waitFor(() => state.data.offset === 202, 'offset reaches past both after batch reply');
+});
+
+test('M5b-fix：stop() 等待进行中的回复，打断等待中的气泡间隔', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-stopwait-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const replies: string[] = [];
+  const line = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'] },
+    reply: () => '第一段\n\n第二段', sleep: async () => {}, random: () => 0,
+  });
+  // 气泡间隔用真的 setTimeout（不注入 sleep），stop 应把它打断而不是等 600ms。
+  const realSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  const line2 = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'] },
+    reply: () => '第一段\n\n第二段', sleep: realSleep, random: () => 0,
+  });
+  t.after(() => line.stop());
+  void replies;
+  fake.pushUpdate(privateUpdate(400, 31, '来'));
+  const p = line2.pollOnce({ timeout: 0 });
+  await new Promise(r => setTimeout(r, 50));
+  const t0 = Date.now();
+  await line2.stop();
+  const elapsed = Date.now() - t0;
+  await p;
+  assert.ok(elapsed < 500, `stop 在百毫秒内返回（实际 ${elapsed}ms）`);
+  assert.equal(fake.requestsFor('sendMessage').length, 1, '第一条气泡已发，第二条被 stop 打断');
 });

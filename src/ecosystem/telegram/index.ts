@@ -24,6 +24,8 @@ export interface TelegramTextLineLogger {
 
 /** 一条气泡 sendMessage 失败后的重试前短停顿（v6 §3.2「中途失败重试一次」）。 */
 export const BUBBLE_RETRY_DELAY_MS = 500;
+/** stop() 最多等已收下的消息收尾多久（已经发出的 sendMessage 请求会等它回完，不会被打断）。 */
+export const STOP_DRAIN_MS = 5_000;
 
 /** 白名单 + 群触发的本里程碑配置（v6 §5 telegram 段里 M3 用到的字段；M5 的完整 zod 配置再包它）。 */
 export interface TelegramTextLineConfig extends TelegramAccessConfig {
@@ -69,6 +71,8 @@ export interface TelegramInboundNotice {
 
 export interface TelegramTextLineDeps {
   api: TelegramApi;
+  /** 气泡间隔 / 重试等待用的定时器；默认全局 setTimeout。stop() 会用它清掉等待中的等待。 */
+  timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
   state: TelegramStateStore;
   reply(input: TelegramTextLineReplyInput): string | Promise<string>;
   sleep?: (ms: number) => Promise<void>;
@@ -111,7 +115,8 @@ export interface TelegramTextLine {
   pollOnce(options?: { timeout?: number; limit?: number }): Promise<TelegramPollSummary>;
   handleUpdate(update: TelegramUpdate): Promise<TelegramUpdateResult>;
   getBot(): Promise<TelegramUser>;
-  stop(): void;
+  /** 停止轮询并收尾已经收下的消息：等已开始的回答/发送结束、攒批中的回完；answerPending 失败不抛。 */
+  stop(): Promise<void>;
   readonly stopped: boolean;
   readonly fault: string | undefined;
 }
@@ -123,7 +128,44 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
   let botUser: TelegramUser | undefined;
   let botLoading: Promise<TelegramUser> | undefined;
   let stopped = false;
+  /** stop() 已开始：不再接新消息（正在跑的 pollOnce 循环会提前 break）。 */
+  let stopping = false;
   let fault: string | undefined;
+  /** stop() 时用来打断等待中气泡间隔/重试的 abort（clear 不掉的定时器，靠 reject 结束）。 */
+  const waitAborts: (() => void)[] = [];
+  const waitTimers = deps.timers ?? {
+    set: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clear: (handle: unknown) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
+  };
+  const stopError = () => new Error('Telegram 模块已停止');
+  /** 等 `ms` 毫秒；stop() 用 wakeAllWaits 打断（已发出的 sendMessage 请求不打断）。 */
+  function wait(ms: number): Promise<void> {
+    if (stopped) return Promise.reject(stopError());
+    if (deps.timers === undefined) {
+      // 测试注入 sleep（假等待不真等）；仍可被 stop 打断。
+      return new Promise<void>((resolve, reject) => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; resolve(); };
+        const p = sleep(ms).then(finish);
+        waitAborts.push(() => { if (done) return; done = true; reject(stopError()); });
+        return p;
+      });
+    }
+    let abort!: () => void;
+    const result = new Promise<void>((resolve, reject) => {
+      const handle = waitTimers.set(() => { finish(); resolve(); }, ms);
+      abort = () => { finish(); reject(stopError()); };
+      function finish() {
+        waitTimers.clear(handle);
+        const i = waitAborts.indexOf(abort);
+        if (i >= 0) waitAborts.splice(i, 1);
+      }
+    });
+    waitAborts.push(abort);
+    return result;
+  }
+  /** stop() 时打断正在等待的气泡间隔/重试（已发出的 sendMessage 不打断）。 */
+  function wakeAllWaits(): void { for (const abort of waitAborts.splice(0)) abort(); }
 
   async function getBot(): Promise<TelegramUser> {
     if (botUser !== undefined) return botUser;
@@ -183,14 +225,14 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     let sent = 0;
     let first = true;
     for (let index = 0; index < bubbles.length; index++) {
-      if (index > 0) await sleep(bubbleDelayMs(random));
+      if (index > 0) await wait(bubbleDelayMs(random));
       for (const step of planBubbleSends(bubbles[index]!)) {
         try {
           await sendStep(step, message, first);
         } catch (firstError) {
           // v6 §3.2：中途失败重试一次，仍失败告知；已发的保留（sent 计数已记）。
           deps.logger?.warn?.(`Telegram 第 ${index + 1}/${bubbles.length} 条气泡发送失败，重试一次：`, firstError);
-          await sleep(BUBBLE_RETRY_DELAY_MS);
+          await wait(BUBBLE_RETRY_DELAY_MS);
           try {
             await sendStep(step, message, first);
           } catch (secondError) {
@@ -217,6 +259,8 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     mediaDeferred?: boolean;
     trigger?: TelegramTriggerReason | 'private';
     at: number;
+    /** batch 模式下随这条消息一起延后提交的 update_id；整批回复完成（或永久失败）后才推进 offset。 */
+    updateIds?: number[];
   }
 
   const contexts = new Map<string, ChannelContextMessage[]>();
@@ -257,6 +301,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
 
   /** 合批后的整批一次回复：合并正文（群里带发言人）、拼图片、带上下文，发完记上下文。 */
   async function answerPending(items: TelegramPending[]): Promise<number> {
+    if (!items.length) return 0;
     const first = items[0]!;
     const last = items[items.length - 1]!;
     const key = conversationKey(first.identity);
@@ -326,28 +371,77 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       ...(images.length ? { images } : {}),
       ...(context.length ? { context } : {}),
     });
-    const sent = await sendBubbles(last.message, answer);
+    let sent: number;
+    try {
+      sent = await sendBubbles(last.message, answer);
+    } catch (error) {
+      // stop() 打断气泡间隔/重试：已经发的保留；这条算已处理（回调里的状态不再动），不抛错。
+      if (stopping || stopped) { deps.state.save(); return 0; }
+      throw error;
+    }
     deps.state.bump('received', items.length);
+    deps.state.save();
     for (const item of items) remember(key, contextEntry(item.message, item.identity, item.text));
     const said = Array.from(answer).slice(0, 2000).join('');
     if (said.trim()) remember(key, { id: `assistant:${Date.now()}`, occurredAt: new Date().toISOString(), text: said, identity: herIdentityOf(first.identity) });
     return sent;
   }
 
+  /** 还在攒批里的 update_id：回复完成前不算提交 —— offset 不能越过它们。 */
+  const pendingBatchIds = new Set<number>();
+  /** 正在处理（非 batch，回复/发送中、还没提交）的 update_id：offset 同样不能越过它们。 */
+  const inFlightUpdateIds = new Set<number>();
+  /** 已经在跑着的 batch 收尾（stop 时等它们把 offset 提交完）。 */
+  let batchDrains: Promise<unknown> = Promise.resolve();
+
+  /**
+   * 提交若干 update：全部 remember；offset 只推进到「连续已提交」的高水位。
+   * 连续的含义：从当前 offset 起，id 要么已在 recentIds 里（之前提交过），要么不处于 pending
+   * （攒批中 / 处理中）。遇到 pending 就停 —— 乱序到达的非 batch update 不会让 offset 越过仍在
+   * 攒批的旧 update；offset=0 冷启动时从本批最小 id 起数（update_id 不一定从 1 开始）。
+   */
+  function releaseIds(ids: number[]): void {
+    for (const id of ids) {
+      const key = `update:${id}`;
+      if (!deps.state.hasRecent(key)) deps.state.remember(key);
+    }
+    // 连续水位从当前 offset 起算：offset 指向的 id 若未提交过（冷启动 / update_id 非连续），只从本批最小
+    // id 起、并且只能推进到「第一个 pending 或第一个未提交的 id」之前。
+    const minPending = [...pendingBatchIds, ...inFlightUpdateIds].reduce((m, x) => Math.min(m, x), Infinity);
+    let cursor = deps.state.data.offset;
+    if (!deps.state.hasRecent(`update:${cursor}`)) cursor = Math.min(...ids);
+    while (cursor < minPending && deps.state.hasRecent(`update:${cursor}`)) cursor += 1;
+    if (cursor > deps.state.data.offset && cursor <= minPending) deps.state.setOffset(cursor);
+    deps.state.save();
+  }
+
+  /** 一条 update 处理完（非 batch，或 batch 已被整批回复）：先 remember 再推进 offset 并落盘。 */
+  function commitUpdate(updateId: number): void {
+    releaseIds([updateId]);
+  }
+
   const batches = createBatcher<TelegramPending>({
     quietMs: () => Math.min(deps.config.batchQuietMs ?? 0, 30_000),
     sentAt: item => item.at,
     flush: (_key, items) => {
-      void answerPending(items).catch(error => {
+      const updateIds = items.flatMap(item => item.updateIds ?? []);
+      for (const id of updateIds) pendingBatchIds.add(id);
+      const run = answerPending(items).then(() => {
+        for (const id of updateIds) pendingBatchIds.delete(id);
+        releaseIds(updateIds);
+      }).catch(error => {
+        // 回复失败（含 stop 后新来的一点点残余情况）：这批 update 留在 pending 里 —— offset 停在最小未完成
+        // 的 update 前面，下次 getUpdates 会重投（它之后的已提交 update 按 recentIds 去重）。不推进 offset。
         deps.state.bump('errors');
         deps.logger?.warn?.('Telegram 合批回复失败：', error);
         deps.state.save();
       });
+      batchDrains = batchDrains.then(() => track(run));
     },
   });
 
   /** 一条 message / channel_post 的判定与处理。白名单外、群里没叫她都不调 reply。 */
-  async function handleMessage(message: TelegramMessage): Promise<{ handled: boolean; sent: number; reason: TelegramTriggerReason | 'private' | 'blocked' | 'ignored' }> {
+  async function handleMessage(message: TelegramMessage, batchUpdateIds?: number[]): Promise<{ handled: boolean; sent: number; reason: TelegramTriggerReason | 'private' | 'blocked' | 'ignored'; deferred?: boolean; aborted?: boolean }> {
     const text = telegramMessageText(message) || telegramMediaText(message);
     if (!text) return { handled: false, sent: 0, reason: 'ignored' };
     const isPrivate = message.chat.type === 'private';
@@ -395,13 +489,18 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       ...(mediaDeferred ? { mediaDeferred: true } : {}),
       trigger,
       at: Number.isFinite(message.date) && message.date > 0 ? message.date * 1000 : Date.now(),
+      ...(batchUpdateIds && batchUpdateIds.length ? { updateIds: batchUpdateIds } : {}),
     };
     deps.onInbound?.({ identity, message, text, replied: true });
+    if (stopping || stopped) {
+      // stop() 之后不再开新回复：这条什么都不发，按已处理提交。
+      return { handled: true, sent: 0, reason: trigger, aborted: true };
+    }
     if (batchMode) {
       batches.add(key, pending);
-      return { handled: true, sent: 0, reason: trigger };
+      return { handled: true, sent: 0, reason: trigger, deferred: true };
     }
-    const sent = await answerPending([pending]);
+    const sent = await track(answerPending([pending]));
     return { handled: true, sent, reason: trigger };
   }
 
@@ -411,27 +510,52 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     let handled = false;
     let sent = 0;
     let reason: TelegramUpdateResult['reason'];
+    let deferred = false;
+    let aborted = false;
+    inFlightUpdateIds.add(update.update_id);
     try {
       if (!isIgnoredUpdate(update)) {
-        const result = await handleMessage(update.message ?? update.channel_post!);
+        const result = await handleMessage(update.message ?? update.channel_post!, [update.update_id]);
         handled = result.handled;
         sent = result.sent;
         reason = result.reason;
+        deferred = result.deferred === true;
+        aborted = result.aborted === true;
       }
       if (!handled) deps.state.bump('ignored');
     } catch (error) {
+      inFlightUpdateIds.delete(update.update_id);
       deps.state.bump('errors');
       deps.logger?.warn?.('Telegram 处理消息失败：', error);
       throw error;
     }
-    // 处理完才提交：先 remember，再推进 offset（至少一次）；失败的 update 留给下次 getUpdates 重投。
-    deps.state.remember(key);
-    if (update.update_id + 1 > deps.state.data.offset) deps.state.setOffset(update.update_id + 1);
-    deps.state.save();
+    if (aborted) {
+      inFlightUpdateIds.delete(update.update_id);
+      // stop() 后到达的消息：直接提交，不回复。
+      commitUpdate(update.update_id);
+      return { handled, duplicate: false, sent, ...(reason === undefined ? {} : { reason }) };
+    }
+    if (deferred) {
+      // 放进 batch 了：改由 pendingBatchIds 记「未提交」（offset 不能越过它），inFlight 里撤掉；
+      // 等整批回复完成后由 flush 里的 releaseIds 一起 remember + 推进 offset。
+      pendingBatchIds.add(update.update_id);
+      inFlightUpdateIds.delete(update.update_id);
+      return { handled, duplicate: false, sent, ...(reason === undefined ? {} : { reason }) };
+    }
+    // 处理完才提交：先 remember，再推进 offset（按高水位，不越过仍在攒批/处理中的）；失败的 update 留给下次 getUpdates 重投。
+    inFlightUpdateIds.delete(update.update_id);
+    commitUpdate(update.update_id);
     return { handled, duplicate: false, sent, ...(reason === undefined ? {} : { reason }) };
   }
 
-  async function pollOnce(options: { timeout?: number; limit?: number } = {}): Promise<TelegramPollSummary> {
+  let pollDrains: Promise<unknown> = Promise.resolve();
+  function pollOnce(options: { timeout?: number; limit?: number } = {}): Promise<TelegramPollSummary> {
+    const result = pollNow(options);
+    pollDrains = pollDrains.then(() => result).catch(() => undefined);
+    return result;
+  }
+
+  async function pollNow(options: { timeout?: number; limit?: number } = {}): Promise<TelegramPollSummary> {
     const summary: TelegramPollSummary = { fetched: 0, handled: 0, duplicates: 0, ignored: 0, sent: 0, errors: [] };
     if (stopped) return summary;
     let updates: TelegramUpdate[];
@@ -452,7 +576,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     }
     summary.fetched = updates.length;
     for (const update of updates) {
-      if (stopped) break;
+      if (stopped || stopping) break;
       try {
         const result = await handleUpdate(update);
         if (result.duplicate) summary.duplicates += 1;
@@ -469,11 +593,42 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     return summary;
   }
 
+  /** 正在 answerPending 里（含已发出 sendMessage 等回包的）回答：stop 要等它们结束。 */
+  const inFlight = new Set<Promise<unknown>>();
+  function track<T>(promise: Promise<T>): Promise<T> {
+    const marked = promise.then(() => undefined, () => undefined);
+    inFlight.add(promise);
+    void marked.finally(() => inFlight.delete(promise));
+    return promise;
+  }
+  /** stop 收尾：等正在跑的 pollOnce、正在收尾的 batch、正在跑的 answerPending。 */
+  async function drainAll(): Promise<void> {
+    await pollDrains;
+    // 攒批已由 stop() 调用 batches.flushAll() 放进 batchDrains 并启动了 answerPending。
+    let last: Promise<unknown>;
+    do {
+      last = batchDrains;
+      await last;
+    } while (last !== batchDrains);
+    await Promise.all([...inFlight].map(p => p.catch(() => undefined)));
+  }
+
   return {
     pollOnce,
     handleUpdate,
     getBot,
-    stop() { stopped = true; batches.clear(); contexts.clear(); },
+    stop() {
+      // 先 flush 攒批中的消息（交给 answerPending 开始回答），再把 stopping 置真：新消息此后不再进入。
+      // 已经在等气泡间隔/重试的步骤被 wakeAllWaits 打断（不再发后面的气泡）；已经发出的 sendMessage
+      // 请求不打断，等它们回来（最多 STOP_DRAIN_MS，再往后不再等）。
+      batches.flushAll();
+      stopping = true;
+      wakeAllWaits();
+      let timer: unknown;
+      const timeout = new Promise<void>(resolve => { timer = waitTimers.set(() => resolve(), STOP_DRAIN_MS); });
+      const done = () => { waitTimers.clear(timer); stopped = true; contexts.clear(); };
+      return Promise.race([drainAll().then(done, done), timeout.then(done)]);
+    },
     get stopped() { return stopped; },
     get fault() { return fault; },
   };

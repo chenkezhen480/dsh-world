@@ -47,7 +47,7 @@ export interface TelegramModuleDeps {
   worldId?: string;
   timeZone?: string;
   host: LifeHost;
-  store: Pick<ArchiveStore, 'channelSession' | 'bindChannelSession' | 'channelKey' | 'readPage' | 'readTurn'>;
+  store: Pick<ArchiveStore, 'channelSession' | 'bindChannelSession' | 'channelKey' | 'readPage' | 'readTurn'> & Partial<Pick<ArchiveStore, 'readChannelPage'>>;
   roomDir: string;
   roomTitle: string;
   agentPreset: string;
@@ -224,7 +224,10 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
     const seen = new Set<string>();
     let before: ArchiveCursor | undefined;
     for (let pages = 0; pages < 40 && rows.length < limit; pages++) {
-      const page = await deps.store.readPage({ limit: 200, ...(before === undefined ? {} : { before }) });
+      // 存档支持按渠道分页时只扫 telegram 的记录，避免别的渠道挤掉更早的 Telegram 消息；老存档退回全量扫。
+      const page = deps.store.readChannelPage
+        ? await deps.store.readChannelPage('telegram', { limit: 200, ...(before === undefined ? {} : { before }) })
+        : await deps.store.readPage({ limit: 200, ...(before === undefined ? {} : { before }) });
       for (const record of page.records) {
         if (record.channel !== 'telegram' || record.conversationId !== targetId || (record.conversationType ?? 'private') !== kind) continue;
         const turn = await deps.store.readTurn(record.turnId, -1, 200);
@@ -258,14 +261,17 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
     }
   }
 
-  /** 把 telegram_send 主动发出的话写入统一的渠道出站记录，进入归档与近期记忆块。 */
-  async function recordOutgoing(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean, context: ToolRunContext): Promise<void> {
-    if (!context.deferContext || !line) return;
-    let accountId: string;
-    try {
-      accountId = String((await line.getBot()).id);
-    } catch {
-      return;
+  /** 组装一条统一渠道出站记录（identity / delivery / note）；拿不到 bot 身份时用占位账号。 */
+  async function outgoingRecord(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean): Promise<ReturnType<typeof channelOutgoingMessage>> {
+    let accountId = bot === undefined ? undefined : String(bot.id);
+    if (accountId === undefined) {
+      try {
+        bot = await line!.getBot();
+        accountId = String(bot.id);
+      } catch (error) {
+        deps.logger.warn('Telegram 出站记录拿不到 bot 身份，改用占位账号：', error);
+        accountId = '0';
+      }
     }
     const conversationName = presence.chatName(kind, targetId);
     const identity = speakerIdentity({
@@ -277,13 +283,19 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       ? { status: 'sent' as const, confirmed: 1, total: 1 }
       : { status: 'uncertain' as const, confirmed: 0, total: 1 };
     const target = chatLabel('telegram', kind, conversationName ?? targetId, channels);
-    context.deferContext(channelOutgoingMessage({
+    return channelOutgoingMessage({
       worldId: deps.worldId,
       identity,
       messages: [{ type: 'text', text }],
       delivery,
       note: confirmed ? `（已发往${target}。）` : `（发往${target}的结果尚未确认，请勿盲目重发。）`,
-    }));
+    });
+  }
+
+  /** 把 telegram_send 主动发出的话写入统一的渠道出站记录，进入归档与近期记忆块。 */
+  async function recordOutgoing(kind: 'group' | 'private', targetId: string, text: string, confirmed: boolean, context: ToolRunContext): Promise<void> {
+    if (!context?.deferContext || !line) return;
+    context.deferContext(await outgoingRecord(kind, targetId, text, confirmed));
   }
 
   async function chatAdmins(groupId: string): Promise<TelegramChatAdmin[]> {
@@ -315,6 +327,9 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   }
 
   function replyTargetOf(agent: Agent): string | undefined {
+    // Home sessions have no channelKey: rely on the in-flight reply target recorded by home.ts.
+    const active = home.replyTarget(agent);
+    if (active !== undefined) return active;
     const key = deps.store.channelKey(agent.id);
     if (!key) return undefined;
     try {
@@ -399,7 +414,10 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       if (!api) return;
       const owner = config.ownerTelegramId;
       void (async () => {
-        for (const bubble of splitReplyBubbles(turn.said)) await api!.sendMessage({ chat_id: owner, text: bubble });
+        const bubbles = splitReplyBubbles(turn.said);
+        for (const bubble of bubbles) await api!.sendMessage({ chat_id: owner, text: bubble });
+        // 和 qq-native 的 forwardOwn 一样不记 dsh-world-channel-outgoing：这里没有工具结果可挂 deferContext，
+        // 排程回合的原话本来就在家会话里，不重复落一条出站记录。
       })().catch(error => deps.logger.warn('她自己的话没能推给 Telegram owner：', error));
     });
   }
@@ -491,14 +509,18 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   function stop(): void {
     if (stopped) return;
     stopped = true;
-    if (running) {
-      line?.stop();
-      running = false;
-    }
+    // 先同步卸下工具（agent 立即拿不到 telegram_* 工具）、听会话和事件；
+    // 回复收尾（攒批中的消息回完、在途气泡发完）在后台继续由 line.stop() 完成。
     for (const dispose of disposers.splice(0)) dispose();
     for (const agent of [...attached.keys()]) detach(agent);
     void home.stop();
     sessions.stop();
+    if (running) {
+      running = false;
+      void line?.stop();
+      return;
+    }
+    void line?.stop();
   }
 
   function status(): TelegramModuleStatus {
