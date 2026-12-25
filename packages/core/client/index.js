@@ -991,8 +991,8 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
         post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
       }
-      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.3.0'
-      var adapterDim = Number((cfc.dream && cfc.dream.adapterDim) || 196)
+      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.4.0'
+      var adapterDim = Number((cfc.dream && cfc.dream.adapterDim) || 276)
       function resetDream() {
         setConfirmResetDream(false); setBusy(true); setDreamMsg('')
         post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 ' + weightsRev + ' 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
