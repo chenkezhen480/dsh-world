@@ -11,7 +11,10 @@ import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
+import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
+
+const expectedHiddenDim = (JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8')) as { hidden_dim: number }).hidden_dim;
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Shanghai' };
 const content = (text: string) => [{ type: 'text' as const, text }];
@@ -150,7 +153,7 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   const st = JSON.parse(rawState);
   assert.equal(st.checkpoint.afterEvent.reply_expectation, undefined, 'v4.3 folds expectation into unified expression_urge');
   assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince display timestamp');
-  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 32, true);
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === expectedHiddenDim, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
 });
@@ -278,7 +281,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
   assert.equal(st.checkpoint.anchor.unansweredHookActive, false, 'alarm self-talk must never create unanswered hook');
   assert.equal(st.waitingSince, undefined, 'alarm self-talk must never set waitingSince');
   assert.equal(st.checkpoint.recentThoughts, undefined, 'alarm innerVoice must not pollute recentThoughts');
-  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 32, true);
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === expectedHiddenDim, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
 });

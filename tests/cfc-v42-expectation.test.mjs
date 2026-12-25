@@ -27,7 +27,7 @@ function runPython(args) {
 }
 
 test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5 across all 5 outputs', (t) => {
-  assert.equal(VA_CFC_WEIGHTS_REVISION, 'v4.3.0');
+  assert.equal(VA_CFC_WEIGHTS_REVISION, 'v4.4.2');
   if (!existsSync(v42WeightsPath)) { t.skip('sibling VA-CFC v4.2 weights not present'); return; }
   const weights = JSON.parse(readFileSync(v42WeightsPath, 'utf8'));
   assert.equal(weights.version, 'va_cfc_v4_2_learned_expectation');

@@ -47,7 +47,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const { mkdirSync, writeFileSync } = await import('node:fs');
   mkdirSync(join(worldDir, 'cfc'));
-  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createCfcSdk, resolveCfcWeightFile } = await import('dsh-world-core/internal/cfc/sdk');
   const { engine, weightsId } = createCfcSdk();
   const ts = '2026-12-14T15:00:00+08:00';
   engine.onEvent({ ts, type: 'self_emotional_hook' });
@@ -86,7 +86,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
 test('room restart accepts an exact persisted visible proof, ignores uncertain receipts and does not redispatch', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-recover-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
-  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createCfcSdk, resolveCfcWeightFile } = await import('dsh-world-core/internal/cfc/sdk');
   const { createCfcDeliveryLedger } = await import('dsh-world-core/internal/cfc/delivery');
   const { contentDigest } = await import('dsh-world-core/internal/cfc/nativeChat');
   const { roomDeliveryProof } = await import('dsh-world-core/internal/cfc/roomProof');
@@ -129,7 +129,7 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-migrate-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const { mkdirSync, writeFileSync } = await import('node:fs');
-  const { createCfcSdk } = await import('dsh-world-core/internal/cfc/sdk');
+  const { createCfcSdk, resolveCfcWeightFile } = await import('dsh-world-core/internal/cfc/sdk');
   const { weightsId } = createCfcSdk();
   mkdirSync(join(worldDir, 'cfc'));
   const file = join(worldDir, 'cfc', 'state.json');
@@ -188,7 +188,8 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   const migrated = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(migrated.weightsId, weightsId);
   assert.equal(migrated.checkpoint.weightsId, weightsId);
-  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === 32, true);
+  const expectedHiddenDim = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8')).hidden_dim;
+  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === expectedHiddenDim, true);
   assert.equal(migrated.checkpoint.anchor.lastEventTs, '2026-12-17T10:15:00+08:00');
   assert.deepEqual(migrated.checkpoint.anchor.deliveredClueIds, ['clue-old']);
   assert.deepEqual(migrated.checkpoint.anchor.reflectedRefs, ['ref-old']);

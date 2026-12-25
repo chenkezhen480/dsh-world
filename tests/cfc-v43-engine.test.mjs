@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isV43Weights, VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
+import { isV43Weights, isV44Weights, VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 import { tryResolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 
-const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_3', 'state.py')));
+const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_4', 'state.py')) || existsSync(resolve(d, 'v4_3', 'state.py')));
 
 function resolveV43EnginePath() {
   const fromSdk = tryResolveCfcWeightFile('engine');
@@ -17,10 +17,12 @@ function resolveV43EnginePath() {
     } catch { /* fall through */ }
   }
   if (vaCfcRoot) {
-    const sibling = resolve(vaCfcRoot, 'v4_3', 'weights', 'va_cfc_v4_3_weights.json');
-    if (existsSync(sibling)) {
-      const parsed = JSON.parse(readFileSync(sibling, 'utf8'));
-      if (isV43Weights(parsed)) return { path: sibling, weights: parsed };
+    for (const rel of [['v4_4', 'weights', 'va_cfc_v4_4_weights.json'], ['v4_3', 'weights', 'va_cfc_v4_3_weights.json']]) {
+      const sibling = resolve(vaCfcRoot, ...rel);
+      if (existsSync(sibling)) {
+        const parsed = JSON.parse(readFileSync(sibling, 'utf8'));
+        if (isV43Weights(parsed)) return { path: sibling, weights: parsed };
+      }
     }
   }
   return undefined;
@@ -58,7 +60,18 @@ describe('VA-CfC v4.3 TypeScript engine parity, unified expression, and migratio
     assert.notEqual(tsProbe.action, 'followup');
 
     if (!vaCfcRoot) return;
-    const pyCode = `
+    const isV44 = isV44Weights(weights);
+    const pyCode = isV44
+      ? `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from v4_4.state import VACfCEngineV44
+eng = VACfCEngineV44(sys.argv[2])
+for ev in json.loads(sys.argv[3]):
+    eng.on_event(ev)
+print(json.dumps(eng.probe('2026-12-25T11:45:00+08:00')))
+`
+      : `
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from v4_3.state import VACfCEngineV43
@@ -157,5 +170,41 @@ print(json.dumps(eng.probe('2026-12-25T11:45:00+08:00')))
       if (p.action === 'expression' && p.clue_id === null) { fired = true; break; }
     }
     assert.equal(fired, true, 'solo high-reach schedule_reminder must not be suppressed by a prior revoked reflection');
+  });
+
+  it('v4.4 Jump-Flow: stays responsive after 60m silence, recovers after expression_sent, and drops sharply on 30s rapid crisis', (t) => {
+    const found = resolveV43EnginePath();
+    if (!found) { t.skip('VA-CfC v4.3+ engine weights not present'); return; }
+    const eng = new VACfCEngineV3TS(found.weights, undefined, undefined, 'Asia/Shanghai');
+    assert.equal(eng.isV44(), isV44Weights(found.weights));
+    eng.onEvent({ ts: '2026-12-25T19:00:00+08:00', type: 'calm_chat_closed', pulse_v: 0.15, pulse_a: 0.0, reach_impulse: 0.0 });
+    let lastTs = '';
+    for (let s = 0; s < 15; s++) {
+      lastTs = new Date(Date.parse('2026-12-25T20:00:00+08:00') + s * 30_000).toISOString();
+      eng.onEvent({ ts: lastTs, type: 'partner_reply', pulse_v: 0.45, pulse_a: 0.18, reach_impulse: 0.65 });
+    }
+    const afterLong = eng.probe(lastTs);
+    assert.ok(afterLong.valence >= 0.35, `expected V >= 0.35 after 60m silence + 15 happy turns, got ${afterLong.valence}`);
+    assert.ok(afterLong.arousal >= 0.12, `expected A >= 0.12 after 60m silence + 15 happy turns, got ${afterLong.arousal}`);
+
+    // Rapid 30-second crisis shock from warm state must drop deeply (Jump-Flow)
+    for (let s = 1; s <= 3; s++) {
+      lastTs = new Date(Date.parse('2026-12-25T20:07:00+08:00') + s * 30_000).toISOString();
+      eng.onEvent({ ts: lastTs, type: 'partner_reply', pulse_v: -0.45, pulse_a: 0.40, reach_impulse: 1.0 });
+    }
+    const afterShock = eng.probe(lastTs);
+    assert.ok(afterShock.valence <= -0.28, `expected V <= -0.28 after 3x 30s crisis shock, got ${afterShock.valence}`);
+    assert.ok(afterShock.arousal >= 0.30, `expected A >= 0.30 after 3x 30s crisis shock, got ${afterShock.arousal}`);
+
+    const engEx = new VACfCEngineV3TS(found.weights, undefined, undefined, 'Asia/Shanghai');
+    engEx.onEvent({ ts: '2026-12-25T19:00:00+08:00', type: 'partner_reply', pulse_v: 0.22, pulse_a: 0.18, reach_impulse: 0.65 });
+    engEx.onEvent({ ts: '2026-12-25T19:25:00+08:00', type: 'expression_sent', pulse_v: -0.22, pulse_a: 0.18, reach_impulse: 0.65 });
+    for (let s = 0; s < 5; s++) {
+      lastTs = new Date(Date.parse('2026-12-25T19:25:30+08:00') + s * 30_000).toISOString();
+      engEx.onEvent({ ts: lastTs, type: 'partner_reply', pulse_v: 0.45, pulse_a: 0.18, reach_impulse: 0.65 });
+    }
+    const afterEx = engEx.probe(lastTs);
+    assert.ok(afterEx.valence >= 0.35, `expected V >= 0.35 after expression_sent + 5 happy turns, got ${afterEx.valence}`);
+    assert.ok(afterEx.arousal >= 0.10, `expected A >= 0.10 after expression_sent + 5 happy turns, got ${afterEx.arousal}`);
   });
 });

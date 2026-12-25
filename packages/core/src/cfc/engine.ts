@@ -24,9 +24,13 @@ export interface VACfCWeightsV3 {
   weights: Record<string, number[] | number[][]>;
 }
 
+export function isV44Weights(w: VACfCWeightsV3): boolean {
+  return typeof w.version === 'string' && w.version.startsWith('va_cfc_v4_4');
+}
+
 export function isV43Weights(w: VACfCWeightsV3): boolean {
   if (w.weights['expect_head.0.weight']) return false;
-  if (typeof w.version === 'string' && w.version.startsWith('va_cfc_v4_3')) return true;
+  if (typeof w.version === 'string' && (w.version.startsWith('va_cfc_v4_3') || w.version.startsWith('va_cfc_v4_4'))) return true;
   const uh0 = w.weights['urge_head.0.weight'];
   return Array.isArray(uh0) && Array.isArray(uh0[0]) && uh0[0].length === w.hidden_dim + 5;
 }
@@ -224,6 +228,7 @@ export class VACfCEngineV3TS {
   private w: Record<string, any>;
   private readonly hasExpectHead: boolean;
   private readonly v43: boolean;
+  private readonly jumpFlow: boolean;
   private readonly factoryBiases: readonly [number, number, number, number];
 
   private h: number[] | null = null;
@@ -252,8 +257,13 @@ export class VACfCEngineV3TS {
     this.w = weightsJson.weights;
     this.hasExpectHead = Boolean(this.w['expect_head.0.weight']);
     this.v43 = isV43Weights(weightsJson);
+    this.jumpFlow = isV44Weights(weightsJson);
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
     this.factoryBiases = [a[0], a[1], u[0], u[1]];
+  }
+
+  isV44(): boolean {
+    return this.jumpFlow;
   }
 
   isV43(): boolean {
@@ -533,6 +543,9 @@ export class VACfCEngineV3TS {
     this.partnerRepliedSinceEvent = false;
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(event.ts, this.timeZone);
     const rawDt = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.25;
+    const preFlow = this.jumpFlow && this.lastEventTs !== null && rawDt > 0
+      ? this.thoughtContext(curMs)
+      : undefined;
     const dtHours = this.v43 ? Math.max(1.0 / 60.0, rawDt) : Math.max(0.25, rawDt);
     let pv = event.pulse_v ?? 0.0;
     let pa = event.pulse_a ?? 0.0;
@@ -666,6 +679,22 @@ export class VACfCEngineV3TS {
     const slot6 = this.v43 ? isSoloOrGroup
       : (!this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive ? 1.0 : 0.0);
     const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isExpr, isRefl, slot6, hasThought ? 1.0 : 0.0, ctxV, ctxU);
+    if (this.jumpFlow) {
+      let hCur = this.h;
+      if (preFlow) {
+        const flowFeat = this.rawFeat(
+          hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+          preFlow.hasThought ? 1.0 : 0.0, preFlow.ctxV, preFlow.ctxU
+        );
+        hCur = this.stepNet(flowFeat, hCur, rawDt).hNext;
+      }
+      if (event.type !== 'alarm_started' && event.type !== 'alarm_ended') {
+        hCur = this.stepNet(feat, hCur, 1.0).hNext;
+      }
+      this.h = hCur;
+      if (hCur !== null) this.lastEventTs = event.ts;
+      return;
+    }
     const { hNext } = this.stepNet(feat, this.h, dtHours);
     this.h = hNext;
     this.lastEventTs = event.ts;
