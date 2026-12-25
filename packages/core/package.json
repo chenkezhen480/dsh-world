@@ -1,6 +1,6 @@
 {
   "name": "dsh-world-core",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Standalone digital-life core for DSH: cross-session memory with incremental delta sync, layered persona & world prompt, plan-next life routines, album, tool-free compaction, and VA-CfC affect engine",
   "license": "MIT",
   "publishConfig": {
