@@ -183,5 +183,7 @@ export interface ConversationTurn {
 }
 export interface ArchiveReader {
   readPage(query: PageQuery): Promise<RecordPage>;
+  /** Optional channel-filtered paging; falls back to readPage when absent. */
+  readChannelPage?(channel: string, query: PageQuery): Promise<RecordPage>;
   readTurn(turnId: string, afterSeq?: number, limit?: number): Promise<ConversationRecord[]>;
 }

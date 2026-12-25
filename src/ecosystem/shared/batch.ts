@@ -40,6 +40,8 @@ export function createBatcher<T>(options: { quietMs(): number; maxMs?: number; s
     },
     /** Conversations with words still gathering. */
     get size() { return open.size; },
+    /** Finalize every open batch now (used by stop so pending items are not silently dropped). */
+    flushAll(): void { for (const key of [...open.keys()]) { const batch = open.get(key); if (batch) { clearTimeout(batch.timer); finish(key, batch); } } },
     clear(): void { for (const batch of open.values()) clearTimeout(batch.timer); open.clear(); },
   };
 }
