@@ -100,6 +100,7 @@ test('M5b textline：batchQuietMs 把同一会话几句攒成一轮（合并正�
   assert.equal(h.replies[0]!.text, '第一句\n第二句');
   assert.equal(h.replies[0]!.message.message_id, 12);
   assert.equal(h.fake.requestsFor('sendMessage').length, 1);
+  await waitFor(() => h.state.data.counters.received === 2, 'batch received counter updated');
   assert.equal(h.state.data.counters.received, 2);
 });
 
