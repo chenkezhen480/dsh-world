@@ -8,10 +8,10 @@ import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 import { createCfcSdk, compatibleLegacyWeightsIds, OFFICIAL_V4_LEGACY_COMBINED_SHA256, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 import { VA_CFC_WEIGHTS_REVISION } from 'dsh-world-core/internal/cfc/weights';
 
-const weightsPath = resolveCfcWeightFile('engine');
 const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_2', 'state.py')))
   ?? [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(existsSync)
   ?? resolve('..', 'va-cfc');
+const v42WeightsPath = resolve(vaCfcRoot, 'v4_2', 'weights', 'va_cfc_v4_2_weights.json');
 const v41WeightsPath = resolve(vaCfcRoot, 'v4_1', 'weights', 'va_cfc_v4_weights.json');
 
 function runPython(args) {
@@ -26,9 +26,10 @@ function runPython(args) {
   throw new Error('python3/python executable not found');
 }
 
-test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5 across all 5 outputs', () => {
-  assert.equal(VA_CFC_WEIGHTS_REVISION, 'v4.2.0');
-  const weights = JSON.parse(readFileSync(weightsPath, 'utf8'));
+test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5 across all 5 outputs', (t) => {
+  assert.equal(VA_CFC_WEIGHTS_REVISION, 'v4.3.0');
+  if (!existsSync(v42WeightsPath)) { t.skip('sibling VA-CFC v4.2 weights not present'); return; }
+  const weights = JSON.parse(readFileSync(v42WeightsPath, 'utf8'));
   assert.equal(weights.version, 'va_cfc_v4_2_learned_expectation');
   assert.ok(weights.weights['expect_head.0.weight'], 'v4.2 weights must contain expect_head');
 
@@ -59,7 +60,7 @@ test('VA-CfC v4.2 TypeScript engine matches PurePythonVACfCEngineV42 within 1e-5
 import json, sys
 sys.path.insert(0, r'${vaCfcRoot.replace(/\\/g, '\\\\')}')
 from v4_2.state import PurePythonVACfCEngineV42
-eng = PurePythonVACfCEngineV42(r'${weightsPath.replace(/\\/g, '\\\\')}')
+eng = PurePythonVACfCEngineV42(r'${v42WeightsPath.replace(/\\/g, '\\\\')}')
 out = []
 for ev in json.loads(sys.argv[1]):
     if ev['type'] == 'probe':
@@ -80,8 +81,10 @@ print(json.dumps(out))
   }
 });
 
-test('VA-CfC v4.2 enforces 4-tier expectation ordering, free agency after partner_declared_busy, and 48h natural backoff', () => {
-  const { createEngine } = createCfcSdk();
+test('VA-CfC v4.2 enforces 4-tier expectation ordering, free agency after partner_declared_busy, and 48h natural backoff', (t) => {
+  if (!existsSync(v42WeightsPath)) { t.skip('sibling VA-CFC v4.2 weights not present'); return; }
+  const v42Weights = JSON.parse(readFileSync(v42WeightsPath, 'utf8'));
+  const createEngine = (sleep) => new VACfCEngineV3TS(v42Weights, sleep);
 
   // 4-tier monotonicity on identical VA pulse
   const tiers = [0.0, 0.30, 0.65, 1.0].map((ep) => {
@@ -107,7 +110,7 @@ test('VA-CfC v4.2 enforces 4-tier expectation ordering, free agency after partne
   assert.equal(lateRefl.action, 'reflection');
 
   // 48h unanswered closed-loop backoff even when LLM keeps setting expect_reply=0.65
-  const loop = createCfcSdk(['23:00', '07:30']).engine;
+  const loop = createEngine(['23:00', '07:30']);
   const startMs = Date.parse('2026-12-17T08:00:00+08:00');
   loop.onEvent({ ts: '2026-12-17T08:00:00+08:00', type: 'self_emotional_hook', pulse_v: -0.22, pulse_a: 0.55, expect_reply: 1.0 });
   let followups = 0;
@@ -220,10 +223,10 @@ test('Review Fix #1: pre-split v4.1.0 combined SHA is NOT losslessly compatible 
   assert.notDeepEqual(saved.anchor.h, new Array(24).fill(0.25), 'incompatible v4.1 hidden state must be reconstructed');
 });
 
-test('Review Fix #2: stale reflection_ts is omitted when v4.2 falls through to free expression', () => {
+test('Review Fix #2: stale reflection_ts is omitted when falling through to free expression', () => {
   const { engine } = createCfcSdk();
   const reflTs = '2026-12-24T15:00:00+08:00';
-  engine.onEvent({ ts: '2026-12-24T12:00:00+08:00', type: 'partner_reply' });
+  engine.onEvent({ ts: '2026-12-24T14:40:00+08:00', type: 'self_emotional_hook' });
   engine.onEvent({ ts: reflTs, type: 'reflected', pulse_v: 0.4, pulse_a: 0.3, clue_id: 'mem-1', clue_urgency: 0.72 });
   // Force low expression threshold so free expression triggers even when the thought was already expressed or revoked
   engine.setThresholds({ expression: 0.05 });

@@ -1,3 +1,5 @@
+import type { ChannelRegistry } from './channelRegistry.ts';
+
 export interface SpeakerIdentity {
   channel: string;
   accountId: string;
@@ -37,10 +39,10 @@ export function conversationKey(identity: SpeakerIdentity): string {
   return JSON.stringify([identity.channel, identity.accountId, identity.conversationType ?? 'private', identity.conversationId]);
 }
 
-export const appName = (channel: string) => channel === 'wechat' ? '微信' : channel === 'qq' || channel === 'qq-bridge' ? 'QQ' : channel;
+export const appName = (channel: string, channels?: ChannelRegistry) => channels?.label(channel) ?? channel;
 /** A chat as she reads it: 微信「Ken」, 微信群「一家人」, QQ群「…」. */
-export function chatLabel(channel: string, conversationType: SpeakerIdentity['conversationType'], name: string): string {
-  return `${appName(channel)}${conversationType === 'group' ? '群' : ''}「${name}」`;
+export function chatLabel(channel: string, conversationType: SpeakerIdentity['conversationType'], name: string, channels?: ChannelRegistry): string {
+  return `${appName(channel, channels)}${conversationType === 'group' ? '群' : ''}「${name}」`;
 }
 /** The chat's own name, or for a private chat the person it is with. */
 export const chatName = (identity: Pick<SpeakerIdentity, 'conversationName' | 'conversationType' | 'speakerName'>) =>
@@ -50,9 +52,9 @@ export const chatName = (identity: Pick<SpeakerIdentity, 'conversationName' | 'c
  * Opens every channel message she receives: which chat, who in a group, and the chatId her send tools take. Kept to
  * one short line because it stays in her context with every message; the full identity rides on the message source.
  */
-export function identityPrefix(identity: SpeakerIdentity): string {
+export function identityPrefix(identity: SpeakerIdentity, channels?: ChannelRegistry): string {
   const speaker = identity.conversationType === 'group' ? ` ${identity.speakerName ?? identity.speakerId} 说` : '';
-  return `【${chatLabel(identity.channel, identity.conversationType, chatName(identity) ?? identity.conversationId)}${speaker}，chatId ${identity.conversationId}】\n`;
+  return `【${chatLabel(identity.channel, identity.conversationType, chatName(identity) ?? identity.conversationId, channels)}${speaker}，chatId ${identity.conversationId}】\n`;
 }
 /** Channel messages from 0.7.0 and earlier opened with the whole identity; an upgraded log may still hold some. */
 export const legacyIdentityPrefix = (identity: SpeakerIdentity) => `【消息来源 ${JSON.stringify(identity)}】\n`;

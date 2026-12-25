@@ -1,6 +1,7 @@
 import type { OutletConfig } from './outlets.ts';
 import type { SessionHeader } from '@deepseek-ai/dsh-session';
 import type { SpeakerIdentity } from './channelIdentity.ts';
+import type { ChannelRegistry } from './channelRegistry.ts';
 import type { MemoryArchiveScope } from './archiveSelection.ts';
 
 export interface WorldConfig {
@@ -112,6 +113,23 @@ export interface WorldConfig {
     /** Legacy balcony settings, read only during migration. */
     bridge?: { port?: number; token?: string; title?: string; contextMessages?: number };
   };
+  /** Telegram: getUpdates long polling straight to the Bot API (v6 §5). `enabled` is the allow layer; the console's runtime switch is `telegramEnabled` in world.json. */
+  telegram?: {
+    enabled?: boolean;
+    botToken?: string;
+    allowUsers?: string[];
+    ownerTelegramId?: string;
+    allowGroups?: string[];
+    autoReply?: boolean;
+    forwardOwn?: boolean;
+    contextMessages?: number;
+    batchQuietMs?: number;
+    groupTrigger?: 'mention' | 'all';
+    groupTriggers?: Record<string, 'mention' | 'all'>;
+    groupKeywords?: string[];
+    mutedUntil?: string;
+    bindHomeSession?: 'owner' | 'all' | 'none' | '';
+  };
   /** Run the Windows adapter for as long as the WeChat module runs; naming both parameters here is the standing permission for it to send (`--allow-send`). */
   wechatAdapter?: { python?: string; config?: string };
   /** Names besides this machine the console and the bridge answer to (a LAN address or domain behind a reverse proxy). */
@@ -142,6 +160,7 @@ export interface ArchiveScope {
   inheritedEventCount: number;
   turn: number;
   reviewOnlyTurn?: boolean;
+  channels?: ChannelRegistry;
 }
 export interface ArchiveCursor {
   date: string;

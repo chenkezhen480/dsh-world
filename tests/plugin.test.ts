@@ -1625,7 +1625,7 @@ test('WeChat and QQ can be switched on without channel configuration', async t =
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
   const desktopRow = { ...row(limits.desktop), ...(!limits.desktop && !foregroundSupported() ? { foregroundAvailable: false } : {}) };
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, telegram: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 200);
   const worldSettings = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
   assert.equal(worldSettings.wechatEnabled, true);
@@ -2227,11 +2227,11 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
     const prompt = textOf(request);
     if (prompt.includes('JSON Schema:') && prompt.includes('innerVoice')) {
       assert.equal(request.tools?.length ?? 0, 0);
-      if (prompt.includes('expectLevel') || prompt.includes('expectsReply')) {
+      if (prompt.includes('本轮对方说')) {
         chatPrivateCalls++;
-        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, vLevel: 0, aLevel: 0, expectLevel: 2 }));
+        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, reachLevel: 2, vLevel: 0, aLevel: 0 }));
       } else {
-        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。', vLevel: 0, aLevel: 0 }));
+        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。', reachLevel: 0, vLevel: 0, aLevel: 0 }));
       }
       return;
     }
@@ -2270,7 +2270,7 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
   const state = JSON.parse(rawState);
   assert.equal(state.pending.length, 0);
   assert.ok(state.waitingSince);
-  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
+  assert.equal(state.checkpoint.afterEvent.reply_expectation, undefined);
   assert.ok(!rawState.includes(privateMarker));
   assert.ok(!JSON.stringify(home.session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(home.session.seq))).includes(privateMarker));
 });

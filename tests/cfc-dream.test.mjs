@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCfcDream, trainDream } from 'dsh-world-core/internal/cfc/dream';
+import { adapterDimFor } from 'dsh-world-core/internal/cfc/dreamAdapter';
 import { factoryWeights } from 'dsh-world-core/internal/cfc/dreamTrainer';
 import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 
@@ -104,4 +105,45 @@ test('engine readout hot restore does not change hidden state, flags, or other w
   assert.deepEqual(second.probe(origin),base);
   first.setDreamBiases();
   assert.deepEqual(first.probe(origin),base);
+});
+
+test('dream status filters mismatched-dim experiences, reports dynamic adapterDim, and tick prunes stale mismatched pending entries', async () => {
+  const base = factoryWeights();
+  const wrongDim = base.hidden_dim === 24 ? 32 : 24;
+  const staleAnchor = { ...anchor, h: new Array(wrongDim).fill(0.05) };
+  let state = {
+    active: null,
+    snapshots: [],
+    pending: [
+      { key: 'legacy-pend-1', origin: { ts: origin, anchor: staleAnchor }, target: { expression: 0.2 } },
+    ],
+    seen: ['legacy-pend-1', 'legacy-exp-1', 'fresh-exp-1'],
+    experiences: [
+      { key: 'legacy-exp-1', recordedAt: origin, source: 'reflection', weight: 1.0, origin: { ts: origin, anchor: staleAnchor }, target: { expression: 0.7 } },
+      { key: 'fresh-exp-1', recordedAt: origin, source: 'reflection', weight: 1.0, origin: { ts: origin, anchor }, target: { expression: 0.7 } },
+    ],
+  };
+  const dream = createCfcDream({
+    worldId: 'world',
+    load: () => state,
+    save: next => { state = structuredClone(next); },
+    idle: () => true,
+    fault: () => assert.fail('unexpected fault'),
+    train: async () => null,
+  });
+
+  const st = dream.status(night);
+  assert.equal(st.experienceCount, 1, 'status.experienceCount must exclude mismatched-dim legacy experiences');
+  assert.equal(st.adapterDim, adapterDimFor(base), 'status.adapterDim must report dynamic adapter dimension');
+
+  // Even when only mismatched-dim pending entries remain (no new compatible experiences), tick prunes them cleanly.
+  state = {
+    ...state,
+    experiences: [state.experiences[0]],
+    lastTrainedExperienceKey: 'fresh-exp-1',
+  };
+  const owner = new AbortController();
+  assert.equal(await dream.tick(owner.signal, night, true), 'skip');
+  assert.deepEqual(state.pending, [], 'tick must prune incompatible-dim pending items from persisted state');
+  assert.deepEqual(state.experiences, [], 'tick must prune incompatible-dim experiences from persisted state');
 });

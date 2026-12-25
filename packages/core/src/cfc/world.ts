@@ -10,7 +10,7 @@ import { createCfcDeliveryLedger, type CfcDeliveryState, type DeliveryRoute, typ
 import { createCfcDream, normalizeDreamState, type DreamState, type DreamStatus, type DreamEvidence, type DreamFeedback } from './dream.ts';
 import { resolveAdapterDelta, validDreamVersion, type DreamVersion } from './dreamTrainer.ts';
 import { validCfcThreshold, type AffectEventV3, type CfcState, type CfcThresholds } from './engine.ts';
-import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type RecentPrivateTurn } from './inlineScorer.ts';
+import { previewContract, observationText, buildObservePromptText, type InlineAffectScorer, type ObserveChannel, type ObserveTurnKind, type RecentPrivateTurn } from './inlineScorer.ts';
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
@@ -21,7 +21,6 @@ import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
-const CHAT_INERTIA_MIN_GAP_MS = 2 * 3_600_000;
 interface RoomWake {
   homeSessionId: string;
   allow(atDispatch: boolean): boolean;
@@ -57,7 +56,10 @@ interface Options {
 type Stored = CfcDeliveryState & { dream?: DreamState };
 type Active = { attempt: Reservation; room: RoomWake };
 export interface OutputObservation extends VoiceSource {
-  kind: 'chat' | 'alarm';
+  kind?: ObserveTurnKind;
+  channel?: ObserveChannel;
+  triggerId?: string;
+  toPartner?: boolean;
   triggerText: string;
   replyText: string;
   recentTurns?: readonly RecentPrivateTurn[];
@@ -65,7 +67,7 @@ export interface OutputObservation extends VoiceSource {
   model?: string;
 }
 
-type PreviewInput = Omit<OutputObservation, 'kind' | 'replyText'> & { signal?: AbortSignal };
+type PreviewInput = Omit<OutputObservation, 'kind' | 'channel' | 'triggerId' | 'toPartner' | 'replyText'> & { signal?: AbortSignal };
 const PREVIEW_TIMEOUT_MS = 10_000;
 
 function readState(file: string): Stored | Checkpoint | undefined {
@@ -109,6 +111,7 @@ export function createWorldCfc(options: Options) {
     }
     let thinking: AbortController | undefined;
     let observing: AbortController | undefined;
+    let observingPriority: 'high' | 'low' | undefined;
     let dreamState = saved && 'dream' in saved ? saved.dream : undefined;
     if (dreamState && typeof dreamState === 'object') {
       const normalized = normalizeDreamState(dreamState);
@@ -135,9 +138,9 @@ export function createWorldCfc(options: Options) {
     const active = new Map<string, Active>();
     const triggerThoughts = new Map<string, string[]>();
     const settlingSent = new Set<string>();
+    const pendingSentTriggers = new Map<string, () => void>();
     let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
-    let lastCrossGapNoticedEventTs: string | undefined;
     const pendingAcks = new Map<string, DeliveryAck>();
     let awaitingProof: ReturnType<ReturnType<typeof createCfcDeliveryLedger>['recover']> = [];
     let lastProofCheck = 0;
@@ -162,7 +165,7 @@ export function createWorldCfc(options: Options) {
           && Date.parse(anchor.activeClueExpiresTs) > Date.parse(at) && !anchor.deliveredClueIds.includes(id) && !!options.clue?.(id);
       },
       authorizeExpression(point) {
-        if (!point.reflection_ts && point.reply_expectation !== undefined) return point.clue_id === null;
+        if (!point.reflection_ts && (engine.isV43() || point.reply_expectation !== undefined)) return point.clue_id === null;
         const thought = ledger.loadCheckpoint()?.anchor.thought;
         return !!thought && thought.ts === point.reflection_ts && thought.ref === point.clue_id &&
           (!thought.ref || !!options.reflection?.()?.excerpt(thought.ref));
@@ -244,6 +247,7 @@ export function createWorldCfc(options: Options) {
       thinking?.abort();
       observing?.abort();
       const controller = observing = new AbortController();
+      observingPriority = 'high';
       const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
         ...(input.signal ? [input.signal] : [])]);
       const revision = ledger.revision();
@@ -287,49 +291,82 @@ export function createWorldCfc(options: Options) {
       } catch {
         if (!owner.aborted && !input.signal?.aborted && !controller.signal.aborted) options.fault('event');
       } finally {
-        if (observing === controller) observing = undefined;
+        if (observing === controller) {
+          observing = undefined;
+          observingPriority = undefined;
+        }
       }
     }
 
     function observeOutput(input: OutputObservation): boolean {
-      const room = scorerActive ? options.reflection?.() : undefined;
-      if (!scorerActive || !room || owner.aborted) {
-        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+      const rawChannel: ObserveChannel = input.triggerId ? 'proactive'
+        : input.channel ?? (input.toPartner ? 'partner'
+          : input.kind === 'proactive' ? 'proactive'
+          : input.kind === 'group' ? 'group'
+          : input.kind === 'alarm' ? 'alarm' : 'partner');
+      // Only a home alarm sending a private DM promotes to partner framing; group turns stay strictly group.
+      const channel: ObserveChannel = rawChannel === 'alarm' && input.toPartner ? 'partner' : rawChannel;
+      const priority: 'high' | 'low' = (channel === 'partner' || channel === 'proactive') ? 'high' : 'low';
+      const triggerId = input.triggerId;
+      const settleFallback = triggerId ? () => { commitTriggerSent(triggerId); } : undefined;
+      if (triggerId && settleFallback) pendingSentTriggers.set(triggerId, settleFallback);
+
+      if (priority === 'low' && observing && observingPriority === 'high') {
         return false;
       }
-      if (room.observeAllowed && !room.observeAllowed()) {
-        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+
+      const room = scorerActive ? options.reflection?.() : undefined;
+      if (!scorerActive || !room || owner.aborted || (room.observeAllowed && !room.observeAllowed())) {
+        if (channel === 'partner') arrivedWaitAnchor = undefined;
+        settleFallback?.();
         return false;
       }
       const trigger = observationText(input.triggerText);
       const reply = observationText(input.replyText);
       if (!reply) {
-        if (input.kind === 'chat') arrivedWaitAnchor = undefined;
+        if (channel === 'partner') arrivedWaitAnchor = undefined;
+        settleFallback?.();
         return false;
       }
       thinking?.abort();
-      observing?.abort();
+      if (observing) {
+        // Flush any previously pending proactive sent trigger synchronously before aborting its observer.
+        for (const [pendingId, flush] of [...pendingSentTriggers]) {
+          if (pendingId !== triggerId) flush();
+        }
+        observing.abort();
+      }
       const controller = new AbortController();
       observing = controller;
+      observingPriority = priority;
       const call = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(45_000)]);
       const revision = ledger.revision();
-      const current = () => !call.aborted && ledger.revision() === revision && !ledger.pending()
+      const current = () => !call.aborted && ledger.revision() === revision
+        && (triggerId ? pendingSentTriggers.has(triggerId) : !ledger.pending())
         && (!room.observeAllowed || room.observeAllowed());
       const nextTs = () => {
         const cur = now();
         const last = ledger.loadCheckpoint()?.anchor.lastEventTs;
         return last && Date.parse(last) > Date.parse(cur) ? last : cur;
       };
+      const observeKind: ObserveTurnKind = channel === 'partner' ? 'chat' : channel;
+      const lifeContext = channel === 'group' ? undefined : room.lifeContext?.();
+      const defaultTrigger = rawChannel === 'alarm' && channel === 'partner' ? '（闹钟醒来后主动发消息）'
+        : channel === 'partner' ? '（无文字）'
+        : channel === 'proactive' ? '（主动唤醒）'
+        : channel === 'group' ? '（群聊消息）' : '（闹钟/日程唤醒）';
       const prompt = buildObservePromptText({
-        kind: input.kind,
-        triggerText: trigger || (input.kind === 'chat' ? '（无文字）' : '（闹钟/日程唤醒）'),
+        kind: observeKind,
+        channel,
+        triggerText: trigger || defaultTrigger,
         replyText: reply,
-        recentTurns: input.recentTurns,
+        ...(lifeContext ? { lifeContext } : {}),
+        recentTurns: channel === 'group' ? undefined : input.recentTurns,
         maxTurns: options.observeContextTurns ?? 4,
       });
       const provider = input.provider || room.provider;
       const model = input.model || room.model;
-      const inlineObserve = inlineScorer!.observeContract(input.kind);
+      const inlineObserve = inlineScorer!.observeContract(observeKind);
       void (async () => {
         try {
           const controls = await resolvePrivateCallControls(room.host, provider, model, {
@@ -358,35 +395,48 @@ export function createWorldCfc(options: Options) {
           if (!current()) return;
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError('Invalid observation payload');
           const rec = raw as Record<string, unknown>;
-          const allowed = new Set<string>([...inlineObserve.required, ...(input.kind === 'chat' ? ['expectsReply'] : [])]);
+          const allowed = new Set<string>([...inlineObserve.required, 'expectsReply', 'expectLevel', 'expectReply', 'reachLevel', 'reachImpulse']);
           if (!Object.keys(rec).every(k => allowed.has(k))) throw new TypeError('Invalid observation keys');
           const rawVoice = typeof rec.innerVoice === 'string' ? [...rec.innerVoice.trim()].slice(0, 64).join('') : rec.innerVoice;
-          const expParsed = input.kind === 'chat'
-            ? inlineScorer!.parseExpect(rec)
-            : { expectReply: 0, expectsReply: false, degraded: false };
+          const reachParsed = channel === 'group'
+            ? { reachImpulse: 0, expectReply: 0, expectsReply: false, degraded: false }
+            : inlineScorer!.parseReach(rec);
           const { innerVoice, expectsReply } = parseRole({
             reply: 'ok',
             innerVoice: rawVoice,
-            expectsReply: expParsed.expectsReply,
+            expectsReply: reachParsed.expectsReply,
           });
           const recordedAt = currentTime().toISOString();
           const parsed = inlineScorer!.parsePulse(rec);
           const pulse = parsed.pulse;
-          const scorerDegraded = parsed.degraded || expParsed.degraded;
+          const scorerDegraded = parsed.degraded || (channel !== 'group' && reachParsed.degraded);
           if (scorerDegraded) options.fault('scorer');
           else options.healthy?.('scorer');
           if (!current()) return;
           const ts = nextTs();
-          if (input.kind === 'alarm') {
-            if (!clock.event(owner, { ts, type: 'schedule_reminder', ...pulse })) return;
-          } else {
+          let loggedKind: 'chat' | 'alarm' | 'group' | 'expression' | 'followup' | 'recall' =
+            channel === 'partner' ? 'chat' : channel === 'group' ? 'group' : 'alarm';
+          if (triggerId) {
+            const committed = commitTriggerSent(triggerId, {
+              pulse,
+              expectsReply,
+              reachImpulse: reachParsed.reachImpulse,
+              fromObserver: true,
+            });
+            if (!committed) return;
+            loggedKind = committed.action;
+            if (!scorerDegraded && reachParsed.reachImpulse >= 0.60) {
+              lastWaitAnchor = { anchor: engine.dumpState(), ts, expectReply: reachParsed.reachImpulse };
+            }
+          } else if (channel === 'partner') {
+            loggedKind = 'chat';
             const waited = arrivedWaitAnchor;
             arrivedWaitAnchor = undefined;
-            const isV42 = clock.snapshot().current?.reply_expectation !== undefined;
-            const useHookType = isV42 ? expParsed.expectReply >= 0.9 : expectsReply;
+            const isModern = engine.isV43() || engine.isV42();
+            const useHookType = isModern ? reachParsed.reachImpulse >= 0.9 : expectsReply;
             const event: AffectEventV3 = useHookType
-              ? { ts, type: 'self_emotional_hook', ...pulse, expect_reply: expParsed.expectReply }
-              : { ts, type: 'partner_reply', ...pulse, expect_reply: expParsed.expectReply };
+              ? { ts, type: 'self_emotional_hook', ...pulse, expect_reply: reachParsed.reachImpulse, reach_impulse: reachParsed.reachImpulse }
+              : { ts, type: 'partner_reply', ...pulse, expect_reply: reachParsed.reachImpulse, reach_impulse: reachParsed.reachImpulse };
             if (!ledger.recordObservation(owner, expectsReply ? ts : undefined, () => clock.event(owner, event))) return;
             if (!scorerDegraded) {
               if (waited && dream) {
@@ -400,7 +450,7 @@ export function createWorldCfc(options: Options) {
                       origin: { ts: midTs, anchor: waited.anchor },
                       target: {
                         expression: 0.20,
-                        expect: 0.42,
+                        ...(engine.isV42() ? { expect: 0.42 } : {}),
                         valence: Math.max(0, Math.min(0.35, pulse.pulse_v * 0.4)),
                         arousal: Math.max(-0.35, Math.min(0, pulse.pulse_a * 0.5)),
                       },
@@ -409,22 +459,30 @@ export function createWorldCfc(options: Options) {
                   } catch { /* non-fatal experience capture */ }
                 }
               }
-              lastWaitAnchor = expParsed.expectReply >= 0.60
-                ? { anchor: engine.dumpState(), ts, expectReply: expParsed.expectReply }
+              lastWaitAnchor = reachParsed.reachImpulse >= 0.60
+                ? { anchor: engine.dumpState(), ts, expectReply: reachParsed.reachImpulse }
                 : undefined;
             } else {
               lastWaitAnchor = undefined;
             }
+          } else if (channel === 'group') {
+            if (!clock.event(owner, { ts, type: 'group_chat', ...pulse, reach_impulse: 0, expect_reply: 0 })) return;
+          } else {
+            // Solo life alarm: v4.3 preserves active waiting via feat[6]=is_solo_or_group and supports solo high-reach sharing.
+            const alarmEvent: AffectEventV3 = engine.isV43()
+              ? { ts, type: 'schedule_reminder', ...pulse, reach_impulse: reachParsed.reachImpulse }
+              : { ts, type: 'schedule_reminder', ...pulse };
+            if (!clock.event(owner, alarmEvent)) return;
           }
           const after = clock.snapshot().afterEvent;
-          if (after) trail.event(after, input.kind);
+          if (after) trail.event(after, loggedKind);
           logInnerVoice?.({
-            ts, recordedAt, kind: input.kind, stage: 'committed', provider, model, innerVoice,
+            ts, recordedAt, kind: loggedKind, stage: 'committed', provider, model, innerVoice,
             sourceSessionId: input.sourceSessionId, turnId: input.turnId,
             inputMessages: input.inputMessages, replyMessage: input.replyMessage,
             degraded: scorerDegraded,
-            expectsReply: input.kind === 'chat' ? expectsReply : false,
-            ...(input.kind === 'chat' ? { expectReply: expParsed.expectReply } : {}),
+            expectsReply: channel === 'group' ? false : expectsReply,
+            expectReply: channel === 'group' ? 0 : reachParsed.reachImpulse,
             pulse,
             ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
           });
@@ -434,10 +492,16 @@ export function createWorldCfc(options: Options) {
             options.fault('event');
           }
         } finally {
-          if (input.kind === 'chat' && observing === controller && !controller.signal.aborted) {
+          if (triggerId && pendingSentTriggers.has(triggerId)) {
+            try { pendingSentTriggers.get(triggerId)?.(); } catch { options.fault('delivery'); }
+          }
+          if (channel === 'partner' && observing === controller && !controller.signal.aborted) {
             arrivedWaitAnchor = undefined;
           }
-          if (observing === controller) observing = undefined;
+          if (observing === controller) {
+            observing = undefined;
+            observingPriority = undefined;
+          }
         }
       })();
       return true;
@@ -462,8 +526,6 @@ export function createWorldCfc(options: Options) {
         const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
           lastEventTs: anchor.lastEventTs,
-          afterEvent: clock.snapshot().afterEvent,
-          includeRhythm: options.moodPrompt,
         }), call);
         if (!current() || !room.allowed()) return;
         const recordedAt = currentTime().toISOString();
@@ -529,7 +591,6 @@ export function createWorldCfc(options: Options) {
       const binding = { homeSessionId: room.homeSessionId, conversationId: room.homeSessionId, turnId: randomUUID() };
       const attempt = ledger.claim(point, binding, signal);
       if (!attempt) return false;
-      const referenceAtClaim = clock.snapshot().afterEvent;
       active.set(attempt.triggerId, { attempt, room });
       reservations.set(attempt.turnId, attempt.id);
       // Defer model admission until the clock has returned and recorded its considered point.
@@ -538,8 +599,12 @@ export function createWorldCfc(options: Options) {
           const clue = attempt.origin.clue_id;
           let moment: Moment;
           if (attempt.origin.action === 'expression') {
-            moment = { kind: 'expression', excerpt: clue ? options.reflection?.()?.excerpt(clue) : undefined,
-              waitingSince: waitingSince ? Date.parse(waitingSince) : undefined };
+            const fromReflection = Boolean(attempt.origin.reflection_ts);
+            moment = {
+              kind: 'expression',
+              excerpt: clue ? options.reflection?.()?.excerpt(clue) : undefined,
+              fromReflection,
+            };
           } else if (attempt.origin.action === 'recall') {
             if (!clue) throw new Error('Missing recall cue');
             moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '' };
@@ -550,9 +615,6 @@ export function createWorldCfc(options: Options) {
           const prompt = [pending?.text, renderMood(attempt.origin, {
             now: Date.parse(attempt.origin.ts),
             moment,
-            afterEvent: referenceAtClaim,
-            calibration: inlineScorer?.calibration,
-            includeRhythm: options.moodPrompt,
           })].filter(Boolean).join('\n\n');
           if (ledger.stillCurrent(attempt.id, signal) && room.enqueue(attempt.triggerId, prompt)) {
             if (pending) triggerThoughts.set(attempt.triggerId, pending.createdAts);
@@ -591,7 +653,57 @@ export function createWorldCfc(options: Options) {
       } catch { /* non-fatal experience capture */ }
     }
 
+    function commitTriggerSent(
+      triggerId: string,
+      observed?: { pulse?: AffectPulse; expectsReply?: boolean; reachImpulse?: number; fromObserver?: boolean },
+    ): { action: 'expression' | 'followup' | 'recall' } | undefined {
+      pendingSentTriggers.delete(triggerId);
+      const entry = active.get(triggerId);
+      if (!entry) return undefined;
+      const { attempt } = entry;
+      active.delete(triggerId); reservations.delete(attempt.turnId); triggerThoughts.delete(attempt.triggerId);
+      if (owner.aborted) return undefined;
+      const turn: Turn = attempt.origin.action === 'recall'
+        ? { ...attempt, kind: 'recall', clueId: attempt.origin.clue_id!, origin: attempt.origin }
+        : { ...attempt, kind: attempt.origin.action, origin: attempt.origin };
+      const route: DeliveryRoute = { channel: 'room', target: attempt.homeSessionId, transportId: `turn:${attempt.turnId}` };
+      const applyCommit = observed?.fromObserver
+        ? (ev: AffectEventV3) => { thinking?.abort(); return clock.event(owner, ev); }
+        : apply;
+      settlingSent.add(attempt.triggerId);
+      try {
+        if (ledger.prepare(turn, {
+          visible: 'sent',
+          expectsReply: observed?.expectsReply ?? false,
+          expectReply: observed?.reachImpulse ?? 0,
+          ...(observed?.pulse ? { pulse: observed.pulse } : {}),
+        }, attempt.id) && ledger.beginDispatch(attempt.id, route, owner)) {
+          const settled = ledger.receive({ id: attempt.id, ...route, status: 'sent', ts: now() }, owner, applyCommit);
+          if (settled === 'committed') {
+            recordProactiveExperience(attempt, 'sent');
+            return { action: attempt.origin.action };
+          }
+        } else {
+          ledger.cancelBeforeDispatch(attempt.id, owner, applyCommit);
+        }
+      } finally {
+        settlingSent.delete(attempt.triggerId);
+      }
+      return undefined;
+    }
+
+    function flushPendingSentTriggers(): void {
+      for (const flush of [...pendingSentTriggers.values()]) {
+        try { flush(); } catch { options.fault('delivery'); }
+      }
+    }
+
     function settleTrigger(triggerId: string, outcome: 'sent' | 'silent' | 'cancelled'): void {
+      pendingSentTriggers.delete(triggerId);
+      if (outcome === 'sent') {
+        commitTriggerSent(triggerId);
+        return;
+      }
       const entry = active.get(triggerId);
       if (!entry) return;
       const { attempt } = entry;
@@ -603,27 +715,11 @@ export function createWorldCfc(options: Options) {
       const turn: Turn = attempt.origin.action === 'recall'
         ? { ...attempt, kind: 'recall', clueId: attempt.origin.clue_id!, origin: attempt.origin }
         : { ...attempt, kind: attempt.origin.action, origin: attempt.origin };
-      if (outcome === 'silent') {
-        if (ledger.prepare(turn, { visible: null, expectsReply: false }, attempt.id)) {
-          const settled = ledger.finishSilent(attempt.id, owner, apply);
-          if (settled === 'committed') recordProactiveExperience(attempt, 'silent');
-        } else {
-          ledger.cancelBeforeDispatch(attempt.id, owner, apply);
-        }
-        return;
-      }
-      const route: DeliveryRoute = { channel: 'room', target: attempt.homeSessionId, transportId: `turn:${attempt.turnId}` };
-      settlingSent.add(attempt.triggerId);
-      try {
-        if (ledger.prepare(turn, { visible: 'sent', expectsReply: false }, attempt.id)
-          && ledger.beginDispatch(attempt.id, route, owner)) {
-          const settled = ledger.receive({ id: attempt.id, ...route, status: 'sent', ts: now() }, owner, apply);
-          if (settled === 'committed') recordProactiveExperience(attempt, 'sent');
-        } else {
-          ledger.cancelBeforeDispatch(attempt.id, owner, apply);
-        }
-      } finally {
-        settlingSent.delete(attempt.triggerId);
+      if (ledger.prepare(turn, { visible: null, expectsReply: false }, attempt.id)) {
+        const settled = ledger.finishSilent(attempt.id, owner, apply);
+        if (settled === 'committed') recordProactiveExperience(attempt, 'silent');
+      } else {
+        ledger.cancelBeforeDispatch(attempt.id, owner, apply);
       }
     }
 
@@ -641,12 +737,9 @@ export function createWorldCfc(options: Options) {
         lastWaitAnchor = undefined;
       }
     };
-    return { engine, clock, ledger, owner, apply, startTrigger, settleTrigger, cancelTrigger, dream,
+    return { engine, clock, ledger, owner, apply, startTrigger, settleTrigger, cancelTrigger, flushPendingSentTriggers, dream,
       pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived,
-      calibration: inlineScorer?.calibration,
-      lastCrossGapNoticed: () => lastCrossGapNoticedEventTs,
-      markCrossGapNoticed: (ts: string) => { lastCrossGapNoticedEventTs = ts; },
-      interrupt: () => { thinking?.abort(); observing?.abort(); } };
+      interrupt: () => { thinking?.abort(); observing?.abort(); observingPriority = undefined; } };
   }
 
   return {
@@ -657,9 +750,11 @@ export function createWorldCfc(options: Options) {
     stop() {
       const current = run;
       run = undefined;
+      try { current?.flushPendingSentTriggers(); } catch { options.fault('delivery'); }
       try { current?.clock.stop(); } catch { options.fault('stop'); }
     },
     partnerArrived(busy = false) {
+      run?.flushPendingSentTriggers();
       run?.interrupt();
       run?.onPartnerArrived(busy);
       try { if (run) return run.ledger.partnerArrived(run.owner, () => run!.clock.partnerArrived(run!.owner, busy)); }
@@ -671,49 +766,17 @@ export function createWorldCfc(options: Options) {
       catch { options.fault('event'); }
       return false;
     },
-    moodNotice(kind: 'chat' | 'alarm') {
+    moodNotice(_kind: 'chat' | 'alarm'): { text: string; consume?: () => void } | undefined {
       if (!run || options.observeOnly) return;
       try {
         const pending = run.pendingThoughtBlock();
-        const nowMs = Date.parse(now());
-        let crossGap: { text: string; eventTs: string } | undefined;
-        if (kind === 'chat' && options.moodPrompt) {
-          const lastEventTs = run.ledger.loadCheckpoint()?.anchor.lastEventTs;
-          const gapMs = lastEventTs ? nowMs - Date.parse(lastEventTs) : NaN;
-          if (lastEventTs && lastEventTs !== run.lastCrossGapNoticed() && Number.isFinite(gapMs) && gapMs >= CHAT_INERTIA_MIN_GAP_MS) {
-            const inertia = renderMood(run.clock.sample(), {
-              now: nowMs,
-              moment: { kind: 'chat', gapMs },
-              afterEvent: run.clock.snapshot().afterEvent,
-              calibration: run.calibration,
-              includeRhythm: true,
-            });
-            if (inertia) crossGap = { text: inertia, eventTs: lastEventTs };
-          }
-        }
-        const alarmMood = kind === 'alarm' && options.moodPrompt
-          ? renderMood(run.clock.sample(), {
-              now: nowMs,
-              moment: { kind: 'alarm' },
-              afterEvent: run.clock.snapshot().afterEvent,
-              calibration: run.calibration,
-              includeRhythm: true,
-            }) || undefined
-          : undefined;
-        const text = [pending?.text, crossGap?.text, alarmMood].filter(Boolean).join('\n\n');
-        if (!text) return;
+        if (!pending) return;
         const currentRun = run;
-        const needConsume = Boolean(pending || crossGap);
         return {
-          text,
-          ...(needConsume ? {
-            consume: () => {
-              if (pending) {
-                try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); }
-              }
-              if (crossGap) currentRun.markCrossGapNoticed(crossGap.eventTs);
-            },
-          } : {}),
+          text: pending.text,
+          consume: () => {
+            try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); }
+          },
         };
       } catch { options.fault('sample'); }
     },
@@ -721,8 +784,15 @@ export function createWorldCfc(options: Options) {
       try { return await run?.previewInput(input); } catch { options.fault('event'); }
     },
     observeOutput(input: OutputObservation) {
-      if (!run || options.observeOnly) return false;
-      try { return run.observeOutput(input); } catch { options.fault('event'); return false; }
+      if (!run || options.observeOnly) {
+        if (input.triggerId) try { run?.settleTrigger(input.triggerId, 'sent'); } catch { options.fault('delivery'); }
+        return false;
+      }
+      try { return run.observeOutput(input); } catch {
+        if (input.triggerId) try { run.settleTrigger(input.triggerId, 'sent'); } catch { options.fault('delivery'); }
+        options.fault('event');
+        return false;
+      }
     },
     startTrigger(id: string) { try { return run?.startTrigger(id) ?? false; } catch { options.fault('delivery'); return false; } },
     settleTrigger(id: string, outcome: 'sent' | 'silent' | 'cancelled') { try { run?.settleTrigger(id, outcome); } catch { options.fault('delivery'); } },

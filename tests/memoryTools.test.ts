@@ -13,6 +13,7 @@ import { record } from './fixtures.ts';
 import { NO_LITERAL_MATCH } from 'dsh-world-core/internal/memoryTools';
 import { GROUP_PRIVACY } from 'dsh-world-core/internal/history';
 import { createRecallTriggers, recallQuery, recallExcerpt, DEFAULT_RECALL_TRIGGERS } from 'dsh-world-core/internal/memoryRecall';
+import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 
 const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'Asia/Seoul' };
 const names = { companion: '小鱼', partner: '伙伴' };
@@ -38,7 +39,7 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
   if (options.wiki) await mkdir(wikiDir, { recursive: true });
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
   const service = options.memory?.(real) ?? real;
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, channels: WORLD_CHANNEL_REGISTRY, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   return { ctx, store, world, requests, errors, room, memory: real };
 }
@@ -286,72 +287,75 @@ test('automatic recall uses the original input once at the first step and preser
   const s = await setup(t, (_request, index) => index === 0 ? call('memory_trigger_add', { keyword: '潮汐' }) : textResponse('好'), {
     autoRecall: true, memory: real => ({ ...real, find: (input, except) => { searches.push({ input, except }); return real.find(input, except); } }),
   });
-  const query = '上次聊过什么';
-  await s.store.commitRecords(Array.from({ length: 5 }, (_, i) => record(`old${i}`, { content: query + '旧'.repeat(80), turnId: `old:${i}`, sourceSessionId: 'old' })));
+  await s.store.commitRecords(Array.from({ length: 5 }, (_, i) => record(`old${i}`, { content: '潮汐' + '旧'.repeat(80), turnId: `old:${i}`, sourceSessionId: 'old' })));
   const agent = await create(s.ctx, 'recall');
-  agent.followup(user(query)); await agent.whenIdle();
-  assert.equal(searches.length, 1);
-  assert.deepEqual(searches[0]!.input, { query, limit: 3 });
-  assert.ok(searches[0]!.except?.startsWith('recall:'));
+  // Abstract time words no longer fire auto-recall by default.
+  agent.followup(user('上次聊过什么')); await agent.whenIdle();
+  assert.equal(searches.length, 0);
   const previews = (request: GenerateOptions) => request.messages.filter(message => message.source?.kind === 'dsh-world-auto-recall');
-  assert.equal(previews(s.requests[0]!).length, 1);
-  const preview = previews(s.requests[0]!)[0]!.content.map(block => block.type === 'text' ? block.text : '').join('');
+  assert.equal(previews(s.requests[0]!).length, 0);
+  // First concrete entity cue added via memory_trigger_add triggers canonical lookup on later turns.
+  agent.followup(user('今天潮汐那边怎么样')); await agent.whenIdle();
+  assert.equal(searches.length, 1);
+  assert.deepEqual(searches[0]!.input, { query: '潮汐', limit: 3 });
+  assert.ok(searches[0]!.except?.startsWith('recall:'));
+  assert.equal(previews(s.requests[2]!).length, 1);
+  const preview = previews(s.requests[2]!)[0]!.content.map(block => block.type === 'text' ? block.text : '').join('');
   assert.match(preview, /另有 2 条/);
   assert.equal((preview.match(/\.\.\./g) ?? []).length, 3);
-  assert.equal(previews(s.requests[1]!).length, 1, 'same preview, no new lookup on the tool step');
+  const beforeNoise = s.requests.at(-1)!.messages;
   agent.followup(user('你好')); await agent.whenIdle();
   assert.equal(searches.length, 1);
-  assert.deepEqual(s.requests.at(-1)!.messages.slice(0, s.requests[1]!.messages.length), s.requests[1]!.messages, 'previous recall preview stays intact for prefix cache (#196)');
+  assert.deepEqual(s.requests.at(-1)!.messages.slice(0, beforeNoise.length), beforeNoise, 'previous recall preview stays intact for prefix cache (#196)');
   assert.equal(previews(s.requests.at(-1)!).length, 1);
-  agent.followup(user('潮汐')); await agent.whenIdle();
-  assert.equal(searches.length, 2, 'the newly learned cue applies on a future turn');
+  agent.followup(user('又想到潮汐了')); await agent.whenIdle();
+  assert.equal(searches.length, 2, 'the newly learned cue keeps applying on future turns');
   assert.deepEqual(searches[1]!.input, { query: '潮汐', limit: 3 });
   assert.equal(previews(s.requests.at(-1)!).length, 2, 'a new recall preview appends without replacing the older one (#196)');
   assert.equal(s.errors.length, 0);
 });
 
-test('recall cues are persistent, deduplicated, and never rewrite the original query', async t => {
+test('recall cues default empty (no abstract noise), deduplicate concrete entities, and strip channel wrappers', async t => {
   const { root } = await hostFixture(t, () => textResponse('好'));
   const file = join(root, 'triggers.json');
   const triggers = createRecallTriggers(file);
-  assert.equal(triggers.add(' 上次 ').added, false);
+  assert.equal(DEFAULT_RECALL_TRIGGERS.length, 0);
+  assert.equal(recallQuery('上次说的是什么？', triggers.all()), undefined, 'abstract default time words are gone');
   assert.equal(triggers.add('潮汐').added, true);
   assert.equal(createRecallTriggers(file).add(' 潮汐 ').added, false);
-  assert.equal(triggers.all().length, DEFAULT_RECALL_TRIGGERS.length + 1);
-  assert.equal(recallQuery('上次 说的是什么？', triggers.all()), '上次 说的是什么？');
+  assert.equal(triggers.all().length, 1);
   assert.equal(recallQuery('你好', triggers.all()), undefined);
-  assert.equal(recallQuery('上次 a b c d e f', triggers.all()), undefined, 'more than 5 terms skips silently (#170)');
-  assert.equal(recallQuery('上次' + '字'.repeat(800), triggers.all()), undefined, 'over 800 chars skips silently (#170)');
+  assert.equal(recallQuery('潮汐', triggers.all()), '潮汐');
   const bridgePrompt = (msgText: string) => [
     '【当前时间】2026/12/17 22:24:34（Asia/Shanghai）',
-    '【此刻状态】未读 1 条；你上次发言 40 分钟前',
+    '【此刻状态】未读 1 条；关于潮汐你上次发言 40 分钟前',
     '【本次消息快照】',
     JSON.stringify({ messages: [{ seq: 378, text: msgText }] }),
     '以上消息已提供，无需重复查询',
   ].join('\n');
-  assert.equal(recallQuery(bridgePrompt('在吗'), triggers.all()), undefined, 'qq-bridge metadata phrase 你上次发言 does not false-trigger (#170)');
-  assert.equal(recallQuery(bridgePrompt('上次那本书叫啥'), triggers.all()), '上次那本书叫啥', 'qq-bridge snapshot extracts only the real message text (#170)');
+  assert.equal(recallQuery(bridgePrompt('在吗'), triggers.all()), undefined, 'qq-bridge metadata does not false-trigger (#170)');
+  assert.equal(recallQuery(bridgePrompt('潮汐那本书叫啥'), triggers.all()), '潮汐', 'qq-bridge snapshot extracts only the real message text and canonical cue (#170)');
   assert.equal(
-    recallQuery('【微信「Ken」，chatId wxid_123】\n上次那本书叫啥', triggers.all()),
-    '上次那本书叫啥',
+    recallQuery('【微信「Ken」，chatId wxid_123】\n潮汐那本书叫啥', triggers.all()),
+    '潮汐',
     'WeChat channel header is stripped before auto-recall matching (#170)',
   );
   assert.equal(
-    recallQuery('【微信群「上次约饭」 小明 说，chatId 123@chatroom】\n晚上好', triggers.all()),
+    recallQuery('【微信群「潮汐约饭」 小明 说，chatId 123@chatroom】\n晚上好', triggers.all()),
     undefined,
     'trigger keyword inside WeChat group name does not false-trigger (#170)',
   );
   assert.equal(
-    recallQuery('【微信「Ken」，chatId wxid_123】\n对对对\n\n【引用 {"id":"1","speakerId":"wechat:wxid_123","type":"text"}】\n> 上次说好去吃火锅', triggers.all()),
+    recallQuery('【微信「Ken」，chatId wxid_123】\n对对对\n\n【引用 {"id":"1","speakerId":"wechat:wxid_123","type":"text"}】\n> 潮汐说好去吃火锅', triggers.all()),
     undefined,
     'quoted block metadata and quoted text do not false-trigger or pollute query (#170)',
   );
   assert.equal(
-    recallQuery('【QQ「小张」，chatId 10001】\n上次那事咋样了\n\n【引用 {"id":"2","speakerId":"qq:10001","type":"text"}】\n> 原文内容', triggers.all()),
-    '上次那事咋样了',
-    'native QQ header and quoted block are stripped leaving only the actual message (#170)',
+    recallQuery('【QQ「小张」，chatId 10001】\n潮汐那事咋样了\n\n【引用 {"id":"2","speakerId":"qq:10001","type":"text"}】\n> 原文内容', triggers.all()),
+    '潮汐',
+    'native QQ header and quoted block are stripped leaving only the actual message cue (#170)',
   );
-  // Custom entity triggers embedded in an unspaced Chinese question or with different casing extract the canonical trigger.
+  // Concrete entity triggers embedded in an unspaced Chinese question or with different casing extract the canonical trigger.
   triggers.add('猫猫工作台');
   triggers.add('TypeScript');
   assert.equal(
@@ -390,16 +394,17 @@ test('recall cues are persistent, deduplicated, and never rewrite the original q
 test('autoRecall can be turned off per world at runtime without restarting (#170)', async t => {
   let enabled = false;
   const searches: unknown[] = [];
-  const s = await setup(t, () => textResponse('好'), {
+  const s = await setup(t, (_request, index) => index === 0 ? call('memory_trigger_add', { keyword: '潮汐' }) : textResponse('好'), {
     autoRecall: true,
     autoRecallEnabled: () => enabled,
     memory: real => ({ ...real, find: (input, except) => { searches.push(input); return real.find(input, except); } }),
   });
   const agent = await create(s.ctx, 'auto-recall-toggle');
-  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  agent.followup(user('先记一下')); await agent.whenIdle();
+  agent.followup(user('潮汐那本书叫啥')); await agent.whenIdle();
   assert.equal(searches.length, 0, 'disabled autoRecall skips search completely');
   enabled = true;
-  agent.followup(user('上次那本书叫啥')); await agent.whenIdle();
+  agent.followup(user('潮汐那本书叫啥')); await agent.whenIdle();
   assert.equal(searches.length, 1, 're-enabling autoRecall takes effect on the next turn');
   assert.equal(s.errors.length, 0);
 });

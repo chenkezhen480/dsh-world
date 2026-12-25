@@ -152,18 +152,47 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-block-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px}.dw-block-limits label{display:grid;gap:4px;min-width:0}.dw-block-limits input{box-sizing:border-box;width:100%;min-width:0}',
       '.dw pre.dw-diary{white-space:pre-wrap;margin:10px 0 0;font-family:var(--serif)}',
       '.dw select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 6px}',
-      '.dw-va-plot{display:block;width:100%;max-width:420px;aspect-ratio:1;margin:4px auto 0;overflow:visible}',
+      '.dw-va-container{container:va-charts/inline-size}',
+      '.dw-va-charts{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch}',
+      '.dw-va-col{min-width:0;display:flex;flex-direction:column}',
+      '.dw-va-col-plot{border-top:1px dashed var(--line);padding-top:12px}',
+      '.dw-va-plot{display:block;width:100%;max-width:480px;aspect-ratio:208/228;margin:0;overflow:visible}',
+      '.dw-va-wrap{position:relative;width:100%;max-width:480px;margin:4px auto 0}',
+      '.dw-va-wrap .dw-va-plot{margin:0}',
       '.dw-va-frame{fill:color-mix(in srgb,var(--gold) 4%,transparent);stroke:var(--line);stroke-width:.006}',
       '.dw-va-axis{stroke:var(--line);stroke-width:.005;stroke-dasharray:.02 .02}',
+      '.dw-va-guide{stroke:var(--ink);stroke-opacity:.32;stroke-width:.005;stroke-dasharray:.018 .018;pointer-events:none}',
       '.dw-va-quad{font:.065px var(--serif);fill:var(--soft);letter-spacing:.006px}',
-      '.dw-va-path{stroke:var(--gold);stroke-width:.012;stroke-linecap:round}',
-      '.dw-va-event{stroke:#fffaf0;stroke-width:.007}',
-      '.dw-va-dot{fill:var(--gold);stroke:#fffaf0;stroke-width:.009}',
-      '.dw-va-halo{fill:var(--glow);opacity:.45;transform-box:fill-box;transform-origin:center}',
-      '@media (prefers-reduced-motion:no-preference){.dw-va-halo{animation:dw-va-pulse 1.6s ease-out 3}}',
-      '@keyframes dw-va-pulse{from{transform:scale(1);opacity:1}to{transform:scale(3.2);opacity:0}}',
+      '.dw-va-path{stroke:var(--gold);stroke-width:.011;stroke-linecap:round;pointer-events:none}',
+      '.dw-va-event{stroke:#fffaf0;stroke-width:.006;cursor:pointer;transition:opacity .12s}',
+      '.dw-va-event:hover,.dw-va-event:focus-visible{stroke:var(--ink);stroke-width:.012;outline:none}',
+      '.dw-va-now-halo{fill:none;stroke:var(--ink);stroke-width:.009;stroke-opacity:.55;transform-box:fill-box;transform-origin:center;pointer-events:none}',
+      '.dw-va-now-ring{fill:var(--dsw-alias-background-primary,#fffaf0);stroke:var(--ink);stroke-width:.011;cursor:pointer}',
+      '.dw-va-now-core{fill:var(--ink);pointer-events:none}',
+      '.dw-va-now-label{font:.068px var(--serif);font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--dsw-alias-background-primary,#fffaf0);stroke-width:.022;stroke-linejoin:round;pointer-events:none}',
+      '@media (prefers-reduced-motion:no-preference){.dw-va-now-halo{animation:dw-va-pulse 2.2s ease-out infinite}}',
+      '@keyframes dw-va-pulse{from{transform:scale(.95);opacity:.65}to{transform:scale(1.95);opacity:0}}',
       '.dw-va-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;font-size:11.5px;color:var(--soft)}',
       '.dw-va-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}',
+      '.dw-va-legend i.dw-va-swatch-now{background:var(--ink);box-shadow:0 0 0 1.5px var(--dsw-alias-background-primary,#fffaf0),0 0 0 2.5px var(--ink)}',
+      '.dw-va-subhead{margin:0 0 8px;font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
+      '.dw-va-line-wrap{position:relative;width:100%;margin-block:auto}',
+      '@container va-charts (inline-size >= 680px){.dw-va-charts{grid-template-columns:minmax(0,1.06fr) minmax(300px,1fr);gap:20px}.dw-va-col-plot{border-top:0;padding-top:0;border-left:1px dashed var(--line);padding-inline-start:20px}.dw-va-wrap{max-width:none}.dw-va-plot{max-width:none}}',
+      '.dw-va-line-svg{display:block;width:100%;height:auto;overflow:visible}',
+      '.dw-va-grid{stroke:var(--line);stroke-width:1}',
+      '.dw-va-zero{stroke:var(--soft);stroke-width:1;stroke-opacity:.5;stroke-dasharray:4 4}',
+      '.dw-va-tick{font:10.5px ui-monospace,SFMono-Regular,Consolas,monospace;fill:var(--soft);font-variant-numeric:tabular-nums}',
+      '.dw-va-series{fill:none;stroke:var(--gold);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}',
+      '.dw-va-line-dot{stroke:#fffaf0;stroke-width:1.4;pointer-events:none}',
+      '.dw-va-line-now-ring{fill:var(--dsw-alias-background-primary,#fffaf0);stroke:var(--ink);stroke-width:1.8;pointer-events:none}',
+      '.dw-va-line-now-core{fill:var(--ink);pointer-events:none}',
+      '.dw-va-line-now-label{font:600 10.5px var(--serif);fill:var(--ink);paint-order:stroke;stroke:var(--dsw-alias-background-primary,#fffaf0);stroke-width:3;stroke-linejoin:round;pointer-events:none}',
+      '.dw-va-hit{fill:transparent;cursor:pointer;outline:none}',
+      '.dw-va-tip{position:absolute;z-index:5;pointer-events:none;transform:translate(-50%,-115%);min-width:140px;max-width:240px;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--dsw-alias-background-primary,#fffaf0);color:var(--ink);box-shadow:0 8px 20px -8px color-mix(in srgb,#000 35%,transparent);font-size:11.5px;line-height:1.45;font-variant-numeric:tabular-nums;white-space:nowrap}',
+      '.dw-va-tip.left{transform:translate(-8%,-115%)}.dw-va-tip.right{transform:translate(-92%,-115%)}.dw-va-tip.below{transform:translate(-50%,18%)}.dw-va-tip.left.below{transform:translate(-8%,18%)}.dw-va-tip.right.below{transform:translate(-92%,18%)}',
+      '.dw-va-tip-head{display:flex;align-items:center;gap:6px;font-weight:600}',
+      '.dw-va-tip-head i{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}',
+      '.dw-va-tip-meta{color:var(--soft);font-size:10.5px}',
       '@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}',
     ].join('')
     function ensureStyle() {
@@ -447,7 +476,7 @@ function worldConsole(react, worldId, createExtension) {
           hasAutoRecall ? h('div', { className: 'dw-setting', style: { marginTop: 0 } },
             h('span', { style: { flex: 1 } }, h('b', null, '自动联想'), h('span', { className: 'dw-muted' }, ' · ' + (props.autoRecall ? '已开启' : '已关闭'))),
             h('button', { className: 'dw-btn', disabled: recallBusy, onClick: toggleAutoRecall }, recallBusy ? '保存中…' : props.autoRecall ? '关闭' : '开启')) : null,
-          hasAutoRecall ? h('div', { className: 'dw-muted' }, '新消息命中下方关键词时，首步自动检索最多 3 条记忆引子。') : null,
+          hasAutoRecall ? h('div', { className: 'dw-muted' }, '新消息提到下方具体事物关键词时，首步自动按该词检索最多 3 条记忆引子。') : null,
           triggers.length ? h('div', { style: { marginTop: 8 } },
             h('div', { className: 'dw-muted' }, '联想关键词（共 ' + triggers.length + ' 个）'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 } },
@@ -457,7 +486,8 @@ function worldConsole(react, worldId, createExtension) {
             triggerPages > 1 ? h('div', { className: 'dw-setting' },
               h('button', { className: 'dw-btn', disabled: triggerAt === 0, onClick: function () { setTriggerPage(triggerAt - 1) } }, '上一页'),
               h('span', { className: 'dw-muted' }, '第 ' + (triggerAt + 1) + ' / ' + triggerPages + ' 页'),
-              h('button', { className: 'dw-btn', disabled: triggerAt === triggerPages - 1, onClick: function () { setTriggerPage(triggerAt + 1) } }, '下一页')) : null) : null,
+              h('button', { className: 'dw-btn', disabled: triggerAt === triggerPages - 1, onClick: function () { setTriggerPage(triggerAt + 1) } }, '下一页')) : null)
+            : hasAutoRecall ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '还没有联想关键词。她会在聊天或每日回顾里用 memory_trigger_add 添加具体的人名、宠物、地点、项目或话题。') : null,
           h(Status, { msg: recallMsg })) : null)
     }
 
@@ -653,13 +683,47 @@ function worldConsole(react, worldId, createExtension) {
         h(Status, { msg: msg }))
     }
     /** 微信：适配器每约 2 秒来问一次，最近一次来问的时间就是连接状态；两个读取参数在它下次来问时同步。 */
-    var TRAIL_KINDS = { chat: ['聊天', '#c49a52'], alarm: ['闹钟', '#7a8f6a'], followup: ['追问', '#c4553a'], expression: ['分享', '#d98a4e'], recall: ['回忆', '#6f7fb3'], reflection: ['自主思考', '#9a6fb0'] }
-    var VA_QUADRANTS = [['愉快 · 激动', .95, -.9, 'end'], ['愉快 · 放松', .95, .95, 'end'], ['低落 · 乏力', -.95, .95, 'start'], ['难受 · 紧张', -.95, -.9, 'start']]
+    var TRAIL_KINDS = {
+      chat: ['聊天', '#c49a52', '用户找'],
+      group: ['群聊', '#5e9696', '群聊'],
+      alarm: ['闹钟', '#7a8f6a', '自定钟'],
+      followup: ['追问', '#c4553a', 'CfC 推送'],
+      expression: ['分享', '#d98a4e', 'CfC 推送'],
+      recall: ['回忆', '#6f7fb3', 'CfC 推送'],
+      reflection: ['自主思考', '#9a6fb0', '自主思考'],
+    }
+    var VA_VIEW = { x: -1.04, y: -1.14, w: 2.08, h: 2.28 }
+    var VA_QUADRANTS = [['愉快 · 激动', .98, -1.05, 'end'], ['愉快 · 放松', .98, 1.10, 'end'], ['低落 · 乏力', -.98, 1.10, 'start'], ['难受 · 紧张', -.98, -1.05, 'start']]
     function signedVa(n) { return (n >= 0 ? '+' : '') + Number(n).toFixed(2) }
-    /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。越早的路线越淡。 */
+    function trailKindLabel(kind) {
+      var info = kind && TRAIL_KINDS[kind]
+      if (!info) return '漂移'
+      return info[2] && info[2] !== info[0] ? info[0] + '（' + info[2] + '）' : info[0]
+    }
+    function trailTip(item, zone, leftPct, topPct) {
+      var isNow = item.isNow === true
+      var info = item.k && TRAIL_KINDS[item.k]
+      var color = isNow ? 'var(--ink)' : info ? info[1] : 'var(--gold)'
+      var title = isNow ? '此刻' : trailKindLabel(item.k)
+      var align = leftPct < 20 ? ' left' : leftPct > 80 ? ' right' : ''
+      var vert = topPct < 26 ? ' below' : ''
+      var sum = item.v + item.a
+      return h('div', {
+        className: 'dw-va-tip' + align + vert,
+        role: 'tooltip',
+        style: { left: leftPct.toFixed(2) + '%', top: topPct.toFixed(2) + '%' },
+      },
+        h('div', { className: 'dw-va-tip-head' },
+          h('i', { style: { background: color } }),
+          h('span', null, title)),
+        item.t ? h('div', { className: 'dw-va-tip-meta' }, local(item.t, zone)) : null,
+        h('div', null, 'V ' + signedVa(item.v) + ' · A ' + signedVa(item.a) + ' · V+A ' + signedVa(sum)))
+    }
+    /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。越早的路线越淡；「此刻」用高对比准星与常驻标签置顶。 */
     function TrailPlot(props) {
       var pts = list(props.points), n = pts.length, zone = props.zone
       var cur = props.now || pts[n - 1]
+      var hoverState = useState(null), hovered = hoverState[0], setHovered = hoverState[1]
       var label = n
         ? '最近 24 小时心境轨迹，共 ' + n + ' 个点，从 V ' + signedVa(pts[0].v) + ' A ' + signedVa(pts[0].a) + ' 移到 V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a)
         : '最近 24 小时还没有心境轨迹'
@@ -670,26 +734,164 @@ function worldConsole(react, worldId, createExtension) {
       ]
       VA_QUADRANTS.forEach(function (q, i) { kids.push(h('text', { key: 'q' + i, x: q[1], y: q[2], textAnchor: q[3], className: 'dw-va-quad' }, q[0])) })
       for (var i = 1; i < n; i++) {
-        kids.push(h('line', { key: 's' + i, x1: pts[i - 1].v, y1: -pts[i - 1].a, x2: pts[i].v, y2: -pts[i].a, className: 'dw-va-path', strokeOpacity: (.15 + .85 * i / (n - 1)).toFixed(3) }))
+        kids.push(h('line', { key: 's' + i, x1: pts[i - 1].v, y1: -pts[i - 1].a, x2: pts[i].v, y2: -pts[i].a, className: 'dw-va-path', strokeOpacity: (.14 + .76 * i / (n - 1)).toFixed(3) }))
       }
       var seen = {}
       pts.forEach(function (p, i) {
         var kind = p.k && TRAIL_KINDS[p.k]
         if (!kind) return
         seen[p.k] = true
-        kids.push(h('circle', { key: 'e' + i, cx: p.v, cy: -p.a, r: .025, fill: kind[1], className: 'dw-va-event' },
-          h('title', null, local(p.t, zone) + ' ' + kind[0] + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a))))
+        var title = local(p.t, zone) + ' ' + trailKindLabel(p.k) + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a) + ' · V+A ' + signedVa(p.v + p.a)
+        kids.push(h('circle', {
+          key: 'e' + i, cx: p.v, cy: -p.a, r: .022, fill: kind[1], fillOpacity: .86, className: 'dw-va-event', tabIndex: 0,
+          onMouseEnter: function () { setHovered({ t: p.t, v: p.v, a: p.a, k: p.k }) },
+          onMouseLeave: function () { setHovered(null) },
+          onFocus: function () { setHovered({ t: p.t, v: p.v, a: p.a, k: p.k }) },
+          onBlur: function () { setHovered(null) },
+        }, h('title', null, title)))
       })
-      // Keyed by the newest stored point so the pulse replays once a minute, not on every poll.
-      if (cur) kids.push(h('g', { key: 'now-' + (n ? pts[n - 1].t : cur.t) },
-        h('circle', { cx: cur.v, cy: -cur.a, r: .035, className: 'dw-va-halo' }),
-        h('circle', { cx: cur.v, cy: -cur.a, r: .03, className: 'dw-va-dot' }, h('title', null, '此刻 · V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a)))))
+      // Keyed by the newest stored point so the outer reticle pulse stays distinct without resetting on every poll.
+      if (cur) {
+        var cx = cur.v, cy = -cur.a
+        var flipX = cx > .52
+        var nowY = cy < -.72 ? cy + .095 : cy > .72 ? cy - .072 : cy + .022
+        var nowTitle = '此刻' + (cur.t ? '（' + local(cur.t, zone) + '）' : '') + ' · V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a) + ' · V+A ' + signedVa(cur.v + cur.a)
+        kids.push(h('g', { key: 'now-' + (n ? pts[n - 1].t : cur.t) },
+          h('line', { x1: cx, y1: -1, x2: cx, y2: 1, className: 'dw-va-guide' }),
+          h('line', { x1: -1, y1: cy, x2: 1, y2: cy, className: 'dw-va-guide' }),
+          h('circle', { cx: cx, cy: cy, r: .056, className: 'dw-va-now-halo' }),
+          h('circle', {
+            cx: cx, cy: cy, r: .044, className: 'dw-va-now-ring', tabIndex: 0,
+            onMouseEnter: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
+            onMouseLeave: function () { setHovered(null) },
+            onFocus: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
+            onBlur: function () { setHovered(null) },
+          }, h('title', null, nowTitle)),
+          h('circle', { cx: cx, cy: cy, r: .019, className: 'dw-va-now-core' }),
+          h('text', {
+            x: flipX ? cx - .068 : cx + .068,
+            y: nowY,
+            textAnchor: flipX ? 'end' : 'start',
+            className: 'dw-va-now-label',
+          }, '此刻')))
+      }
+      var tip = null
+      if (hovered) {
+        var leftPct = (hovered.v - VA_VIEW.x) / VA_VIEW.w * 100
+        var topPct = (-hovered.a - VA_VIEW.y) / VA_VIEW.h * 100
+        tip = trailTip(hovered, zone, leftPct, topPct)
+      }
       var legend = Object.keys(TRAIL_KINDS).filter(function (k) { return seen[k] }).map(function (k) {
         return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0])
       })
-      return h('div', null,
-        h('svg', { viewBox: '-1.12 -1.12 2.24 2.24', role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
-        h('div', { className: 'dw-va-legend' }, legend, h('span', { key: 'axes' }, '横轴效价 V，纵轴唤醒度 A；越早的路线越淡')))
+      return h('div', { className: 'dw-va-col dw-va-col-plot' },
+        h('div', { className: 'dw-va-subhead' }, 'V - A 坐标平面'),
+        h('div', { className: 'dw-va-wrap' },
+          h('svg', { viewBox: VA_VIEW.x + ' ' + VA_VIEW.y + ' ' + VA_VIEW.w + ' ' + VA_VIEW.h, role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
+          tip),
+        h('div', { className: 'dw-va-legend' },
+          legend,
+          cur ? h('span', { key: 'now-swatch' }, h('i', { className: 'dw-va-swatch-now' }), '此刻') : null,
+          h('span', { key: 'axes' }, '横轴效价 V，纵轴唤醒度 A；越早的路线越淡')))
+    }
+    /** V + A 时间折线图：x 轴为时间，y 轴为 V+A；按来源类型着色，悬停显示具体时间与 VA 值。 */
+    function TrailSumChart(props) {
+      var zone = props.zone
+      var hoverState = useState(null), hovered = hoverState[0], setHovered = hoverState[1]
+      var raw = list(props.points).filter(function (p) {
+        return p && Number.isFinite(p.v) && Number.isFinite(p.a) && Number.isFinite(Date.parse(p.t))
+      }).map(function (p) {
+        return { t: p.t, ms: Date.parse(p.t), v: p.v, a: p.a, k: p.k, sum: p.v + p.a, isNow: false }
+      }).sort(function (a, b) { return a.ms - b.ms })
+      var now = props.now && Number.isFinite(props.now.v) && Number.isFinite(props.now.a) && Number.isFinite(Date.parse(props.now.t))
+        ? { t: props.now.t, ms: Date.parse(props.now.t), v: props.now.v, a: props.now.a, sum: props.now.v + props.now.a, isNow: true }
+        : null
+      if (now) {
+        if (!raw.length || now.ms > raw[raw.length - 1].ms) raw.push(now)
+        else raw[raw.length - 1] = Object.assign({}, raw[raw.length - 1], { v: now.v, a: now.a, sum: now.sum, isNow: true })
+      }
+      var W = 440, H = 310, padL = 46, padR = 22, padT = 24, padB = 34
+      var plotW = W - padL - padR, plotH = H - padT - padB
+      if (!raw.length) {
+        return h('div', { className: 'dw-va-col' },
+          h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
+          h('div', { className: 'dw-muted' }, '暂无可绘制的心境时间点。'))
+      }
+      var minT = raw[0].ms, maxT = raw[raw.length - 1].ms
+      if (maxT <= minT) { minT -= 30 * 60000; maxT += 30 * 60000 }
+      var absMax = 0.5
+      raw.forEach(function (p) { if (Math.abs(p.sum) > absMax) absMax = Math.abs(p.sum) })
+      var maxY = Math.max(0.5, Math.ceil(absMax * 2) / 2)
+      var sx = function (ms) { return padL + (ms - minT) / (maxT - minT) * plotW }
+      var sy = function (val) { return padT + (maxY - val) / (2 * maxY) * plotH }
+      var poly = raw.map(function (p) { return sx(p.ms).toFixed(1) + ',' + sy(p.sum).toFixed(1) }).join(' ')
+      var yTicks = [maxY, maxY / 2, 0, -maxY / 2, -maxY]
+      var xCount = maxT - minT > 10 * 60000 ? 4 : 2
+      var kids = []
+      yTicks.forEach(function (val, i) {
+        var y = sy(val)
+        kids.push(h('line', { key: 'gy' + i, x1: padL, y1: y, x2: W - padR, y2: y, className: val === 0 ? 'dw-va-zero' : 'dw-va-grid' }))
+        if (i === 0 || i === 2 || i === 4) {
+          kids.push(h('text', { key: 'ty' + i, x: padL - 7, y: y + 3.5, textAnchor: 'end', className: 'dw-va-tick' }, signedVa(val)))
+        }
+      })
+      for (var xi = 0; xi <= xCount; xi++) {
+        var tMs = minT + (maxT - minT) * (xi / xCount)
+        var x = sx(tMs)
+        kids.push(h('text', {
+          key: 'tx' + xi, x: x, y: H - 8,
+          textAnchor: xi === 0 ? 'start' : xi === xCount ? 'end' : 'middle',
+          className: 'dw-va-tick',
+        }, clock(new Date(tMs).toISOString(), zone)))
+      }
+      if (raw.length > 1) kids.push(h('polyline', { key: 'series', points: poly, className: 'dw-va-series' }))
+      var seen = {}
+      raw.forEach(function (p, i) {
+        var px = sx(p.ms), py = sy(p.sum)
+        var info = p.k && TRAIL_KINDS[p.k]
+        if (p.k && info) seen[p.k] = true
+        var title = (p.isNow ? '此刻 · ' : '') + local(p.t, zone) + ' ' + trailKindLabel(p.k) + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a) + ' · V+A ' + signedVa(p.sum)
+        if (p.isNow) {
+          kids.push(h('circle', { key: 'nd' + i, cx: px, cy: py, r: 5.5, className: 'dw-va-line-now-ring' }))
+          kids.push(h('circle', { key: 'nc' + i, cx: px, cy: py, r: 2.3, className: 'dw-va-line-now-core' }))
+          kids.push(h('text', {
+            key: 'nl' + i,
+            x: px > W - 56 ? px - 9 : px + 9,
+            y: py < padT + 14 ? py + 14 : py > H - padB - 14 ? py - 10 : py + 4,
+            textAnchor: px > W - 56 ? 'end' : 'start',
+            className: 'dw-va-line-now-label',
+          }, '此刻'))
+        } else {
+          kids.push(h('circle', {
+            key: 'pt' + i, cx: px, cy: py, r: info ? 4.4 : 2.7,
+            fill: info ? info[1] : 'var(--gold)', fillOpacity: info ? .95 : .55,
+            className: 'dw-va-line-dot',
+          }))
+        }
+        kids.push(h('circle', {
+          key: 'hit' + i, cx: px, cy: py, r: 10, className: 'dw-va-hit', tabIndex: 0,
+          onMouseEnter: function () { setHovered(Object.assign({}, p, { x: px, y: py })) },
+          onMouseLeave: function () { setHovered(null) },
+          onFocus: function () { setHovered(Object.assign({}, p, { x: px, y: py })) },
+          onBlur: function () { setHovered(null) },
+        }, h('title', null, title)))
+      })
+      var tip = hovered ? trailTip(hovered, zone, hovered.x / W * 100, hovered.y / H * 100) : null
+      var label = '最近 24 小时 V+A 时间折线图，共 ' + raw.length + ' 个点，纵轴范围 ' + signedVa(-maxY) + ' 到 ' + signedVa(maxY)
+      var legendKeys = ['reflection', 'followup', 'expression', 'recall', 'alarm', 'chat', 'group'].filter(function (k) {
+        return k === 'reflection' || k === 'expression' || k === 'alarm' || k === 'chat' || seen[k]
+      })
+      return h('div', { className: 'dw-va-col' },
+        h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
+        h('div', { className: 'dw-va-line-wrap' },
+          h('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, className: 'dw-va-line-svg' }, kids),
+          tip),
+        h('div', { className: 'dw-va-legend' },
+          legendKeys.map(function (k) {
+            return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0] + (TRAIL_KINDS[k][2] && TRAIL_KINDS[k][2] !== TRAIL_KINDS[k][0] ? '（' + TRAIL_KINDS[k][2] + '）' : ''))
+          }),
+          h('span', { key: 'now-swatch' }, h('i', { className: 'dw-va-swatch-now' }), '此刻'),
+          h('span', { key: 'sum-note' }, '纵轴为 V+A（效价+唤醒度），悬停圆点查看具体 VA')))
     }
     /** 轨迹不在快照里：每次快照带来新的此刻，再单独拉一次。 */
     function MoodTrail(props) {
@@ -702,9 +904,13 @@ function worldConsole(react, worldId, createExtension) {
         api('cfc/trail').then(function (r) { if (live) { setPoints(list(r && r.points)); setErr('') } }, function (e) { if (live) setErr('读取失败：' + (e.message || e)) })
         return function () { live = false }
       }, [cfc.running, state && state.ts])
+      var now = state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null
       return h(Card, { title: '心境轨迹 · 最近 24 小时' },
         cfc.running
-          ? h(TrailPlot, { points: points, zone: props.zone, now: state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null })
+          ? h('div', { className: 'dw-va-container' },
+              h('div', { className: 'dw-va-charts' },
+                h(TrailSumChart, { points: points, zone: props.zone, now: now }),
+                h(TrailPlot, { points: points, zone: props.zone, now: now })))
           : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
         h(Status, { msg: err }))
     }
@@ -785,9 +991,11 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
         post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
       }
+      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.3.0'
+      var adapterDim = Number((cfc.dream && cfc.dream.adapterDim) || 196)
       function resetDream() {
         setConfirmResetDream(false); setBusy(true); setDreamMsg('')
-        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 v4.2.0 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
+        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 ' + weightsRev + ' 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
         var rcVal = Number(rc), exVal = Number(ex)
@@ -802,7 +1010,7 @@ function worldConsole(react, worldId, createExtension) {
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
       var scorerLabel = '家会话大模型'
-      var engineLabel = 'VA-CfC v4.2'
+      var engineLabel = 'VA-CfC ' + weightsRev
       var legacyVectorNote = cfc.backend && cfc.backend.legacyVectorRemoved
         ? '插件已移除内置的向量评分，当前改用家会话大模型评分（不会改动你自己本地的向量服务或模型）。'
         : ''
@@ -842,7 +1050,7 @@ function worldConsole(react, worldId, createExtension) {
         h(MoodTrail, { cfc: cfc, zone: props.zone }),
         h(Card, { title: '情绪动力学权重（无需 Python）' },
           KV([['共享目录', env.sharedDir || '—'], ['当前状态', cfcStatusText(cfc)]]),
-          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
+          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC ' + weightsRev + ' 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
           installing && pct != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: pct + '%' } })) : null,
           env.status === 'failed' && env.error ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, env.error) : null,
           h('div', { className: 'dw-setting' },
@@ -860,16 +1068,16 @@ function worldConsole(react, worldId, createExtension) {
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))
             : null),
         h(Card, { title: '思考与表达阈值（0.05 – 0.95，默认 0.45）' },
-          h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。追问和分享共用一个表达阈值，达到阈值后仍可保持沉默。'),
+          h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。所有主动开口共用一个表达阈值（调低可让她在等待斜坡上更早开口），达到阈值后仍可保持沉默。'),
           h('div', { className: 'dw-block-limits' },
             h('label', null, h('span', null, '思考与回忆阈值（仅内部唤醒）'), h('input', { type: 'text', value: rc, disabled: busy, onChange: function (e) { setRc(e.target.value) } })),
-            h('label', null, h('span', null, '表达阈值（追问与分享）'), h('input', { type: 'text', value: ex, disabled: busy, onChange: function (e) { setEx(e.target.value) } }))),
+            h('label', null, h('span', null, '表达阈值（主动开口）'), h('input', { type: 'text', value: ex, disabled: busy, onChange: function (e) { setEx(e.target.value) } }))),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { saveThresholds(false) } }, '保存阈值'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { saveThresholds(true) } }, '恢复默认')),
           h(Status, { msg: thrMsg })),
         cfc.dream && cfc.dream.active ? h(Card, { title: '本地心境曲线演化' },
-          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 149 个本地参数（冻结 v4.2.0 出厂底座，不额外消耗模型额度）。'),
+          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 ' + adapterDim + ' 个本地参数（冻结 ' + weightsRev + ' 出厂底座，不额外消耗模型额度）。'),
           h('div', { className: 'dw-row', style: { marginTop: 8 } },
             h('span', { className: 'dw-k' }, '当前阶段'),
             h('span', null, (cfc.dream.stageLabel || '出厂基线')
@@ -878,11 +1086,11 @@ function worldConsole(react, worldId, createExtension) {
           h('div', { className: 'dw-setting', style: { marginTop: 8, gap: 8 } },
             h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canRollback, onClick: rollbackDream }, '回滚上一版'),
             !confirmResetDream
-              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 v4.2.0')
+              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 ' + weightsRev)
               : h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } },
                   h('button', { className: 'dw-btn primary', disabled: busy, onClick: resetDream }, '确认重置'),
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmResetDream(false) } }, '取消'))),
-          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 149 参数本地补丁与近 14 天体验缓冲池，恢复出厂 v4.2.0 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
+          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 ' + adapterDim + ' 参数本地补丁与近 14 天体验缓冲池，恢复出厂 ' + weightsRev + ' 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
           h(Status, { msg: dreamMsg })) : null)
     }
     function Health(props) {
@@ -1295,7 +1503,7 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 

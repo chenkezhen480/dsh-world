@@ -39,6 +39,10 @@ import { qqRoute } from './ecosystem/qq/route.ts';
 import { createWechatRecorder } from './ecosystem/wechat/archive.ts';
 import { createWechatModule, type WechatModule } from './ecosystem/wechat/index.ts';
 import { createAdapterSupervisor, type AdapterSupervisor } from './ecosystem/wechat/supervisor.ts';
+import { resolveTelegramConfig, telegramConfigSchema } from './ecosystem/telegram/config.ts';
+import type { TelegramModule } from './ecosystem/telegram/module.ts';
+import { telegramRoute } from './ecosystem/telegram/route.ts';
+import { WORLD_CHANNELS } from './channels.ts';
 import { createSenses } from './senses/index.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
@@ -48,7 +52,7 @@ export type { WorldConfig, ConversationRecord, ConversationTurn, ArchiveCursor }
 export const name = 'dsh-world';
 export const inject = ['agents', 'sessions', 'sessionPersistence', 'llm'];
 /** What `apply` receives: the schema below fills these defaults. */
-export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'allowedHosts'>>;
+export type Config = WorldConfig & Required<Pick<WorldConfig, 'life' | 'replaceCompaction' | 'fallbackWakeTime' | 'outlets' | 'bridge' | 'allowedHosts' | 'telegram'>>;
 export const Config = z.object({
   ...coreConfigFields,
   // Where her words go outside DSH; no app is known by name (see README for the push body).
@@ -84,6 +88,7 @@ export const Config = z.object({
       contextMessages: z.number().default(6),
     }).default({ port: 0, token: '', title: '阳台', contextMessages: 6 }),
   }).description('QQ 直接连 OneBot：不经过 qq-bridge 进程，会话与状态都由这个插件自己管'),
+  telegram: telegramConfigSchema,
   listen: z.object({
     python: z.string(), ffmpeg: z.string(), demucsPython: z.string(), musicDir: z.string(),
     adapter: z.union([z.const('builtin'), z.const('dsh-listen')]).default('builtin').description('听歌后端，独立版需另行提供 dsh-listen/world'),
@@ -100,6 +105,7 @@ export const Config = z.object({
  */
 export function apply(ctx: Context, config: Config): void {
   let qqNative: QqNativeModule | undefined;
+  let telegram: TelegramModule | undefined;
   let onOfficialCuaChange: ((next: OfficialCuaState) => void) | undefined;
   let onOfficialCuaActivity: (() => void) | undefined;
   let foregroundActive: () => boolean = () => false;
@@ -113,6 +119,7 @@ export function apply(ctx: Context, config: Config): void {
   createWorldCore(ctx, config, {
     packageManifestUrl: new URL('../package.json', import.meta.url),
     bridge: config.bridge,
+    channels: WORLD_CHANNELS,
     createRuntimeHooks(core: WorldCoreHandle): WorldCoreRuntimeHooks {
       currentHomeId = core.storedHome;
       officialCua = createOfficialCua({
@@ -139,8 +146,10 @@ export function apply(ctx: Context, config: Config): void {
       return {
         partnerAccounts() {
           const owner = qqOwner();
+          const telegramOwner = resolveTelegramConfig(config.telegram).ownerTelegramId;
           return [
             ...owner ? [`qq:${owner}`] : [],
+            ...telegramOwner ? [`telegram:${telegramOwner}`] : [],
             ...core.power.wechatPartner() ? [`wechat:${core.power.wechatPartner()}`] : [],
           ];
         },
@@ -204,7 +213,7 @@ export function apply(ctx: Context, config: Config): void {
         if (balcony || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted) return balcony;
         const port = portOverride ?? savedBalconyPort();
         if (!port) return undefined;
-        const channels = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+        const channels = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
         const next = createBalcony({
           ctx: lifeCtx, worldId,
           session: identity => channels.open(identity),
@@ -258,7 +267,7 @@ export function apply(ctx: Context, config: Config): void {
         if (wechat) return;
         await wechatClosing;
         if (wechat || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted || !power.running() || !power.wechatEnabled()) return;
-        const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+        const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
         channels = groupSessions;
         const recorder = createWechatRecorder(store, config.worldId, archiveSession);
         wechat = createWechatModule({
@@ -305,7 +314,7 @@ export function apply(ctx: Context, config: Config): void {
         try {
           const { createQqNativeModule } = await import('./ecosystem/qq-native/index.ts');
           if (qqNative || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted || !power.running() || !power.qqEnabled()) return;
-          const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset });
+          const groupSessions = createChannelSessions({ ctx: lifeCtx, host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset, channels: core.channels });
           qqChannels = groupSessions;
           qqNative = createQqNativeModule({
             ctx: lifeCtx, toolCatalog, worldId, timeZone: config.timeZone, inWorld: inWorldSession,
@@ -340,6 +349,41 @@ export function apply(ctx: Context, config: Config): void {
         qqNative?.stop(); qqNative = undefined;
         qqChannels?.stop(); qqChannels = undefined;
         faults.clear('qq');
+      }
+
+      let unregisterTelegramNews: (() => void) | undefined;
+      let unregisterTelegramRoute: (() => void) | undefined;
+      async function startTelegram(current: LifeRuntime): Promise<void> {
+        if (telegram || !config.telegram?.enabled) return;
+        try {
+          const { createTelegramModule } = await import('./ecosystem/telegram/module.ts');
+          if (telegram || core.life() !== current || core.isDisposed() || hostAbort.signal.aborted || !power.running() || !power.telegramEnabled() || !config.telegram?.enabled) return;
+          telegram = createTelegramModule({
+            ctx: lifeCtx, worldId, timeZone: config.timeZone,
+            host, store, roomDir: options.roomDir, roomTitle: roomTitle(names()), agentPreset: config.agentPreset,
+            channels: core.channels,
+            home: () => current.home(), inWorld: inWorldSession,
+            logger: lifeCtx.logger,
+            config: () => resolveTelegramConfig(config.telegram),
+            consoleEnabled: () => power.telegramEnabled(),
+            stateFile: join(worldDir, 'telegram.json'),
+            toolCatalog,
+            isHome: id => current.isHome(id),
+            onFault: message => { if (message === undefined) faults.clear('telegram'); else faults.set('telegram', message); },
+          });
+          telegram.start();
+          unregisterTelegramNews = elsewhere.register(telegram.elsewhere);
+          unregisterTelegramRoute = webServer.register(telegramRoute(prefix, config.allowedHosts, () => telegram ? { status: telegram.status(), messages: telegram.recentMessages() } : null));
+        } catch (error) {
+          stopTelegram();
+          faults.set('telegram', `Telegram 模块没能启动：${errorText(error)}`); lifeCtx.logger.error(error);
+        }
+      }
+      function stopTelegram(): void {
+        unregisterTelegramNews?.(); unregisterTelegramNews = undefined;
+        unregisterTelegramRoute?.(); unregisterTelegramRoute = undefined;
+        telegram?.stop(); telegram = undefined;
+        faults.clear('telegram');
       }
 
       let computer: ComputerModule | undefined;
@@ -467,12 +511,13 @@ export function apply(ctx: Context, config: Config): void {
             faults.set('computer-alarm', `我的闹钟前工具没能运行：${errorText(error)}`);
           }
           const factsAt = new Date(Math.max(now.getTime(), Date.now()));
-          const groupSpoke = wechat?.groupSpokeSince(factsAt, since) || qqNative?.groupSpokeSince(factsAt, since);
+          const groupSpoke = wechat?.groupSpokeSince(factsAt, since) || qqNative?.groupSpokeSince(factsAt, since) || telegram?.groupSpokeSince(factsAt, since);
           const facts = [cottage?.alarmFacts(factsAt), computerFacts].filter((v): v is string => Boolean(v));
           return { groupSpoke: Boolean(groupSpoke), facts, fault: computerFailed };
         },
         snapshotExtras: {
           wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined,
+          telegram: () => telegram?.status() ?? null,
           native: () => qqNative?.status() ?? null,
           balcony: () => balcony?.status() ?? null,
           balconyPort: savedBalconyPort,
@@ -481,6 +526,7 @@ export function apply(ctx: Context, config: Config): void {
             listen: config.life ? senses.status() : undefined,
             wechat: { available: true, enabled: power.wechatEnabled(), running: wechat !== undefined },
             qq: { available: true, enabled: power.qqEnabled(), running: qqNative !== undefined },
+            telegram: { available: config.telegram?.enabled === true && (config.telegram?.botToken ?? '').trim() !== '', enabled: power.telegramEnabled(), running: telegram?.isRunning() ?? false },
             cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined },
             foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true },
           }),
@@ -526,6 +572,8 @@ export function apply(ctx: Context, config: Config): void {
             if (inboxLimit) return inboxLimit;
             if (patch.cottage === true && !room().current) return '小屋还没装好，先在「小屋」标签里安装';
             if (patch.listen !== undefined && !config.life) return '听歌需要世界生活线';
+            if (patch.telegram === true && config.telegram?.enabled !== true) return 'Telegram 未配置：先在配置里把 telegram.enabled 设为 true';
+            if (patch.telegram === true && (config.telegram?.botToken ?? '').trim() === '') return 'Telegram 未配置：telegram.botToken 为空';
             const previousDesktop = power.desktopEnabled();
             const mutatesDesktop = patch.desktop !== undefined || patch.foreground !== undefined;
             const myDesktopSeq = mutatesDesktop ? ++desktopMutationSeq : desktopMutationSeq;
@@ -560,6 +608,9 @@ export function apply(ctx: Context, config: Config): void {
               if (patch.qq === false) stopQqNative();
               if (patch.qq === true && life) await startQqNative(life);
               if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
+              if (patch.telegram === false) stopTelegram();
+              if (patch.telegram === true && life) await startTelegram(life);
+              if (patch.telegram === true && life && !telegram) return 'Telegram 模块没能启动，请查看健康状态';
             } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
             finally { core.invalidateConsole(); }
             faults.clear('wechat');
@@ -609,6 +660,7 @@ export function apply(ctx: Context, config: Config): void {
           }).finally(() => core.invalidateConsole());
           if (power.wechatEnabled()) await startWechat(runtime);
           if (power.qqEnabled()) await startQqNative(runtime);
+          if (power.telegramEnabled()) await startTelegram(runtime);
           if (core.isDisposed() || hostAbort.signal.aborted) return;
           reconcileComputer();
           reconcileInbox();
@@ -621,6 +673,7 @@ export function apply(ctx: Context, config: Config): void {
           const closingWechat = stopWechat();
           const closingBalcony = runBalconyOp(() => stopBalcony());
           stopQqNative();
+          stopTelegram();
           const hadComputer = computer !== undefined;
           stopComputer();
           if (!hadComputer && power.desktopEnabled() && officialCua.ready()) void releaseHomeOfficialCua();

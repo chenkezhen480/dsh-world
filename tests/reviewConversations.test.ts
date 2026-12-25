@@ -7,6 +7,7 @@ import { createUserMessage, ToolCallId, type GenerateOptions } from '@deepseek-a
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { formatReviewConversations, parseChannelKey } from 'dsh-world-core/internal/life/reviewConversations';
+import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 import { reviewWindow } from 'dsh-world-core/internal/life/alarm';
 import { type LifeHost } from 'dsh-world-core/internal/life/host';
 import { createLifeRuntime } from 'dsh-world-core/internal/life/runtime';
@@ -93,6 +94,7 @@ test('formatReviewConversations formats channels chronologically, drops system n
     homeSessionId: 'home-1',
     partnerAccounts,
     presentMessageIds: new Set(['msg-home-live-u']),
+    channels: WORLD_CHANNEL_REGISTRY,
   })!;
 
   assert.equal(out.startsWith('【今日对话摘录】\n'), true);
@@ -163,6 +165,7 @@ test('group chat filtering skips quiet groups and keeps only ±2 context around 
     names,
     homeSessionId: 'home-1',
     channelOf: id => id === 'qq-gb' ? parseChannelKey(JSON.stringify(['qq', 'bot', 'group', 'g-active'])) : undefined,
+    channels: WORLD_CHANNEL_REGISTRY,
   })!;
 
   assert.doesNotMatch(out, /摸鱼闲聊群|闲聊第/);
@@ -288,6 +291,7 @@ test('end-to-end review attaches compacted home, group snippets, omits live cont
       partnerAccounts,
       presentMessageIds: present,
       channelOf: id => parseChannelKey(archive.channelKey(id)),
+      channels: WORLD_CHANNEL_REGISTRY,
     }),
   });
   await life.start();

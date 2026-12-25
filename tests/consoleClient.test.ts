@@ -1216,7 +1216,7 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
   }));
   assert.match(tabText, /开启 VA-CfC/);
   assert.doesNotMatch(tabText, /追问阈值/);
-  assert.match(tabText, /表达阈值（追问与分享）/);
+  assert.match(tabText, /表达阈值（主动开口）/);
   assert.match(tabText, /回忆阈值/);
   assert.match(tabText, /表达阈值/);
   assert.match(tabText, /卸载服务/);
@@ -1535,6 +1535,12 @@ test('SessionPreset displays autoRecall toggle and paginates recall trigger keyw
   (findButton(page1, '关闭')!.props!.onClick as () => void)();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/memory', body: { autoRecall: false } }]);
+
+  hookIdx = 0;
+  stateVals = [];
+  const emptyText = text(tested.SessionPreset({ info: null, turnPrompt: '', autoRecall: true, recallTriggers: [], refresh: () => {} }));
+  assert.match(emptyText, /还没有联想关键词/);
+  assert.match(emptyText, /memory_trigger_add/);
 });
 
 test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore repository', async () => {
@@ -1683,6 +1689,117 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
   assert.match(text(plot), /自主思考/);
   const empty = expand(react.createElement(tested.TrailPlot as never, { zone: 'UTC', now: null, points: [] }));
   assert.match(String(all(empty, el => el.type === 'svg')[0].props!['aria-label']), /还没有/);
+});
+
+test('TrailPlot separates the now marker and TrailSumChart plots V+A over time with category colors and hover tooltip', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const slots: unknown[] = [];
+  let at = 0;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const i = at++;
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (cur: unknown) => unknown)(slots[i]) : v; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { TrailPlot: unknown; TrailSumChart: unknown };
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const all = (node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => all(n, pick, out));
+    else if (node && typeof node === 'object') { const el = node as El; if (pick(el)) out.push(el); all(el.children, pick, out); }
+    return out;
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+
+  const points = [
+    { t: '2026-12-21T10:00:00+09:00', v: .2, a: .1, k: 'chat' },
+    { t: '2026-12-21T10:15:00+09:00', v: -.1, a: .3, k: 'reflection' },
+    { t: '2026-12-21T10:30:00+09:00', v: .4, a: .2, k: 'expression' },
+    { t: '2026-12-21T10:45:00+09:00', v: .1, a: -.2, k: 'alarm' },
+  ];
+  const now = { t: '2026-12-21T11:00:00+09:00', v: .2, a: .1 };
+
+  // 1. TrailPlot now reticle stands apart from chat dots even at identical coordinates.
+  at = 0;
+  const plot = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now }));
+  assert.equal(all(plot, el => el.type === 'line' && el.props?.className === 'dw-va-guide').length, 2);
+  assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-now-ring').length, 1);
+  assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-now-core').length, 1);
+  assert.equal(text(all(plot, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0]), '此刻');
+
+  // 2. TrailSumChart plots polyline of V+A over time with distinct colors per category and hover tooltip.
+  slots.length = 0;
+  const renderLine = () => { at = 0; return expand(react.createElement(tested.TrailSumChart as never, { zone: 'Asia/Tokyo', points, now })); };
+  const line = renderLine();
+  assert.equal(all(line, el => el.type === 'polyline' && el.props?.className === 'dw-va-series').length, 1);
+  const dotFills = all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-line-dot').map(el => el.props?.fill);
+  assert.deepEqual(dotFills, ['#c49a52', '#9a6fb0', '#d98a4e', '#7a8f6a']);
+  assert.equal(all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-line-now-ring').length, 1);
+  const hits = all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-hit');
+  assert.equal(hits.length, 5);
+  assert.match(text(hits[1]!), /自主思考/);
+  assert.match(text(hits[1]!), /V -0\.10 A \+0\.30 · V\+A \+0\.20/);
+  assert.match(text(hits[2]!), /分享（CfC 推送）/);
+  assert.match(text(hits[3]!), /闹钟（自定钟）/);
+
+  (hits[2]!.props!.onMouseEnter as () => void)();
+  const withTip = renderLine();
+  const tip = all(withTip, el => el.props?.role === 'tooltip')[0];
+  assert.ok(tip);
+  assert.match(text(tip), /分享（CfC 推送）/);
+  assert.match(text(tip), /V \+0\.40 · A \+0\.20 · V\+A \+0\.60/);
+  (hits[2]!.props!.onMouseLeave as () => void)();
+  assert.equal(all(renderLine(), el => el.props?.role === 'tooltip').length, 0);
+
+  // 3. MoodTrail places both charts side-by-side in a container-queried grid when room permits.
+  assert.match(source, /\.dw-va-container\{container:va-charts\/inline-size\}/);
+  assert.doesNotMatch(source, /\.dw-va-grid\{container:/);
+  assert.match(source, /@container va-charts \(inline-size >= 680px\)/);
+  const { MoodTrail } = loaded!.factory(() => react).__test('fish') as { MoodTrail: unknown };
+  at = 0;
+  slots.length = 0;
+  const trail = expand(react.createElement(MoodTrail as never, { zone: 'Asia/Tokyo', cfc: { running: true, state: { ts: now.t, valence: now.v, arousal: now.a } } }));
+  const charts = all(trail, el => el.props?.className === 'dw-va-charts')[0];
+  assert.ok(charts);
+  assert.equal(charts.children.length, 2);
+  assert.match(text(charts.children[0]), /V \+ A 变化折线/);
+  assert.match(text(charts.children[1]), /V - A 坐标平面/);
+
+  // 4. Extreme 1+1 and -1-1 keep labels clear of quadrant headings and axis ticks.
+  at = 0;
+  slots.length = 0;
+  const topCorner = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now: { t: now.t, v: 1, a: 1 } }));
+  const topLabel = all(topCorner, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0];
+  assert.ok(Number(topLabel.props!.y) > -0.95 && Number(topLabel.props!.y) < 0);
+  at = 0;
+  slots.length = 0;
+  const botCorner = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now: { t: now.t, v: -1, a: -1 } }));
+  const botLabel = all(botCorner, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0];
+  assert.ok(Number(botLabel.props!.y) < 0.96 && Number(botLabel.props!.y) > 0);
+  at = 0;
+  slots.length = 0;
+  const extremeLine = expand(react.createElement(tested.TrailSumChart as never, {
+    zone: 'Asia/Tokyo',
+    points: [{ t: '2026-12-21T10:00:00+09:00', v: 1, a: 1, k: 'expression' }],
+    now: { t: '2026-12-21T11:00:00+09:00', v: -1, a: -1 },
+  }));
+  const extSvg = all(extremeLine, el => el.type === 'svg')[0];
+  assert.match(String(extSvg.props!['aria-label']), /-2\.00 到 \+2\.00/);
+  const extNowLabel = all(extremeLine, el => el.type === 'text' && el.props?.className === 'dw-va-line-now-label')[0];
+  assert.ok(Number(extNowLabel.props!.y) < 276);
 });
 
 test('MoodTrail clears stale points and errors on stop and ignores non-finite state coordinates', async () => {
@@ -1988,29 +2105,35 @@ test('VA-CfC tab shows local mood curve evolution status, hides manual rating bu
 
   const cfc = {
     enabled: true, running: true, audited: true, available: true, recallThreshold: 0.45, expressionThreshold: 0.45,
+    backend: { scorer: 'llm-inline', engine: 'va-cfc-v4', weightsRevision: 'v4.3.0', preview: false, diagnosticLog: true },
     env: { status: 'ready', sharedDir: '/shared/cfc' },
     dream: {
-      active: true, trainedNights: 12, experienceCount: 48, divergenceNorm: 0.842,
+      active: true, trainedNights: 12, experienceCount: 48, divergenceNorm: 0.842, adapterDim: 196,
       stageLabel: '明显个性', canRollback: true, canReset: true, lastTrainedNight: '2026-12-23',
     },
-    state: { moodLabel: '平静', valence: 0.1, arousal: 0.0, followupUrge: 0.2, recallUrge: 0.1, replyExpectation: 0.4, ts: '2026-12-24T10:00:00+08:00' },
+    state: { moodLabel: '平静', valence: 0.1, arousal: 0.0, followupUrge: 0.2, recallUrge: 0.1, ts: '2026-12-24T10:00:00+08:00' },
   };
   const render = () => { hookIdx = 0; return expand(react.createElement(tested.VaCfc as never, { cfc, running: true, zone: 'Asia/Shanghai', refresh: () => { refreshed++; } })); };
   const view = render();
   const renderedText = text(view);
+  assert.match(renderedText, /VA-CfC v4\.3\.0/);
+  assert.match(renderedText, /196 个本地参数/);
   assert.match(renderedText, /本地心境曲线演化/);
   assert.match(renderedText, /明显个性/);
   assert.match(renderedText, /已演化 12 晚/);
   assert.match(renderedText, /48/);
+  assert.doesNotMatch(renderedText, /v4\.2|149/);
   assert.doesNotMatch(renderedText, /受欢迎/);
   assert.doesNotMatch(renderedText, /打扰了/);
 
-  const resetTrigger = findButton(view, '重置回出厂 v4.2.0');
+  const resetTrigger = findButton(view, '重置回出厂 v4.3.0');
   assert.ok(resetTrigger, 'must render factory reset trigger');
   (resetTrigger!.props!.onClick as () => void)();
   assert.equal(posts.length, 0, 'first click only opens inline confirmation');
 
   const confirming = render();
+  assert.match(text(confirming), /196 参数本地补丁/);
+  assert.match(text(confirming), /出厂 v4\.3\.0 曲线/);
   const confirmBtn = findButton(confirming, '确认重置');
   assert.ok(confirmBtn, 'must render inline confirm button');
   (confirmBtn!.props!.onClick as () => void)();

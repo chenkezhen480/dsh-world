@@ -14,12 +14,21 @@ export interface VACfCWeightsV3 {
   input_dim: number;
   hidden_dim: number;
   backbone_units: number;
+  head_dim?: number;
+  urge_in_dim?: number;
   thr_expression?: number;
   thr_reflection?: number;
   thr_followup?: number;
   thr_recall?: number;
   sleep_window_local: [string, string];
   weights: Record<string, number[] | number[][]>;
+}
+
+export function isV43Weights(w: VACfCWeightsV3): boolean {
+  if (w.weights['expect_head.0.weight']) return false;
+  if (typeof w.version === 'string' && w.version.startsWith('va_cfc_v4_3')) return true;
+  const uh0 = w.weights['urge_head.0.weight'];
+  return Array.isArray(uh0) && Array.isArray(uh0[0]) && uh0[0].length === w.hidden_dim + 5;
 }
 
 export interface AffectEventV3 {
@@ -32,6 +41,7 @@ export interface AffectEventV3 {
     | "self_followup_sent"
     | "time_phase_shift"
     | "schedule_reminder"
+    | "group_chat"
     | "memory_fragment_spark"
     | "reflected"
     | "expression_sent"
@@ -42,9 +52,11 @@ export interface AffectEventV3 {
   pulse_a?: number;
   clue_valence?: number | null;
   clue_urgency?: number | null;
+  // v4.3: unified instantaneous pull toward talking/sharing/waiting with partner in [0, 1].
+  reach_impulse?: number;
   // v4.2: instantaneous reply expectation strength in [0, 1] on the event itself.
   expect_reply?: number;
-  // v2 legacy: boolean expectation flag mapped to 0.65 / 0.0 under v4.2 weights.
+  // v2 legacy: boolean expectation flag mapped to 0.65 / 0.0 under v4.2+ weights.
   expectsReply?: boolean;
   clue_id?: string | null;
   expires_ts?: string | null;
@@ -211,6 +223,7 @@ export class VACfCEngineV3TS {
   private readonly factoryModel: VACfCWeightsV3;
   private w: Record<string, any>;
   private readonly hasExpectHead: boolean;
+  private readonly v43: boolean;
   private readonly factoryBiases: readonly [number, number, number, number];
 
   private h: number[] | null = null;
@@ -238,8 +251,17 @@ export class VACfCEngineV3TS {
     this.factoryModel = weightsJson;
     this.w = weightsJson.weights;
     this.hasExpectHead = Boolean(this.w['expect_head.0.weight']);
+    this.v43 = isV43Weights(weightsJson);
     const a = this.w['affect_head.3.bias'], u = this.w['urge_head.3.bias'];
     this.factoryBiases = [a[0], a[1], u[0], u[1]];
+  }
+
+  isV43(): boolean {
+    return this.v43;
+  }
+
+  isV42(): boolean {
+    return this.hasExpectHead;
   }
 
   setSleepWindow(window: [string, string]): void {
@@ -266,14 +288,14 @@ export class VACfCEngineV3TS {
     this.w = { ...this.factoryModel.weights, 'affect_head.3.bias': [biases[0], biases[1]], 'urge_head.3.bias': [biases[2], biases[3]] };
   }
 
-  /** Hot-swap the 149-param additive v4.2 local adapter without mutating hidden state `h`. Pass null/undefined to restore factory weights. */
+  /** Hot-swap the additive local adapter without mutating hidden state `h`. Pass null/undefined to restore factory weights. */
   setDreamAdapter(delta?: readonly number[] | null): void {
     if (!delta) {
       this.w = this.factoryModel.weights;
       return;
     }
-    if (!this.hasExpectHead || !validateAdapterDelta(delta)) {
-      throw new RangeError('Invalid CfC v4.2 local adapter');
+    if ((!this.hasExpectHead && !this.v43) || !validateAdapterDelta(delta, this.factoryModel)) {
+      throw new RangeError('Invalid CfC local adapter');
     }
     this.w = applyAdapterToWeights(this.factoryModel, delta).weights;
   }
@@ -293,7 +315,9 @@ export class VACfCEngineV3TS {
   loadState(state: CfcState): void {
     const validTime = (value: string | null) =>
       value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
-    if ((state.h !== null && (!Array.isArray(state.h) || state.h.length !== this.hiddenDim || !state.h.every(Number.isFinite))) ||
+    const crossDimLegacyH = this.v43 && state.h !== null && Array.isArray(state.h)
+      && (state.h.length === 24 || state.h.length === 32 || state.h.length === 48) && state.h.length !== this.hiddenDim && state.h.every(Number.isFinite);
+    if ((state.h !== null && !crossDimLegacyH && (!Array.isArray(state.h) || state.h.length !== this.hiddenDim || !state.h.every(Number.isFinite))) ||
         (state.h === null) !== (state.lastEventTs === null) ||
         !validTime(state.lastEventTs) || !validTime(state.activeClueExpiresTs) ||
         (state.activeClueId !== null && typeof state.activeClueId !== "string") ||
@@ -303,7 +327,7 @@ export class VACfCEngineV3TS {
         ![state.alarmInProgress, state.unansweredHookActive, state.partnerBusyActive].every(b => typeof b === "boolean")) {
       throw new TypeError("Invalid CfC checkpoint");
     }
-    const thought = state.thought;
+    const thought = crossDimLegacyH ? undefined : state.thought;
     if ((thought !== undefined && (!thought || !thought.ts || !validTime(thought.ts) ||
         state.lastEventTs === null || Date.parse(thought.ts) > Date.parse(state.lastEventTs) ||
         !(thought.ref === null || typeof thought.ref === 'string' && !!thought.ref.trim()) ||
@@ -314,8 +338,8 @@ export class VACfCEngineV3TS {
     }
     this.thought = thought && { ...thought, valence: thought.valence ?? thought.pulseV };
     this.reflectedRefs = [...(state.reflectedRefs ?? [])];
-    this.h = state.h?.slice() ?? null;
-    this.lastEventTs = state.lastEventTs;
+    this.h = crossDimLegacyH ? null : (state.h?.slice() ?? null);
+    this.lastEventTs = crossDimLegacyH ? null : state.lastEventTs;
     this.activeClueId = state.activeClueId;
     this.activeClueExpiresTs = state.activeClueExpiresTs;
     this.activeClueValence = state.activeClueValence;
@@ -454,21 +478,21 @@ export class VACfCEngineV3TS {
     const a = Math.tanh(vaRaw[1]);
 
     let replyExpect: number | undefined;
-    let expectSlot = feat[6];
-    if (this.hasExpectHead) {
+    let urgeInput: number[];
+    if (this.v43) {
+      urgeInput = hNext.concat([v, a, feat[7], feat[8], feat[9]]);
+    } else if (this.hasExpectHead) {
       let eh = linear(hNext, w["expect_head.0.weight"], w["expect_head.0.bias"]);
       eh = layerNorm(eh, w["expect_head.1.weight"], w["expect_head.1.bias"]);
       eh = gelu(eh);
       const expRaw = linear(eh, w["expect_head.3.weight"], w["expect_head.3.bias"]);
       replyExpect = sigmoid(expRaw[0]);
-      expectSlot = replyExpect;
+      urgeInput = hNext.concat([v, a, replyExpect, feat[7], feat[8], feat[9]]);
+    } else {
+      urgeInput = hNext.concat([v, a, feat[6], feat[7], feat[8], feat[9]]);
     }
 
-    let uh = linear(
-      hNext.concat([v, a, expectSlot, feat[7], feat[8], feat[9]]),
-      w["urge_head.0.weight"],
-      w["urge_head.0.bias"]
-    );
+    let uh = linear(urgeInput, w["urge_head.0.weight"], w["urge_head.0.bias"]);
     uh = layerNorm(uh, w["urge_head.1.weight"], w["urge_head.1.bias"]);
     uh = gelu(uh);
     const uRaw = linear(uh, w["urge_head.3.weight"], w["urge_head.3.bias"]);
@@ -482,7 +506,7 @@ export class VACfCEngineV3TS {
   // Stop the old wait immediately, without a second recurrent step for this input.
   public partnerArrived(busy = false): void {
     this.thought = undefined;
-    if (this.hasExpectHead) {
+    if (this.v43 || this.hasExpectHead) {
       this.unansweredHookActive = false;
       this.partnerBusyActive = false;
       this.partnerRepliedSinceEvent = true;
@@ -493,6 +517,9 @@ export class VACfCEngineV3TS {
   }
 
   private resolveExpectPulse(event: AffectEventV3): number {
+    if (typeof event.reach_impulse === 'number' && Number.isFinite(event.reach_impulse)) {
+      return clamp(event.reach_impulse, 0.0, 1.0);
+    }
     if (typeof event.expect_reply === 'number' && Number.isFinite(event.expect_reply)) {
       return clamp(event.expect_reply, 0.0, 1.0);
     }
@@ -506,17 +533,18 @@ export class VACfCEngineV3TS {
     this.partnerRepliedSinceEvent = false;
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(event.ts, this.timeZone);
     const rawDt = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.25;
-    const dtHours = Math.max(0.25, rawDt);
+    const dtHours = this.v43 ? Math.max(1.0 / 60.0, rawDt) : Math.max(0.25, rawDt);
     let pv = event.pulse_v ?? 0.0;
     let pa = event.pulse_a ?? 0.0;
-    let isHook = this.hasExpectHead ? this.resolveExpectPulse(event) : 0.0;
+    let isHook = (this.v43 || this.hasExpectHead) ? this.resolveExpectPulse(event) : 0.0;
     let isReply = 0.0;
     let isExpr = 0.0;
     let isRefl = 0.0;
+    let isSoloOrGroup = 0.0;
 
     if (event.type === 'reflected') {
       isRefl = 1.0;
-      if (this.hasExpectHead) isHook = 0.0;
+      if (this.v43 || this.hasExpectHead) isHook = 0.0;
       const urgency = event.clue_urgency ?? 0;
       const cval = event.clue_valence;
       if (![event.pulse_v, event.pulse_a].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1) ||
@@ -543,12 +571,17 @@ export class VACfCEngineV3TS {
       isExpr = 1.0;
       this.thought = undefined;
       if (event.clue_id?.trim()) this.deliveredClueIds.add(event.clue_id.trim());
-      if (!this.hasExpectHead) {
+      if (this.v43) {
+        this.unansweredHookActive = false;
+      } else if (!this.hasExpectHead) {
         this.unansweredHookActive = !!event.expectsReply;
         isHook = event.expectsReply ? 1.0 : 0.0;
       }
     } else if (event.type === "self_emotional_hook") {
-      if (!this.hasExpectHead) {
+      if (this.v43) {
+        isReply = 1.0;
+        this.unansweredHookActive = true;
+      } else if (!this.hasExpectHead) {
         isHook = 1.0;
         this.unansweredHookActive = true;
         this.partnerBusyActive = false;
@@ -561,7 +594,7 @@ export class VACfCEngineV3TS {
     } else if (event.type === "partner_reply") {
       isReply = 1.0;
       this.thought = undefined;
-      this.unansweredHookActive = false;
+      this.unansweredHookActive = this.v43 ? isHook >= 0.6 : false;
       this.partnerBusyActive = false;
       pv = event.pulse_v ?? 0.45;
       pa = event.pulse_a ?? -0.35;
@@ -569,6 +602,7 @@ export class VACfCEngineV3TS {
       if (event.expires_ts !== undefined) this.activeClueExpiresTs = event.expires_ts || null;
     } else if (event.type === "calm_chat_closed") {
       isReply = 1.0;
+      if (this.v43) isHook = 0.0;
       this.thought = undefined;
       this.unansweredHookActive = false;
       this.partnerBusyActive = false;
@@ -579,23 +613,29 @@ export class VACfCEngineV3TS {
     } else if (event.type === "self_followup_sent") {
       isExpr = 1.0;
       this.thought = undefined;
-      if (!this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
+      if (this.v43) this.unansweredHookActive = false;
+      else if (!this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
       pv = event.pulse_v ?? -0.1;
       pa = event.pulse_a ?? -0.18;
     } else if (event.type === "partner_declared_busy") {
       isReply = 1.0;
+      if (this.v43) isHook = 0.0;
       this.thought = undefined;
       this.unansweredHookActive = false;
-      if (!this.hasExpectHead) this.partnerBusyActive = true;
+      if (!this.v43 && !this.hasExpectHead) this.partnerBusyActive = true;
       pv = event.pulse_v ?? -0.05;
-      pa = event.pulse_a ?? (this.hasExpectHead ? -0.25 : -0.5);
+      pa = event.pulse_a ?? ((this.v43 || this.hasExpectHead) ? -0.25 : -0.5);
+    } else if (event.type === "group_chat") {
+      isSoloOrGroup = 1.0;
+      isHook = 0.0; // Never bleed group-chat prompts into private partner outreach
     } else if (
       event.type === "time_phase_shift" ||
       event.type === "schedule_reminder" ||
       event.type === "memory_fragment_spark"
     ) {
-      // Preserve an active reflection thought across schedule_reminder so routine alarms do not erase expression context.
-      if (event.type !== "schedule_reminder") this.thought = undefined;
+      isSoloOrGroup = 1.0;
+      // Routine alarms preserve an active reflection thought, while a new solo high-reach event supersedes stale thoughts.
+      if (event.type !== "schedule_reminder" || (this.v43 && isHook >= 0.6)) this.thought = undefined;
       pv =
         event.pulse_v ??
         (event.type === "time_phase_shift" ? 0.08 : event.type === "schedule_reminder" ? 0.12 : 0.28);
@@ -609,7 +649,7 @@ export class VACfCEngineV3TS {
       this.thought = undefined;
       const cid = (event.clue_id || this.activeClueId || "").trim();
       if (cid) this.deliveredClueIds.add(cid);
-      if (!this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
+      if (!this.v43 && !this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
       pv = event.pulse_v ?? 0.05;
       pa = event.pulse_a ?? -0.2;
     } else if (event.type === "alarm_started") {
@@ -623,8 +663,9 @@ export class VACfCEngineV3TS {
       if (event.clue_urgency != null) this.activeClueUrgency = clamp(event.clue_urgency, 0, 1);
     }
     const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs);
-    const waiting = !this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive ? 1.0 : 0.0;
-    const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isExpr, isRefl, waiting, hasThought ? 1.0 : 0.0, ctxV, ctxU);
+    const slot6 = this.v43 ? isSoloOrGroup
+      : (!this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive ? 1.0 : 0.0);
+    const feat = this.rawFeat(hour, minute, pv, pa, isHook, isReply, isExpr, isRefl, slot6, hasThought ? 1.0 : 0.0, ctxV, ctxU);
     const { hNext } = this.stepNet(feat, this.h, dtHours);
     this.h = hNext;
     this.lastEventTs = event.ts;
@@ -648,7 +689,7 @@ export class VACfCEngineV3TS {
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
     const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
     const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
-    const waitingReply = !this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const waitingReply = !this.v43 && !this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
     const feat = this.rawFeat(
       hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
       waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU
@@ -695,7 +736,7 @@ export class VACfCEngineV3TS {
     );
     const reflectionDue = ctx?.deferred || uRefl >= this.thrRecall;
 
-    if (this.hasExpectHead) {
+    if (this.v43 || this.hasExpectHead) {
       const { reflection_ts: rawReflectionTs, ...baseNoReflTs } = base;
       if (this.alarmInProgress || alarmRunning) {
         return {
@@ -704,6 +745,7 @@ export class VACfCEngineV3TS {
         };
       }
       const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
+      const thoughtBlocked = Boolean(this.thought && !hasReflectionThought);
       if (!this.partnerRepliedSinceEvent && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
         if (hasReflectionThought) {
           return { ...baseNoReflTs, ...(rawReflectionTs && { reflection_ts: rawReflectionTs }), action: "expression", blocked_by: null, clue_id: reflectionRef };
@@ -711,10 +753,12 @@ export class VACfCEngineV3TS {
         if (hasClue) {
           return { ...baseNoReflTs, action: "recall", blocked_by: null, clue_id: this.activeClueId };
         }
-        if ((raw.reply_expectation ?? 0) >= EXPECT_FOLLOWUP_THRESHOLD) {
+        if (!this.v43 && (raw.reply_expectation ?? 0) >= EXPECT_FOLLOWUP_THRESHOLD) {
           return { ...baseNoReflTs, action: "followup", blocked_by: null, clue_id: null };
         }
-        return { ...baseNoReflTs, action: "expression", blocked_by: null, clue_id: null };
+        if (!this.v43 || !thoughtBlocked || this.unansweredHookActive) {
+          return { ...baseNoReflTs, action: "expression", blocked_by: null, clue_id: null };
+        }
       }
       if (reflectionDue) {
         return { ...baseNoReflTs, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };
@@ -768,7 +812,7 @@ export class VACfCEngineV3TS {
         ? "sleep_window"
         : (this.alarmInProgress || alarmRunning)
         ? "alarm_in_progress"
-        : (!this.hasExpectHead && this.partnerBusyActive)
+        : (!this.v43 && !this.hasExpectHead && this.partnerBusyActive)
         ? "partner_busy"
         : null;
       return {
@@ -798,7 +842,7 @@ export class VACfCEngineV3TS {
     const { hour, minute, epochMs: curMs } = parseLocalHourMin(nowTs, this.timeZone);
     const dtHours = this.lastEventTs ? Math.max(0.0, (curMs - Date.parse(this.lastEventTs)) / 3600000.0) : 0.0;
     const { hasThought, ctxV, ctxU } = this.thoughtContext(curMs, clueExpiresTs, ctx?.expressed, ctx?.canRead);
-    const waitingReply = !this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
+    const waitingReply = !this.v43 && !this.hasExpectHead && this.unansweredHookActive && !this.partnerBusyActive && ctx?.waiting !== false;
     const feat = this.rawFeat(
       hour, minute, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
       waitingReply ? 1.0 : 0.0, hasThought ? 1.0 : 0.0, ctxV, ctxU

@@ -1,11 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-session';
-import { conversationKey, type SpeakerIdentity } from './channelIdentity.ts';
+import { appName, conversationKey, type SpeakerIdentity } from './channelIdentity.ts';
+import type { ChannelRegistry } from './channelRegistry.ts';
 import type { LifeHost } from './life/host.ts';
 import type { ArchiveStore } from './store.ts';
 
-export function createChannelSessions(deps: { ctx: Context; host: LifeHost; store: Pick<ArchiveStore, 'channelSession' | 'bindChannelSession'>; roomDir: string; roomTitle: string; agentPreset: string }) {
+export function createChannelSessions(deps: { ctx: Context; host: LifeHost; store: Pick<ArchiveStore, 'channelSession' | 'bindChannelSession'>; roomDir: string; roomTitle: string; agentPreset: string; channels?: ChannelRegistry }) {
   const opening = new Map<string, Promise<Agent>>();
   const firstTitles = new Map<string, string>();
   let stopped = false;
@@ -18,7 +19,7 @@ export function createChannelSessions(deps: { ctx: Context; host: LifeHost; stor
   async function resolve(identity: SpeakerIdentity): Promise<Agent> {
     if (stopped) throw new Error('Channel sessions stopped');
     const key = conversationKey(identity);
-    const title = `${identity.channel === 'wechat' ? '微信' : identity.channel === 'qq' ? 'QQ' : identity.channel} · ${identity.conversationName || identity.conversationId}`;
+    const title = `${appName(identity.channel, deps.channels)} · ${identity.conversationName || identity.conversationId}`;
     const workspace = await deps.host.workspace(deps.roomDir, deps.roomTitle);
     if (!workspace) throw new Error('群聊需要支持工作区的宿主');
     let id = deps.store.channelSession(key);

@@ -10,6 +10,7 @@ import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
 import { createWechatHome } from '../src/ecosystem/wechat/home.ts';
 import { record } from './fixtures.ts';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 
 const identity = { channel: 'wechat', accountId: 'bot', conversationType: 'group' as const, conversationId: 'family@chatroom', conversationName: '幸福一家人', speakerId: 'wechat:owner' };
 
@@ -45,7 +46,7 @@ test('each group gets one durable session in the existing workspace without gran
     resolveAgent: async id => ctx.agents.get(SessionId(id)), isArchived: id => archived.has(id),
     rename: async (_id, title) => { titles.push(title); }, origin: () => 'http://127.0.0.1',
   };
-  const deps = { ctx, host, store, roomDir: root, roomTitle: '鲸鲸的房间', agentPreset: 'test' };
+  const deps = { ctx, host, store, roomDir: root, roomTitle: '鲸鲸的房间', agentPreset: 'test', channels: WORLD_CHANNEL_REGISTRY };
   const router = createChannelSessions(deps); cleanup.push(router.stop);
   const [a, b] = await Promise.all([router.open(identity), router.open(identity)]);
   assert.equal(a.id, b.id); assert.equal(created, 1);

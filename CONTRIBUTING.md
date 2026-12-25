@@ -26,7 +26,7 @@
 
 每个平台在自己的目录提供 `README.md`，写清依赖、支持的消息类型、启停和配置方法、身份参数映射、验证范围及平台风险。同步更新 [生态目录说明](src/ecosystem/README.md) 和根 [介绍文档](README.md) 的入口。QQ、微信已经接入，`<channel>/` 是新平台通用的目录位置。
 
-需要新增配置、注册模块或清理资源时，在 `src/index.ts`、`src/types.ts` 等现有位置做必要的接线；平台解析和收发逻辑仍留在自身模块中。模块应能独立启停，关闭后释放监听、路由和连接，不影响其他生态。
+需要新增配置、注册模块或清理资源时，在 `src/index.ts`、`src/types.ts` 等现有位置做必要的接线；渠道的 `id`、`label`、`aliases`、`sendTools`、`partnerPrivate`、`toolGroupLabel`、`activityLabels` 统一在 `src/channels.ts` 的 `WORLD_CHANNELS` 声明一次，由 `createChannelRegistry` 注入 `dsh-world-core`，禁止在 `packages/core/` 内硬编码渠道名、发送工具名或 SQL `IN (...)`。平台解析和收发逻辑仍留在自身模块中。模块应能独立启停，关闭后释放监听、路由和连接，不影响其他生态。
 
 ## 统一身份、会话与记忆
 

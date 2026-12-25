@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-export const VA_CFC_WEIGHTS_REVISION = 'v4.2.0';
+export const VA_CFC_WEIGHTS_REVISION = 'v4.3.0';
 export const cfcWeightsDir = (sharedDir: string) => join(sharedDir, 'weights', VA_CFC_WEIGHTS_REVISION);
 
 export interface WeightManifestEntry {
@@ -13,14 +13,14 @@ export interface WeightManifestEntry {
 export const cfcWeightFiles = {
   engine: {
     localName: 'va_cfc_v4_weights.json',
-    remotePath: 'v4_2/weights/va_cfc_v4_2_weights.json',
-    size: 117_069,
-    sha256: 'c7c0e83a0d23b950c9a2d8382be19199d20c4aa5978a71f12821e21cd6602810',
+    remotePath: 'v4_3/weights/va_cfc_v4_3_weights.json',
+    size: 273_186,
+    sha256: 'd5883d40de48dca0b6769cecbb492a5395f6cd4a2a42e2a6a02ad81fbb9ae1b4',
   },
   replay: {
     localName: 'dream-replay.jsonl',
-    remotePath: 'v4/data/trajectories_v4.jsonl',
-    size: 361_528,
-    sha256: '71f772b25816a48c98feac409b0fef4fbb21a9b9f850549dc0d886eabaea7907',
+    remotePath: 'v4_3/data/replay_v4_3.jsonl',
+    size: 159_490,
+    sha256: '596e07502b26506ab33b359702954d616359fc8a97aa5b5b0c976159617765ce',
   },
 } as const satisfies Record<string, WeightManifestEntry>;

@@ -1,6 +1,7 @@
 /**
- * Canonical 149-parameter additive local adapter for VA-CfC v4.2 (`cfc-adapter-v2`).
- * Mirrors `VA-CFC/v4_2/adapter.py` with zero external dependencies.
+ * Dynamic-dimension additive local adapter for VA-CfC v4.3 (`cfc-adapter-v3`)
+ * and legacy v4.2 (`cfc-adapter-v2`, 149 params).
+ * Mirrors `VA-CFC/v4_3/adapter.py` & `VA-CFC/v4_2/adapter.py` with zero external dependencies.
  */
 import { parseLocalHourMin, type CfcState, type VACfCWeightsV3 } from './engine.ts';
 
@@ -12,6 +13,18 @@ export interface AdapterSliceSpec {
   readonly size: number;
   readonly bound: number;
 }
+
+const SLICE_ORDER: readonly { key: string; bound: number; required: boolean }[] = Object.freeze([
+  { key: 'affect_head.3.bias', bound: 0.65, required: true },
+  { key: 'urge_head.3.bias', bound: 0.65, required: true },
+  { key: 'expect_head.3.bias', bound: 0.65, required: false },
+  { key: 'affect_head.3.weight', bound: 0.35, required: true },
+  { key: 'expect_head.3.weight', bound: 0.35, required: false },
+  { key: 'urge_head.3.weight', bound: 0.35, required: true },
+  { key: 'cell.time_a.bias', bound: 0.55, required: true },
+  { key: 'cell.time_b.bias', bound: 0.55, required: true },
+  { key: 'cell.ff2.bias', bound: 0.45, required: true },
+]);
 
 export const ADAPTER_SPEC_V2: readonly AdapterSliceSpec[] = Object.freeze([
   { key: 'affect_head.3.bias', offset: 0, size: 2, bound: 0.65 },
@@ -28,6 +41,34 @@ export const ADAPTER_SPEC_V2: readonly AdapterSliceSpec[] = Object.freeze([
 export const ADAPTER_BOUNDS_V2: readonly number[] = Object.freeze(
   ADAPTER_SPEC_V2.flatMap(spec => Array.from({ length: spec.size }, () => spec.bound)),
 );
+
+function tensorSize(t: number[] | number[][]): number {
+  return Array.isArray(t[0]) ? (t as number[][]).reduce((sum, row) => sum + row.length, 0) : t.length;
+}
+
+export function buildAdapterSpec(base: VACfCWeightsV3): readonly AdapterSliceSpec[] {
+  const specs: AdapterSliceSpec[] = [];
+  let offset = 0;
+  for (const item of SLICE_ORDER) {
+    const tensor = base.weights[item.key];
+    if (!tensor) {
+      if (item.required) throw new RangeError(`Missing base tensor for adapter slice: ${item.key}`);
+      continue;
+    }
+    const size = tensorSize(tensor);
+    specs.push({ key: item.key, offset, size, bound: item.bound });
+    offset += size;
+  }
+  return specs;
+}
+
+export function adapterDimFor(base: VACfCWeightsV3): number {
+  return buildAdapterSpec(base).reduce((sum, s) => sum + s.size, 0);
+}
+
+export function adapterBoundsFor(base: VACfCWeightsV3): readonly number[] {
+  return buildAdapterSpec(base).flatMap(spec => Array.from({ length: spec.size }, () => spec.bound));
+}
 
 const SQRT_2 = Math.SQRT2;
 const INV_SQRT_2PI = 1 / Math.sqrt(2 * Math.PI);
@@ -46,8 +87,8 @@ const geluVal = (x: number) => 0.5 * x * (1 + erfApprox(x / SQRT_2));
 const geluDeriv = (x: number) => 0.5 * (1 + erfApprox(x / SQRT_2)) + x * Math.exp(-0.5 * x * x) * INV_SQRT_2PI;
 const siluVal = (x: number) => x * sigmoid(x);
 
-export function zeroAdapter(): number[] {
-  return new Array<number>(ADAPTER_DIM).fill(0);
+export function zeroAdapter(base?: VACfCWeightsV3): number[] {
+  return new Array<number>(base ? adapterDimFor(base) : ADAPTER_DIM).fill(0);
 }
 
 export function adapterNorm(delta?: readonly number[] | null): number {
@@ -57,12 +98,13 @@ export function adapterNorm(delta?: readonly number[] | null): number {
   return Math.sqrt(sum);
 }
 
-export function validateAdapterDelta(delta: unknown): delta is readonly number[] {
-  if (!Array.isArray(delta) || delta.length !== ADAPTER_DIM) return false;
-  for (let i = 0; i < ADAPTER_DIM; i++) {
+export function validateAdapterDelta(delta: unknown, base?: VACfCWeightsV3): delta is readonly number[] {
+  const bounds = base ? adapterBoundsFor(base) : ADAPTER_BOUNDS_V2;
+  if (!Array.isArray(delta) || delta.length !== bounds.length) return false;
+  for (let i = 0; i < bounds.length; i++) {
     const val = delta[i];
     if (typeof val !== 'number' || !Number.isFinite(val)) return false;
-    if (Math.abs(val) > ADAPTER_BOUNDS_V2[i]! + 1e-9) return false;
+    if (Math.abs(val) > bounds[i]! + 1e-9) return false;
   }
   return true;
 }
@@ -70,7 +112,7 @@ export function validateAdapterDelta(delta: unknown): delta is readonly number[]
 export function legacyBiasesToDelta(biases: readonly [number, number, number, number], base: VACfCWeightsV3): number[] {
   const a = base.weights['affect_head.3.bias'] as number[];
   const u = base.weights['urge_head.3.bias'] as number[];
-  const delta = zeroAdapter();
+  const delta = zeroAdapter(base);
   delta[0] = Math.round((biases[0] - a[0]!) * 1e6) / 1e6;
   delta[1] = Math.round((biases[1] - a[1]!) * 1e6) / 1e6;
   delta[2] = Math.round((biases[2] - u[0]!) * 1e6) / 1e6;
@@ -83,9 +125,10 @@ export function applyAdapterToWeights(
   delta?: readonly number[] | null,
 ): VACfCWeightsV3 {
   if (!delta) return base;
-  if (!validateAdapterDelta(delta)) throw new RangeError('Invalid CfC v4.2 149-dim adapter delta');
+  if (!validateAdapterDelta(delta, base)) throw new RangeError('Invalid CfC local adapter delta');
+  const spec = buildAdapterSpec(base);
   const w: Record<string, number[] | number[][]> = { ...base.weights };
-  for (const { key, offset } of ADAPTER_SPEC_V2) {
+  for (const { key, offset } of spec) {
     const src = base.weights[key];
     if (!src) throw new RangeError(`Missing base tensor for adapter slice: ${key}`);
     if (Array.isArray(src[0])) {
@@ -115,7 +158,7 @@ export interface ProbeFeature {
   dtHours: number;
 }
 
-export function buildProbeFeature(ts: string, anchor: CfcState, timeZone?: string): ProbeFeature {
+export function buildProbeFeature(ts: string, anchor: CfcState, timeZone?: string, hiddenDim?: number): ProbeFeature {
   const { hour, minute, epochMs } = parseLocalHourMin(ts, timeZone);
   const dtHours = anchor.lastEventTs ? Math.max(0, (epochMs - Date.parse(anchor.lastEventTs)) / 3600000) : 0;
   const thought = anchor.thought;
@@ -133,7 +176,9 @@ export function buildProbeFeature(ts: string, anchor: CfcState, timeZone?: strin
     Math.sin((2 * Math.PI * hourF) / 24),
     Math.cos((2 * Math.PI * hourF) / 24),
   ];
-  return { feat, hPrev: anchor.h ? anchor.h.slice() : new Array<number>(24).fill(0), dtHours };
+  const dim = hiddenDim ?? (anchor.h?.length || 24);
+  const hPrev = anchor.h && anchor.h.length === dim ? anchor.h.slice() : new Array<number>(dim).fill(0);
+  return { feat, hPrev, dtHours };
 }
 
 interface LayerNormCache { out: number[]; xhat: number[]; inv: number }
@@ -204,6 +249,7 @@ export interface CachedAdapterForward {
   uRefl: number;
   hNext: number[];
   cache: {
+    hasExpect: boolean;
     hPrev: readonly number[];
     dt: number;
     f1: number[];
@@ -213,8 +259,8 @@ export interface CachedAdapterForward {
     tInterp: number[];
     ahLn: LayerNormCache;
     ahGelu: number[];
-    ehLn: LayerNormCache;
-    ehGelu: number[];
+    ehLn?: LayerNormCache;
+    ehGelu?: number[];
     uhLn: LayerNormCache;
     uhGelu: number[];
   };
@@ -227,6 +273,7 @@ export function stepForwardCached(
   dtHours: number,
 ): CachedAdapterForward {
   const dt = Math.max(0, dtHours);
+  const hDim = hPrev.length;
   const zLin = linearFwd([...feat, ...hPrev], w['cell.backbone.0.weight'] as number[][], w['cell.backbone.0.bias'] as number[]);
   const z = layerNormFwd(zLin, w['cell.backbone.1.weight'] as number[], w['cell.backbone.1.bias'] as number[]).out.map(siluVal);
 
@@ -235,10 +282,10 @@ export function stepForwardCached(
   const ta = linearFwd(z, w['cell.time_a.weight'] as number[][], w['cell.time_a.bias'] as number[]);
   const tb = linearFwd(z, w['cell.time_b.weight'] as number[][], w['cell.time_b.bias'] as number[]);
 
-  const hNext = new Array<number>(hPrev.length);
-  const decay = new Array<number>(hPrev.length);
-  const tInterp = new Array<number>(hPrev.length);
-  for (let i = 0; i < hPrev.length; i++) {
+  const hNext = new Array<number>(hDim);
+  const decay = new Array<number>(hDim);
+  const tInterp = new Array<number>(hDim);
+  for (let i = 0; i < hDim; i++) {
     const r = softplus(ta[i]!);
     tInterp[i] = sigmoid(r * dt + tb[i]!);
     decay[i] = Math.exp(-r * dt);
@@ -254,14 +301,23 @@ export function stepForwardCached(
   const v = Math.tanh(vaRaw[0]!);
   const a = Math.tanh(vaRaw[1]!);
 
-  const ehLn = layerNormFwd(
-    linearFwd(hNext, w['expect_head.0.weight'] as number[][], w['expect_head.0.bias'] as number[]),
-    w['expect_head.1.weight'] as number[], w['expect_head.1.bias'] as number[],
-  );
-  const ehGelu = ehLn.out.map(geluVal);
-  const expect = sigmoid(linearFwd(ehGelu, w['expect_head.3.weight'] as number[][], w['expect_head.3.bias'] as number[])[0]!);
+  const hasExpect = Boolean(w['expect_head.0.weight']);
+  let ehLn: LayerNormCache | undefined;
+  let ehGelu: number[] | undefined;
+  let expect = 0;
+  let uIn: number[];
+  if (hasExpect) {
+    ehLn = layerNormFwd(
+      linearFwd(hNext, w['expect_head.0.weight'] as number[][], w['expect_head.0.bias'] as number[]),
+      w['expect_head.1.weight'] as number[], w['expect_head.1.bias'] as number[],
+    );
+    ehGelu = ehLn.out.map(geluVal);
+    expect = sigmoid(linearFwd(ehGelu, w['expect_head.3.weight'] as number[][], w['expect_head.3.bias'] as number[])[0]!);
+    uIn = [...hNext, v, a, expect, feat[7]!, feat[8]!, feat[9]!];
+  } else {
+    uIn = [...hNext, v, a, feat[7]!, feat[8]!, feat[9]!];
+  }
 
-  const uIn = [...hNext, v, a, expect, feat[7]!, feat[8]!, feat[9]!];
   const uhLn = layerNormFwd(
     linearFwd(uIn, w['urge_head.0.weight'] as number[][], w['urge_head.0.bias'] as number[]),
     w['urge_head.1.weight'] as number[], w['urge_head.1.bias'] as number[],
@@ -273,14 +329,14 @@ export function stepForwardCached(
 
   return {
     v, a, expect, uExpr, uRefl, hNext,
-    cache: { hPrev, dt, f1, f2, ta, decay, tInterp, ahLn, ahGelu, ehLn, ehGelu, uhLn, uhGelu },
+    cache: { hasExpect, hPrev, dt, f1, f2, ta, decay, tInterp, ahLn, ahGelu, ehLn, ehGelu, uhLn, uhGelu },
   };
 }
 
 export interface AdapterGradOut {
   dv: number;
   da: number;
-  /** BCE logit gradient for reply_expectation (`pred - target`). */
+  /** BCE logit gradient for reply_expectation (`pred - target`), ignored when !hasExpect. */
   dExpect: number;
   /** BCE logit gradient for expression_urge (`pred - target`). */
   duExpr: number;
@@ -293,58 +349,74 @@ export function stepBackwardAdapter(
   fwd: CachedAdapterForward,
   dOut: AdapterGradOut,
   grad: Float64Array,
+  spec: readonly AdapterSliceSpec[] = ADAPTER_SPEC_V2,
 ): void {
   const { v, a, expect, cache } = fwd;
-  const { hPrev, dt, f1, f2, ta, decay, tInterp, ahLn, ahGelu, ehLn, ehGelu, uhLn, uhGelu } = cache;
+  const { hasExpect, hPrev, dt, f1, f2, ta, decay, tInterp, ahLn, ahGelu, ehLn, ehGelu, uhLn, uhGelu } = cache;
+  const hDim = hPrev.length;
+  const off = new Map<string, number>();
+  for (const s of spec) off.set(s.key, s.offset);
 
   // 1. urge_head
   const duRaw = [dOut.duExpr, dOut.duRefl];
-  grad[2] += duRaw[0]!;
-  grad[3] += duRaw[1]!;
+  const ubOff = off.get('urge_head.3.bias')!;
+  grad[ubOff] += duRaw[0]!;
+  grad[ubOff + 1] += duRaw[1]!;
+  const uwOff = off.get('urge_head.3.weight')!;
+  const uhDim = uhGelu.length;
   for (let o = 0; o < 2; o++) {
-    for (let j = 0; j < 16; j++) grad[45 + o * 16 + j] += duRaw[o]! * uhGelu[j]!;
+    for (let j = 0; j < uhDim; j++) grad[uwOff + o * uhDim + j] += duRaw[o]! * uhGelu[j]!;
   }
   const duhGelu = linearBwdInput(duRaw, w['urge_head.3.weight'] as number[][]);
   const duhLn = duhGelu.map((g, i) => g * geluDeriv(uhLn.out[i]!));
   const duhLin = layerNormBwd(duhLn, uhLn, w['urge_head.1.weight'] as number[]);
   const duIn = linearBwdInput(duhLin, w['urge_head.0.weight'] as number[][]);
 
-  const dhNext = duIn.slice(0, 24);
-  const dvTot = dOut.dv + duIn[24]!;
-  const daTot = dOut.da + duIn[25]!;
-  const dExpFromUrge = duIn[26]!;
+  const dhNext = duIn.slice(0, hDim);
+  const dvTot = dOut.dv + duIn[hDim]!;
+  const daTot = dOut.da + duIn[hDim + 1]!;
 
-  // 2. expect_head
-  const dExpRaw = [dOut.dExpect + dExpFromUrge * expect * (1 - expect)];
-  grad[4] += dExpRaw[0]!;
-  for (let j = 0; j < 8; j++) grad[37 + j] += dExpRaw[0]! * ehGelu[j]!;
-  const dehGelu = linearBwdInput(dExpRaw, w['expect_head.3.weight'] as number[][]);
-  const dehLn = dehGelu.map((g, i) => g * geluDeriv(ehLn.out[i]!));
-  const dehLin = layerNormBwd(dehLn, ehLn, w['expect_head.1.weight'] as number[]);
-  const dhFromExp = linearBwdInput(dehLin, w['expect_head.0.weight'] as number[][]);
-  for (let i = 0; i < 24; i++) dhNext[i] += dhFromExp[i]!;
+  // 2. optional legacy v4.2 expect_head
+  if (hasExpect && ehLn && ehGelu) {
+    const dExpFromUrge = duIn[hDim + 2]!;
+    const dExpRaw = [dOut.dExpect + dExpFromUrge * expect * (1 - expect)];
+    grad[off.get('expect_head.3.bias')!] += dExpRaw[0]!;
+    const ewOff = off.get('expect_head.3.weight')!;
+    for (let j = 0; j < ehGelu.length; j++) grad[ewOff + j] += dExpRaw[0]! * ehGelu[j]!;
+    const dehGelu = linearBwdInput(dExpRaw, w['expect_head.3.weight'] as number[][]);
+    const dehLn = dehGelu.map((g, i) => g * geluDeriv(ehLn.out[i]!));
+    const dehLin = layerNormBwd(dehLn, ehLn, w['expect_head.1.weight'] as number[]);
+    const dhFromExp = linearBwdInput(dehLin, w['expect_head.0.weight'] as number[][]);
+    for (let i = 0; i < hDim; i++) dhNext[i] += dhFromExp[i]!;
+  }
 
   // 3. affect_head
   const dvaRaw = [dvTot * (1 - v * v), daTot * (1 - a * a)];
-  grad[0] += dvaRaw[0]!;
-  grad[1] += dvaRaw[1]!;
+  const abOff = off.get('affect_head.3.bias')!;
+  grad[abOff] += dvaRaw[0]!;
+  grad[abOff + 1] += dvaRaw[1]!;
+  const awOff = off.get('affect_head.3.weight')!;
+  const ahDim = ahGelu.length;
   for (let o = 0; o < 2; o++) {
-    for (let j = 0; j < 16; j++) grad[5 + o * 16 + j] += dvaRaw[o]! * ahGelu[j]!;
+    for (let j = 0; j < ahDim; j++) grad[awOff + o * ahDim + j] += dvaRaw[o]! * ahGelu[j]!;
   }
   const dahGelu = linearBwdInput(dvaRaw, w['affect_head.3.weight'] as number[][]);
   const dahLn = dahGelu.map((g, i) => g * geluDeriv(ahLn.out[i]!));
   const dahLin = layerNormBwd(dahLn, ahLn, w['affect_head.1.weight'] as number[]);
   const dhFromAff = linearBwdInput(dahLin, w['affect_head.0.weight'] as number[][]);
-  for (let i = 0; i < 24; i++) dhNext[i] += dhFromAff[i]!;
+  for (let i = 0; i < hDim; i++) dhNext[i] += dhFromAff[i]!;
 
-  // 4. CfC continuous-time cell biases: time_a (77..100), time_b (101..124), ff2 (125..148)
-  for (let i = 0; i < 24; i++) {
+  // 4. CfC continuous-time cell biases: time_a, time_b, ff2
+  const taOff = off.get('cell.time_a.bias')!;
+  const tbOff = off.get('cell.time_b.bias')!;
+  const ff2Off = off.get('cell.ff2.bias')!;
+  for (let i = 0; i < hDim; i++) {
     const g = dhNext[i]!;
     const mix = f1[i]! * (1 - tInterp[i]!) + f2[i]! * tInterp[i]!;
-    grad[125 + i] += g * (1 - decay[i]!) * tInterp[i]! * (1 - f2[i]! * f2[i]!);
+    grad[ff2Off + i] += g * (1 - decay[i]!) * tInterp[i]! * (1 - f2[i]! * f2[i]!);
     const dSigArg = g * (1 - decay[i]!) * (f2[i]! - f1[i]!) * tInterp[i]! * (1 - tInterp[i]!);
-    grad[101 + i] += dSigArg;
+    grad[tbOff + i] += dSigArg;
     const dRate = g * (hPrev[i]! - mix) * (-dt * decay[i]!) + dSigArg * dt;
-    grad[77 + i] += dRate * sigmoid(ta[i]!);
+    grad[taOff + i] += dRate * sigmoid(ta[i]!);
   }
 }

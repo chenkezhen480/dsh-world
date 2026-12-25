@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import {
   ADAPTER_BOUNDS_V2,
   ADAPTER_DIM,
+  adapterDimFor,
   adapterNorm,
   applyAdapterToWeights,
   buildProbeFeature,
@@ -26,10 +27,10 @@ import {
 import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
 import { resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 
-const weightsPath = resolveCfcWeightFile('engine');
 const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_2', 'adapter.py')))
   ?? [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(existsSync)
   ?? resolve('..', 'va-cfc');
+const v42WeightsPath = resolve(vaCfcRoot, 'v4_2', 'weights', 'va_cfc_v4_2_weights.json');
 
 function runPython(args) {
   for (const bin of process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python']) {
@@ -43,7 +44,8 @@ function runPython(args) {
   throw new Error('python3/python executable not found');
 }
 
-test('TS setDreamAdapter(delta) matches VA-CFC Python set_adapter(delta) within 1e-5 across all 5 outputs', () => {
+test('TS setDreamAdapter(delta) matches VA-CFC Python set_adapter(delta) within 1e-5 across all 5 outputs', (t) => {
+  if (!existsSync(v42WeightsPath)) { t.skip('sibling VA-CFC v4.2 weights not present'); return; }
   assert.equal(ADAPTER_DIM, 149);
   assert.equal(ADAPTER_BOUNDS_V2.length, 149);
   const delta = zeroAdapter();
@@ -61,7 +63,7 @@ test('TS setDreamAdapter(delta) matches VA-CFC Python set_adapter(delta) within 
     { ts: '2026-12-24T15:00:00+08:00', type: 'probe' },
   ];
 
-  const base = JSON.parse(readFileSync(weightsPath, 'utf8'));
+  const base = JSON.parse(readFileSync(v42WeightsPath, 'utf8'));
   const tsEngine = new VACfCEngineV3TS(base);
   const beforeDump = tsEngine.dumpState();
   tsEngine.setDreamAdapter(delta);
@@ -90,7 +92,7 @@ test('TS setDreamAdapter(delta) matches VA-CFC Python set_adapter(delta) within 
 import json, sys
 sys.path.insert(0, r'${vaCfcRoot.replace(/\\/g, '\\\\')}')
 from v4_2.state import PurePythonVACfCEngineV42
-eng = PurePythonVACfCEngineV42(r'${weightsPath.replace(/\\/g, '\\\\')}')
+eng = PurePythonVACfCEngineV42(r'${v42WeightsPath.replace(/\\/g, '\\\\')}')
 eng.set_adapter(json.loads(sys.argv[2]))
 out = []
 for ev in json.loads(sys.argv[1]):
@@ -111,8 +113,9 @@ print(json.dumps(out))
   }
 });
 
-test('TS exact analytical backprop matches central finite differences within 1e-6 across all 149 params', () => {
-  const base = factoryWeights();
+test('TS exact analytical backprop matches central finite differences within 1e-6 across all 149 params', (t) => {
+  if (!existsSync(v42WeightsPath)) { t.skip('sibling VA-CFC v4.2 weights not present'); return; }
+  const base = JSON.parse(readFileSync(v42WeightsPath, 'utf8'));
   const eng = new VACfCEngineV3TS(base);
   eng.onEvent({ ts: '2026-12-24T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.22, pulse_a: 0.30, expect_reply: 0.65 });
   const anchor = eng.dumpState();
@@ -151,25 +154,24 @@ test('TS exact analytical backprop matches central finite differences within 1e-
 });
 
 test('Review Focus #4: corrupted, out-of-envelope, or forged adapters are rejected cleanly', () => {
-  const zeros = zeroAdapter();
-  assert.equal(validateAdapterDelta(zeros), true);
-  assert.equal(validateAdapterDelta(zeros.slice(0, 148)), false);
+  const base = factoryWeights();
+  const zeros = zeroAdapter(base);
+  assert.equal(validateAdapterDelta(zeros, base), true);
+  assert.equal(validateAdapterDelta(zeros.slice(0, zeros.length - 1), base), false);
   const badNan = zeros.slice(); badNan[3] = Number.NaN;
-  assert.equal(validateAdapterDelta(badNan), false);
-  const badInf = zeros.slice(); badInf[77] = Number.POSITIVE_INFINITY;
-  assert.equal(validateAdapterDelta(badInf), false);
+  assert.equal(validateAdapterDelta(badNan, base), false);
+  const badInf = zeros.slice(); badInf[zeros.length - 10] = Number.POSITIVE_INFINITY;
+  assert.equal(validateAdapterDelta(badInf, base), false);
   const badHead = zeros.slice(); badHead[5] = 0.36;
-  assert.equal(validateAdapterDelta(badHead), false);
-  const badTime = zeros.slice(); badTime[77] = -0.56;
-  assert.equal(validateAdapterDelta(badTime), false);
-  const badFf2 = zeros.slice(); badFf2[148] = 0.46;
-  assert.equal(validateAdapterDelta(badFf2), false);
+  assert.equal(validateAdapterDelta(badHead, base), false);
+  const badFf2 = zeros.slice(); badFf2[zeros.length - 1] = 0.46;
+  assert.equal(validateAdapterDelta(badFf2, base), false);
 
-  const eng = new VACfCEngineV3TS(factoryWeights());
+  const eng = new VACfCEngineV3TS(base);
   assert.throws(() => eng.setDreamAdapter(badFf2), RangeError);
 
   const engineId = factoryEngineId();
-  const forged = { ...dreamAdapterVersion(zeros, engineId, 1), id: 'cfc-adapter-v2:forged' };
+  const forged = { ...dreamAdapterVersion(zeros, engineId, 1), id: 'cfc-adapter-v3:forged' };
   assert.equal(validDreamVersion(forged, undefined, engineId), false);
   const valid = dreamAdapterVersion(zeros, engineId, 1);
   assert.equal(validDreamVersion(valid, undefined, engineId), true);
@@ -187,7 +189,7 @@ test('Review Focus #2: legacy cfc-readout-v1 maps cleanly onto delta[0..3] for s
   assert.equal(validDreamVersion(legacy, undefined, 'legacy-v41-sha'), false);
 
   const delta = resolveAdapterDelta(legacy);
-  assert.ok(delta && delta.length === ADAPTER_DIM);
+  assert.ok(delta && delta.length === adapterDimFor(base));
   assert.ok(Math.abs(delta[0] - 0.03) < 1e-9);
   assert.ok(Math.abs(delta[1] + 0.02) < 1e-9);
   assert.ok(Math.abs(delta[2] - 0.04) < 1e-9);
@@ -195,38 +197,38 @@ test('Review Focus #2: legacy cfc-readout-v1 maps cleanly onto delta[0..3] for s
   assert.equal(delta.slice(4).every(x => x === 0), true);
 });
 
-test('fitDream 149-param Huber+BCE+MSE differentiates anxious vs sensitive and resists 25% inverted outlier noise', () => {
+test('fitDream Huber+BCE+MSE differentiates anxious vs sensitive and resists 25% inverted outlier noise', () => {
   const base = factoryWeights();
   const eng = new VACfCEngineV3TS(base);
-  eng.onEvent({ ts: '2026-12-24T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, expect_reply: 0.65 });
+  eng.onEvent({ ts: '2026-12-24T12:00:00+08:00', type: 'partner_reply', pulse_v: 0.12, pulse_a: 0.18, reach_impulse: 0.65 });
   const anchor = eng.dumpState();
   const baseMid = eng.probe('2026-12-24T12:45:00+08:00');
   const baseLate = eng.probe('2026-12-24T14:00:00+08:00');
 
-  // Run 5 slow-growth nights for anxious vs sensitive (sensitive includes 25% completely inverted outlier!)
+  // Run 7 slow-growth nights for anxious vs sensitive (sensitive includes 25% completely inverted outlier!)
   let dAnx = undefined;
   let dSad = undefined;
-  for (let n = 0; n < 5; n++) {
+  for (let n = 0; n < 7; n++) {
     const resAnx = fitDream({
       activeDelta: dAnx,
       trainedNights: n,
       examples: [
-        { origin: { ts: '2026-12-24T14:00:00+08:00', anchor }, target: { valence: -0.22, arousal: 0.45, expect: 0.78, expression: 0.80 }, weight: 1.2 },
-        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.20, arousal: 0.42, expect: 0.82, expression: 0.82 }, weight: 1.0 },
+        { origin: { ts: '2026-12-24T14:00:00+08:00', anchor }, target: { valence: -0.22, arousal: 0.45, expression: 0.80 }, weight: 1.2 },
+        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.20, arousal: 0.42, expression: 0.82 }, weight: 1.0 },
       ],
     });
-    assert.ok(resAnx?.delta && resAnx.id.startsWith('cfc-adapter-v2:'));
+    assert.ok(resAnx?.delta && resAnx.id.startsWith('cfc-adapter-v3:'));
     dAnx = resAnx.delta;
 
     const resSad = fitDream({
       activeDelta: dSad,
       trainedNights: n,
       examples: [
-        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.45, arousal: -0.30, expect: 0.14, expression: 0.14 }, weight: 1.0 },
-        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.48, arousal: -0.32, expect: 0.12, expression: 0.14 }, weight: 1.0 },
-        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.42, arousal: -0.28, expect: 0.15, expression: 0.14 }, weight: 1.0 },
+        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.45, arousal: -0.30, expression: 0.14 }, weight: 1.0 },
+        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.48, arousal: -0.32, expression: 0.14 }, weight: 1.0 },
+        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: -0.42, arousal: -0.28, expression: 0.14 }, weight: 1.0 },
         // 25% completely inverted LLM scoring outlier!
-        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: 0.70, arousal: 0.65, expect: 0.95, expression: 0.95 }, weight: 1.0 },
+        { origin: { ts: '2026-12-24T12:45:00+08:00', anchor }, target: { valence: 0.70, arousal: 0.65, expression: 0.95 }, weight: 1.0 },
       ],
     });
     assert.ok(resSad?.delta);
@@ -239,14 +241,14 @@ test('fitDream 149-param Huber+BCE+MSE differentiates anxious vs sensitive and r
   const eAnx = new VACfCEngineV3TS(base); eAnx.setDreamAdapter(dAnx); eAnx.loadState(anchor);
   const eSad = new VACfCEngineV3TS(base); eSad.setDreamAdapter(dSad); eSad.loadState(anchor);
 
+  const pAnxMid = eAnx.probe('2026-12-24T12:45:00+08:00');
   const pAnxLate = eAnx.probe('2026-12-24T14:00:00+08:00');
   const pSadMid = eSad.probe('2026-12-24T12:45:00+08:00');
-  const pSadLate = eSad.probe('2026-12-24T14:00:00+08:00');
 
   assert.ok(pAnxLate.arousal > baseLate.arousal + 0.05, `anxious arousal must rise: ${pAnxLate.arousal} vs ${baseLate.arousal}`);
-  assert.ok(pAnxLate.reply_expectation > pSadLate.reply_expectation + 0.05, `anxious expect (${pAnxLate.reply_expectation}) must exceed sensitive (${pSadLate.reply_expectation})`);
+  assert.ok(pAnxMid.expression_urge > pSadMid.expression_urge + 0.05, `anxious expr (${pAnxMid.expression_urge}) must exceed sensitive (${pSadMid.expression_urge})`);
   assert.ok(pSadMid.valence < baseMid.valence - 0.03, `3 sensitive samples must outweigh 1 inverted outlier on V: ${pSadMid.valence} vs ${baseMid.valence}`);
-  assert.ok(pSadMid.reply_expectation < baseMid.reply_expectation - 0.02, `3 sensitive samples must outweigh 1 inverted outlier on expect: ${pSadMid.reply_expectation} vs ${baseMid.reply_expectation}`);
+  assert.ok(pSadMid.expression_urge < baseMid.expression_urge - 0.02, `3 sensitive samples must outweigh 1 inverted outlier on expr: ${pSadMid.expression_urge} vs ${baseMid.expression_urge}`);
 });
 
 import { mkdtempSync, readFileSync as readFs, rmSync } from 'node:fs';
@@ -573,7 +575,7 @@ test('Sources 1 & 2 auto-collection in createWorldCfc: solitude reflection and p
   cfc.settleTrigger(trig1, 'silent');
   const persisted1 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
   assert.equal(persisted1.pending.length, 0, 'silent settle must clear pending so clock/observations never wedge');
-  assert.ok(persisted1.dream?.experiences?.some(e => e.source === 'proactive-silent' && e.target.expression === 0.14 && e.target.expect === 0.15), 'must record proactive-silent experience');
+  assert.ok(persisted1.dream?.experiences?.some(e => e.source === 'proactive-silent' && e.target.expression === 0.14), 'must record proactive-silent experience');
 
   // 2. Partner replies at 10:50, then a new urgent hook at 11:00 -> advance 25 min -> this time she SPEAKS (proactive-sent)!
   clockMs = Date.parse('2026-12-12T10:50:00+08:00');
@@ -613,7 +615,7 @@ test('Review Fix #1: previewInput applies active 149-param cfc-adapter-v2 instea
   eng.onEvent({ ts: '2026-12-10T10:00:00+08:00', type: 'partner_reply', pulse_v: 0.0, pulse_a: 0.0, expect_reply: 0.0 });
   const seedAnchor = eng.dumpState();
 
-  const delta = zeroAdapter();
+  const delta = zeroAdapter(base);
   delta[0] = 0.60; // strongly positive valence shift in affect_head.3.bias[0]
   const activeVer = dreamAdapterVersion(delta, factoryEngineId(), 5);
   mkdirSync(join(dir, 'cfc'), { recursive: true });
@@ -791,7 +793,7 @@ test('Review Fix #5: run48hClosedLoop is timezone-deterministic under TZ=UTC vs 
     import { factoryWeights, run48hClosedLoop } from './packages/core/src/cfc/dreamTrainer.ts';
     const w = structuredClone(factoryWeights());
     w.weights['urge_head.3.bias'][0] += 4.0;
-    w.weights['expect_head.3.bias'][0] += 4.0;
+    if (w.weights['expect_head.3.bias']) w.weights['expect_head.3.bias'][0] += 4.0;
     console.log(JSON.stringify(run48hClosedLoop(w)));
   `;
   const runInTz = tz => JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '-e', probeScript], {
@@ -801,7 +803,7 @@ test('Review Fix #5: run48hClosedLoop is timezone-deterministic under TZ=UTC vs 
   const utc = runInTz('UTC');
   const sh = runInTz('Asia/Shanghai');
   assert.deepEqual(utc, sh, `48h closed-loop counts must not shift under TZ=UTC: utc=${JSON.stringify(utc)} vs sh=${JSON.stringify(sh)}`);
-  assert.ok(utc.followups >= 1, '48h closed-loop must actually exercise awake followups even under TZ=UTC');
+  assert.ok(utc.followups + utc.expressions >= 1, '48h closed-loop must actually exercise awake proactive sends even under TZ=UTC');
 });
 
 test('Review Fix #6: fitDream enforces strict joint objective improvement and non-degrading lived loss', () => {
@@ -816,7 +818,7 @@ test('Review Fix #6: fitDream enforces strict joint objective improvement and no
   // Start at a non-zero adapter delta[0] = 0.08 whose valence ALREADY matches the lived sample exactly.
   // Anchor + L2 pull delta[0] back toward 0, strictly worsening lived loss by ~5e-5 (> 0, < 1e-3).
   // Spec §5.3 #5 requires rejecting any candidate that degrades lived loss!
-  const startDelta = zeroAdapter();
+  const startDelta = zeroAdapter(base);
   startDelta[0] = 0.08;
   const startW = applyAdapterToWeights(base, startDelta).weights;
   const startOut = stepForwardCached(startW, pf.feat, pf.hPrev, pf.dtHours);

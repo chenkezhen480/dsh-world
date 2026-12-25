@@ -1,5 +1,6 @@
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-compaction';
+import type { ChannelRegistry } from '../channelRegistry.ts';
 import { errorText, type Faults } from '../faults.ts';
 import { summarizeCall } from './activity.ts';
 import type { LifeStore } from './lifeStore.ts';
@@ -10,12 +11,12 @@ interface PendingCall { sessionId: string; name: string; arguments: string; time
  * What the console shows of her life: every tool call in her home, logged once its result is known, and every
  * compaction in her world sessions.
  */
-export function createJournal(deps: { store: LifeStore; faults: Faults; roomDir: string; logger: { error(...args: unknown[]): void } }) {
+export function createJournal(deps: { store: LifeStore; faults: Faults; roomDir: string; logger: { error(...args: unknown[]): void }; channels?: ChannelRegistry }) {
   const { store, faults } = deps;
   const calls = new Map<string, PendingCall>();
   const shadowed = new Map<string, number>();
   function logCall(callId: string, call: PendingCall, status?: 'ok' | 'error'): void {
-    const { summary, outside } = summarizeCall(call.name, call.arguments, deps.roomDir);
+    const { summary, outside } = summarizeCall(call.name, call.arguments, deps.roomDir, deps.channels);
     if (store.appendActivity({ time: call.time, sessionId: call.sessionId, callId, tool: call.name, summary, outside, ...(status ? { status } : {}) })) faults.clear('activity');
     else { faults.set('activity', '活动记录写入失败，下一条会标记缺口'); deps.logger.error('dsh-world: activity log write failed'); }
   }

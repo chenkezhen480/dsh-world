@@ -53,7 +53,7 @@ export interface ToolFreeCompactionConfig extends Partial<Policy> { timeZone?: s
 interface Target { provider: string; model: string }
 
 /** Fold quiet runs in the summary request only. The session keeps every original message. */
-export function foldQuietWakes(messages: readonly Message[]): readonly Message[] {
+export function foldQuietWakes(messages: readonly Message[], isSendTool: (name: string) => boolean = () => false): readonly Message[] {
   const folded: Message[] = [];
   let start = 0, count = 0, current = 0;
   const finish = (end: number, includeCurrent = true) => {
@@ -91,7 +91,7 @@ export function foldQuietWakes(messages: readonly Message[]): readonly Message[]
     } else if (count && message.role === 'user' && !(source.kind === 'dsh-world-life' && source.wakeClosing)) {
       const externalNews = source.kind === 'dsh-world-elsewhere' || source.kind === 'dsh-world-history-delta';
       if (!isInjectedRuntimeMessage(message) || externalNews) finish(index, !externalNews);
-    } else if (count && message.role === 'assistant' && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) {
+    } else if (count && message.role === 'assistant' && message.content.some(block => block.type === 'tool-call' && isSendTool(block.name))) {
       finish(index, false);
     }
   }
@@ -403,6 +403,10 @@ export default class ToolFreeCompaction extends CompactionEngine {
     };
   }
 
+  protected isSendTool(_name: string): boolean {
+    return false;
+  }
+
   protected async summarize(messages: Message[], agent: RegionAgent, signal?: AbortSignal): Promise<SummaryResult> {
     signal?.throwIfAborted();
     const routed = routedTarget(agent.session) ?? (agent.options.provider && agent.options.model ? { provider: agent.options.provider, model: agent.options.model } : undefined);
@@ -411,7 +415,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     const model = policy.summarizationModel || routed?.model;
     const { maxTokens } = policy;
     if (!provider || !model) throw new Error('dsh-world: no provider/model configured for compaction');
-    const replayed = toolFreeMessages(foldQuietWakes(messages));
+    const replayed = toolFreeMessages(foldQuietWakes(messages, name => this.isSendTool(name)));
     if (!hasConversation(replayed)) throw new Error('dsh-world: no visible conversation remains to summarize');
     const priorSummary = extractPriorSummary(replayed);
     const { session } = agent;

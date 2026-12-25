@@ -1,5 +1,46 @@
 # 更新日志
 
+## Unreleased
+
+## 0.9.5 — 2026-12-25
+
+本次版本升级至 **VA-CfC v4.3.0**（统一引擎、动态 `cfc-adapter-v3`、去除所有数值节律提示词、全会话统一轮次生命周期与单次提交主动结算）、合入可选 **Telegram 原生 Bot API 通道**（`#189`）、抽离内核 **渠道注册表（`createChannelRegistry`）** 消除硬编码渠道清单、将 **自动联想默认词表清空并改为具体事物触发**（同步强化工具与回顾提示词），并在控制台新增自适应并排/上下（`V+A` 置顶）的 **V+A 时间折线图** 与高对比 **此刻** 坐标点。
+
+完整版 `dsh-world@0.9.5` 依赖同版本的 `dsh-world-core@0.9.5`。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：开箱即用 VA-CfC v4.3.0（196 参数、零数值节律/情绪标签噪声）、`createChannelRegistry` 解耦内核、零抽象词噪声的自动联想以及全量外部渠道（均默认关闭，按需开启）。
+- **老用户**：`archive.sqlite`、`conversations/`、日记、自述与旧 `dsh-world-wechat-outgoing` / `wechatDelivery` 零迁移；控制台明确显示 `v4.3.0` 方便从 `v4.2.0` 升级；旧版 24 维 Dream pending/experience 记录在计数时自动过滤并在 `dream.tick()` 中清理，不改写已有归档原件。**自动联想迁移建议**：插件已移除内置的 23 个抽象默认词（如「上次 / 昨天 / 以前 / 记得吗」），原有 `memory-triggers.json` 会原样保留不改写；如果你或她之前往里面手动写过这些初始抽象词，**推荐打开 `<DSH_HOME>/worlds/<worldId>/memory-triggers.json` 清理掉它们**，只留具体的人名、宠物、地点、项目、作品或梗（若文件里全都是旧抽象词，直接删掉文件即可）。热会话点一次「仅应用已保存设置」或等下次压缩/新会话即可刷入新版提示词。
+- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变，无额外启动开销。
+
+### 自动联想改为具体事物驱动
+
+- **清空 23 个抽象默认触发词**：`DEFAULT_RECALL_TRIGGERS` 改为 `[]`，`recallQuery()` 统一按实体词提取（命中具体事物后只把该词传给 `memory_find`，不再整句搜索造成零命中或噪声）。
+- **强化工具与提示词引导**：更新 `memory_trigger_add` 工具说明以及内置 `world-prompt.md`（`## 我的记忆`）与 `alarm.md`（`## 每日回顾 → 认识`），引导她在日常聊天与每日回顾时把具体的人名、外号、宠物、地点、项目、作品、常玩的东西或梗记成联想词，避免记录抽象时间/元话语；控制台「会话预设 → 自动联想」同步补充空态说明。
+- **老用户建议**：升级不会改写 `memory-triggers.json`，推荐自行清理掉文件里遗留的初始抽象词（如「上次」「上回」「以前」「之前」「昨天」「记得吗」等）。
+
+### VA-CfC v4.3.0 与生命周期加固
+
+- **v4.3.0 统一引擎与动态适配器**：接入 `va_cfc_v4_3_weights.json` 与动态 `cfc-adapter-v3`，支持动态 `hidden_dim`、同步 `README.md` / `packages/core/README.md` / `NOTES.md` 与控制台动态权重版本及 `adapterDim` 展示。
+- **彻底去除数值节律提示词**：移除聊天、闹钟、反思与主动唤醒中的数值节律/档位注入（节律参考 / 效价档位 / 唤醒档位），清理 v4.3 表达唤醒中的陈旧等待术语，并收敛群聊观察 schema 为 3 字段。
+- **统一轮次生命周期与结算修复**：统一全会话轮次生命周期与单次提交主动结算；修复群聊/闹钟 DM 路由、中途 steer 后已可见 `replyText` 的结算判定（`spokeOut || replyText`）、无 `partnerAccounts` 时出站伙伴 DM 的 fail-close 以及被撤回念头的保护。
+- **可移植测试**：`tests/cfc-v43-engine.test.mjs` 与 `tests/cfc-v43-adapter.test.mjs` 改为通过 SDK 权重解析并保护 Python 对齐校验。
+
+### 控制台 VA-CfC 心境轨迹图优化
+
+- **自适应并排 / 上下布局（`V+A` 置顶）**：基于 CSS container query（`inline-size >= 680px`）在宽容器下左右并排（左 **V + A 变化折线 · 时间轴**、右 **V - A 坐标平面**），窄容器自动上下堆叠并将 **V + A 变化折线** 放在上方。
+- **放大坐标平面与 `1+1` 极值防遮挡**：收紧 `viewBox` 并把象限文字移出 `[-1, 1]` 边框外，增大内部绘图框面积约 80%；折线图纵轴按 `0.5` 自动扩展至 `±2.00` 且不再硬封顶，四角与顶/底部的 `此刻` 标签自动内收避开文字与时间刻度。
+- **高对比「此刻」标记与悬停浮层**：缩小普通事件点，将 `此刻` 改为带虚线参考线与呼吸光环（尊重 `prefers-reduced-motion`）的准星；折线图按来源类别着色（自主思考 / CfC 推送 / 自定钟 / 用户找等），悬停或聚焦显示时间、类别、`V`、`A` 与 `V+A`。
+- **修复 `.dw-va-grid` 类名撞车**：将外层容器查询类重命名为 `.dw-va-container`，避免 `stroke-width: 1` 继承到左图导致 `此刻` 出现大灰圈、四角象限文字出现大块灰边及右图热区圈显形。
+
+### 外部渠道与内核注册表
+
+- **Telegram 通道（`#189`）**：新增可选的 `telegram` 通道——插件直接走 Telegram Bot API 的 `getUpdates` 长轮询（不经过 `@xmanrui/dsh-im`）：私聊 / 群聊 / 频道帖、白名单与四类群触发（@ / text_mention / 回复 / 关键词）、引用与引用图、论坛话题、图片 / 文件 / 语音 / 视频 / 贴纸 / 相册、多气泡；7 个 `telegram_*` 工具、控制台「Telegram」状态页与「接入」开关、未读「别处的动静」；`telegram_send` 复用统一出站协议 `dsh-world-channel-outgoing`。默认关闭；见 [Telegram 模块](src/ecosystem/telegram/README.md)（审查后续项正在 PR #215 中跟进）。
+- **渠道注册表（`createChannelRegistry`）**：在 `packages/core/src/channelRegistry.ts` 新增无全局可变状态的 `ChannelRegistry`，由外层 `src/channels.ts` 的 `WORLD_CHANNELS` 集中声明并经 `src/index.ts` 与 `src/compaction.ts` 注入；移除内核 `compaction.ts`、`store.ts`、`partner.ts`、`channelIdentity.ts`、`channelSessions.ts`、`toolCatalog.ts`、`activity.ts` 等处硬编码渠道清单，同时清理 `coreApp.ts` 残留的 `cfcOutlet?` / `cfcProof?`，并同步更新 `README.md`、`CONTRIBUTING.md`、`src/ecosystem/README.md`、`packages/core/README.md`、`AGENTS.md` 与 `CLAUDE.md`（并补齐 `tests/memoryTools.test.ts` 的 `WORLD_CHANNEL_REGISTRY` 注入）。
+
+[对比 v0.9.4 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/v0.9.4...v0.9.5)
+
 ## 0.9.4 — 2026-12-25
 
 本次版本上线 **VA-CfC 14 天真实经历本地演化** 与 **去噪节律提示**、将 **VA-CfC 主动表达重构为正常带工具的家会话回合**、大幅优化默认 **`world-prompt.md` 与 `alarm.md` 措辞**（减少视角抽离与“扮演角色”倾向，`#212`）、新增可选只读 **QQ 空间评论动态提醒**（`#201` / `#208`）与 **匿名使用统计**，并修复 QQ 合并转发截断/私聊分隔（`#210` / `#211`）、控制台人设页说明（`#213`）、每日消费跨日显示残留以及更新脚本多项隐患。

@@ -8,7 +8,7 @@ test('v4.2 inline scorer emits 4-tier expectLevel, maps 0..3, accepts legacy exp
   assert.deepEqual(DEFAULT_V4_CALIBRATION.expectLevels, [0, 0.3, 0.65, 1]);
   const scorer = createInlineAffectScorer();
   assert.ok(scorer.roleContract.schema.required.includes('expectLevel'));
-  assert.ok(scorer.observeContract('chat').schema.required.includes('expectLevel'));
+  assert.ok(scorer.observeContract('chat').schema.required.includes('reachLevel'));
 
   const parsed2 = scorer.roleContract.parse({ reply: '明天几点见？', innerVoice: '想早点定下来。', expectLevel: 2, vLevel: 1, aLevel: 1 });
   assert.equal(parsed2.expectReply, 0.65);
@@ -110,7 +110,7 @@ test('Review Fix #4: expectLevel=1 (0.30) does not set waitingSince and L2 chat 
       const st = JSON.parse(readFileSync(stateFile, 'utf8'));
       if (st.checkpoint?.afterEvent) {
         assert.equal(st.waitingSince, undefined, 'casual expectLevel=1 (0.30) must not set waitingSince');
-        assert.ok(st.checkpoint.afterEvent.reply_expectation > 0.05 && st.checkpoint.afterEvent.reply_expectation < 0.45);
+        assert.equal(st.checkpoint.afterEvent.expression_urge < 0.45, true);
         return;
       }
     } catch {}

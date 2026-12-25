@@ -1,5 +1,6 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { appName, type SpeakerIdentity } from './channelIdentity.ts';
+import type { ChannelRegistry } from './channelRegistry.ts';
 import type {} from './hostContract.ts';
 import type { ConversationRecord, DeliveryState } from './types.ts';
 
@@ -49,8 +50,8 @@ function deliveryHeaderDetail(delivery?: DeliveryState): string {
   return `已确认发送 ${delivery.confirmed}/${delivery.total}；${detail}`;
 }
 
-export function formatChannelOutgoing(identity: SpeakerIdentity, messages: readonly ChannelOutgoingMessage[], delivery?: DeliveryState): string {
-  return `${appName(identity.channel)}回复给 ${identity.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyText(messages)}`;
+export function formatChannelOutgoing(identity: SpeakerIdentity, messages: readonly ChannelOutgoingMessage[], delivery?: DeliveryState, channels?: ChannelRegistry): string {
+  return `${appName(identity.channel, channels)}回复给 ${identity.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyText(messages)}`;
 }
 
 /** Builds the unified `dsh-world-channel-outgoing` context message deferred onto a session log by channel send tools. */
@@ -86,9 +87,10 @@ export function wechatDeliveryPatch(record: ConversationRecord, delivery: Delive
 export function channelDeliveryPatch(
   record: ConversationRecord,
   delivery: DeliveryState,
+  channels?: ChannelRegistry,
 ): Pick<ConversationRecord, 'content' | 'delivery' | 'wechatDelivery'> {
   if (!record.delivery) return wechatDeliveryPatch(record, delivery);
   if (delivery.status === 'pending') return { content: record.content, delivery };
-  const label = record.channel ? `${appName(record.channel)}回复给` : '回复给';
+  const label = record.channel ? `${appName(record.channel, channels)}回复给` : '回复给';
   return { content: `${label} ${record.conversationId}（${deliveryHeaderDetail(delivery)}）：\n${replyWords(record)}`, delivery };
 }

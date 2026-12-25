@@ -22,8 +22,8 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
   assert.equal(cfc.moodNotice('alarm'), undefined);
   assert.equal(cfc.moodNotice('chat'), undefined);
   assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00', pulse_v: -0.9, pulse_a: 0.7 }));
-  assert.match(cfc.moodNotice('alarm').text, /【醒来节律参考】/);
-  assert.doesNotMatch(cfc.moodNotice('alarm').text, /【此刻心境】/);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
+  assert.equal(cfc.moodNotice('chat'), undefined);
   const original = JSON.parse(readFileSync(stateFile)).checkpoint.anchor;
   now = new Date('2026-12-14T07:04:00Z');
   cfc.stop();
@@ -58,8 +58,8 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const trigger = new Promise(resolve => { resolveTrigger = resolve; });
   let sends = 0;
   const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
-    now: () => new Date('2026-12-14T07:15:00Z'), alarm: () => ({}), dreamIdle: () => true,
-    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 15 分钟/); resolveTrigger(id); return true; } }),
+    now: () => new Date('2026-12-14T07:25:00Z'), alarm: () => ({}), dreamIdle: () => true,
+    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /此刻心里有想找对方说点什么的念头/); assert.doesNotMatch(prompt, /节律参考|效价档位|距上次事件|还没等到回应/); resolveTrigger(id); return true; } }),
     inlineScorer: createInlineAffectScorer(),
     fault: code => assert.fail(code),
   });
@@ -121,7 +121,8 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
-  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
+  assert.ok(state.waitingSince);
+  assert.equal(state.checkpoint.afterEvent.reply_expectation, undefined);
 });
 
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {
@@ -187,7 +188,7 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   const migrated = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(migrated.weightsId, weightsId);
   assert.equal(migrated.checkpoint.weightsId, weightsId);
-  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === 24, true);
+  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === 32, true);
   assert.equal(migrated.checkpoint.anchor.lastEventTs, '2026-12-17T10:15:00+08:00');
   assert.deepEqual(migrated.checkpoint.anchor.deliveredClueIds, ['clue-old']);
   assert.deepEqual(migrated.checkpoint.anchor.reflectedRefs, ['ref-old']);

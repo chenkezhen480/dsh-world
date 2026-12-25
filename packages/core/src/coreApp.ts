@@ -28,7 +28,8 @@ import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createPhotoStore, type PhotoStore } from './life/photos.ts';
 import { formatReviewConversations, parseChannelKey } from './life/reviewConversations.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
-import type { LifeOptions } from './life/types.ts';
+import { observationText } from './cfc/inlineScorer.ts';
+import type { LifeOptions, LifeState } from './life/types.ts';
 import { createMemory, type MemoryService } from './memory.ts';
 import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts';
 import { createNotes, NOTE_FILE, type Notes } from './notes.ts';
@@ -36,13 +37,14 @@ import { readPackageManifest, type ProfileContext } from './packageInstall.ts';
 import { readPersona, writePersona, type Persona } from './persona.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
-import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
+import { DEFAULT_SELF_MAX_CHARS, readSelfText, selfFileIn } from './self.ts';
 import { createWorldCfcController, resolveCfcBackend } from './senses/cfc/controller.ts';
 import { sharedCfcDir, sharedCfcPaths } from './senses/cfc/env.ts';
 import { createCfcInstaller, type CfcInstaller } from './senses/cfc/installer.ts';
 import { inWorld } from './sourceArchive.ts';
 import { createArchiveStore, type ArchiveStore } from './store.ts';
 import { formatLocalTime } from './timeContext.ts';
+import { createChannelRegistry, type ChannelDescriptor, type ChannelRegistry } from './channelRegistry.ts';
 import { createToolCatalog, type ToolCatalog } from './toolCatalog.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
@@ -51,6 +53,38 @@ import { addWorldEntry } from './worldAdd.ts';
 import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, worldNames, type WorldNames } from './worldPrompt.ts';
 import { validWorldId, worldListRoute, worldPath, type SelectedWorldStore } from './worldRoutes.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
+
+export function buildIdentityText(names: WorldNames, persona: Persona, selfText = ''): string {
+  const parts = [
+    `我是${names.companion}，我的伴侣是${names.partner}。`,
+    ...[persona.我是谁, persona.性格, persona.愿景].map(v => v.trim()).filter(Boolean),
+    ...(selfText.trim() ? [selfText.trim()] : []),
+  ];
+  return [...parts.join('\n')].slice(0, 2048).join('');
+}
+
+export function formatLifeContext(state: LifeState | undefined, todayYmd: string, timeZone: string): string | undefined {
+  if (!state) return undefined;
+  const parts: string[] = [];
+  if (state.dayPlan?.day === todayYmd && Array.isArray(state.dayPlan.items)) {
+    const delivered = new Set(state.dayPlan.delivered ?? []);
+    for (const item of state.dayPlan.items) {
+      if (delivered.has(item.at)) continue;
+      const note = item.note?.trim();
+      if (!note) continue;
+      const ms = Date.parse(item.at);
+      const hm = Number.isFinite(ms) ? formatLocalTime(new Date(ms), timeZone).slice(11, 16) : '';
+      parts.push(hm ? `${hm} ${note}` : note);
+      if (parts.length >= 4) break;
+    }
+  }
+  const alarmNote = state.alarm?.note?.trim();
+  if (alarmNote && !parts.some(p => p.includes(alarmNote))) {
+    parts.push(`当前闹钟：${alarmNote}`);
+  }
+  if (!parts.length) return undefined;
+  return observationText(parts.join('；'), 180);
+}
 
 const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -193,6 +227,7 @@ export interface WorldCoreHandle {
   readonly inWorldSession: (session: Session) => boolean;
   readonly archiveSession: (sessionId: string) => boolean;
   readonly partnerAccounts: () => ReadonlySet<string>;
+  readonly channels: ChannelRegistry;
   readonly isDisposed: () => boolean;
   readonly isRunning: () => boolean;
   readonly life: () => LifeRuntime | undefined;
@@ -226,7 +261,7 @@ export interface WorldCoreLifeExtension {
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
-  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
+  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'telegram' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;
   extraConsoleRoute?: ExtraConsoleRoute;
@@ -237,6 +272,7 @@ export interface WorldCoreLifeExtension {
 export interface WorldCoreOptions {
   packageManifestUrl?: URL;
   bridge?: boolean;
+  channels?: readonly ChannelDescriptor[];
   createRuntimeHooks?(core: WorldCoreHandle): WorldCoreRuntimeHooks;
   createLifeExtension?(core: WorldCoreHandle, env: WorldCoreLifeEnv): WorldCoreLifeExtension;
 }
@@ -261,8 +297,9 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   }
   const manifest = readPackageManifest(extOptions.packageManifestUrl ?? new URL('../package.json', import.meta.url));
   const packageName = manifest.name || 'dsh-world';
+  const channels = createChannelRegistry(extOptions.channels);
   const faults = new Faults();
-  const store = createArchiveStore({ ...config, root: dshHome }, faults);
+  const store = createArchiveStore({ ...config, root: dshHome }, faults, channels);
   const power = createWorldSwitch(worldDir, config.archiveScope ?? 'workspace', config.fallbackWakeTime, config);
   const memoryConfig = { ...config, archiveScope: power.archiveScope() };
 
@@ -426,6 +463,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
     inWorldSession,
     archiveSession,
     partnerAccounts,
+    channels,
     isDisposed: () => disposed,
     isRunning: () => power.running(),
     life: () => lifeRef(),
@@ -450,7 +488,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         ...(runtimeHooks.suppressStepMessage ? { suppressStepMessage: runtimeHooks.suppressStepMessage } : {}),
         ...(runtimeHooks.toolGuard ? { toolGuard: runtimeHooks.toolGuard } : {}),
         memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
-        partnerAccounts, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
+        partnerAccounts, channels, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
       }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
     } catch (error) { memory = undefined; faults.set('memory', `记忆线没能启动：${errorText(error)}`); ctx.logger.error(error); }
@@ -483,7 +521,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   });
 
   ctx.inject(['sessionController', 'permissionPresets', 'webServer'], lifeCtx => {
-    const toolCatalog = createToolCatalog(lifeCtx);
+    const toolCatalog = createToolCatalog(lifeCtx, channels);
     const webServer = (lifeCtx as unknown as { webServer: WebServer }).webServer;
     const host = hostLife(lifeCtx);
     let life: LifeRuntime | undefined;
@@ -505,7 +543,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
 
     lifeCtx.effect(() => lifeCtx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || !life?.isHome(session.id) || !inWorldSession(session)) return;
-      const words = roomTurnMessage(session);
+      const words = roomTurnMessage(session, channels.isSendTool);
       if (words) life.contact?.sent('屋子里', words.text, event.time, words.proactive);
     }), 'dsh-world home contact');
 
@@ -598,8 +636,10 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
             partnerAccounts: partnerAccounts(),
             presentMessageIds: present,
             channelOf: sessionId => parseChannelKey(store.channelKey(sessionId)),
+            channels,
           }),
           toolCatalog,
+          channels,
           ...(ext.homeTools ? {
             homeTools: {
               tools: () => ext.homeTools!.tools?.() ?? [],
@@ -653,8 +693,16 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
             begin: runtime.beginReflection,
             identity() {
               const persona = readPersona(personaFile);
-              const { companion, partner } = names();
-              return [`我是${companion}，我的伴侣是${partner}。`, persona.我是谁, persona.性格, persona.愿景].join('\n').slice(0, 2048);
+              let selfText = '';
+              try { selfText = readSelfText(selfFile); } catch { /* non-fatal self read */ }
+              return buildIdentityText(names(), persona, selfText);
+            },
+            lifeContext() {
+              if (!lifeStore) return undefined;
+              try {
+                const today = formatLocalTime(new Date(), config.timeZone).slice(0, 10);
+                return formatLifeContext(lifeStore.read(), today, config.timeZone);
+              } catch { return undefined; }
             },
             spent: runtime.cfcReflectionSpent,
             excerpt: privateMemoryReader(store.memory, homeId, id => archiveSession(id) && store.channelType(id) !== 'group', partnerAccounts, { diaryDir: options.diaryDir, wikiDir }),

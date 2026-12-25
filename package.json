@@ -1,6 +1,6 @@
 {
   "name": "dsh-world",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Cross-session memory, persona and life routines for DSH, with a world console, tool-free compaction, native QQ and Windows WeChat messaging, group history and quoted replies",
   "license": "MIT",
   "publishConfig": {
@@ -35,6 +35,7 @@
     "src/ecosystem/wechat/windows",
     "src/senses/listen_song/python",
     "src/ecosystem/README.md",
+    "src/ecosystem/telegram/README.md",
     "src/ecosystem/computer/README.md",
     "src/ecosystem/computer/NOTICE.md",
     "src/ecosystem/computer/desktop/win32.ps1",
@@ -95,7 +96,7 @@
   },
   "dependencies": {
     "date-holidays": "^3.40.0",
-    "dsh-world-core": "0.9.4",
+    "dsh-world-core": "0.9.5",
     "js-yaml": "5.5.0",
     "ws": "^8.18.0"
   },

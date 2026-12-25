@@ -8,11 +8,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { Faults } from 'dsh-world-core/internal/faults';
 import { record } from './fixtures.ts';
+import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 
 async function setup(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-world-'));
   const stores: ReturnType<typeof createArchiveStore>[] = [];
-  const open = (faults?: Faults) => { const store = createArchiveStore({ root, worldId: 'fish', timeZone: 'Asia/Seoul', agentPreset: 'companion' }, faults); stores.push(store); return store; };
+  const open = (faults?: Faults) => { const store = createArchiveStore({ root, worldId: 'fish', timeZone: 'Asia/Seoul', agentPreset: 'companion' }, faults, WORLD_CHANNEL_REGISTRY); stores.push(store); return store; };
   t.after(async () => { for (const s of stores) s.close(); await rm(root, { recursive: true, force: true }); });
   return { root, open, path: (date: string) => join(root, 'worlds/fish/conversations', `${date}.jsonl`) };
 }

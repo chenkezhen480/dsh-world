@@ -1,11 +1,11 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type TrailKind = 'chat' | 'alarm' | 'followup' | 'expression' | 'recall' | 'reflection';
+export type TrailKind = 'chat' | 'group' | 'alarm' | 'followup' | 'expression' | 'recall' | 'reflection';
 export interface TrailPoint { t: string; v: number; a: number; k?: TrailKind }
 export type TrailSample = { ts: string; valence: number; arousal: number };
 
-const KINDS = new Set<string>(['chat', 'alarm', 'followup', 'expression', 'recall', 'reflection']);
+const KINDS = new Set<string>(['chat', 'group', 'alarm', 'followup', 'expression', 'recall', 'reflection']);
 const DAY_MS = 24 * 60 * 60_000;
 const SEED_BYTES = 1024 * 1024;
 const byTime = (x: TrailPoint, y: TrailPoint) => Date.parse(x.t) - Date.parse(y.t);

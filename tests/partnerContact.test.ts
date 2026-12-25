@@ -7,12 +7,13 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId, type Session } from '@deepseek-ai/dsh-session';
 import { createPartnerContact, directPartnerInput, roomTurnMessage, type PartnerMessageInput, type PartnerProgress } from 'dsh-world-core/internal/life/partner';
 import { hostFixture, textResponse } from './hostFixture.ts';
+import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 
 const privateChat = (speakerId: string): PartnerMessageInput => ({ speakerId, conversationType: 'private' });
 
 test('a new message from the partner in any channel clears pending outreach', () => {
   const progress: PartnerProgress = {};
-  const contacts = createPartnerContact({ progress, timeZone: 'Asia/Taipei', accounts: () => new Set(['qq:42', 'wechat:friend']) });
+  const contacts = createPartnerContact({ progress, timeZone: 'Asia/Taipei', accounts: () => new Set(['qq:42', 'wechat:friend']), channels: WORLD_CHANNEL_REGISTRY });
   contacts.receive(privateChat('wechat:friend'), '早一点', 1_000);
   contacts.receive(privateChat('qq:42'), '最新一条', 3_000);
   contacts.receive(privateChat('qq:99'), '另一个群成员', 4_000);
@@ -35,7 +36,7 @@ test('a new message from the partner in any channel clears pending outreach', ()
 
 test('only a private chat with the partner updates the contact state; a group never does, even when it calls her', () => {
   const progress: PartnerProgress = {};
-  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']) });
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']), channels: WORLD_CHANNEL_REGISTRY });
   contacts.receive(privateChat('wechat:friend'), '私聊一句', 1_000);
   contacts.sent('微信', '回你', 1_500);
   assert.equal(progress.unansweredPings, 1);
@@ -65,7 +66,7 @@ test('old contact state is cleaned once: only native input stays, and a clean st
   const writes: boolean[] = [];
   const noteChanged = (received?: boolean) => { writes.push(received === true); };
   const accounts = () => new Set(['wechat:friend']);
-  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts, changed: noteChanged });
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts, changed: noteChanged, channels: WORLD_CHANNEL_REGISTRY });
   assert.deepEqual(progress.partnerContact, {
     incoming: { dsh: { at: 1_000, text: '屋里说的' } }, outgoing: { at: 2_000, text: '我发的一句', channel: '微信' }, version: 2,
   }, 'the untrusted external line is dropped, DSH and her own words stay');
@@ -77,7 +78,7 @@ test('old contact state is cleaned once: only native input stays, and a clean st
   assert.deepEqual(contacts.latest(7_000), { at: 4_000, text: '真私聊', channel: '微信' });
   assert.deepEqual(writes, [false, true], 'a real private line still updates as usual');
 
-  const reopened = createPartnerContact({ progress: JSON.parse(JSON.stringify(progress)) as PartnerProgress, timeZone: 'UTC', accounts, changed: noteChanged });
+  const reopened = createPartnerContact({ progress: JSON.parse(JSON.stringify(progress)) as PartnerProgress, timeZone: 'UTC', accounts, changed: noteChanged, channels: WORLD_CHANNEL_REGISTRY });
   assert.equal(writes.length, 2, 'a clean state is left alone on every later start');
   assert.deepEqual(reopened.latest(7_000), { at: 4_000, text: '真私聊', channel: '微信' });
 });
@@ -89,7 +90,7 @@ test('timing decisions start from the archived private line, so migration never 
   };
   let reads = 0;
   const archived = () => { reads += 1; return { at: 5_000, text: '归档里的私聊', channel: '微信' as const }; };
-  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']), archived });
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']), archived, channels: WORLD_CHANNEL_REGISTRY });
   assert.deepEqual(progress.partnerContact, { incoming: { dsh: { at: 1_000, text: '屋里说的' } }, version: 2 });
   assert.deepEqual(contacts.latest(9_000), { at: 5_000, text: '归档里的私聊', channel: '微信' }, 'what the alarm sees is what the rest of her reads');
   assert.equal(reads, 1, 'the archive is read once for this account set, not on every decision');
@@ -140,7 +141,7 @@ test('an unreadable archive is a fault, never a reason the line fails to start',
   const faults: unknown[] = [];
   const progress: PartnerProgress = {};
   const contacts = createPartnerContact({
-    progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']),
+    progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend']), channels: WORLD_CHANNEL_REGISTRY,
     archived: () => { throw new Error('归档读不了'); }, fault: error => faults.push(error),
   });
   assert.equal(contacts.latest(500), undefined);
@@ -152,7 +153,7 @@ test('an unreadable archive is a fault, never a reason the line fails to start',
 
 test('lines that land on the same millisecond keep both speakers, and a replace never moves whose word wins', () => {
   const progress: PartnerProgress = {};
-  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']) });
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(['wechat:friend', 'qq:42']), channels: WORLD_CHANNEL_REGISTRY });
   const keys = () => Object.keys(progress.partnerContact!.incoming);
   contacts.receive(privateChat('wechat:friend'), '微信这句', 1_000);
   contacts.receive(privateChat('qq:42'), 'QQ 这句', 1_000);
@@ -179,7 +180,7 @@ test('a legacy partner.json is cleaned the same way', t => {
 
 test('wake wording follows elapsed time and the world’s local clock, without repeating outreach', () => {
   const at = (clock: string) => Date.parse(`2026-12-06T${clock}:00+08:00`);
-  const contacts = createPartnerContact({ timeZone: 'Asia/Taipei', accounts: () => new Set(['wechat:friend']) });
+  const contacts = createPartnerContact({ timeZone: 'Asia/Taipei', accounts: () => new Set(['wechat:friend']), channels: WORLD_CHANNEL_REGISTRY });
   contacts.receive(privateChat('wechat:friend'), '**刚进门**。\n这一段别摘。', at('08:00'));
   const wake = (clock: string) => contacts.fact('TA', at(clock));
   assert.equal(wake('08:10'), undefined);

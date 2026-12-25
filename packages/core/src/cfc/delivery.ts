@@ -280,7 +280,7 @@ export function createCfcDeliveryLedger(options: Options) {
       if (origin.action === 'expression') {
         if (origin.reflection_ts) {
           if (origin.reflection_ts === state.expressed) return;
-        } else if (origin.reply_expectation === undefined) {
+        } else if (!options.authorizeExpression?.(origin)) {
           return;
         }
       }

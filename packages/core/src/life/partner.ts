@@ -2,12 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { assistantInterrupted } from '../assistantStream.ts';
 import { SessionLogOffset, isAppendSurfaceEvent, type Session } from '@deepseek-ai/dsh-session';
 import type { SpeakerIdentity } from '../channelIdentity.ts';
+import type { ChannelRegistry } from '../channelRegistry.ts';
 import { plainMessage } from '../outlets.ts';
 import { ago } from '../elsewhere.ts';
 import { isDaytime } from './alarm.ts';
 import type { DailySchedule } from './types.ts';
 
-export type PartnerChannel = '屋子里' | '微信' | 'QQ';
+export type PartnerChannel = '屋子里' | (string & {});
 export interface PartnerWords { at: number; text: string; channel?: PartnerChannel }
 interface PartnerState {
   /** 2: incoming keys were written after the conversation type was checked; older state kept a speakerId alone. */
@@ -20,8 +21,8 @@ export interface PartnerProgress { partnerContact?: PartnerState; unansweredPing
 /** A channel message must say it came from a private chat; native DSH input has no identity at all. */
 export type PartnerMessageInput = Pick<SpeakerIdentity, 'speakerId' | 'conversationType'>;
 
-export function partnerChannel(channel?: string): PartnerChannel {
-  return channel === 'wechat' ? '微信' : channel === 'qq' ? 'QQ' : '屋子里';
+export function partnerChannel(channel?: string, channels?: ChannelRegistry): PartnerChannel {
+  return channel && channels?.has(channel) ? channels.label(channel) : '屋子里';
 }
 
 const excerpt = (text: string) => {
@@ -97,7 +98,7 @@ export function replyingToWechat(session: Session, chatId: string): boolean {
 }
 
 /** Find the final text delivered in the room, apart from narration around tools or a reply going elsewhere. */
-export function roomTurnMessage(session: Session): { text: string; proactive: boolean } | undefined {
+export function roomTurnMessage(session: Session, isSendTool: (name: string) => boolean = () => false): { text: string; proactive: boolean } | undefined {
   let text: string | undefined;
   let alarm = false, sentElsewhere = false;
   for (const event of latestTurnEvents(session)) {
@@ -107,7 +108,7 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
       const hasCalls = message.content.some(block => block.type === 'tool-call');
       if (text === undefined) text = hasCalls || assistantInterrupted(event.data) ? ''
         : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
-      if (hasCalls && message.content.some(block => block.type === 'tool-call' && ['wechat_send', 'qq_send'].includes(block.name))) sentElsewhere = true;
+      if (hasCalls && message.content.some(block => block.type === 'tool-call' && isSendTool(block.name))) sentElsewhere = true;
     }
     if (event.type !== 'user/message' || !isAppendSurfaceEvent(event)) continue;
     const { source } = event.data;
@@ -119,6 +120,7 @@ export function roomTurnMessage(session: Session): { text: string; proactive: bo
 
 export function createPartnerContact(deps: {
   accounts(): ReadonlySet<string>; timeZone: string; progress?: PartnerProgress; legacyFile?: string;
+  channels?: ChannelRegistry;
   schedule?(): DailySchedule;
   /** The newest trusted private line the archive holds for the current accounts: migration drops state the archive keeps. */
   archived?(): PartnerWords | undefined;
@@ -170,7 +172,7 @@ export function createPartnerContact(deps: {
     let newest = archived && archived.at <= now ? archived : undefined;
     for (const [speakerId, words] of Object.entries(state.incoming)) {
       if (knownIncoming(speakerId) && words.at <= now && (!newest || words.at >= newest.at)) {
-        newest = { ...words, channel: words.channel ?? partnerChannel(speakerId.split(':')[0]) };
+        newest = { ...words, channel: words.channel ?? partnerChannel(speakerId.split(':')[0], deps.channels) };
       }
     }
     return newest;

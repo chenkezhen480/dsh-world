@@ -7,6 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session';
 import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { CONTEXT_END_NOTE } from '../shared/context.ts';
 import { askTurn } from '../shared/turn.ts';
 import { stripHostNoise } from '../shared/replyText.ts';
@@ -205,7 +206,7 @@ export function createBalcony(deps: {
       })
       : createUserMessage({
         source: { kind: 'user', identity },
-        content: [{ type: 'text', text: identityPrefix(identity) + text }],
+        content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + text }],
       });
 
     const past = contexts.get(threadId) ?? [];

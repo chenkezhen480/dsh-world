@@ -39,8 +39,9 @@
 
 ## 内核边界与单源前端构建
 
-- 内核位于 `packages/core`（独立包 `dsh-world-core`）；根目录 `dsh-world` 依赖 `dsh-world-core` 并挂载所有外部渠道（QQ、微信、阳台、电脑/CUA、信箱、小屋、听歌、记忆星图）。
+- 内核位于 `packages/core`（独立包 `dsh-world-core`）；根目录 `dsh-world` 依赖 `dsh-world-core` 并挂载所有外部渠道（QQ、微信、Telegram、阳台、电脑/CUA、信箱、小屋、听歌、记忆星图）。
 - **严禁 `packages/core/` 反向引用任何 `src/ecosystem/`、`src/cottage/`、`src/senses/listen_song/`、`memoryStarmap`、`dsh-world-room` 或 `ws`**（由 `tests/coreBoundary.test.ts` 守门）。
+- **渠道注册表（禁止在内核硬编码渠道清单）**：`packages/core/src/channelRegistry.ts` 提供 `createChannelRegistry(descriptors)`（无模块级可变状态，独立使用内核时默认为空）；外层 `dsh-world` 在 `src/channels.ts` 的 `WORLD_CHANNELS` 集中声明每个渠道的 `id`、`label`、`aliases`、`sendTools`、`partnerPrivate`、`toolGroupLabel`、`activityLabels`，并经由 `src/index.ts`（`createWorldCore(..., { channels: WORLD_CHANNELS })`）与 `src/compaction.ts` 注入。新增渠道时，禁止再往 `compaction.ts`、`store.ts`、`partner.ts`、`channelIdentity.ts`、`channelSessions.ts`、`toolCatalog.ts`、`activity.ts` 里硬编码渠道名、显示标签、发送工具名或 SQL `IN (...)`；只有启停开关（`worldSwitch.ts`）、配置 schema/控制台快照等模块接线按需增补。
 - 浏览器控制台采用单源构建：改内核控制台编辑 `packages/core/client/core.js`，改渠道页签编辑 `client/ecosystem.js`，然后运行 `npm run build:client` 生成两份 `client/index.js`。
 
 ## 渠道入站消息与元数据边界

@@ -3,6 +3,7 @@ import { conversationRecordId } from 'dsh-world-core/internal/archive';
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { WechatMessage } from './messages.ts';
 import { channelDeliveryPatch, deliveryOf, formatChannelOutgoing, replyWords, wechatDeliveryPatch } from 'dsh-world-core/internal/channelDelivery';
+import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import type { ConversationRecord, DeliveryState } from 'dsh-world-core/internal/types';
 
 export { replyWords, wechatDeliveryPatch };
@@ -20,7 +21,7 @@ export function createWechatRecorder(store: Pick<ArchiveStore, 'commitRecords' |
     const recordId = conversationRecordId(worldId, reply.sessionId, sourceMessageId);
     if (!archived(reply.sessionId)) { store.registerDelivery(recordId, reply.messages.length); return recordId; }
     const delivery: DeliveryState = { status: 'pending', confirmed: 0, total: reply.messages.length };
-    const content = formatChannelOutgoing(reply.identity, reply.messages, delivery);
+    const content = formatChannelOutgoing(reply.identity, reply.messages, delivery, WORLD_CHANNEL_REGISTRY);
     const projection: ConversationRecord = {
       schemaVersion: 1, worldId, recordId,
       sourceSessionId: reply.sessionId, sourceMessageId, sourceSeq: reply.seq,
@@ -56,7 +57,7 @@ export function createWechatRecorder(store: Pick<ArchiveStore, 'commitRecords' |
     await store.updateRecord(receipt.id, record => {
       const previous = deliveryOf(record);
       if (record.worldId !== worldId || record.channel !== 'wechat' || !previous) throw new Error('Not a WeChat reply');
-      return channelDeliveryPatch(record, confirmedDelivery(previous, receipt));
+      return channelDeliveryPatch(record, confirmedDelivery(previous, receipt), WORLD_CHANNEL_REGISTRY);
     });
   }
   return { record, receipt };
