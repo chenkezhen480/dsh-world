@@ -9,7 +9,7 @@ Standalone digital-life core for DSH (`dsh-world` core package).
 - **`plan-next` life core & album**: self-scheduled alarms, daily plan, evening review, partner contact clock, and local SQLite photo album (`photos/album.sqlite`).
 - **Minimal World Console**: 7 core tabs (概览、人设、世界提示词、记录、档案、相册、VA-CfC).
 
-## Using VA-CfC in 0.9.3
+## Using VA-CfC in 0.9.4
 
 Open the VA-CfC tab in World Console, download the v4.2.0 weights and confirm the provider and model before enabling the feature. Existing v4.0.0 / v4.1.0 files can stay in place. No local Python or built-in vector model is needed. Legacy `local-qwen` or `cfc.embedding.modelPath` configs automatically fall back to the home model with a console notice (your own local vector services or models are untouched).
 
