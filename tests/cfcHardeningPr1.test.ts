@@ -801,7 +801,7 @@ test('CfC proactive trigger runs as a normal tool-enabled turn, settles sent bef
     content: text('此刻想找对方说句话。'),
   }));
   await home.whenIdle();
-  assert.deepEqual(events, ['start:trig-ok', 'settle:trig-ok:sent', 'observe:alarm:true']);
+  assert.deepEqual(events, ['start:trig-ok', 'observe:proactive:true']);
   assert.deepEqual(seenToolNames, [['qq_send']]);
 
   events.length = 0;
@@ -873,7 +873,7 @@ test('CfC proactive turn that only speaks via channel-outgoing still settles sen
     content: text('想跟对方说句话。'),
   }));
   await home.whenIdle();
-  assert.deepEqual(events, ['start:trig-qq', 'settle:trig-qq:sent', 'observe:alarm:刚想起一件事，在 QQ 告诉你。']);
+  assert.deepEqual(events, ['start:trig-qq', 'observe:proactive:刚想起一件事，在 QQ 告诉你。']);
 });
 
 test('createWorldCfc settleTrigger clears pending on silent, handles post-send allow=false race, and records Dream experiences', async t => {

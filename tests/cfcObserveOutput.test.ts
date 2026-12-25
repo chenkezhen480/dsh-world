@@ -148,9 +148,9 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
     assert.equal(ref.occurredAt, record.occurredAt);
   }
   const st = JSON.parse(rawState);
-  assert.ok(st.checkpoint.afterEvent.reply_expectation > 0.35, `expected learned reply_expectation > 0.35, got ${st.checkpoint.afterEvent.reply_expectation}`);
+  assert.equal(st.checkpoint.afterEvent.reply_expectation, undefined, 'v4.3 folds expectation into unified expression_urge');
   assert.ok(st.waitingSince, 'expectsReply=true on chat sets waitingSince display timestamp');
-  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 32, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
 });
@@ -206,7 +206,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
     if (isPostTurnInnerVoice(request)) {
       privateReqs.push(request);
       assert.equal(request.tools, undefined);
-      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, vLevel: -1, aLevel: -1 }));
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, reachLevel: 0, vLevel: -1, aLevel: -1 }));
       return;
     }
     publicReqs.push(request);
@@ -278,7 +278,7 @@ test('alarm wake keeps all tools and produces private innerVoice + schedule_remi
   assert.equal(st.checkpoint.anchor.unansweredHookActive, false, 'alarm self-talk must never create unanswered hook');
   assert.equal(st.waitingSince, undefined, 'alarm self-talk must never set waitingSince');
   assert.equal(st.checkpoint.recentThoughts, undefined, 'alarm innerVoice must not pollute recentThoughts');
-  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 24, true);
+  assert.equal(Array.isArray(st.checkpoint.anchor.h) && st.checkpoint.anchor.h.length === 32, true);
   assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
 });
@@ -298,8 +298,8 @@ test('evening review life turn updates CfC and transient observeOutput failure n
         return;
       }
       yield* textResponse(JSON.stringify(observeCalls === 1
-        ? { innerVoice: '今晚回顾完觉得踏实多了。', vLevel: 1, aLevel: 0 }
-        : { innerVoice: '早安打完招呼心里亮堂了一点。', vLevel: 1, aLevel: 0, expectsReply: false }));
+        ? { innerVoice: '今晚回顾完觉得踏实多了。', reachLevel: 0, vLevel: 1, aLevel: 0 }
+        : { innerVoice: '早安打完招呼心里亮堂了一点。', reachLevel: 0, vLevel: 1, aLevel: 0 }));
       return;
     }
     yield* textResponse('今晚记好了。');
@@ -371,7 +371,7 @@ test('diagnosticLog: true explicitly enables inner-voice.jsonl with restricted p
 
   const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
     if (isPostTurnInnerVoice(request)) {
-      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, vLevel: 0, aLevel: 0 }));
+      yield* textResponse(JSON.stringify({ innerVoice: innerSecret, reachLevel: 0, vLevel: 0, aLevel: 0 }));
       return;
     }
     yield* textResponse('好，记下来了。');

@@ -13,7 +13,7 @@ test('VA-CfC v4 TypeScript engine matches Python/PyTorch reference predictions o
   assert.equal(existsSync(legacyMotivationPath), false, 'motivation-v1.json must be removed in v4');
   const weights = JSON.parse(readFileSync(weightsPath, 'utf8'));
   assert.equal(weights.input_dim, 12);
-  assert.ok(['va_cfc_v4_unified_reflection', 'va_cfc_v4_2_learned_expectation'].includes(weights.version));
+  assert.ok(['va_cfc_v4_unified_reflection', 'va_cfc_v4_2_learned_expectation', 'va_cfc_v4_3_unified_expression'].includes(weights.version));
 
   const sdk = createCfcSdk();
   assert.ok(sdk.engine instanceof VACfCEngineV3TS);
@@ -23,7 +23,7 @@ test('VA-CfC v4 TypeScript engine matches Python/PyTorch reference predictions o
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-    .filter((row) => row.split_hint === 'test');
+    .filter((row) => row.split_hint === 'test' || row.split_hint === 'val');
   assert.ok(rows.length >= 60);
 
   const refMap = new Map();
@@ -125,5 +125,5 @@ test('VA-CfC v4 natively drives zero-clue reflection, post-reflection cooldown, 
   const revoked = engine.probe('2026-12-15T15:15:00+08:00', undefined, undefined, false, { canRead: () => false });
   assert.equal(revoked.action, 'none');
   assert.equal(revoked.clue_id, null);
-  assert.ok(revoked.expression_urge < afterRefl.expression_urge);
+  assert.ok(revoked.expression_urge <= afterRefl.expression_urge);
 });

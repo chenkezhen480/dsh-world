@@ -467,9 +467,10 @@ for (const expectsReply of [false, true]) test(
         ts, expectsReply, pulse_v: .05, pulse_a: .05, clue_id: point.clue_id ?? undefined });
     }
   }
-  assert.ok(asleep && followups);
-  if (expectsReply) assert.ok(reflections && expressions && followups >= 1 && followups <= 3, `expected natural 1-3 backoff, got f=${followups} e=${expressions} r=${reflections}`);
-  else assert.equal(followups, 1);
+  const outreach = followups + expressions;
+  assert.ok(asleep && outreach >= 1);
+  // Every reflection in this harness feeds high clue_urgency=0.65, so total expressions = 1..3 initial + 1 per reflection.
+  assert.ok(reflections >= 1 && outreach >= reflections && outreach <= reflections + 3, `expected bounded initial backoff + reflection expressions, got f=${followups} e=${expressions} r=${reflections}`);
 });
 
 test('CoreConfigSchema + resolveCfcBackend defaults minimal experimental config to llm-inline with staged reasoning', async () => {
@@ -602,7 +603,7 @@ test('ordinary installs expose the switch and leave independent thought to CfC',
 
 test('inline observer keeps turned-down requests and only includes complete prior pairs', () => {
   const middle = '星'.repeat(500);
-  const prompt = buildObservePromptText({ kind: 'chat',
+  const prompt = buildObservePromptText({ kind: 'chat', maxTotalChars: 900,
     triggerText: '今天很累' + middle + '先去睡了。', replyText: '能聊聊吗？' + middle + '不用回了，晚安。',
     recentTurns: [{ role: 'user', text: middle }, { role: 'assistant', text: '不能单独出现' },
       { role: 'user', text: middle }, { role: 'assistant', text: middle }],

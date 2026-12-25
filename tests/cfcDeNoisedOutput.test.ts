@@ -219,11 +219,11 @@ test('createWorldCfc defaults previewEnabled=false and emits zero-call >=2h cros
   nowMs = Date.parse('2026-12-24T11:00:00+08:00');
   assert.equal(cfc.moodNotice('chat'), undefined);
 
-  // After 2.5h (>= 2h) and still outside deadzone (V ≈ -0.47 -> vLevel=-2) -> emits zero-call cross-time inertia once
-  nowMs = Date.parse('2026-12-24T12:30:00+08:00');
+  // After 2h15m (>= 2h) and still outside deadzone (V ≈ -0.34 -> vLevel=-2) -> emits zero-call cross-time inertia once
+  nowMs = Date.parse('2026-12-24T12:15:00+08:00');
   cfc.partnerArrived();
   const first = cfc.moodNotice('chat');
-  assert.ok(first, 'expected cross-time inertia notice after 2.5h gap');
+  assert.ok(first, 'expected cross-time inertia notice after 2h15m gap');
   assert.match(first.text, /【跨时段节律参考】距上次事件已过约 2 小时。/);
   assert.match(first.text, /效价档位 -[23]/);
   assert.equal(hostCalls, 0, 'cross-time inertia must cost zero LLM calls');
@@ -233,11 +233,9 @@ test('createWorldCfc defaults previewEnabled=false and emits zero-call >=2h cros
   nowMs = Date.parse('2026-12-24T12:35:00+08:00');
   assert.equal(cfc.moodNotice('chat'), undefined, 'must not duplicate cross-time notice for same lastEventTs');
 
-  // New strong unresolved sequence at 13:00-13:02 followed by another >=2h gap -> fires cleanly again!
-  nowMs = Date.parse('2026-12-24T13:00:00+08:00');
-  assert.equal(cfc.event(owner, { ts: '2026-12-24T13:00:00+08:00', type: 'partner_reply', pulse_v: -0.95, pulse_a: 0.75, expect_reply: 0.0 }), true);
-  nowMs = Date.parse('2026-12-24T13:02:00+08:00');
-  assert.equal(cfc.event(owner, { ts: '2026-12-24T13:02:00+08:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 1.0 }), true);
+  // New strong lingering sad event at 13:15 followed by another >=2h gap -> fires cleanly again!
+  nowMs = Date.parse('2026-12-24T13:15:00+08:00');
+  assert.equal(cfc.event(owner, { ts: '2026-12-24T13:15:00+08:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: -0.60, expect_reply: 1.0 }), true);
   nowMs = Date.parse('2026-12-24T15:30:00+08:00');
   const second = cfc.moodNotice('chat');
   assert.ok(second, 'new event + new >=2h gap should emit fresh cross-time notice');

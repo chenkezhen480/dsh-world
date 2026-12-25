@@ -2227,11 +2227,11 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
     const prompt = textOf(request);
     if (prompt.includes('JSON Schema:') && prompt.includes('innerVoice')) {
       assert.equal(request.tools?.length ?? 0, 0);
-      if (prompt.includes('expectLevel') || prompt.includes('expectsReply')) {
+      if (prompt.includes('本轮对方说')) {
         chatPrivateCalls++;
-        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, vLevel: 0, aLevel: 0, expectLevel: 2 }));
+        yield* textResponse(JSON.stringify({ innerVoice: privateMarker, reachLevel: 2, vLevel: 0, aLevel: 0 }));
       } else {
-        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。', vLevel: 0, aLevel: 0 }));
+        yield* textResponse(JSON.stringify({ innerVoice: '刚醒来打个招呼。', reachLevel: 0, vLevel: 0, aLevel: 0 }));
       }
       return;
     }
@@ -2270,7 +2270,7 @@ test('CfC native room writes exactly one pulse from a real private final DSH tur
   const state = JSON.parse(rawState);
   assert.equal(state.pending.length, 0);
   assert.ok(state.waitingSince);
-  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
+  assert.equal(state.checkpoint.afterEvent.reply_expectation, undefined);
   assert.ok(!rawState.includes(privateMarker));
   assert.ok(!JSON.stringify(home.session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(home.session.seq))).includes(privateMarker));
 });

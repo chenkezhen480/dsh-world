@@ -165,7 +165,7 @@ test('写盘失败回退内存，权重变更平滑迁移，世界不符或隐�
   const migrated = f.make();
   migrated.start();
   assert.equal(f.saved().weightsId, 'factory');
-  assert.equal(Array.isArray(f.saved().anchor.h) && f.saved().anchor.h.length === 24, true);
+  assert.equal(Array.isArray(f.saved().anchor.h) && f.saved().anchor.h.length === 32, true);
   assert.equal(f.saved().anchor.lastEventTs, '2026-12-14T15:01:00+08:00');
   assert.deepEqual(migrated.recentThoughts().map(item => item.summary), ['记得明天早点休息']);
   migrated.stop();

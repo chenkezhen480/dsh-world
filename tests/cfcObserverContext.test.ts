@@ -15,8 +15,9 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
     for (const kind of ['chat', 'alarm', 'proactive', 'group'] as const) {
       const c = buildInlineObserveContract(kind, 'levels');
       assert.deepEqual([...c.required], ['innerVoice', 'reachLevel', 'vLevel', 'aLevel']);
-      assert.equal(c.schema.properties.reachLevel.minimum, 0);
-      assert.equal(c.schema.properties.reachLevel.maximum, 3);
+      const props = c.schema.properties as { reachLevel: { minimum: number; maximum: number } };
+      assert.equal(props.reachLevel.minimum, 0);
+      assert.equal(props.reachLevel.maximum, 3);
       assert.ok(!c.instruction.includes('轻微暖意/轻松'), 'must drop "+1 轻松" stoic drift anchor');
       assert.ok(c.instruction.includes('轻微暖意/小开心'));
       assert.ok(c.instruction.includes('克制'));
@@ -54,7 +55,7 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
   it('merges persona.md and room/我.md safely into identity within 2048 unicode chars', () => {
     const bare = buildIdentityText(
       { companion: '墨', partner: 'TA' },
-      { 名字: '墨', 我是谁: '', 性格: '', 愿景: '' },
+      { 名字: '墨', 我是谁: '', 性格: '', 说话方式: '', 愿景: '', 补充: '' },
       '# 我\n说话直接，不缠着人，宁可听实话。',
     );
     assert.ok(bare.includes('我是墨，我的伴侣是TA。'));
@@ -62,7 +63,7 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
 
     const both = buildIdentityText(
       { companion: '墨', partner: 'TA' },
-      { 名字: '墨', 我是谁: '旧人设', 性格: '稳重', 愿景: '' },
+      { 名字: '墨', 我是谁: '旧人设', 性格: '稳重', 说话方式: '', 愿景: '', 补充: '' },
       '新自述正文',
     );
     assert.ok(both.includes('旧人设'));
@@ -72,11 +73,11 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
     const longSelf = '🌊'.repeat(2500);
     const clipped = buildIdentityText(
       { companion: '墨', partner: 'TA' },
-      { 名字: '墨', 我是谁: '', 性格: '', 愿景: '' },
+      { 名字: '墨', 我是谁: '', 性格: '', 说话方式: '', 愿景: '', 补充: '' },
       longSelf,
     );
     assert.equal([...clipped].length, 2048);
-    assert.equal(clipped.isWellFormed(), true);
+    assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(clipped), false);
   });
 
   it('extracts today undelivered dayPlan items and active alarm note within 180 chars', () => {

@@ -31,7 +31,7 @@ function competingUrges() {
   return { ...sdk, at, next };
 }
 
-test('unified v4 expression_urge routes to expression or followup by factual eligibility without duplicate wakes', () => {
+test('unified v4 expression_urge respects thought readability and threshold without duplicate wakes', () => {
   const { engine, at, next } = competingUrges();
   const probe = (t, patch = {}) => engine.probe(t, null, null, false, { waiting: true, ...patch });
   const first = probe(at);
@@ -40,16 +40,16 @@ test('unified v4 expression_urge routes to expression or followup by factual eli
   assert.equal(first.action, 'expression');
   assert.equal(first.clue_id, 'own');
   assert.equal(probe(next, { waiting: false }).action, 'expression');
-  assert.equal(probe(at, { expressed: at }).action, 'followup');
-  assert.equal(probe(at, { canRead: () => false }).action, 'followup');
-  // Under v4.2, learned expectation lives in h(t) rather than an external waiting boolean override.
-  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'followup');
-  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'followup');
+  // Under v4.3, once the thought is expressed or revoked after a 1h gap, urge drops cleanly to none.
+  assert.equal(probe(at, { expressed: at }).action, 'none');
+  assert.equal(probe(at, { canRead: () => false }).action, 'none');
+  assert.equal(probe(at, { waiting: false, expressed: at }).action, 'none');
+  assert.equal(probe(at, { waiting: false, canRead: () => false }).action, 'none');
   engine.setThresholds({ expression: .95 });
-  assert.equal(probe(next, { waiting: false }).action, 'expression');
+  assert.equal(probe(next, { waiting: false }).action, 'none');
   engine.setThresholds({ expression: .45 });
   assert.equal(probe(at).action, 'expression');
-  assert.equal(probe(at, { expressed: at }).action, 'followup');
+  assert.equal(probe(at, { expressed: at }).action, 'none');
 });
 
 test('neither old settings nor unanswered counts can scale or silence native CfC urges', () => {
@@ -58,7 +58,7 @@ test('neither old settings nor unanswered counts can scale or silence native CfC
   const at = '2026-12-15T12:25:00+08:00';
   const raw = engine.evaluateRaw(at, null, { waiting: true });
   const initial = engine.probe(at, null, null, false, { waiting: true });
-  assert.equal(initial.action, 'followup');
+  assert.equal(initial.action, 'expression');
   for (const count of [0, 1, 2, 3, 10]) {
     const point = engine.probe(at, null, null, false, {
       waiting: true,
@@ -72,7 +72,7 @@ test('neither old settings nor unanswered counts can scale or silence native CfC
 });
 
 test('a silent expression stays consumed across restart and a change in the leading cause', () => {
-  const { engine, weightsId, at, next } = competingUrges();
+  const { engine, weightsId, at } = competingUrges();
   const claims = [];
   let tick, now = at, canRead = true, checkpoint = { worldId: 'world', weightsId, anchor: engine.dumpState() };
   const clock = createWorldClock({
@@ -83,9 +83,9 @@ test('a silent expression stays consumed across restart and a change in the lead
     claim(point) { claims.push(point.action); return true; }, fault: assert.fail,
   });
   clock.start(); tick(); clock.stop();
-  canRead = false;
+  // Even after restart with the thought still readable, considered='expression' prevents duplicate claim.
   clock.start(); tick();
-  assert.equal(clock.snapshot().current.action, 'followup');
+  assert.equal(clock.snapshot().current.action, 'expression');
   assert.deepEqual(claims, ['expression']);
   clock.stop();
 });
@@ -513,7 +513,7 @@ test('the first action after a neutral exchange depends on whether an answer is 
   const quiet = firstAction('partner_reply');
   assert.equal(quiet.action, 'reflection');
   assert.equal(quiet.mood_label, 'calm');
-  assert.equal(firstAction('self_emotional_hook').action, 'followup');
+  assert.equal(firstAction('self_emotional_hook').action, 'expression');
 });
 
 test('time alone may awaken reflection, never expression, and existing priority gates still apply', () => {

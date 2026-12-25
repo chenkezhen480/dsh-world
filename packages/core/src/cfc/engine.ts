@@ -316,7 +316,7 @@ export class VACfCEngineV3TS {
     const validTime = (value: string | null) =>
       value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
     const crossDimLegacyH = this.v43 && state.h !== null && Array.isArray(state.h)
-      && state.h.length > 0 && state.h.length !== this.hiddenDim && state.h.every(Number.isFinite);
+      && (state.h.length === 24 || state.h.length === 32 || state.h.length === 48) && state.h.length !== this.hiddenDim && state.h.every(Number.isFinite);
     if ((state.h !== null && !crossDimLegacyH && (!Array.isArray(state.h) || state.h.length !== this.hiddenDim || !state.h.every(Number.isFinite))) ||
         (state.h === null) !== (state.lastEventTs === null) ||
         !validTime(state.lastEventTs) || !validTime(state.activeClueExpiresTs) ||
@@ -571,13 +571,16 @@ export class VACfCEngineV3TS {
       isExpr = 1.0;
       this.thought = undefined;
       if (event.clue_id?.trim()) this.deliveredClueIds.add(event.clue_id.trim());
-      if (!this.v43 && !this.hasExpectHead) {
+      if (this.v43) {
+        this.unansweredHookActive = false;
+      } else if (!this.hasExpectHead) {
         this.unansweredHookActive = !!event.expectsReply;
         isHook = event.expectsReply ? 1.0 : 0.0;
       }
     } else if (event.type === "self_emotional_hook") {
       if (this.v43) {
         isReply = 1.0;
+        this.unansweredHookActive = true;
       } else if (!this.hasExpectHead) {
         isHook = 1.0;
         this.unansweredHookActive = true;
@@ -591,7 +594,7 @@ export class VACfCEngineV3TS {
     } else if (event.type === "partner_reply") {
       isReply = 1.0;
       this.thought = undefined;
-      this.unansweredHookActive = false;
+      this.unansweredHookActive = this.v43 ? isHook >= 0.6 : false;
       this.partnerBusyActive = false;
       pv = event.pulse_v ?? 0.45;
       pa = event.pulse_a ?? -0.35;
@@ -610,7 +613,8 @@ export class VACfCEngineV3TS {
     } else if (event.type === "self_followup_sent") {
       isExpr = 1.0;
       this.thought = undefined;
-      if (!this.v43 && !this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
+      if (this.v43) this.unansweredHookActive = false;
+      else if (!this.hasExpectHead && event.expectsReply !== undefined) this.unansweredHookActive = event.expectsReply;
       pv = event.pulse_v ?? -0.1;
       pa = event.pulse_a ?? -0.18;
     } else if (event.type === "partner_declared_busy") {
@@ -741,6 +745,7 @@ export class VACfCEngineV3TS {
         };
       }
       const reflectionRef = hasReflectionThought && this.thought ? this.thought.ref : null;
+      const thoughtBlocked = Boolean(this.thought && !hasReflectionThought);
       if (!this.partnerRepliedSinceEvent && uExpr >= this.thrExpression && !ctx?.deferred && !(ctx?.considered && reflectionDue)) {
         if (hasReflectionThought) {
           return { ...baseNoReflTs, ...(rawReflectionTs && { reflection_ts: rawReflectionTs }), action: "expression", blocked_by: null, clue_id: reflectionRef };
@@ -751,7 +756,9 @@ export class VACfCEngineV3TS {
         if (!this.v43 && (raw.reply_expectation ?? 0) >= EXPECT_FOLLOWUP_THRESHOLD) {
           return { ...baseNoReflTs, action: "followup", blocked_by: null, clue_id: null };
         }
-        return { ...baseNoReflTs, action: "expression", blocked_by: null, clue_id: null };
+        if (!this.v43 || !thoughtBlocked || this.unansweredHookActive) {
+          return { ...baseNoReflTs, action: "expression", blocked_by: null, clue_id: null };
+        }
       }
       if (reflectionDue) {
         return { ...baseNoReflTs, action: "reflection", blocked_by: null, clue_id: hasClue ? this.activeClueId : null };

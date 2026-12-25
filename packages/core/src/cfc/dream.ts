@@ -100,7 +100,9 @@ const validTs = (x: string): boolean => typeof x === 'string' && /(Z|[+-]\d{2}:\
 const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
 
 function sanitizeAnchor(anchor: CfcState, weightsDir?: string): CfcState | undefined {
-  const verifier = new VACfCEngineV3TS(factoryWeights(weightsDir));
+  const base = factoryWeights(weightsDir);
+  if (!Array.isArray(anchor?.h) || anchor.h.length !== base.hidden_dim) return;
+  const verifier = new VACfCEngineV3TS(base);
   try { verifier.loadState(anchor); } catch { return; }
   const result = verifier.dumpState();
   const delivered = result.activeClueId !== null && result.deliveredClueIds.includes(result.activeClueId);
@@ -116,7 +118,7 @@ function sanitizeAnchor(anchor: CfcState, weightsDir?: string): CfcState | undef
 function isValidAnchorShape(anchor: unknown): anchor is CfcState {
   if (!anchor || typeof anchor !== 'object') return false;
   const a = anchor as Record<string, unknown>;
-  return Array.isArray(a.h) && a.h.length === 24 && a.h.every(x => typeof x === 'number' && Number.isFinite(x))
+  return Array.isArray(a.h) && a.h.length > 0 && a.h.length <= 256 && a.h.every(x => typeof x === 'number' && Number.isFinite(x))
     && typeof a.lastEventTs === 'string' && validTs(a.lastEventTs);
 }
 
@@ -293,17 +295,19 @@ export function createCfcDream(options: Options) {
       const state = read();
       if (state.attemptedNight === nightId) return 'skip';
 
+      const baseHiddenDim = factoryWeights(options.weightsDir).hidden_dim;
       const nowMs = Date.parse(localIso);
-      const activeExps = pruneExperiences(state.experiences, nowMs);
+      const activeExps = pruneExperiences(state.experiences, nowMs).filter(exp => exp.origin.anchor.h?.length === baseHiddenDim);
+      const compatPending = state.pending.filter(item => item.origin.anchor.h?.length === baseHiddenDim);
       const latestExpKey = activeExps.at(-1)?.key;
       const hasNewExperience = Boolean(latestExpKey && latestExpKey !== state.lastTrainedExperienceKey);
-      const hasPending = state.pending.length > 0;
+      const hasPending = compatPending.length > 0;
       if (!hasNewExperience && !hasPending) return 'skip';
 
       const ownerWork = new AbortController();
       work = ownerWork;
       const signal = AbortSignal.any([owner, ownerWork.signal]);
-      const selectedPending = state.pending.slice(0, 32);
+      const selectedPending = compatPending.slice(0, 32);
       const selectedPendingKeys = new Set(selectedPending.map(item => item.key));
       const expectedEngineId = options.engineWeightsId ?? factoryEngineId(options.weightsDir);
 

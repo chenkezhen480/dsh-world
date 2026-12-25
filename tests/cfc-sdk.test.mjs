@@ -9,7 +9,7 @@ test('factory CfC SDK keeps each world’s event anchor and sleep gate independe
   const awake = createCfcSdk(['00:00', '07:00']);
   const sleeping = createCfcSdk(['14:00', '17:00']);
   awake.engine.onEvent({ type: 'self_emotional_hook', ts: start });
-  assert.equal(awake.engine.probe(followup).action, 'followup');
+  assert.equal(awake.engine.probe(followup).action, 'expression');
   assert.equal(sleeping.engine.probe(followup).blocked_by, 'sleep_window');
   assert.equal(sleeping.engine.dumpState().lastEventTs, null);
   assert.equal(awake.weightsId, sleeping.weightsId);

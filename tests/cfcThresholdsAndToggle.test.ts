@@ -60,7 +60,7 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   assert.equal(midFollowup.followup_urge > 0.45 && midFollowup.followup_urge < 0.95, true);
   assert.equal(midFollowup.action, 'none');
   e.setThresholds({ followup: 0.45 });
-  assert.equal(e.probe(nineMinLater).action, 'followup');
+  assert.equal(e.probe(nineMinLater).action, 'expression');
 
   const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
   r.onEvent({ ts: nowTs, type: 'partner_reply' });

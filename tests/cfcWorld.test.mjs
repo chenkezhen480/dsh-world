@@ -121,7 +121,8 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
-  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
+  assert.ok(state.waitingSince);
+  assert.equal(state.checkpoint.afterEvent.reply_expectation, undefined);
 });
 
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {
@@ -187,7 +188,7 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   const migrated = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(migrated.weightsId, weightsId);
   assert.equal(migrated.checkpoint.weightsId, weightsId);
-  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === 24, true);
+  assert.equal(Array.isArray(migrated.checkpoint.anchor.h) && migrated.checkpoint.anchor.h.length === 32, true);
   assert.equal(migrated.checkpoint.anchor.lastEventTs, '2026-12-17T10:15:00+08:00');
   assert.deepEqual(migrated.checkpoint.anchor.deliveredClueIds, ['clue-old']);
   assert.deepEqual(migrated.checkpoint.anchor.reflectedRefs, ['ref-old']);

@@ -26,7 +26,7 @@ test('普通私聊绑定投递时不序列化隐私原文，结算按期待标�
   const p = prepared();
   const pending = bindDelivery(chat, p, 'm');
   for (const value of [p.feeling, p.visible, chat.userText]) assert.ok(!JSON.stringify(pending).includes(value));
-  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...pulse, expect_reply: 0 });
+  assert.deepEqual(settle(pending, receipt, 1).event, { ts, type: 'partner_reply', ...pulse, expect_reply: 0, reach_impulse: 0 });
   const hooked = bindDelivery(chat, prepared({ expectsReply: true }), 'm');
   assert.equal(settle(hooked, receipt, 1).event.type, 'self_emotional_hook');
   assert.equal(settle(hooked, receipt, 1).event.expect_reply, 0.65);
@@ -78,7 +78,7 @@ test('追问成功后明确结束等待，缺少脉冲的聊天回退为零脉�
   assert.equal(event.expectsReply, false);
   const e = engine();
   e.onEvent({ type: 'self_emotional_hook', ts });
-  assert.equal(e.probe(later).action, 'followup');
+  assert.equal(e.probe(later).action, 'expression');
   e.onEvent(event);
   assert.equal(e.probe('2026-12-14T16:00:00+08:00').action, 'none');
   const fallback = settle(bindDelivery(chat, prepared({ pulse: undefined }), 'm'), receipt, 1).event;
@@ -100,7 +100,7 @@ test('大死区静默与显著偏离对称档位，正常私聊不继承主动�
 test('真实 CfC 推演、趋势、闹钟避让和插话撤销，probe 不回写', () => {
   const e = engine();
   e.onEvent({ type: 'self_emotional_hook', ts, pulse_v: -0.5, pulse_a: 0.45 });
-  const context = { now: Date.parse(later), moment: { kind: 'followup', waitingSince: Date.parse(ts) }, afterEvent: e.probe(ts) };
+  const context = { now: Date.parse(later), moment: { kind: 'expression', gapMs: Date.parse(later) - Date.parse(ts), fromReflection: false }, afterEvent: e.probe(ts) };
   const snapshot = e.probe(later);
   assert.match(renderMood(snapshot, context), /约 15 分钟/);
   assert.equal(renderMood(e.probe(later, 10), context), renderMood(snapshot, context));

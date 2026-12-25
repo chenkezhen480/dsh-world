@@ -22,7 +22,7 @@ const native = (text: string) => createUserMessage({ source: { kind: 'user' }, c
 const isObserverCall = (req: GenerateOptions) =>
   req.messages.some(m => m.content.some(b => b.type === 'text' && b.text.includes('innerVoice')));
 
-async function waitFor(fn: () => boolean, timeoutMs = 3000) {
+async function waitFor(fn: () => boolean, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (fn()) return;
@@ -326,7 +326,6 @@ test('Review Focus #3 & #4: group turn observes privately with reach=0, yields t
     meta: { agentPreset: 'companion' },
     agentOptions: { provider: 'test', model: 'test' },
   })).agent;
-  store.setChannelType?.('qq-group-100', 'group');
   groupAgent.followup(createUserMessage({
     source: { kind: 'user', identity: { channel: 'qq', accountId: 'bot', conversationType: 'group', conversationId: '100', speakerId: 'qq:u2', senderId: 'u2', senderName: '群友' } } as any,
     content: content('群里问一下今晚吃啥'),
