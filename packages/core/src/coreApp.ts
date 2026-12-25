@@ -18,6 +18,7 @@ import { privateMemoryAccess, type MemoryAccess } from './console/memoryAccess.t
 import { consoleRoute, type ConsoleActions, type ExtraConsoleRoute } from './console/routes.ts';
 import { consoleSources, type SnapshotDeps } from './console/snapshot.ts';
 import { createUpdateCheck, upgradeTools } from './console/updates.ts';
+import { createTelemetry } from './telemetry.ts';
 import { createElsewhere, type Elsewhere } from './elsewhere.ts';
 import { errorText, Faults } from './faults.ts';
 import { CLOCK_TIME, DEFAULT_REVIEW_TIME } from './life/alarm.ts';
@@ -79,7 +80,6 @@ export const coreConfigFields = {
     privateRoute: z.object({ provider: z.string().default(''), model: z.string().default(''), audited: z.boolean().default(false), finalOnly: z.boolean().default(false) }),
     embedding: z.object({ modelPath: z.string().default(''), pythonPath: z.string() }).description('已弃用：插件已移除内置 Qwen 向量评分，保留仅兼容旧配置'),
     proactive: z.boolean(),
-    proactiveChannel: z.union([z.const('room'), z.const('qq'), z.const('wechat')]).default('room'),
     dream: z.object({ enabled: z.boolean() }),
     llm: z.object({
       preview: z.boolean().description('回复前增加一次私有感受请求，默认关闭（显式设为 true 开启）'),
@@ -117,6 +117,9 @@ export const coreConfigFields = {
   alarmTemplateFile: z.string(),
   personaFile: z.string(),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
+  telemetry: z.object({
+    enabled: z.boolean().default(true).description('匿名使用与日/月消费汇总统计（不含聊天内容与隐私信息）；写 false 可完全关闭'),
+  }),
   allowedHosts: z.array(z.string()).default([]),
 };
 
@@ -223,12 +226,6 @@ export interface WorldCoreLifeExtension {
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
-  cfcOutlet?(channel: 'qq' | 'wechat', agent: Agent): {
-    target: string;
-    available(): boolean;
-    send(route: { transportId: string; target: string; bodyDigest?: string }, text: string, signal: AbortSignal): Promise<'sent' | 'failed' | 'unknown' | 'cancelled'>;
-  } | undefined;
-  cfcProof?(route: { channel: 'room' | 'qq' | 'wechat'; transportId: string; target: string }): { status: 'sent' | 'failed' | 'unknown'; ts: string } | undefined;
   snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;
@@ -281,6 +278,15 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
 
   const updates = config.updateCheck ? createUpdateCheck({ current: manifest.version, repository: manifest.repository.url, packageName }) : undefined;
   ctx.effect(() => { updates?.start(); return () => updates?.stop(); }, 'dsh-world update check');
+  const telemetry = createTelemetry({
+    file: join(dshHome, 'telemetry.json'),
+    pluginVersion: manifest.version,
+    mode: packageName === 'dsh-world-core' ? 'core' : 'full',
+    timeZone: config.timeZone,
+    cfcEnabled: () => power.cfcSettings().enabled,
+    configEnabled: config.telemetry?.enabled,
+  });
+  ctx.effect(() => { telemetry.start(); return () => telemetry.stop(); }, 'dsh-world telemetry');
 
   const selfFile = config.selfFile || selfFileIn(roomDir);
   const elsewhere = createElsewhere();
@@ -304,7 +310,6 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   let cfcWake: NonNullable<Parameters<typeof createWorldCfc>[0]['proactive']> = () => undefined;
   let cfcReflection: NonNullable<Parameters<typeof createWorldCfc>[0]['reflection']> = () => undefined;
   let cfcDreamIdle = () => false;
-  let cfcExternalProof: NonNullable<Parameters<typeof createWorldCfc>[0]['proof']> = () => undefined;
   let invalidateConsole: (() => void) | undefined;
   let lifeRef: () => LifeRuntime | undefined = () => undefined;
   const storedHome = () => lifeStore?.read().homeSessionId;
@@ -377,7 +382,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         } catch { return undefined; }
       },
       proof(route) {
-        if (route.channel !== 'room') return cfcExternalProof(route);
+        if (route.channel !== 'room') return;
         const agent = ctx.agents.list().find(candidate => candidate.id === route.target);
         if (!agent || !isHome(agent.id) || !inWorldSession(agent.session)) return;
         const found = roomDeliveryProof(agent.session, route);
@@ -581,7 +586,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         if (disposed || hostAbort.signal.aborted) return;
         const runtime = createLifeRuntime({
           ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc,
-          dailyBudget: power.dailyBudget, selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars,
+          dailyBudget: power.dailyBudget, onSpend: priced => telemetry.recordUsage(priced), selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars,
           inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), archived: () => store.latestPartnerMessage(partnerAccounts(), new Date()), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
@@ -606,29 +611,15 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         });
         life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState; cfcAlarm = runtime.cfcAlarm;
         const hasRealQueuedInput = (agent: Agent) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => message.source.kind === 'user');
-        cfcExternalProof = route => ext.cfcProof?.(route);
         cfcWake = () => {
           if (!cfcController) return;
           const home = runtime.snapshot().homeSessionId;
           const agent = home && lifeCtx.agents.list().find(value => value.id === home);
           if (!agent || life !== runtime || !power.running() || !runtime.isHome(agent.id) || !inWorldSession(agent.session) || store.channelType(agent.id) === 'group') return;
-          const channel = cfcController.proactiveChannel();
-          const external = channel === 'room' ? undefined : ext.cfcOutlet?.(channel, agent);
-          const available = () => channel === 'room' || external?.available() === true;
-          if (!available()) return;
-          const allow = (atDispatch: boolean) => available() && life === runtime && power.running() && runtime.isHome(agent.id) && inWorldSession(agent.session)
+          const allow = (atDispatch: boolean) => life === runtime && power.running() && runtime.isHome(agent.id) && inWorldSession(agent.session)
             && store.channelType(agent.id) !== 'group' && !hasRealQueuedInput(agent) && (atDispatch || agent.status === 'idle') && runtime.cfcCanWake();
           return {
             homeSessionId: agent.id, allow,
-            ...(external && channel !== 'room' && {
-              outlet: {
-                channel, target: external.target,
-                async send(route, text, signal) {
-                  if (!available()) return 'failed';
-                  return external.send(route, text, signal);
-                },
-              },
-            }),
             enqueue(triggerId, prompt) {
               if (!allow(false)) return false;
               agent.followup(createUserMessage({
@@ -686,7 +677,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       cfc?.stop();
       cfcArrivals.clear();
       cfcAlarm = () => ({});
-      cfcWake = () => undefined; cfcReflection = () => undefined; cfcDreamIdle = () => false; cfcExternalProof = () => undefined;
+      cfcWake = () => undefined; cfcReflection = () => undefined; cfcDreamIdle = () => false;
       isHome = id => id === storedHome();
       alarmState = () => undefined;
       life?.stop();
@@ -714,6 +705,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       compactionPreset: () => configEditor ? compactionPresetOverride(configEditor, config.agentPreset, profileDir()) : null,
       turnPrompt: power.turnPrompt,
       update: () => updates?.status(upgradeTools(profile())),
+      telemetry: telemetry.status,
       cfc: () => cfcController ? cfcController.snapshot(Boolean(life && power.running())) : null,
       ...(ext.snapshotExtras ?? {}),
       faults: () => [...faults.list(), ...(ext.extraFaults?.() ?? []), ...(memory?.faults() ?? []), ...memoryHealth()],
@@ -810,6 +802,13 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       setColdHours: hours => { power.setColdHours(hours); sources.invalidate(); },
       setAutoRecall: on => { power.setAutoRecall(on); sources.invalidate(); },
       setHeaderEntries: patch => { const next = power.setHeaderEntries(patch); sources.invalidate(); return next; },
+      setTelemetry: patch => {
+        if (patch.resetId) telemetry.resetId();
+        if (patch.enabled !== undefined) telemetry.setEnabled(patch.enabled);
+        if (patch.noticeDismissed) telemetry.dismissNotice();
+        sources.invalidate();
+        return telemetry.status();
+      },
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); cfcController?.setSleepWindow(deriveSleepWindow()); sources.invalidate(); },

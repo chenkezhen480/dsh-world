@@ -32,8 +32,10 @@ import { createWorldCfcController } from 'dsh-world-core/internal/senses/cfc/con
 import { createCfcInstaller } from 'dsh-world-core/internal/senses/cfc/installer';
 import { CoreConfigSchema } from 'dsh-world-core/internal/coreApp';
 import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
+import { createArchiveStore } from 'dsh-world-core/internal/store';
+import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import { createQqNativeModule, type QqNativeConfig, type QqTransport, type QqTransportOptions } from '../src/ecosystem/qq-native/index.ts';
 
 const text = (s: string) => [{ type: 'text' as const, text: s }];
 
@@ -494,46 +496,6 @@ test('dream accepts expression feedback, quarantines poisoned items after 3 reje
   assert.equal(state?.quarantined?.length, 1);
 });
 
-test('qq-native persists durable cfcSend proofs across restarts', async t => {
-  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
-  const sent: Array<{ to: string; text: string }> = [];
-  const makeTransport = (_opts: QqTransportOptions): QqTransport => ({
-    async start() {},
-    async stop() {},
-    getState: () => 'online',
-    async sendGroup() { return { messageId: 'g1' }; },
-    async sendPrivate(userId: string, body: string) { sent.push({ to: userId, text: body }); return { messageId: 'm42' }; },
-  });
-  const cfg = (): QqNativeConfig => ({
-    enabled: true, wsUrl: 'ws://127.0.0.1:1', accessToken: '',
-    allowPrivate: ['3475994805'], ownerQQ: '3475994805', allowGroups: [],
-    autoReply: true, contextMessages: 3, batchQuietMs: 0, mutedUntil: '',
-    forwardOwn: true, aliases: {}, bindHomeSession: 'none',
-    groupTrigger: 'mention', groupTriggers: {}, groupKeywords: [],
-  });
-  const quiet = { info() {}, warn() {}, error() {} };
-  const stateFile = join(root, 'qq-native.json');
-  const mod1 = createQqNativeModule({
-    ctx, stateFile, roomDir: root, config: cfg,
-    logger: quiet, transport: makeTransport,
-    home: async () => assert.fail('unused'),
-  });
-  await mod1.start();
-  const res = await mod1.cfcSend({ target: '3475994805', transportId: 'cfc-tx-1', bodyDigest: 'hash1' }, '想你了', new AbortController().signal);
-  assert.equal(res, 'sent');
-  assert.equal(sent.length, 1);
-  assert.equal(mod1.cfcProof('cfc-tx-1', '3475994805'), 'sent');
-  await mod1.stop();
-
-  const mod2 = createQqNativeModule({
-    ctx, stateFile, roomDir: root, config: cfg,
-    logger: quiet, transport: makeTransport,
-    home: async () => assert.fail('unused'),
-  });
-  assert.equal(mod2.cfcProof('cfc-tx-1', '3475994805'), 'sent');
-  assert.equal(mod2.cfcProof('cfc-tx-1', 'wrong-target'), undefined);
-});
-
 test('priceUsage distinguishes DeepSeek, zero-cost local providers, and unknownPrice external models', () => {
   const at = new Date('2026-12-17T04:00:00.000Z');
   const ds = priceUsage('deepseek', 'deepseek-v4-flash', { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 0 }, at);
@@ -794,4 +756,62 @@ test('legacy privateRoute consent never transfers to a different homeRoute on en
   assert.equal(power.isCfcRouteAudited('new', 'B'), true);
   assert.equal(ctrl.snapshot(true).enabled, true);
   assert.equal(ctrl.snapshot(true).routeAudited, true);
+});
+
+test('CfC proactive trigger runs as a normal tool-enabled turn, settles sent before observeOutput, and cancels on partner input', async t => {
+  const seenToolNames: string[][] = [];
+  const { ctx, root, cleanup } = await hostFixture(t, request => {
+    seenToolNames.push((request.tools ?? []).map(tool => tool.name));
+    return textResponse('我想起来一件事，去 QQ 跟你说。');
+  });
+  const config = { worldId: 'fish', agentPreset: 'test', timeZone: 'UTC', archiveScope: 'home' as const };
+  const store = createArchiveStore({ ...config, root });
+  cleanup.push(() => store.close());
+  const { agent: home } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: config.agentPreset, cwd: root },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  home.ctx.tools.register(defineTool({ name: 'qq_send', description: 'send', parameters: {}, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => 'ok' }));
+  const events: string[] = [];
+  const host: CfcPrivateHost = {
+    protocol: 'dsh-world-cfc-private-v1',
+    supports: () => true,
+    async *dispatch() {},
+  };
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: '我' } },
+    isHome: id => id === home.id,
+    archiveSession: id => id === home.id,
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc: {
+      startTrigger: id => { events.push(`start:${id}`); return true; },
+      settleTrigger: (id, outcome) => { events.push(`settle:${id}:${outcome}`); },
+      cancelTrigger: id => { events.push(`cancel:${id}`); },
+      observeOutput: input => { events.push(`observe:${input.kind}:${Boolean(input.replyText)}`); return true; },
+    },
+  });
+  cleanup.push(() => runtime.stop());
+  await runtime.start();
+  home.followup(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: 'fish', sessionId: home.id, triggerId: 'trig-ok' },
+    content: text('此刻想找对方说句话。'),
+  }));
+  await home.whenIdle();
+  assert.deepEqual(events, ['start:trig-ok', 'settle:trig-ok:sent', 'observe:alarm:true']);
+  assert.deepEqual(seenToolNames, [['qq_send']]);
+
+  events.length = 0;
+  home.inject(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: 'fish', sessionId: home.id, triggerId: 'trig-race' },
+    content: text('另一条主动念头。'),
+  }));
+  home.followup(createUserMessage({
+    source: { kind: 'user' },
+    content: text('我刚回来'),
+  }));
+  await home.whenIdle();
+  assert.equal(events.includes('cancel:trig-race'), true);
+  assert.equal(events.includes('settle:trig-race:sent'), false);
 });

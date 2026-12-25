@@ -74,6 +74,8 @@ export interface ConsoleActions {
   setAutoRecall?(on: boolean): void;
   /** Visibility toggles for the top conversation header entries (`小屋` / `记忆`). */
   setHeaderEntries?(patch: { cottage?: boolean; memory?: boolean }): { cottage: boolean; memory: boolean };
+  /** Anonymous usage telemetry toggle, notice dismissal, or ID rotation. */
+  setTelemetry?(patch: { enabled?: boolean; noticeDismissed?: boolean; resetId?: boolean }): unknown;
   setArchiveScope(scope: MemoryArchiveScope): boolean;
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
@@ -329,6 +331,18 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       if (!optionalFlag(cottage) || !optionalFlag(memory)) return bad('入口显示开关必须是 true 或 false');
       const patch = { ...(cottage === undefined ? {} : { cottage }), ...(memory === undefined ? {} : { memory }) };
       return ok(actions.setHeaderEntries(patch));
+    }
+    case '/console/telemetry': {
+      if (!actions.setTelemetry) return { status: 404, body: { error: 'not found' } };
+      const keys = Object.keys(body ?? {});
+      if (!keys.length || keys.some(key => key !== 'enabled' && key !== 'noticeDismissed' && key !== 'resetId')) return bad('telemetry 只能设置 enabled、noticeDismissed 或 resetId');
+      const { enabled, noticeDismissed, resetId } = body ?? {};
+      if (!optionalFlag(enabled) || !optionalFlag(noticeDismissed) || !optionalFlag(resetId)) return bad('telemetry 开关必须是 true 或 false');
+      return ok(actions.setTelemetry({
+        ...(enabled === undefined ? {} : { enabled }),
+        ...(noticeDismissed === undefined ? {} : { noticeDismissed }),
+        ...(resetId === undefined ? {} : { resetId }),
+      }));
     }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');

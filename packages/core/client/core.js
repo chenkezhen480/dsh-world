@@ -304,14 +304,14 @@ function worldConsole(react, worldId, createExtension) {
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '这里写的会取代 DSH 自带的默认身份（“You are an AI agent powered by DeepSeek Harness.”）。如果你已经在 DSH 里设过系统人设，这里写的会排在它后面。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。'), LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
             h('label', { htmlFor: common.id }, layer.key),
             layer.rows === 1 ? h('input', Object.assign({ type: 'text', className: 'dw-name', placeholder: '比如：鲸鲸' }, common)) : h('textarea', Object.assign({ rows: layer.rows }, common)),
             h('small', null, layer.hint))
         })),
-        h(Card, { title: '我读到的样子', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还什么都没写。我现在沿用 DSH 自带的默认身份和你在 DSH 里设的系统人设。')),
+        h(Card, { title: '人设预览', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还没有填写人设。世界提示词仍然生效，留空不会恢复 DSH 的默认身份或系统人设。')),
         h('div', { className: 'dw-bar' },
           h('button', { className: 'dw-btn primary', disabled: !dirty || busy, onClick: save }, busy ? '保存中…' : '保存人设'),
           h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg || (dirty ? '有改动还没保存' : ''))))
@@ -491,7 +491,7 @@ function worldConsole(react, worldId, createExtension) {
       return h(Card, { title: '今日花费', delay: 240 },
         h('div', null, h('span', { className: 'dw-big' + (over ? ' dw-bad' : '') }, '¥' + spent.toFixed(2)), h('span', { className: 'dw-muted' }, daily == null ? ' · 不限额' : ' / ¥' + Number(daily).toFixed(2) + ' 每天')),
         daily != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: Math.min(100, daily > 0 ? Math.round(spent / daily * 100) : 100) + '%' } })) : null,
-        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里的花费，按 DeepSeek 官方价与峰谷时段估算。超过后提醒我一次。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里的花费，按 DeepSeek 官方价与峰谷时段估算（' + (props.zone || '本地时区') + ' 每日 00:00 重置）。超过后提醒我一次。'),
         turns.length ? h('div', { className: 'dw-turns' },
           h('div', { className: 'dw-muted dw-turns-head' }, '最近 ' + turns.length + ' 次对话（每次从开始到结束）· token：命中缓存 / 未命中 / 输出'),
           turns.slice(at * TURNS_PER_PAGE, (at + 1) * TURNS_PER_PAGE).map(function (turn, i) {
@@ -949,10 +949,31 @@ function worldConsole(react, worldId, createExtension) {
       if (u.error) return h('div', { className: 'dw-muted', style: { margin: '0 0 12px' } }, '没查到有没有新版本：' + u.error + '（明天再查）')
       return null
     }
+    /** 首次在概览顶部说明匿名统计用途与字段，明确不上传私人聊天数据，可一键关闭。 */
+    function TelemetryNotice(props) {
+      var t = props.telemetry
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      if (!t || !t.enabled || t.noticeDismissed || t.disabledByEnv || t.disabledByConfig) return null
+      function act(patch) {
+        setBusy(true); setMsg('')
+        post('telemetry', patch).then(function () {
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h(Card, { title: '匿名使用统计' },
+        h('div', null, '为了了解插件使用情况、改善体验并优化费用，本插件默认开启匿名使用统计，', h('b', null, '不会上传任何私人聊天记录、日记、人设、账号或 API Key'), '。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费、日/月总 Token、是否含未知价格模型。随时可在「外观」页关闭或重置匿名 ID。'),
+        h('div', { className: 'dw-setting', style: { marginTop: 10 } },
+          h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { act({ noticeDismissed: true }) } }, '知道了'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { act({ enabled: false, noticeDismissed: true }) } }, '关闭匿名统计'),
+          msg ? h('span', { className: 'dw-bad', role: 'status' }, msg) : null))
+    }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
       return h('div', { className: 'dw-pane' },
+        h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
         h(UpdateNotice, { update: snap.update }),
         welcome ? h(Card, null, h('div', { className: 'dw-welcome' },
           h('h3', null, '我还没有住进来'),

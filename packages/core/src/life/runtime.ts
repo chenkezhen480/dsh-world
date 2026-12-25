@@ -48,6 +48,8 @@ export interface LifeDeps {
   cfc?: Pick<WorldCfc, 'start' | 'stop'>;
   /** CNY her home may spend a day; undefined or absent is no limit. */
   dailyBudget?: () => number | undefined;
+  /** Called on every priced model step (home + private CfC) for aggregate telemetry. */
+  onSpend?: (priced: ReturnType<typeof priceUsage>) => void;
   selfMaxChars?: () => number;
   wikiCatalogMaxChars?: () => number;
   alarmJitter?: () => number;
@@ -564,6 +566,7 @@ export function createLifeRuntime(deps: LifeDeps) {
     const priced = priceUsage(provider, model, usage, clock());
     const yuan = priced.yuan;
     spend.yuan += yuan;
+    try { deps.onSpend?.(priced); } catch { /* aggregate telemetry never interrupts billing or chat */ }
     // A step with no turn seen opening (the plugin started mid-turn) still belongs somewhere on the list.
     if (!privateStep && (!turn || turnDay !== spend.day)) {
       const trigger = turn?.trigger;
@@ -786,7 +789,18 @@ export function createLifeRuntime(deps: LifeDeps) {
     start, stop, cfcAlarm, cfcCanWake, cfcCanObserve, beginReflection,
     cfcReflectionSpent: (usage: Parameters<typeof stepCost>[0], model: string, provider?: string) => spent(usage, model, [], true, provider),
     planNext, planDay, checkAlarm, cancelAlarm, alarmState, deliver, reschedule, tell, notice, contact,
-    snapshot: () => ({ homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(), dayPlan: state.dayPlan?.day === localDay(clock(), timeZone) ? state.dayPlan : undefined, dayPlanRows: dayPlanRows(state.dayPlan, clock(), timeZone, options.schedule(), state.alarm), review: state.review, spend: state.spend, faults: faults.list() }),
+    snapshot: () => {
+      const now = clock();
+      const day = localDay(now, timeZone);
+      return {
+        homeSessionId: state.homeSessionId, alarm: state.alarm, nextAlarm: visibleAlarm(),
+        dayPlan: state.dayPlan?.day === day ? state.dayPlan : undefined,
+        dayPlanRows: dayPlanRows(state.dayPlan, now, timeZone, options.schedule(), state.alarm),
+        review: state.review,
+        spend: state.spend?.day === day ? state.spend : { day, yuan: 0 },
+        faults: faults.list(),
+      };
+    },
     /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
     settled: async () => { while (delivery) await delivery; },
     home: () => home.open(),

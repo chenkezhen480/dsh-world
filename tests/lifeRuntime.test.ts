@@ -924,6 +924,9 @@ test('the detail of a step that finishes after midnight is listed under the new 
   assert.equal(spend.turns?.[0]?.steps, 1);
   assert.equal(spend.turns?.[0]?.yuan, spend.yuan);
   assert.equal(spend.turns?.[0]?.ended, true);
+  // Crossing into the next local day resets the snapshot immediately without waiting for a new turn.
+  s.timers.jump(24 * 3_600_000);
+  assert.deepEqual(s.life.snapshot().spend, { day: '2026-10-25', yuan: 0 });
 });
 test('a fallback alarm that cannot be saved becomes a fault instead of breaking the turn', async t => {
   let failWrites = false;

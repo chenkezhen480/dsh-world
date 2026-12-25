@@ -16,25 +16,18 @@ import { previewContract, observationText, buildObservePromptText, type InlineAf
 import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from './lifecycle.ts';
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
-import { createNativeCfcChat, contentDigest } from './nativeChat.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcRoleContract, type CfcRoleOutput, type ReasoningPreset } from './privateOutput.ts';
+import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { createCfcSdk } from './sdk.ts';
 import { createCfcTrail, readTrailSeed } from './trail.ts';
-import { parseRole, type Prepared, type Turn } from './turn.ts';
+import { parseRole, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
 const CHAT_INERTIA_MIN_GAP_MS = 2 * 3_600_000;
-type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
-type CfcOutlet = {
-  channel: 'qq' | 'wechat'; target: string;
-  send(route: DeliveryRoute, text: string, signal: AbortSignal): Promise<Confirmed>;
-};
 interface RoomWake {
   homeSessionId: string;
   allow(atDispatch: boolean): boolean;
   enqueue(triggerId: string, prompt: string): boolean;
-  outlet?: CfcOutlet;
 }
 interface Options {
   worldId: string;
@@ -67,7 +60,6 @@ interface Options {
 }
 type Stored = CfcDeliveryState & { dream?: DreamState };
 type Active = { attempt: Reservation; room: RoomWake };
-type RoomInput = { homeSessionId: string; turn: number; userText?: string; triggerId?: string; current(): boolean };
 export interface OutputObservation extends VoiceSource {
   kind: 'chat' | 'alarm';
   triggerText: string;
@@ -146,16 +138,6 @@ export function createWorldCfc(options: Options) {
     applyDreamVersion(dreamState?.active);
     const active = new Map<string, Active>();
     const triggerThoughts = new Map<string, string[]>();
-    const visible = new Map<string, DeliveryRoute>();
-    const outbound = new Map<string, { outlet: CfcOutlet; text: string; permitted: () => boolean }>();
-    const proactiveMeta = new Map<string, {
-      action: 'followup' | 'expression';
-      originTs: string;
-      originAnchor?: CfcState;
-      pulse?: AffectPulse;
-      expectReply?: number;
-      degraded?: boolean;
-    }>();
     let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let lastCrossGapNoticedEventTs: string | undefined;
@@ -187,11 +169,7 @@ export function createWorldCfc(options: Options) {
         return !!thought && thought.ts === point.reflection_ts && thought.ref === point.clue_id &&
           (!thought.ref || !!options.reflection?.()?.excerpt(thought.ref));
       },
-      authorizeRoute: (route, binding) => {
-        if (route.channel === 'room') return route.target === binding.homeSessionId;
-        return [...active.values()].some(({ attempt, room }) => attempt.turnId === binding.turnId
-          && room.outlet?.channel === route.channel && room.outlet?.target === route.target);
-      },
+      authorizeRoute: (route, binding) => route.channel === 'room' && route.target === binding.homeSessionId,
     });
     const dream = options.dreamIdle ? createCfcDream({
       worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone, idle: options.dreamIdle,
@@ -589,188 +567,41 @@ export function createWorldCfc(options: Options) {
       return true;
     }
 
-    const native = scorerActive ? createNativeCfcChat({
-      async prepare(turn, raw) {
-        if (turn.kind !== 'chat' && (!turn.triggerId || turn.origin.action !== turn.kind || turn.origin.blocked_by ||
-            (turn.kind === 'recall' && (!turn.clueId || turn.origin.clue_id !== turn.clueId)))) {
-          throw new Error('交接与推演点不匹配');
-        }
-        const parsed: CfcRoleOutput = (raw && typeof raw === 'object' && 'pulse' in (raw as Record<string, unknown>))
-          ? (raw as CfcRoleOutput)
-          : inlineScorer!.roleContract.parse(raw);
-        const expectsReply = turn.kind === 'chat' && turn.intent ? false : parsed.expectsReply;
-        const expectReply = turn.kind === 'chat' && turn.intent ? 0 : (parsed.expectReply ?? (parsed.expectsReply ? 0.65 : 0));
-        if (parsed.pulseDegraded) options.fault('scorer');
-        else if (parsed.reply !== null) options.healthy?.('scorer');
-        return {
-          visible: parsed.reply,
-          feeling: parsed.innerVoice, degraded: parsed.pulseDegraded,
-          expectsReply,
-          expectReply,
-          ...(parsed.reply !== null && parsed.pulse ? { pulse: { pulse_v: parsed.pulse.pulse_v, pulse_a: parsed.pulse.pulse_a } } : {}),
-        };
-      },
-      capture: logInnerVoice && ((turn, position, prepared) => {
-        const timestamp = currentTime();
-        const { feeling, pulse, expectsReply, expectReply, degraded } = prepared;
-        const silent = prepared.visible === null;
-        const sourceSessionId = turn.homeSessionId;
-        const kind = turn.kind;
-        const triggeredAt = turn.kind === 'chat' ? undefined : turn.origin.ts;
-        // A decision is distinct from an external delivery receipt. Never serialize the reply body.
-        return replyMessage => logInnerVoice({
-          ts: formatLocalTime(timestamp, options.timeZone), recordedAt: timestamp.toISOString(), triggeredAt,
-          kind, stage: 'decision', sourceSessionId, turnId: conversationTurnId(sourceSessionId, position), replyMessage,
-          innerVoice: feeling, pulse, expectsReply, ...(expectReply !== undefined ? { expectReply } : {}), silent, degraded,
-        });
-      }),
-      stage(turn, prepared, position) {
-        const id = reservations.get(turn.turnId);
-        const complete: Turn = turn.kind === 'chat' ? { ...turn, userText: '' } : turn;
-        if (!id || !ledger.prepare(complete, prepared, id)) throw new Error('CfC role turn not available to stage');
-        if (turn.kind === 'followup' || turn.kind === 'expression') {
-          const wakeEntry = active.get(id);
-          proactiveMeta.set(id, {
-            action: turn.kind,
-            originTs: turn.origin.ts,
-            originAnchor: wakeEntry?.attempt.originAnchor,
-            pulse: prepared.pulse,
-            expectReply: prepared.expectReply,
-            degraded: prepared.degraded,
-          });
-        }
-        if (prepared.visible !== null) {
-          const wake = turn.kind === 'chat' ? undefined : active.get(id)?.room;
-          const outlet = wake?.outlet;
-          const route: DeliveryRoute = outlet
-            ? { channel: outlet.channel, target: outlet.target, transportId: contentDigest(`${options.worldId}:${id}`), bodyDigest: contentDigest(prepared.visible) }
-            : { channel: 'room', target: turn.homeSessionId, transportId: String(position), bodyDigest: contentDigest(prepared.visible) };
-          if (!ledger.beginDispatch(id, route, owner)) throw new Error('CfC room route rejected');
-          visible.set(id, route);
-          if (outlet && wake) outbound.set(id, { outlet, text: prepared.visible, permitted: () => wake.allow(true) && turn.revision === ledger.revision() });
-        }
-        return id;
-      },
-      finish(id, status, ts) {
-        for (const [turnId, reserved] of reservations) if (reserved === id) reservations.delete(turnId);
-        active.delete(id);
-        const route = visible.get(id);
-        visible.delete(id);
-        const external = outbound.get(id);
-        outbound.delete(id);
-        const recordProactiveExp = (finalStatus: 'sent' | 'silent') => {
-          const meta = proactiveMeta.get(id);
-          proactiveMeta.delete(id);
-          if (!meta || meta.degraded || !meta.originAnchor || !dream) return;
-          try {
-            dream.recordExperience({
-              source: finalStatus === 'sent' ? 'proactive-sent' : 'proactive-silent',
-              recordedAt: now(),
-              origin: { ts: meta.originTs, anchor: meta.originAnchor },
-              target: finalStatus === 'sent'
-                ? {
-                    expression: 0.80,
-                    ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
-                    ...(meta.action === 'followup' && meta.expectReply !== undefined ? { expect: Math.max(0.05, Math.min(0.90, meta.expectReply)) } : {}),
-                  }
-                : {
-                    expression: 0.14,
-                    ...(meta.action === 'followup' ? { expect: 0.15 } : {}),
-                    ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
-                  },
-              weight: 1.2,
-            });
-          } catch { /* non-fatal experience capture */ }
-        };
-        if (route && status !== 'silent') {
-          const acknowledge = (outcome: Confirmed) => {
-            const ack = { id, ...route, status: outcome, ts: now() };
-            if (owner.aborted) { rememberAck(ack); proactiveMeta.delete(id); return; }
-            if (outcome !== 'unknown') pendingAcks.set(id, ack);
-            const settled = ledger.receive(ack, owner, apply);
-            if (settled !== 'hold') {
-              pendingAcks.delete(id);
-              if (settled === 'committed' && outcome === 'sent') recordProactiveExp('sent');
-              else proactiveMeta.delete(id);
-            }
-          };
-          if (external && status === 'sent') {
-            void Promise.resolve().then(() => owner.aborted || !external.permitted() ? 'cancelled' as const
-              : external.outlet.send(route, external.text, owner)).then(acknowledge, () => acknowledge('unknown'))
-              .catch(() => options.fault('delivery'));
-          } else acknowledge(status);
-        } else if (status === 'silent') {
-          if (ledger.finishSilent(id, owner, apply) === 'committed') recordProactiveExp('silent');
-          else proactiveMeta.delete(id);
-        } else {
-          proactiveMeta.delete(id);
-          ledger.cancelBeforeDispatch(id, owner, apply);
-        }
-      },
-    }) : undefined;
+    function startTrigger(triggerId: string): boolean {
+      if (!active.has(triggerId)) return false;
+      const consumed = triggerThoughts.get(triggerId);
+      triggerThoughts.delete(triggerId);
+      if (consumed?.length) try { clock.consumeThoughts(consumed); } catch { options.fault('clock'); }
+      return true;
+    }
 
-    function reserveRoom(input: RoomInput) {
-      if (!native || owner.aborted || !input.current() || native.busy(input.homeSessionId)) return;
-      const entry = input.triggerId ? active.get(input.triggerId) : undefined;
-      const scope = input.triggerId
-        ? entry?.attempt
-        : input.userText && ledger.reserveChat({ homeSessionId: input.homeSessionId, conversationId: input.homeSessionId,
-          turnId: conversationTurnId(input.homeSessionId, input.turn) }, owner);
-      if (!scope || scope.homeSessionId !== input.homeSessionId || scope.revision !== ledger.revision()) return;
-      const turn: Turn = entry
-        ? entry.attempt.origin.action === 'recall'
-          ? { ...entry.attempt, kind: 'recall', clueId: entry.attempt.origin.clue_id!, origin: entry.attempt.origin }
-          : { ...entry.attempt, kind: entry.attempt.origin.action, origin: entry.attempt.origin }
-        : { ...scope, kind: 'chat', userText: input.userText! };
-      const valid = () => input.current() && scope.revision === ledger.revision()
-        && (!entry || entry.room.allow(true));
-      reservations.set(scope.turnId, scope.id);
-      const reserved = native.reserve(turn, input.turn, owner, valid, scope.id);
-      if (!reserved) {
-        ledger.cancelBeforeDispatch(scope.id, owner, apply);
-        reservations.delete(scope.turnId); active.delete(scope.id); triggerThoughts.delete(scope.id);
-      } else if (input.triggerId) {
-        const consumed = triggerThoughts.get(input.triggerId);
-        triggerThoughts.delete(input.triggerId);
-        if (consumed?.length) try { clock.consumeThoughts(consumed); } catch { options.fault('clock'); }
+    function settleTrigger(triggerId: string, outcome: 'sent' | 'silent' | 'cancelled'): void {
+      const entry = active.get(triggerId);
+      if (!entry) return;
+      const { attempt } = entry;
+      active.delete(triggerId); reservations.delete(attempt.turnId); triggerThoughts.delete(triggerId);
+      if (outcome === 'cancelled' || owner.aborted) {
+        ledger.cancelBeforeDispatch(attempt.id, owner, apply);
+        return;
       }
-      return reserved;
+      if (outcome === 'silent') {
+        ledger.finishSilent(attempt.id, owner, apply);
+        return;
+      }
+      const turn: Turn = attempt.origin.action === 'recall'
+        ? { ...attempt, kind: 'recall', clueId: attempt.origin.clue_id!, origin: attempt.origin }
+        : { ...attempt, kind: attempt.origin.action, origin: attempt.origin };
+      const route: DeliveryRoute = { channel: 'room', target: attempt.homeSessionId, transportId: `turn:${attempt.turnId}` };
+      if (ledger.prepare(turn, { visible: 'sent', expectsReply: false }, attempt.id)
+        && ledger.beginDispatch(attempt.id, route, owner)) {
+        ledger.receive({ id: attempt.id, ...route, status: 'sent', ts: now() }, owner, apply);
+      } else {
+        ledger.cancelBeforeDispatch(attempt.id, owner, apply);
+      }
     }
 
     function cancelTrigger(triggerId: string) {
-      const attempt = active.get(triggerId)?.attempt;
-      if (!attempt) return;
-      proactiveMeta.delete(attempt.id);
-      ledger.cancelBeforeDispatch(attempt.id, owner, apply);
-      active.delete(triggerId); reservations.delete(attempt.turnId); triggerThoughts.delete(triggerId);
-    }
-    function channelReceipt(channel: 'qq' | 'wechat', transportId: string, target: string, status: Confirmed) {
-      const route = ledger.routeForTransport(channel, transportId);
-      if (!route || route.target !== target) return false;
-      const ack = { ...route, status, ts: now() };
-      if (status !== 'unknown') pendingAcks.set(route.id, ack);
-      const settled = ledger.receive(ack, owner, apply);
-      if (settled !== 'hold') {
-        pendingAcks.delete(route.id);
-        const meta = proactiveMeta.get(route.id);
-        proactiveMeta.delete(route.id);
-        if (settled === 'committed' && status === 'sent' && meta && !meta.degraded && meta.originAnchor && dream) {
-          try {
-            dream.recordExperience({
-              source: 'proactive-sent',
-              recordedAt: now(),
-              origin: { ts: meta.originTs, anchor: meta.originAnchor },
-              target: {
-                expression: 0.80,
-                ...(meta.pulse ? { valence: meta.pulse.pulse_v, arousal: meta.pulse.pulse_a } : {}),
-                ...(meta.action === 'followup' && meta.expectReply !== undefined ? { expect: Math.max(0.05, Math.min(0.90, meta.expectReply)) } : {}),
-              },
-              weight: 1.2,
-            });
-          } catch { /* non-fatal experience capture */ }
-        }
-      }
-      return true;
+      settleTrigger(triggerId, 'cancelled');
     }
     const onPartnerArrived = (busy = false) => {
       if (busy) {
@@ -783,7 +614,7 @@ export function createWorldCfc(options: Options) {
         lastWaitAnchor = undefined;
       }
     };
-    return { engine, clock, ledger, owner, apply, native, reserveRoom, cancelTrigger, dream, channelReceipt,
+    return { engine, clock, ledger, owner, apply, startTrigger, settleTrigger, cancelTrigger, dream,
       pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived,
       calibration: inlineScorer?.calibration,
       lastCrossGapNoticed: () => lastCrossGapNoticedEventTs,
@@ -800,7 +631,6 @@ export function createWorldCfc(options: Options) {
       const current = run;
       run = undefined;
       try { current?.clock.stop(); } catch { options.fault('stop'); }
-      finally { if (current?.native) current.native.clear(); }
     },
     partnerArrived(busy = false) {
       run?.interrupt();
@@ -860,9 +690,7 @@ export function createWorldCfc(options: Options) {
         };
       } catch { options.fault('sample'); }
     },
-    roomEvent(session: string, event: SessionEvent) {
-      try { if (run?.native) run.native.event(session, event); } catch { options.fault('delivery'); }
-    },
+    roomEvent(_session: string, _event: SessionEvent) {},
     async previewInput(input: PreviewInput) {
       try { return await run?.previewInput(input); } catch { options.fault('event'); }
     },
@@ -870,11 +698,8 @@ export function createWorldCfc(options: Options) {
       if (!run || options.observeOnly) return false;
       try { return run.observeOutput(input); } catch { options.fault('event'); return false; }
     },
-    reserveRoom(input: RoomInput) { return run?.reserveRoom(input); },
-    channelMayQueue(channel: 'qq' | 'wechat', id: string, target: string) {
-      return !!run && run.ledger.mayQueue(channel, id, target);
-    },
-    channelReceipt(channel: 'qq' | 'wechat', id: string, target: string, status: Confirmed) { return run?.channelReceipt(channel, id, target, status) ?? false; },
+    startTrigger(id: string) { try { return run?.startTrigger(id) ?? false; } catch { options.fault('delivery'); return false; } },
+    settleTrigger(id: string, outcome: 'sent' | 'silent' | 'cancelled') { try { run?.settleTrigger(id, outcome); } catch { options.fault('delivery'); } },
     cancelTrigger(id: string) { try { run?.cancelTrigger(id); } catch { options.fault('delivery'); } },
     seedClue(id: string, expiresMinutes: number) {
       try {
@@ -928,8 +753,6 @@ export function createWorldCfc(options: Options) {
         return cleared;
       } catch { options.fault('delivery'); return 0; }
     },
-    roleContract: (): CfcRoleContract | undefined => (!options.observeOnly ? options.inlineScorer?.roleContract : undefined),
-    proactiveReasoningPreset: (): ReasoningPreset | undefined => options.proactiveReasoningPreset,
     trail: () => trail.list(Date.parse(now())),
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };
