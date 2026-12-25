@@ -621,3 +621,55 @@ test('a failed update keeps all existing backups so the restored profile still r
   assert.equal(resolve(f.profile, installed.dependencies['dsh-world'].slice(5)), first.archive);
   assert.deepEqual(await readFile(first.archive), await readFile(f.options.archive));
 });
+
+test('updater skips shared worlds/.senses runtimes, bypasses minimumReleaseAge, and allows dsh-world-core to update', async t => {
+  const f = await fixture(t);
+  // Seed shared .senses weights/venv and direct dsh-world-core dependency.
+  await mkdir(join(f.root, 'worlds', '.senses', 'cfc', 'weights'), { recursive: true });
+  await writeFile(join(f.root, 'worlds', '.senses', 'cfc', 'weights', 'va_cfc_v4_weights.json'), '{"big":true}');
+  const coreDir = join(f.profile, 'node_modules', 'dsh-world-core');
+  await mkdir(coreDir, { recursive: true });
+  await writeFile(join(coreDir, 'index.js'), 'old core');
+  f.manifest.dependencies['dsh-world-core'] = '0.5.7';
+  await writeFile(join(f.profile, 'package.json'), JSON.stringify(f.manifest));
+
+  const addArgs = [];
+  const { updateWorld } = await import('../scripts/update-world.mjs');
+  const result = await updateWorld(f.options, {
+    processes: async () => [], log() {},
+    run: async (file, args, settings) => {
+      if (args[0] === f.options.pnpm && args[1] === 'add') {
+        addArgs.push(...args.slice(1));
+        await writeFile(join(coreDir, 'index.js'), 'new core 0.6.0');
+      }
+      return f.runner(file, args, settings);
+    },
+  });
+  assert.equal(result.version, '0.6.0');
+  assert.ok(addArgs.includes('--config.minimum-release-age=0'), 'pnpm add must bypass minimumReleaseAge for freshly published dsh-world-core');
+  await assert.rejects(lstat(join(result.backup, 'worlds', '.senses')), { code: 'ENOENT' }, 'shared .senses runtime must not be copied into backups');
+  assert.equal(await readFile(join(f.root, 'worlds', '.senses', 'cfc', 'weights', 'va_cfc_v4_weights.json'), 'utf8'), '{"big":true}');
+  assert.equal(await readFile(join(coreDir, 'index.js'), 'utf8'), 'new core 0.6.0');
+});
+
+test('runningProcesses detects DSH 0.3 bin.js and CLI dsh web while ignoring updater and .dsh paths', async t => {
+  const { runningProcesses } = await import('../scripts/update-world.mjs');
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-proc-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const windows = process.platform === 'win32';
+  const rows = [
+    { ProcessId: 101, ParentProcessId: 1, Name: 'node.exe', CommandLine: `node /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js web --home ${join(home, 'profiles', 'web')}` },
+    { ProcessId: 102, ParentProcessId: 1, Name: 'node.exe', CommandLine: `node /usr/local/bin/dsh web --home ${join(home, 'profiles', 'web')}` },
+    { ProcessId: 103, ParentProcessId: 1, Name: 'node.exe', CommandLine: `node scripts/update-world.mjs --profile ${join(home, 'profiles', 'web')}` },
+    { ProcessId: 104, ParentProcessId: 1, Name: 'node.exe', CommandLine: `node /usr/local/bin/dsh web --home /other/profiles/web` },
+  ];
+  const fakeRun = async () => ({
+    stdout: windows
+      ? JSON.stringify(rows)
+      : rows.map(r => `${r.ProcessId} ${r.ParentProcessId} ${r.CommandLine}`).join('\n'),
+  });
+  const active = await runningProcesses(home, fakeRun);
+  assert.equal(active.length, 2, active.join(', '));
+  assert.ok(active.some(s => s.includes('101')));
+  assert.ok(active.some(s => s.includes('102')));
+});
