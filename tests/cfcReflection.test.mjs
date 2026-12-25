@@ -144,7 +144,7 @@ function fixture(t, results, lifecycle = {}) {
 
 test('a superseded private preview cannot score or commit the previous letter', async t => {
   const old = Promise.withResolvers();
-  const f = fixture(t, [old.promise]);
+  const f = fixture(t, [old.promise], { previewEnabled: true });
   const result = f.world.previewInput({ triggerText: '我先回家了。' });
   await setImmediate();
   assert.equal(f.calls.length, 1);
@@ -278,16 +278,15 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   f.world.stop(); f.world.start();
   const alarmNotice = f.world.moodNotice('alarm');
   assert.ok(alarmNotice.text.includes(voice.summary));
-  assert.match(alarmNotice.text, /【此刻心境】我/);
+  assert.doesNotMatch(alarmNotice.text, /【此刻心境】/);
   assert.ok(f.world.moodNotice('chat').text.includes(voice.summary));
   // Consuming once clears pending thoughts for subsequent turns (including across restart), while keeping internal history for reflection.
   alarmNotice.consume();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
-  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+  assert.equal(f.world.moodNotice('alarm'), undefined);
   f.world.stop(); f.world.start();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
+  assert.equal(f.world.moodNotice('alarm'), undefined);
   await f.tick();
   assert.equal(f.calls.length, 3);
   assert.equal(f.sends.length, 0);
@@ -451,8 +450,7 @@ test('chat carries only an unconsumed thought and revoking its memory permission
   assert.doesNotMatch(chat.text, /【此刻心境】|PRIVATE-REFLECTION/);
   f.revoke();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
-  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+  assert.equal(f.world.moodNotice('alarm'), undefined);
 });
 
 test('the next private reflection receives a separate summary without replaying the private voice', async t => {

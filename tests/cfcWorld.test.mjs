@@ -19,9 +19,11 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
   assert.equal(cfc.moodNotice('alarm'), undefined);
   const owner = cfc.start();
   assert.ok(owner);
-  assert.match(cfc.moodNotice('alarm').text, /【此刻心境】/);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
   assert.equal(cfc.moodNotice('chat'), undefined);
-  assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00' }));
+  assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00', pulse_v: -0.9, pulse_a: 0.7 }));
+  assert.match(cfc.moodNotice('alarm').text, /【醒来节律参考】/);
+  assert.doesNotMatch(cfc.moodNotice('alarm').text, /【此刻心境】/);
   const original = JSON.parse(readFileSync(stateFile)).checkpoint.anchor;
   now = new Date('2026-12-14T07:04:00Z');
   cfc.stop();

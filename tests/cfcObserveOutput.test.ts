@@ -76,7 +76,7 @@ test('home private chat keeps all tools and produces private innerVoice + pulse 
   let now = new Date('2026-12-17T03:00:00.000Z'); // 11:00+08:00
   const cfc = createWorldCfc({
     worldId: config.worldId, worldDir, timeZone: config.timeZone,
-    observeOnly: false, moodPrompt: true, now: () => now, alarm: () => ({}),
+    observeOnly: false, moodPrompt: true, previewEnabled: true, now: () => now, alarm: () => ({}),
     inlineScorer: createInlineAffectScorer(),
     reflection: () => ({
       provider: 'test', model: 'test', host, identity: () => '我是鱼。',

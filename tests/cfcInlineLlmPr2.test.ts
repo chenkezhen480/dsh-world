@@ -84,7 +84,7 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   let now = new Date('2026-12-17T06:00:00.000Z'); // 14:00+08:00
   const cfc = createWorldCfc({
     worldId: 'fish', worldDir, weightsDir: weightsOnlyDir, timeZone: 'Asia/Shanghai',
-    observeOnly: false, moodPrompt: true,
+    observeOnly: false, moodPrompt: true, previewEnabled: true,
     inlineScorer: scorer,
     observeContextTurns: 4,
     now: () => now,
@@ -407,7 +407,7 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
   const preSnap = ctrl.snapshot(true);
   assert.equal(preSnap.backend?.scorer, 'llm-inline');
   assert.equal(preSnap.backend?.engine, 'va-cfc-v4');
-  assert.equal(preSnap.backend?.preview, true);
+  assert.equal(preSnap.backend?.preview, false);
   assert.equal(preSnap.backend?.diagnosticLog, true);
   assert.deepEqual(preSnap.backend?.reasoning, { observe: 'least', reflect: 'low', proactive: 'inherit' });
   assert.equal(preSnap.envReady, true);

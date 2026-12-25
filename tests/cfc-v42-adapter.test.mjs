@@ -646,7 +646,7 @@ test('Review Fix #1: previewInput applies active 149-param cfc-adapter-v2 instea
 
   const cfc = createWorldCfc({
     worldId: 'w-rev1', worldDir: dir, timeZone: 'Asia/Shanghai',
-    observeOnly: false, moodPrompt: false, diagnosticLog: false,
+    observeOnly: false, moodPrompt: false, diagnosticLog: false, previewEnabled: true,
     inlineScorer: createInlineAffectScorer(),
     now: () => new Date('2026-12-10T10:30:00+08:00'),
     alarm: () => ({ running: false }),
