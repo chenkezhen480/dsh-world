@@ -115,10 +115,11 @@ export function settle(p: Pending | undefined, receipt: Receipt, currentRevision
       : receipt.status === 'sent' && p.expectsReply ? 'self_emotional_hook' : 'partner_reply';
     // No embedding: preserve the factual event without inventing a warm partner reply.
     const pulse = p.pulse ?? { pulse_v: 0, pulse_a: 0 };
-    return { kind: 'close', event: { ts, type, ...pulse, expect_reply: receipt.status === 'sent' && !p.intent ? expectReply : 0 } };
+    const reach = receipt.status === 'sent' && !p.intent ? expectReply : 0;
+    return { kind: 'close', event: { ts, type, ...pulse, expect_reply: reach, reach_impulse: reach } };
   }
   if (receipt.status !== 'sent') return { kind: 'close' };
-  const common = { ts, ...p.pulse, expectsReply: p.expectsReply, expect_reply: expectReply };
+  const common = { ts, ...p.pulse, expectsReply: p.expectsReply, expect_reply: expectReply, reach_impulse: expectReply };
   if (p.kind === 'followup') return { kind: 'close', event: { ...common, type: 'self_followup_sent' } };
   if (p.kind === 'expression') return { kind: 'close', event: { ...common, type: 'expression_sent', clue_id: p.clueId } };
   if (!p.clueId) throw new Error('缺少原始线索编号');

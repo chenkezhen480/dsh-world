@@ -653,7 +653,7 @@ function worldConsole(react, worldId, createExtension) {
         h(Status, { msg: msg }))
     }
     /** 微信：适配器每约 2 秒来问一次，最近一次来问的时间就是连接状态；两个读取参数在它下次来问时同步。 */
-    var TRAIL_KINDS = { chat: ['聊天', '#c49a52'], alarm: ['闹钟', '#7a8f6a'], followup: ['追问', '#c4553a'], expression: ['分享', '#d98a4e'], recall: ['回忆', '#6f7fb3'], reflection: ['自主思考', '#9a6fb0'] }
+    var TRAIL_KINDS = { chat: ['聊天', '#c49a52'], group: ['群聊', '#5e9696'], alarm: ['闹钟', '#7a8f6a'], followup: ['追问', '#c4553a'], expression: ['分享', '#d98a4e'], recall: ['回忆', '#6f7fb3'], reflection: ['自主思考', '#9a6fb0'] }
     var VA_QUADRANTS = [['愉快 · 激动', .95, -.9, 'end'], ['愉快 · 放松', .95, .95, 'end'], ['低落 · 乏力', -.95, .95, 'start'], ['难受 · 紧张', -.95, -.9, 'start']]
     function signedVa(n) { return (n >= 0 ? '+' : '') + Number(n).toFixed(2) }
     /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。越早的路线越淡。 */
