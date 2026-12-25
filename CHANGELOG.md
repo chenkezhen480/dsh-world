@@ -1,5 +1,9 @@
 # 更新日志
 
+## Unreleased
+
+- **Telegram 通道**：新增可选的 `telegram` 通道——插件自己走 Telegram Bot API 的 `getUpdates` 长轮询（不经过 `@xmanrui/dsh-im`）：私聊 / 群聊 / 频道帖、白名单与四类群触发（@ / text_mention / 回复 / 关键词）、引用与引用图、论坛话题、图片 / 文件 / 语音 / 视频 / 贴纸 / 相册、多气泡；7 个 `telegram_*` 工具、控制台「Telegram」页与「接入」开关、未读「别处的动静」。默认关闭；在 profile 的 `telegram` 段填 `botToken` 并 `enabled: true`，再从控制台打开。见 [Telegram 模块](src/ecosystem/telegram/README.md)。
+
 ## 0.9.4 — 2026-12-25
 
 本次版本上线 **VA-CfC 14 天真实经历本地演化** 与 **去噪节律提示**、将 **VA-CfC 主动表达重构为正常带工具的家会话回合**、大幅优化默认 **`world-prompt.md` 与 `alarm.md` 措辞**（减少视角抽离与“扮演角色”倾向，`#212`）、新增可选只读 **QQ 空间评论动态提醒**（`#201` / `#208`）与 **匿名使用统计**，并修复 QQ 合并转发截断/私聊分隔（`#210` / `#211`）、控制台人设页说明（`#213`）、每日消费跨日显示残留以及更新脚本多项隐患。

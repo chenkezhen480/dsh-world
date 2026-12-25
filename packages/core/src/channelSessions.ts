@@ -18,7 +18,7 @@ export function createChannelSessions(deps: { ctx: Context; host: LifeHost; stor
   async function resolve(identity: SpeakerIdentity): Promise<Agent> {
     if (stopped) throw new Error('Channel sessions stopped');
     const key = conversationKey(identity);
-    const title = `${identity.channel === 'wechat' ? '微信' : identity.channel === 'qq' ? 'QQ' : identity.channel} · ${identity.conversationName || identity.conversationId}`;
+    const title = `${identity.channel === 'wechat' ? '微信' : identity.channel === 'qq' ? 'QQ' : identity.channel === 'telegram' ? 'Telegram' : identity.channel} · ${identity.conversationName || identity.conversationId}`;
     const workspace = await deps.host.workspace(deps.roomDir, deps.roomTitle);
     if (!workspace) throw new Error('群聊需要支持工作区的宿主');
     let id = deps.store.channelSession(key);

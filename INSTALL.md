@@ -16,7 +16,7 @@
 
 1. 读完 [NOTES.md 的「默认就会发生的事」](NOTES.md#默认就会发生的事)：装上以后，不用谁动手就会发生的事都在这一节里。
 2. 升级时，再读 [CHANGELOG.md](CHANGELOG.md) 里要装的这个版本的「升级前请看」。
-3. 主人提到要用的功能，先读 NOTES.md 对应的那一节：[她用电脑](NOTES.md#她用电脑)有风险，可能违反游戏的用户协议；[微信](NOTES.md#微信)、[QQ](NOTES.md#qq) 各有自己的开关和限制。
+3. 主人提到要用的功能，先读 NOTES.md 对应的那一节：[她用电脑](NOTES.md#她用电脑)有风险，可能违反游戏的用户协议；[微信](NOTES.md#微信)、[QQ](NOTES.md#qq)、[Telegram](NOTES.md#telegram) 各有自己的开关和限制。
 4. 用几句话告诉主人：
    - 装上以后会自动发生什么，比如每晚回顾后会压缩一次、过去的日记她改不了、插件每天会联网查一次新版本。
    - 哪些事要主人来定，比如要不要开微信、QQ、她用电脑，以及要不要关掉联网查版本（`updateCheck: false`）。
@@ -289,6 +289,17 @@ node <pnpm.cjs 路径> add <tgz 的绝对路径>
 她可以在回话里带上怎么对待门外，这两个词不会被当成话发出去：`[安静]`（这条线半小时内不再敲得动门）与 `[待一会]`/`[在忙]`（对面收到 `hold`）。口令存在世界目录的 `qq-bridge.json` 里，重启 DSH 对面那份不用改；端口由 `world.json` 的 `balconyPort` 保存（`0` = 不开），不依赖 QQ。旧端口设置只迁移一次；自定义口令改用独立的 `balcony.token`。外部程序仍使用 `qq-bridge.json` 和原有协议，关闭时文件中的端口清零。
 
 那张卡上会显示「阳台开着 ws://127.0.0.1:<端口> · 连着几条线 · 收了几句、回了几句、她开口几次」，出问题就看同一行的 `lastError`。
+
+### Telegram：另一条可选通道
+
+Telegram 不依赖任何本地服务（不用装 OneBot），插件自己走 Telegram Bot API 的 `getUpdates` 长轮询。默认也关着，配置在 profile 的 `telegram` 段（详见 [Telegram 模块](src/ecosystem/telegram/README.md)）：
+
+1. 在 Telegram 里找 **@BotFather**，发 `/newbot`，按提示起名，拿到 `botToken`（形如 `123456:ABC…`）。token 等同 bot 的全部权限，别外传。
+2. 在 profile 的 `cordis.patch.yml` 的 `dsh-world.config` 里写 `telegram` 段：`enabled: true`、`botToken: '<token>'`、`allowUsers: ['<你的 Telegram 用户 id>']`，需要群就写 `allowGroups: ['<群 id>']`，`ownerTelegramId` 填你自己。
+3. 重启一次 DSH，在「概览 → 接入」把 **Telegram** 打开（`telegram.enabled` 与 `world.json` 的 `telegramEnabled` 都为真才会轮询）；顶部「Telegram」页看状态。
+4. 群里用：把 bot 拉进群。群默认 `groupTrigger: mention`，@ 它、回复它的消息或命中 `groupKeywords` 才接（默认的 privacy mode 只收 @ 与命令，够用）。要它读全部群消息，才去 BotFather `/setprivacy` 关闭，再把 bot 移出群重拉一次。频道帖：频道 id 写进 `allowGroups` 就收（绕过 groupTrigger）。
+5. 验证：给 bot 私聊发一条 → 卡上计数增加并回；`GET …/dsh-world/worlds/<worldId>/telegram` 的 `status.running === true`。
+6. 同一个 bot 的 `getUpdates` 只能有一个消费者：别和其它程序共用这个 token，否则会 409（模块停轮询）。
 
 ## 验证清单
 
