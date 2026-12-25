@@ -13,7 +13,7 @@
 - `inbox/`：独立监听 Windows 任务栏闪烁和系统通知，按世界设置过滤后送到家会话。
 - `computer/`：她自己的浏览器（Chromium / Edge CDP）、电脑桌面控制（支持检测并增强宿主官方电脑控制、未开启时自动无缝回退内置桌面；Windows 支持后台/前台双模式，Linux KDE Plasma + Wayland 附源码与纯静态预编译窗口聚焦辅助程序）以及她按分类学会的操作（`computer_use` 查、`procedure_run` 跑）；浏览器与电脑控制独立开关，均只在家会话可用。见 [说明](computer/README.md)。
 
-各平台自身逻辑放在各自目录；B 站等网页平台由她用 `computer/` 自己学，不再新增平台目录。平台适配器使用共同的身份和会话协议，通过现有归档服务保存正文，不各建一份记忆。
+各平台自身逻辑放在各自目录；B 站等网页平台由她用 `computer/` 自己学，不再新增平台目录。平台适配器使用共同的身份和会话协议，通过现有归档服务保存正文，不各建一份记忆。新增外部渠道的展示名、别名、发送工具、伙伴私聊资格、工具组说明与活动文案统一在 [`src/channels.ts`](../channels.ts) 的 `WORLD_CHANNELS` 中声明一次，经由 `src/index.ts` 与 `src/compaction.ts` 注入内核渠道注册表（`dsh-world-core` 的 `createChannelRegistry`），无需再改动内核源码里的渠道清单；出站消息复用 `channelOutgoingMessage()` 写入 `dsh-world-channel-outgoing`。
 
 QQ 原生通道直接基于 OneBot v11 协议通信，不再依赖 `@snowluma/sdk` 或任何外部私有 SDK；可连接 NapCat、Lagrange、LLOneBot、SnowLuma 等任意兼容的 OneBot v11 WS 正向服务端。QQ 按持久化开关动态加载，关闭状态在世界停启和插件重载后保留；初始化失败不拖停内核、生活线和微信。
 

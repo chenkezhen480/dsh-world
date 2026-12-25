@@ -8,6 +8,7 @@ Standalone digital-life core for DSH (`dsh-world` core package).
 - **VA-CfC v4.2.0** tracks valence, arousal, and continuous learned reply expectation over time, driving independent reflection and proactive contact (preprint: [Zenodo DOI: 10.5281/zenodo.25276087](https://doi.org/10.5281/zenodo.25276087)). Affect scoring runs inline on the confirmed home model (no local Python or Qwen embedding worker required).
 - **`plan-next` life core & album**: self-scheduled alarms, daily plan, evening review, partner contact clock, and local SQLite photo album (`photos/album.sqlite`).
 - **Minimal World Console**: 7 core tabs (概览、人设、世界提示词、记录、档案、相册、VA-CfC).
+- **Channel registry**: `createChannelRegistry(descriptors)` / `EMPTY_CHANNEL_REGISTRY` (`src/channelRegistry.ts`) lets outer bundles inject external channel labels, aliases, send tools, partner-contact flags, tool-group descriptions, and activity summaries with zero hardcoded channel lists in core.
 
 ## Using VA-CfC in 0.9.4
 

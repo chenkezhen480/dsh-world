@@ -152,7 +152,7 @@ flowchart TD
 
 ## 外部渠道
 
-外部生态统一收拢在 [`src/ecosystem/`](src/ecosystem/README.md)，复用同一套身份协议、归档范围与记忆内核。**所有外部渠道默认全部关闭**，在控制台按需开启：
+外部生态统一收拢在 [`src/ecosystem/`](src/ecosystem/README.md)，通过 [`src/channels.ts`](src/channels.ts) 的 `WORLD_CHANNELS` 集中声明并经由内核渠道注册表（`dsh-world-core` 的 `createChannelRegistry`）注入，复用同一套身份协议、归档范围、出站回执与记忆内核，内核本身不硬编码任何渠道清单。**所有外部渠道默认全部关闭**，在控制台按需开启；接入新渠道的目录约定与注册步骤见 [CONTRIBUTING.md](CONTRIBUTING.md#新模块放在哪里)：
 
 <p align="center">
   <img src=".github/images/console-modules.png" alt="控制台的接入开关：微信、QQ、她的浏览器、她用电脑三选一" width="520">
