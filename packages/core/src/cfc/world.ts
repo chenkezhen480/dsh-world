@@ -301,12 +301,14 @@ export function createWorldCfc(options: Options) {
     }
 
     function observeOutput(input: OutputObservation): boolean {
-      const channel: ObserveChannel = input.triggerId ? 'proactive'
+      const rawChannel: ObserveChannel = input.triggerId ? 'proactive'
         : input.channel ?? (input.toPartner ? 'partner'
           : input.kind === 'proactive' ? 'proactive'
           : input.kind === 'group' ? 'group'
           : input.kind === 'alarm' ? 'alarm' : 'partner');
-      const priority: 'high' | 'low' = (channel === 'partner' || channel === 'proactive' || input.toPartner) ? 'high' : 'low';
+      // Only a home alarm sending a private DM promotes to partner framing; group turns stay strictly group.
+      const channel: ObserveChannel = rawChannel === 'alarm' && input.toPartner ? 'partner' : rawChannel;
+      const priority: 'high' | 'low' = (channel === 'partner' || channel === 'proactive') ? 'high' : 'low';
       const triggerId = input.triggerId;
       const settleFallback = triggerId ? () => { commitTriggerSent(triggerId); } : undefined;
       if (triggerId && settleFallback) pendingSentTriggers.set(triggerId, settleFallback);
@@ -351,7 +353,8 @@ export function createWorldCfc(options: Options) {
       };
       const observeKind: ObserveTurnKind = channel === 'partner' ? 'chat' : channel;
       const lifeContext = channel === 'group' ? undefined : room.lifeContext?.();
-      const defaultTrigger = channel === 'partner' ? '（无文字）'
+      const defaultTrigger = rawChannel === 'alarm' && channel === 'partner' ? '（闹钟醒来后主动发消息）'
+        : channel === 'partner' ? '（无文字）'
         : channel === 'proactive' ? '（主动唤醒）'
         : channel === 'group' ? '（群聊消息）' : '（闹钟/日程唤醒）';
       const prompt = buildObservePromptText({
@@ -427,7 +430,7 @@ export function createWorldCfc(options: Options) {
             if (!scorerDegraded && reachParsed.reachImpulse >= 0.60) {
               lastWaitAnchor = { anchor: engine.dumpState(), ts, expectReply: reachParsed.reachImpulse };
             }
-          } else if (channel === 'partner' || input.toPartner) {
+          } else if (channel === 'partner') {
             loggedKind = 'chat';
             const waited = arrivedWaitAnchor;
             arrivedWaitAnchor = undefined;

@@ -58,8 +58,8 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   const trigger = new Promise(resolve => { resolveTrigger = resolve; });
   let sends = 0;
   const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
-    now: () => new Date('2026-12-14T07:15:00Z'), alarm: () => ({}), dreamIdle: () => true,
-    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 15 分钟/); resolveTrigger(id); return true; } }),
+    now: () => new Date('2026-12-14T07:25:00Z'), alarm: () => ({}), dreamIdle: () => true,
+    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 25 分钟/); resolveTrigger(id); return true; } }),
     inlineScorer: createInlineAffectScorer(),
     fault: code => assert.fail(code),
   });

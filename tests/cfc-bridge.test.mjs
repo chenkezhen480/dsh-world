@@ -8,7 +8,7 @@ import { renderMood } from 'dsh-world-core/internal/cfc/mood';
 
 const weights = JSON.parse(readFileSync(resolveCfcWeightFile('engine'), 'utf8'));
 const ts = '2026-12-14T15:00:00+08:00';
-const later = '2026-12-14T15:15:00+08:00';
+const later = '2026-12-14T15:25:00+08:00';
 const identity = { worldId: 'w', homeSessionId: 'home', conversationId: 'c', turnId: 't', revision: 1 };
 const chat = { ...identity, kind: 'chat', userText: '我先去忙了' };
 const initial = new VACfCEngineV3TS(weights);
@@ -102,7 +102,7 @@ test('真实 CfC 推演、趋势、闹钟避让和插话撤销，probe 不回写
   e.onEvent({ type: 'self_emotional_hook', ts, pulse_v: -0.5, pulse_a: 0.45 });
   const context = { now: Date.parse(later), moment: { kind: 'expression', gapMs: Date.parse(later) - Date.parse(ts), fromReflection: false }, afterEvent: e.probe(ts) };
   const snapshot = e.probe(later);
-  assert.match(renderMood(snapshot, context), /约 15 分钟/);
+  assert.match(renderMood(snapshot, context), /约 25 分钟/);
   assert.equal(renderMood(e.probe(later, 10), context), renderMood(snapshot, context));
   assert.throws(() => renderMood(e.probe(later, 0, undefined, true), context));
   assert.deepEqual(e.probe(later), snapshot);

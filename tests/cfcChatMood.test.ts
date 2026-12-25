@@ -183,6 +183,7 @@ test('real temporary alarms and daily schedule wakes inject alarm mood without t
 
   // Seed a strong emotional event so both alarm wakes sit outside the deadzone and verify prefix-cache preservation.
   const owner = cfc.start()!;
+  assert.equal(cfc.event(owner, { ts: '2026-12-16T09:55:00+09:00', type: 'partner_reply', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 0.0 }), true);
   assert.equal(cfc.event(owner, { ts: '2026-12-16T10:00:00+09:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 1.0 }), true);
 
   // 1) Temporary alarm (planNext) without any prior thoughts: only 【醒来节律参考】 is injected as dsh-world-cfc-mood.

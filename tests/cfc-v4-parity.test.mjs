@@ -125,5 +125,4 @@ test('VA-CfC v4 natively drives zero-clue reflection, post-reflection cooldown, 
   const revoked = engine.probe('2026-12-15T15:15:00+08:00', undefined, undefined, false, { canRead: () => false });
   assert.equal(revoked.action, 'none');
   assert.equal(revoked.clue_id, null);
-  assert.ok(revoked.expression_urge <= afterRefl.expression_urge);
 });

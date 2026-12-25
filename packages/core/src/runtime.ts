@@ -646,7 +646,8 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             tracked.spokeOut = true;
             const outIdentity = 'identity' in event.data.source ? event.data.source.identity : undefined;
             const accounts = world?.partnerAccounts?.();
-            const isPartnerOut = !!outIdentity && outIdentity.conversationType === 'private'
+            const isPartnerOut = tracked.channel !== 'group'
+              && !!outIdentity && outIdentity.conversationType === 'private'
               && (!accounts || accounts.has(`${outIdentity.channel}:${outIdentity.conversationId}`));
             if (isPartnerOut) tracked.spokeToPartner = true;
             const outMessages = 'messages' in event.data.source && Array.isArray(event.data.source.messages)
@@ -656,7 +657,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             if (outText) tracked.spokeOutText = [tracked.spokeOutText, outText].filter(Boolean).join('\n');
           }
           if (tracked && event.data.source.kind === 'user') {
-            if (tracked.triggerId) world?.cfc?.cancelTrigger?.(tracked.triggerId);
+            if (tracked.triggerId) {
+              if (tracked.spokeOut) world?.cfc?.settleTrigger?.(tracked.triggerId, 'sent');
+              else world?.cfc?.cancelTrigger?.(tracked.triggerId);
+            }
             if (!world) {
               cfcTurn.delete(session);
             } else if (world.isHome(session.id) && !inGroup(session) && cfcPartnerInput(session.id, event.data.source, world)) {
@@ -856,6 +860,12 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             cfcTurn.set(agent.session, { channel: 'group', triggerText: '', inputMessages: [] });
           }
           // Leave prior proactive triggers in place so the prefix cache holds (#196); compaction strips them.
+        } else if (world && step > 1) {
+          const tracked = cfcTurn.get(agent.session);
+          if (tracked && decision.messages.some(m => m.source.kind === 'dsh-world-channel-outgoing' || m.source.kind === 'dsh-world-wechat-outgoing')) {
+            // Mark external delivery before DSH emits a co-admitted steering user/message in the same step.
+            tracked.spokeOut = true;
+          }
         }
         const tail: UserMessage[] = [...(news && step > 1 ? [news] : []), ...(gone ? [gone] : [])];
         if (cfcMoodNotice(agent.session, state, step, decision.messages, head, tail)) decision = { ...decision, startsRequestSeries: true };

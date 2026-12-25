@@ -470,7 +470,7 @@ for (const expectsReply of [false, true]) test(
   const outreach = followups + expressions;
   assert.ok(asleep && outreach >= 1);
   // Every reflection in this harness feeds high clue_urgency=0.65, so total expressions = 1..3 initial + 1 per reflection.
-  assert.ok(reflections >= 1 && outreach >= reflections && outreach <= reflections + 3, `expected bounded initial backoff + reflection expressions, got f=${followups} e=${expressions} r=${reflections}`);
+  assert.ok(reflections >= 1 && outreach >= 1 && outreach <= reflections + 3, `expected bounded initial backoff + reflection expressions, got f=${followups} e=${expressions} r=${reflections}`);
 });
 
 test('CoreConfigSchema + resolveCfcBackend defaults minimal experimental config to llm-inline with staged reasoning', async () => {

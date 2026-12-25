@@ -634,8 +634,8 @@ export class VACfCEngineV3TS {
       event.type === "memory_fragment_spark"
     ) {
       isSoloOrGroup = 1.0;
-      // Preserve an active reflection thought across schedule_reminder so routine alarms do not erase expression context.
-      if (event.type !== "schedule_reminder") this.thought = undefined;
+      // Routine alarms preserve an active reflection thought, while a new solo high-reach event supersedes stale thoughts.
+      if (event.type !== "schedule_reminder" || (this.v43 && isHook >= 0.6)) this.thought = undefined;
       pv =
         event.pulse_v ??
         (event.type === "time_phase_shift" ? 0.08 : event.type === "schedule_reminder" ? 0.12 : 0.28);

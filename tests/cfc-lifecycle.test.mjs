@@ -58,13 +58,13 @@ test('停止时保存当刻视图和原始 h，重建进程后补时与连续推
   assert.deepEqual(f.saved().anchor, anchor);
   assert.deepEqual(f.saved().stoppedAt, before);
   assert.throws(() => clock.sample());
-  const resume = '2026-12-14T15:15:00+08:00';
+  const resume = '2026-12-14T15:25:00+08:00';
   f.at(resume);
   f.tick();
   assert.equal(f.claims.length, 0);
   const fresh = f.make();
   const next = fresh.start();
-  assert.equal(fresh.snapshot().offlineMs, 11 * 60000);
+  assert.equal(fresh.snapshot().offlineMs, 21 * 60000);
   const uninterrupted = new VACfCEngineV3TS(weights);
   uninterrupted.onEvent(hook);
   const expected = { ...uninterrupted.probe(resume), ts: resume };

@@ -14,13 +14,13 @@ export const cfcWeightFiles = {
   engine: {
     localName: 'va_cfc_v4_weights.json',
     remotePath: 'v4_3/weights/va_cfc_v4_3_weights.json',
-    size: 273_169,
-    sha256: '14fd32cfa6efde73f3c2c33d8343849cdb5dfd717ca4065cfe4e30fdf801e9a1',
+    size: 273_186,
+    sha256: 'd5883d40de48dca0b6769cecbb492a5395f6cd4a2a42e2a6a02ad81fbb9ae1b4',
   },
   replay: {
     localName: 'dream-replay.jsonl',
     remotePath: 'v4_3/data/replay_v4_3.jsonl',
-    size: 153_488,
-    sha256: 'e86501da0696e0eae2fd89b092fbe0d97ad3c3c16b70af7f7066c65379c5e117',
+    size: 159_490,
+    sha256: '596e07502b26506ab33b359702954d616359fc8a97aa5b5b0c976159617765ce',
   },
 } as const satisfies Record<string, WeightManifestEntry>;

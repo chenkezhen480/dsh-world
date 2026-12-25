@@ -27,7 +27,7 @@ function competingUrges() {
   const at = '2026-12-15T15:00:00Z';
   const next = '2026-12-15T15:15:00Z';
   sdk.engine.onEvent({ type: 'self_emotional_hook', ts: '2026-12-15T14:00:00Z' });
-  sdk.engine.onEvent({ type: 'reflected', ts: at, pulse_v: -.8, pulse_a: .4, clue_id: 'own', clue_urgency: .5 });
+  sdk.engine.onEvent({ type: 'reflected', ts: at, pulse_v: -.8, pulse_a: .4, clue_id: 'own', clue_urgency: .70 });
   return { ...sdk, at, next };
 }
 

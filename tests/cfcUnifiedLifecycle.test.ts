@@ -549,3 +549,144 @@ test('Review Focus #1b: cfc.stop() during in-flight proactive observation flushe
   assert.equal(st.pending.length, 0, 'stop() must flush pendingSentTriggers with zero wedged pending entries');
   assert.equal(st.terminal.at(-1)?.status, 'sent', 'stop() must settle already-sent proactive turn as sent');
 });
+
+test('Review Fixes #1, #2, #3: group DM stays group, alarm DM includes recentTurns, and mid-proactive steering after spokeOut settles sent', async t => {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-review-fixes-123-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const voiceFile = join(worldDir, 'cfc', 'inner-voice.jsonl');
+  const stateFile = join(worldDir, 'cfc', 'state.json');
+  const obsPrompts: string[] = [];
+  let toolAction: 'dm-partner' | 'proactive-dm-then-steer' | undefined;
+  let homeAgent: any;
+
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request) {
+    if (isObserverCall(request)) {
+      obsPrompts.push(JSON.stringify(request.messages));
+      yield* textResponse(JSON.stringify({ innerVoice: '正常观察。', reachLevel: 2, vLevel: 1, aLevel: 0 }));
+      return;
+    }
+    if (toolAction) {
+      const action = toolAction;
+      toolAction = undefined;
+      const id = ToolCallId('rf-' + action);
+      const args = JSON.stringify({ action });
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id, name: 'rf_qq_send', argumentsDelta: args };
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'rf_qq_send', arguments: args } };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield* textResponse('好了。');
+  });
+
+  ctx.tools.register(defineTool({
+    name: 'rf_qq_send', description: 'send', parameters: { action: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => content(v) },
+    execute: async ({ action }, toolCtx) => {
+      toolCtx.deferContext(channelOutgoingMessage({
+        worldId: config.worldId,
+        identity: {
+          channel: 'qq', accountId: 'bot',
+          conversationType: 'private', conversationId: 'partner-qq', speakerId: 'qq:bot',
+        },
+        messages: [{ type: 'text', text: '在 QQ 找你说一声' }],
+        delivery: { status: 'sent', confirmed: 1, total: 1 },
+        note: '（已发往QQ私聊）',
+      }));
+      if (action === 'proactive-dm-then-steer' && homeAgent) {
+        homeAgent.steer(native('我刚好回来了'));
+      }
+      return 'ok';
+    },
+  }));
+
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  let now = new Date('2026-12-25T04:00:00.000Z');
+  const cfc = createWorldCfc({
+    worldId: config.worldId, worldDir, timeZone: config.timeZone,
+    observeOnly: false, moodPrompt: true, now: () => now, alarm: () => ({}),
+    inlineScorer: createInlineAffectScorer(),
+    proactive: () => homeAgent ? {
+      homeSessionId: homeAgent.id,
+      allow: () => true,
+      enqueue(triggerId, prompt) {
+        homeAgent.followup(createUserMessage({
+          source: { kind: 'dsh-world-cfc-trigger', worldId: config.worldId, sessionId: homeAgent.id, triggerId },
+          content: content(prompt),
+        }));
+        return true;
+      },
+    } : undefined,
+    reflection: () => ({
+      provider: 'test', model: 'test', host, identity: () => '我是墨。',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, observeAllowed: () => true, spent() {},
+    }),
+    fault: () => {},
+  });
+  const owner = cfc.start()!;
+  t.after(() => cfc.stop());
+
+  const store = createArchiveStore({ ...config, root });
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '墨', partner: 'TA' } },
+    isHome: id => id === 'home',
+    partnerAccounts: () => new Set(['qq:partner-qq']),
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc,
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  homeAgent = (await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  })).agent;
+  const groupAgent = (await ctx.agents.create({
+    sessionId: SessionId('qq-group-200'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  })).agent;
+
+  // Seed one prior home partner turn so recentTurns has real history and waitingSince is set
+  homeAgent.followup(native('先约定今晚看灯'));
+  await homeAgent.whenIdle();
+  await waitFor(() => existsSync(voiceFile) && readFileSync(voiceFile, 'utf8').trim().split('\n').length === 1);
+  assert.ok(JSON.parse(readFileSync(stateFile, 'utf8')).waitingSince, 'partner turn should set waitingSince');
+
+  // Review Fix #1: Group session sending private DM to partner must stay 'group' (reach=0) and NOT wipe waitingSince!
+  toolAction = 'dm-partner';
+  groupAgent.followup(createUserMessage({
+    source: { kind: 'user', identity: { channel: 'qq', accountId: 'bot', conversationType: 'group', conversationId: '200', speakerId: 'qq:u9', senderId: 'u9', senderName: '群友' } } as any,
+    content: content('群里喊一声'),
+  }));
+  await groupAgent.whenIdle();
+  await waitFor(() => readFileSync(voiceFile, 'utf8').trim().split('\n').length === 2);
+  const groupDmEntry = JSON.parse(readFileSync(voiceFile, 'utf8').trim().split('\n')[1]!);
+  assert.equal(groupDmEntry.kind, 'group', 'group session DMing partner must still commit as group, not chat');
+  assert.equal(groupDmEntry.expectReply, 0);
+  assert.ok(JSON.parse(readFileSync(stateFile, 'utf8')).waitingSince, 'group session must NOT clear partner waitingSince');
+
+  // Review Fix #2: Home alarm turn sending private DM to partner must observe with partner prompt & recentTurns!
+  toolAction = 'dm-partner';
+  homeAgent.followup(createUserMessage({
+    source: { kind: 'dsh-world-life', alarmWake: true } as any,
+    content: content('闹钟醒来'),
+  }));
+  await homeAgent.whenIdle();
+  await waitFor(() => readFileSync(voiceFile, 'utf8').trim().split('\n').length === 3);
+  const alarmDmPrompt = obsPrompts.at(-1)!;
+  assert.ok(alarmDmPrompt.includes('最近几轮对话') && alarmDmPrompt.includes('先约定今晚看灯'), 'alarm turn DMing partner must receive recentTurns');
+  assert.ok(alarmDmPrompt.includes('本轮对方说') || alarmDmPrompt.includes('闹钟醒来'), 'alarm DM must pass trigger context');
+
+  // Review Fix #3: Proactive turn that already called qq_send before steering user input arrives must settle 'sent' (NOT 'cancelled')!
+  toolAction = 'proactive-dm-then-steer';
+  cfc.event(owner, { ts: '2026-12-25T12:00:00+08:00', type: 'self_emotional_hook', pulse_v: 0.22, pulse_a: 0.25, reach_impulse: 1.0 });
+  now = new Date('2026-12-25T04:30:00.000Z');
+  await waitFor(() => JSON.parse(readFileSync(stateFile, 'utf8')).terminal.length >= 1);
+  const stAfterSteer = JSON.parse(readFileSync(stateFile, 'utf8'));
+  assert.equal(stAfterSteer.pending.length, 0);
+  assert.equal(stAfterSteer.terminal.at(-1)?.status, 'sent', 'proactive turn that already spokeOut before steering must settle sent, NOT cancelled');
+});

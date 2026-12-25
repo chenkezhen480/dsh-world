@@ -102,4 +102,22 @@ print(json.dumps(eng.probe('2026-12-25T11:45:00+08:00')))
     eng.onEvent({ ts: '2026-12-25T11:00:00+08:00', type: 'partner_reply', pulse_v: 0.2, pulse_a: 0.1, reach_impulse: 0.0 });
     assert.equal(eng.dumpState().h?.length, weights.hidden_dim);
   });
+
+  it('Review Fix #4: revoked/expressed reflection must not suppress a subsequent solo high-reach schedule_reminder', () => {
+    const weights = JSON.parse(readFileSync(V43_WEIGHTS_PATH, 'utf8'));
+    const eng = new VACfCEngineV3TS(weights, undefined, undefined, 'Asia/Shanghai');
+    eng.onEvent({ ts: '2026-12-25T10:00:00+08:00', type: 'calm_chat_closed', pulse_v: 0.10, pulse_a: -0.05, reach_impulse: 0.0 });
+    eng.onEvent({ ts: '2026-12-25T12:00:00+08:00', type: 'reflected', pulse_v: -0.35, pulse_a: 0.20, clue_id: 'revoked-mem', clue_urgency: 0.72 });
+    // Revoking the reflection memory hides the reflection itself
+    assert.equal(eng.probe('2026-12-25T12:10:00+08:00', undefined, undefined, false, { canRead: () => false }).action, 'none');
+    // A subsequent exciting solo alarm with reach_impulse=0.65 MUST clear stale thought and fire expression!
+    eng.onEvent({ ts: '2026-12-25T12:40:00+08:00', type: 'schedule_reminder', pulse_v: 0.45, pulse_a: 0.40, reach_impulse: 0.65 });
+    let fired = false;
+    for (let m = 10; m <= 38; m += 2) {
+      const ts = new Date(Date.parse('2026-12-25T12:40:00+08:00') + m * 60_000).toISOString();
+      const p = eng.probe(ts, undefined, undefined, false, { canRead: () => false });
+      if (p.action === 'expression' && p.clue_id === null) { fired = true; break; }
+    }
+    assert.equal(fired, true, 'solo high-reach schedule_reminder must not be suppressed by a prior revoked reflection');
+  });
 });

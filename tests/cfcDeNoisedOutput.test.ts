@@ -214,7 +214,8 @@ test('createWorldCfc defaults previewEnabled=false and emits zero-call >=2h cros
   assert.equal(await cfc.previewInput({ triggerText: '你好' }), undefined);
   assert.equal(hostCalls, 0);
 
-  // Seed strong unresolved emotional hook at 10:00 -> after 1h (< 2h), chat notice stays undefined
+  // Seed strong unresolved emotional sequence at 09:55-10:00 -> after 1h (< 2h), chat notice stays undefined
+  assert.equal(cfc.event(owner, { ts: '2026-12-24T09:55:00+08:00', type: 'partner_reply', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 0.0 }), true);
   assert.equal(cfc.event(owner, { ts: '2026-12-24T10:00:00+08:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 1.0 }), true);
   nowMs = Date.parse('2026-12-24T11:00:00+08:00');
   assert.equal(cfc.moodNotice('chat'), undefined);
@@ -233,9 +234,9 @@ test('createWorldCfc defaults previewEnabled=false and emits zero-call >=2h cros
   nowMs = Date.parse('2026-12-24T12:35:00+08:00');
   assert.equal(cfc.moodNotice('chat'), undefined, 'must not duplicate cross-time notice for same lastEventTs');
 
-  // New strong lingering sad event at 13:15 followed by another >=2h gap -> fires cleanly again!
+  // New strong lingering event at 13:15 followed by another >=2h gap -> fires cleanly again!
   nowMs = Date.parse('2026-12-24T13:15:00+08:00');
-  assert.equal(cfc.event(owner, { ts: '2026-12-24T13:15:00+08:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: -0.60, expect_reply: 1.0 }), true);
+  assert.equal(cfc.event(owner, { ts: '2026-12-24T13:15:00+08:00', type: 'reflected', pulse_v: -0.95, pulse_a: 0.85, clue_urgency: 0.1 }), true);
   nowMs = Date.parse('2026-12-24T15:30:00+08:00');
   const second = cfc.moodNotice('chat');
   assert.ok(second, 'new event + new >=2h gap should emit fresh cross-time notice');
