@@ -1535,6 +1535,12 @@ test('SessionPreset displays autoRecall toggle and paginates recall trigger keyw
   (findButton(page1, '关闭')!.props!.onClick as () => void)();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/memory', body: { autoRecall: false } }]);
+
+  hookIdx = 0;
+  stateVals = [];
+  const emptyText = text(tested.SessionPreset({ info: null, turnPrompt: '', autoRecall: true, recallTriggers: [], refresh: () => {} }));
+  assert.match(emptyText, /还没有联想关键词/);
+  assert.match(emptyText, /memory_trigger_add/);
 });
 
 test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore repository', async () => {
@@ -1759,7 +1765,8 @@ test('TrailPlot separates the now marker and TrailSumChart plots V+A over time w
   assert.equal(all(renderLine(), el => el.props?.role === 'tooltip').length, 0);
 
   // 3. MoodTrail places both charts side-by-side in a container-queried grid when room permits.
-  assert.match(source, /container:va-charts\/inline-size/);
+  assert.match(source, /\.dw-va-container\{container:va-charts\/inline-size\}/);
+  assert.doesNotMatch(source, /\.dw-va-grid\{container:/);
   assert.match(source, /@container va-charts \(inline-size >= 680px\)/);
   const { MoodTrail } = loaded!.factory(() => react).__test('fish') as { MoodTrail: unknown };
   at = 0;
@@ -1768,6 +1775,8 @@ test('TrailPlot separates the now marker and TrailSumChart plots V+A over time w
   const charts = all(trail, el => el.props?.className === 'dw-va-charts')[0];
   assert.ok(charts);
   assert.equal(charts.children.length, 2);
+  assert.match(text(charts.children[0]), /V \+ A 变化折线/);
+  assert.match(text(charts.children[1]), /V - A 坐标平面/);
 
   // 4. Extreme 1+1 and -1-1 keep labels clear of quadrant headings and axis ticks.
   at = 0;

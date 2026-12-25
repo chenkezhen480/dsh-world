@@ -11,11 +11,7 @@ import { MAX_QUERY_CHARS } from './memoryStore.ts';
 import { OutsideWorldError } from './worldScope.ts';
 
 export const RECALL_SOURCE = 'dsh-world-auto-recall';
-export const DEFAULT_RECALL_TRIGGERS: readonly string[] = Object.freeze([
-  '上次', '上回', '以前', '之前', '曾经', '那次', '那天', '当时', '昨天', '前天', '前几天',
-  '上周', '上个月', '还记得', '记不记得', '记得吗', '说过', '提过', '聊过', '答应过', '约好',
-  '从没', '第一次',
-]);
+export const DEFAULT_RECALL_TRIGGERS: readonly string[] = Object.freeze([]);
 
 const normalized = (text: string) => text.trim().normalize('NFKC').toLowerCase();
 function keyword(value: unknown): string {
@@ -62,7 +58,7 @@ export type RecallTriggers = ReturnType<typeof createRecallTriggers>;
 export function recallTriggerTool(triggers: RecallTriggers, inside: () => boolean): ToolDefinition {
   return defineTool({
     name: 'memory_trigger_add',
-    description: 'Add one keyword or short phrase that should remind you of past experiences or topics. On future new user turns containing it, a local search of the incoming text will automatically show up to three short memory excerpts. Add only useful cues, not complete messages or generic words. Duplicates are ignored.',
+    description: 'Add one concrete keyword or short phrase (e.g. a person name, nickname, pet, place, project, game, book, recurring topic, or inside joke) to auto-recall past memories when mentioned later. When a future new user message contains it—even inside a longer sentence—the world automatically extracts that exact keyword and shows up to 3 short memory excerpts before you reply. Do NOT add abstract time/meta words such as 上次, 昨天, 以前, 之前, 记得吗, or full sentences. Best called when a specific entity or topic comes up repeatedly or during evening review. Duplicates are ignored.',
     parameters: { keyword: { type: 'string', required: true } },
     output: { schema: { type: 'string' }, render: (_args, text: string) => [{ type: 'text', text }] },
     execute: async ({ keyword }) => {
@@ -121,10 +117,10 @@ export function extractRecallSourceText(raw: string): string {
 const DEFAULT_TRIGGER_KEYS = new Set(DEFAULT_RECALL_TRIGGERS.map(normalized));
 
 /**
- * Keywords decide whether to search; structured wake wrappers and channel headers are stripped first (#170).
- * When a custom trigger (e.g. a project/entity name added via `memory_trigger_add`) hits inside a longer unspaced
- * sentence or with different letter casing, return the canonical matched custom trigger(s) so literal `memory_find`
- * actually matches historical records instead of failing on the whole question string.
+ * Triggers decide whether to search; structured wake wrappers and channel headers are stripped first (#170).
+ * When a concrete trigger (e.g. a person, pet, project, place, or topic added via `memory_trigger_add`) hits
+ * inside a longer unspaced sentence or with different letter casing, return the canonical matched trigger(s)
+ * so literal `memory_find` retrieves relevant records instead of failing on the whole sentence.
  */
 export function recallQuery(text: string, triggers: readonly string[]): string | undefined {
   const candidate = extractRecallSourceText(text).trim();
@@ -146,8 +142,8 @@ export function recallQuery(text: string, triggers: readonly string[]): string |
   const candidateValid = Array.from(candidate).length <= MAX_QUERY_CHARS && candidateTerms.length > 0 && candidateTerms.length <= MAX_TERMS;
 
   if (matchedCustom.length) {
-    // Keep a short, already-tokenized query when every matched custom trigger already appears as a standalone exact token
-    // (e.g. `猫猫工作台 原则`), so the extra narrowing term stays; otherwise query the canonical custom trigger(s).
+    // Keep a short, already-tokenized query when every matched trigger already appears as a standalone exact token
+    // (e.g. `猫猫工作台 原则`), so the extra narrowing term stays; otherwise query the canonical trigger(s).
     const exactTokenized = candidateValid && matchedCustom.every(word => candidateTerms.includes(word));
     if (exactTokenized) return candidate;
     const extractedTerms: string[] = [];
@@ -165,8 +161,7 @@ export function recallQuery(text: string, triggers: readonly string[]): string |
     return query && Array.from(query).length <= MAX_QUERY_CHARS ? query : undefined;
   }
 
-  if (!candidateValid) return undefined;
-  return triggers.some(word => key.includes(normalized(word))) ? candidate : undefined;
+  return undefined;
 }
 
 /** Include ellipsis within the 50-character budget, centered on the earliest matched term when present. */

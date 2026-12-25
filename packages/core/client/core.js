@@ -150,10 +150,10 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-block-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px}.dw-block-limits label{display:grid;gap:4px;min-width:0}.dw-block-limits input{box-sizing:border-box;width:100%;min-width:0}',
       '.dw pre.dw-diary{white-space:pre-wrap;margin:10px 0 0;font-family:var(--serif)}',
       '.dw select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 6px}',
-      '.dw-va-grid{container:va-charts/inline-size}',
+      '.dw-va-container{container:va-charts/inline-size}',
       '.dw-va-charts{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch}',
       '.dw-va-col{min-width:0;display:flex;flex-direction:column}',
-      '.dw-va-col-line{border-top:1px dashed var(--line);padding-top:12px}',
+      '.dw-va-col-plot{border-top:1px dashed var(--line);padding-top:12px}',
       '.dw-va-plot{display:block;width:100%;max-width:480px;aspect-ratio:208/228;margin:0;overflow:visible}',
       '.dw-va-wrap{position:relative;width:100%;max-width:480px;margin:4px auto 0}',
       '.dw-va-wrap .dw-va-plot{margin:0}',
@@ -175,7 +175,7 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-legend i.dw-va-swatch-now{background:var(--ink);box-shadow:0 0 0 1.5px var(--dsw-alias-background-primary,#fffaf0),0 0 0 2.5px var(--ink)}',
       '.dw-va-subhead{margin:0 0 8px;font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
       '.dw-va-line-wrap{position:relative;width:100%;margin-block:auto}',
-      '@container va-charts (inline-size >= 680px){.dw-va-charts{grid-template-columns:minmax(300px,1fr) minmax(0,1.06fr);gap:20px}.dw-va-col-line{border-top:0;padding-top:0;border-left:1px dashed var(--line);padding-inline-start:20px}.dw-va-wrap{max-width:none}.dw-va-plot{max-width:none}}',
+      '@container va-charts (inline-size >= 680px){.dw-va-charts{grid-template-columns:minmax(0,1.06fr) minmax(300px,1fr);gap:20px}.dw-va-col-plot{border-top:0;padding-top:0;border-left:1px dashed var(--line);padding-inline-start:20px}.dw-va-wrap{max-width:none}.dw-va-plot{max-width:none}}',
       '.dw-va-line-svg{display:block;width:100%;height:auto;overflow:visible}',
       '.dw-va-grid{stroke:var(--line);stroke-width:1}',
       '.dw-va-zero{stroke:var(--soft);stroke-width:1;stroke-opacity:.5;stroke-dasharray:4 4}',
@@ -474,7 +474,7 @@ function worldConsole(react, worldId, createExtension) {
           hasAutoRecall ? h('div', { className: 'dw-setting', style: { marginTop: 0 } },
             h('span', { style: { flex: 1 } }, h('b', null, '自动联想'), h('span', { className: 'dw-muted' }, ' · ' + (props.autoRecall ? '已开启' : '已关闭'))),
             h('button', { className: 'dw-btn', disabled: recallBusy, onClick: toggleAutoRecall }, recallBusy ? '保存中…' : props.autoRecall ? '关闭' : '开启')) : null,
-          hasAutoRecall ? h('div', { className: 'dw-muted' }, '新消息命中下方关键词时，首步自动检索最多 3 条记忆引子。') : null,
+          hasAutoRecall ? h('div', { className: 'dw-muted' }, '新消息提到下方具体事物关键词时，首步自动按该词检索最多 3 条记忆引子。') : null,
           triggers.length ? h('div', { style: { marginTop: 8 } },
             h('div', { className: 'dw-muted' }, '联想关键词（共 ' + triggers.length + ' 个）'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 } },
@@ -484,7 +484,8 @@ function worldConsole(react, worldId, createExtension) {
             triggerPages > 1 ? h('div', { className: 'dw-setting' },
               h('button', { className: 'dw-btn', disabled: triggerAt === 0, onClick: function () { setTriggerPage(triggerAt - 1) } }, '上一页'),
               h('span', { className: 'dw-muted' }, '第 ' + (triggerAt + 1) + ' / ' + triggerPages + ' 页'),
-              h('button', { className: 'dw-btn', disabled: triggerAt === triggerPages - 1, onClick: function () { setTriggerPage(triggerAt + 1) } }, '下一页')) : null) : null,
+              h('button', { className: 'dw-btn', disabled: triggerAt === triggerPages - 1, onClick: function () { setTriggerPage(triggerAt + 1) } }, '下一页')) : null)
+            : hasAutoRecall ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '还没有联想关键词。她会在聊天或每日回顾里用 memory_trigger_add 添加具体的人名、宠物、地点、项目或话题。') : null,
           h(Status, { msg: recallMsg })) : null)
     }
 
@@ -781,7 +782,7 @@ function worldConsole(react, worldId, createExtension) {
       var legend = Object.keys(TRAIL_KINDS).filter(function (k) { return seen[k] }).map(function (k) {
         return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0])
       })
-      return h('div', { className: 'dw-va-col' },
+      return h('div', { className: 'dw-va-col dw-va-col-plot' },
         h('div', { className: 'dw-va-subhead' }, 'V - A 坐标平面'),
         h('div', { className: 'dw-va-wrap' },
           h('svg', { viewBox: VA_VIEW.x + ' ' + VA_VIEW.y + ' ' + VA_VIEW.w + ' ' + VA_VIEW.h, role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
@@ -810,7 +811,7 @@ function worldConsole(react, worldId, createExtension) {
       var W = 440, H = 310, padL = 46, padR = 22, padT = 24, padB = 34
       var plotW = W - padL - padR, plotH = H - padT - padB
       if (!raw.length) {
-        return h('div', { className: 'dw-va-col dw-va-col-line' },
+        return h('div', { className: 'dw-va-col' },
           h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
           h('div', { className: 'dw-muted' }, '暂无可绘制的心境时间点。'))
       }
@@ -878,7 +879,7 @@ function worldConsole(react, worldId, createExtension) {
       var legendKeys = ['reflection', 'followup', 'expression', 'recall', 'alarm', 'chat', 'group'].filter(function (k) {
         return k === 'reflection' || k === 'expression' || k === 'alarm' || k === 'chat' || seen[k]
       })
-      return h('div', { className: 'dw-va-col dw-va-col-line' },
+      return h('div', { className: 'dw-va-col' },
         h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
         h('div', { className: 'dw-va-line-wrap' },
           h('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, className: 'dw-va-line-svg' }, kids),
@@ -904,10 +905,10 @@ function worldConsole(react, worldId, createExtension) {
       var now = state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null
       return h(Card, { title: '心境轨迹 · 最近 24 小时' },
         cfc.running
-          ? h('div', { className: 'dw-va-grid' },
+          ? h('div', { className: 'dw-va-container' },
               h('div', { className: 'dw-va-charts' },
-                h(TrailPlot, { points: points, zone: props.zone, now: now }),
-                h(TrailSumChart, { points: points, zone: props.zone, now: now })))
+                h(TrailSumChart, { points: points, zone: props.zone, now: now }),
+                h(TrailPlot, { points: points, zone: props.zone, now: now })))
           : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
         h(Status, { msg: err }))
     }
