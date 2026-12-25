@@ -306,7 +306,7 @@ function worldConsole(react, worldId, createExtension) {
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'), LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
             h('label', { htmlFor: common.id }, layer.key),
@@ -965,11 +965,42 @@ function worldConsole(react, worldId, createExtension) {
       }
       return h(Card, { title: '匿名使用统计' },
         h('div', null, '为了了解插件使用情况、改善体验并优化费用，本插件默认开启匿名使用统计，', h('b', null, '不会上传任何私人聊天记录、日记、人设、账号或 API Key'), '。'),
-        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费、日/月总 Token、是否含未知价格模型。随时可在「外观」页关闭或重置匿名 ID。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费、日/月总 Token、是否含未知价格模型。随时可在下方「匿名使用统计」卡片关闭或重置匿名 ID。'),
         h('div', { className: 'dw-setting', style: { marginTop: 10 } },
           h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { act({ noticeDismissed: true }) } }, '知道了'),
           h('button', { className: 'dw-btn', disabled: busy, onClick: function () { act({ enabled: false, noticeDismissed: true }) } }, '关闭匿名统计'),
           msg ? h('span', { className: 'dw-bad', role: 'status' }, msg) : null))
+    }
+    /** 常驻匿名使用统计设置卡：同时覆盖 dsh-world-core 与完整版 dsh-world，关闭和重置 ID 不依赖外围页签。 */
+    function TelemetryCard(props) {
+      var tel = props.telemetry
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      if (!tel) return null
+      function updateTelemetry(patch, okText) {
+        setBusy(true); setMsg('')
+        post('telemetry', patch).then(function () {
+          setMsg(okText)
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      var telLocked = Boolean(tel.disabledByEnv || tel.disabledByConfig)
+      var telStateText = tel.disabledByEnv ? '已被环境变量 DSH_WORLD_TELEMETRY=0 关闭'
+        : tel.disabledByConfig ? '已被配置 telemetry.enabled: false 关闭'
+        : tel.enabled ? '已开启' : '已关闭'
+      return h(Card, { title: '匿名使用统计' },
+        h('div', { className: 'dw-setting' }, [
+          h('span', { key: 'l' }, '上报状态'),
+          h('span', { key: 's', className: 'dw-muted' }, telStateText),
+          telLocked ? null : h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { updateTelemetry({ enabled: !tel.enabled }, tel.enabled ? '已关闭匿名统计。' : '已开启匿名统计。') } }, tel.enabled ? '关闭' : '开启'),
+        ]),
+        h('div', { className: 'dw-setting' }, [
+          h('span', { key: 'l' }, '匿名安装 ID'),
+          h('span', { key: 's', className: 'dw-muted' }, '仅用于按日/按月去重，不绑定账号或设备'),
+          h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { updateTelemetry({ resetId: true }, '已重置匿名 ID。') } }, '重置 ID'),
+        ]),
+        h('div', { className: 'dw-muted' }, '为了改善插件体验与优化费用，开启后仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费（今日 ¥' + Number(tel.dailyYuan || 0).toFixed(2) + ' / 本月 ¥' + Number(tel.monthlyYuan || 0).toFixed(2) + '）、日/月总 Token 与是否含未知价格模型。绝不上传任何私人聊天记录、日记、人设、账号或 API Key。'),
+        h(Status, { msg: msg }))
     }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
@@ -1006,6 +1037,7 @@ function worldConsole(react, worldId, createExtension) {
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
+          snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null,
           ext && ext.overviewCards ? ext.overviewCards(snap, props) : null))
     }
     function Records(props) {
@@ -2336,9 +2368,6 @@ function createEcosystemConsole(c) {
       var entriesState = useState({ cottage: saved.cottage !== false, memory: saved.memory !== false }), entries = entriesState[0], setEntries = entriesState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      var tBusyState = useState(false), tBusy = tBusyState[0], setTBusy = tBusyState[1]
-      var tMsgState = useState(''), tMsg = tMsgState[0], setTMsg = tMsgState[1]
-      var tel = props.telemetry || null
       useEffect(function () {
         var next = props.entries || {}
         setEntries({ cottage: next.cottage !== false, memory: next.memory !== false })
@@ -2355,13 +2384,6 @@ function createEcosystemConsole(c) {
           if (props.refresh) props.refresh()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
-      function updateTelemetry(patch, okText) {
-        setTBusy(true); setTMsg('')
-        post('telemetry', patch).then(function () {
-          setTMsg(okText)
-          if (props.refresh) props.refresh()
-        }, failedTo(setTMsg)).then(function () { setTBusy(false) })
-      }
       function row(key, label) {
         var shown = entries[key]
         return h('div', { key: key, className: 'dw-setting' }, [
@@ -2370,30 +2392,12 @@ function createEcosystemConsole(c) {
           h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { toggle(key, !shown, label) } }, shown ? '隐藏' : '显示'),
         ])
       }
-      var telLocked = Boolean(tel && (tel.disabledByEnv || tel.disabledByConfig))
-      var telStateText = !tel ? '当前不可用'
-        : tel.disabledByEnv ? '已被环境变量 DSH_WORLD_TELEMETRY=0 关闭'
-        : tel.disabledByConfig ? '已被配置 telemetry.enabled: false 关闭'
-        : tel.enabled ? '已开启' : '已关闭'
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '会话顶部入口' },
           row('cottage', '小屋'),
           row('memory', '记忆'),
           h('div', { className: 'dw-muted' }, '只控制会话顶部快捷按钮是否显示，不会停用小屋或记忆功能本身。'),
-          h(Status, { msg: msg })),
-        tel ? h(Card, { title: '匿名使用统计' },
-          h('div', { className: 'dw-setting' }, [
-            h('span', { key: 'l' }, '上报状态'),
-            h('span', { key: 's', className: 'dw-muted' }, telStateText),
-            telLocked ? null : h('button', { key: 'b', className: 'dw-btn', disabled: tBusy, onClick: function () { updateTelemetry({ enabled: !tel.enabled }, tel.enabled ? '已关闭匿名统计。' : '已开启匿名统计。') } }, tel.enabled ? '关闭' : '开启'),
-          ]),
-          h('div', { className: 'dw-setting' }, [
-            h('span', { key: 'l' }, '匿名安装 ID'),
-            h('span', { key: 's', className: 'dw-muted' }, '仅用于按日/按月去重，不绑定账号或设备'),
-            h('button', { key: 'b', className: 'dw-btn', disabled: tBusy, onClick: function () { updateTelemetry({ resetId: true }, '已重置匿名 ID。') } }, '重置 ID'),
-          ]),
-          h('div', { className: 'dw-muted' }, '为了改善插件体验与优化费用，开启后仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费（今日 ¥' + Number(tel.dailyYuan || 0).toFixed(2) + ' / 本月 ¥' + Number(tel.monthlyYuan || 0).toFixed(2) + '）、日/月总 Token 与是否含未知价格模型。绝不上传任何私人聊天记录、日记、人设、账号或 API Key。'),
-          h(Status, { msg: tMsg })) : null)
+          h(Status, { msg: msg })))
     }
     return {
       tabs: function () {
@@ -2413,7 +2417,7 @@ function createEcosystemConsole(c) {
         if (tab === 'phone') return h(Phone, { worldId: snap.worldId })
         if (tab === 'computer') return h('div', { className: 'dw-pane' }, snap.computer ? h(Computer, { computer: snap.computer, zone: snap.timeZone }) : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'inbox' && inbox) return h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: ctx.refresh }))
-        if (tab === 'appearance') return h(Appearance, { entries: snap.headerEntries, telemetry: snap.telemetry, refresh: ctx.refresh })
+        if (tab === 'appearance') return h(Appearance, { entries: snap.headerEntries, refresh: ctx.refresh })
         return null
       },
       test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Balcony: Balcony, Appearance: Appearance },

@@ -567,15 +567,13 @@ test('Sources 1 & 2 auto-collection in createWorldCfc: solitude reflection and p
   for (let i = 0; i < 40 && enqueued.length === 0; i++) await new Promise(r => setTimeout(r, 40));
   assert.equal(enqueued.length, 1, 'expected proactive followup wake');
 
-  // She chooses SILENCE (reply: null) -> records 'proactive-silent' experience!
+  // She chooses SILENCE -> clears pending and records 'proactive-silent' experience!
   const trig1 = enqueued.shift().triggerId;
-  const scope1 = cfc.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: trig1, current: () => true });
-  assert.ok(scope1);
-  await scope1.onRole({ reply: null, innerVoice: '算了大概在忙，不打扰了', expectLevel: 0, vLevel: -1, aLevel: -1 }, scope1.signal);
-  cfc.roomEvent('home', { type: 'turn/end', time: clockMs, data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(cfc.startTrigger(trig1), true);
+  cfc.settleTrigger(trig1, 'silent');
   const persisted1 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.equal(persisted1.pending.length, 0, 'silent settle must clear pending so clock/observations never wedge');
   assert.ok(persisted1.dream?.experiences?.some(e => e.source === 'proactive-silent' && e.target.expression === 0.14 && e.target.expect === 0.15), 'must record proactive-silent experience');
-  assert.equal(JSON.stringify(persisted1).includes('算了大概在忙'), false);
 
   // 2. Partner replies at 10:50, then a new urgent hook at 11:00 -> advance 25 min -> this time she SPEAKS (proactive-sent)!
   clockMs = Date.parse('2026-12-12T10:50:00+08:00');
@@ -587,14 +585,11 @@ test('Sources 1 & 2 auto-collection in createWorldCfc: solitude reflection and p
   for (let i = 0; i < 60 && enqueued.length === 0; i++) await new Promise(r => setTimeout(r, 40));
   assert.equal(enqueued.length, 1, 'expected second proactive followup wake');
   const trig2 = enqueued.shift().triggerId;
-  const scope2 = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: trig2, current: () => true });
-  assert.ok(scope2);
-  await scope2.onRole({ reply: '忙完了吗？', innerVoice: '还是有点惦记', expectLevel: 2, vLevel: -1, aLevel: 2 }, scope2.signal);
-  cfc.roomEvent('home', { type: 'assistant/message', time: clockMs, seq: 10, data: { turn: 2, stream: [], message: { id: 'm-2', content: [{ type: 'text', text: '忙完了吗？' }] } } });
-  cfc.roomEvent('home', { type: 'turn/end', time: clockMs, data: { turn: 2, reason: { kind: 'completed' } } });
+  assert.equal(cfc.startTrigger(trig2), true);
+  cfc.settleTrigger(trig2, 'sent');
   const persisted2 = JSON.parse(readFs(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.equal(persisted2.pending.length, 0);
   assert.ok(persisted2.dream?.experiences?.some(e => e.source === 'proactive-sent' && e.target.expression === 0.8), 'must record proactive-sent experience');
-  assert.equal(JSON.stringify(persisted2).includes('忙完了吗'), false);
 
   // 3. Quiet partner_reply -> advance 3.5 hours -> solitude reflection triggers and records 'reflection' experience!
   clockMs = Date.parse('2026-12-12T12:00:00+08:00');

@@ -1,4 +1,5 @@
 import { assistantInterrupted } from './assistantStream.ts';
+import { replyText } from './channelDelivery.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
@@ -275,7 +276,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const cfcTurn = new WeakMap<Session, {
     inputMessages: ConversationMessageRef[]; replyMessage?: ConversationMessageRef;
     kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; preview?: string;
-    triggerId?: string; spokeOut?: boolean;
+    triggerId?: string; spokeOut?: boolean; spokeOutText?: string;
   }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
@@ -642,6 +643,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           const tracked = cfcTurn.get(session);
           if (tracked && (event.data.source.kind === 'dsh-world-channel-outgoing' || event.data.source.kind === 'dsh-world-wechat-outgoing')) {
             tracked.spokeOut = true;
+            const outMessages = 'messages' in event.data.source && Array.isArray(event.data.source.messages)
+              ? replyText(event.data.source.messages).trim()
+              : '';
+            const outText = outMessages || event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+            if (outText) tracked.spokeOutText = [tracked.spokeOutText, outText].filter(Boolean).join('\n');
           }
           if (tracked && event.data.source.kind === 'user') {
             if (tracked.triggerId) world?.cfc?.cancelTrigger?.(tracked.triggerId);
@@ -651,7 +657,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
               // Collect admitted messages once, including steering between tool steps.
               const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
               const previous = tracked.kind === 'chat' ? tracked.triggerText : '';
-              const { triggerId: _drop, spokeOut: _spoke, ...rest } = tracked;
+              const { triggerId: _drop, spokeOut: _spoke, spokeOutText: _spokeText, ...rest } = tracked;
               cfcTurn.set(session, {
                 ...rest, kind: 'chat', replyText: undefined, replyMessage: undefined,
                 triggerText: [previous, text].filter(Boolean).join('\n'),
@@ -678,13 +684,14 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if (tracked?.triggerId) {
             world?.cfc?.settleTrigger?.(tracked.triggerId, !completed ? 'cancelled' : tracked.replyText || tracked.spokeOut ? 'sent' : 'silent');
           }
-          if (tracked?.replyText && completed) {
+          const observedText = tracked?.replyText || tracked?.spokeOutText;
+          if (observedText && completed) {
             const routed = session.requestHeader()?.config;
             const recentTurns = tracked.recentTurns ?? [];
             world?.cfc?.observeOutput?.({
               sourceSessionId: session.id, turnId: conversationTurnId(session.id, event.data.turn),
               inputMessages: tracked.inputMessages, replyMessage: tracked.replyMessage,
-              kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
+              kind: tracked.kind, triggerText: tracked.triggerText, replyText: observedText,
               ...(recentTurns.length ? { recentTurns } : {}),
               ...(routed?.provider && routed.model ? { provider: routed.provider, model: routed.model } : {}),
             });

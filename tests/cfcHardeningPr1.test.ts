@@ -34,6 +34,8 @@ import { CoreConfigSchema } from 'dsh-world-core/internal/coreApp';
 import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { createWorldRuntime } from 'dsh-world-core/internal/runtime';
+import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
+import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, textResponse } from './hostFixture.ts';
 
@@ -814,4 +816,167 @@ test('CfC proactive trigger runs as a normal tool-enabled turn, settles sent bef
   await home.whenIdle();
   assert.equal(events.includes('cancel:trig-race'), true);
   assert.equal(events.includes('settle:trig-race:sent'), false);
+});
+
+test('CfC proactive turn that only speaks via channel-outgoing still settles sent and runs observeOutput', async t => {
+  const { ctx, root, cleanup } = await hostFixture(t, async function* (request): AsyncIterable<StreamChunk> {
+    const called = request.messages.some(m => m.role === 'tool');
+    if (!called) {
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: ToolCallId('tc-1'), name: 'qq_send', argumentsDelta: '{}' };
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: ToolCallId('tc-1'), name: 'qq_send', arguments: '{}' } };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  });
+  const config = { worldId: 'fish', agentPreset: 'test', timeZone: 'UTC', archiveScope: 'home' as const };
+  const store = createArchiveStore({ ...config, root });
+  cleanup.push(() => store.close());
+  const { agent: home } = await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: config.agentPreset, cwd: root },
+    agentOptions: { provider: 'test', model: 'test' },
+  });
+  home.ctx.tools.register(defineTool({
+    name: 'qq_send', description: 'send', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async (_args, context) => {
+      context.deferContext(channelOutgoingMessage({
+        worldId: 'fish',
+        identity: { channel: 'qq', accountId: 'bot', conversationId: '100', conversationType: 'private', speakerId: 'qq:100' },
+        messages: [{ type: 'text', text: '刚想起一件事，在 QQ 告诉你。' }],
+        delivery: { status: 'sent', confirmed: 1, total: 1 },
+        note: 'QQ 已发送',
+      }));
+      return 'ok';
+    },
+  }));
+  const events: string[] = [];
+  const host: CfcPrivateHost = { protocol: 'dsh-world-cfc-private-v1', supports: () => true, async *dispatch() {} };
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '鱼', partner: '我' } },
+    isHome: id => id === home.id,
+    archiveSession: id => id === home.id,
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc: {
+      startTrigger: id => { events.push(`start:${id}`); return true; },
+      settleTrigger: (id, outcome) => { events.push(`settle:${id}:${outcome}`); },
+      observeOutput: input => { events.push(`observe:${input.kind}:${input.replyText}`); return true; },
+    },
+  });
+  cleanup.push(() => runtime.stop());
+  await runtime.start();
+  home.followup(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: 'fish', sessionId: home.id, triggerId: 'trig-qq' },
+    content: text('想跟对方说句话。'),
+  }));
+  await home.whenIdle();
+  assert.deepEqual(events, ['start:trig-qq', 'settle:trig-qq:sent', 'observe:alarm:刚想起一件事，在 QQ 告诉你。']);
+});
+
+test('createWorldCfc settleTrigger clears pending on silent, handles post-send allow=false race, and records Dream experiences', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-settle-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const weightsDir = join(dir, 'weights');
+  mkdirSync(weightsDir, { recursive: true });
+  const zeros = (r: number, c: number) => Array.from({ length: r }, () => new Array(c).fill(0));
+  const ones = (n: number) => new Array(n).fill(1);
+  const vec = (n: number, v = 0) => new Array(n).fill(v);
+  // Minimal valid v4.2 weight fixture (hidden_dim=2, backbone_units=2) with high reply_expectation & expression_urge.
+  writeFileSync(join(weightsDir, 'va_cfc_v4_weights.json'), JSON.stringify({
+    version: 'v4.2-test',
+    input_dim: 12,
+    hidden_dim: 2,
+    backbone_units: 2,
+    thr_expression: 0.45,
+    thr_reflection: 0.95,
+    sleep_window_local: ['00:00', '07:00'],
+    weights: {
+      'cell.backbone.0.weight': zeros(2, 14),
+      'cell.backbone.0.bias': vec(2, 0),
+      'cell.backbone.1.weight': ones(2),
+      'cell.backbone.1.bias': vec(2, 0),
+      'cell.ff1.weight': zeros(2, 2),
+      'cell.ff1.bias': vec(2, 0),
+      'cell.ff2.weight': zeros(2, 2),
+      'cell.ff2.bias': vec(2, 0),
+      'cell.time_a.weight': zeros(2, 2),
+      'cell.time_a.bias': vec(2, 0),
+      'cell.time_b.weight': zeros(2, 2),
+      'cell.time_b.bias': vec(2, 0),
+      'affect_head.0.weight': zeros(2, 2),
+      'affect_head.0.bias': vec(2, 0),
+      'affect_head.1.weight': ones(2),
+      'affect_head.1.bias': vec(2, 0),
+      'affect_head.3.weight': zeros(2, 2),
+      'affect_head.3.bias': [0, 0],
+      'expect_head.0.weight': zeros(2, 2),
+      'expect_head.0.bias': vec(2, 0),
+      'expect_head.1.weight': ones(2),
+      'expect_head.1.bias': vec(2, 0),
+      'expect_head.3.weight': zeros(1, 2),
+      'expect_head.3.bias': [2.0],
+      'urge_head.0.weight': zeros(2, 8),
+      'urge_head.0.bias': vec(2, 0),
+      'urge_head.1.weight': ones(2),
+      'urge_head.1.bias': vec(2, 0),
+      'urge_head.3.weight': zeros(2, 2),
+      'urge_head.3.bias': [2.0, -3.0],
+    },
+  }));
+  let clockMs = Date.parse('2026-12-25T10:00:00+08:00');
+  let allowWake = true;
+  const enqueued: string[] = [];
+  const cfc = createWorldCfc({
+    worldId: 'w', worldDir: dir, weightsDir, timeZone: 'Asia/Shanghai',
+    observeOnly: false, moodPrompt: true,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date(clockMs),
+    alarm: () => ({ running: false }),
+    dreamIdle: () => true,
+    proactive: () => ({
+      homeSessionId: 'home',
+      allow: () => allowWake,
+      enqueue: id => { enqueued.push(id); return true; },
+    }),
+    fault: code => assert.fail(`unexpected fault: ${code}`),
+  });
+  const owner = cfc.start();
+  assert.ok(owner);
+  t.after(() => cfc.stop());
+
+  const nextEnqueued = async (): Promise<string> => {
+    for (let i = 0; i < 60 && enqueued.length === 0; i++) await new Promise(r => setTimeout(r, 30));
+    assert.equal(enqueued.length, 1);
+    return enqueued.shift()!;
+  };
+
+  // 1. Seed a hook and wait for proactive trigger -> settle as SILENT must clear pending & record proactive-silent.
+  assert.equal(cfc.event(owner, { ts: '2026-12-25T10:00:00+08:00', type: 'self_emotional_hook', expect_reply: 0.8 }), true);
+  clockMs = Date.parse('2026-12-25T10:30:00+08:00');
+  const trig1 = await nextEnqueued();
+  assert.equal(cfc.startTrigger(trig1), true);
+  cfc.settleTrigger(trig1, 'silent');
+  const state1 = JSON.parse(readFileSync(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.equal(state1.pending.length, 0, 'silent settle must never wedge ledger.pending');
+  assert.equal(state1.terminal.at(-1)?.status, 'silent');
+  assert.ok(state1.dream?.experiences?.some((e: { source: string; target: { expression?: number; expect?: number } }) =>
+    e.source === 'proactive-silent' && e.target.expression === 0.14 && e.target.expect === 0.15));
+
+  // 2. Partner arrives, new hook -> trigger fires -> allow flips false before turn/end -> settle SENT must still commit & record proactive-sent!
+  clockMs = Date.parse('2026-12-25T11:00:00+08:00');
+  cfc.partnerArrived();
+  assert.equal(cfc.event(owner, { ts: '2026-12-25T11:00:00+08:00', type: 'self_emotional_hook', expect_reply: 0.9 }), true);
+  clockMs = Date.parse('2026-12-25T11:30:00+08:00');
+  const trig2 = await nextEnqueued();
+  assert.equal(cfc.startTrigger(trig2), true);
+  allowWake = false; // e.g. sleep window / budget / queued input arrived while reply was finishing
+  cfc.settleTrigger(trig2, 'sent');
+  const state2 = JSON.parse(readFileSync(join(dir, 'cfc', 'state.json'), 'utf8'));
+  assert.equal(state2.pending.length, 0);
+  assert.equal(state2.terminal.at(-1)?.status, 'sent', 'already-sent reply must settle sent even if allow(true) turned false before turn/end');
+  assert.ok(state2.dream?.experiences?.some((e: { source: string; target: { expression?: number } }) =>
+    e.source === 'proactive-sent' && e.target.expression === 0.8));
 });

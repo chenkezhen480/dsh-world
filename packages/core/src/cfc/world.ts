@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { SessionEvent } from '@deepseek-ai/dsh-session';
-import { conversationTurnId } from '../archive.ts';
 import { createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
 import { abortable } from '../abortable.ts';
 import { writePrivateFile } from '../life/lifeStore.ts';
@@ -17,7 +15,7 @@ import { createWorldClock, type ActivePoint, type Checkpoint, type Point } from 
 import { reflect, type ReflectionRoom } from './reflection.ts';
 import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
+import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls } from './privateOutput.ts';
 import { createCfcSdk } from './sdk.ts';
 import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, type Turn } from './turn.ts';
@@ -43,8 +41,6 @@ interface Options {
   /** Number of recent private turns (0..5, default 4) shown to inline observeOutput scorer. */
   observeContextTurns?: number;
   previewEnabled?: boolean;
-  /** Staged reasoning preset for proactive turns ('inherit' keeps live Agent session effort). */
-  proactiveReasoningPreset?: ReasoningPreset;
   sleepWindow?: [string, string];
   unknownAckTimeoutMs?: number;
   now?: () => Date;
@@ -138,6 +134,7 @@ export function createWorldCfc(options: Options) {
     applyDreamVersion(dreamState?.active);
     const active = new Map<string, Active>();
     const triggerThoughts = new Map<string, string[]>();
+    const settlingSent = new Set<string>();
     let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let lastCrossGapNoticedEventTs: string | undefined;
@@ -155,6 +152,7 @@ export function createWorldCfc(options: Options) {
         writePrivateFile(file, JSON.stringify({ ...state, ...(dreamState && { dream: dreamState }) }));
       },
       canWake: (attempt, stage) => {
+        if (stage === 'dispatch' && settlingSent.has(attempt.triggerId)) return true;
         const room = active.get(attempt.triggerId)?.room ?? options.proactive?.();
         return !!room && room.homeSessionId === attempt.homeSessionId && room.allow(stage === 'dispatch');
       },
@@ -575,6 +573,24 @@ export function createWorldCfc(options: Options) {
       return true;
     }
 
+    function recordProactiveExperience(attempt: Reservation, finalStatus: 'sent' | 'silent'): void {
+      if ((attempt.origin.action !== 'followup' && attempt.origin.action !== 'expression') || !attempt.originAnchor || !dream) return;
+      try {
+        dream.recordExperience({
+          source: finalStatus === 'sent' ? 'proactive-sent' : 'proactive-silent',
+          recordedAt: now(),
+          origin: { ts: attempt.origin.ts, anchor: attempt.originAnchor },
+          target: finalStatus === 'sent'
+            ? { expression: 0.80 }
+            : {
+                expression: 0.14,
+                ...(attempt.origin.action === 'followup' ? { expect: 0.15 } : {}),
+              },
+          weight: 1.2,
+        });
+      } catch { /* non-fatal experience capture */ }
+    }
+
     function settleTrigger(triggerId: string, outcome: 'sent' | 'silent' | 'cancelled'): void {
       const entry = active.get(triggerId);
       if (!entry) return;
@@ -584,19 +600,30 @@ export function createWorldCfc(options: Options) {
         ledger.cancelBeforeDispatch(attempt.id, owner, apply);
         return;
       }
-      if (outcome === 'silent') {
-        ledger.finishSilent(attempt.id, owner, apply);
-        return;
-      }
       const turn: Turn = attempt.origin.action === 'recall'
         ? { ...attempt, kind: 'recall', clueId: attempt.origin.clue_id!, origin: attempt.origin }
         : { ...attempt, kind: attempt.origin.action, origin: attempt.origin };
+      if (outcome === 'silent') {
+        if (ledger.prepare(turn, { visible: null, expectsReply: false }, attempt.id)) {
+          const settled = ledger.finishSilent(attempt.id, owner, apply);
+          if (settled === 'committed') recordProactiveExperience(attempt, 'silent');
+        } else {
+          ledger.cancelBeforeDispatch(attempt.id, owner, apply);
+        }
+        return;
+      }
       const route: DeliveryRoute = { channel: 'room', target: attempt.homeSessionId, transportId: `turn:${attempt.turnId}` };
-      if (ledger.prepare(turn, { visible: 'sent', expectsReply: false }, attempt.id)
-        && ledger.beginDispatch(attempt.id, route, owner)) {
-        ledger.receive({ id: attempt.id, ...route, status: 'sent', ts: now() }, owner, apply);
-      } else {
-        ledger.cancelBeforeDispatch(attempt.id, owner, apply);
+      settlingSent.add(attempt.triggerId);
+      try {
+        if (ledger.prepare(turn, { visible: 'sent', expectsReply: false }, attempt.id)
+          && ledger.beginDispatch(attempt.id, route, owner)) {
+          const settled = ledger.receive({ id: attempt.id, ...route, status: 'sent', ts: now() }, owner, apply);
+          if (settled === 'committed') recordProactiveExperience(attempt, 'sent');
+        } else {
+          ledger.cancelBeforeDispatch(attempt.id, owner, apply);
+        }
+      } finally {
+        settlingSent.delete(attempt.triggerId);
       }
     }
 
@@ -690,7 +717,6 @@ export function createWorldCfc(options: Options) {
         };
       } catch { options.fault('sample'); }
     },
-    roomEvent(_session: string, _event: SessionEvent) {},
     async previewInput(input: PreviewInput) {
       try { return await run?.previewInput(input); } catch { options.fault('event'); }
     },

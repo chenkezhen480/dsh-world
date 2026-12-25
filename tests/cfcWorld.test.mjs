@@ -70,22 +70,17 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   clearTimeout(timeout);
   assert.equal(sends, 1);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'welcomed' }), false);
-  const scope = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
-  assert.ok(scope);
-  const marker = 'DO-NOT-PERSIST-THIS-INNER-VOICE';
-  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
+  assert.equal(cfc.startTrigger(id), true);
   assert.equal(JSON.parse(readFileSync(stateFile)).pending.length, 1);
-  const at = Date.parse('2026-12-14T07:15:00Z');
-  cfc.roomEvent('home', { type: 'assistant/message', time: at, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '房间消息' }] } } });
-  cfc.roomEvent('home', { type: 'turn/end', time: at, data: { turn: 2, reason: { kind: 'completed' } } });
-  cfc.roomEvent('home', { type: 'turn/end', time: at, data: { turn: 2, reason: { kind: 'completed' } } });
+  cfc.settleTrigger(id, 'sent');
+  cfc.settleTrigger(id, 'sent');
   assert.equal(cfc.dreamTargets().length, 1);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'welcomed' }), true);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'rejected' }), false);
   const raw = readFileSync(stateFile, 'utf8');
+  assert.equal(JSON.parse(raw).pending.length, 0);
   assert.equal(JSON.parse(raw).terminal.filter(entry => entry.id === id).length, 1);
   assert.equal(JSON.parse(raw).dream.pending.length, 1);
-  assert.ok(!raw.includes(marker));
 });
 
 test('room restart accepts an exact persisted visible proof, ignores uncertain receipts and does not redispatch', async t => {
