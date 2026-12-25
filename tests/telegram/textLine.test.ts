@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createTelegramApi, type TelegramMessage, type TelegramUpdate } from '../../src/ecosystem/telegram/api.ts';
 import { BUBBLE_RETRY_DELAY_MS, createTelegramTextLine } from '../../src/ecosystem/telegram/index.ts';
+import { BUBBLE_DELAY_MIN_MS } from '../../src/ecosystem/telegram/replies.ts';
 import { openTelegramState } from '../../src/ecosystem/telegram/state.ts';
 import { startFakeBotApi } from './fakeBotApi.ts';
 
@@ -57,7 +58,7 @@ test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（首条引用）→
   assert.deepEqual(m2a!.params.reply_parameters, { message_id: 12, allow_sending_without_reply: true });
   assert.equal(m2b!.params.text, '第二段');
   assert.equal('reply_parameters' in m2b!.params, false);
-  assert.deepEqual(delays, [600]);
+  assert.deepEqual(delays, [BUBBLE_DELAY_MIN_MS]);
 
   assert.equal(state.data.offset, 102);
   assert.equal(state.data.recentIds.includes('update:100'), true);
@@ -231,5 +232,5 @@ test('F3：重试仍失败 → 报第 2/2 条，已发 1 条保留，offset 不�
   assert.equal(state.data.offset, 0);
   assert.equal(state.data.recentIds.length, 0);
   assert.equal(fake.requestsFor('sendMessage').length, 3);
-  assert.deepEqual(delays, [600, BUBBLE_RETRY_DELAY_MS]);
+  assert.deepEqual(delays, [BUBBLE_DELAY_MIN_MS, BUBBLE_RETRY_DELAY_MS]);
 });

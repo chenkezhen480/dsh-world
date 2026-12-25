@@ -400,7 +400,7 @@ test('M5b 修复：家会话自动回复送达，结束后 telegram_send 的主�
   assert.equal(fake.requestsFor('sendMessage').length >= 2, true);
 });
 
-test('M5b 修复：主动发送气泡与排程正文的多气泡都在两次 sendMessage 之间等待 600–1200ms，且转换表情', async t => {
+test('M5b 修复：主动发送气泡与排程正文的多气泡都在两次 sendMessage 之间等待 2500–6000ms，且转换表情', async t => {
   const waits: number[] = [];
   const fake = await startFakeBotApi();
   t.after(() => fake.close());
@@ -416,7 +416,7 @@ test('M5b 修复：主动发送气泡与排程正文的多气泡都在两次 sen
   waits.length = 0;
   await tool.execute({ kind: 'group', targetId: '-100999', text: '一[偷笑]\n\n二[月亮]\n\n三' }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
   await waitFor(() => fake.requestsFor('sendMessage').length >= 3, 'tool bubbles');
-  assert.deepEqual(waits.slice(0, 2), [900, 900]);
+  assert.deepEqual(waits.slice(0, 2), [4250, 4250]);
   assert.deepEqual(fake.requestsFor('sendMessage').map(r => r.params.text), ['一🤭', '二🌙', '三']);
 });
 
@@ -433,6 +433,6 @@ test('M5b 修复：forwardOwn 排程多气泡之间也等待且转换表情', as
   emit('session/event', { id: 'home' }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '甲[偷笑]\n\n乙[月亮]' }] }, interrupted: false } });
   emit('session/event', { id: 'home' }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
   await waitFor(() => fake.requestsFor('sendMessage').length === 2, 'forward bubbles');
-  assert.deepEqual(waits, [900]);
+  assert.deepEqual(waits, [4250]);
   assert.deepEqual(fake.requestsFor('sendMessage').map(r => r.params.text), ['甲🤭', '乙🌙']);
 });
