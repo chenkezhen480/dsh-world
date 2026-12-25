@@ -1685,6 +1685,80 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
   assert.match(String(all(empty, el => el.type === 'svg')[0].props!['aria-label']), /还没有/);
 });
 
+test('TrailPlot separates the now marker and TrailSumChart plots V+A over time with category colors and hover tooltip', async () => {
+  const source = await readFile('client/index.js', 'utf8');
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const slots: unknown[] = [];
+  let at = 0;
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) {
+      const i = at++;
+      if (!(i in slots)) slots[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (cur: unknown) => unknown)(slots[i]) : v; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
+  const tested = loaded!.factory(() => react).__test('fish') as { TrailPlot: unknown; TrailSumChart: unknown };
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const all = (node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] => {
+    if (Array.isArray(node)) node.forEach(n => all(n, pick, out));
+    else if (node && typeof node === 'object') { const el = node as El; if (pick(el)) out.push(el); all(el.children, pick, out); }
+    return out;
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+
+  const points = [
+    { t: '2026-12-21T10:00:00+09:00', v: .2, a: .1, k: 'chat' },
+    { t: '2026-12-21T10:15:00+09:00', v: -.1, a: .3, k: 'reflection' },
+    { t: '2026-12-21T10:30:00+09:00', v: .4, a: .2, k: 'expression' },
+    { t: '2026-12-21T10:45:00+09:00', v: .1, a: -.2, k: 'alarm' },
+  ];
+  const now = { t: '2026-12-21T11:00:00+09:00', v: .2, a: .1 };
+
+  // 1. TrailPlot now reticle stands apart from chat dots even at identical coordinates.
+  at = 0;
+  const plot = expand(react.createElement(tested.TrailPlot as never, { zone: 'Asia/Tokyo', points, now }));
+  assert.equal(all(plot, el => el.type === 'line' && el.props?.className === 'dw-va-guide').length, 2);
+  assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-now-ring').length, 1);
+  assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-now-core').length, 1);
+  assert.equal(text(all(plot, el => el.type === 'text' && el.props?.className === 'dw-va-now-label')[0]), '此刻');
+
+  // 2. TrailSumChart plots polyline of V+A over time with distinct colors per category and hover tooltip.
+  slots.length = 0;
+  const renderLine = () => { at = 0; return expand(react.createElement(tested.TrailSumChart as never, { zone: 'Asia/Tokyo', points, now })); };
+  const line = renderLine();
+  assert.equal(all(line, el => el.type === 'polyline' && el.props?.className === 'dw-va-series').length, 1);
+  const dotFills = all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-line-dot').map(el => el.props?.fill);
+  assert.deepEqual(dotFills, ['#c49a52', '#9a6fb0', '#d98a4e', '#7a8f6a']);
+  assert.equal(all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-line-now-ring').length, 1);
+  const hits = all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-hit');
+  assert.equal(hits.length, 5);
+  assert.match(text(hits[1]!), /自主思考/);
+  assert.match(text(hits[1]!), /V -0\.10 A \+0\.30 · V\+A \+0\.20/);
+  assert.match(text(hits[2]!), /分享（CfC 推送）/);
+  assert.match(text(hits[3]!), /闹钟（自定钟）/);
+
+  (hits[2]!.props!.onMouseEnter as () => void)();
+  const withTip = renderLine();
+  const tip = all(withTip, el => el.props?.role === 'tooltip')[0];
+  assert.ok(tip);
+  assert.match(text(tip), /分享（CfC 推送）/);
+  assert.match(text(tip), /V \+0\.40 · A \+0\.20 · V\+A \+0\.60/);
+  (hits[2]!.props!.onMouseLeave as () => void)();
+  assert.equal(all(renderLine(), el => el.props?.role === 'tooltip').length, 0);
+});
+
 test('MoodTrail clears stale points and errors on stop and ignores non-finite state coordinates', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
