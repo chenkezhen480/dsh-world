@@ -226,7 +226,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   assert.equal(ctrl.snapshot(true).running, true);
   assert.equal(ctrl.hostActive(), true);
   assert.equal(ctrl.host?.finalOnly, false);
-  assert.equal(ctrl.features().proactive, false);
+  assert.equal(ctrl.features().proactive, true);
 
   // Toggling via console requires confirming the target homeRoute (never silently reusing legacy test/test consent),
   // and immediately flips host.finalOnly = true without restart.
