@@ -314,6 +314,10 @@ export function apply(ctx: Context, config: Config): void {
             roomDir: options.roomDir, isHome: id => current.isHome(id), sessionKey: id => store.channelKey(id),
             partnerMessage(identity, text, at) { if (core.life() === current) current.contact?.receive(identity, text, at); },
             partnerSent(text, at, proactive) { if (core.life() === current) current.contact?.sent('QQ', text, at, proactive); },
+            async wakeForQzone() {
+              if (core.life() !== current || !power.running() || !power.qqEnabled() || !current.cfcCanWake()) return false;
+              return current.tell('QQ 空间有新互动，详见「别处的动静」。这是只读通知，无需对外回复。');
+            },
             home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner()) ? current.home() : groupSessions.open(identity),
             logger: lifeCtx.logger, stateFile: join(options.roomDir, '..', 'qq-native.json'),
             config: () => ({

@@ -84,6 +84,17 @@ test('她自己的话推不推、名单备注：只认真开关和号码键', as
   ]);
 });
 
+test('QQ 空间监听只接受独立布尔值，不能跳过写入保护', async () => {
+  const seen: unknown[] = [];
+  const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { seen.push(patch); return {}; });
+  const post = (body: unknown) => call(route, request('POST', '/native', { headers: WRITE, body }));
+  assert.equal((await call(route, request('POST', '/native', { body: { qzoneWatch: true } }))).status, 400);
+  assert.equal((await post({ qzoneWatch: 'yes' })).status, 400);
+  assert.equal((await post({ qzoneWatch: true, autoReply: true })).status, 400);
+  assert.equal((await post({ qzoneWatch: true })).status, 200);
+  assert.deepEqual(seen, [{ qzoneWatch: true }]);
+});
+
 test('每个群自己的接话规矩：只认纯数字群号 + mention/all，别的写法一律拒', async () => {
   const patches: unknown[] = [];
   const route = qqRoute('/dsh-world/worlds/fish', [], native, patch => { patches.push(patch); return { ok: true }; });

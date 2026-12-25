@@ -1239,3 +1239,41 @@ test('QQ replyTimeoutMs is configurable dynamically via createQqHome and module 
   assert.equal(channel.update({ replyTimeoutMs: 20 * 60_000 }).replyTimeoutMs, 20 * 60_000);
   assert.equal(make().status().replyTimeoutMs, 20 * 60_000);
 });
+
+test('QQ 空间开关重载、通知只进家会话，关闭后无网络请求或外发', async t => {
+  const { ctx, root } = await hostFixture(t, () => textResponse('unused'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stateFile = join(root, 'qq-native.json');
+  const wire = fakeTransport();
+  let reads = 0, wakes = 0;
+  const make = () => createQqNativeModule({
+    ctx, stateFile, home: async () => assert.fail('unused'), config: configOf, logger: quiet,
+    isHome: id => id === 'test-home',
+    transport: options => ({
+      ...wire.factory(options),
+      async qzoneSnapshot() { return { account: '42', keys: ++reads === 1 ? [] : ['private-key'] }; },
+    }),
+    async wakeForQzone() { wakes++; return true; },
+  });
+  const first = make();
+  assert.equal(first.status().qzoneWatch, false);
+  first.update({ qzoneWatch: true });
+  first.stop();
+  const channel = make();
+  t.after(() => channel.stop());
+  assert.equal(channel.status().qzoneWatch, true);
+  channel.start();
+  const advance = async (ms: number) => { t.mock.timers.tick(ms); await new Promise<void>(resolve => setImmediate(resolve)); };
+  await advance(5000);
+  await advance(300_000);
+  assert.equal(wakes, 1);
+  const news = (id: string) => channel.elsewhere.news(new Date(), { id } as never);
+  assert.deepEqual(news('group'), []);
+  assert.match(news('test-home')[0]!.text, /1 条/);
+  assert.doesNotMatch(JSON.stringify(news('test-home')), /private-key/);
+  channel.update({ qzoneWatch: false });
+  await advance(300_000);
+  assert.equal(reads, 2);
+  assert.deepEqual(news('test-home'), []);
+  assert.deepEqual(wire.sent, []);
+});
