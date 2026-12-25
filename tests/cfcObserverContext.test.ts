@@ -11,8 +11,8 @@ import {
 import { buildIdentityText, formatLifeContext } from '../packages/core/src/coreApp.ts';
 
 describe('VA-CfC v4.3 unified observer contract and context builders', () => {
-  it('emits unified 4-field schema across all turn kinds with honest affect anchors', () => {
-    for (const kind of ['chat', 'alarm', 'proactive', 'group'] as const) {
+  it('emits 4-field schema for partner/proactive/alarm and 3-field schema without reach for group', () => {
+    for (const kind of ['chat', 'alarm', 'proactive'] as const) {
       const c = buildInlineObserveContract(kind, 'levels');
       assert.deepEqual([...c.required], ['innerVoice', 'reachLevel', 'vLevel', 'aLevel']);
       const props = c.schema.properties as { reachLevel: { minimum: number; maximum: number } };
@@ -23,6 +23,19 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
       assert.ok(c.instruction.includes('克制'));
       assert.ok(c.instruction.includes('接受现状'));
     }
+    const alarm = buildInlineObserveContract('alarm', 'levels');
+    assert.ok(!alarm.instruction.includes('道晚安或让对方先忙等自然收尾'), 'alarm prompt must not include chat closing instruction');
+
+    const grpLevels = buildInlineObserveContract('group', 'levels');
+    assert.deepEqual([...grpLevels.required], ['innerVoice', 'vLevel', 'aLevel']);
+    assert.equal('reachLevel' in grpLevels.schema.properties, false);
+    assert.ok(!grpLevels.instruction.includes('reachLevel'));
+    assert.ok(!grpLevels.instruction.includes('道晚安'));
+
+    const grpNumeric = buildInlineObserveContract('group', 'numeric');
+    assert.deepEqual([...grpNumeric.required], ['innerVoice', 'pulseV', 'pulseA']);
+    assert.equal('reachImpulse' in grpNumeric.schema.properties, false);
+    assert.ok(!grpNumeric.instruction.includes('reachLevel'));
 
     const num = buildInlineObserveContract('chat', 'numeric');
     assert.deepEqual([...num.required], ['innerVoice', 'reachImpulse', 'pulseV', 'pulseA']);

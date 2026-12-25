@@ -293,10 +293,12 @@ export function buildInlineObserveContract(
   kind: ObserveTurnKind = 'chat',
   scale: InlineScoringScale = 'levels',
 ) {
+  const includeReach = kind !== 'group';
   const reachFieldName = scale === 'numeric' ? 'reachImpulse' as const : 'reachLevel' as const;
-  const reachFieldSchema = scale === 'numeric'
-    ? { reachImpulse: { type: 'number', minimum: 0, maximum: 1 } }
-    : { reachLevel: { type: 'integer', minimum: 0, maximum: 3 } };
+  const reachFieldSchema = !includeReach ? {}
+    : scale === 'numeric'
+      ? { reachImpulse: { type: 'number', minimum: 0, maximum: 1 } }
+      : { reachLevel: { type: 'integer', minimum: 0, maximum: 3 } };
   const vaFields = scale === 'numeric'
     ? {
         pulseV: { type: 'number', minimum: -1, maximum: 1 },
@@ -307,7 +309,9 @@ export function buildInlineObserveContract(
         aLevel: { type: 'integer', minimum: -3, maximum: 3 },
       };
   const vaNames = scale === 'numeric' ? ['pulseV', 'pulseA'] as const : ['vLevel', 'aLevel'] as const;
-  const required = ['innerVoice', reachFieldName, ...vaNames] as const;
+  const required = includeReach
+    ? (['innerVoice', reachFieldName, ...vaNames] as const)
+    : (['innerVoice', ...vaNames] as const);
   const schema = {
     type: 'object',
     additionalProperties: false,
@@ -323,14 +327,14 @@ export function buildInlineObserveContract(
     : kind === 'proactive'
     ? '我刚主动向伴侣发了一段话，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。'
     : kind === 'group'
-    ? '我刚结束一轮群聊发言，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。群聊里对群友的提问不算想找伴侣说话，reachLevel 记 0。'
+    ? '我刚结束一轮群聊发言，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。'
     : '我刚结束一轮对话，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。';
   const instruction = [
     opening,
     'innerVoice 是我此刻第一人称的简短真实感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
     HONEST_FEELING_GUIDE,
-    replyExpectationInstruction,
-    scale === 'numeric' ? REACH_NUMERIC_GUIDE : REACH_LEVEL_GUIDE,
+    ...(kind === 'chat' || kind === 'proactive' ? [replyExpectationInstruction] : []),
+    ...(includeReach ? [scale === 'numeric' ? REACH_NUMERIC_GUIDE : REACH_LEVEL_GUIDE] : []),
     scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE,
     `只输出 ${required.join('、')} 这 ${required.length} 个字段。`,
   ].join('\n');

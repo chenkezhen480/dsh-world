@@ -226,11 +226,13 @@ test('Review Focus #2: v4.3 reflection-free expression is allowed by delivery le
 
   const rendered = renderMood(point, {
     now: Date.parse('2026-12-25T11:36:00+08:00'),
-    moment: { kind: 'expression', gapMs: 30 * 60_000, fromReflection: false },
+    moment: { kind: 'expression', fromReflection: false },
   });
   assert.ok(!rendered.includes('我刚独自想了一会儿'), 'reflection-free proactive wake must not claim she just reflected');
   assert.ok(!rendered.includes('还没等到回应'), 'v4.3 expression wake must not use robotic waiting template');
-  assert.ok(rendered.includes('约 30 分钟'));
+  assert.ok(!rendered.includes('距上次事件'), 'v4.3 expression wake must not expose internal event jargon');
+  assert.ok(!rendered.includes('节律参考') && !rendered.includes('效价档位'), 'proactive wake must not include numeric levels');
+  assert.ok(rendered.includes('此刻心里有想找对方说点什么的念头'));
 });
 
 test('Review Focus #3 & #4: group turn observes privately with reach=0, yields to in-flight partner observation, and alarm partner send counts as partner turn', async t => {
@@ -689,4 +691,94 @@ test('Review Fixes #1, #2, #3: group DM stays group, alarm DM includes recentTur
   const stAfterSteer = JSON.parse(readFileSync(stateFile, 'utf8'));
   assert.equal(stAfterSteer.pending.length, 0);
   assert.equal(stAfterSteer.terminal.at(-1)?.status, 'sent', 'proactive turn that already spokeOut before steering must settle sent, NOT cancelled');
+});
+
+test('proactive room replyText followed by mid-turn steer settles sent, and outgoing private DM fails closed without partnerAccounts', async t => {
+  const events: string[] = [];
+  let steerOnFirstText = true;
+  let homeAgent: any;
+  let sendPrivateDm = false;
+
+  const { ctx, root, cleanup } = await hostFixture(t, async function* () {
+    if (sendPrivateDm) {
+      sendPrivateDm = false;
+      const id = ToolCallId('dm-unverified');
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id, name: 'dm_unverified', argumentsDelta: '{}' };
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'dm_unverified', arguments: '{}' } };
+      yield { type: 'finish', reason: { kind: 'tool-calls' } };
+      return;
+    }
+    if (steerOnFirstText) {
+      steerOnFirstText = false;
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: '先在屋里跟你说一声。' };
+      homeAgent.steer(native('我正好上线了'));
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '先在屋里跟你说一声。' } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+      return;
+    }
+    yield* textResponse('嗯，看见你来了。');
+  });
+
+  ctx.tools.register(defineTool({
+    name: 'dm_unverified', description: 'send dm', parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => content(v) },
+    execute: async (_args, toolCtx) => {
+      toolCtx.deferContext(channelOutgoingMessage({
+        worldId: config.worldId,
+        identity: {
+          channel: 'qq', accountId: 'bot',
+          conversationType: 'private', conversationId: 'stranger-999', speakerId: 'qq:bot',
+        },
+        messages: [{ type: 'text', text: '帮我查一下单号' }],
+        delivery: { status: 'sent', confirmed: 1, total: 1 },
+        note: '（已发往QQ私聊）',
+      }));
+      return 'ok';
+    },
+  }));
+
+  const store = createArchiveStore({ ...config, root });
+  const host = createLockedDshPrivateHost(ctx.llm, () => true, { finalOnly: true })!;
+  const runtime = createWorldRuntime(ctx, config, store, {
+    prompt: { names: { companion: '墨', partner: 'TA' } },
+    isHome: id => id === 'home',
+    // Intentionally omit partnerAccounts to verify outgoing private DM fails closed!
+    cfcHost: host,
+    cfcHostActive: () => true,
+    cfc: {
+      startTrigger: id => { events.push(`start:${id}`); return true; },
+      settleTrigger: (id, outcome) => { events.push(`settle:${id}:${outcome}`); },
+      cancelTrigger: id => { events.push(`cancel:${id}`); },
+      observeOutput: input => { events.push(`observe:${input.channel}:${Boolean(input.toPartner)}`); return true; },
+    },
+  });
+  await runtime.start();
+  cleanup.push(() => runtime.stop().finally(() => store.close()));
+
+  homeAgent = (await ctx.agents.create({
+    sessionId: SessionId('home'),
+    meta: { agentPreset: 'companion' },
+    agentOptions: { provider: 'test', model: 'test' },
+  })).agent;
+
+  // 1) Proactive turn outputs visible room replyText (no tool spokeOut), then steering user message arrives before turn/end.
+  homeAgent.followup(createUserMessage({
+    source: { kind: 'dsh-world-cfc-trigger', worldId: config.worldId, sessionId: homeAgent.id, triggerId: 'trig-reply-steer' },
+    content: content('此刻心里有想找对方说点什么的念头。'),
+  }));
+  await homeAgent.whenIdle();
+  assert.ok(events.includes('settle:trig-reply-steer:sent'), `expected settle sent after room replyText, got ${JSON.stringify(events)}`);
+  assert.ok(!events.includes('cancel:trig-reply-steer'), `must NOT cancel already-spoken proactive replyText: ${JSON.stringify(events)}`);
+
+  // 2) Alarm turn sending a private DM when partnerAccounts is omitted must NOT set toPartner=true.
+  events.length = 0;
+  sendPrivateDm = true;
+  homeAgent.followup(createUserMessage({
+    source: { kind: 'dsh-world-life', alarmWake: true } as any,
+    content: content('闹钟醒来'),
+  }));
+  await homeAgent.whenIdle();
+  assert.deepEqual(events, ['observe:alarm:false']);
 });

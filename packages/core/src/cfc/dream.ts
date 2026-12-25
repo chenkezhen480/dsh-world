@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
-import { adapterNorm } from './dreamAdapter.ts';
+import { adapterDimFor, adapterNorm } from './dreamAdapter.ts';
 import {
   factoryEngineId,
   factoryWeights,
@@ -59,6 +59,7 @@ export interface DreamStatus {
   stageLabel: '出厂基线' | '轻微演化' | '明显个性';
   canRollback: boolean;
   canReset: boolean;
+  adapterDim?: number;
   lastTrainedNight?: string;
 }
 
@@ -299,10 +300,16 @@ export function createCfcDream(options: Options) {
       const nowMs = Date.parse(localIso);
       const activeExps = pruneExperiences(state.experiences, nowMs).filter(exp => exp.origin.anchor.h?.length === baseHiddenDim);
       const compatPending = state.pending.filter(item => item.origin.anchor.h?.length === baseHiddenDim);
+      const hasStaleDim = compatPending.length !== state.pending.length || activeExps.length !== (state.experiences?.length ?? 0);
       const latestExpKey = activeExps.at(-1)?.key;
       const hasNewExperience = Boolean(latestExpKey && latestExpKey !== state.lastTrainedExperienceKey);
       const hasPending = compatPending.length > 0;
-      if (!hasNewExperience && !hasPending) return 'skip';
+      if (!hasNewExperience && !hasPending) {
+        if (hasStaleDim) {
+          try { options.save({ ...state, pending: compatPending, experiences: activeExps }); } catch { /* ignore when checkpoint absent */ }
+        }
+        return 'skip';
+      }
 
       const ownerWork = new AbortController();
       work = ownerWork;
@@ -323,7 +330,7 @@ export function createCfcDream(options: Options) {
       const examples = [...expExamples, ...pendingExamples];
 
       const rotateRejected = (cur: DreamState) => {
-        const rest = cur.pending.filter(item => !selectedPendingKeys.has(item.key));
+        const rest = cur.pending.filter(item => !selectedPendingKeys.has(item.key) && item.origin.anchor.h?.length === baseHiddenDim);
         const requeued: Queued[] = [];
         const newlyQuarantined: Queued[] = [];
         for (const item of cur.pending) {
@@ -342,7 +349,7 @@ export function createCfcDream(options: Options) {
 
       running = (async () => {
         try {
-          options.save({ ...state, attemptedNight: nightId, experiences: activeExps });
+          options.save({ ...state, attemptedNight: nightId, pending: compatPending, experiences: activeExps });
           const activeDelta = resolveAdapterDelta(state.active, options.weightsDir);
           const candidate = await (options.train ?? trainDream)({
             active: state.active?.biases,
@@ -365,8 +372,8 @@ export function createCfcDream(options: Options) {
             ...next,
             active: candidate,
             snapshots: [...next.snapshots, next.active].slice(-7),
-            pending: next.pending.filter(item => !selectedPendingKeys.has(item.key)),
-            experiences: pruneExperiences(next.experiences, nowMs),
+            pending: next.pending.filter(item => !selectedPendingKeys.has(item.key) && item.origin.anchor.h?.length === baseHiddenDim),
+            experiences: pruneExperiences(next.experiences, nowMs).filter(exp => exp.origin.anchor.h?.length === baseHiddenDim),
             ...(latestExpKey ? { lastTrainedExperienceKey: latestExpKey } : {}),
           });
           return 'published';
@@ -414,7 +421,10 @@ export function createCfcDream(options: Options) {
     status(nowIso?: string): DreamStatus {
       const state = read();
       const refMs = nowIso && Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now();
-      const exps = pruneExperiences(state.experiences, refMs);
+      let base: ReturnType<typeof factoryWeights> | undefined;
+      try { base = factoryWeights(options.weightsDir); } catch { /* weights not installed yet */ }
+      const pruned = pruneExperiences(state.experiences, refMs);
+      const exps = base ? pruned.filter(exp => exp.origin.anchor.h?.length === base.hidden_dim) : pruned;
       const delta = resolveAdapterDelta(state.active, options.weightsDir);
       const divergenceNorm = Math.round(adapterNorm(delta) * 1000) / 1000;
       const stageLabel: DreamStatus['stageLabel'] = divergenceNorm === 0 ? '出厂基线'
@@ -427,6 +437,7 @@ export function createCfcDream(options: Options) {
         stageLabel,
         canRollback: state.snapshots.length > 0,
         canReset: Boolean(state.active || exps.length > 0 || state.pending.length > 0),
+        ...(base ? { adapterDim: adapterDimFor(base) } : {}),
         ...(state.attemptedNight ? { lastTrainedNight: state.attemptedNight } : {}),
       };
     },

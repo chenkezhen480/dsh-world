@@ -990,9 +990,11 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
         post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
       }
+      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.3.0'
+      var adapterDim = Number((cfc.dream && cfc.dream.adapterDim) || 196)
       function resetDream() {
         setConfirmResetDream(false); setBusy(true); setDreamMsg('')
-        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 v4.2.0 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
+        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 ' + weightsRev + ' 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
         var rcVal = Number(rc), exVal = Number(ex)
@@ -1007,7 +1009,7 @@ function worldConsole(react, worldId, createExtension) {
         }, function (e) { setBusy(false); setThrMsg('保存失败：' + (e.message || e)) })
       }
       var scorerLabel = '家会话大模型'
-      var engineLabel = 'VA-CfC v4.2'
+      var engineLabel = 'VA-CfC ' + weightsRev
       var legacyVectorNote = cfc.backend && cfc.backend.legacyVectorRemoved
         ? '插件已移除内置的向量评分，当前改用家会话大模型评分（不会改动你自己本地的向量服务或模型）。'
         : ''
@@ -1047,7 +1049,7 @@ function worldConsole(react, worldId, createExtension) {
         h(MoodTrail, { cfc: cfc, zone: props.zone }),
         h(Card, { title: '情绪动力学权重（无需 Python）' },
           KV([['共享目录', env.sharedDir || '—'], ['当前状态', cfcStatusText(cfc)]]),
-          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
+          h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '仅需下载 VA-CfC ' + weightsRev + ' 动力学权重与夜训回放基线，不安装 Python、PyTorch 或内置向量模型。'),
           installing && pct != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: pct + '%' } })) : null,
           env.status === 'failed' && env.error ? h('div', { className: 'dw-bad', style: { marginTop: 6 } }, env.error) : null,
           h('div', { className: 'dw-setting' },
@@ -1065,16 +1067,16 @@ function worldConsole(react, worldId, createExtension) {
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmUninstall(false) } }, '取消')))
             : null),
         h(Card, { title: '思考与表达阈值（0.05 – 0.95，默认 0.45）' },
-          h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。追问和分享共用一个表达阈值，达到阈值后仍可保持沉默。'),
+          h('div', { className: 'dw-muted' }, '每次自主思考会调用家会话模型 1 至 3 次，可查阅获准的私聊记录。所有主动开口共用一个表达阈值（调低可让她在等待斜坡上更早开口），达到阈值后仍可保持沉默。'),
           h('div', { className: 'dw-block-limits' },
             h('label', null, h('span', null, '思考与回忆阈值（仅内部唤醒）'), h('input', { type: 'text', value: rc, disabled: busy, onChange: function (e) { setRc(e.target.value) } })),
-            h('label', null, h('span', null, '表达阈值（追问与分享）'), h('input', { type: 'text', value: ex, disabled: busy, onChange: function (e) { setEx(e.target.value) } }))),
+            h('label', null, h('span', null, '表达阈值（主动开口）'), h('input', { type: 'text', value: ex, disabled: busy, onChange: function (e) { setEx(e.target.value) } }))),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { saveThresholds(false) } }, '保存阈值'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { saveThresholds(true) } }, '恢复默认')),
           h(Status, { msg: thrMsg })),
         cfc.dream && cfc.dream.active ? h(Card, { title: '本地心境曲线演化' },
-          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 149 个本地参数（冻结 v4.2.0 出厂底座，不额外消耗模型额度）。'),
+          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 ' + adapterDim + ' 个本地参数（冻结 ' + weightsRev + ' 出厂底座，不额外消耗模型额度）。'),
           h('div', { className: 'dw-row', style: { marginTop: 8 } },
             h('span', { className: 'dw-k' }, '当前阶段'),
             h('span', null, (cfc.dream.stageLabel || '出厂基线')
@@ -1083,11 +1085,11 @@ function worldConsole(react, worldId, createExtension) {
           h('div', { className: 'dw-setting', style: { marginTop: 8, gap: 8 } },
             h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canRollback, onClick: rollbackDream }, '回滚上一版'),
             !confirmResetDream
-              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 v4.2.0')
+              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 ' + weightsRev)
               : h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } },
                   h('button', { className: 'dw-btn primary', disabled: busy, onClick: resetDream }, '确认重置'),
                   h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmResetDream(false) } }, '取消'))),
-          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 149 参数本地补丁与近 14 天体验缓冲池，恢复出厂 v4.2.0 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
+          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 ' + adapterDim + ' 参数本地补丁与近 14 天体验缓冲池，恢复出厂 ' + weightsRev + ' 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
           h(Status, { msg: dreamMsg })) : null)
     }
     function Health(props) {

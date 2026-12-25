@@ -22,8 +22,8 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
   assert.equal(cfc.moodNotice('alarm'), undefined);
   assert.equal(cfc.moodNotice('chat'), undefined);
   assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00', pulse_v: -0.9, pulse_a: 0.7 }));
-  assert.match(cfc.moodNotice('alarm').text, /【醒来节律参考】/);
-  assert.doesNotMatch(cfc.moodNotice('alarm').text, /【此刻心境】/);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
+  assert.equal(cfc.moodNotice('chat'), undefined);
   const original = JSON.parse(readFileSync(stateFile)).checkpoint.anchor;
   now = new Date('2026-12-14T07:04:00Z');
   cfc.stop();
@@ -59,7 +59,7 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   let sends = 0;
   const cfc = createWorldCfc({ worldId: 'w', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
     now: () => new Date('2026-12-14T07:25:00Z'), alarm: () => ({}), dreamIdle: () => true,
-    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /约 25 分钟/); resolveTrigger(id); return true; } }),
+    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue(id, prompt) { sends++; assert.match(prompt, /此刻心里有想找对方说点什么的念头/); assert.doesNotMatch(prompt, /节律参考|效价档位|距上次事件|还没等到回应/); resolveTrigger(id); return true; } }),
     inlineScorer: createInlineAffectScorer(),
     fault: code => assert.fail(code),
   });

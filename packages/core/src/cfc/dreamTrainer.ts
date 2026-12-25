@@ -234,6 +234,7 @@ interface AnchorSample extends ProbeFeature {
 
 function buildAnchorDistillSamples(base: VACfCWeightsV3, rows: Row[]): AnchorSample[] {
   const train = rows.filter(r => r.split_hint === 'train');
+  // replay_v4_3.jsonl ships held-out val trajectories; distillation anchors against frozen factory outputs (not labels).
   const source = train.length ? train : rows;
   const picked = source.filter((_, i) => i % Math.max(1, Math.floor(source.length / 24)) === 0);
   const all: AnchorSample[] = [];

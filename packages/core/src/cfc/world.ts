@@ -21,7 +21,6 @@ import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
-const CHAT_INERTIA_MIN_GAP_MS = 2 * 3_600_000;
 interface RoomWake {
   homeSessionId: string;
   allow(atDispatch: boolean): boolean;
@@ -142,7 +141,6 @@ export function createWorldCfc(options: Options) {
     const pendingSentTriggers = new Map<string, () => void>();
     let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
-    let lastCrossGapNoticedEventTs: string | undefined;
     const pendingAcks = new Map<string, DeliveryAck>();
     let awaitingProof: ReturnType<ReturnType<typeof createCfcDeliveryLedger>['recover']> = [];
     let lastProofCheck = 0;
@@ -528,8 +526,6 @@ export function createWorldCfc(options: Options) {
         const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
           lastEventTs: anchor.lastEventTs,
-          afterEvent: clock.snapshot().afterEvent,
-          includeRhythm: options.moodPrompt,
         }), call);
         if (!current() || !room.allowed()) return;
         const recordedAt = currentTime().toISOString();
@@ -595,7 +591,6 @@ export function createWorldCfc(options: Options) {
       const binding = { homeSessionId: room.homeSessionId, conversationId: room.homeSessionId, turnId: randomUUID() };
       const attempt = ledger.claim(point, binding, signal);
       if (!attempt) return false;
-      const referenceAtClaim = clock.snapshot().afterEvent;
       active.set(attempt.triggerId, { attempt, room });
       reservations.set(attempt.turnId, attempt.id);
       // Defer model admission until the clock has returned and recorded its considered point.
@@ -605,13 +600,9 @@ export function createWorldCfc(options: Options) {
           let moment: Moment;
           if (attempt.origin.action === 'expression') {
             const fromReflection = Boolean(attempt.origin.reflection_ts);
-            const lastTs = attempt.originAnchor?.lastEventTs;
-            const gapMs = lastTs ? Math.max(0, Date.parse(attempt.origin.ts) - Date.parse(lastTs)) : undefined;
             moment = {
               kind: 'expression',
               excerpt: clue ? options.reflection?.()?.excerpt(clue) : undefined,
-              waitingSince: waitingSince ? Date.parse(waitingSince) : undefined,
-              ...(gapMs !== undefined ? { gapMs } : {}),
               fromReflection,
             };
           } else if (attempt.origin.action === 'recall') {
@@ -624,9 +615,6 @@ export function createWorldCfc(options: Options) {
           const prompt = [pending?.text, renderMood(attempt.origin, {
             now: Date.parse(attempt.origin.ts),
             moment,
-            afterEvent: referenceAtClaim,
-            calibration: inlineScorer?.calibration,
-            includeRhythm: options.moodPrompt,
           })].filter(Boolean).join('\n\n');
           if (ledger.stillCurrent(attempt.id, signal) && room.enqueue(attempt.triggerId, prompt)) {
             if (pending) triggerThoughts.set(attempt.triggerId, pending.createdAts);
@@ -751,9 +739,6 @@ export function createWorldCfc(options: Options) {
     };
     return { engine, clock, ledger, owner, apply, startTrigger, settleTrigger, cancelTrigger, flushPendingSentTriggers, dream,
       pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived,
-      calibration: inlineScorer?.calibration,
-      lastCrossGapNoticed: () => lastCrossGapNoticedEventTs,
-      markCrossGapNoticed: (ts: string) => { lastCrossGapNoticedEventTs = ts; },
       interrupt: () => { thinking?.abort(); observing?.abort(); observingPriority = undefined; } };
   }
 
@@ -781,49 +766,17 @@ export function createWorldCfc(options: Options) {
       catch { options.fault('event'); }
       return false;
     },
-    moodNotice(kind: 'chat' | 'alarm') {
+    moodNotice(_kind: 'chat' | 'alarm'): { text: string; consume?: () => void } | undefined {
       if (!run || options.observeOnly) return;
       try {
         const pending = run.pendingThoughtBlock();
-        const nowMs = Date.parse(now());
-        let crossGap: { text: string; eventTs: string } | undefined;
-        if (kind === 'chat' && options.moodPrompt) {
-          const lastEventTs = run.ledger.loadCheckpoint()?.anchor.lastEventTs;
-          const gapMs = lastEventTs ? nowMs - Date.parse(lastEventTs) : NaN;
-          if (lastEventTs && lastEventTs !== run.lastCrossGapNoticed() && Number.isFinite(gapMs) && gapMs >= CHAT_INERTIA_MIN_GAP_MS) {
-            const inertia = renderMood(run.clock.sample(), {
-              now: nowMs,
-              moment: { kind: 'chat', gapMs },
-              afterEvent: run.clock.snapshot().afterEvent,
-              calibration: run.calibration,
-              includeRhythm: true,
-            });
-            if (inertia) crossGap = { text: inertia, eventTs: lastEventTs };
-          }
-        }
-        const alarmMood = kind === 'alarm' && options.moodPrompt
-          ? renderMood(run.clock.sample(), {
-              now: nowMs,
-              moment: { kind: 'alarm' },
-              afterEvent: run.clock.snapshot().afterEvent,
-              calibration: run.calibration,
-              includeRhythm: true,
-            }) || undefined
-          : undefined;
-        const text = [pending?.text, crossGap?.text, alarmMood].filter(Boolean).join('\n\n');
-        if (!text) return;
+        if (!pending) return;
         const currentRun = run;
-        const needConsume = Boolean(pending || crossGap);
         return {
-          text,
-          ...(needConsume ? {
-            consume: () => {
-              if (pending) {
-                try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); }
-              }
-              if (crossGap) currentRun.markCrossGapNoticed(crossGap.eventTs);
-            },
-          } : {}),
+          text: pending.text,
+          consume: () => {
+            try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); }
+          },
         };
       } catch { options.fault('sample'); }
     },

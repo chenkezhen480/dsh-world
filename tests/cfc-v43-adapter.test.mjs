@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import {
   adapterDimFor,
   applyAdapterToWeights,
@@ -11,16 +11,54 @@ import {
   stepBackwardAdapter,
   stepForwardCached,
   validateAdapterDelta,
-} from '../packages/core/src/cfc/dreamAdapter.ts';
-import { dreamAdapterVersion, validDreamVersion, fitDream } from '../packages/core/src/cfc/dreamTrainer.ts';
-import { VACfCEngineV3TS } from '../packages/core/src/cfc/engine.ts';
+} from 'dsh-world-core/internal/cfc/dreamAdapter';
+import { dreamAdapterVersion, validDreamVersion, fitDream } from 'dsh-world-core/internal/cfc/dreamTrainer';
+import { isV43Weights, VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
+import { tryResolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 
-const V43_DIR = join('C:', 'projects', 'VA-CFC');
-const V43_WEIGHTS_PATH = join(V43_DIR, 'v4_3', 'weights', 'va_cfc_v4_3_weights.json');
+const vaCfcRoot = [resolve('..', 'va-cfc'), resolve('..', 'VA-CFC')].find(d => existsSync(resolve(d, 'v4_3', 'adapter.py')));
+
+function resolveV43Assets() {
+  const fromSdk = tryResolveCfcWeightFile('engine');
+  if (fromSdk) {
+    try {
+      const parsed = JSON.parse(readFileSync(fromSdk, 'utf8'));
+      if (isV43Weights(parsed)) {
+        const replay = tryResolveCfcWeightFile('replay');
+        return { enginePath: fromSdk, weights: parsed, hasReplay: Boolean(replay), weightsDir: undefined };
+      }
+    } catch { /* fall through */ }
+  }
+  if (vaCfcRoot) {
+    const sibling = resolve(vaCfcRoot, 'v4_3', 'weights', 'va_cfc_v4_3_weights.json');
+    if (existsSync(sibling)) {
+      const parsed = JSON.parse(readFileSync(sibling, 'utf8'));
+      if (isV43Weights(parsed)) {
+        const replay = tryResolveCfcWeightFile('replay', vaCfcRoot);
+        return { enginePath: sibling, weights: parsed, hasReplay: Boolean(replay), weightsDir: vaCfcRoot };
+      }
+    }
+  }
+  return undefined;
+}
+
+function tryRunPython(args) {
+  for (const bin of process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python']) {
+    try {
+      return execFileSync(bin, args, { encoding: 'utf8' });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') continue;
+      throw err;
+    }
+  }
+  return undefined;
+}
 
 describe('VA-CfC v4.3 dynamic local adapter (cfc-adapter-v3) cross-language parity & compatibility', () => {
-  it('derives dynamic spec from v4.3 weights and matches Python forward & analytic gradients within 1e-6', () => {
-    const base = JSON.parse(readFileSync(V43_WEIGHTS_PATH, 'utf8'));
+  it('derives dynamic spec from v4.3 weights and matches Python forward & analytic gradients within 1e-6', (t) => {
+    const found = resolveV43Assets();
+    if (!found) { t.skip('VA-CfC v4.3 weights not present'); return; }
+    const { enginePath, weights: base } = found;
     const spec = buildAdapterSpec(base);
     const dim = adapterDimFor(base);
     assert.equal(dim, spec.reduce((s, x) => s + x.size, 0));
@@ -58,19 +96,22 @@ describe('VA-CfC v4.3 dynamic local adapter (cfc-adapter-v3) cross-language pari
       duRefl: (fwd.uRefl - target.reflection) * fwd.uRefl * (1 - fwd.uRefl),
     }, grad, spec);
 
+    if (!vaCfcRoot) return;
     const pyCode = `
 import json, sys
-sys.path.insert(0, r'C:\\projects\\VA-CFC')
+sys.path.insert(0, sys.argv[1])
 from v4_3.adapter import apply_adapter_to_weights, build_probe_feature, step_forward_cached, step_backward_adapter
-base = json.load(open(r'${V43_WEIGHTS_PATH.replace(/\\/g, '\\\\')}', encoding='utf8'))
-arg = json.loads(sys.argv[1])
+base = json.load(open(sys.argv[2], encoding='utf8'))
+arg = json.loads(sys.argv[3])
 eff = apply_adapter_to_weights(base, arg['delta'])
 pf = build_probe_feature(arg['ts'], arg['anchor'], hidden_dim=base['hidden_dim'])
 cache = step_forward_cached(eff, pf)
 g = step_backward_adapter(eff, pf, cache, arg['target'], weight=1.0)
 print(json.dumps({'out': cache['out'], 'grad': g}))
 `;
-    const py = JSON.parse(execFileSync('python', ['-c', pyCode, JSON.stringify({ delta, ts, anchor, target })], { encoding: 'utf8' }));
+    const pyRaw = tryRunPython(['-c', pyCode, vaCfcRoot, enginePath, JSON.stringify({ delta, ts, anchor, target })]);
+    if (pyRaw === undefined) return;
+    const py = JSON.parse(pyRaw);
     assert.ok(Math.abs(fwd.v - py.out[0]) < 1e-6);
     assert.ok(Math.abs(fwd.a - py.out[1]) < 1e-6);
     assert.ok(Math.abs(fwd.uExpr - py.out[2]) < 1e-6);
@@ -80,16 +121,20 @@ print(json.dumps({'out': cache['out'], 'grad': g}))
     assert.ok(maxDiff < 1e-6, `TS vs Python adapter grad maxDiff=${maxDiff}`);
   });
 
-  it('trains and validates cfc-adapter-v3 via fitDream on v4.3 weights and rejects stale v2 version', () => {
-    const base = JSON.parse(readFileSync(V43_WEIGHTS_PATH, 'utf8'));
+  it('trains and validates cfc-adapter-v3 via fitDream on v4.3 weights and rejects stale v2 version', (t) => {
+    const found = resolveV43Assets();
+    if (!found) { t.skip('VA-CfC v4.3 weights not present'); return; }
+    const { enginePath, weights: base, hasReplay, weightsDir } = found;
+    const resolvedDir = weightsDir ?? dirname(enginePath);
     const dim = adapterDimFor(base);
     const v3Ver = dreamAdapterVersion(new Array(dim).fill(0.01), undefined, 1, base);
     assert.ok(v3Ver.id.startsWith('cfc-adapter-v3:'));
-    assert.equal(validDreamVersion(v3Ver, V43_DIR), true);
+    assert.equal(validDreamVersion(v3Ver, resolvedDir), true);
     // Old 149-dim v2 version must be cleanly rejected under v4.3 weights
     const staleV2 = { id: 'cfc-adapter-v2:deadbeef', delta: new Array(149).fill(0.01) };
-    assert.equal(validDreamVersion(staleV2, V43_DIR), false);
+    assert.equal(validDreamVersion(staleV2, resolvedDir), false);
 
+    if (!hasReplay) return;
     const eng = new VACfCEngineV3TS(base, undefined, undefined, 'Asia/Shanghai');
     eng.onEvent({ ts: '2026-12-25T11:00:00+08:00', type: 'partner_reply', pulse_v: 0.15, pulse_a: 0.10, reach_impulse: 0.30 });
     const anchor = eng.dumpState();
@@ -98,7 +143,7 @@ print(json.dumps({'out': cache['out'], 'grad': g}))
       target: { expression: 0.85 },
       weight: 1.2,
     }));
-    const trained = fitDream({ examples, weightsDir: V43_DIR, timeZone: 'Asia/Shanghai' });
+    const trained = fitDream({ examples, ...(weightsDir ? { weightsDir } : {}), timeZone: 'Asia/Shanghai' });
     assert.ok(trained, 'fitDream must produce an accepted cfc-adapter-v3 candidate');
     assert.ok(trained.id.startsWith('cfc-adapter-v3:'));
     assert.equal(trained.delta?.length, dim);

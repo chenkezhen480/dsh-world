@@ -2,6 +2,7 @@ import { createInlineAffectScorer, type InlineScoringScale } from '../../cfc/inl
 import { moodLabelZh } from '../../cfc/mood.ts';
 import { createLockedDshPrivateHost, type CfcPrivateHost, type ReasoningPreset } from '../../cfc/privateOutput.ts';
 import { createWorldCfc, type CfcFaultSlot, type WorldCfc } from '../../cfc/world.ts';
+import { VA_CFC_WEIGHTS_REVISION } from '../../cfc/weights.ts';
 import type { Faults } from '../../faults.ts';
 import type { WorldConfig } from '../../types.ts';
 import { cfcRouteKey, type createWorldSwitch } from '../../worldSwitch.ts';
@@ -37,6 +38,7 @@ export interface CfcSnapshotView {
   backend?: {
     scorer: 'llm-inline';
     engine: 'va-cfc-v4';
+    weightsRevision: string;
     preview: boolean;
     diagnosticLog: boolean;
     calibration?: InlineScoringScale;
@@ -45,7 +47,18 @@ export interface CfcSnapshotView {
   };
   health?: Partial<Record<CfcFaultSlot, string>>;
   quarantined?: number;
-  dream?: { active: boolean; targets: number };
+  dream?: {
+    active: boolean;
+    targets: number;
+    trainedNights?: number;
+    experienceCount?: number;
+    divergenceNorm?: number;
+    stageLabel?: string;
+    canRollback?: boolean;
+    canReset?: boolean;
+    adapterDim?: number;
+    lastTrainedNight?: string;
+  };
   state?: CfcLiveStateView;
   env: CfcEnvSnapshot;
 }
@@ -444,6 +457,7 @@ export function createWorldCfcController(deps: {
         backend: {
           scorer: p.scorerType,
           engine: p.engineType,
+          weightsRevision: VA_CFC_WEIGHTS_REVISION,
           diagnosticLog: p.diagnosticLog,
           preview: deps.legacyConfig?.llm?.preview === true,
           calibration: p.calibration,
@@ -463,6 +477,7 @@ export function createWorldCfcController(deps: {
             stageLabel: st?.stageLabel ?? '出厂基线',
             canRollback: st?.canRollback ?? false,
             canReset: st?.canReset ?? false,
+            ...(st?.adapterDim ? { adapterDim: st.adapterDim } : {}),
             ...(st?.lastTrainedNight ? { lastTrainedNight: st.lastTrainedNight } : {}),
           };
         })(),

@@ -649,7 +649,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             const accounts = world?.partnerAccounts?.();
             const isPartnerOut = tracked.channel !== 'group'
               && !!outIdentity && outIdentity.conversationType === 'private'
-              && (!accounts || accounts.has(`${outIdentity.channel}:${outIdentity.conversationId}`));
+              && accounts?.has(`${outIdentity.channel}:${outIdentity.conversationId}`) === true;
             if (isPartnerOut) tracked.spokeToPartner = true;
             const outMessages = 'messages' in event.data.source && Array.isArray(event.data.source.messages)
               ? replyText(event.data.source.messages).trim()
@@ -659,7 +659,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           }
           if (tracked && event.data.source.kind === 'user') {
             if (tracked.triggerId) {
-              if (tracked.spokeOut) world?.cfc?.settleTrigger?.(tracked.triggerId, 'sent');
+              if (tracked.spokeOut || tracked.replyText) world?.cfc?.settleTrigger?.(tracked.triggerId, 'sent');
               else world?.cfc?.cancelTrigger?.(tracked.triggerId);
             }
             if (!world) {

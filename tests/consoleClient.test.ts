@@ -1216,7 +1216,7 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
   }));
   assert.match(tabText, /开启 VA-CfC/);
   assert.doesNotMatch(tabText, /追问阈值/);
-  assert.match(tabText, /表达阈值（追问与分享）/);
+  assert.match(tabText, /表达阈值（主动开口）/);
   assert.match(tabText, /回忆阈值/);
   assert.match(tabText, /表达阈值/);
   assert.match(tabText, /卸载服务/);
@@ -2096,29 +2096,35 @@ test('VA-CfC tab shows local mood curve evolution status, hides manual rating bu
 
   const cfc = {
     enabled: true, running: true, audited: true, available: true, recallThreshold: 0.45, expressionThreshold: 0.45,
+    backend: { scorer: 'llm-inline', engine: 'va-cfc-v4', weightsRevision: 'v4.3.0', preview: false, diagnosticLog: true },
     env: { status: 'ready', sharedDir: '/shared/cfc' },
     dream: {
-      active: true, trainedNights: 12, experienceCount: 48, divergenceNorm: 0.842,
+      active: true, trainedNights: 12, experienceCount: 48, divergenceNorm: 0.842, adapterDim: 196,
       stageLabel: '明显个性', canRollback: true, canReset: true, lastTrainedNight: '2026-12-23',
     },
-    state: { moodLabel: '平静', valence: 0.1, arousal: 0.0, followupUrge: 0.2, recallUrge: 0.1, replyExpectation: 0.4, ts: '2026-12-24T10:00:00+08:00' },
+    state: { moodLabel: '平静', valence: 0.1, arousal: 0.0, followupUrge: 0.2, recallUrge: 0.1, ts: '2026-12-24T10:00:00+08:00' },
   };
   const render = () => { hookIdx = 0; return expand(react.createElement(tested.VaCfc as never, { cfc, running: true, zone: 'Asia/Shanghai', refresh: () => { refreshed++; } })); };
   const view = render();
   const renderedText = text(view);
+  assert.match(renderedText, /VA-CfC v4\.3\.0/);
+  assert.match(renderedText, /196 个本地参数/);
   assert.match(renderedText, /本地心境曲线演化/);
   assert.match(renderedText, /明显个性/);
   assert.match(renderedText, /已演化 12 晚/);
   assert.match(renderedText, /48/);
+  assert.doesNotMatch(renderedText, /v4\.2|149/);
   assert.doesNotMatch(renderedText, /受欢迎/);
   assert.doesNotMatch(renderedText, /打扰了/);
 
-  const resetTrigger = findButton(view, '重置回出厂 v4.2.0');
+  const resetTrigger = findButton(view, '重置回出厂 v4.3.0');
   assert.ok(resetTrigger, 'must render factory reset trigger');
   (resetTrigger!.props!.onClick as () => void)();
   assert.equal(posts.length, 0, 'first click only opens inline confirmation');
 
   const confirming = render();
+  assert.match(text(confirming), /196 参数本地补丁/);
+  assert.match(text(confirming), /出厂 v4\.3\.0 曲线/);
   const confirmBtn = findButton(confirming, '确认重置');
   assert.ok(confirmBtn, 'must render inline confirm button');
   (confirmBtn!.props!.onClick as () => void)();
