@@ -21,6 +21,7 @@ export interface ReflectionRoom {
   model: string;
   sessionId?: string;
   identity(): string;
+  lifeContext?(): string | undefined;
   memory: Pick<MemoryService, 'find' | 'read'> & Partial<Pick<MemoryService, 'catalogs'>>;
   excerpt(ref: string): string | undefined;
   allowed(): boolean;

@@ -28,7 +28,8 @@ import { directPartnerInput, roomTurnMessage } from './life/partner.ts';
 import { createPhotoStore, type PhotoStore } from './life/photos.ts';
 import { formatReviewConversations, parseChannelKey } from './life/reviewConversations.ts';
 import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
-import type { LifeOptions } from './life/types.ts';
+import { observationText } from './cfc/inlineScorer.ts';
+import type { LifeOptions, LifeState } from './life/types.ts';
 import { createMemory, type MemoryService } from './memory.ts';
 import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts';
 import { createNotes, NOTE_FILE, type Notes } from './notes.ts';
@@ -36,7 +37,7 @@ import { readPackageManifest, type ProfileContext } from './packageInstall.ts';
 import { readPersona, writePersona, type Persona } from './persona.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
-import { DEFAULT_SELF_MAX_CHARS, selfFileIn } from './self.ts';
+import { DEFAULT_SELF_MAX_CHARS, readSelfText, selfFileIn } from './self.ts';
 import { createWorldCfcController, resolveCfcBackend } from './senses/cfc/controller.ts';
 import { sharedCfcDir, sharedCfcPaths } from './senses/cfc/env.ts';
 import { createCfcInstaller, type CfcInstaller } from './senses/cfc/installer.ts';
@@ -51,6 +52,38 @@ import { addWorldEntry } from './worldAdd.ts';
 import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, worldNames, type WorldNames } from './worldPrompt.ts';
 import { validWorldId, worldListRoute, worldPath, type SelectedWorldStore } from './worldRoutes.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
+
+export function buildIdentityText(names: WorldNames, persona: Persona, selfText = ''): string {
+  const parts = [
+    `我是${names.companion}，我的伴侣是${names.partner}。`,
+    ...[persona.我是谁, persona.性格, persona.愿景].map(v => v.trim()).filter(Boolean),
+    ...(selfText.trim() ? [selfText.trim()] : []),
+  ];
+  return [...parts.join('\n')].slice(0, 2048).join('');
+}
+
+export function formatLifeContext(state: LifeState | undefined, todayYmd: string, timeZone: string): string | undefined {
+  if (!state) return undefined;
+  const parts: string[] = [];
+  if (state.dayPlan?.day === todayYmd && Array.isArray(state.dayPlan.items)) {
+    const delivered = new Set(state.dayPlan.delivered ?? []);
+    for (const item of state.dayPlan.items) {
+      if (delivered.has(item.at)) continue;
+      const note = item.note?.trim();
+      if (!note) continue;
+      const ms = Date.parse(item.at);
+      const hm = Number.isFinite(ms) ? formatLocalTime(new Date(ms), timeZone).slice(11, 16) : '';
+      parts.push(hm ? `${hm} ${note}` : note);
+      if (parts.length >= 4) break;
+    }
+  }
+  const alarmNote = state.alarm?.note?.trim();
+  if (alarmNote && !parts.some(p => p.includes(alarmNote))) {
+    parts.push(`当前闹钟：${alarmNote}`);
+  }
+  if (!parts.length) return undefined;
+  return observationText(parts.join('；'), 180);
+}
 
 const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -653,8 +686,16 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
             begin: runtime.beginReflection,
             identity() {
               const persona = readPersona(personaFile);
-              const { companion, partner } = names();
-              return [`我是${companion}，我的伴侣是${partner}。`, persona.我是谁, persona.性格, persona.愿景].join('\n').slice(0, 2048);
+              let selfText = '';
+              try { selfText = readSelfText(selfFile); } catch { /* non-fatal self read */ }
+              return buildIdentityText(names(), persona, selfText);
+            },
+            lifeContext() {
+              if (!lifeStore) return undefined;
+              try {
+                const today = formatLocalTime(new Date(), config.timeZone).slice(0, 10);
+                return formatLifeContext(lifeStore.read(), today, config.timeZone);
+              } catch { return undefined; }
             },
             spent: runtime.cfcReflectionSpent,
             excerpt: privateMemoryReader(store.memory, homeId, id => archiveSession(id) && store.channelType(id) !== 'group', partnerAccounts, { diaryDir: options.diaryDir, wikiDir }),

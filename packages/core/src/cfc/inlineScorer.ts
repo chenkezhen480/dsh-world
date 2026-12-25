@@ -123,25 +123,43 @@ export function parsePulseFromFields(
   return { pulse: { pulse_v: 0, pulse_a: 0 }, degraded: true };
 }
 
+export type ObserveTurnKind = 'chat' | 'alarm' | 'proactive' | 'group';
+export type ObserveChannel = 'partner' | 'proactive' | 'alarm' | 'group';
+
+export function parseReachFromFields(
+  rec: Record<string, unknown>,
+  scale: InlineScoringScale = 'levels',
+  cal: AffectCalibration = DEFAULT_V4_CALIBRATION,
+): { reachImpulse: number; expectReply: number; expectsReply: boolean; degraded: boolean } {
+  if (scale === 'numeric') {
+    const raw = isFiniteInRange(rec.reachImpulse, 0, 1) ? rec.reachImpulse
+      : isFiniteInRange(rec.expectReply, 0, 1) ? rec.expectReply : undefined;
+    if (raw !== undefined) {
+      const val = round4(raw);
+      return { reachImpulse: val, expectReply: val, expectsReply: val >= 0.35, degraded: false };
+    }
+  } else {
+    const lvl = isIntInRange(rec.reachLevel, 0, 3) ? rec.reachLevel
+      : isIntInRange(rec.expectLevel, 0, 3) ? rec.expectLevel : undefined;
+    if (lvl !== undefined) {
+      const val = mapShareLevel4(lvl, cal.expectLevels);
+      return { reachImpulse: val, expectReply: val, expectsReply: val >= 0.35, degraded: false };
+    }
+  }
+  if (typeof rec.expectsReply === 'boolean') {
+    const val = rec.expectsReply ? cal.expectLevels[2] : 0;
+    return { reachImpulse: val, expectReply: val, expectsReply: rec.expectsReply, degraded: false };
+  }
+  return { reachImpulse: 0, expectReply: 0, expectsReply: false, degraded: true };
+}
+
 export function parseExpectFromFields(
   rec: Record<string, unknown>,
   scale: InlineScoringScale = 'levels',
   cal: AffectCalibration = DEFAULT_V4_CALIBRATION,
 ): { expectReply: number; expectsReply: boolean; degraded: boolean } {
-  if (scale === 'numeric') {
-    if (isFiniteInRange(rec.expectReply, 0, 1)) {
-      const val = round4(rec.expectReply);
-      return { expectReply: val, expectsReply: val >= 0.35, degraded: false };
-    }
-  } else if (isIntInRange(rec.expectLevel, 0, 3)) {
-    const val = mapShareLevel4(rec.expectLevel, cal.expectLevels);
-    return { expectReply: val, expectsReply: val >= 0.35, degraded: false };
-  }
-  if (typeof rec.expectsReply === 'boolean') {
-    const val = rec.expectsReply ? cal.expectLevels[2] : 0;
-    return { expectReply: val, expectsReply: rec.expectsReply, degraded: false };
-  }
-  return { expectReply: 0, expectsReply: false, degraded: true };
+  const { expectReply, expectsReply, degraded } = parseReachFromFields(rec, scale, cal);
+  return { expectReply, expectsReply, degraded };
 }
 
 export function parseClueToneFromFields(
@@ -160,30 +178,36 @@ export function parseClueToneFromFields(
 }
 
 const LEVEL_ANCHOR_GUIDE = [
-  '情绪增量档位定义（仅评估本轮事件带来的增量脉冲，不叠加之前已有的心情，不被礼貌用词误导）：',
-  '- vLevel（效价变化，整数 -3 到 +3）：-3 强烈失落/委屈/刺痛，-2 明显低落/烦闷/担心，-1 轻微不快/遗憾，0 平常/日常事务，+1 轻微暖意/轻松，+2 明显开心/安心/感动，+3 强烈欣喜/深切慰藉。',
-  '- aLevel（唤醒变化，整数 -3 到 +3）：-3 非常困倦/彻底放空，-2 沉静/松弛/慢下来，-1 略微平静，0 常态平稳，+1 略微提神/好奇，+2 明显兴奋/紧张/牵挂，+3 高度激动/焦灼。',
-  '普通日常对话或例行汇报通常为 0 或 ±1；只有在真实情绪明显波动时才给 ±2 或 ±3。',
+  '情绪增量档位定义（仅评估本轮事件带来的增量脉冲，不叠加之前已有的心情，不被嘴上的客气或克制误导）：',
+  '- vLevel（效价变化，整数 -3 到 +3）：-3 强烈失落/委屈/刺痛，-2 明显低落/难过/受挫/被打断，-1 轻微失落/遗憾/发紧，0 平常/纯事实/接受现状，+1 轻微暖意/小开心，+2 明显开心/安心/感动，+3 强烈欣喜/深切慰藉。',
+  '- aLevel（唤醒变化，整数 -3 到 +3）：-3 非常困倦/彻底放空，-2 沉静/松弛/慢下来，-1 略微平静，0 常态平稳，+1 略微提神/好奇/微紧，+2 明显兴奋/紧张/牵挂，+3 高度激动/焦灼。',
+  '日常寒暄多在 0 或 ±1；当发生明确的好消息、委屈、计划被打断、离别或被点破心事时，不要刻意压低档位，如实给 ±2 或 ±3。',
 ].join('\n');
 
 const NUMERIC_ANCHOR_GUIDE = [
-  '情绪增量数值定义（仅评估本轮事件带来的增量脉冲，不叠加之前已有的心情）：',
-  '- pulseV（效价变化，-1.0 到 +1.0 浮点数，日常多在 -0.25 到 +0.25 之间）。',
+  '情绪增量数值定义（仅评估本轮事件带来的增量脉冲，不叠加之前已有的心情，不被嘴上的客气或克制误导）：',
+  '- pulseV（效价变化，-1.0 到 +1.0 浮点数，日常多在 -0.25 到 +0.25 之间，明确情绪波动时如实给更高幅度）。',
   '- pulseA（唤醒变化，-1.0 到 +1.0 浮点数，负值表示平静/困倦，正值表示提神/紧张/兴奋）。',
 ].join('\n');
 
-const EXPECT_LEVEL_GUIDE = [
-  'expectLevel（整数 0 到 3）表示我刚说出去的这句话本身有多期待对方回复（仅描述这一轮，不锁定后续）：',
-  '- 0：自然收尾、道晚安、让对方先忙、纯回应，不在等回复。',
-  '- 1：随口一提或轻量分享，对方回不回都行。',
-  '- 2：明确提出问题或话题，期待对方给个回音。',
-  '- 3：紧要确认或很牵挂的约定，非常期待对方回应。',
+const REACH_LEVEL_GUIDE = [
+  'reachLevel（整数 0 到 3）表示这一瞬间我有多想找伴侣说话、分享或继续这段对话（仅描述此刻，不锁定后续）：',
+  '- 0：自然收尾、道晚安、让对方先忙、独处日常杂事或群聊发言，此时不想找伴侣说话也不在等回复。',
+  '- 1：随口一提或心里淡淡惦记，伴侣回不回都行。',
+  '- 2：话还悬着很想听伴侣回音，或刚遇到一件很想告诉伴侣的事。',
+  '- 3：紧要确认、很牵挂的约定，或心里很强烈想立刻跟伴侣说。',
 ].join('\n');
 
-const EXPECT_NUMERIC_GUIDE = [
-  'expectReply（0.0 到 1.0 浮点数）表示我刚说出去的这句话本身有多期待对方回复：',
-  '0 表示自然收尾不等回复，0.30 表示随口一提，0.65 表示明确提问等回音，1.00 表示紧要确认或强烈牵挂。',
+const REACH_NUMERIC_GUIDE = [
+  'reachImpulse（0.0 到 1.0 浮点数）表示这一瞬间我有多想找伴侣说话、分享或继续这段对话：',
+  '0 表示自然收尾/日常杂事/群聊不等回复，0.30 表示淡淡惦记，0.65 表示话还悬着等回音或很想分享，1.00 表示紧要确认或强烈想立刻倾诉。',
 ].join('\n');
+
+const HONEST_FEELING_GUIDE =
+  '分清「嘴上的克制/礼貌/认命」与「心里的真实感受」：即使我表面说「行」「没事」「别惦记」「不用抱歉」，如果这件事打断了我原本的计划、意味着离别/暂停、或者让我失望/发紧，innerVoice 和 vLevel 要如实反映内心的失落或紧绷，不要把懂事、认命或自我安慰误判成正向暖意。反过来，如果事情本身确实暖心、愉快或踏实，就如实给正值。';
+
+const EXPECT_LEVEL_GUIDE = REACH_LEVEL_GUIDE;
+const EXPECT_NUMERIC_GUIDE = REACH_NUMERIC_GUIDE;
 
 /** Fixed 5-field proactive inline contract: reply -> innerVoice -> expectLevel/expectReply -> vLevel/pulseV -> aLevel/pulseA. */
 export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', cal: AffectCalibration = DEFAULT_V4_CALIBRATION) {
@@ -266,13 +290,13 @@ export function buildInlineRoleContract(scale: InlineScoringScale = 'levels', ca
 }
 
 export function buildInlineObserveContract(
-  kind: 'chat' | 'alarm',
+  kind: ObserveTurnKind = 'chat',
   scale: InlineScoringScale = 'levels',
 ) {
-  const expectFieldName = scale === 'numeric' ? 'expectReply' as const : 'expectLevel' as const;
-  const expectFieldSchema = scale === 'numeric'
-    ? { expectReply: { type: 'number', minimum: 0, maximum: 1 } }
-    : { expectLevel: { type: 'integer', minimum: 0, maximum: 3 } };
+  const reachFieldName = scale === 'numeric' ? 'reachImpulse' as const : 'reachLevel' as const;
+  const reachFieldSchema = scale === 'numeric'
+    ? { reachImpulse: { type: 'number', minimum: 0, maximum: 1 } }
+    : { reachLevel: { type: 'integer', minimum: 0, maximum: 3 } };
   const vaFields = scale === 'numeric'
     ? {
         pulseV: { type: 'number', minimum: -1, maximum: 1 },
@@ -283,27 +307,30 @@ export function buildInlineObserveContract(
         aLevel: { type: 'integer', minimum: -3, maximum: 3 },
       };
   const vaNames = scale === 'numeric' ? ['pulseV', 'pulseA'] as const : ['vLevel', 'aLevel'] as const;
-  const required = kind === 'chat'
-    ? (['innerVoice', expectFieldName, ...vaNames] as const)
-    : (['innerVoice', ...vaNames] as const);
+  const required = ['innerVoice', reachFieldName, ...vaNames] as const;
   const schema = {
     type: 'object',
     additionalProperties: false,
     required,
     properties: {
       innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
-      ...(kind === 'chat' ? expectFieldSchema : {}),
+      ...reachFieldSchema,
       ...vaFields,
     },
   } as const;
+  const opening = kind === 'alarm'
+    ? '我刚结束一轮自己定下的闹钟或生活时刻，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。'
+    : kind === 'proactive'
+    ? '我刚主动向伴侣发了一段话，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。'
+    : kind === 'group'
+    ? '我刚结束一轮群聊发言，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。群聊里对群友的提问不算想找伴侣说话，reachLevel 记 0。'
+    : '我刚结束一轮对话，现在只用 JSON 记录此刻真实的内心感受与本轮情绪增量，不向对方说话。';
   const instruction = [
-    kind === 'chat'
-      ? '我刚结束一轮对话，现在只用 JSON 记录此刻真实感受与本轮情绪增量，不向对方说话。'
-      : '我刚结束一轮自己定下的闹钟或日程，现在只用 JSON 记录此刻真实感受与本轮情绪增量，不向对方说话。',
-    'innerVoice 是我此刻第一人称的简短感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
-    ...(kind === 'chat'
-      ? [replyExpectationInstruction, scale === 'numeric' ? EXPECT_NUMERIC_GUIDE : EXPECT_LEVEL_GUIDE]
-      : []),
+    opening,
+    'innerVoice 是我此刻第一人称的简短真实感受和缘由，最多 64 字，不写推理过程、计划或工具指令。',
+    HONEST_FEELING_GUIDE,
+    replyExpectationInstruction,
+    scale === 'numeric' ? REACH_NUMERIC_GUIDE : REACH_LEVEL_GUIDE,
     scale === 'numeric' ? NUMERIC_ANCHOR_GUIDE : LEVEL_ANCHOR_GUIDE,
     `只输出 ${required.join('、')} 这 ${required.length} 个字段。`,
   ].join('\n');
@@ -326,20 +353,27 @@ export function observationText(text: string, limit = 400) {
 }
 
 /**
- * Format 3-5 recent private turns + current turn within a strict total character cap (`maxTotalChars`, default 900)
- * so the inline LLM scorer perceives topic pivots without token bloat or tool trace leakage.
+ * Format optional today's life context + 3-5 recent private turns + current turn within a strict total character cap
+ * (`maxTotalChars`, default 1100). Group observations strictly omit private `lifeContext` and `recentTurns`.
  */
 export function buildObservePromptText(input: {
-  kind: 'chat' | 'alarm';
+  kind: ObserveTurnKind;
+  channel?: ObserveChannel;
   triggerText: string;
   replyText?: string;
+  lifeContext?: string;
   recentTurns?: readonly RecentPrivateTurn[];
   maxTurns?: number;
   maxTotalChars?: number;
 }): string {
+  const effectiveChannel: ObserveChannel = input.channel ?? (input.kind === 'chat' ? 'partner' : input.kind);
+  const isGroup = effectiveChannel === 'group';
   const maxTurns = clamp(Math.floor(input.maxTurns ?? 4), 0, 5);
-  const maxTotalChars = clamp(Math.floor(input.maxTotalChars ?? 900), 1, 2000);
-  const triggerPrefix = input.kind === 'alarm' ? '触发闹钟或日程：' : '本轮对方说：';
+  const maxTotalChars = clamp(Math.floor(input.maxTotalChars ?? 1100), 1, 2000);
+  const triggerPrefix = effectiveChannel === 'alarm' ? '触发闹钟或日程：'
+    : effectiveChannel === 'proactive' ? '触发主动唤醒：'
+    : effectiveChannel === 'group' ? '本轮群聊消息：'
+    : '本轮对方说：';
   const replyPrefix = '本轮我说：';
   const fixedOverhead = triggerPrefix.length + replyPrefix.length + 1;
   const maxCurrentEach = Math.min(240, Math.max(8, Math.floor(Math.max(0, maxTotalChars - fixedOverhead) / 2)));
@@ -348,10 +382,16 @@ export function buildObservePromptText(input: {
   if (input.replyText !== undefined) currentLines.push(replyPrefix + observationText(input.replyText, maxCurrentEach));
   const currentLen = currentLines.join('\n').length;
 
+  const lifeLine = !isGroup && input.lifeContext?.trim()
+    ? '今日生活背景（仅供参考）：' + observationText(input.lifeContext, 180)
+    : undefined;
+  const lifeCost = lifeLine ? lifeLine.length + 1 : 0;
+
   const historyHeader = '最近几轮对话（仅作上下文参考，勿重复叠加历史情绪）：';
-  let remaining = maxTotalChars - currentLen - historyHeader.length - 2;
+  let remaining = maxTotalChars - currentLen - lifeCost - historyHeader.length - 2;
   const historyLines: string[] = [];
-  if (input.kind === 'chat' && maxTurns > 0 && remaining > 16 && input.recentTurns?.length) {
+  if (!isGroup && (effectiveChannel === 'partner' || effectiveChannel === 'proactive')
+      && maxTurns > 0 && remaining > 16 && input.recentTurns?.length) {
     // A reply without its question can reverse the apparent speaker or mood.
     const slice = input.recentTurns.slice(-(maxTurns * 2));
     for (let i = slice.length - 1; i > 0; i -= 2) {
@@ -366,7 +406,11 @@ export function buildObservePromptText(input: {
     }
   }
 
-  const lines = historyLines.length ? [historyHeader, ...historyLines, ...currentLines] : currentLines;
+  const lines = [
+    ...(lifeLine && currentLen + lifeCost <= maxTotalChars ? [lifeLine] : []),
+    ...(historyLines.length ? [historyHeader, ...historyLines] : []),
+    ...currentLines,
+  ];
   const joined = lines.join('\n');
   return joined.length <= maxTotalChars ? joined : [...joined].slice(0, maxTotalChars).join('');
 }
@@ -408,9 +452,10 @@ export interface InlineAffectScorer extends AffectScorerBackend {
   readonly scale: InlineScoringScale;
   readonly calibration: Readonly<AffectCalibration>;
   readonly roleContract: ReturnType<typeof buildInlineRoleContract>;
-  observeContract(kind: 'chat' | 'alarm'): ReturnType<typeof buildInlineObserveContract>;
+  observeContract(kind?: ObserveTurnKind): ReturnType<typeof buildInlineObserveContract>;
   reflectionContract(): ReturnType<typeof buildInlineReflectionContract>;
   parsePulse(rec: Record<string, unknown>): { pulse: AffectPulse; degraded: boolean };
+  parseReach(rec: Record<string, unknown>): { reachImpulse: number; expectReply: number; expectsReply: boolean; degraded: boolean };
   parseExpect(rec: Record<string, unknown>): { expectReply: number; expectsReply: boolean; degraded: boolean };
   parseClueTone(rec: Record<string, unknown>): { clue_valence?: number; clue_urgency?: number };
 }
@@ -437,9 +482,10 @@ export function createInlineAffectScorer(options: {
     scale,
     calibration: Object.freeze({ ...cal }),
     roleContract,
-    observeContract: kind => buildInlineObserveContract(kind, scale),
+    observeContract: (kind = 'chat') => buildInlineObserveContract(kind, scale),
     reflectionContract: () => buildInlineReflectionContract(scale),
     parsePulse: rec => parsePulseFromFields(rec, scale, cal),
+    parseReach: rec => parseReachFromFields(rec, scale, cal),
     parseExpect: rec => parseExpectFromFields(rec, scale, cal),
     parseClueTone: rec => parseClueToneFromFields(rec, scale, cal),
     health: () => ({ ok: true }),
@@ -448,10 +494,14 @@ export function createInlineAffectScorer(options: {
 }
 
 export function previewContract(scorer?: InlineAffectScorer) {
-  const fields = scorer?.observeContract('alarm').schema.properties ?? {
+  const vaFields = !scorer ? {} : scorer.scale === 'numeric'
+    ? { pulseV: { type: 'number', minimum: -1, maximum: 1 }, pulseA: { type: 'number', minimum: -1, maximum: 1 } }
+    : { vLevel: { type: 'integer', minimum: -3, maximum: 3 }, aLevel: { type: 'integer', minimum: -3, maximum: 3 } };
+  const properties = {
     innerVoice: { type: 'string', minLength: 1, maxLength: 64 },
+    ...vaFields,
+    focus: { type: 'string', maxLength: 12 },
   };
-  const properties = { ...fields, focus: { type: 'string', maxLength: 12 } };
   return {
     instruction: [
       '我刚读到最新来信，还没有回复。用 JSON 记录这一瞬间我自己的感受，分清对方的经历和我的反应。',
