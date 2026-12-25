@@ -791,7 +791,7 @@ test('Review Fix #5: run48hClosedLoop is timezone-deterministic under TZ=UTC vs 
     import { factoryWeights, run48hClosedLoop } from './packages/core/src/cfc/dreamTrainer.ts';
     const w = structuredClone(factoryWeights());
     w.weights['urge_head.3.bias'][0] += 4.0;
-    w.weights['expect_head.3.bias'][0] += 4.0;
+    if (w.weights['expect_head.3.bias']) w.weights['expect_head.3.bias'][0] += 4.0;
     console.log(JSON.stringify(run48hClosedLoop(w)));
   `;
   const runInTz = tz => JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '-e', probeScript], {
@@ -801,7 +801,7 @@ test('Review Fix #5: run48hClosedLoop is timezone-deterministic under TZ=UTC vs 
   const utc = runInTz('UTC');
   const sh = runInTz('Asia/Shanghai');
   assert.deepEqual(utc, sh, `48h closed-loop counts must not shift under TZ=UTC: utc=${JSON.stringify(utc)} vs sh=${JSON.stringify(sh)}`);
-  assert.ok(utc.followups >= 1, '48h closed-loop must actually exercise awake followups even under TZ=UTC');
+  assert.ok(utc.followups + utc.expressions >= 1, '48h closed-loop must actually exercise awake proactive sends even under TZ=UTC');
 });
 
 test('Review Fix #6: fitDream enforces strict joint objective improvement and non-degrading lived loss', () => {

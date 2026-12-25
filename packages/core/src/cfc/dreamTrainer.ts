@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
-  ADAPTER_BOUNDS_V2,
-  ADAPTER_DIM,
+  adapterBoundsFor,
+  adapterDimFor,
   applyAdapterToWeights,
+  buildAdapterSpec,
   buildProbeFeature,
   legacyBiasesToDelta,
   stepBackwardAdapter,
@@ -12,7 +13,7 @@ import {
   zeroAdapter,
   type ProbeFeature,
 } from './dreamAdapter.ts';
-import { VACfCEngineV3TS, type AffectEventV3, type AffectProbeResultV3, type CfcState, type VACfCWeightsV3 } from './engine.ts';
+import { isV43Weights, VACfCEngineV3TS, type AffectEventV3, type AffectProbeResultV3, type CfcState, type VACfCWeightsV3 } from './engine.ts';
 import { loadEngineWeights, resolveCfcWeightFile } from './sdk.ts';
 
 export type DreamBiases = readonly [number, number, number, number];
@@ -69,10 +70,13 @@ export function dreamAdapterVersion(
   delta: readonly number[],
   engineWeightsId?: string,
   trainedNights?: number,
+  base?: VACfCWeightsV3,
 ): DreamVersion {
   const rounded = delta.map(x => Math.round(x * 1e6) / 1e6);
+  const prefix = base ? (isV43Weights(base) ? 'cfc-adapter-v3' : 'cfc-adapter-v2')
+    : (rounded.length === 149 ? 'cfc-adapter-v2' : 'cfc-adapter-v3');
   return {
-    id: `cfc-adapter-v2:${createHash('sha256').update(JSON.stringify(rounded)).digest('hex')}`,
+    id: `${prefix}:${createHash('sha256').update(JSON.stringify(rounded)).digest('hex')}`,
     delta: rounded,
     ...(trainedNights !== undefined ? { trainedNights } : {}),
     ...(engineWeightsId ? { engineWeightsId } : {}),
@@ -84,11 +88,17 @@ export function validDreamVersion(version: DreamVersion, weightsDir?: string, ex
   const loaded = loadEngineWeights(weightsDir);
   const currentId = expectedEngineId ?? loaded.engineWeightsId;
   if (version.engineWeightsId && version.engineWeightsId !== currentId) return false;
+  if (version.id.startsWith('cfc-adapter-v3:')) {
+    if (!isV43Weights(loaded.engine)) return false;
+    if (!validateAdapterDelta(version.delta, loaded.engine)) return false;
+    if (version.trainedNights !== undefined && (!Number.isSafeInteger(version.trainedNights) || version.trainedNights < 0)) return false;
+    return dreamAdapterVersion(version.delta, undefined, undefined, loaded.engine).id === version.id;
+  }
   if (version.id.startsWith('cfc-adapter-v2:')) {
     if (!loaded.engine.weights['expect_head.0.weight']) return false;
-    if (!validateAdapterDelta(version.delta)) return false;
+    if (!validateAdapterDelta(version.delta, loaded.engine)) return false;
     if (version.trainedNights !== undefined && (!Number.isSafeInteger(version.trainedNights) || version.trainedNights < 0)) return false;
-    return dreamAdapterVersion(version.delta).id === version.id;
+    return dreamAdapterVersion(version.delta, undefined, undefined, loaded.engine).id === version.id;
   }
   const b = version.biases;
   return Array.isArray(b) && b.length === 4 && b.every((x, i) => Number.isFinite(x) && Math.abs(x - baseBiases(weightsDir)[i]!) <= 0.075)
@@ -98,8 +108,8 @@ export function validDreamVersion(version: DreamVersion, weightsDir?: string, ex
 export function resolveAdapterDelta(version: DreamVersion | null | undefined, weightsDir?: string): number[] | undefined {
   if (!version) return undefined;
   const base = factoryWeights(weightsDir);
-  if (!base.weights['expect_head.0.weight']) return undefined;
-  if (version.delta && validateAdapterDelta(version.delta)) return [...version.delta];
+  if (!base.weights['expect_head.0.weight'] && !isV43Weights(base)) return undefined;
+  if (version.delta && validateAdapterDelta(version.delta, base)) return [...version.delta];
   if (version.biases && version.biases.length === 4) return legacyBiasesToDelta(version.biases, base);
   return undefined;
 }
@@ -224,7 +234,8 @@ interface AnchorSample extends ProbeFeature {
 
 function buildAnchorDistillSamples(base: VACfCWeightsV3, rows: Row[]): AnchorSample[] {
   const train = rows.filter(r => r.split_hint === 'train');
-  const picked = train.filter((_, i) => i % Math.max(1, Math.floor(train.length / 24)) === 0);
+  const source = train.length ? train : rows;
+  const picked = source.filter((_, i) => i % Math.max(1, Math.floor(source.length / 24)) === 0);
   const all: AnchorSample[] = [];
   for (const row of picked) {
     const eng = new VACfCEngineV3TS(base, row.sleep_window_local);
@@ -232,7 +243,7 @@ function buildAnchorDistillSamples(base: VACfCWeightsV3, rows: Row[]): AnchorSam
       if (ev.type !== 'probe') { eng.onEvent(ev); continue; }
       const anchor = eng.dumpState();
       if (!anchor.h) continue;
-      const pf = buildProbeFeature(ev.ts, anchor);
+      const pf = buildProbeFeature(ev.ts, anchor, undefined, base.hidden_dim);
       const b = stepForwardCached(base.weights, pf.feat, pf.hPrev, pf.dtHours);
       all.push({ ...pf, target: { v: b.v, a: b.a, expect: b.expect, uExpr: b.uExpr, uRefl: b.uRefl } });
     }
@@ -281,12 +292,17 @@ function fitAdapterV42(
   const anchors = buildAnchorDistillSamples(base, rows);
   if (!anchors.length) return null;
 
+  const hasExpect = Boolean(base.weights['expect_head.0.weight']);
+  const spec = buildAdapterSpec(base);
+  const dim = adapterDimFor(base);
+  const bounds = adapterBoundsFor(base);
+
   const lived = examples
     .map(ex => {
-      const pf = buildProbeFeature(ex.origin.ts, ex.origin.anchor, timeZone);
+      const pf = buildProbeFeature(ex.origin.ts, ex.origin.anchor, timeZone, base.hidden_dim);
       const exprT = ex.target.expression ?? ex.target.followup ?? ex.target.recall;
       const hasAny = ex.target.valence !== undefined || ex.target.arousal !== undefined
-        || ex.target.expect !== undefined || exprT !== undefined || ex.target.reflection !== undefined;
+        || (hasExpect && ex.target.expect !== undefined) || exprT !== undefined || ex.target.reflection !== undefined;
       if (!hasAny) return undefined;
       const wt = typeof ex.weight === 'number' && Number.isFinite(ex.weight) && ex.weight > 0 ? ex.weight : 1.0;
       return {
@@ -295,7 +311,7 @@ function fitAdapterV42(
         target: {
           v: ex.target.valence,
           a: ex.target.arousal,
-          expect: ex.target.expect,
+          expect: hasExpect ? ex.target.expect : undefined,
           uExpr: exprT,
           uRefl: ex.target.reflection,
         },
@@ -304,7 +320,7 @@ function fitAdapterV42(
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
   if (!lived.length) return null;
 
-  const start = startDelta && validateAdapterDelta(startDelta) ? [...startDelta] : zeroAdapter();
+  const start = startDelta && validateAdapterDelta(startDelta, base) ? [...startDelta] : zeroAdapter(base);
   const delta = [...start];
   const steps = 14;
   const lr = 0.015;
@@ -320,7 +336,7 @@ function fitAdapterV42(
       const f = stepForwardCached(w, smp.feat, smp.hPrev, smp.dtHours);
       anchorLoss += (f.v - smp.target.v) ** 2
         + (f.a - smp.target.a) ** 2
-        + safeBce(f.expect, smp.target.expect)
+        + (hasExpect ? safeBce(f.expect, smp.target.expect) : 0)
         + safeBce(f.uExpr, smp.target.uExpr)
         + safeBce(f.uRefl, smp.target.uRefl);
     }
@@ -333,7 +349,7 @@ function fitAdapterV42(
       let err = 0;
       if (t.v !== undefined) err += huberMse(f.v - t.v, 0.40);
       if (t.a !== undefined) err += huberMse(f.a - t.a, 0.40);
-      if (t.expect !== undefined) err += huberBce(f.expect, t.expect, 0.30);
+      if (hasExpect && t.expect !== undefined) err += huberBce(f.expect, t.expect, 0.30);
       if (t.uExpr !== undefined) err += huberBce(f.uExpr, t.uExpr, 0.30);
       if (t.uRefl !== undefined) err += huberBce(f.uRefl, t.uRefl, 0.30);
       livedLoss += err * smp.weight;
@@ -341,7 +357,7 @@ function fitAdapterV42(
     livedLoss /= lived.length;
 
     let l2Loss = 0;
-    for (let i = 0; i < ADAPTER_DIM; i++) l2Loss += candDelta[i]! * candDelta[i]!;
+    for (let i = 0; i < dim; i++) l2Loss += candDelta[i]! * candDelta[i]!;
     return {
       joint: anchorWeight * anchorLoss + livedWeight * livedLoss + l2Reg * l2Loss,
       lived: livedLoss,
@@ -350,7 +366,7 @@ function fitAdapterV42(
 
   for (let s = 0; s < steps; s++) {
     const w = applyAdapterToWeights(base, delta).weights;
-    const grad = new Float64Array(ADAPTER_DIM);
+    const grad = new Float64Array(dim);
 
     const invA = anchorWeight / anchors.length;
     for (const smp of anchors) {
@@ -358,10 +374,10 @@ function fitAdapterV42(
       stepBackwardAdapter(w, fwd, {
         dv: 2 * invA * (fwd.v - smp.target.v),
         da: 2 * invA * (fwd.a - smp.target.a),
-        dExpect: invA * (fwd.expect - smp.target.expect),
+        dExpect: hasExpect ? invA * (fwd.expect - smp.target.expect) : 0,
         duExpr: invA * (fwd.uExpr - smp.target.uExpr),
         duRefl: invA * (fwd.uRefl - smp.target.uRefl),
-      }, grad);
+      }, grad, spec);
     }
 
     const invL = livedWeight / lived.length;
@@ -371,24 +387,24 @@ function fitAdapterV42(
       stepBackwardAdapter(w, fwd, {
         dv: t.v !== undefined ? 2 * invL * smp.weight * clipRes(fwd.v - t.v, 0.40) : 0,
         da: t.a !== undefined ? 2 * invL * smp.weight * clipRes(fwd.a - t.a, 0.40) : 0,
-        dExpect: t.expect !== undefined ? invL * smp.weight * clipRes(fwd.expect - t.expect, 0.30) : 0,
+        dExpect: hasExpect && t.expect !== undefined ? invL * smp.weight * clipRes(fwd.expect - t.expect, 0.30) : 0,
         duExpr: t.uExpr !== undefined ? invL * smp.weight * clipRes(fwd.uExpr - t.uExpr, 0.30) : 0,
         duRefl: t.uRefl !== undefined ? invL * smp.weight * clipRes(fwd.uRefl - t.uRefl, 0.30) : 0,
-      }, grad);
+      }, grad, spec);
     }
 
-    for (let i = 0; i < ADAPTER_DIM; i++) {
+    for (let i = 0; i < dim; i++) {
       const g = grad[i]! + 2 * l2Reg * delta[i]!;
       let nxt = delta[i]! - lr * g;
       const diff = nxt - start[i]!;
       if (diff > maxStepPerNight) nxt = start[i]! + maxStepPerNight;
       else if (diff < -maxStepPerNight) nxt = start[i]! - maxStepPerNight;
-      const cap = ADAPTER_BOUNDS_V2[i]!;
+      const cap = bounds[i]!;
       delta[i] = nxt > cap ? cap : nxt < -cap ? -cap : nxt;
     }
   }
 
-  const result = dreamAdapterVersion(delta, currentEngineId, trainedNights + 1);
+  const result = dreamAdapterVersion(delta, currentEngineId, trainedNights + 1, base);
   if (!result.delta || !validDreamVersion(result, weightsDir, currentEngineId)) return null;
   const moved = result.delta.some((x, i) => Math.abs(x - start[i]!) > 1e-6);
   if (!moved) return null;
@@ -408,7 +424,7 @@ export function fitDream({ examples, active, activeDelta, trainedNights, weights
   if (expectedEngineId && currentEngineId !== expectedEngineId) return null;
   const rows = readFileSync(resolveCfcWeightFile('replay', weightsDir), 'utf8').trim().split('\n').map(line => JSON.parse(line) as Row);
 
-  if (loaded.engine.weights['expect_head.0.weight']) {
+  if (loaded.engine.weights['expect_head.0.weight'] || isV43Weights(loaded.engine)) {
     const startDelta = activeDelta ?? (active ? legacyBiasesToDelta(active, loaded.engine) : undefined);
     return fitAdapterV42(loaded.engine, currentEngineId, rows, examples, startDelta, trainedNights ?? 0, weightsDir, timeZone);
   }
