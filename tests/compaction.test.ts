@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { compactionThreshold, extractPriorSummary, foldQuietWakes, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, foldQuietWakes, hasConversation, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -199,7 +199,7 @@ test('a model that declares no context window is compacted by an assumed window 
   assert.equal(summaries.length, 1, 'with the conversation past 75% of the assumed window, it was compacted before the next request');
   assert.equal(errors.length, 0, errors.map(error => String((error as { error: Error }).error)).join('\n'));
 });
-test('a later compaction replays the earlier paragraph for cache prefix and merges it in a dedicated step (#139)', async t => {
+test('a later compaction summarizes only the messages since the previous checkpoint without merging prior summaries', async t => {
   const summaries: GenerateOptions[] = [];
   const { ctx } = await hostFixture(t, async function* (request) {
     if (request.purpose === 'compaction') { summaries.push(request); yield* textResponse(`摘要${summaries.length}`); return; }
@@ -207,31 +207,22 @@ test('a later compaction replays the earlier paragraph for cache prefix and merg
   });
   await ctx.plugin(TokenMeter).await();
   await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128 }).await();
-  const handle = await ctx.agents.create({ sessionId: SessionId('merge'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
+  const handle = await ctx.agents.create({ sessionId: SessionId('no-merge'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   for (const text of ['first input', 'second input']) {
     handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: text + ' context '.repeat(100) }] })); await handle.agent.whenIdle();
     assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
   }
-  assert.equal(summaries.length, 3, '1st compaction + 2nd span summary + dedicated merge step');
-  const replayed = JSON.stringify(summaries[1].messages);
-  assert.ok(summaries[1].messages.some(message => message.source?.kind === 'compact-checkpoint' && JSON.stringify(message.content).includes('摘要1')));
-  assert.ok(replayed.includes('second input') && !replayed.includes('first input'));
-  const mergedInput = JSON.stringify(summaries[2].messages);
-  assert.match(mergedInput, /较早的摘要：摘要1/);
-  assert.match(mergedInput, /较晚的摘要：摘要2/);
+  assert.equal(summaries.length, 2, '1st compaction + 2nd span-only summary (no merge step)');
+  const secondInput = JSON.stringify(summaries[1].messages);
+  assert.ok(!summaries[1].messages.some(message => message.source?.kind === 'compact-checkpoint'));
+  assert.ok(!secondInput.includes('摘要1'), 'earlier checkpoint summary is excluded from summarization input');
+  assert.ok(secondInput.includes('second input') && !secondInput.includes('first input'));
   const audits = handle.agent.session.snapshotEvents().filter(event => event.type === ('plugin:dsh-world/compaction-request' as never));
-  assert.equal((audits.at(-1) as { data?: { stage?: string } })?.data?.stage, 'merge');
+  assert.equal((audits.at(-1) as { data?: { stage?: string } })?.data?.stage, undefined);
   const context = handle.agent.session.deriveMessages().filter(message => message.role !== 'system');
-  assert.equal(context.length, 1); assert.match(JSON.stringify(context[0].content), /摘要3/);
-});
-
-test('extractPriorSummary strips checkpoint lead and prior tool tail', () => {
-  const cp = createUserMessage({
-    source: { kind: 'compact-checkpoint', compactionId: 'c1' } as never,
-    content: [{ type: 'text', text: `以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：旧事实A。\n\n${TOOLS_LEAD}edit、read` }],
-  });
-  assert.equal(extractPriorSummary([cp]), '旧事实A。');
-  assert.equal(extractPriorSummary([createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '普通消息' }] })]), undefined);
+  assert.equal(context.length, 1);
+  assert.match(JSON.stringify(context[0].content), /摘要2/);
+  assert.doesNotMatch(JSON.stringify(context[0].content), /摘要1/);
 });
 test('the tools she used in the compacted span are named once after the summary, each once, without arguments or results', () => {
   let n = 0;
