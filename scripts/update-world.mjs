@@ -70,9 +70,10 @@ const BROWSER_PROFILE_CACHES = new Set([
 ]);
 const BROWSER_SW_CACHES = new Set(['CacheStorage', 'ScriptCache']);
 
-/** Disposable Chromium caches inside `<world>/browser/`; logins, cookies and extensions stay backed up. */
-function isWorldBrowserCache(key) {
+/** Disposable Chromium caches inside `<world>/browser/` and re-downloadable shared runtimes/weights under `worlds/.senses/`. */
+function isSkippedWorldData(key) {
   const parts = key.split(sep);
+  if (parts[0] === '.senses') return true;
   if (parts.length < 3 || parts[1] !== 'browser') return false;
   if (parts.length === 3) return BROWSER_ROOT_CACHES.has(parts[2]);
   if (parts.length === 4) return BROWSER_PROFILE_CACHES.has(parts[3]);
@@ -246,7 +247,7 @@ async function layoutMajor(profile) {
 
 const desktopName = /^(?:DeepSeek Harness|DSH NEXT)(?:\.exe)?$/i;
 const desktopCommand = /(?:^|[/\\])(?:deepseek[- ]harness|dsh-desktop-next|dsh next)(?:\.exe)?(?=["\s]|$)/i;
-const hostEntry = /(?:dsh-desktop-host|@deepseek-ai[/\\]dsh)[/\\]lib[/\\](?:index|cli)\.js(?=["\s]|$)/i;
+const hostEntry = /(?:dsh-desktop-host|@deepseek-ai[/\\]dsh)[/\\]lib[/\\](?:index|cli|bin)\.js(?=["\s]|$)|(?:^|[/\\])dsh(?:\.(?:cmd|exe|mjs|cjs|js))?(?=["']?(?:\s+(?:web|tui|cli|start|serve|run|daemon|serve-web)\b|$))/i;
 const adapterEntry = /dsh-world[/\\][^"]*?[/\\]adapter\.py(?=["\s]|$)/i;
 const chromiumHelper = /(?:^|\s)"?--type=/;
 const dataDirectory = /[/\\](?:profiles|worlds|sessions)[/\\]/i;
@@ -366,7 +367,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     await mkdir(backupParent, { recursive: true });
     backup = await mkdtemp(join(backupParent, `dsh-world-${basename(profile)}-`));
     linksBefore = await packageLinks(modules, error => { unverifiedLinks ??= error; });
-    log(`Backing up profile and world data to ${backup}; browser caches are skipped, and every other file is copied, which can take a few minutes`);
+    log(`Backing up profile and world data to ${backup}; browser caches and shared .senses runtimes are skipped, and every other file is copied, which can take a few minutes`);
     await copyDirectory(profile, join(backup, 'profile'));
     if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
     log('Backed up the profile');
@@ -375,11 +376,11 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     const worldsRoot = join(home, 'worlds');
     for (const name of ['worlds', 'sessions']) {
       const root = join(home, name);
-      const excluded = root === worldsRoot ? isWorldBrowserCache : [];
+      const excluded = root === worldsRoot ? isSkippedWorldData : [];
       protectedFiles.set(root, await fingerprint(root, excluded));
-      if (await exists(root)) { await copyDirectory(root, join(backup, name), root === worldsRoot ? isWorldBrowserCache : undefined); log(`Backed up ${name}`); }
+      if (await exists(root)) { await copyDirectory(root, join(backup, name), root === worldsRoot ? isSkippedWorldData : undefined); log(`Backed up ${name}`); }
     }
-    for (const name of Object.keys(original.dependencies ?? {}).filter(name => name !== 'dsh-world')) {
+    for (const name of Object.keys(original.dependencies ?? {}).filter(name => name !== 'dsh-world' && name !== 'dsh-world-core')) {
       if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`Invalid dependency name: ${name}`);
       const root = join(profile, 'node_modules', name);
       if (await exists(root)) protectedFiles.set(root, await fingerprint(root));
@@ -418,7 +419,8 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
       await unlink(installedRoot);
     }
     log(`Installing compiled dsh-world ${target.version} into ${profile}`);
-    const install = await changePackage(['add', savedArchive, '--ignore-scripts']);
+    // Bypass pnpm's minimumReleaseAge holdback so a freshly published matching dsh-world-core resolves immediately.
+    const install = await changePackage(['add', savedArchive, '--ignore-scripts', '--config.minimum-release-age=0']);
     if (install.stdout?.trim()) log(install.stdout.trim());
     const installed = await json(join(installedRoot, 'package.json'));
     if (installed.name !== 'dsh-world' || installed.version !== target.version) throw new Error('Installed dsh-world version does not match the archive');
@@ -434,7 +436,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     if (typeof specifier !== 'string' || !specifier.startsWith('file:') || resolve(profile, specifier.slice(5)) !== savedArchive) throw new Error('Installed package is not bound to the preserved archive');
     if (!isDeepStrictEqual(updated, expected)) throw new Error('Other profile configuration or dependency registrations changed');
     for (const [root, before] of protectedFiles) {
-      const excluded = root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml'] : root === worldsRoot ? isWorldBrowserCache : [];
+      const excluded = root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml'] : root === worldsRoot ? isSkippedWorldData : [];
       const after = await fingerprint(root, excluded);
       if (!isDeepStrictEqual(before, after)) throw new Error(`Protected configuration or world files changed: ${root}`);
     }

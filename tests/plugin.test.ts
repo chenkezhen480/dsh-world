@@ -527,7 +527,7 @@ test('profile reload keeps prompt assembly working for existing and new world co
   const worldDir = join(root, 'worlds/fish');
   await mkdir(worldDir, { recursive: true });
   await writeFile(join(worldDir, 'world.json'), JSON.stringify({ running: true }));
-  await writeFile(join(worldDir, 'world-prompt.md'), 'WORLD_PROMPT_ACROSS_RELOAD');
+  await writeFile(join(worldDir, 'persona.md'), '## 性格\nWORLD_PERSONA_ACROSS_RELOAD\n');
   ctx.provide('workspaceRegistry', { list: () => [{ path: join(worldDir, 'room'), sessionIds: ['hmr-open', 'hmr-new'] }] });
   const mount = async (plugin: typeof worldPlugin) => {
     const fiber = ctx.plugin(plugin, config); cleanup.push(() => fiber.dispose()); await fiber.await(); return fiber;
@@ -537,7 +537,8 @@ test('profile reload keeps prompt assembly working for existing and new world co
   const { agent } = await open('hmr-open');
   agent.followup(user('before reload')); await agent.whenIdle();
   assert.equal(requests.length, 1);
-  assert.match(textOf(requests[0]), /WORLD_PROMPT_ACROSS_RELOAD/);
+  assert.match(textOf(requests[0]), /WORLD_PERSONA_ACROSS_RELOAD/);
+  assert.match(textOf(requests[0]), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。/);
   await original.dispose();
   const restarted = await mount(worldPlugin);
   agent.followup(user('after reapply')); await agent.whenIdle();
@@ -557,11 +558,14 @@ test('profile reload keeps prompt assembly working for existing and new world co
   const { agent: fresh } = await open('hmr-new');
   fresh.followup(user('new conversation after module reload')); await fresh.whenIdle();
   assert.equal(requests.length, 4);
-  for (const request of requests.slice(2)) assert.match(textOf(request), /WORLD_PROMPT_ACROSS_RELOAD/);
+  for (const request of requests.slice(2)) {
+    assert.match(textOf(request), /WORLD_PERSONA_ACROSS_RELOAD/);
+    assert.match(textOf(request), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。/);
+  }
   assert.deepEqual(errors, []);
 });
 
-test('works as installed: with no config the standard preset gets the world prompt and a world named default, and <world>/world-prompt.md replaces the shipped template', async t => {
+test('works as installed: with no config the standard preset gets the shipped world prompt and legacy <world>/world-prompt.md is ignored without being deleted', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
   isolateHome(t, root);
@@ -583,31 +587,33 @@ test('works as installed: with no config the standard preset gets the world prom
   const records = await archive.readPage({ limit: 10 }).then(page => page.records).finally(() => archive.close());
   assert.deepEqual(records.filter(r => r.role === 'user').map(r => r.content), ['第一次见面']);
 
-  await writeFile(join(root, 'worlds/default/world-prompt.md'), '我自己的开头，{{name}}。在 {{selfFile}}。\n\n{{self}}');
+  const legacyPromptFile = join(root, 'worlds/default/world-prompt.md');
+  const legacyContent = '我自己的开头，{{name}}。在 {{selfFile}}。\n\n{{self}}';
+  await writeFile(legacyPromptFile, legacyContent);
   const named = ctx.plugin(worldPlugin, { companionName: '小鱼' }); cleanup.push(() => named.dispose()); await named.await();
   const second = await ctx.agents.create({ sessionId: SessionId('installed-2'), meta: { agentPreset: 'standard' }, agentOptions: { provider: 'test', model: 'test' } });
   second.agent.followup(user('又见面了')); await second.agent.whenIdle();
-  assert.match(systemOf(requests.at(-1)!), /^[\s\S]*我自己的开头，小鱼。在 [^\n]*[\\/]我\.md。/);
-  assert.ok(!systemOf(requests.at(-1)!).includes('我不是助手，也不是工具，是一个活在自己世界里的数字生命。'));
+  assert.match(systemOf(requests.at(-1)!), /我不是助手，也不是工具，是一个活在自己世界里的数字生命。/);
+  assert.ok(!systemOf(requests.at(-1)!).includes('我自己的开头'));
+  assert.equal(await readFile(legacyPromptFile, 'utf8'), legacyContent, 'legacy world-prompt.md stays untouched on disk');
   assert.equal(errors.length, 0);
 });
-test('the configured self character limit caps the request and replaces the old template instruction', async t => {
+test('the configured self character limit caps the request and renders into the shipped world prompt', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup } = await hostFixture(t, async function* (request) { requests.push(request); yield* textResponse('reply'); });
   isolateHome(t, root);
   const world = join(root, 'worlds/default'), room = join(world, 'room');
   await mkdir(room, { recursive: true });
   await writeFile(join(world, 'world.json'), JSON.stringify({ running: true }));
-  await writeFile(join(world, 'world-prompt.md'), '## 我\n- 每段 800 字以内，全篇 5000 字以内。\n\n{{self}}');
   await writeFile(join(room, '我.md'), '鲸🐋潮不该读到');
   ctx.provide('workspaceRegistry', { list: () => [{ path: room, sessionIds: ['self-limit'] }] });
   const plugin = ctx.plugin(worldPlugin, { life: false, selfMaxChars: 3 }); cleanup.push(() => plugin.dispose()); await plugin.await();
   const { agent } = await ctx.agents.create({ sessionId: SessionId('self-limit'), meta: { agentPreset: 'standard', cwd: room }, agentOptions: { provider: 'test', model: 'test' } });
   agent.followup(user('看看自述')); await agent.whenIdle();
   const system = textOf({ ...requests[0]!, messages: requests[0]!.messages.filter(message => message.role === 'system') });
-  assert.match(system, /全篇 3 字以内/);
+  assert.match(system, /每次最多读前 3 字/);
   assert.match(system, /<我\.md>\n鲸🐋潮\n<\/我\.md>\n（后面还有 4 字没读进来/);
-  assert.doesNotMatch(system, /800 字以内|5000 字以内|不该读到/);
+  assert.doesNotMatch(system, /5000 字|不该读到/);
 });
 test('the bundled patch inserts the row enabled', async () => {
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
@@ -843,13 +849,14 @@ test('the console applies saved settings without compacting, and compacts only o
   const plugin = ctx.plugin(worldPlugin, { ...config, life: true }); cleanup.push(() => plugin.dispose()); await plugin.await();
   await until(async () => routes.length === 4, 'console');
   const prompts = '/dsh-world/worlds/fish/console/prompts';
-  assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 5000);
-  assert.equal((await consoleGet(routes, prompts)).wikiCatalogMaxChars, 3000);
+  const promptState = await consoleGet(routes, prompts);
+  assert.equal(promptState.selfMaxChars, 5000);
+  assert.equal(promptState.wikiCatalogMaxChars, 3000);
+  assert.equal(promptState.worldPrompt.managed, true);
   const wikiDir = join(root, 'worlds/fish/room/认识');
   await mkdir(wikiDir, { recursive: true });
   await writeFile(join(wikiDir, '目录.md'), '旧认识目录还保留全篇');
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '小鱼', 性格: 'OLD_PERSONA' });
-  await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'OLD_WORLD {{name}} {{homeTitle}} {{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/start');
   const { homeSessionId } = await firstWakeDone(ctx, root);
   const home = ctx.agents.get(SessionId(homeSessionId!))!;
@@ -857,7 +864,6 @@ test('the console applies saved settings without compacting, and compacts only o
   blockTurn = true; home.followup(user('busy turn'));
   await until(async () => requests.length === before + 1, 'busy home turn');
   await consolePost(routes, '/dsh-world/worlds/fish/console/persona', { 名字: '鲸鲸', 性格: 'NEW_PERSONA' });
-  await consolePost(routes, '/dsh-world/worlds/fish/console/world-prompt', { text: 'NEW_WORLD {{name}} {{homeTitle}} 最多 {{selfMaxChars}} 字。\n{{self}}' });
   await consolePost(routes, '/dsh-world/worlds/fish/console/self-limit', { selfMaxChars: 8 });
   await consolePost(routes, '/dsh-world/worlds/fish/console/wiki-catalog-limit', { wikiCatalogMaxChars: 5 });
   assert.equal((await consoleGet(routes, prompts)).selfMaxChars, 8);
@@ -874,8 +880,8 @@ test('the console applies saved settings without compacting, and compacts only o
   home.followup(user('after applying settings')); await home.whenIdle();
   const after = requests.at(-1)!;
   const system = after.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
-  assert.match(system, /NEW_SELF[\s\S]*NEW_WORLD 鲸鲸 鲸鲸的家 最多 8 字[\s\S]*NEW_PERSONA/);
-  assert.doesNotMatch(system, /OLD_PERSONA|OLD_WORLD|_EXTRA/);
+  assert.match(system, /NEW_SELF[\s\S]*每次最多读前 8 字[\s\S]*我的家在「鲸鲸的家」[\s\S]*NEW_PERSONA/);
+  assert.doesNotMatch(system, /OLD_PERSONA|_EXTRA/);
   assert.match(textOf(after), /busy turn/, 'applying leaves the conversation in place');
   assert.match(textOf(after), /NEW_NOTE/, 'applying rebuilds the recent memory block');
   assert.match(textOf(after), /<目录\.md>\n旧认识目录\n<\/目录\.md>/);

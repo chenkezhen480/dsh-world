@@ -123,4 +123,15 @@ test('packages/core/client/index.js registers dsh-world-core with only the 7 cor
   for (const excluded of ['小屋', 'QQ', '微信', '手机端', '我的电脑', '信箱', '阳台']) {
     assert.ok(!expView.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
   }
+  const telView = text(react.createElement(plugin.__test('solo').View, {
+    snap: {
+      ...baseSnap,
+      telemetry: { enabled: true, noticeDismissed: true, disabledByEnv: false, disabledByConfig: false, dailyYuan: 1.5, monthlyYuan: 4.2 },
+    },
+    error: null,
+    tick: 0,
+    refresh: () => {},
+  }));
+  assert.ok(telView.includes('匿名使用统计') && telView.includes('重置 ID') && telView.includes('关闭'), 'core console must expose permanent telemetry toggle and ID reset');
+  assert.ok(!telView.includes('「外观」页'), 'core console must not direct users to ecosystem-only Appearance tab');
 });

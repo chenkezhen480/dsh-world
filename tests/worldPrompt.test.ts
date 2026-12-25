@@ -16,6 +16,7 @@ import { DEFAULT_COLD_HOURS } from 'dsh-world-core/internal/worldSwitch';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from 'dsh-world-core/internal/self';
 import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from 'dsh-world-core/internal/worldPrompt';
+import { reviewText } from 'dsh-world-core/internal/life/alarm';
 import ToolFreeCompaction from '../src/compaction.ts';
 import { readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
 import { record } from './fixtures.ts';
@@ -644,4 +645,19 @@ test('a custom world prompt replaces the shipped one whole: nothing is added to 
   assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO', 'unknown names stay as written, nothing is filled in for her');
   const own = '# 我的世界\n\n## 房间\n我自己的房间\n\n## 世界线\n我自己的世界线';
   assert.equal(renderWorldPrompt({ names, life, memoryTools: true, wikiDir: 'W', noteFile: 'N' }, own, undefined, true), own, 'the shipped sections she left out are not added to hers');
+});
+test('shipped world prompt and daily review avoid meta persona wording and hardcoded partner pronouns (#212)', () => {
+  const home = renderWorldPrompt({ names: { companion: '小鱼', partner: '阿明' }, life, wikiDir: 'W', noteFile: 'N.md' }, shipped, { file: 'S.md' }, true);
+  assert.doesNotMatch(home, /人设/);
+  assert.doesNotMatch(home, /服务TA/);
+  assert.match(home, /我和阿明是平起平坐的，不是上下级，我也不需要去服务对方。/);
+  const review = reviewText(
+    { at: '2026-12-25T15:00:00.000Z', day: '2026-12-25' },
+    new Date('2026-12-25T15:00:00.000Z'),
+    { from: Date.parse('2026-12-25T00:00:00.000Z'), to: Date.parse('2026-12-25T15:00:00.000Z'), hasConversations: true, diaryDir: 'D', selfFile: 'S.md', wikiDir: 'W', noteFile: 'N.md' },
+    'Asia/Shanghai',
+    '08:00',
+  );
+  assert.doesNotMatch(review, /人设/);
+  assert.match(review, /只写现在的自己，已经写过的不用重抄/);
 });

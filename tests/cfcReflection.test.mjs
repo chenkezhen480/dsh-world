@@ -144,7 +144,7 @@ function fixture(t, results, lifecycle = {}) {
 
 test('a superseded private preview cannot score or commit the previous letter', async t => {
   const old = Promise.withResolvers();
-  const f = fixture(t, [old.promise]);
+  const f = fixture(t, [old.promise], { previewEnabled: true });
   const result = f.world.previewInput({ triggerText: '我先回家了。' });
   await setImmediate();
   assert.equal(f.calls.length, 1);
@@ -278,16 +278,15 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   f.world.stop(); f.world.start();
   const alarmNotice = f.world.moodNotice('alarm');
   assert.ok(alarmNotice.text.includes(voice.summary));
-  assert.match(alarmNotice.text, /【此刻心境】我/);
+  assert.doesNotMatch(alarmNotice.text, /【此刻心境】/);
   assert.ok(f.world.moodNotice('chat').text.includes(voice.summary));
   // Consuming once clears pending thoughts for subsequent turns (including across restart), while keeping internal history for reflection.
   alarmNotice.consume();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
-  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+  assert.equal(f.world.moodNotice('alarm'), undefined);
   f.world.stop(); f.world.start();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
+  assert.equal(f.world.moodNotice('alarm'), undefined);
   await f.tick();
   assert.equal(f.calls.length, 3);
   assert.equal(f.sends.length, 0);
@@ -297,30 +296,24 @@ test('reflection chooses scoped memory, changes VA privately and only expresses 
   const [{ id, prompt }] = f.sends;
   assert.match(prompt, /可见摘录/);
   assert.doesNotMatch(prompt, /PRIVATE-REFLECTION/);
-  const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
-  await scope.onRole({ reply: '想和你聊聊。', innerVoice: marker, expectsReply: true, vLevel: 0, aLevel: 0 }, scope.signal);
+  assert.equal(f.world.startTrigger(id), true);
   assert.equal(f.state().waitingSince, undefined);
-  const time = Date.parse(later);
-  f.world.roomEvent('home', { type: 'assistant/message', time, seq: 12, data: { turn: 2, stream: [], message: { id: 'out-2', content: [{ type: 'text', text: '想和你聊聊。' }] } } });
-  f.world.roomEvent('home', { type: 'turn/end', time, data: { turn: 2, reason: { kind: 'completed' } } });
-  assert.ok(f.state().waitingSince);
+  f.world.settleTrigger(id, 'sent');
+  assert.equal(f.state().pending.length, 0);
+  assert.equal(f.state().waitingSince, undefined);
   assert.equal('policyState' in f.state(), false);
   const { engine } = createCfcSdk();
   engine.loadState(f.state().checkpoint.anchor);
-  const expected = engine.probe(later, null, null, false, { waiting: true });
+  const expected = engine.probe(later, null, null, false, { waiting: false });
   assert.equal(f.state().checkpoint.afterEvent.expression_urge, expected.expression_urge);
   assert.equal(f.state().checkpoint.afterEvent.valence, expected.valence);
-  assert.equal(expected.expression_urge, engine.evaluateRaw(later, null, { waiting: true }).expression_urge);
+  assert.equal(expected.expression_urge, engine.evaluateRaw(later, null, { waiting: false }).expression_urge);
   const samples = f.voices();
-  assert.deepEqual(samples.map(row => row.kind), ['reflection', 'expression']);
+  assert.deepEqual(samples.map(row => row.kind), ['reflection']);
   assert.equal(samples[0].ref, 'own');
   assert.deepEqual(samples[0].memoryRefs, ['own']);
   assert.ok(Number.isFinite(Date.parse(samples[0].triggeredAt)));
-  assert.ok(Number.isFinite(Date.parse(samples[1].triggeredAt)));
-  assert.equal(samples[1].turnId, 'home:2');
-  assert.equal(samples[1].replyMessage.occurredAt, new Date(time).toISOString());
-  assert.equal(samples[1].replyMessage.sourceMessageId, 'out-2');
-  assert.doesNotMatch(JSON.stringify(samples), /旧事原文|可见摘录|想和你聊聊/);
+  assert.doesNotMatch(JSON.stringify(samples), /旧事原文|可见摘录/);
   assert.deepEqual(f.state().checkpoint.anchor.deliveredClueIds, ['own']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
   assert.deepEqual(f.faults, []);
@@ -451,8 +444,7 @@ test('chat carries only an unconsumed thought and revoking its memory permission
   assert.doesNotMatch(chat.text, /【此刻心境】|PRIVATE-REFLECTION/);
   f.revoke();
   assert.equal(f.world.moodNotice('chat'), undefined);
-  assert.ok(!f.world.moodNotice('alarm').text.includes(voice.summary));
-  assert.match(f.world.moodNotice('alarm').text, /【此刻心境】我/);
+  assert.equal(f.world.moodNotice('alarm'), undefined);
 });
 
 test('the next private reflection receives a separate summary without replaying the private voice', async t => {
@@ -474,18 +466,14 @@ test('reflection needs no clue or lookup, a silent expression never repeats or c
   assert.equal(f.searches.length, 0);
   f.world.setThresholds({ expression: .05 });
   await f.tick();
-  const scope = f.world.reserveRoom({ homeSessionId: 'home', turn: 1, triggerId: f.sends[0].id, current: () => true });
-  await scope.onRole({ reply: null, innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
-  f.world.roomEvent('home', { type: 'turn/end', time: Date.parse(later), data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(f.world.startTrigger(f.sends[0].id), true);
+  f.world.settleTrigger(f.sends[0].id, 'silent');
+  assert.equal(f.state().pending.length, 0);
   f.world.stop(); f.world.start();
   await f.tick();
   assert.equal(f.sends.length, 1);
   assert.equal(f.voices().filter(v => v.stage === 'committed').length, 1);
   assert.equal(f.state().terminal[0].status, 'silent');
-  const silent = f.voices().at(-1);
-  assert.equal(silent.silent, true);
-  assert.equal(silent.scoreStatus, 'unscored');
-  assert.equal(silent.replyMessage, undefined);
   assert.equal(f.state().waitingSince, undefined);
   assert.deepEqual(f.faults, []);
 });

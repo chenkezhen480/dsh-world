@@ -86,21 +86,23 @@ test('追问成功后明确结束等待，缺少脉冲的聊天回退为零脉�
   assert.equal(fallback.pulse_a, 0);
 });
 
-test('同一标签不同强度，正常私聊不会继承主动表达提示', () => {
-  const state = { ...engine().probe(ts), mood_label: 'slightly_uneasy', arousal: .2 };
+test('大死区静默与显著偏离对称档位，正常私聊不继承主动唤醒与情绪形容词', () => {
+  const state = { ...engine().probe(ts), mood_label: 'slightly_uneasy', arousal: .1 };
   const lines = [-.15, -.45, -.90].map(valence => renderMood({ ...state, valence },
-    { now: Date.parse(ts), moment: { kind: 'chat' } }));
-  assert.equal(new Set(lines).size, 3);
-  for (const s of lines) assert.doesNotMatch(s, /urge|valence|arousal|等到回应|[0-9]/);
+    { now: Date.parse(ts), moment: { kind: 'chat', gapMs: 5 * 3_600_000 } }));
+  assert.equal(lines[0], '');
+  assert.notEqual(lines[1], '');
+  assert.notEqual(lines[2], '');
+  assert.notEqual(lines[1], lines[2]);
+  for (const s of lines) assert.doesNotMatch(s, /urge|valence|arousal|等到回应|焦急|不安|失落|有点闷/);
 });
 
 test('真实 CfC 推演、趋势、闹钟避让和插话撤销，probe 不回写', () => {
   const e = engine();
-  e.onEvent({ type: 'self_emotional_hook', ts });
+  e.onEvent({ type: 'self_emotional_hook', ts, pulse_v: -0.5, pulse_a: 0.45 });
   const context = { now: Date.parse(later), moment: { kind: 'followup', waitingSince: Date.parse(ts) }, afterEvent: e.probe(ts) };
   const snapshot = e.probe(later);
   assert.match(renderMood(snapshot, context), /约 15 分钟/);
-  assert.match(renderMood(snapshot, context), /相比/);
   assert.equal(renderMood(e.probe(later, 10), context), renderMood(snapshot, context));
   assert.throws(() => renderMood(e.probe(later, 0, undefined, true), context));
   assert.deepEqual(e.probe(later), snapshot);

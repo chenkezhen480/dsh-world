@@ -24,7 +24,6 @@ export interface WorldConfig {
     /** @deprecated Built-in Qwen embedding scorer was removed; kept so legacy configs still load. */
     embedding?: { modelPath: string; pythonPath?: string };
     proactive?: boolean;
-    proactiveChannel?: 'room' | 'qq' | 'wechat';
     dream?: { enabled?: boolean };
     llm?: {
       preview?: boolean;
@@ -90,6 +89,8 @@ export interface WorldConfig {
   };
   /** Asks npm once a day whether a newer release is out, for the console (default on); false sends nothing. */
   updateCheck?: boolean;
+  /** Anonymous aggregate usage telemetry (default on / opt-out); false disables sending completely. */
+  telemetry?: { enabled?: boolean };
   /** QQ straight to OneBot: no qq-bridge process, the plugin owns the sockets, the sessions and the state. */
   qqNative?: { wsUrl?: string; accessToken?: string; allowPrivate?: string[]; ownerQQ?: string; allowGroups?: string[]; autoReply?: boolean; batchQuietMs?: number; replyTimeoutMs?: number; contextMessages?: number; bindHomeSession?: 'owner' | 'all' | 'none' | '';
     /** 群里什么时候接话：mention 只接被叫到的（被 @ / 被引用她的话 / 命中关键词），all 每句都接。 */

@@ -59,7 +59,9 @@ test('the upgrade command is filled in from what DSH says about this machine: it
   assert.equal(shell, 'PowerShell');
   assert.match(command, /^# 先从应用菜单正常退出 DSH/);
   // The updater that runs is the one inside the release being installed, never the copy in the install it replaces.
-  assert.match(command, /Invoke-WebRequest -UseBasicParsing -Uri 'https:\/\/registry\.npmjs\.org\/dsh-world\/-\/dsh-world-0\.8\.1\.tgz' -OutFile \$archive[^]*Push-Location \$work\n  try \{ tar -xzf 'dsh-world-0\.8\.1\.tgz' package\/scripts\/update-world\.mjs \} finally \{ Pop-Location \}/);  assert.match(command, /& 'D:\\DSH\\[^']*node\.exe' \(Join-Path \$work 'package\/scripts\/update-world\.mjs'\) --profile 'C:\\Users\\o''neil\\\.dsh\\profiles\\desktop' --package \$archive --pnpm 'D:\\DSH\\[^']*pnpm\.mjs'/, 'an apostrophe in a path is doubled, not left to end the quote');
+  assert.match(command, /Invoke-WebRequest -UseBasicParsing -Uri 'https:\/\/registry\.npmjs\.org\/dsh-world\/-\/dsh-world-0\.8\.1\.tgz' -OutFile \$archive[^]*Push-Location \$work\n    try \{ tar -xzf 'dsh-world-0\.8\.1\.tgz' package\/scripts\/update-world\.mjs \} finally \{ Pop-Location \}/);
+  assert.match(command, /Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$work/);
+  assert.match(command, /& 'D:\\DSH\\[^']*node\.exe' \(Join-Path \$work 'package\/scripts\/update-world\.mjs'\) --profile 'C:\\Users\\o''neil\\\.dsh\\profiles\\desktop' --package \$archive --pnpm 'D:\\DSH\\[^']*pnpm\.mjs'/, 'an apostrophe in a path is doubled, not left to end the quote');
   assert.doesNotMatch(command, /Copy-Item/);
   const posixTools = { platform: 'darwin' as const, profileDir: "/Users/o'neil/.dsh/profiles/desktop", pnpm: '/Applications/DSH/pnpm.mjs', node: '/Applications/DSH/node' };
   const sh = upgradeCommand(posixTools, '0.8.1', 'https://registry.npmjs.org/x.tgz');

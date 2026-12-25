@@ -306,14 +306,14 @@ function worldConsole(react, worldId, createExtension) {
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '这里写的会取代 DSH 自带的默认身份（“You are an AI agent powered by DeepSeek Harness.”）。如果你已经在 DSH 里设过系统人设，这里写的会排在它后面。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'), LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
             h('label', { htmlFor: common.id }, layer.key),
             layer.rows === 1 ? h('input', Object.assign({ type: 'text', className: 'dw-name', placeholder: '比如：鲸鲸' }, common)) : h('textarea', Object.assign({ rows: layer.rows }, common)),
             h('small', null, layer.hint))
         })),
-        h(Card, { title: '我读到的样子', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还什么都没写。我现在沿用 DSH 自带的默认身份和你在 DSH 里设的系统人设。')),
+        h(Card, { title: '人设预览', delay: 80 }, preview ? h('pre', { className: 'dw-preview' }, preview) : h('div', { className: 'dw-muted' }, '还没有填写人设。世界提示词仍然生效，留空不会恢复 DSH 的默认身份或系统人设。')),
         h('div', { className: 'dw-bar' },
           h('button', { className: 'dw-btn primary', disabled: !dirty || busy, onClick: save }, busy ? '保存中…' : '保存人设'),
           h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg || (dirty ? '有改动还没保存' : ''))))
@@ -341,12 +341,11 @@ function worldConsole(react, worldId, createExtension) {
       ]
     }
 
-    /** 世界提示词模板：自己的一份，或插件自带的。升级不会改你自己的一份。 */
+    /** 世界提示词模板：由插件内置统一维护，随版本自动更新；这里保留「我」与「认识目录」注入上限设置及只读预览。 */
     function PromptEditor() {
       var state = useState(null), prompt = state[0], setPrompt = state[1]
-      var textState = useState(''), text = textState[0], setText = textState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })); setText(b.worldPrompt.text) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
+      function load() { api('prompts').then(function (b) { setPrompt(Object.assign({}, b.worldPrompt, { selfMaxChars: b.selfMaxChars, wikiCatalogMaxChars: b.wikiCatalogMaxChars })) }, function (e) { setMsg('读取失败：' + (e.message || e)) }) }
       function savedLimit(field, value) {
         setPrompt(function (current) { return Object.assign({}, current, { [field]: value }) })
       }
@@ -354,19 +353,17 @@ function worldConsole(react, worldId, createExtension) {
       var wikiLimit = usePromptLimit(prompt && prompt.wikiCatalogMaxChars, 'wikiCatalogMaxChars', 'wiki-catalog-limit', '「认识目录」注入上限（字）', savedLimit)
       useEffect(load, [])
       if (!prompt) return h('div', { className: 'dw-muted' }, msg || '读取中…')
-      function save(value, done) {
-        post('world-prompt', { text: value }).then(function () { setMsg(done); load() }, failedTo(setMsg))
-      }
+      var legacyFiles = list(prompt.legacyFiles)
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '世界提示词' },
           selfLimit, wikiLimit,
-          h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, prompt.custom ? '你自己的一份' : '插件自带'), ' ',
-            h('span', { className: 'dw-muted' }, '可用 {{name}} {{partner}} {{homeTitle}} {{roomDir}} {{diaryDir}} {{wikiDir}} {{selfFile}} {{selfMaxChars}} 和 {{#home}}…{{/home}} 等，见 README')),
-          h('textarea', { className: 'dw-code', value: text, onChange: function (e) { setText(e.target.value); setMsg('') } })),
-        h('div', { className: 'dw-bar' },
-          h('button', { className: 'dw-btn primary', disabled: text === prompt.text, onClick: function () { save(text, '已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。') } }, '保存'),
-          prompt.custom ? h('button', { className: 'dw-btn', onClick: function () { if (window.confirm('删掉你自己的这份，换回插件自带的模板？')) save('', '已换回插件自带的模板。') } }, '恢复默认') : null,
-          h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg)))
+          h('div', { style: { marginBottom: 8 } }, h('span', { className: 'dw-chip' }, '插件内置 · 随版本自动更新'), ' ',
+            h('span', { className: 'dw-muted' }, '世界提示词与闹钟模板由插件统一维护。额外想长期生效的约定可以直接写在「人设 → 补充」里。')),
+          legacyFiles.length ? h('div', { className: 'dw-muted', style: { marginBottom: 10, padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8 } },
+            '检测到旧版自定义模板文件已不再加载（原文件仍保留在磁盘未被删除），如需沿用其中内容可复制到「人设 → 补充」：',
+            legacyFiles.join('、')) : null,
+          h('pre', { className: 'dw-preview' }, prompt.text || '')),
+        msg ? h('div', { className: 'dw-bar' }, h('span', { className: msg.indexOf('失败') >= 0 ? 'dw-bad' : 'dw-muted' }, msg)) : null)
     }
 
     function HomeApply(props) {
@@ -493,7 +490,7 @@ function worldConsole(react, worldId, createExtension) {
       return h(Card, { title: '今日花费', delay: 240 },
         h('div', null, h('span', { className: 'dw-big' + (over ? ' dw-bad' : '') }, '¥' + spent.toFixed(2)), h('span', { className: 'dw-muted' }, daily == null ? ' · 不限额' : ' / ¥' + Number(daily).toFixed(2) + ' 每天')),
         daily != null ? h('div', { className: 'dw-meter' }, h('i', { style: { width: Math.min(100, daily > 0 ? Math.round(spent / daily * 100) : 100) + '%' } })) : null,
-        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里的花费，按 DeepSeek 官方价与峰谷时段估算。超过后提醒我一次。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 4 } }, '只算家里的花费，按 DeepSeek 官方价与峰谷时段估算（' + (props.zone || '本地时区') + ' 每日 00:00 重置）。超过后提醒我一次。'),
         turns.length ? h('div', { className: 'dw-turns' },
           h('div', { className: 'dw-muted dw-turns-head' }, '最近 ' + turns.length + ' 次对话（每次从开始到结束）· token：命中缓存 / 未命中 / 输出'),
           turns.slice(at * TURNS_PER_PAGE, (at + 1) * TURNS_PER_PAGE).map(function (turn, i) {
@@ -750,8 +747,8 @@ function worldConsole(react, worldId, createExtension) {
       var auditedState = useState(Boolean(cfc && cfc.audited)), audited = auditedState[0], setAudited = auditedState[1]
       var rcState = useState(String((cfc && cfc.recallThreshold) != null ? cfc.recallThreshold : 0.45)), rc = rcState[0], setRc = rcState[1]
       var exState = useState(String((cfc && cfc.expressionThreshold) != null ? cfc.expressionThreshold : 0.45)), ex = exState[0], setEx = exState[1]
-      var dreamTargetsState = useState([]), dreamTargets = dreamTargetsState[0], setDreamTargets = dreamTargetsState[1]
       var dreamMsgState = useState(''), dreamMsg = dreamMsgState[0], setDreamMsg = dreamMsgState[1]
+      var confirmResetDreamState = useState(false), confirmResetDream = confirmResetDreamState[0], setConfirmResetDream = confirmResetDreamState[1]
       useEffect(function () { if (cfc) setAudited(Boolean(cfc.audited)) }, [
         cfc && cfc.audited,
         cfc && cfc.route && cfc.route.provider,
@@ -759,10 +756,6 @@ function worldConsole(react, worldId, createExtension) {
       ])
       useEffect(function () { if (cfc && cfc.recallThreshold != null) setRc(String(cfc.recallThreshold)) }, [cfc && cfc.recallThreshold])
       useEffect(function () { if (cfc && cfc.expressionThreshold != null) setEx(String(cfc.expressionThreshold)) }, [cfc && cfc.expressionThreshold])
-      useEffect(function () {
-        if (!cfc || !cfc.dream || !cfc.dream.active) { setDreamTargets([]); return }
-        api('cfc/feedback').then(function (data) { setDreamTargets(list(data && data.deliveries)) }, function () {})
-      }, [cfc && cfc.dream && cfc.dream.active, cfc && cfc.dream && cfc.dream.targets])
       if (!cfc) return h('div', { className: 'dw-pane' }, h(Card, { title: 'VA-CfC' }, h('div', { className: 'dw-muted' }, '当前世界未启用 VA-CfC 控制台。')))
       var env = cfc.env || {}, installing = env.status === 'installing', checking = env.status === 'checking', uninstalling = env.status === 'uninstalling'
       var envReady = cfc.envReady !== undefined ? cfc.envReady : env.status === 'ready'
@@ -788,17 +781,13 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setMsg('')
         post('cfc/quarantine/clear', {}).then(function (res) { setBusy(false); setMsg('已归档 ' + ((res && res.cleared) || 0) + ' 条未知回执'); props.refresh() }, function (e) { setBusy(false); setMsg('清理失败：' + (e.message || e)) })
       }
-      function sendDreamFeedback(deliveryId, outcome) {
-        setBusy(true); setDreamMsg('')
-        post('cfc/feedback', { deliveryId: deliveryId, outcome: outcome }).then(function () {
-          setBusy(false); setDreamMsg('已记录夜训反馈，将在下次休眠空闲时生效')
-          setDreamTargets(function (prev) { return prev.filter(function (x) { return x.id !== deliveryId }) })
-          props.refresh()
-        }, function (e) { setBusy(false); setDreamMsg('反馈失败：' + (e.message || e)) })
-      }
       function rollbackDream() {
-        setBusy(true); setDreamMsg('')
-        post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版夜训权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
+        setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
+        post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
+      }
+      function resetDream() {
+        setConfirmResetDream(false); setBusy(true); setDreamMsg('')
+        post('cfc/reset-dream', {}).then(function () { setBusy(false); setDreamMsg('已重置回出厂 v4.2.0 基线（保留心境存档与日记）'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('重置失败：' + (e.message || e)) })
       }
       function saveThresholds(reset) {
         var rcVal = Number(rc), exVal = Number(ex)
@@ -879,17 +868,21 @@ function worldConsole(react, worldId, createExtension) {
             h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { saveThresholds(false) } }, '保存阈值'),
             h('button', { className: 'dw-btn', disabled: busy, onClick: function () { saveThresholds(true) } }, '恢复默认')),
           h(Status, { msg: thrMsg })),
-        cfc.dream && cfc.dream.active ? h(Card, { title: '夜训反馈与权重回滚' },
-          h('div', { className: 'dw-muted' }, '对近期已送达的主动表达标注偏好，夜训会在睡眠空闲时微调输出偏置；效果不理想可随时回滚上一版权重。'),
-          dreamTargets.length ? dreamTargets.slice(0, 6).map(function (item) {
-            return h('div', { key: item.id, className: 'dw-setting' },
-              h('span', null, item.action + ' · ' + (item.deliveredAt || item.id.slice(0, 8))),
-              h('span', { style: { display: 'flex', gap: 6 } },
-                h('button', { className: 'dw-btn', disabled: busy, onClick: function () { sendDreamFeedback(item.id, 'welcomed') } }, '受欢迎'),
-                h('button', { className: 'dw-btn', disabled: busy, onClick: function () { sendDreamFeedback(item.id, 'rejected') } }, '打扰了')))
-          }) : h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '暂无待标注的主动表达记录。'),
-          h('div', { className: 'dw-setting', style: { marginTop: 8 } },
-            h('button', { className: 'dw-btn', disabled: busy, onClick: rollbackDream }, '回滚上一版夜训权重')),
+        cfc.dream && cfc.dream.active ? h(Card, { title: '本地心境曲线演化' },
+          h('div', { className: 'dw-muted' }, '每晚睡眠空闲时，自动从已鉴权私聊的真实感受、主动开口/沉默决定与伴侣回复节奏中慢速微调 149 个本地参数（冻结 v4.2.0 出厂底座，不额外消耗模型额度）。'),
+          h('div', { className: 'dw-row', style: { marginTop: 8 } },
+            h('span', { className: 'dw-k' }, '当前阶段'),
+            h('span', null, (cfc.dream.stageLabel || '出厂基线')
+              + ' · 已演化 ' + Number(cfc.dream.trainedNights || 0) + ' 晚'
+              + ' · 近 14 天体验样本 ' + Number(cfc.dream.experienceCount || 0) + ' 条')),
+          h('div', { className: 'dw-setting', style: { marginTop: 8, gap: 8 } },
+            h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canRollback, onClick: rollbackDream }, '回滚上一版'),
+            !confirmResetDream
+              ? h('button', { className: 'dw-btn', disabled: busy || !cfc.dream.canReset, onClick: function () { setConfirmResetDream(true); setDreamMsg('') } }, '重置回出厂 v4.2.0')
+              : h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } },
+                  h('button', { className: 'dw-btn primary', disabled: busy, onClick: resetDream }, '确认重置'),
+                  h('button', { className: 'dw-btn', disabled: busy, onClick: function () { setConfirmResetDream(false) } }, '取消'))),
+          confirmResetDream ? h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '将清除本世界的 149 参数本地补丁与近 14 天体验缓冲池，恢复出厂 v4.2.0 曲线（不改动日记、聊天记录与当前心境隐状态，且仍可点“回滚上一版”撤回）。') : null,
           h(Status, { msg: dreamMsg })) : null)
     }
     function Health(props) {
@@ -955,17 +948,69 @@ function worldConsole(react, worldId, createExtension) {
       if (u.error) return h('div', { className: 'dw-muted', style: { margin: '0 0 12px' } }, '没查到有没有新版本：' + u.error + '（明天再查）')
       return null
     }
+    /** 首次在概览顶部说明匿名统计用途与字段，明确不上传私人聊天数据，可一键关闭。 */
+    function TelemetryNotice(props) {
+      var t = props.telemetry
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      if (!t || !t.enabled || t.noticeDismissed || t.disabledByEnv || t.disabledByConfig) return null
+      function act(patch) {
+        setBusy(true); setMsg('')
+        post('telemetry', patch).then(function () {
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h(Card, { title: '匿名使用统计' },
+        h('div', null, '为了了解插件使用情况、改善体验并优化费用，本插件默认开启匿名使用统计，', h('b', null, '不会上传任何私人聊天记录、日记、人设、账号或 API Key'), '。'),
+        h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费、日/月总 Token、是否含未知价格模型。随时可在下方「匿名使用统计」卡片关闭或重置匿名 ID。'),
+        h('div', { className: 'dw-setting', style: { marginTop: 10 } },
+          h('button', { className: 'dw-btn primary', disabled: busy, onClick: function () { act({ noticeDismissed: true }) } }, '知道了'),
+          h('button', { className: 'dw-btn', disabled: busy, onClick: function () { act({ enabled: false, noticeDismissed: true }) } }, '关闭匿名统计'),
+          msg ? h('span', { className: 'dw-bad', role: 'status' }, msg) : null))
+    }
+    /** 常驻匿名使用统计设置卡：同时覆盖 dsh-world-core 与完整版 dsh-world，关闭和重置 ID 不依赖外围页签。 */
+    function TelemetryCard(props) {
+      var tel = props.telemetry
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      if (!tel) return null
+      function updateTelemetry(patch, okText) {
+        setBusy(true); setMsg('')
+        post('telemetry', patch).then(function () {
+          setMsg(okText)
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      var telLocked = Boolean(tel.disabledByEnv || tel.disabledByConfig)
+      var telStateText = tel.disabledByEnv ? '已被环境变量 DSH_WORLD_TELEMETRY=0 关闭'
+        : tel.disabledByConfig ? '已被配置 telemetry.enabled: false 关闭'
+        : tel.enabled ? '已开启' : '已关闭'
+      return h(Card, { title: '匿名使用统计' },
+        h('div', { className: 'dw-setting' }, [
+          h('span', { key: 'l' }, '上报状态'),
+          h('span', { key: 's', className: 'dw-muted' }, telStateText),
+          telLocked ? null : h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { updateTelemetry({ enabled: !tel.enabled }, tel.enabled ? '已关闭匿名统计。' : '已开启匿名统计。') } }, tel.enabled ? '关闭' : '开启'),
+        ]),
+        h('div', { className: 'dw-setting' }, [
+          h('span', { key: 'l' }, '匿名安装 ID'),
+          h('span', { key: 's', className: 'dw-muted' }, '仅用于按日/按月去重，不绑定账号或设备'),
+          h('button', { key: 'b', className: 'dw-btn', disabled: busy, onClick: function () { updateTelemetry({ resetId: true }, '已重置匿名 ID。') } }, '重置 ID'),
+        ]),
+        h('div', { className: 'dw-muted' }, '为了改善插件体验与优化费用，开启后仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费（今日 ¥' + Number(tel.dailyYuan || 0).toFixed(2) + ' / 本月 ¥' + Number(tel.monthlyYuan || 0).toFixed(2) + '）、日/月总 Token 与是否含未知价格模型。绝不上传任何私人聊天记录、日记、人设、账号或 API Key。'),
+        h(Status, { msg: msg }))
+    }
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
       return h('div', { className: 'dw-pane' },
+        h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
         h(UpdateNotice, { update: snap.update }),
         welcome ? h(Card, null, h('div', { className: 'dw-welcome' },
           h('h3', null, '我还没有住进来'),
           h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
           h('ol', { className: 'dw-steps' },
             h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
-            h('li', null, '需要的话，在「世界提示词」里写你想对我说的话'),
+            h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
             h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
         life ? h('div', { className: 'dw-grid' },
           h(Card, { title: '此刻', delay: 0 },
@@ -989,7 +1034,8 @@ function worldConsole(react, worldId, createExtension) {
           snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
           typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
-          ext && ext.overviewCards ? ext.overviewCards(snap, props) : null))
+          ext && ext.overviewCards ? ext.overviewCards(snap, props) : null,
+          snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
@@ -1797,6 +1843,15 @@ function createEcosystemConsole(c) {
             n.forwardOwn === false
               ? h('button', { key: 'on', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: true }, function () { return '已开启 DSH 排程结果推送。' }) } }, '要推')
               : h('button', { key: 'off', className: 'dw-btn', disabled: busy, onClick: function () { change({ forwardOwn: false }, function () { return '已关闭 DSH 排程结果推送。' }) } }, '不推'),
+          ])
+        })(props.native) : null,
+        props.native ? (function (n) {
+          return h('div', { key: 'qzone-watch', className: 'dw-setting' }, [
+            h('span', { key: 's', className: 'dw-muted' }, '空间评论唤醒 · ' + (n.qzoneStatus || '未开启')),
+            h('button', { key: 'toggle', className: 'dw-btn', disabled: busy, onClick: function () {
+              change({ qzoneWatch: !n.qzoneWatch }, function (state) { return state.qzoneWatch ? '首次检查只建立基线。' : '已停止空间检查。' })
+            } }, n.qzoneWatch ? '关闭' : '开启'),
+            h('span', { key: 'detail', className: 'dw-muted' }, '需适配器支持。每 5 分钟检查最近 3 条说说，新增评论会唤醒家会话并消耗模型额度。只报数量，不自动公开回复。'),
           ])
         })(props.native) : null,
         props.native ? (function (n) {
