@@ -24,6 +24,7 @@ interface VoiceSample extends VoiceSource {
   pulse?: AffectPulse;
   degraded?: boolean;
   expectsReply?: boolean;
+  expectReply?: number;
   silent?: boolean;
   memoryRefs?: readonly string[];
   ref?: string | null;

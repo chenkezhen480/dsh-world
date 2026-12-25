@@ -84,7 +84,7 @@ test('zero-Python boot: llm-inline runs on engine-only weights (no semantic_va_h
   let now = new Date('2026-12-17T06:00:00.000Z'); // 14:00+08:00
   const cfc = createWorldCfc({
     worldId: 'fish', worldDir, weightsDir: weightsOnlyDir, timeZone: 'Asia/Shanghai',
-    observeOnly: false, moodPrompt: true,
+    observeOnly: false, moodPrompt: true, previewEnabled: true,
     inlineScorer: scorer,
     observeContextTurns: 4,
     now: () => now,
@@ -332,7 +332,7 @@ for (const [scale, fields, urgency, action] of [
   test(`a fresh thought without a memory carries ${scale} sharing intent ${urgency} into CfC`, async () => {
     const { engine } = createCfcSdk();
     engine.onEvent({ type: 'partner_reply', ts: '2026-12-17T12:00:00+08:00', pulse_v: 0, pulse_a: 0 });
-    const ts = '2026-12-17T12:43:00+08:00';
+    const ts = '2026-12-17T13:30:00+08:00';
     const point = { ts, ...engine.probe(ts) };
     assert.equal(point.action, 'reflection');
     const room: ReflectionRoom = {
@@ -407,7 +407,7 @@ test('controller defaults experimental scorer to llm-inline with staged reasonin
   const preSnap = ctrl.snapshot(true);
   assert.equal(preSnap.backend?.scorer, 'llm-inline');
   assert.equal(preSnap.backend?.engine, 'va-cfc-v4');
-  assert.equal(preSnap.backend?.preview, true);
+  assert.equal(preSnap.backend?.preview, false);
   assert.equal(preSnap.backend?.diagnosticLog, true);
   assert.deepEqual(preSnap.backend?.reasoning, { observe: 'least', reflect: 'low', proactive: 'inherit' });
   assert.equal(preSnap.envReady, true);
@@ -468,7 +468,7 @@ for (const expectsReply of [false, true]) test(
     }
   }
   assert.ok(asleep && followups);
-  if (expectsReply) assert.ok(reflections && expressions && followups > 3);
+  if (expectsReply) assert.ok(reflections && expressions && followups >= 1 && followups <= 3, `expected natural 1-3 backoff, got f=${followups} e=${expressions} r=${reflections}`);
   else assert.equal(followups, 1);
 });
 

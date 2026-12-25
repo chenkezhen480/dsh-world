@@ -21,7 +21,7 @@ interface Entry {
 }
 interface Options {
   prepare(turn: Turn, role: unknown, signal: AbortSignal): Promise<Prepared>;
-  stage(turn: SafeTurn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, position: number): string;
+  stage(turn: SafeTurn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'expectReply' | 'pulse' | 'degraded'>, position: number): string;
   capture?(turn: SafeTurn, position: number, prepared: Prepared): (reply?: ConversationMessageRef) => void;
   finish(deliveryId: string, status: Result, ts: number): void;
 }
@@ -40,13 +40,13 @@ export function createNativeCfcChat(options: Options) {
       async onRole(role: unknown, callSignal: AbortSignal) {
         if (!current() || callSignal.aborted) throw new Error('CfC room turn is no longer current');
         const prepared = await options.prepare(turn, role, callSignal);
-        const { visible, expectsReply, pulse } = prepared;
+        const { visible, expectsReply, expectReply, pulse, degraded } = prepared;
         if (!current() || callSignal.aborted || entry.ready) throw new Error('CfC room turn is no longer current');
         const binding: SafeTurn = turn.kind === 'chat' ? (() => {
           const { userText: _privateText, ...scope } = turn;
           return scope;
         })() : turn;
-        entry.id = options.stage(binding, { visible, expectsReply, pulse }, position);
+        entry.id = options.stage(binding, { visible, expectsReply, ...(expectReply !== undefined ? { expectReply } : {}), pulse, ...(degraded ? { degraded } : {}) }, position);
         entry.digest = visible === null ? undefined : contentDigest(visible);
         entry.record = options.capture?.(binding, position, prepared);
         entry.ready = true;

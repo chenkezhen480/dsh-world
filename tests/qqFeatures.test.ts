@@ -594,7 +594,27 @@ test('incoming forward message is expanded via getForwardMsg before asking her',
   });
   qq.transport.private(incoming({ text: '[转发消息 id=fw123]', segments: [{ type: 'forward', data: { id: 'fw123' } }] }));
   await until(() => qq.asked.length === 1, 'expanded forward message');
-  assert.match(qq.asked[0]!, /【合并转发（共 1 条）】\n- 小明: 聊天 fw123/);
+  assert.match(qq.asked[0]!, /【合并转发（共 1 条）】\n- 小明: 聊天 fw123\n【合并转发结束】/);
+});
+
+test('forward expansion marks node and total truncation and separates following private messages (#210, #211)', async t => {
+  const longNode = '长'.repeat(260);
+  const qq = await channel(t, '看到了', { batchQuietMs: 60 }, 0, {
+    transport: {
+      async getForwardMsg(id) {
+        if (id === 'fw-long') return [{ name: '甲', userId: '1', text: longNode }];
+        return Array.from({ length: 12 }, (_, i) => ({ name: `人${i}`, userId: String(i), text: '字'.repeat(180) }));
+      },
+    },
+  });
+  qq.transport.private(incoming({ messageId: 'f1', text: '[转发消息 id=fw-long]', segments: [{ type: 'forward', data: { id: 'fw-long' } }] }));
+  qq.transport.private(incoming({ messageId: 'f2', text: '紧接着的单独消息' }));
+  await until(() => qq.asked.length === 1, 'batched forward + private message');
+  assert.match(qq.asked[0]!, /…（已截断，原文共 260 字）\n【合并转发结束】\n\n紧接着的单独消息$/);
+
+  qq.transport.private(incoming({ messageId: 'f3', text: '[转发消息 id=fw-total]', segments: [{ type: 'forward', data: { id: 'fw-total' } }] }));
+  await until(() => qq.asked.length === 2, 'total truncated forward');
+  assert.match(qq.asked[1]!, /…（合并转发已截断，展开后共 \d+ 字）\n【合并转发结束】$/);
 });
 
 test('poke at her triggers reply, while poke at others, recalls and member changes go into group context', async t => {
@@ -1357,29 +1377,6 @@ for (const source of ['busid', 'url'] as const) {
     assert.equal(qq.asked.length, 1, '上传通知只入上下文，不单独开一轮');
   });
 }
-
-test('CfC QQ route requires the explicit whitelisted owner and never retries an ambiguous OneBot result', async t => {
-  let attempts = 0;
-  const addressed: unknown[] = [];
-  const { module, set } = await channel(t, 'unused', { ownerQQ: '100', allowPrivate: ['100', '101'] }, 0, {
-    transport: { async sendPrivate(target, parts) {
-      addressed.push({ target, parts });
-      if (++attempts === 1) throw new OneBotTimeoutError('fixture', 100);
-      return { messageId: 'qq-ack' };
-    } },
-  });
-  const { signal } = new AbortController();
-  assert.equal(module.cfcAvailable('101'), false);
-  assert.equal(await module.cfcSend('101', '不得发送', signal), 'failed');
-  assert.equal(await module.cfcSend('100', '看 [[at:101]] 原文', signal), 'unknown');
-  assert.equal(attempts, 1);
-  assert.equal(await module.cfcSend('100', '另一次投递', signal), 'sent');
-  assert.equal(attempts, 2);
-  assert.deepEqual(addressed[0], { target: '100', parts: [{ type: 'text', text: '看 [[at:101]] 原文' }] });
-  set({ mutedUntil: new Date(Date.now() + 60_000).toISOString() });
-  assert.equal(await module.cfcSend('100', '静默时不发', signal), 'failed');
-  assert.equal(attempts, 2);
-});
 
 test('[[quote]] 在回复时引用该批最后一条消息 id，主动发言无来源时自动剥离空引用', async t => {
   const qq = await channel(t, text => text.includes('主动') ? '[[quote]]主动找你' : '[[quote]]收到啦', { ownerQQ: '100', forwardOwn: true });

@@ -10,7 +10,8 @@ import { cfcWeightFiles, cfcWeightsDir } from './weights.ts';
 export type CfcWeightKind = keyof typeof cfcWeightFiles;
 
 export const OFFICIAL_V4_ENGINE_SHA256 = cfcWeightFiles.engine.sha256;
-// Pre-split v4.1.0 engine + head. A weights-only installation may no longer carry the head.
+// Pre-split v4.1.0 engine + head only matches the exact v4.1.0 engine SHA, NEVER v4.2.0+.
+const OFFICIAL_V41_ENGINE_SHA256 = 'fcb5316b6c9320fe57f05ed7b118692d4dc7b16f5e710f3b874dbd2ad73df930';
 export const OFFICIAL_V4_LEGACY_COMBINED_SHA256 = '6f4106361ae77955055080f449a54894ef08d63a5e3cfbb290a048657f22cfd4';
 
 const packageRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -81,7 +82,7 @@ export function loadEngineWeights(weightsDir?: string): { engine: VACfCWeightsV3
 
 export function compatibleLegacyWeightsIds(engineWeightsId: string): ReadonlySet<string> {
   const ids = new Set<string>();
-  if (engineWeightsId === OFFICIAL_V4_ENGINE_SHA256) ids.add(OFFICIAL_V4_LEGACY_COMBINED_SHA256);
+  if (engineWeightsId === OFFICIAL_V41_ENGINE_SHA256) ids.add(OFFICIAL_V4_LEGACY_COMBINED_SHA256);
   return ids;
 }
 

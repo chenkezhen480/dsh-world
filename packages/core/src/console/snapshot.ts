@@ -70,6 +70,8 @@ export interface SnapshotDeps {
   faults(): string[];
   /** Whether a newer dsh-world is on npm; absent when the config turned the check off. */
   update?(): unknown;
+  /** Anonymous aggregate usage telemetry state and opt-out status. */
+  telemetry?(): unknown;
   /** Which modules the config allows, whether their console switch is on, and whether they are running now. */
   modules?(): unknown;
   /** Whether her room page is installed, and whether that version fits this plugin. */
@@ -137,6 +139,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       balcony,
       balconyPort: deps.balconyPort?.() ?? 0,
       update: deps.update?.() ?? null,
+      telemetry: deps.telemetry?.() ?? null,
       headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true },
       modules: deps.modules?.() ?? null,
       room: deps.room?.() ?? null,

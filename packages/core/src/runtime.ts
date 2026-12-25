@@ -1,5 +1,5 @@
-import { streamCfcPrivateOutput } from './cfc/privateOutput.ts';
 import { assistantInterrupted } from './assistantStream.ts';
+import { replyText } from './channelDelivery.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
@@ -273,10 +273,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   const scopeToken = Symbol();
   const prompts = world && createPromptSections(config, world, scopeToken, { logger: ctx.logger });
   const memory = new WeakMap<Session, MemoryState>();
-  const cfcInput = new WeakMap<Session, { userText?: string; triggerId?: string }>();
   const cfcTurn = new WeakMap<Session, {
     inputMessages: ConversationMessageRef[]; replyMessage?: ConversationMessageRef;
     kind: 'chat' | 'alarm'; triggerText: string; replyText?: string; recentTurns?: RecentPrivateTurn[]; preview?: string;
+    triggerId?: string; spokeOut?: boolean; spokeOutText?: string;
   }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
@@ -634,7 +634,6 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         return result;
       }));
       disposers.push(ctx.on('session/event', (session, event) => {
-        world?.cfc?.roomEvent?.(session.id, event);
         if (event.type === 'user/message') {
           const pending = pendingMoodConsume.get(session);
           if (pending?.id === event.data.id) {
@@ -642,15 +641,25 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             pending.consume();
           }
           const tracked = cfcTurn.get(session);
+          if (tracked && (event.data.source.kind === 'dsh-world-channel-outgoing' || event.data.source.kind === 'dsh-world-wechat-outgoing')) {
+            tracked.spokeOut = true;
+            const outMessages = 'messages' in event.data.source && Array.isArray(event.data.source.messages)
+              ? replyText(event.data.source.messages).trim()
+              : '';
+            const outText = outMessages || event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+            if (outText) tracked.spokeOutText = [tracked.spokeOutText, outText].filter(Boolean).join('\n');
+          }
           if (tracked && event.data.source.kind === 'user') {
+            if (tracked.triggerId) world?.cfc?.cancelTrigger?.(tracked.triggerId);
             if (!world || !world.isHome(session.id) || inGroup(session) || !cfcPartnerInput(session.id, event.data.source, world)) {
               cfcTurn.delete(session);
             } else {
               // Collect admitted messages once, including steering between tool steps.
               const text = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
               const previous = tracked.kind === 'chat' ? tracked.triggerText : '';
+              const { triggerId: _drop, spokeOut: _spoke, spokeOutText: _spokeText, ...rest } = tracked;
               cfcTurn.set(session, {
-                ...tracked, kind: 'chat', replyText: undefined, replyMessage: undefined,
+                ...rest, kind: 'chat', replyText: undefined, replyMessage: undefined,
                 triggerText: [previous, text].filter(Boolean).join('\n'),
                 inputMessages: [...tracked.inputMessages, conversationMessageRef(config.worldId, session.id, event)],
               });
@@ -668,19 +677,21 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           }
         }
         if (event.type === 'turn/end') {
-          const trigger = cfcInput.get(session)?.triggerId;
           const tracked = cfcTurn.get(session);
-          if (trigger) world?.cfc?.cancelTrigger?.(trigger);
-          cfcInput.delete(session);
           cfcTurn.delete(session);
           pendingMoodConsume.delete(session);
-          if (!trigger && tracked?.replyText && event.data.reason.kind === 'completed' && !stopped && included(session)) {
+          const completed = event.data.reason.kind === 'completed' && !stopped && included(session);
+          if (tracked?.triggerId) {
+            world?.cfc?.settleTrigger?.(tracked.triggerId, !completed ? 'cancelled' : tracked.replyText || tracked.spokeOut ? 'sent' : 'silent');
+          }
+          const observedText = tracked?.replyText || tracked?.spokeOutText;
+          if (observedText && completed) {
             const routed = session.requestHeader()?.config;
             const recentTurns = tracked.recentTurns ?? [];
             world?.cfc?.observeOutput?.({
               sourceSessionId: session.id, turnId: conversationTurnId(session.id, event.data.turn),
               inputMessages: tracked.inputMessages, replyMessage: tracked.replyMessage,
-              kind: tracked.kind, triggerText: tracked.triggerText, replyText: tracked.replyText,
+              kind: tracked.kind, triggerText: tracked.triggerText, replyText: observedText,
               ...(recentTurns.length ? { recentTurns } : {}),
               ...(routed?.provider && routed.model ? { provider: routed.provider, model: routed.model } : {}),
             });
@@ -781,7 +792,6 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (step === 1) alarmSnapshot(agent.session, head);
         const users = decision.messages.filter(message => message.source.kind === 'user');
         if (world && world.isHome(agent.id) && !inGroup(agent.session) && step === 1) {
-          cfcInput.delete(agent.session);
           cfcTurn.delete(agent.session);
           const triggers = decision.messages.flatMap(message => message.source.kind === cfcTriggerSource &&
             message.source.worldId === config.worldId && message.source.sessionId === agent.id ? [message.source.triggerId] : []);
@@ -789,10 +799,17 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if ((users.length || !cfcLive) && triggers.length) {
             for (const trigger of triggers) world.cfc?.cancelTrigger?.(trigger);
             decision = { ...decision, messages: decision.messages.filter(message => message.source.kind !== cfcTriggerSource) };
-          }
-          if (cfcLive && !users.length && triggers.length === 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
-          else if (!cfcLive && !users.length && triggers.length >= 1) cfcInput.set(agent.session, { triggerId: triggers[0] });
-          else if (cfcLive && users.length >= 1 && !triggers.length && users.every(message => cfcPartnerInput(agent.id, message.source, world))) {
+          } else if (cfcLive && !users.length && triggers.length) {
+            // Run proactive wakes as normal tool-enabled turns; cancel any extras if multiple coalesced.
+            const [primary, ...extras] = triggers;
+            for (const extra of extras) world.cfc?.cancelTrigger?.(extra);
+            world.cfc?.startTrigger?.(primary!);
+            const triggerText = decision.messages
+              .filter(message => message.source.kind === cfcTriggerSource)
+              .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
+              .join('\n').trim();
+            cfcTurn.set(agent.session, { kind: 'alarm', triggerText, inputMessages: [], triggerId: primary });
+          } else if (cfcLive && users.length >= 1 && !triggers.length && users.every(message => cfcPartnerInput(agent.id, message.source, world))) {
             cfcTurn.set(agent.session, { kind: 'chat', triggerText: '', inputMessages: [] });
           } else if (cfcLive && !users.length && !triggers.length && decision.messages.some(message => message.source.kind === 'dsh-world-life')) {
             const alarmText = decision.messages
@@ -845,11 +862,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           return;
         }
         const state = agent && memory.get(agent.session);
-        const input = agent && cfcInput.get(agent.session);
         const host = world && (world.cfcHostActive?.() ?? true) ? world.cfcHost : undefined;
         const tracked = agent && cfcTurn.get(agent.session);
         let preview: string | undefined;
-        if (agent && owned && host && !input && state?.position.step === 1 && tracked?.kind === 'chat'
+        if (agent && owned && host && state?.position.step === 1 && tracked?.kind === 'chat'
           && world?.isHome(agent.id) && !inGroup(agent.session)
           && host.withContext && host.supports(request.provider, request.model)) {
           if (tracked.preview) {
@@ -876,17 +892,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
             }
           }
         }
-        const fallback = input?.triggerId ? async function* () {
-          yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'CfC 主动回合已撤回。' } } } satisfies StreamChunk;
-        } : next;
-        const stream = agent && input && owned && world && host && state?.position.step === 1
-          ? streamCfcPrivateOutput(request, fallback, host,
-            () => world.cfc?.reserveRoom?.({ ...input, homeSessionId: agent.id, turn: state.position.turn,
-              current: () => !stopped && included(agent.session) && world.isHome(agent.id) && !inGroup(agent.session) }),
-            code => faults.set('cfc-private-output', `CfC 私有回应未通过（${code}），未公开原始输出。`),
-            undefined,
-            { role: world.cfc?.roleContract?.(), reasoningPreset: world.cfc?.proactiveReasoningPreset?.() })
-          : preview && host?.withContext ? host.withContext(request, preview) : fallback();
+        const stream = preview && host?.withContext ? host.withContext(request, preview) : next();
         for await (const chunk of stream) {
           if (owned && chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure.code === 'CONTEXT_WINDOW_EXCEEDED') yield {
             ...chunk, reason: { ...chunk.reason, failure: { ...chunk.reason.failure, message: formatOversizeError(chunk.reason.failure.message, request.messages) } },

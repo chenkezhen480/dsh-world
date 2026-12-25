@@ -55,12 +55,12 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   assert.equal(world.event(owner, { ts: nowTs, type: 'self_emotional_hook' }), true);
   const e = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
   e.onEvent({ ts: nowTs, type: 'self_emotional_hook' });
-  const thirteenMinLater = '2026-12-16T10:13:00+08:00';
-  const midFollowup = e.probe(thirteenMinLater);
+  const nineMinLater = '2026-12-16T10:09:00+08:00';
+  const midFollowup = e.probe(nineMinLater);
   assert.equal(midFollowup.followup_urge > 0.45 && midFollowup.followup_urge < 0.95, true);
   assert.equal(midFollowup.action, 'none');
   e.setThresholds({ followup: 0.45 });
-  assert.equal(e.probe(thirteenMinLater).action, 'followup');
+  assert.equal(e.probe(nineMinLater).action, 'followup');
 
   const r = new VACfCEngineV3TS(weights, undefined, { followup: 0.95, recall: 0.95 });
   r.onEvent({ ts: nowTs, type: 'partner_reply' });
@@ -75,7 +75,7 @@ test('VACfCEngineV3TS and createWorldCfc support configurable followup and recal
   const candidate = fitDream({
     examples: [{ origin: { ts: '2026-12-14T15:15:00+08:00', anchor: e.dumpState() }, target: { valence: 0.2 } }],
   });
-  assert.ok(candidate === null || Array.isArray(candidate.biases));
+  assert.ok(candidate === null || Array.isArray(candidate.delta) || Array.isArray(candidate.biases));
 });
 
 test('worldSwitch persists VA-CfC switch, audited flag, and thresholds while honoring legacy config.cfc as initial default', async t => {
@@ -226,7 +226,7 @@ test('legacy config.cfc takeover updates host.finalOnly dynamically, preserves a
   assert.equal(ctrl.snapshot(true).running, true);
   assert.equal(ctrl.hostActive(), true);
   assert.equal(ctrl.host?.finalOnly, false);
-  assert.equal(ctrl.features().proactive, false);
+  assert.equal(ctrl.features().proactive, true);
 
   // Toggling via console requires confirming the target homeRoute (never silently reusing legacy test/test consent),
   // and immediately flips host.finalOnly = true without restart.

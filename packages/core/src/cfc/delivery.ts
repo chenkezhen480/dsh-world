@@ -182,7 +182,7 @@ export function createCfcDeliveryLedger(options: Options) {
     return attempt.revision === state.revision && attempt.weightsId === weightsId &&
       !origin.blocked_by && options.canWake(attempt, stage) &&
       (origin.action === 'expression' ? options.authorizeExpression?.(origin) === true
-        : origin.action === 'followup' ? !!state.waitingSince
+        : origin.action === 'followup' ? (origin.reply_expectation !== undefined || !!state.waitingSince)
         : !!origin.clue_id && !state.deliveredClues?.includes(origin.clue_id) && options.authorizeClue(origin.clue_id, options.now(), attempt));
   }
 
@@ -277,12 +277,18 @@ export function createCfcDeliveryLedger(options: Options) {
     claim(origin: ActivePoint, binding: DeliveryBinding, signal: AbortSignal): Reservation | undefined {
       if (signal.aborted || state.pending.length || (state.quarantined ?? []).some(e => e.scope.revision === state.revision)
           || !['followup', 'recall', 'expression'].includes(origin.action)) return;
-      if (origin.action === 'expression' && (!origin.reflection_ts || origin.reflection_ts === state.expressed)) return;
+      if (origin.action === 'expression') {
+        if (origin.reflection_ts) {
+          if (origin.reflection_ts === state.expressed) return;
+        } else if (origin.reply_expectation === undefined) {
+          return;
+        }
+      }
       const scope = makeScope(binding);
       if (!scope) return;
       const attempt = Object.freeze({ ...scope, triggerId: scope.id, origin: Object.freeze({ ...origin }), originAnchor: state.checkpoint?.anchor && structuredClone(state.checkpoint.anchor) });
       if (!authorize(attempt, 'claim')) return;
-      persist({ ...state, ...(origin.action === 'expression' && { expressed: origin.reflection_ts }),
+      persist({ ...state, ...(origin.action === 'expression' && origin.reflection_ts ? { expressed: origin.reflection_ts } : {}),
         pending: [...state.pending, { scope, attempt, phase: 'reserved' }] });
       return attempt;
     },
@@ -298,7 +304,7 @@ export function createCfcDeliveryLedger(options: Options) {
       return !signal.aborted && !!entry && entry.scope.revision === state.revision && !entry.route &&
         (!entry.attempt || authorize(entry.attempt, 'dispatch'));
     },
-    prepare(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'pulse'>, id?: string): string | undefined {
+    prepare(turn: Turn, prepared: Pick<Prepared, 'visible' | 'expectsReply' | 'expectReply' | 'pulse'>, id?: string): string | undefined {
       // Normal flow reserves an ID before generation. No implicit reservation for active turns.
       const scope = id === undefined && turn.kind === 'chat' ? makeScope(turn) : undefined;
       const entry = id === undefined ? (scope && { scope, phase: 'reserved' as const }) : lookup(id);

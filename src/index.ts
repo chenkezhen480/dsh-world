@@ -282,8 +282,6 @@ export function apply(ctx: Context, config: Config): void {
           partnerMessage(identity, text, sentAt) {
             if (core.life() === current) current.contact?.receive(identity, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
           },
-          cfcAllowed(id, target) { return core.cfc?.channelMayQueue('wechat', id, target) === true; },
-          cfcReceipt(receipt, target) { core.cfc?.channelReceipt('wechat', receipt.id, target, receipt.status === 'uncertain' ? 'unknown' : receipt.status); },
           async receipt(receipt) {
             await recorder.receipt(receipt);
             if (core.life() === current) current.contact?.wechatReceipt(receipt.id, receipt.status, Date.now());
@@ -321,6 +319,10 @@ export function apply(ctx: Context, config: Config): void {
             roomDir: options.roomDir, isHome: id => current.isHome(id), sessionKey: id => store.channelKey(id),
             partnerMessage(identity, text, at) { if (core.life() === current) current.contact?.receive(identity, text, at); },
             partnerSent(text, at, proactive) { if (core.life() === current) current.contact?.sent('QQ', text, at, proactive); },
+            async wakeForQzone() {
+              if (core.life() !== current || !power.running() || !power.qqEnabled() || !current.cfcCanWake()) return false;
+              return current.tell('QQ 空间有新互动，详见「别处的动静」。这是只读通知，无需对外回复。');
+            },
             home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner()) ? current.home() : groupSessions.open(identity),
             logger: lifeCtx.logger, stateFile: join(options.roomDir, '..', 'qq-native.json'),
             config: () => ({
@@ -509,33 +511,6 @@ export function apply(ctx: Context, config: Config): void {
           const groupSpoke = wechat?.groupSpokeSince(factsAt, since) || qqNative?.groupSpokeSince(factsAt, since) || telegram?.groupSpokeSince(factsAt, since);
           const facts = [cottage?.alarmFacts(factsAt), computerFacts].filter((v): v is string => Boolean(v));
           return { groupSpoke: Boolean(groupSpoke), facts, fault: computerFailed };
-        },
-        cfcOutlet(channel, agent) {
-          const target = channel === 'qq' ? qqNative?.currentOwner() : power.wechatPartner();
-          if (!target) return undefined;
-          const available = () => channel === 'qq'
-            ? qqNative?.cfcAvailable(target) === true
-            : power.wechatPartner() === target && wechat?.cfcAvailable(target) === true;
-          return {
-            target,
-            available,
-            async send(route, text, signal) {
-              if (!available()) return 'failed';
-              if (channel === 'qq') return await qqNative?.cfcSend({ target, transportId: route.transportId, bodyDigest: route.bodyDigest }, text, signal) ?? 'failed';
-              await lifeCtx.sessions.flush(agent.session);
-              return wechat?.cfcSend(route.transportId, target, agent.id, text, signal) ?? 'failed';
-            },
-          };
-        },
-        cfcProof(route) {
-          if (route.channel === 'qq') {
-            const detail = qqNative?.cfcProofDetail(route.transportId, route.target);
-            if (!detail) return undefined;
-            const at = Number.isFinite(Date.parse(detail.ts)) ? new Date(detail.ts) : new Date();
-            return { status: detail.status, ts: formatLocalTime(at, config.timeZone) };
-          }
-          const status = route.channel === 'wechat' ? wechat?.cfcProof(route.transportId, route.target) : undefined;
-          return status && { status, ts: formatLocalTime(new Date(), config.timeZone) };
         },
         snapshotExtras: {
           wechat: () => wechat ? { ...wechat.status(), adapter: adapter?.status() ?? null, partner: power.wechatPartner() ?? null } : undefined,

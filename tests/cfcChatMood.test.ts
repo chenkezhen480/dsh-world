@@ -22,13 +22,15 @@ const moods = (request: GenerateOptions) => request.messages.filter(message => m
 const content = (text: string) => [{ type: 'text' as const, text }];
 const native = (text: string) => createUserMessage({ source: { kind: 'user' }, content: content(text) });
 
-test('low valence alone does not attribute hurt or a wish to stop chatting', () => {
+test('deadzone valence emits nothing and strong valence emits symmetric level without mood adjectives', () => {
   const ts = '2026-12-16T14:15:00+08:00';
-  const probe = { ...createCfcSdk().engine.probe(ts), mood_label: 'quiet_pout', valence: -.23, arousal: -.02 };
-  const text = renderMood(probe, { now: Date.parse(ts), moment: { kind: 'chat' } });
-  assert.ok(text.includes(moodLabelZh(probe.mood_label)));
-  assert.doesNotMatch(text, /委屈|想安静一会儿/);
-  assert.match(text, /难受/);
+  const base = createCfcSdk().engine.probe(ts);
+  assert.equal(renderMood({ ...base, mood_label: 'quiet_pout', valence: -.23, arousal: -.02 }, { now: Date.parse(ts), moment: { kind: 'chat', gapMs: 5 * 3_600_000 } }), '');
+  const probe = { ...base, mood_label: 'quiet_pout', valence: -.50, arousal: -.02 };
+  const text = renderMood(probe, { now: Date.parse(ts), moment: { kind: 'chat', gapMs: 5 * 3_600_000 } });
+  assert.ok(moodLabelZh(probe.mood_label).length > 0);
+  assert.doesNotMatch(text, /委屈|想安静一会儿|难受|有点闷|【此刻心境】/);
+  assert.match(text, /效价档位 -2/);
 });
 
 test('a scheduled wake keeps the entire original notice and tools, injects dsh-world-cfc-mood once, and consumes pending thoughts', async t => {
@@ -36,7 +38,10 @@ test('a scheduled wake keeps the entire original notice and tools, injects dsh-w
   const summary = '我还记得傍晚看到的那朵云。';
   const createdAt = '2026-12-16T22:25:00+09:00';
   const recent = renderThoughts([{ createdAt, summary, memoryRefs: [], valence: .1, arousal: .2 }], () => true);
-  const alarmMood = renderMood(createCfcSdk().engine.probe(createdAt), { now: Date.parse(createdAt), moment: { kind: 'alarm' } });
+  const alarmMood = renderMood(
+    { ...createCfcSdk().engine.probe(createdAt), valence: -.50, arousal: -.10 },
+    { now: Date.parse(createdAt), moment: { kind: 'alarm' } },
+  );
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, async function* (request) {
     requests.push(request);
@@ -80,8 +85,8 @@ test('a scheduled wake keeps the entire original notice and tools, injects dsh-w
   const timeIdx = messages.findLastIndex(m => isTimeContextSource(m.source));
   assert.ok(messages.indexOf(original[0]!) < messages.indexOf(injected[0]!) && messages.indexOf(injected[0]!) < timeIdx,
     'dsh-world-cfc-mood sits after the alarm notice and before the time block');
-  assert.match(alarmMood, /【此刻心境】我/);
-  assert.doesNotMatch(alarmMood, /新消息|你/);
+  assert.match(alarmMood, /【醒来节律参考】/);
+  assert.doesNotMatch(alarmMood, /新消息|你|【此刻心境】/);
   // Step 2 (tool follow-up) keeps the exact same mood block without duplicating it.
   assert.equal(moods(requests[1]!).length, 1);
   assert.equal(moods(requests[1]!)[0]!.id, injected[0]!.id);
@@ -173,14 +178,21 @@ test('real temporary alarms and daily schedule wakes inject alarm mood without t
   await life.start(); timers.advance(0); await settle();
   const afterGreeting = requests.length;
 
-  // 1) Temporary alarm (planNext) without any prior thoughts: only 【此刻心境】 is injected as dsh-world-cfc-mood.
+  // 0) Calm fresh state inside deadzone: alarm wake injects zero redundant dsh-world-cfc-mood blocks.
+  assert.equal(cfc.moodNotice('alarm'), undefined);
+
+  // Seed a strong emotional event so both alarm wakes sit outside the deadzone and verify prefix-cache preservation.
+  const owner = cfc.start()!;
+  assert.equal(cfc.event(owner, { ts: '2026-12-16T10:00:00+09:00', type: 'self_emotional_hook', pulse_v: -0.95, pulse_a: 0.85, expect_reply: 1.0 }), true);
+
+  // 1) Temporary alarm (planNext) without any prior thoughts: only 【醒来节律参考】 is injected as dsh-world-cfc-mood.
   life.planNext({ after_minutes: 5 }, '不早了，收拾一下准备睡');
   timers.advance(5 * 60_000); await settle();
   const planReq = requests[afterGreeting]!;
   const planOriginal = planReq.messages.find(m => m.source?.kind === 'dsh-world-life' && m.source.alarmWake);
   const planMoods = moods(planReq);
   assert.ok(planOriginal, 'temporary alarm keeps its original life message');
-  assert.equal(planMoods.length, 1, 'temporary alarm injects dsh-world-cfc-mood even without recent thoughts');
+  assert.equal(planMoods.length, 1, 'temporary alarm injects dsh-world-cfc-mood when outside deadzone');
   const planBg = planMoods[0]!;
   const planTime = planReq.messages.findLastIndex(m => isTimeContextSource(m.source));
   assert.ok(planReq.messages.indexOf(planOriginal) < planReq.messages.indexOf(planBg) && planReq.messages.indexOf(planBg) < planTime,
@@ -190,9 +202,9 @@ test('real temporary alarms and daily schedule wakes inject alarm mood without t
   assert.match(planOriginalText, /【我的时间】/);
   assert.match(planOriginalText, /上次留的念头：「不早了，收拾一下准备睡」。/);
   assert.ok(planOriginalText.includes(partnerFactText));
-  assert.match(planBgText, /^【此刻心境】我现在/);
-  assert.match(planBgText, /这是我醒来时的感受，我不必为此专门发消息。/);
-  assert.doesNotMatch(planBgText, /【最近的念头】/);
+  assert.match(planBgText, /^【醒来节律参考】/);
+  assert.match(planBgText, /不必为此专门发消息。/);
+  assert.doesNotMatch(planBgText, /【最近的念头】|【此刻心境】/);
   assert.equal(cfc.moodNotice('chat'), undefined);
 
   // 2) Daily schedule wake (planDay) keeps the prior mood in place and appends a fresh one (#196).

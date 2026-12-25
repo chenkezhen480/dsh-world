@@ -21,7 +21,7 @@ const isWechatOutgoing = (event: SessionEvent): event is Extract<SessionEvent, {
     || event.data.source.kind === 'dsh-world-wechat-outgoing');
 
 /** The existing adapter owns all sending; a claim survives disconnects until its receipt is recorded. */
-export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): void; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void>; cfcReceipt?(receipt: WechatReceipt, target: string): void; cfcAllowed?(id: string, target: string): boolean }) {
+export function createWechatSending(deps: { ctx: Context; file: string; worldId: string; inWorld?: InWorld; queuedMessage?(id: string, chatId: string, text: string): void; hasSticker?(id: string): Promise<boolean>; isOffline?(): boolean; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
   const db = new DatabaseSync(deps.file);
   db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS binding (accountId TEXT PRIMARY KEY);
@@ -80,8 +80,8 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
         if (!row) return;
         const job: Job = JSON.parse(row.body);
         if (row.status === 'queued' && row.error !== null) return { job, removed: row, reason: row.error };
-        if (row.status === 'queued' && row.messageId.startsWith('cfc:') && !deps.cfcAllowed?.(job.id, job.chatId)) {
-          const reason = 'CfC 主动表达已撤回';
+        if (row.status === 'queued' && row.messageId.startsWith('cfc:')) {
+          const reason = '旧版 CfC 主动表达任务已停用';
           db.prepare('UPDATE jobs SET error=? WHERE id=?').run(reason, row.id);
           return { job, removed: row, reason };
         }
@@ -101,8 +101,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
       const error = next.reason;
       // Match the receipt path: write the archive first and let the next poll retry if that write fails.
       try {
-        if (next.removed.messageId.startsWith('cfc:')) deps.cfcReceipt?.({ id, status, confirmed }, next.job.chatId);
-        else await deps.receipt?.({ id, status, confirmed });
+        if (!next.removed.messageId.startsWith('cfc:')) await deps.receipt?.({ id, status, confirmed });
       }
       catch (error) {
         if (stopped) return;
@@ -224,32 +223,6 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
   return {
     tools: [chatsTool, wechatSendTool(sendTo)],
     target,
-    cfcAvailable(chatId: string) {
-      return !stopped && Boolean(accountId) && !deps.isOffline?.() && !chatId.endsWith('@chatroom') && chats.some(chat => chat.id === chatId);
-    },
-    cfcSend(id: string, chatId: string, sessionId: string, text: string, signal: AbortSignal): 'failed' | 'unknown' | 'cancelled' {
-      if (signal.aborted) return 'cancelled';
-      if (stopped || !accountId || deps.isOffline?.() || chatId.endsWith('@chatroom') || !chats.some(chat => chat.id === chatId)
-        || !/^[a-f0-9]{64}$/.test(id) || !text.trim() || text.includes('\0') || Buffer.byteLength(text) >= 4095) return 'failed';
-      const body = JSON.stringify({ id, accountId, chatId, messages: [{ type: 'text', text }] } satisfies Job);
-      const tag = 'cfc:' + id;
-      transaction(() => {
-        const old = rowOf(id);
-        if (old) {
-          if (old.body !== body || old.messageId !== tag || old.sessionId !== sessionId) throw new Error('Conflicting CfC queue binding');
-          return;
-        }
-        db.prepare("INSERT INTO jobs(id,sessionId,messageId,status,body) VALUES (?,?,?,'queued',?)").run(id, sessionId, tag, body);
-      });
-      return 'unknown'; // only the authenticated adapter can confirm this queue ID.
-    },
-    cfcProof(id: string, targetId: string) {
-      if (stopped) return;
-      const row = rowOf(id);
-      if (!row || row.messageId !== 'cfc:' + id || (JSON.parse(row.body) as Job).chatId !== targetId) return;
-      if (row.status === 'sent' && row.confirmed === 1) return 'sent' as const;
-      if (row.status === 'failed' && row.confirmed === 0) return 'failed' as const;
-    },
     /** Bound account, chats the adapter reported, and jobs waiting to go out or needing a human check. */
     status() {
       const count = (...states: string[]) => (db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN (${states.map(() => '?').join(',')})`).get(...states) as { n: number }).n;
@@ -293,7 +266,6 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
       if (!privateJob) await deps.receipt?.(receipt);
       if (!row) return;
       transaction(() => db.prepare('UPDATE jobs SET status=?,confirmed=?,error=NULL WHERE id=?').run(receipt.status, receipt.confirmed, receipt.id));
-      if (privateJob) deps.cfcReceipt?.(receipt, (JSON.parse(row.body) as Job).chatId);
       if (row.status !== receipt.status && receipt.status !== 'sent') tell(receipt.id, receipt.status === 'failed' ? { status: 'failed' } : { status: 'uncertain', confirmed: receipt.confirmed });
     },
     async stop() { if (stopped) return; stopped = true; dispose(); await settle(); db.close(); },

@@ -42,6 +42,7 @@ export interface NativePatch {
   forwardOwn?: boolean;
   ownerAlwaysReply?: boolean;
   splitSentences?: boolean;
+  qzoneWatch?: boolean;
   aliases?: Record<string, string>;
   wsUrl?: string;
   accessToken?: string;
@@ -158,6 +159,10 @@ async function write(path: string, body: Record<string, unknown> | undefined, se
       if (body?.ownerAlwaysReply !== undefined) {
         if (typeof body.ownerAlwaysReply !== 'boolean') return bad('ownerAlwaysReply 要是一个开关（true 开、false 关）');
         patch.ownerAlwaysReply = body.ownerAlwaysReply;
+      }
+      if (body?.qzoneWatch !== undefined) {
+        if (typeof body.qzoneWatch !== 'boolean' || Object.keys(body).length !== 1) return bad('请单独指定 QQ 空间监听开关');
+        return ok(setNative({ qzoneWatch: body.qzoneWatch }));
       }
       if (body?.splitSentences !== undefined) {
         if (typeof body.splitSentences !== 'boolean') return bad('splitSentences 要是一个开关（true 开、false 关）');

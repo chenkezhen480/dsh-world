@@ -31,6 +31,7 @@ export interface RawAffectPoint {
   mood_label: string;
   expression_urge: number;
   reflection_urge: number;
+  reply_expectation?: number;
   reflection_ts?: string;
 }
 

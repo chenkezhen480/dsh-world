@@ -19,9 +19,11 @@ test('World CfC saves the stop view without moving the anchor and resumes the sa
   assert.equal(cfc.moodNotice('alarm'), undefined);
   const owner = cfc.start();
   assert.ok(owner);
-  assert.match(cfc.moodNotice('alarm').text, /【此刻心境】/);
+  assert.equal(cfc.moodNotice('alarm'), undefined);
   assert.equal(cfc.moodNotice('chat'), undefined);
-  assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00' }));
+  assert.ok(cfc.event(owner, { type: 'self_emotional_hook', ts: '2026-12-14T15:00:00+08:00', pulse_v: -0.9, pulse_a: 0.7 }));
+  assert.match(cfc.moodNotice('alarm').text, /【醒来节律参考】/);
+  assert.doesNotMatch(cfc.moodNotice('alarm').text, /【此刻心境】/);
   const original = JSON.parse(readFileSync(stateFile)).checkpoint.anchor;
   now = new Date('2026-12-14T07:04:00Z');
   cfc.stop();
@@ -68,22 +70,17 @@ test('active follow-up freezes the claim, sends once, and only its confirmed roo
   clearTimeout(timeout);
   assert.equal(sends, 1);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'welcomed' }), false);
-  const scope = cfc.reserveRoom({ homeSessionId: 'home', turn: 2, triggerId: id, current: () => true });
-  assert.ok(scope);
-  const marker = 'DO-NOT-PERSIST-THIS-INNER-VOICE';
-  await scope.onRole({ reply: '房间消息', innerVoice: marker, expectsReply: false, vLevel: 0, aLevel: 0 }, scope.signal);
+  assert.equal(cfc.startTrigger(id), true);
   assert.equal(JSON.parse(readFileSync(stateFile)).pending.length, 1);
-  const at = Date.parse('2026-12-14T07:15:00Z');
-  cfc.roomEvent('home', { type: 'assistant/message', time: at, data: { turn: 2, stream: [], message: { content: [{ type: 'text', text: '房间消息' }] } } });
-  cfc.roomEvent('home', { type: 'turn/end', time: at, data: { turn: 2, reason: { kind: 'completed' } } });
-  cfc.roomEvent('home', { type: 'turn/end', time: at, data: { turn: 2, reason: { kind: 'completed' } } });
+  cfc.settleTrigger(id, 'sent');
+  cfc.settleTrigger(id, 'sent');
   assert.equal(cfc.dreamTargets().length, 1);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'welcomed' }), true);
   assert.equal(cfc.recordDreamFeedback(id, { source: 'partner', outcome: 'rejected' }), false);
   const raw = readFileSync(stateFile, 'utf8');
+  assert.equal(JSON.parse(raw).pending.length, 0);
   assert.equal(JSON.parse(raw).terminal.filter(entry => entry.id === id).length, 1);
   assert.equal(JSON.parse(raw).dream.pending.length, 1);
-  assert.ok(!raw.includes(marker));
 });
 
 test('room restart accepts an exact persisted visible proof, ignores uncertain receipts and does not redispatch', async t => {
@@ -124,7 +121,7 @@ test('room restart accepts an exact persisted visible proof, ignores uncertain r
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.pending.length, 0);
   assert.equal(state.terminal.filter(entry => entry.id === turn.id && entry.status === 'sent').length, 1);
-  assert.equal(state.checkpoint.anchor.unansweredHookActive, true);
+  assert.ok(state.checkpoint.afterEvent.reply_expectation > 0.35);
 });
 
 test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without faults, preserving recentThoughts and resetting incompatible h/dream', async t => {

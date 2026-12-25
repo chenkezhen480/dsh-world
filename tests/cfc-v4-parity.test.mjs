@@ -13,7 +13,7 @@ test('VA-CfC v4 TypeScript engine matches Python/PyTorch reference predictions o
   assert.equal(existsSync(legacyMotivationPath), false, 'motivation-v1.json must be removed in v4');
   const weights = JSON.parse(readFileSync(weightsPath, 'utf8'));
   assert.equal(weights.input_dim, 12);
-  assert.equal(weights.version, 'va_cfc_v4_unified_reflection');
+  assert.ok(['va_cfc_v4_unified_reflection', 'va_cfc_v4_2_learned_expectation'].includes(weights.version));
 
   const sdk = createCfcSdk();
   assert.ok(sdk.engine instanceof VACfCEngineV3TS);

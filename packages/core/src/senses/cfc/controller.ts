@@ -18,6 +18,7 @@ export interface CfcLiveStateView {
   recallUrge: number;
   reflectionUrge?: number;
   expressionUrge?: number;
+  replyExpectation?: number;
   ts: string;
 }
 
@@ -140,7 +141,6 @@ export function createWorldCfcController(deps: {
       diagnosticLog: cfg?.diagnosticLog !== false,
       finalOnly: leg?.privateRoute ? leg.privateRoute.finalOnly === true : true,
       proactive: leg ? leg.proactive === true : (cfg?.proactive !== false),
-      proactiveChannel: cfg?.proactiveChannel ?? leg?.proactiveChannel ?? 'room',
       dream: leg ? leg.dream?.enabled === true : (cfg?.dream?.enabled !== false),
       privateRoute: leg?.privateRoute,
       weightsDir: cfg?.engine?.weightsDir,
@@ -285,13 +285,12 @@ export function createWorldCfcController(deps: {
     const instance = createWorldCfc({
       worldId: deps.worldId, worldDir: deps.worldDir, weightsDir, timeZone: deps.timeZone,
       observeOnly: p.observeOnly, moodPrompt: p.moodPrompt, diagnosticLog: p.diagnosticLog,
-      previewEnabled: deps.legacyConfig?.llm?.preview !== false,
+      previewEnabled: deps.legacyConfig?.llm?.preview === true,
       inlineScorer, observeContextTurns: p.observeContextTurns,
-      proactiveReasoningPreset: p.reasoning.proactive,
       sleepWindow, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
       thresholds: { recall: p.recallThreshold, expression: p.expressionThreshold },
       alarm: deps.alarm,
-      proactive: p.proactive && p.finalOnly && (!legacy || legacyHostOk) ? deps.proactive : undefined,
+      proactive: p.proactive && (!legacy || legacyHostOk) ? deps.proactive : undefined,
       reflection: p.finalOnly && routeOk && inlineScorer ? deps.reflection : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
       clue: deps.clue, proof: deps.proof,
@@ -323,23 +322,21 @@ export function createWorldCfcController(deps: {
     partnerArrived: busy => active?.partnerArrived(busy) ?? false,
     event: (owner, event) => active?.event(owner, event) ?? false,
     moodNotice: kind => active?.moodNotice(kind),
-    roomEvent: (session, event) => active?.roomEvent(session, event),
     previewInput: async input => active?.previewInput(input),
     observeOutput: input => active?.observeOutput(input) ?? false,
-    reserveRoom: input => active?.reserveRoom(input),
-    channelMayQueue: (ch, id, target) => active?.channelMayQueue(ch, id, target) ?? false,
-    channelReceipt: (ch, id, target, status) => active?.channelReceipt(ch, id, target, status) ?? false,
+    startTrigger: id => active?.startTrigger(id) ?? false,
+    settleTrigger: (id, outcome) => active?.settleTrigger(id, outcome),
     cancelTrigger: id => active?.cancelTrigger(id),
     seedClue: (id, minutes) => active?.seedClue(id, minutes) ?? false,
     rollbackDream: () => active?.rollbackDream() ?? false,
+    resetDream: () => active?.resetDream() ?? false,
+    dreamStatus: () => active?.dreamStatus(),
     dreamTargets: () => active?.dreamTargets() ?? [],
     recordDreamFeedback: (id, val) => active?.recordDreamFeedback(id, val) ?? false,
     setThresholds: next => active?.setThresholds(next),
     setSleepWindow: win => active?.setSleepWindow(win),
     quarantinedCount: () => active?.quarantinedCount() ?? 0,
     clearQuarantined: id => active?.clearQuarantined(id) ?? 0,
-    roleContract: () => active?.roleContract?.(),
-    proactiveReasoningPreset: () => active?.proactiveReasoningPreset?.(),
     // A stopped world keeps its path in memory, but the console only shows a running one.
     trail: () => (active && activeStarted ? active.trail() : []),
     snapshot: () => active?.snapshot() ?? { running: false },
@@ -417,10 +414,9 @@ export function createWorldCfcController(deps: {
       return cleared;
     },
     reconcile,
-    proactiveChannel: () => effectivePolicy().proactiveChannel,
     features() {
       const p = effectivePolicy();
-      return { proactive: Boolean(active && activeStarted && p.proactive && p.finalOnly && hostActive()), dream: Boolean(active && activeStarted && p.dream) };
+      return { proactive: Boolean(active && activeStarted && p.proactive && hostActive()), dream: Boolean(active && activeStarted && p.dream) };
     },
     snapshot(running = lifeRunning): CfcSnapshotView {
       const sw = deps.power.cfcSettings();
@@ -449,14 +445,27 @@ export function createWorldCfcController(deps: {
           scorer: p.scorerType,
           engine: p.engineType,
           diagnosticLog: p.diagnosticLog,
-          preview: deps.legacyConfig?.llm?.preview !== false,
+          preview: deps.legacyConfig?.llm?.preview === true,
           calibration: p.calibration,
           reasoning: p.reasoning,
           ...(p.legacyVectorRemoved ? { legacyVectorRemoved: true as const } : {}),
         },
         ...(Object.keys(healthEntries).length ? { health: healthEntries } : {}),
         quarantined: active?.quarantinedCount() ?? 0,
-        dream: { active: Boolean(active && activeStarted && p.dream), targets: active?.dreamTargets().length ?? 0 },
+        dream: (() => {
+          const st = active?.dreamStatus();
+          return {
+            active: Boolean(active && activeStarted && p.dream),
+            targets: active?.dreamTargets().length ?? 0,
+            trainedNights: st?.trainedNights ?? 0,
+            experienceCount: st?.experienceCount ?? 0,
+            divergenceNorm: st?.divergenceNorm ?? 0,
+            stageLabel: st?.stageLabel ?? '出厂基线',
+            canRollback: st?.canRollback ?? false,
+            canReset: st?.canReset ?? false,
+            ...(st?.lastTrainedNight ? { lastTrainedNight: st.lastTrainedNight } : {}),
+          };
+        })(),
         ...(point ? {
           state: {
             moodLabel: moodLabelZh(point.mood_label),
@@ -466,6 +475,7 @@ export function createWorldCfcController(deps: {
             recallUrge: point.recall_urge,
             reflectionUrge: point.reflection_urge,
             expressionUrge: point.expression_urge,
+            ...(typeof point.reply_expectation === 'number' ? { replyExpectation: point.reply_expectation } : {}),
             ts: point.ts,
           },
         } : {}),

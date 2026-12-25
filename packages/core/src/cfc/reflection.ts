@@ -7,7 +7,7 @@ import { decodeRef, fileRef, type MemoryStore } from '../memoryStore.ts';
 import type { AffectPulse } from './backends.ts';
 import type { InlineAffectScorer } from './inlineScorer.ts';
 import type { Point } from './lifecycle.ts';
-import { moodLabelZh } from './mood.ts';
+import { formatGapZh, renderRhythmLine } from './mood.ts';
 import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { createReflectionMemory } from './reflectionMemory.ts';
 import { parseRole } from './turn.ts';
@@ -88,9 +88,16 @@ const instruction = [
   '两句各不超过 64 字。我不写推理过程、行动计划、指令、隐私原文，也不编造往事。我只把旧记录当作背景。',
 ].join('\n');
 
+export interface ReflectionContext {
+  lastEventTs?: string | null;
+  afterEvent?: Pick<Point, 'valence' | 'arousal'>;
+  includeRhythm?: boolean;
+}
+
 // Each call chooses one read-only operation or finishes. Only the finish can produce a pulse.
 export async function reflect(room: ReflectionRoom, point: Point, signal: AbortSignal,
-  current: () => boolean, excluded: ReadonlySet<string>, recent?: string, inlineScorer?: InlineAffectScorer) {
+  current: () => boolean, excluded: ReadonlySet<string>, recent?: string, inlineScorer?: InlineAffectScorer,
+  context?: ReflectionContext) {
   const valid = () => !signal.aborted && current() && room.allowed();
   const check = () => { if (!valid()) throw new Error('Reflection expired'); };
   check();
@@ -99,8 +106,15 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
   if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_REFLECTION_CALLS) {
     throw new RangeError('Invalid reflection request budget');
   }
-  const mood = '【此刻心境】现在是' + point.ts + '，我感到' + moodLabelZh(point.mood_label) + '。';
-  const facts = recent ? [recent, mood] : [mood];
+  const gapMs = context?.lastEventTs ? Date.parse(point.ts) - Date.parse(context.lastEventTs) : NaN;
+  const timeHeader = Number.isFinite(gapMs) && gapMs >= 60_000
+    ? `【时间背景】现在是 ${point.ts}，距上次事件已过${formatGapZh(gapMs)}。`
+    : `【时间背景】现在是 ${point.ts}。`;
+  const rhythmLine = context?.includeRhythm !== false
+    ? renderRhythmLine(point, context?.afterEvent, inlineScorer?.calibration)
+    : undefined;
+  const background = rhythmLine ? `${timeHeader}\n${rhythmLine}` : timeHeader;
+  const facts = recent ? [recent, background] : [background];
   if (memory.catalogs) {
     const catalogs = await memory.catalogs().catch(() => undefined);
     check();
@@ -148,7 +162,7 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
     if ('innerVoice' in result) {
       if (!('summary' in result) || !keys.every(k => allowedFinishKeys.has(k))) throw new Error('Invalid reflection');
       const { ref, text, memoryRefs } = lookup.finish(result.memoryId);
-      return { ref, context: text || mood, memoryRefs, reflectionCalls, ...finishThought(result, ref, inlineScorer) };
+      return { ref, context: text || timeHeader, memoryRefs, reflectionCalls, ...finishThought(result, ref, inlineScorer) };
     }
     if (last) break;
     if (keys.length !== 1) throw new Error('Invalid reflection operation');
