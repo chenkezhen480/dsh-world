@@ -286,7 +286,7 @@ export function createWorldCfcController(deps: {
     const instance = createWorldCfc({
       worldId: deps.worldId, worldDir: deps.worldDir, weightsDir, timeZone: deps.timeZone,
       observeOnly: p.observeOnly, moodPrompt: p.moodPrompt, diagnosticLog: p.diagnosticLog,
-      previewEnabled: deps.legacyConfig?.llm?.preview !== false,
+      previewEnabled: deps.legacyConfig?.llm?.preview === true,
       inlineScorer, observeContextTurns: p.observeContextTurns,
       proactiveReasoningPreset: p.reasoning.proactive,
       sleepWindow, unknownAckTimeoutMs: p.unknownAckTimeoutMs,
@@ -452,7 +452,7 @@ export function createWorldCfcController(deps: {
           scorer: p.scorerType,
           engine: p.engineType,
           diagnosticLog: p.diagnosticLog,
-          preview: deps.legacyConfig?.llm?.preview !== false,
+          preview: deps.legacyConfig?.llm?.preview === true,
           calibration: p.calibration,
           reasoning: p.reasoning,
           ...(p.legacyVectorRemoved ? { legacyVectorRemoved: true as const } : {}),

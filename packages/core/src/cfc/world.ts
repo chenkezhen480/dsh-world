@@ -24,6 +24,7 @@ import { createCfcTrail, readTrailSeed } from './trail.ts';
 import { parseRole, type Prepared, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
+const CHAT_INERTIA_MIN_GAP_MS = 2 * 3_600_000;
 type Confirmed = 'sent' | 'failed' | 'unknown' | 'cancelled';
 type CfcOutlet = {
   channel: 'qq' | 'wechat'; target: string;
@@ -157,6 +158,7 @@ export function createWorldCfc(options: Options) {
     }>();
     let lastWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
     let arrivedWaitAnchor: { anchor: CfcState; ts: string; expectReply: number } | undefined;
+    let lastCrossGapNoticedEventTs: string | undefined;
     const pendingAcks = new Map<string, DeliveryAck>();
     let awaitingProof: ReturnType<ReturnType<typeof createCfcDeliveryLedger>['recover']> = [];
     let lastProofCheck = 0;
@@ -257,7 +259,7 @@ export function createWorldCfc(options: Options) {
 
     // First-step preview is speculative. Only the completed turn can write a pulse.
     async function previewInput(input: PreviewInput) {
-      if (!scorerActive || options.previewEnabled === false || !input.triggerText.trim()) return;
+      if (!scorerActive || options.previewEnabled !== true || !input.triggerText.trim()) return;
       const room = options.reflection?.();
       if (!room || (room.observeAllowed && !room.observeAllowed()) || ledger.pending()) return;
       const provider = input.provider || room.provider;
@@ -482,7 +484,11 @@ export function createWorldCfc(options: Options) {
         const anchor = engine.dumpState();
         const excluded = new Set([...anchor.deliveredClueIds, ...(anchor.reflectedRefs ?? [])]);
         const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
-        const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer), call);
+        const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
+          lastEventTs: anchor.lastEventTs,
+          afterEvent: clock.snapshot().afterEvent,
+          includeRhythm: options.moodPrompt,
+        }), call);
         if (!current() || !room.allowed()) return;
         const recordedAt = currentTime().toISOString();
         if (!result.inlinePulse) throw new Error('Missing inline reflection pulse');
@@ -565,7 +571,13 @@ export function createWorldCfc(options: Options) {
             moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined };
           }
           const pending = pendingThoughtBlock();
-          const prompt = [pending?.text, renderMood(attempt.origin, { now: Date.parse(attempt.origin.ts), moment, afterEvent: referenceAtClaim })].filter(Boolean).join('\n\n');
+          const prompt = [pending?.text, renderMood(attempt.origin, {
+            now: Date.parse(attempt.origin.ts),
+            moment,
+            afterEvent: referenceAtClaim,
+            calibration: inlineScorer?.calibration,
+            includeRhythm: options.moodPrompt,
+          })].filter(Boolean).join('\n\n');
           if (ledger.stillCurrent(attempt.id, signal) && room.enqueue(attempt.triggerId, prompt)) {
             if (pending) triggerThoughts.set(attempt.triggerId, pending.createdAts);
             return;
@@ -772,7 +784,11 @@ export function createWorldCfc(options: Options) {
       }
     };
     return { engine, clock, ledger, owner, apply, native, reserveRoom, cancelTrigger, dream, channelReceipt,
-      pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived, interrupt: () => { thinking?.abort(); observing?.abort(); } };
+      pendingThoughtBlock, previewInput, observeOutput, onPartnerArrived,
+      calibration: inlineScorer?.calibration,
+      lastCrossGapNoticed: () => lastCrossGapNoticedEventTs,
+      markCrossGapNoticed: (ts: string) => { lastCrossGapNoticedEventTs = ts; },
+      interrupt: () => { thinking?.abort(); observing?.abort(); } };
   }
 
   return {
@@ -802,17 +818,45 @@ export function createWorldCfc(options: Options) {
       if (!run || options.observeOnly) return;
       try {
         const pending = run.pendingThoughtBlock();
-        // Private chat only carries an independently formed thought. A label after
-        // the partner's words can be mistaken for a description of the partner.
-        const mood = kind === 'alarm' && options.moodPrompt
-          ? renderMood(run.clock.sample(), { now: Date.parse(now()), moment: { kind }, afterEvent: run.clock.snapshot().afterEvent })
+        const nowMs = Date.parse(now());
+        let crossGap: { text: string; eventTs: string } | undefined;
+        if (kind === 'chat' && options.moodPrompt) {
+          const lastEventTs = run.ledger.loadCheckpoint()?.anchor.lastEventTs;
+          const gapMs = lastEventTs ? nowMs - Date.parse(lastEventTs) : NaN;
+          if (lastEventTs && lastEventTs !== run.lastCrossGapNoticed() && Number.isFinite(gapMs) && gapMs >= CHAT_INERTIA_MIN_GAP_MS) {
+            const inertia = renderMood(run.clock.sample(), {
+              now: nowMs,
+              moment: { kind: 'chat', gapMs },
+              afterEvent: run.clock.snapshot().afterEvent,
+              calibration: run.calibration,
+              includeRhythm: true,
+            });
+            if (inertia) crossGap = { text: inertia, eventTs: lastEventTs };
+          }
+        }
+        const alarmMood = kind === 'alarm' && options.moodPrompt
+          ? renderMood(run.clock.sample(), {
+              now: nowMs,
+              moment: { kind: 'alarm' },
+              afterEvent: run.clock.snapshot().afterEvent,
+              calibration: run.calibration,
+              includeRhythm: true,
+            }) || undefined
           : undefined;
-        const text = [pending?.text, mood].filter(Boolean).join('\n\n');
+        const text = [pending?.text, crossGap?.text, alarmMood].filter(Boolean).join('\n\n');
         if (!text) return;
         const currentRun = run;
+        const needConsume = Boolean(pending || crossGap);
         return {
           text,
-          ...(pending ? { consume: () => { try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); } } } : {}),
+          ...(needConsume ? {
+            consume: () => {
+              if (pending) {
+                try { currentRun.clock.consumeThoughts(pending.createdAts); } catch { options.fault('clock'); }
+              }
+              if (crossGap) currentRun.markCrossGapNoticed(crossGap.eventTs);
+            },
+          } : {}),
         };
       } catch { options.fault('sample'); }
     },
