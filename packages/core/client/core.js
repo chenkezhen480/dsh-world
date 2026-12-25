@@ -989,7 +989,7 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setDreamMsg(''); setConfirmResetDream(false)
         post('cfc/rollback', {}).then(function () { setBusy(false); setDreamMsg('已回滚至上一版演化权重'); props.refresh() }, function (e) { setBusy(false); setDreamMsg('回滚失败：' + (e.message || e)) })
       }
-      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.4.0'
+      var weightsRev = (cfc.backend && cfc.backend.weightsRevision) || 'v4.4.2'
       var adapterDim = Number((cfc.dream && cfc.dream.adapterDim) || 276)
       function resetDream() {
         setConfirmResetDream(false); setBusy(true); setDreamMsg('')

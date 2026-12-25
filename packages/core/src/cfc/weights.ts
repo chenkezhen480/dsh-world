@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-export const VA_CFC_WEIGHTS_REVISION = 'v4.4.0';
+export const VA_CFC_WEIGHTS_REVISION = 'v4.4.2';
 export const cfcWeightsDir = (sharedDir: string) => join(sharedDir, 'weights', VA_CFC_WEIGHTS_REVISION);
 
 export interface WeightManifestEntry {
@@ -14,8 +14,8 @@ export const cfcWeightFiles = {
   engine: {
     localName: 'va_cfc_v4_weights.json',
     remotePath: 'v4_4/weights/va_cfc_v4_4_weights.json',
-    size: 414_993,
-    sha256: '2e4b276b76eff802ed76f65217165e5a8b3c61b650168b03fd391cf9d20531ac',
+    size: 415_049,
+    sha256: 'f9cff682c6e31077852824f261278d0fa33dfa18d8fd60f917d02d5a13d80814',
   },
   replay: {
     localName: 'dream-replay.jsonl',

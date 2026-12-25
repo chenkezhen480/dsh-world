@@ -202,7 +202,7 @@ test('createWorldCfcController defaults backend.preview to false and honors expl
   const defaultCtrl = makeCtrl();
   t.after(() => defaultCtrl.dispose());
   assert.equal(defaultCtrl.snapshot().backend?.preview, false);
-  assert.equal(defaultCtrl.snapshot().backend?.weightsRevision, 'v4.4.0');
+  assert.equal(defaultCtrl.snapshot().backend?.weightsRevision, 'v4.4.2');
 
   const optInCtrl = makeCtrl({ llm: { preview: true } });
   t.after(() => optInCtrl.dispose());
