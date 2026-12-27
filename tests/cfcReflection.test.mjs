@@ -11,6 +11,7 @@ import { createWorldClock } from 'dsh-world-core/internal/cfc/lifecycle';
 import { formatLocalTime } from 'dsh-world-core/internal/timeContext';
 import { createLockedDshPrivateHost } from 'dsh-world-core/internal/cfc/privateOutput';
 import { privateMemoryReader, reflect } from 'dsh-world-core/internal/cfc/reflection';
+import { classifyReflectionError } from 'dsh-world-core/internal/cfc/voiceArchive';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { createMemory } from 'dsh-world-core/internal/memory';
 import { record } from './fixtures.ts';
@@ -125,6 +126,7 @@ function fixture(t, results, lifecycle = {}) {
   };
   const world = createWorldCfc({
     worldId: 'world', worldDir, timeZone: 'Asia/Shanghai', observeOnly: false, moodPrompt: true,
+    diagnosticLog: lifecycle.diagnosticLog,
     previewEnabled: lifecycle.previewEnabled,
     inlineScorer: lifecycle.inlineScorer ?? createInlineAffectScorer(),
     alarm: lifecycle.alarm ?? (() => ({})), now: () => new Date(now), fault: code => faults.push(code),
@@ -393,6 +395,45 @@ test('the last budgeted request only accepts a final thought, never another look
   assert.deepEqual(f.faults, ['reflection']);
   assert.equal(f.state().checkpoint.anchor.thought, undefined);
   assert.equal(f.reads.length + f.sends.length, 0);
+  const errorFile = join(f.worldDir, 'cfc', 'errors.jsonl');
+  const errors = readFileSync(errorFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].slot, 'reflection');
+  assert.equal(errors[0].reason, 'budget_exhausted');
+  assert.equal(errors[0].call, 2);
+  assert.equal(errors[0].phase, 'validate');
+  assert.equal(errors[0].revisionChanged, false);
+  assert.equal(errors[0].ledgerPending, false);
+  assert.equal(errors[0].provider, 'test');
+  assert.equal(errors[0].model, 'test');
+  assert.equal(typeof errors[0].durationMs, 'number');
+  assert.doesNotMatch(JSON.stringify(errors[0]), new RegExp(marker));
+});
+
+test('reflection error logging respects diagnosticLog: false and classifies/redacts errors safely', async t => {
+  const f = fixture(t, [{ reply: 'invalid' }], { diagnosticLog: false });
+  await f.tick();
+  assert.deepEqual(f.faults, ['reflection']);
+  assert.equal(existsSync(join(f.worldDir, 'cfc', 'errors.jsonl')), false);
+
+  const syntax = new SyntaxError(`Unexpected token '${marker}' in JSON at position 10`);
+  assert.deepEqual(classifyReflectionError(syntax, { callAborted: false, outerAborted: false, localAborted: false }), {
+    reason: 'invalid_json',
+    errorName: 'SyntaxError',
+    message: 'JSON parse error',
+  });
+  assert.equal(
+    classifyReflectionError(new Error('Reflection expired'), { callAborted: true, outerAborted: false, localAborted: false }).reason,
+    'timeout',
+  );
+  assert.equal(
+    classifyReflectionError(new Error('Reflection expired'), { callAborted: false, outerAborted: false, localAborted: false }).reason,
+    'expired',
+  );
+  assert.equal(
+    classifyReflectionError(Object.assign(new Error('rate limited\nline2'), { status: 429 }), { callAborted: false, outerAborted: false, localAborted: false }).reason,
+    'http_error',
+  );
 });
 
 test('a reflection loop cannot bind an unread search result as a clue', async t => {

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.9.8-dev1 — 2026-12-27
+
+预发布开发版（`dsh-world@0.9.8-dev1` 与 `dsh-world-core@0.9.8-dev1`），为 CfC 独处反思（`reflection`）异常新增脱敏落盘诊断日志 `<worldDir>/cfc/errors.jsonl`。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：默认随 `diagnosticLog: true` 开启；只有发生反思异常时才会创建 `cfc/errors.jsonl`。
+- **老用户**：零迁移；不改动 `archive.sqlite`、`conversations/`、日记、`inner-voice.jsonl` 或 `state.json`。已设 `diagnosticLog: false` 的世界不会写入 `errors.jsonl`。
+- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变。
+
+### 改动详情
+
+- **CfC 反思异常脱敏落盘（`packages/core/src/cfc/voiceArchive.ts` / `reflection.ts` / `world.ts`）**：
+  - 复用私有文件追加逻辑（目录 `0700`、文件 `0600`、`O_NOFOLLOW`、`nlink === 1`）写入 `cfc/errors.jsonl`，失败时静默放弃，不引发级联故障。
+  - 新增 `classifyReflectionError()` 归类异常原因（`timeout`、`expired`、`budget_exhausted`、`route_unavailable`、`invalid_json`、`invalid_summary`、`invalid_operation`、`invalid_reflection`、`invalid_memory`、`invalid_pulse`、`invalid_budget`、`invalid_role`、`http_error`、`unknown`）；对 `SyntaxError` 屏蔽原始报错文本，避免 `JSON.parse` 片段泄漏私有内容。
+  - 通过 `ReflectionContext.onProgress` 记录失败所在阶段（`catalogs` / `controls` / `llm` / `validate` / `find` / `read` / `finish`）、调用步数 `call`、耗时 `durationMs`、信号中止状态、修订号变更与 `roomAllowed`。
+  - 补齐 `tests/cfcReflection.test.mjs` 回归测试（预算耗尽落盘断言、隐私脱敏与 `diagnosticLog: false` 跳过）。
+
 ## 0.9.7 — 2026-12-26
 
 本次版本升级至 **VA-CfC v4.4.2 流-跳分离（Jump-Flow）引擎与权重**，修复 v4.3.0 高频聊天响应过平缓、长程隐状态漂移偏负及主动表达后难以回暖的问题。

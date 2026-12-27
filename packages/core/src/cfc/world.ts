@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
+import { classifyReflectionError, createCfcErrorLog, createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
 import { abortable } from '../abortable.ts';
 import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
@@ -103,6 +103,9 @@ export function createWorldCfc(options: Options) {
       worldDir: options.worldDir, worldId: options.worldId, weightsId,
       scorer: 'llm-inline', scale: inlineScorer?.scale,
       onWrite: success => success ? options.healthy?.('voiceArchive') : options.fault('voiceArchive'),
+    });
+    const logCfcError = options.diagnosticLog === false ? undefined : createCfcErrorLog({
+      worldDir: options.worldDir, worldId: options.worldId, weightsId,
     });
     if (!trailSeeded) {
       trailSeeded = true;
@@ -510,11 +513,14 @@ export function createWorldCfc(options: Options) {
     async function think(point: Point, signal: AbortSignal) {
       const controller = new AbortController();
       thinking = controller;
+      const startedAt = Date.now();
       const call = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90_000)]);
       const revision = ledger.revision();
       let release: (() => void) | undefined;
+      let room: ReflectionRoom | undefined;
+      let progress: { call: number; phase: string } | undefined;
       try {
-        const room = options.reflection?.();
+        room = options.reflection?.();
         if (!scorerActive || !room) return;
         if (room.begin) {
           release = room.begin(call);
@@ -523,9 +529,10 @@ export function createWorldCfc(options: Options) {
         const current = () => !call.aborted && ledger.revision() === revision && !ledger.pending();
         const anchor = engine.dumpState();
         const excluded = new Set([...anchor.deliveredClueIds, ...(anchor.reflectedRefs ?? [])]);
-        const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
+        const recent = renderThoughts(clock.recentThoughts(), id => !!room!.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
           lastEventTs: anchor.lastEventTs,
+          onProgress: step => { progress = step; },
         }), call);
         if (!current() || !room.allowed()) return;
         const recordedAt = currentTime().toISOString();
@@ -533,7 +540,7 @@ export function createWorldCfc(options: Options) {
         const pulse: AffectPulse = result.inlinePulse;
         if (result.pulseDegraded) options.fault('scorer');
         else options.healthy?.('scorer');
-        if (!current() || !room.allowed() || result.memoryRefs.some(id => !room.excerpt(id))) return;
+        if (!current() || !room.allowed() || result.memoryRefs.some(id => !room!.excerpt(id))) return;
         const sample = clock.sample();
         if (sample.blocked_by ||
             (result.ref && result.ref === anchor.activeClueId && anchor.activeClueExpiresTs &&
@@ -568,8 +575,30 @@ export function createWorldCfc(options: Options) {
           ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
         });
         options.healthy?.('reflection');
-      } catch {
-        if (!signal.aborted && !controller.signal.aborted) options.fault('reflection');
+      } catch (error) {
+        if (!signal.aborted && !controller.signal.aborted) {
+          let roomAllowed: boolean | undefined;
+          try { roomAllowed = room?.allowed(); } catch { roomAllowed = undefined; }
+          logCfcError?.({
+            ts: now(),
+            recordedAt: currentTime().toISOString(),
+            slot: 'reflection',
+            triggeredAt: point.ts,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            ...(progress ? { phase: progress.phase, call: progress.call } : {}),
+            ...(room ? { provider: room.provider, model: room.model } : {}),
+            aborted: { outer: signal.aborted, local: controller.signal.aborted, call: call.aborted },
+            revisionChanged: ledger.revision() !== revision,
+            ledgerPending: Boolean(ledger.pending()),
+            ...(roomAllowed !== undefined ? { roomAllowed } : {}),
+            ...classifyReflectionError(error, {
+              callAborted: call.aborted,
+              outerAborted: signal.aborted,
+              localAborted: controller.signal.aborted,
+            }),
+          });
+          options.fault('reflection');
+        }
       } finally {
         if (thinking === controller) thinking = undefined;
         release?.();
