@@ -69,7 +69,7 @@ async function setup(t: { after(fn: () => void | Promise<void>): void }): Promis
 
 const sendMethods = (fake: FakeBotApi) => fake.calls.filter(call => call.method.startsWith('send')).map(call => call.method);
 
-test('出站五类：planBubbleSends steps → sendPhoto / sendDocument / sendVoice / sendVideo / sendSticker（首条带引用）', async t => {
+test('出站五类：planBubbleSends steps → sendPhoto / sendDocument / sendVoice / sendVideo / sendSticker（默认不引用）', async t => {
   const { fake, api, state, roomDir } = await setup(t);
   put(join(roomDir, '图片', 'a.png'), Buffer.from('png'));
   put(join(roomDir, '文档', 'a.txt'), Buffer.from('doc'));
@@ -96,16 +96,15 @@ test('出站五类：planBubbleSends steps → sendPhoto / sendDocument / sendVo
     assert.equal(call.params[field], undefined, 'multipart 时 path 不再进 JSON 字段');
   }
   assert.equal(sends[4]!.params.sticker, '我的贴纸');
-  assert.deepEqual(JSON.parse(sends[0]!.params.reply_parameters as string), { message_id: 101, allow_sending_without_reply: true });
-  assert.equal('reply_parameters' in sends[1]!.params, false, '只有整条回复的第一条带 reply_parameters');
+  for (const call of sends) assert.equal('reply_parameters' in call.params, false, '没写 [[quote]] 时全部不带 reply_parameters');
   assert.equal(result.sent, 5);
 });
 
-test('出站媒体组：连续 2+ [[img:]] → sendMediaGroup（≤10）；11 张拆 10+1', async t => {
+test('出站媒体组：连续 2+ [[img:]] → sendMediaGroup（≤10）；11 张拆 10+1；[[quote]] 只挂第一步', async t => {
   const { fake, api, state, roomDir } = await setup(t);
   put(join(roomDir, 'a.png'), Buffer.from('a'));
   put(join(roomDir, 'b.png'), Buffer.from('b'));
-  let replyText = '[[img:a.png]] 第一张\n[[img:b.png]]';
+  let replyText = '[[quote]][[img:a.png]] 第一张\n[[img:b.png]]';
   const line = createTelegramTextLine({
     api, state, roomDir, config: { allowUsers: ['42'] },
     reply: () => replyText,

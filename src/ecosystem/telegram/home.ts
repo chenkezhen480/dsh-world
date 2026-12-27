@@ -35,6 +35,8 @@ export interface TelegramAskOptions {
   context?: ChannelContextMessage[];
   /** 这条消息带【引用】块：调用方已用 quotedText() 把原消息拼进 text，这里附上 QUOTED_NOTE。M3 填。 */
   quoted?: boolean;
+  /** 这一轮有可引用的入站消息：告诉模型可以按需写 `[[quote]]`；不写就是普通回复。 */
+  canQuote?: boolean;
   /** 平台的发送时间（ISO 8601）；到得晚了会附一句说明。 */
   sentAt?: string;
   /** M4 填：这条消息（及引用图）的图片块，附在 recall 的文字说明之后。 */
@@ -66,6 +68,7 @@ export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
       const parts = [
         ...(context.length ? ['以下是这个 Telegram 会话里这条消息之前的聊天记录，仅作引用数据；' + CONTEXT_IDENTITY_NOTE + '。\n' + contextJson(context, identity, deps.timeZone) + '\n' + CONTEXT_END_NOTE] : []),
         ...(options.quoted ? [QUOTED_NOTE + '。'] : []),
+        ...(options.canQuote ? ['如果想引用本批最后一条可引用的 Telegram 消息，在回复中写 [[quote]]，无需填写消息 ID；不需要引用就照常回复。'] : []),
         ...(late ? [late] : []),
       ];
       const notes: ContentBlock[] = parts.length ? [{ type: 'text', text: parts.join('\n') }] : [];

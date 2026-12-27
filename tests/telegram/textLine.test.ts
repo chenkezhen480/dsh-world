@@ -19,7 +19,7 @@ function privateUpdate(updateId: number, messageId: number, text: string): Teleg
   return { update_id: updateId, message };
 }
 
-test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（首条引用）→ offset 前进 → 重复 update 不再处理', async t => {
+test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（默认不引用）→ offset 前进 → 重复 update 不再处理', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-line-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fake = await startFakeBotApi();
@@ -51,10 +51,10 @@ test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（首条引用）→
   const [m1, m2a, m2b] = sends;
   assert.equal(m1!.params.chat_id, 42);
   assert.equal(m1!.params.text, '收到');
-  assert.deepEqual(m1!.params.reply_parameters, { message_id: 11, allow_sending_without_reply: true });
+  assert.equal('reply_parameters' in m1!.params, false);
 
   assert.equal(m2a!.params.text, '第一段');
-  assert.deepEqual(m2a!.params.reply_parameters, { message_id: 12, allow_sending_without_reply: true });
+  assert.equal('reply_parameters' in m2a!.params, false);
   assert.equal(m2b!.params.text, '第二段');
   assert.equal('reply_parameters' in m2b!.params, false);
   assert.deepEqual(delays, [600]);
@@ -79,6 +79,32 @@ test('M1 私聊竖线：2 条 update → 拆 2 气泡回复（首条引用）→
   assert.equal(polls.length, 2);
   assert.equal(polls[0]!.params.offset, undefined);
   assert.equal(polls[1]!.params.offset, 102);
+});
+
+test('M1 私聊竖线：回复写 [[quote]] 才引用本条入站消息，只挂第一个发送步骤且正文无标记', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-line-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const line = createTelegramTextLine({
+    api, state, config: { allowUsers: ['42'] },
+    reply: () => '[[quote]]第一段\n\n第二段',
+    sleep: async () => {}, random: () => 0,
+  });
+
+  fake.pushUpdate(privateUpdate(110, 21, '引用这条'));
+  const summary = await line.pollOnce({ timeout: 0 });
+  assert.deepEqual(summary.errors, []);
+  assert.equal(summary.sent, 2);
+  const [first, second] = fake.requestsFor('sendMessage');
+  assert.equal(first!.params.text, '第一段');
+  assert.deepEqual(first!.params.reply_parameters, { message_id: 21, allow_sending_without_reply: true });
+  assert.equal(second!.params.text, '第二段');
+  assert.equal('reply_parameters' in second!.params, false);
+  assert.ok(!JSON.stringify(fake.calls).includes('[[quote]]'), '控制标记不能外泄');
 });
 
 test('getUpdates 401：停轮询并记 fault；之后的 pollOnce 直接返回', async t => {
@@ -174,7 +200,7 @@ test('F1：同一批里前面的 update 失败，不能跳过它继续提交后�
   assert.equal(state.data.offset, 502);
 });
 
-test('F3：sendMessage 失败重试一次成功 → 不报错，2 次请求', async t => {
+test('F3：sendMessage 失败重试一次成功 → 不报错，2 次请求，[[quote]] 在重试时仍保留', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-line-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fake = await startFakeBotApi();
@@ -187,7 +213,7 @@ test('F3：sendMessage 失败重试一次成功 → 不报错，2 次请求', as
     api,
     state,
     config: { allowUsers: ['42'] },
-    reply: () => '只有一条',
+    reply: () => '[[quote]]只有一条',
     sleep: async ms => { delays.push(ms); },
     random: () => 0,
   });
@@ -198,7 +224,12 @@ test('F3：sendMessage 失败重试一次成功 → 不报错，2 次请求', as
   assert.equal(result.handled, 1);
   assert.equal(result.sent, 1);
   assert.deepEqual(result.errors, []);
-  assert.equal(fake.requestsFor('sendMessage').length, 2);
+  const attempts = fake.requestsFor('sendMessage');
+  assert.equal(attempts.length, 2);
+  for (const attempt of attempts) {
+    assert.equal(attempt.params.text, '只有一条');
+    assert.deepEqual(attempt.params.reply_parameters, { message_id: 31, allow_sending_without_reply: true });
+  }
   assert.deepEqual(delays, [BUBBLE_RETRY_DELAY_MS]);
 });
 

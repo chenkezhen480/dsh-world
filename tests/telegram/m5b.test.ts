@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createTelegramApi, type TelegramMessage, type TelegramUpdate } from '../../src/ecosystem/telegram/api.ts';
 import { resolveTelegramConfig, type TelegramConfig } from '../../src/ecosystem/telegram/config.ts';
@@ -40,7 +41,7 @@ function groupUpdate(updateId: number, messageId: number, text: string, entities
   };
 }
 
-async function textLine(t: test.TestContext, config: TelegramTextLineConfig, media?: import('../../src/ecosystem/telegram/media.ts').TelegramMedia) {
+async function textLine(t: test.TestContext, config: TelegramTextLineConfig, media?: import('../../src/ecosystem/telegram/media.ts').TelegramMedia, answer = '好的') {
   const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-m5b-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fake = await startFakeBotApi();
@@ -51,7 +52,7 @@ async function textLine(t: test.TestContext, config: TelegramTextLineConfig, med
   const notices: TelegramInboundNotice[] = [];
   const line = createTelegramTextLine({
     api, state, config,
-    reply: input => { replies.push(input); return '好的'; },
+    reply: input => { replies.push(input); return answer; },
     onInbound: notice => notices.push(notice),
     ...(media === undefined ? {} : { media }),
     sleep: async () => {},
@@ -102,6 +103,18 @@ test('M5b textline：batchQuietMs 把同一会话几句攒成一轮（合并正�
   assert.equal(h.fake.requestsFor('sendMessage').length, 1);
   await waitFor(() => h.state.data.counters.received === 2, 'batch received counter updated');
   assert.equal(h.state.data.counters.received, 2);
+});
+
+test('M5b textline：批内多句写 [[quote]] 时只引用本批最后一条入站消息，第一条气泡带标记外的正文', async t => {
+  const h = await textLine(t, { allowUsers: ['42'], batchQuietMs: 30 }, undefined, '[[quote]]收到啦');
+  h.fake.pushUpdate(privateUpdate(100, 11, '第一句'));
+  h.fake.pushUpdate(privateUpdate(101, 12, '第二句'));
+  const summary = await h.line.pollOnce({ timeout: 0 });
+  assert.equal(summary.handled, 2);
+  await waitFor(() => h.fake.requestsFor('sendMessage').length === 1, 'batch quote sent');
+  const sent = h.fake.requestsFor('sendMessage')[0]!;
+  assert.equal(sent.params.text, '收到啦');
+  assert.deepEqual(sent.params.reply_parameters, { message_id: 12, allow_sending_without_reply: true });
 });
 
 test('M5b textline：contextMessages 群聊上下文（含她上一轮的回复），没叫她的群消息也入上下文并报 onInbound', async t => {
@@ -189,11 +202,12 @@ test('M5b module：forwardOwn 只把 schedule 轮次说的话推给 owner；user
   const session = { id: 'home' };
   emit('session/event', session, { type: 'turn/start' });
   emit('session/event', session, { type: 'user/message', data: { source: { kind: 'schedule' } } });
-  emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '该喝水了' }] }, interrupted: false } });
+  emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '[[quote]]该喝水了' }] }, interrupted: false } });
   emit('session/event', session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
   await waitFor(() => fake.requestsFor('sendMessage').length === 1, 'forwardOwn sent');
   assert.equal(fake.requestsFor('sendMessage')[0]!.params.chat_id, '42');
   assert.equal(fake.requestsFor('sendMessage')[0]!.params.text, '该喝水了');
+  assert.equal('reply_parameters' in fake.requestsFor('sendMessage')[0]!.params, false, '排程没有可引用来源');
 
   emit('session/event', session, { type: 'turn/start' });
   emit('session/event', session, { type: 'user/message', data: { source: { kind: 'user' } } });
@@ -245,11 +259,13 @@ test('M5b module：telegram_send 主动发消息写入 dsh-world-channel-outgoin
   const tool = agent.ctx.tools.get('telegram_send', agent)!;
   const deferred: unknown[] = [];
   const res = await tool.execute(
-    { kind: 'group', targetId: String(GROUP), text: '主动问候' },
+    { kind: 'group', targetId: String(GROUP), text: '[[quote]]主动问候' },
     { agent, deferContext: (msg: unknown) => deferred.push(msg) } as unknown as Parameters<typeof tool.execute>[1],
   );
   assert.match(String(res), /已发送 Telegram 群消息/);
   assert.equal(deferred.length, 1);
+  assert.equal(fake.requestsFor('sendMessage')[0]!.params.text, '主动问候');
+  assert.equal('reply_parameters' in fake.requestsFor('sendMessage')[0]!.params, false, '主动发送没有可引用来源');
   const msg = deferred[0] as { source: { kind: string; form: string; worldId?: string; identity: { channel: string; accountId: string; conversationType?: string; conversationId: string; speakerId: string }; messages: Array<{ type: string; text: string }>; delivery: { status: string; confirmed: number; total: number } } };
   assert.equal(msg.source.kind, 'dsh-world-channel-outgoing');
   assert.equal(msg.source.form, 'recall');
@@ -376,4 +392,43 @@ test('M5b-fix F1：batch 模式单条相册回退单条 admit（不丢图）', a
   await waitFor(() => replies === 1, 'single album replied');
   assert.equal(fake.requestsFor('getFile').length, 1);
   assert.equal(saved.length, 1);
+});
+
+test('M5b module：自动回复默认不引用；模型写 [[quote]] 才引用本条，提示进上下文且正文与 recent 不留标记', async t => {
+  const requests: GenerateOptions[] = [];
+  const replies = ['好的', '[[quote]]收到'];
+  const { ctx } = await hostFixture(t, request => {
+    requests.push(request);
+    return textResponse(replies[requests.length - 1] ?? '好的');
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-optional-quote-home'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const config = resolveTelegramConfig({ enabled: true, botToken: fake.token, allowUsers: ['42'], ownerTelegramId: '42', forwardOwn: false, batchQuietMs: 0 });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({
+    ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }),
+    worldId: 'fish', home: () => Promise.resolve(agent),
+  } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+
+  fake.pushUpdate(privateUpdate(700, 31, '在吗'));
+  await waitFor(() => fake.requestsFor('sendMessage').length >= 1, 'plain auto reply');
+  const plain = fake.requestsFor('sendMessage')[0]!;
+  assert.equal(String(plain.params.chat_id), '42');
+  assert.equal(plain.params.text, '好的');
+  assert.equal('reply_parameters' in plain.params, false, '模型没写 [[quote]]，自动回复不带引用');
+  assert.ok(JSON.stringify(requests[0]!.messages).includes('如果想引用本批最后一条可引用的 Telegram 消息，在回复中写 [[quote]]'), '按需引用提示随上下文给到模型');
+
+  fake.pushUpdate(privateUpdate(701, 32, '再问一句'));
+  await waitFor(() => fake.requestsFor('sendMessage').length >= 2, 'quoted auto reply');
+  const quoted = fake.requestsFor('sendMessage')[1]!;
+  assert.equal(quoted.params.text, '收到');
+  assert.deepEqual(quoted.params.reply_parameters, { message_id: 32, allow_sending_without_reply: true });
+  assert.ok(!JSON.stringify(fake.calls).includes('[[quote]]'), '控制标记不能发给 Telegram');
+
+  const recentOut = module.recentMessages().filter(message => message.direction === 'out');
+  assert.deepEqual(recentOut.slice(-2).map(message => message.text), ['好的', '收到']);
 });

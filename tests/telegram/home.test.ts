@@ -88,6 +88,24 @@ test('Telegram home：quoted 附上 QUOTED_NOTE（M3 的引用接口），没有
   assert.ok(!requests[1]!.messages.some(message => textOf(message).includes(QUOTED_NOTE)));
 });
 
+test('Telegram home：canQuote 才附按需引用提示，明确写 [[quote]] 才引用、不写照常回复', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('嗯'); });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-can-quote'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const home = createTelegramHome({ ctx, home: async () => agent });
+  cleanup.push(home.stop);
+
+  await home.ask('在吗', privateIdentity, { canQuote: true });
+  const recall = requests[0]!.messages.find(message => message.source?.kind === 'dsh-world-channel-context')!;
+  assert.match(textOf(recall), /如果想引用本批最后一条可引用的 Telegram 消息，在回复中写 \[\[quote\]\]，无需填写消息 ID；不需要引用就照常回复。/);
+
+  const other = (await ctx.agents.create({ sessionId: SessionId('tg-no-quote-hint'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const plainHome = createTelegramHome({ ctx, home: async () => other });
+  cleanup.push(plainHome.stop);
+  await plainHome.ask('在吗', privateIdentity);
+  assert.ok(!JSON.stringify(requests[1]!.messages).includes('如果想引用本批最后一条可引用的 Telegram 消息'));
+});
+
 test('Telegram home：sentAt 晚到提示与 source.sentAt 保留', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('嗯'); });

@@ -13,7 +13,7 @@ import { isGroupAllowed, isUserAllowed, type TelegramAccessConfig } from './dire
 import { telegramIdentity, telegramMessageText } from './identity.ts';
 import { checkTelegramOutboundFile, telegramMediaText, type TelegramMedia } from './media.ts';
 import { telegramQuote } from './quote.ts';
-import { bubbleDelayMs, planBubbleSends, splitReplyBubbles, type ReplySendStep } from './replies.ts';
+import { bubbleDelayMs, extractReplyQuote, planBubbleSends, splitReplyBubbles, type ReplySendStep } from './replies.ts';
 import type { TelegramStateStore } from './state.ts';
 import { isIgnoredUpdate, shouldHandleGroupMessage, type TelegramGroupTrigger, type TelegramTriggerReason } from './trigger.ts';
 
@@ -135,12 +135,12 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     return botLoading;
   }
 
-  /** 一个发送步骤：reply 只给整条回复的第一条；thread 每条都带。出站文件走 roomFilesOnly + 大小/格式校验。 */
-  async function sendStep(step: ReplySendStep, message: TelegramMessage, reply: boolean): Promise<void> {
+  /** 一个发送步骤：quote 只给整条回复的第一条；thread 每条都带。出站文件走 roomFilesOnly + 大小/格式校验。 */
+  async function sendStep(step: ReplySendStep, message: TelegramMessage, quote: boolean): Promise<void> {
     const base = {
       chat_id: message.chat.id,
       ...(message.message_thread_id === undefined ? {} : { message_thread_id: message.message_thread_id }),
-      ...(reply ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
+      ...(quote ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
     };
     const checked = (path: string, kind: 'photo' | 'file' | 'voice' | 'video'): string => {
       const result = checkTelegramOutboundFile(path, kind, { ...(deps.roomDir === undefined ? {} : { roomDir: deps.roomDir }) });
@@ -179,26 +179,27 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
   }
 
   async function sendBubbles(message: TelegramMessage, answer: string): Promise<number> {
-    const bubbles = splitReplyBubbles(answer);
+    const extracted = extractReplyQuote(answer);
+    const bubbles = splitReplyBubbles(extracted.text);
     let sent = 0;
-    let first = true;
+    let quote = extracted.quote;
     for (let index = 0; index < bubbles.length; index++) {
       if (index > 0) await sleep(bubbleDelayMs(random));
       for (const step of planBubbleSends(bubbles[index]!)) {
         try {
-          await sendStep(step, message, first);
+          await sendStep(step, message, quote);
         } catch (firstError) {
           // v6 §3.2：中途失败重试一次，仍失败告知；已发的保留（sent 计数已记）。
           deps.logger?.warn?.(`Telegram 第 ${index + 1}/${bubbles.length} 条气泡发送失败，重试一次：`, firstError);
           await sleep(BUBBLE_RETRY_DELAY_MS);
           try {
-            await sendStep(step, message, first);
+            await sendStep(step, message, quote);
           } catch (secondError) {
             const detail = secondError instanceof Error ? secondError.message : String(secondError);
             throw new Error(`Telegram 回复第 ${index + 1}/${bubbles.length} 条气泡发送失败（已发 ${sent} 条）：${detail}`, { cause: secondError });
           }
         }
-        first = false;
+        quote = false;
         deps.state.bump('sent');
         sent += 1;
       }
@@ -329,7 +330,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     const sent = await sendBubbles(last.message, answer);
     deps.state.bump('received', items.length);
     for (const item of items) remember(key, contextEntry(item.message, item.identity, item.text));
-    const said = Array.from(answer).slice(0, 2000).join('');
+    const said = Array.from(extractReplyQuote(answer).text).slice(0, 2000).join('');
     if (said.trim()) remember(key, { id: `assistant:${Date.now()}`, occurredAt: new Date().toISOString(), text: said, identity: herIdentityOf(first.identity) });
     return sent;
   }

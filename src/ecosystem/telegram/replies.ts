@@ -19,6 +19,61 @@ export const BUBBLE_DELAY_MAX_MS = 1200;
 /** sendMediaGroup 一组最多几张（v6 §3.2）。 */
 export const MAX_MEDIA_GROUP = 10;
 
+/** 把 Markdown 围栏代码块和行内代码暂存成不可命中的占位符，避免把示例里的 `[[quote]]` 当控制标记。 */
+function shieldMarkdownCode(input: string): { text: string; restore(value: string): string } {
+  let prefix = '\uE000';
+  while (input.includes(prefix)) prefix += '\uE000';
+  const blocks: string[] = [];
+  let masked = '';
+  let cursor = 0;
+  const save = (start: number, end: number): void => {
+    masked += input.slice(cursor, start) + `${prefix}${blocks.length}\uE001`;
+    blocks.push(input.slice(start, end));
+    cursor = end;
+  };
+
+  let fence: { marker: string; start: number } | undefined;
+  for (const match of input.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gm)) {
+    const marker = match[1]!;
+    const rest = match[2]!;
+    if (!fence) {
+      if (marker[0] === '`' && rest.includes('`')) continue;
+      fence = { marker, start: match.index };
+    } else if (marker[0] === fence.marker[0] && marker.length >= fence.marker.length && !rest.trim()) {
+      save(fence.start, match.index + match[0].length);
+      fence = undefined;
+    }
+  }
+  if (fence) save(fence.start, input.length);
+  masked += input.slice(cursor);
+
+  masked = masked.replace(/(`+)([^`\r\n]*?)\1/g, span => {
+    const token = `${prefix}${blocks.length}\uE001`;
+    blocks.push(span);
+    return token;
+  });
+  const tokenPattern = new RegExp(`${prefix}(\\d+)\uE001`, 'g');
+  return {
+    text: masked,
+    restore: value => value.replace(tokenPattern, (_token, index: string) => blocks[Number(index)]!),
+  };
+}
+
+/**
+ * 取出模型回复里主动写的 `[[quote]]`：返回去掉控制标记后的正文与是否要求引用。
+ * 代码块和行内代码里的写法是示例，原样保留，也不触发引用；没有真正的标记时正文逐字不变。
+ */
+export function extractReplyQuote(input: string): { text: string; quote: boolean } {
+  if (!input.includes('[[quote]]')) return { text: input, quote: false };
+  const code = shieldMarkdownCode(input);
+  let quote = false;
+  const text = code.text.replace(/\[\[quote\]\]/g, () => {
+    quote = true;
+    return '';
+  });
+  return quote ? { text: code.restore(text), quote: true } : { text: input, quote: false };
+}
+
 /** 600–1200ms 的随机停顿；注入 random 方便测试。 */
 export function bubbleDelayMs(random: () => number = Math.random): number {
   const raw = random();
@@ -223,5 +278,5 @@ export function planBubbleSends(bubble: string): ReplySendStep[] {
 
 /** 整段回复的发送计划：先拆气泡（splitReplyBubbles），再逐条 planBubbleSends。 */
 export function planReplySends(text: string): ReplySendStep[] {
-  return splitReplyBubbles(text).flatMap(planBubbleSends);
+  return splitReplyBubbles(extractReplyQuote(text).text).flatMap(planBubbleSends);
 }

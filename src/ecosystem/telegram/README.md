@@ -97,6 +97,7 @@ telegram:
 - 入站下载 ≤ **20 MB**（等于允许，超过拒绝）：超过 → 「未能读取」文案，只留元数据。
 - 出站照片 ≤ **10 MB**、其它文件 ≤ **50 MB**（等于允许）；超过才拒；`[[file:路径]]` 等只许 `<roomDir>` 内的文件（`roomFilesOnly`，走 realpath）；`[[voice:]]` 只认 ogg/opus。
 - 出站标记：`[[img:路径]]` → `sendPhoto`（同一段连续 2 行以上 → `sendMediaGroup`，≤10 张）；`[[file:路径]]` → `sendDocument`；`[[voice:路径]]` → `sendVoice`；`[[video:路径]]` → `sendVideo`；`[[sticker:名字]]` → `sendSticker`。本地文件走 `multipart/form-data` 上传（`attach://file0` 引用）。
+- 出站引用按需：自动回复默认是普通消息，不带 `reply_parameters`；模型在正文里写 `[[quote]]` 时，只给整条回复的第一个发送步骤挂上本批最后一条入站消息的引用，并从正文移除标记。提示由 `home.ask` 的 `canQuote` 随回复上下文附上；代码块和行内代码里的 `[[quote]]` 只是示例。`telegram_send` 与 `forwardOwn` 没有可引用的来源消息，只移除标记。
 - 入站保存：`<roomDir>/telegram收到的文件/`；安全文件名、先写 `.tmp` 再 rename，启动时 `cleanupTmp()` 清 `.tmp`；同名加 `-2`。
 - 引用图失败 / >20 MB → 纯文字 + `[引用图片未能读取]`；引用 sticker 不作图块。
 
