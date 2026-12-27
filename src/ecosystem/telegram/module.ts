@@ -31,7 +31,8 @@ import { createTelegramHome } from './home.ts';
 import { createTelegramTextLine, type TelegramInboundNotice, type TelegramPollSummary, type TelegramTextLine, type TelegramTextLineReplyInput } from './index.ts';
 import { createTelegramMedia, TELEGRAM_ROOM_FILES_DIR, type TelegramMedia } from './media.ts';
 import { createTelegramPresence, telegramElsewhereSource } from './presence.ts';
-import { extractReplyQuote, splitReplyBubbles } from './replies.ts';
+import { bubbleDelayMs, extractReplyQuote, splitReplyBubbles } from './replies.ts';
+import { formatTelegramText } from './format.ts';
 import { openTelegramState, type TelegramCounters } from './state.ts';
 import { createTelegramTools, type TelegramChatAdmin, type TelegramHistoryRow, type TelegramSendOutcome } from './tools.ts';
 import { INVISIBLE_ONLY, stripHostNoise } from '../shared/replyText.ts';
@@ -72,6 +73,7 @@ export interface TelegramModuleDeps {
   api?: TelegramApi;
   apiBase?: string;
   sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
   /** getUpdates 长轮询 timeout（秒，默认 30）。 */
   pollTimeoutSec?: number;
   pollLimit?: number;
@@ -129,6 +131,10 @@ function isSilentReply(raw: string): boolean {
 
 export function createTelegramModule(deps: TelegramModuleDeps) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const random = deps.random ?? Math.random;
+  // 家会话不是渠道独立会话，store.channelKey 查不到；回话期间按正在处理的私聊/群登记目标。
+  // 只在 home.ask 返回前生效，模型结束调用工具后、最终回复返回前的 telegram_send 会被拦住。
+  let activeReply: string | undefined;
   let fault: string | undefined;
   function setFault(message: string | undefined): void {
     if (fault === message) return;
@@ -250,7 +256,11 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   async function sendToolMessage(_kind: 'group' | 'private', targetId: string, text: string): Promise<TelegramSendOutcome> {
     if (!api) return 'unavailable';
     try {
-      for (const bubble of splitReplyBubbles(extractReplyQuote(text).text)) await api.sendMessage({ chat_id: targetId, text: bubble });
+      const bubbles = splitReplyBubbles(extractReplyQuote(text).text);
+      for (let index = 0; index < bubbles.length; index++) {
+        if (index > 0) await sleep(bubbleDelayMs(random));
+        await api.sendMessage({ chat_id: targetId, text: formatTelegramText(bubbles[index]!) });
+      }
       return 'sent';
     } catch (error) {
       lastError = errorText(error);
@@ -353,7 +363,7 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       },
       admins: chatAdmins,
       resolveFile: resolveIncomingFile,
-      activeReplyTarget: () => replyTargetOf(agent),
+      activeReplyTarget: () => activeReply ?? replyTargetOf(agent),
     });
   }
 
@@ -401,7 +411,11 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       if (!api) return;
       const owner = config.ownerTelegramId;
       void (async () => {
-        for (const bubble of splitReplyBubbles(extractReplyQuote(turn.said).text)) await api!.sendMessage({ chat_id: owner, text: bubble });
+        const bubbles = splitReplyBubbles(extractReplyQuote(turn.said).text);
+        for (let index = 0; index < bubbles.length; index++) {
+          if (index > 0) await sleep(bubbleDelayMs(random));
+          await api!.sendMessage({ chat_id: owner, text: formatTelegramText(bubbles[index]!) });
+        }
       })().catch(error => deps.logger.warn('她自己的话没能推给 Telegram owner：', error));
     });
   }
@@ -424,7 +438,8 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       roomDir: deps.roomDir,
       logger: deps.logger,
       onInbound,
-      ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
+      onReplyTarget: target => { activeReply = target; },
+      sleep: deps.sleep,
     });
     void line.getBot().then(user => { bot = user; }).catch(() => undefined);
   }

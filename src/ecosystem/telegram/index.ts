@@ -8,6 +8,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { ChannelContextMessage, ChannelReference } from '../shared/context.ts';
 import { createBatcher } from '../shared/batch.ts';
+import { formatTelegramText } from './format.ts';
 import { TelegramApiError, type TelegramApi, type TelegramMessage, type TelegramUpdate, type TelegramUser } from './api.ts';
 import { isGroupAllowed, isUserAllowed, type TelegramAccessConfig } from './directory.ts';
 import { telegramIdentity, telegramMessageText } from './identity.ts';
@@ -53,6 +54,8 @@ export interface TelegramTextLineReplyInput {
   trigger?: TelegramTriggerReason | 'private';
   /** M4：这条消息的媒体 blocks（图片/文件说明），传给 home.ask 的 loadImages。 */
   images?: ContentBlock[];
+  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
+  onReplyTarget?(target: string | undefined): void;
   /** 群聊里这条消息之前的聊天记录（contextMessages 条）。 */
   context?: ChannelContextMessage[];
 }
@@ -86,6 +89,8 @@ export interface TelegramTextLineDeps {
   roomDir?: string;
   /** 每条白名单内消息都会报到（含群里没叫她的）：presence 未读与 groupSpokeSince 用。 */
   onInbound?(notice: TelegramInboundNotice): void;
+  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
+  onReplyTarget?(target: string | undefined): void;
 }
 
 export interface TelegramPollSummary {
@@ -180,7 +185,8 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
 
   async function sendBubbles(message: TelegramMessage, answer: string): Promise<number> {
     const extracted = extractReplyQuote(answer);
-    const bubbles = splitReplyBubbles(extracted.text);
+    // 格式处理放在拆气泡前，避免方括号表情把气泡边界切坏；仅在投递时改字，不改房间归档原文。
+    const bubbles = splitReplyBubbles(formatTelegramText(extracted.text));
     let sent = 0;
     let quote = extracted.quote;
     for (let index = 0; index < bubbles.length; index++) {
@@ -317,17 +323,25 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     const quoted = items.some(item => item.quoted);
     const reference = items.findLast(item => item.reference !== undefined)?.reference;
     const trigger = items.findLast(item => item.trigger !== undefined)?.trigger;
-    const answer = await deps.reply({
-      identity: first.identity,
-      text,
-      message: last.message,
-      quoted,
-      ...(reference === undefined ? {} : { reference }),
-      ...(trigger === undefined ? {} : { trigger }),
-      ...(images.length ? { images } : {}),
-      ...(context.length ? { context } : {}),
-    });
-    const sent = await sendBubbles(last.message, answer);
+    const target = `${isGroup ? 'group' : 'private'}:${first.identity.conversationId}`;
+    deps.onReplyTarget?.(target);
+    let answer: string;
+    let sent: number;
+    try {
+      answer = await deps.reply({
+        identity: first.identity,
+        text,
+        message: last.message,
+        quoted,
+        ...(reference === undefined ? {} : { reference }),
+        ...(trigger === undefined ? {} : { trigger }),
+        ...(images.length ? { images } : {}),
+        ...(context.length ? { context } : {}),
+      });
+      sent = await sendBubbles(last.message, answer);
+    } finally {
+      deps.onReplyTarget?.(undefined);
+    }
     deps.state.bump('received', items.length);
     for (const item of items) remember(key, contextEntry(item.message, item.identity, item.text));
     const said = Array.from(extractReplyQuote(answer).text).slice(0, 2000).join('');

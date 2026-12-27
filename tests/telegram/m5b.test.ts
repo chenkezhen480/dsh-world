@@ -432,3 +432,62 @@ test('M5b module：自动回复默认不引用；模型写 [[quote]] 才引用�
   const recentOut = module.recentMessages().filter(message => message.direction === 'out');
   assert.deepEqual(recentOut.slice(-2).map(message => message.text), ['好的', '收到']);
 });
+
+test('M5b 修复：家会话自动回复送达，结束后 telegram_send 的主动发送可用', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('ok'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-home-target'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi(); t.after(() => fake.close());
+  const config = resolveTelegramConfig({ enabled: true, botToken: fake.token, allowUsers: ['42'], allowGroups: ['-100999'], ownerTelegramId: '42', forwardOwn: false, batchQuietMs: 0 });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({ ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }), worldId: 'fish', home: () => Promise.resolve(agent) } as never);
+  t.after(() => module.stop()); module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  fake.pushUpdate(privateUpdate(700, 31, '在吗'));
+  await module.pollOnce({ timeout: 0 });
+  await waitFor(() => fake.requestsFor('sendMessage').length >= 1, 'home auto reply');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+  const success = fake.requestsFor('sendMessage').at(-1)!;
+  assert.equal(String(success.params.chat_id), '42');
+  assert.equal(success.params.text, 'ok');
+  // 结束后不再拦住主动发送（尽力确保无待处理轮；没待处理则立即命中）
+  const resent = await tool.execute({ kind: 'private', targetId: '42', text: '[偷笑]主动' }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
+  assert.match(String(resent), /已发送/);
+  assert.equal(fake.requestsFor('sendMessage').length >= 2, true);
+});
+
+test('M5b 修复：主动发送气泡与排程正文的多气泡都在两次 sendMessage 之间等待 2500–6000ms，且转换表情', async t => {
+  const waits: number[] = [];
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const { ctx } = await hostFixture(t, () => textResponse('ok'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-delay-agent'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const config = resolveTelegramConfig({ enabled: true, botToken: fake.token, ownerTelegramId: '42', allowGroups: ['-100999'], forwardOwn: true });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({ ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }), sleep: async (ms: number) => { waits.push(ms); }, random: () => 0.5 } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+  waits.length = 0;
+  await tool.execute({ kind: 'group', targetId: '-100999', text: '一[偷笑]\n\n二[月亮]\n\n三' }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
+  await waitFor(() => fake.requestsFor('sendMessage').length >= 3, 'tool bubbles');
+  assert.deepEqual(waits.slice(0, 2), [4250, 4250]);
+  assert.deepEqual(fake.requestsFor('sendMessage').map(r => r.params.text), ['一🤭', '二🌙', '三']);
+});
+
+test('M5b 修复：forwardOwn 排程多气泡之间也等待且转换表情', async t => {
+  const waits: number[] = [];
+  const fake = await startFakeBotApi(); t.after(() => fake.close());
+  const { ctx, emit } = fakeCtx();
+  const config = resolveTelegramConfig({ enabled: true, botToken: fake.token, ownerTelegramId: '42', forwardOwn: true });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({ ...moduleDeps({ ctx, config, api, isHome: () => true }), sleep: async (ms: number) => { waits.push(ms); }, random: () => 0.5 } as never);
+  t.after(() => module.stop()); module.start();
+  emit('session/event', { id: 'home' }, { type: 'turn/start' });
+  emit('session/event', { id: 'home' }, { type: 'user/message', data: { source: { kind: 'schedule' } } });
+  emit('session/event', { id: 'home' }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '甲[偷笑]\n\n乙[月亮]' }] }, interrupted: false } });
+  emit('session/event', { id: 'home' }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+  await waitFor(() => fake.requestsFor('sendMessage').length === 2, 'forward bubbles');
+  assert.deepEqual(waits, [4250]);
+  assert.deepEqual(fake.requestsFor('sendMessage').map(r => r.params.text), ['甲🤭', '乙🌙']);
+});

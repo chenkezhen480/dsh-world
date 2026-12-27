@@ -8,7 +8,8 @@
 |---|---|
 | `api.ts` | Bot API 传输层：`getMe` / `getUpdates` / 发送族 / `getFile` / 文件下载；429、409/401、超时等错误分类；本地文件走 `multipart/form-data` 上传 |
 | `identity.ts` | Telegram message → `SpeakerIdentity` / `ChannelReference` |
-| `replies.ts` | 空行拆气泡、4096 码点优先、`[[img:…]]` 等标记解析与发送步骤计划 |
+| `replies.ts` | 空行拆气泡、4096 码点优先、`[[img:…]]` 等标记与按需 `[[quote]]` 解析、发送步骤计划、2500–6000ms 气泡间隔 |
+| `format.ts` | 出站把常用微信方括号表情转为 Unicode，跳过代码块、行内代码与链接 |
 | `state.ts` | `telegram.json`：offset、计数、`recentIds`、每群覆盖 |
 | `config.ts` | `telegram` 配置的默认值与解析 |
 | `directory.ts` | 白名单判定（`allowUsers` / `allowGroups` / `ownerTelegramId`） |
@@ -98,6 +99,7 @@ telegram:
 - 出站照片 ≤ **10 MB**、其它文件 ≤ **50 MB**（等于允许）；超过才拒；`[[file:路径]]` 等只许 `<roomDir>` 内的文件（`roomFilesOnly`，走 realpath）；`[[voice:]]` 只认 ogg/opus。
 - 出站标记：`[[img:路径]]` → `sendPhoto`（同一段连续 2 行以上 → `sendMediaGroup`，≤10 张）；`[[file:路径]]` → `sendDocument`；`[[voice:路径]]` → `sendVoice`；`[[video:路径]]` → `sendVideo`；`[[sticker:名字]]` → `sendSticker`。本地文件走 `multipart/form-data` 上传（`attach://file0` 引用）。
 - 出站引用按需：自动回复默认是普通消息，不带 `reply_parameters`；模型在正文里写 `[[quote]]` 时，只给整条回复的第一个发送步骤挂上本批最后一条入站消息的引用，并从正文移除标记。提示由 `home.ask` 的 `canQuote` 随回复上下文附上；代码块和行内代码里的 `[[quote]]` 只是示例。`telegram_send` 与 `forwardOwn` 没有可引用的来源消息，只移除标记。
+- 出站投递：自动回复的最终正文由系统自动投递；这一轮叫醒她的当前 Telegram 会话会拦住 `telegram_send`，避免重复发两条。多气泡间隔 2500–6000ms（自动回复、`telegram_send` 与 `forwardOwn` 均按此节奏）；常用微信方括号表情只在投递时转成 Unicode，房间归档原文不变。
 - 入站保存：`<roomDir>/telegram收到的文件/`；安全文件名、先写 `.tmp` 再 rename，启动时 `cleanupTmp()` 清 `.tmp`；同名加 `-2`。
 - 引用图失败 / >20 MB → 纯文字 + `[引用图片未能读取]`；引用 sticker 不作图块。
 

@@ -83,14 +83,14 @@ test('extractReplyQuote：围栏代码块和行内代码里的示例原样保留
   });
 });
 
-test('气泡间隔 600–1200ms 的纯计算', () => {
-  assert.equal(BUBBLE_DELAY_MIN_MS, 600);
-  assert.equal(BUBBLE_DELAY_MAX_MS, 1200);
-  assert.equal(bubbleDelayMs(() => 0), 600);
-  assert.equal(bubbleDelayMs(() => 1), 1200);
+test('气泡间隔 2500–6000ms 的纯计算', () => {
+  assert.equal(BUBBLE_DELAY_MIN_MS, 2500);
+  assert.equal(BUBBLE_DELAY_MAX_MS, 6000);
+  assert.equal(bubbleDelayMs(() => 0), 2500);
+  assert.equal(bubbleDelayMs(() => 1), 6000);
   for (const value of [0.1, 0.5, 0.99]) {
     const delay = bubbleDelayMs(() => value);
-    assert.ok(delay >= 600 && delay <= 1200, `delay=${delay}`);
+    assert.ok(delay >= 2500 && delay <= 6000, `delay=${delay}`);
   }
 });
 

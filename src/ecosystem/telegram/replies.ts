@@ -7,15 +7,15 @@
  * - 单个超长段落无空行也要硬切。
  * - 同一段内连续 2 行及以上 `[[img:路径]]` 合并 sendMediaGroup（≤10 张），单条 sendPhoto；
  *   caption 取第一条行内文本。
- * - 气泡间隔 600–1200ms。
+ * - 气泡间隔 2500–6000ms（对齐微信 natural 档）。
  */
 import { TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT } from './api.ts';
 
 /** 空行分段后最多保留的条数；超出的段并入第 8 条（v6 §3.2）。 */
 export const MAX_REPLY_BUBBLES = 8;
 /** 气泡之间的停顿范围（毫秒）。 */
-export const BUBBLE_DELAY_MIN_MS = 600;
-export const BUBBLE_DELAY_MAX_MS = 1200;
+export const BUBBLE_DELAY_MIN_MS = 2500;
+export const BUBBLE_DELAY_MAX_MS = 6000;
 /** sendMediaGroup 一组最多几张（v6 §3.2）。 */
 export const MAX_MEDIA_GROUP = 10;
 
@@ -74,7 +74,7 @@ export function extractReplyQuote(input: string): { text: string; quote: boolean
   return quote ? { text: code.restore(text), quote: true } : { text: input, quote: false };
 }
 
-/** 600–1200ms 的随机停顿；注入 random 方便测试。 */
+/** 2500–6000ms 的随机停顿（对齐微信 natural 档）；注入 random 方便测试。 */
 export function bubbleDelayMs(random: () => number = Math.random): number {
   const raw = random();
   const value = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1) : 0;
