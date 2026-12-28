@@ -34,6 +34,19 @@ function privateUpdate(updateId: number, messageId: number, text: string): Teleg
   };
 }
 
+function dmUpdate(updateId: number, messageId: number, chatId: number, text: string): TelegramUpdate {
+  const name = `User${chatId}`;
+  return {
+    update_id: updateId,
+    message: { message_id: messageId, date: 1_700_000_000 + updateId, chat: { id: chatId, type: 'private', first_name: name }, from: { id: chatId, is_bot: false, first_name: name }, text },
+  };
+}
+
+function lastUserText(request: GenerateOptions): string {
+  const words = request.messages.filter(message => message.source?.kind === 'user').at(-1);
+  return words?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
+}
+
 function groupUpdate(updateId: number, messageId: number, text: string, entities?: TelegramMessage['entities']): TelegramUpdate {
   return {
     update_id: updateId,
@@ -490,4 +503,192 @@ test('M5b 修复：forwardOwn 排程多气泡之间也等待且转换表情', as
   await waitFor(() => fake.requestsFor('sendMessage').length === 2, 'forward bubbles');
   assert.deepEqual(waits, [4250]);
   assert.deepEqual(fake.requestsFor('sendMessage').map(r => r.params.text), ['甲🤭', '乙🌙']);
+});
+
+test('M5b module：不同会话的自动回复重叠时各自保持拦截，先结束的一轮不会解除另一轮', async t => {
+  const started = { A: false, B: false };
+  let releaseA!: () => void;
+  let releaseB!: () => void;
+  const gateA = new Promise<void>(resolve => { releaseA = resolve; });
+  const gateB = new Promise<void>(resolve => { releaseB = resolve; });
+  const { ctx } = await hostFixture(t, async function* (request) {
+    const text = lastUserText(request);
+    if (text.includes('from-A')) {
+      assert.equal(started.A, false);
+      started.A = true;
+      await gateA;
+      yield* textResponse('auto-A');
+      return;
+    }
+    if (text.includes('from-B')) {
+      assert.equal(started.B, false);
+      started.B = true;
+      await gateB;
+      yield* textResponse('auto-B');
+      return;
+    }
+    assert.fail(`unexpected model request: ${text}`);
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-overlap-targets'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const config = resolveTelegramConfig({
+    enabled: true, botToken: fake.token, allowUsers: ['42', '43'], ownerTelegramId: '42',
+    forwardOwn: false, batchQuietMs: 30, bindHomeSession: 'all',
+  });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({
+    ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }),
+    worldId: 'fish', home: () => Promise.resolve(agent),
+  } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+  const trySend = (targetId: string, text: string) =>
+    tool.execute({ kind: 'private', targetId, text }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
+
+  try {
+    fake.pushUpdate(dmUpdate(800, 41, 42, 'from-A'));
+    await waitFor(() => started.A, 'A model started');
+    fake.pushUpdate(dmUpdate(801, 51, 43, 'from-B'));
+    await waitFor(() => module.recentMessages().some(message => message.direction === 'in' && message.conversationId === '43' && message.text === 'from-B'), 'B inbound observed');
+    // 合批定时器先于本次等待触发并同步登记目标；这里只给登记留下 quiet 窗口之后的余量，不轮询 telegram_send。
+    await new Promise<void>(resolve => setTimeout(resolve, 70));
+
+    assert.match(String(await trySend('42', 'manual-A')), /直接.*最终回复/);
+    assert.match(String(await trySend('43', 'manual-B')), /直接.*最终回复/);
+    assert.equal(fake.requestsFor('sendMessage').length, 0, '两个会话都活跃时两条主动发送都必须被拦下');
+
+    releaseA();
+    await waitFor(() => started.B, 'B model started');
+    await waitFor(() => module.status().counters.received === 1, 'A finished and released in finally');
+    const afterA = fake.requestsFor('sendMessage');
+    assert.equal(afterA.length, 1);
+    assert.equal(String(afterA[0]!.params.chat_id), '42');
+    assert.equal(afterA[0]!.params.text, 'auto-A');
+
+    assert.match(String(await trySend('43', 'manual-B-still-active')), /直接.*最终回复/);
+    assert.equal(fake.requestsFor('sendMessage').length, 1, 'A 的释放不能解除仍在处理的 B');
+
+    releaseB();
+    await waitFor(() => module.status().counters.received === 2, 'B finished and released in finally');
+    await waitFor(() => fake.requestsFor('sendMessage').length >= 2, 'B auto reply sent');
+    const autoB = fake.requestsFor('sendMessage').at(-1)!;
+    assert.equal(String(autoB.params.chat_id), '43');
+    assert.equal(autoB.params.text, 'auto-B');
+
+    assert.match(String(await trySend('43', 'manual-after-all')), /已发送/);
+    await waitFor(() => fake.requestsFor('sendMessage').length >= 3, 'manual send after release');
+    assert.equal(fake.requestsFor('sendMessage').at(-1)!.params.text, 'manual-after-all');
+  } finally {
+    releaseA();
+    releaseB();
+  }
+});
+
+test('M5b module：同一会话两轮自动回复重叠时，第一轮释放后目标仍保持拦截直到第二轮结束', async t => {
+  const started = { first: false, second: false };
+  let releaseFirst!: () => void;
+  let releaseSecond!: () => void;
+  const gateFirst = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const gateSecond = new Promise<void>(resolve => { releaseSecond = resolve; });
+  const { ctx } = await hostFixture(t, async function* (request) {
+    const text = lastUserText(request);
+    if (text.includes('same-target-first')) {
+      assert.equal(started.first, false);
+      started.first = true;
+      await gateFirst;
+      yield* textResponse('reply-first');
+      return;
+    }
+    if (text.includes('same-target-second')) {
+      assert.equal(started.second, false);
+      started.second = true;
+      await gateSecond;
+      yield* textResponse('reply-second');
+      return;
+    }
+    assert.fail(`unexpected model request: ${text}`);
+  });
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-overlap-same-target'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const config = resolveTelegramConfig({
+    enabled: true, botToken: fake.token, allowUsers: ['42'], ownerTelegramId: '42',
+    forwardOwn: false, batchQuietMs: 30, bindHomeSession: 'all',
+  });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({
+    ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }),
+    worldId: 'fish', home: () => Promise.resolve(agent),
+  } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+  const trySend = (text: string) =>
+    tool.execute({ kind: 'private', targetId: '42', text }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
+
+  try {
+    fake.pushUpdate(privateUpdate(820, 61, 'same-target-first'));
+    await waitFor(() => started.first, 'first model started');
+    fake.pushUpdate(privateUpdate(821, 62, 'same-target-second'));
+    await waitFor(() => module.recentMessages().some(message => message.direction === 'in' && message.text === 'same-target-second'), 'second inbound observed');
+    await new Promise<void>(resolve => setTimeout(resolve, 70));
+
+    assert.match(String(await trySend('manual-while-two-active')), /直接.*最终回复/);
+    assert.equal(fake.requestsFor('sendMessage').length, 0);
+
+    releaseFirst();
+    await waitFor(() => started.second, 'second model started');
+    await waitFor(() => module.status().counters.received === 1, 'first finished and released in finally');
+    assert.equal(fake.requestsFor('sendMessage').length, 1);
+    assert.equal(fake.requestsFor('sendMessage')[0]!.params.text, 'reply-first');
+
+    assert.match(String(await trySend('manual-still-active')), /直接.*最终回复/);
+    assert.equal(fake.requestsFor('sendMessage').length, 1, '第一轮的令牌不能删掉第二轮仍持有的令牌');
+
+    releaseSecond();
+    await waitFor(() => module.status().counters.received === 2, 'second finished and released in finally');
+    await waitFor(() => fake.requestsFor('sendMessage').length >= 2, 'second auto reply sent');
+    assert.equal(fake.requestsFor('sendMessage').at(-1)!.params.text, 'reply-second');
+    assert.match(String(await trySend('manual-after-two')), /已发送/);
+    await waitFor(() => fake.requestsFor('sendMessage').length >= 3, 'manual send after both releases');
+    assert.equal(fake.requestsFor('sendMessage').at(-1)!.params.text, 'manual-after-two');
+  } finally {
+    releaseFirst();
+    releaseSecond();
+  }
+});
+
+test('M5b module：自动回复首次与重试都失败后仍释放目标，随后 telegram_send 可用', async t => {
+  const { ctx } = await hostFixture(t, () => textResponse('auto-will-fail'));
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tg-failed-auto-release'), agentOptions: { provider: 'test', model: 'test' } })).agent;
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+  const config = resolveTelegramConfig({
+    enabled: true, botToken: fake.token, allowUsers: ['42'], ownerTelegramId: '42',
+    forwardOwn: false, batchQuietMs: 30, bindHomeSession: 'all',
+  });
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const module = createTelegramModule({
+    ...moduleDeps({ ctx, config, api, isHome: () => true, inWorld: () => true }),
+    worldId: 'fish', home: () => Promise.resolve(agent),
+  } as never);
+  t.after(() => module.stop());
+  module.start();
+  await waitFor(() => module.status().botId !== null, 'bot id');
+  const tool = agent.ctx.tools.get('telegram_send', agent)!;
+
+  fake.failOnce('sendMessage', 500, 'first failure');
+  fake.failOnce('sendMessage', 500, 'retry failure');
+  fake.pushUpdate(privateUpdate(840, 71, 'trigger failed reply'));
+  await waitFor(() => module.status().counters.errors === 1, 'failed auto reply counted after finally');
+  assert.equal(fake.requestsFor('sendMessage').length, 2, '自动发送首次和重试均失败');
+
+  const manual = await tool.execute({ kind: 'private', targetId: '42', text: 'manual-after-failure' }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
+  assert.match(String(manual), /已发送/);
+  await waitFor(() => fake.requestsFor('sendMessage').length >= 3, 'manual send after failed auto reply');
+  assert.equal(fake.requestsFor('sendMessage').at(-1)!.params.text, 'manual-after-failure');
 });
