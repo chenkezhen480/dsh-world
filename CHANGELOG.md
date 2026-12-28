@@ -2,23 +2,62 @@
 
 ## Unreleased
 
-## 0.9.8-dev1 — 2026-12-27
+## 0.9.8 — 2026-12-28
 
-预发布开发版（`dsh-world@0.9.8-dev1` 与 `dsh-world-core@0.9.8-dev1`），为 CfC 独处反思（`reflection`）异常新增脱敏落盘诊断日志 `<worldDir>/cfc/errors.jsonl`。
+本次版本完成 **DSH 0.4.0-rc.1 适配与官方压缩引擎收敛**，上线 **VA-CfC 回顾后夜训与错夜补训、反思异常脱敏日志、心境轨迹点看内心 OS 与滚轮缩放**，修复 **微信 4.2.2.8 图片密钥提取、三渠道入站图片气泡割裂、黑夜模式背景变量、记忆图片占位符单位一致性与人设六层渲染截断**，新增 **`photos.enabled` 开关与只读 `/status` 接口**，收敛 **`plan_day` 为单轨 `plan_next` 闹钟**，合入 **Telegram 可选引用（PR #227）** 与 **记忆星图手机端适配（PR #236）**，并完成内核/渠道模块化契约重构。
+
+完整版 `dsh-world@0.9.8` 依赖同版本的 `dsh-world-core@0.9.8`。
 
 ### 升级说明（面向三批用户）
 
-- **新用户**：默认随 `diagnosticLog: true` 开启；只有发生反思异常时才会创建 `cfc/errors.jsonl`。
-- **老用户**：零迁移；不改动 `archive.sqlite`、`conversations/`、日记、`inner-voice.jsonl` 或 `state.json`。已设 `diagnosticLog: false` 的世界不会写入 `errors.jsonl`。
-- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变。
+- **新用户**：开箱兼容 DSH 0.2.1–0.4.0-rc.1；默认开启 `photos.enabled: true`、`diagnosticLog: true`、单轨 `plan_next` 闹钟与精简后的心境轨迹（无漂移点）；微信 4.2.2.8 图片解密与三渠道入站图片气泡正常可用；`/status` 只读接口开箱可读。
+- **老用户**：`archive.sqlite`、`conversations/`、日记、自述、相册收藏、`inner-voice.jsonl` 与旧 `dsh-world-wechat-outgoing` / `wechatDelivery` / `queuedWechat` 均零迁移、不改写原件。
+  - 压缩引擎收敛到官方 `BasicCompactionEngine` 子类，旧配置中的 `defaultContextWindow` 或跨版本字段会被 `toBasicConfig()` 安全忽略；后续新生成的检查点外框采用官方 `<compacted-summary>`，摘要正文仍保持中文第一人称。
+  - `plan_day` 已移除，既有 `delivering.job.dayPlan` 在恢复时安全退役。
+  - 已关闭 `diagnosticLog: false` 的世界仍不写入 `cfc/errors.jsonl` 或新内心 OS 原文。
+  - 重启微信适配器 / DSH 后微信 4.2.2.8 图片密钥提取立即恢复。
+- **宿主已有会话但未用过插件的用户**：补读（`catchUp`）与归档范围规则不变，Workspace v3 环境下可正确识别归属目录与范围边界。
 
-### 改动详情
+### 宿主兼容与压缩收敛（#228, #230）
 
-- **CfC 反思异常脱敏落盘（`packages/core/src/cfc/voiceArchive.ts` / `reflection.ts` / `world.ts`）**：
-  - 复用私有文件追加逻辑（目录 `0700`、文件 `0600`、`O_NOFOLLOW`、`nlink === 1`）写入 `cfc/errors.jsonl`，失败时静默放弃，不引发级联故障。
-  - 新增 `classifyReflectionError()` 归类异常原因（`timeout`、`expired`、`budget_exhausted`、`route_unavailable`、`invalid_json`、`invalid_summary`、`invalid_operation`、`invalid_reflection`、`invalid_memory`、`invalid_pulse`、`invalid_budget`、`invalid_role`、`http_error`、`unknown`）；对 `SyntaxError` 屏蔽原始报错文本，避免 `JSON.parse` 片段泄漏私有内容。
-  - 通过 `ReflectionContext.onProgress` 记录失败所在阶段（`catalogs` / `controls` / `llm` / `validate` / `find` / `read` / `finish`）、调用步数 `call`、耗时 `durationMs`、信号中止状态、修订号变更与 `roomAllowed`。
-  - 补齐 `tests/cfcReflection.test.mjs` 回归测试（预算耗尽落盘断言、隐私脱敏与 `diagnosticLog: false` 跳过）。
+- **DSH 0.4.0-rc.1 适配**：`engines.dsh` 与全部 `@deepseek-ai/dsh-*` `peerDependencies` 扩展至 `>=0.4.0-rc.1 <0.5.0-0`；`cordis` 支持 `~4.3.0`，`schemastery` 支持 `~3.21.0`；`dsh.compatibility.dshReleases` 新增 `0.4.0-rc.1: compatible`；新增 `@deepseek-ai/dsh-compaction-basic` 至 `peerDependencies`。
+- **Workspace v3 归档范围修复（#230）**：`workspacePath()` 在保留 DSH 0.2/0.3 `workspace.path` 读取的同时支持 DSH 0.4+ 的 `environments.mainDirectory(workspace.defaultEnvironmentId)`。
+- **压缩引擎收敛为 `BasicCompactionEngine` 子类**：删除自研 `compactionRegion.ts`，移除重复的事务、锁、阈值与溢出监听（消解 DSH 0.4 `agent/request-error` → `agent/request-finish` 断裂）；覆写 `summarize()` 保留中文第一人称无工具摘要、静默醒来折叠、审计记录、工具名汇总与超长二分拆段合并（仅单次调用标记 `llmStreamCall: true`）；`toBasicConfig()` 按宿主 `BasicCompactionEngine.Config.dict` 过滤跨版本字段，默认 `quoteTokens: 0`（0.4+）或 `retainTokens: 0`（0.2/0.3），并兼容 DSH 0.4 无 `id`/`source` 的 `OMISSION_NOTE`。
+
+### VA-CfC 与控制台（#220, #223, #232）
+
+- **每日回顾后夜训与错夜次日补训（#220）**：新增 `nightIdFor(localIso, wakeTime)` 将 `wakeTime` 之前的跨午夜时间归入前一晚避免重复训练；`requestAfterReview()` 在每日回顾完成后挂起当晚训练请求，待家会话空闲即执行本地演化；若 `attemptedNight` 早于前一晚且存在 `wakeTime` 之前录得的未训练经验/反馈，则在白天首个空闲 tick 补训一次。
+- **反思异常脱敏落盘**：复用私有文件追加逻辑（目录 `0700`、文件 `0600`、`O_NOFOLLOW`、`nlink === 1`）写入 `<worldDir>/cfc/errors.jsonl`；新增 `classifyReflectionError()` 归类异常原因（含 `invalid_summary` 等）并屏蔽 `SyntaxError` 原始报错片段，记录失败阶段、调用步数、耗时、中止状态与 `roomAllowed`。
+- **心境轨迹交互优化与人设提示（#223）**：
+  - 移除每分钟无事件衰减生成的「漂移」点，悬停提示去掉末尾 `· V+A ...`。
+  - 新增按需只读接口 `GET /console/cfc/voice?t=...&k=...`，点击任意事件点即可在两张图上方展示完整内心 OS 并同步高亮；两张图支持以光标为锚点的滚轮缩放、放大后拖动平移、双击/重置复原。
+  - 补全「说话方式」写法提示与保存人设/注入上限后的生效时机提示。
+- **私有观察与独白复用完整六层人设（#223）**：`buildIdentityText()` 复用完整六层 `renderPersona()` 并移除 2048 字符截断（改为 `capOwn(trimmedSelf, selfMaxChars)`），避免私有观察上下文丢人设或被硬截断。
+- **补充最近回话渠道**：心境提示与独白时间背景补充最近一次回话的渠道信息（`partner.lastChannel()` / `formatLastChannelLine()`），无重复拼入合并主动提示。
+- **`photos.enabled` 开关与只读 `/status` 接口（#232）**：
+  - 新增可选配置 `photos.enabled`（默认 `true`），设为 `false` 时不注册 `keep_photo` / `list_photos` / `forget_photo` 工具组，控制台相册页签展示只读提示。
+  - 新增宿主无关的轻量只读接口 `GET /dsh-world/worlds/<worldId>/status`，投影 `schemaVersion: 1`、`worldId`、`timeZone`、`now`、`running`、`lifeStatus`、`room: { place, weather } | null`、`mood: { label, valence, arousal } | null`（复用现有 `knownHost` / `allowedHosts` / 禁跨站边界，不暴露聊天原文、日程、花费、路径或凭证）。
+- **黑夜模式变量修复**：将 `packages/core/client/core.js` 中 9 处无效的 `--dsw-alias-background-primary` 替换为 `--dsw-alias-bg-base` / `--dsw-alias-bg-layer-2` 并重新构建双端 `client/index.js`。
+
+### 生活作息与记忆
+
+- **收敛为单轨 `plan_next` 闹钟**：移除 `plan_day` 工具及 `dayPlan.ts`，避免大段占位排程挤占日常节奏；更新提示词模板、控制台与回归测试，恢复旧 `delivering.job.dayPlan` 时安全退役。
+- **修复 `memory_image` 占位符单位描述与 `list_photos` 引用**：`memoryTools.ts` 描述从 `N bytes` 对齐为 `N字节`，`images.ts` 正则兼容 `字节` 与 `bytes`；`photos.ts` 为 `list_photos` 摘要附带 `image` 引用（`try { imagePlaceholder(ref) }`）。
+- **记忆星图手机端适配（PR #236，感谢 @lin12318nnn）**：新增 Pointer Events 双指捏合缩放（`0.6–4.4` 夹紧、与滚轮共用 `view.zoom` 和 `detectLevel()`）、`≤860px` 窄屏「概览」入口与「收起 ✕」按钮及安全区适配；同步更新 `tests/telegram/mediaOutbound.test.ts` 中引用图气泡位置的旧断言。
+
+### 渠道与微信 / Telegram
+
+- **微信 4.2.2.8 图片密钥提取修复**：新增 `makeAccountCfgReader(pid)`，按 `profiles.json` 锁定的 `accountRoot` + `contextVtable` 校验读取 `cfgDword` 与 `wxid`；`_derive_cfg_key()` 仅在成功取得配置元组后置 `cfgAttempted = True`，允许未就绪时重试。
+- **三渠道入站图片归入用户消息气泡**：微信 / QQ / Telegram 把当前消息自带的 `{ type: 'image' }` 块放入 `words.content`（`source.kind === 'user'`），微信纯图不再写入假 `【收到微信图片】`；`archive.ts` 归档带 `identity` 的渠道入站 `user/message` 时过滤 `image` / `file` 块，避免图片 JSON 污染检索与自动联想。
+- **Telegram 回复与格式优化（PR #227 / #221，感谢 @K4nM1n9）**：自动回复默认不引用，模型写 `[[quote]]` 时才引用本条；多气泡发送间隔调至 2.5–6 秒（与微信自然节奏对齐）；补齐家会话回复保护与出站文本规范化。
+
+### 模块化契约重构与文档
+
+- **故障隔离与控制台鉴权表**：隔离 `setModules` 每个模块的独立故障槽，收敛 `CONSOLE_ACCESS_RULES` 与 `consoleRouteAccess`。
+- **单源化与通用契约**：渠道控制台 `tabs(coreTabs)` 与小屋天气枚举 `room().weathers` 单源化，工具组泛化为 `HomeToolGroup` / `ToolGroupOptions.beforeOpen`；QQ / Telegram 抽取共享 `buildChannelInbound` 与 `sharedChannelConfigFields`；`partner.ts` 异步出站队列通用化为 `replyingToChannel` / `queueOutgoing` / `outgoingReceipt`（保留旧 `queuedWechat` 读兼容）；收口 `worldSwitch.ts` / `MODULE_FLAGS` / `pickBooleanPatch` / `runOptionalAction` 重复样板（不改 `world.json` 格式）。
+- **文档**：README 与 `packages/core/README.md` 更新预印本 v3 Zenodo DOI（`10.5281/zenodo.25703313`）。
+
+[对比 v0.9.7 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/v0.9.7...v0.9.8)
 
 ## 0.9.7 — 2026-12-26
 
