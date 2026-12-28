@@ -924,6 +924,55 @@ test('cfc trail is a read-only GET that lists the mood path', async () => {
   assert.equal((await get('/dsh-world/worlds/fish/console/cfc/trail')).status, 404);
 });
 
+test('status is a minimal read-only GET outside console internals', async () => {
+  const projected = consoleSources({
+    ctx: { agents: { get: () => ({ status: 'idle' }) } } as never,
+    config: { worldId: 'fish', agentPreset: 'default', timeZone: 'Asia/Shanghai' },
+    archive: {} as never,
+    names: () => ({ companion: '鲸鲸', partner: '伙伴' }),
+    life: () => ({ snapshot: () => ({ homeSessionId: 'h1', status: 'idle', faults: [] }) } as never),
+    diaryDir: '',
+    running: () => true,
+    dailyBudget: () => 50,
+    memoryBlock: () => 12,
+    faults: () => ['secret fault'],
+    room: () => ({ life: { at: '书房', weather: { kind: 'sunny' } } }),
+    cfc: () => ({ running: true, state: { moodLabel: '平静', valence: 0.12, arousal: -0.05, reflectionUrge: 0.9 } }),
+  });
+  const src: ConsoleSources = { ...sources, status: projected.status };
+  const reply = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { url: '/dsh-world/worlds/fish/status', method: 'GET', write: false });
+  assert.equal(reply.status, 200);
+  const body = reply.body as Record<string, unknown>;
+  assert.deepEqual(Object.keys(body).sort(), ['lifeStatus', 'mood', 'now', 'room', 'running', 'schemaVersion', 'timeZone', 'worldId']);
+  assert.equal(body.schemaVersion, 1);
+  assert.equal(body.worldId, 'fish');
+  assert.equal(body.lifeStatus, 'idle');
+  assert.deepEqual(body.room, { place: '书房', weather: 'sunny' });
+  assert.deepEqual(body.mood, { label: '平静', valence: 0.12, arousal: -0.05 });
+
+  const stopped = consoleSources({
+    ctx: { agents: { get: () => undefined } } as never,
+    config: { worldId: 'fish', agentPreset: 'default', timeZone: 'Asia/Shanghai' },
+    archive: {} as never,
+    names: () => ({ companion: '鲸鲸', partner: '伙伴' }),
+    life: () => undefined,
+    diaryDir: '',
+    running: () => false,
+    dailyBudget: () => undefined,
+    memoryBlock: () => 12,
+    faults: () => [],
+    room: () => null,
+    cfc: () => ({ running: false, state: { moodLabel: '旧值', valence: 0.9, arousal: 0.9 } }),
+  }).status!();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.lifeStatus, null);
+  assert.equal(stopped.room, null);
+  assert.equal(stopped.mood, null);
+
+  const missing = await handleConsole('/dsh-world/worlds/fish', sources, fakeActions().actions, { url: '/dsh-world/worlds/fish/status', method: 'GET', write: false });
+  assert.equal(missing.status, 404);
+});
+
 test('cfc voice is a read-only GET that validates parameters and returns innerVoice', async () => {
   const t = '2026-12-21T10:01:00+09:00';
   const actions: ConsoleActions = {

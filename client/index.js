@@ -318,7 +318,9 @@ function worldConsole(react, worldId, createExtension) {
       }, [offset, props.tick])
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '我收藏的照片' },
-          h('div', { className: 'dw-muted' }, '我用 keep_photo 收藏照片。列表只读取说明，点开才加载图片。'),
+          h('div', { className: 'dw-muted' }, props.enabled === false
+            ? '内置收藏相册工具已关闭（photos.enabled: false），不再向家会话注册 keep_photo / list_photos / forget_photo。已有收藏文件与索引仍保留，以下为只读记录。'
+            : '我用 keep_photo 收藏照片。列表只读取说明，点开才加载图片。'),
           error ? h('div', { className: 'dw-bad', role: 'alert' }, error) : null,
           page.photos.length ? page.photos.map(function (photo) {
             return h('div', { className: 'dw-setting', key: photo.id },
@@ -1708,7 +1710,7 @@ function worldConsole(react, worldId, createExtension) {
         activeTab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh }) : null,
         activeTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
         activeTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
-        activeTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone }) : null,
+        activeTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
         activeTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
         ext && typeof ext.renderTab === 'function' ? ext.renderTab(activeTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null)
     }

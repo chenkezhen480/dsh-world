@@ -660,6 +660,10 @@ test('album shows metadata first, loads one selected image and paginates with th
   assert.equal(tree.find(el => el.type === 'img')!.props!.src, '/dsh-world/worlds/fish/console/photo?id=photo-1');
   tree.find(el => el.type === 'button' && text(el) === '下一页')!.props!.onClick(); render();
   assert.match(calls.at(-1)!, /offset=12/); assert.equal(tree.some(el => el.type === 'img'), false);
+  at = 0; effectAt = 0;
+  const disabledTree = expand(component({ zone: 'UTC', tick: 0, enabled: false }));
+  assert.match(text(disabledTree), /photos\.enabled: false/);
+  assert.match(text(disabledTree), /以下为只读记录/);
 });
 
 test('today\'s spend lists three conversations a page, newest first', async () => {

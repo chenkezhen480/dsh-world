@@ -151,6 +151,9 @@ export const coreConfigFields = {
   alarmTemplateFile: z.string().description('已弃用：闹钟与每日回顾模板由插件内置统一维护，保留仅兼容旧配置'),
   personaFile: z.string(),
   updateCheck: z.boolean().default(true).description('每天问一次 npm 上有没有新正式版，有就在世界控制台最上面提示；写 false 就不联网、不提示'),
+  photos: z.object({
+    enabled: z.boolean().default(true).description('启用内置聊天收藏相册工具（keep_photo / list_photos / forget_photo）；写 false 关闭，已有收藏文件与索引仍保留'),
+  }),
   telemetry: z.object({
     enabled: z.boolean().default(true).description('匿名使用与日/月消费汇总统计（不含聊天内容与隐私信息）；写 false 可完全关闭'),
   }),
@@ -306,6 +309,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   let runtimeHooks: WorldCoreRuntimeHooks = {};
   const partnerAccounts = (): ReadonlySet<string> => new Set(runtimeHooks.partnerAccounts?.() ?? []);
 
+  const photosEnabled = config.photos?.enabled !== false;
   let photoStore: PhotoStore | undefined;
   const photos = () => {
     try { photoStore ??= createPhotoStore(worldDir); faults.clear('photos'); return photoStore; }
@@ -626,7 +630,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         const runtime = createLifeRuntime({
           ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc,
           dailyBudget: power.dailyBudget, onSpend: priced => telemetry.recordUsage(priced), selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars,
-          inWorkspace, photos, alarmContext, reviewContext: () => memoryService.wiki.gaps(),
+          inWorkspace, ...(photosEnabled ? { photos } : {}), alarmContext, reviewContext: () => memoryService.wiki.gaps(),
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), archived: () => store.latestPartnerMessage(partnerAccounts(), new Date()), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           reviewConversations: (from, to, present, homeSessionId) => formatReviewConversations(memoryService.conversationsBetween(from, to), {
@@ -749,7 +753,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot,
       compactAfterReview: power.compactAfterReview,
       schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }),
-      photos, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget,
+      photos, photosEnabled, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget,
       memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, autoRecall: power.autoRecall, headerEntries: power.headerEntries,
       recallTriggers: () => { try { return recallTriggers.all(); } catch { return [...DEFAULT_RECALL_TRIGGERS]; } },
       selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot,

@@ -8,7 +8,7 @@ import type { ArchiveStore } from '../store.ts';
 import type { WorldConfig } from '../types.ts';
 import type { WorldNames } from '../worldPrompt.ts';
 import type { MemoryArchiveScope } from '../archiveSelection.ts';
-import type { ConsoleSources } from './routes.ts';
+import type { ConsoleSources, WorldStatus } from './routes.ts';
 import type { HomeApplyState } from './homeApply.ts';
 import type { PhotoStore } from '../life/photos.ts';
 import type { DailySchedule } from '../life/types.ts';
@@ -37,6 +37,7 @@ export interface SnapshotDeps {
   compactionPreset?(): ReturnType<typeof compactionPresetOverride>;
   turnPrompt?(): string;
   photos?(): PhotoStore;
+  photosEnabled?: boolean;
   /** Long-term memory: the console's lookups and the health of its index. */
   longTerm?: MemoryService;
   diaryDir: string;
@@ -139,6 +140,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       balcony,
       balconyPort: deps.balconyPort?.() ?? 0,
       update: deps.update?.() ?? null,
+      photosEnabled: deps.photosEnabled !== false,
       telemetry: deps.telemetry?.() ?? null,
       headerEntries: deps.headerEntries?.() ?? { cottage: true, memory: true },
       modules: deps.modules?.() ?? null,
@@ -147,7 +149,46 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       cfc: deps.cfc?.() ?? null,
     };
   }
+  function readRoomStatus(): WorldStatus['room'] {
+    const raw = deps.room?.();
+    const life = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).life : undefined;
+    if (!life || typeof life !== 'object') return null;
+    const rec = life as Record<string, unknown>;
+    const place = typeof rec.at === 'string' && rec.at.trim() ? rec.at.trim() : null;
+    const weatherObj = rec.weather && typeof rec.weather === 'object' ? rec.weather as Record<string, unknown> : undefined;
+    const weather = typeof weatherObj?.kind === 'string' && weatherObj.kind.trim() ? weatherObj.kind.trim() : null;
+    return { place, weather };
+  }
+  function readMoodStatus(): WorldStatus['mood'] {
+    const raw = deps.cfc?.();
+    if (!raw || typeof raw !== 'object') return null;
+    const rec = raw as Record<string, unknown>;
+    if (rec.running !== true || !rec.state || typeof rec.state !== 'object') return null;
+    const st = rec.state as Record<string, unknown>;
+    if (typeof st.moodLabel !== 'string' || typeof st.valence !== 'number' || !Number.isFinite(st.valence)
+      || typeof st.arousal !== 'number' || !Number.isFinite(st.arousal)) return null;
+    return { label: st.moodLabel, valence: st.valence, arousal: st.arousal };
+  }
+  function status(): WorldStatus {
+    const life = deps.life()?.snapshot();
+    const home = life?.homeSessionId ? deps.ctx.agents.get(SessionId(life.homeSessionId)) : undefined;
+    const rawStatus = home?.status;
+    const lifeStatus: WorldStatus['lifeStatus'] = life
+      ? (rawStatus === 'running' || rawStatus === 'idle' || rawStatus === 'cold' ? rawStatus : 'cold')
+      : null;
+    return {
+      schemaVersion: 1,
+      worldId: config.worldId,
+      timeZone: config.timeZone,
+      now: new Date().toISOString(),
+      running: deps.running(),
+      lifeStatus,
+      room: readRoomStatus(),
+      mood: readMoodStatus(),
+    };
+  }
   return {
+    status,
     snapshot() {
       if (cached && Date.now() - cached.at < SNAPSHOT_TTL_MS) return cached.value;
       const entry = { at: Date.now(), value: compute() };

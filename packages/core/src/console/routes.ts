@@ -24,8 +24,20 @@ export interface ExtraConsoleRoute {
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
+export interface WorldStatus {
+  schemaVersion: 1;
+  worldId: string;
+  timeZone: string;
+  now: string;
+  running: boolean;
+  lifeStatus: 'running' | 'idle' | 'cold' | null;
+  room: { place: string | null; weather: string | null } | null;
+  mood: { label: string; valence: number; arousal: number } | null;
+}
+
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
+  status?(): WorldStatus;
   cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean; headerEntries?: { cottage: boolean; memory: boolean } };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
@@ -387,6 +399,7 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   }
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
+    case '/status': return sources.status ? ok(sources.status()) : { status: 404, body: { error: '状态接口不可用' } };
     case '/console/snapshot': return ok(await sources.snapshot());
     case '/console/cfc/trail': return actions.cfcTrail ? ok({ points: actions.cfcTrail() }) : { status: 404, body: { error: 'VA-CfC 不可用' } };
     case '/console/cfc/voice': {
