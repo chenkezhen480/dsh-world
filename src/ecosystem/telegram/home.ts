@@ -58,11 +58,13 @@ export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
     return queue.run(async cancelled => {
       const agent = admit(deps.inWorld, await Promise.race([deps.home(identity), cancelled]));
       const images = options.loadImages ? await Promise.race([options.loadImages(), cancelled]) : [];
+      const imageBlocks = images.filter(block => block.type === 'image');
+      const imageNotes = images.filter(block => block.type !== 'image');
       await Promise.race([agent.whenIdle(), cancelled]);
       queue.alive();
       const words = createUserMessage({
         source: { kind: 'user', identity, ...(options.sentAt ? { sentAt: options.sentAt } : {}) },
-        content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + text }],
+        content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + text }, ...imageBlocks],
       });
       const late = lateNote(options.sentAt);
       const parts = [
@@ -72,8 +74,8 @@ export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
         ...(late ? [late] : []),
       ];
       const notes: ContentBlock[] = parts.length ? [{ type: 'text', text: parts.join('\n') }] : [];
-      const recall = notes.length || images.length
-        ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), forMessageId: words.id }, content: [...notes, ...images] })
+      const recall = notes.length || imageNotes.length
+        ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), forMessageId: words.id }, content: [...notes, ...imageNotes] })
         : undefined;
       const reply = await askTurn(deps.ctx, agent, words, { name: 'Telegram', cancelled, context: recall, inWorld: deps.inWorld });
       queue.alive();

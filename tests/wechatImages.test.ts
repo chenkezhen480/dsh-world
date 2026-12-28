@@ -102,7 +102,7 @@ for (const caption of ['', '这张图里有什么']) test(`private images reach 
   const log = await ctx.sessionPersistence.open(agent.id, 'read');
   try {
     const { events } = await log.read(0, 128);
-    assert.ok(events.some(event => event.type === 'user/message' && JSON.stringify(event).includes(digest)));
+    assert.ok(events.some(event => event.type === 'user/message' && event.data.source.kind === 'user' && event.data.content.some(block => block.type === 'image' && block.attachment.attachmentId === digest)));
     const records = events.flatMap(event => extractConversationRecords(event, { worldId: 'test', header: log.header, inheritedEventCount: 0, turn: 1 }));
     assert.deepEqual(records.filter(record => record.role === 'user').map(record => record.content), caption ? [caption] : []);
     assert.doesNotMatch(JSON.stringify(records), new RegExp(digest));

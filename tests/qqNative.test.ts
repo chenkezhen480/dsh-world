@@ -184,9 +184,11 @@ test('SnowLuma 图片和随后发来的文字合批，图片附件进入模型�
   assert.deepEqual(saved[0]!.data, png);
   const recall = requests[0]!.messages.find(message => message.source?.kind === 'dsh-world-channel-context');
   assert.ok(recall);
-  assert.ok(recall.content.some(block => block.type === 'image' && block.attachment.attachmentId === digest));
   assert.ok(recall.content.some(block => block.type === 'text' && block.text.includes('未能读取')));
-  assert.ok(requests[0]!.messages.some(message => message.content.some(block => block.type === 'text' && block.text.includes('这张图里有什么？'))));
+  const userWords = requests[0]!.messages.find(message => message.source?.kind === 'user');
+  assert.ok(userWords);
+  assert.ok(userWords.content.some(block => block.type === 'image' && block.attachment.attachmentId === digest));
+  assert.ok(userWords.content.some(block => block.type === 'text' && block.text.includes('这张图里有什么？')));
 });
 
 test('QQ waits for a home turn that started while its image was downloading', async t => {

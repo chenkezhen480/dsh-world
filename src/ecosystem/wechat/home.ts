@@ -46,16 +46,31 @@ export function createWechatHome(deps: { ctx: Context; openTools?: boolean | ((a
       const midTurn = deps.midTurn?.(agent) === true;
       if (!midTurn) await Promise.race([agent.whenIdle(), handedOver]);
       admit(deps.inWorld, agent);
-      if ((reference?.image || [...context, ...media].some(message => message.image || message.reference?.image)) && !deps.images) throw new Error('Image admission is unavailable');
+      const hasMediaImages = media.some(message => message.image);
+      const hasContextImages = Boolean(reference?.image || context.some(message => message.image || message.reference?.image));
+      if ((hasMediaImages || hasContextImages) && !deps.images) throw new Error('Image admission is unavailable');
       // A picture that cannot be read leaves the words to go in with a note, not the whole request failing into a held chat.
       let unread: string | undefined;
-      const images = await Promise.race([(deps.images?.(identity, [...context, ...media], reference) ?? Promise.resolve([])).catch((error: unknown) => { unread = errorText(error); return []; }), handedOver]);
+      const loadBlocks = async (ctxMessages: ChannelContextMessage[], ref?: ChannelReference) =>
+        (deps.images?.(identity, ctxMessages, ref) ?? Promise.resolve([])).catch((error: unknown) => { unread = errorText(error); return []; });
+      const ownBlocks = hasMediaImages ? await Promise.race([loadBlocks(media, undefined), handedOver]) : [];
+      const contextBlocks = hasContextImages || (!hasMediaImages && deps.images)
+        ? await Promise.race([loadBlocks(context, reference), handedOver])
+        : [];
+      const ownImages = ownBlocks.filter(block => block.type === 'image');
+      const ownNotes = ownBlocks.filter(block => block.type !== 'image');
       queue.alive();
       const visibleReference = unread !== undefined && reference?.image ? unreadReference(reference, unread) : reference;
       const content = quotedText(text, visibleReference);
       const recall = { kind: 'dsh-world-channel-context', form: 'recall', ...deps.worldId ? { worldId: deps.worldId } : {} } as const;
-      const source = content ? { kind: 'user' as const, identity, ...(sentAt ? { sentAt } : {}) } : recall;
-      const words = createUserMessage({ source, content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + (content || '【收到微信图片】') }] });
+      const isUserMessage = Boolean(content || ownImages.length);
+      const source = isUserMessage ? { kind: 'user' as const, identity, ...(sentAt ? { sentAt } : {}) } : recall;
+      const prefix = identityPrefix(identity, WORLD_CHANNEL_REGISTRY);
+      const bodyText = content || (ownImages.length ? '' : '【收到微信图片】');
+      const words = createUserMessage({
+        source,
+        content: [{ type: 'text', text: prefix + bodyText }, ...ownImages],
+      });
       // The catalog may hide the sending tool until the model asks to use WeChat; omit once already open in this session.
       const late = lateNote(sentAt);
       const needsOpenTool = typeof deps.openTools === 'function' ? deps.openTools(agent) : Boolean(deps.openTools);
@@ -67,8 +82,9 @@ export function createWechatHome(deps: { ctx: Context; openTools?: boolean | ((a
         ...(late ? [late] : []),
         ...(unread ? [`这次的图片没能读进来（${unread}），只知道收到了图片，没看到内容。`] : []),
       ];
-      const instructions = parts.length || images.length
-        ? createUserMessage({ source: { ...recall, forMessageId: words.id }, content: [...(parts.length ? [{ type: 'text' as const, text: parts.join('\n') }] : []), ...images] })
+      const recallContent = [...(parts.length ? [{ type: 'text' as const, text: parts.join('\n') }] : []), ...ownNotes, ...contextBlocks];
+      const instructions = recallContent.length
+        ? createUserMessage({ source: { ...recall, forMessageId: words.id }, content: recallContent })
         : undefined;
       admit(deps.inWorld, agent);
       if (deliveryId) inbox!.reserve(deliveryId, agent, words.id);

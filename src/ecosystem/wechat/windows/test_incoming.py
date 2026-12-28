@@ -104,5 +104,17 @@ class IncomingTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '账号'):
             media._derive_cfg_key()
 
+    def test_cfg_key_prefers_cfg_reader_and_retries_after_none(self):
+        database = SimpleNamespace(wxid='bot', extract_master_key=Mock(return_value=None))
+        cfgReader = Mock(side_effect=[None, ('', 654321, 'bot')])
+        media = ScopedMedia(database, Mock(), cfgReader=cfgReader)
+        media._validate_key = Mock(return_value=True)
+        self.assertIsNone(media._derive_cfg_key())
+        self.assertEqual(media._derive_cfg_key(), media.derive_image_keys(654321, 'bot'))
+        self.assertEqual(cfgReader.call_count, 2)
+        database.extract_master_key.assert_called_once_with()
+        media._derive_cfg_key()
+        self.assertEqual(cfgReader.call_count, 2)
+
 
 if __name__ == '__main__': unittest.main()

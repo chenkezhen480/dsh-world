@@ -1,4 +1,5 @@
 """Read pictures from the explicitly selected account/chat cache, without UI downloads."""
+import ctypes
 import hashlib
 import io
 import json
@@ -7,12 +8,76 @@ import struct
 import tempfile
 from pathlib import Path
 from wechatauto.media import MediaDownloader, V2_MAGIC, aligned_aes_block_size
+from sender import selectProfile
 from snapshot import fileStamp, SnapshotBusy
 from stickers import StickerUnavailable, fetchSticker
 from quotes import referenceError
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 32_000_000
+PROFILES_PATH = Path(__file__).parent / 'engine' / 'profiles.json'
+CTX_OFFSET = 0x68
+CTX_DWORD_OFFSET = 0x40
+CTX_WXID_OFFSET = 0x48
+
+
+def makeAccountCfgReader(processId):
+    """Read (None, cfgDword, wxid) via the fingerprint-verified accountRoot/contextVtable RVAs in profiles.json.
+
+    wechatauto's global_config backward offset drifted on newer WeChat 4.2.x builds, while profiles.json already locks
+    accountRoot and contextVtable per exact Weixin.dll size and SHA-256.
+    """
+    cached = {}
+
+    def readConfig():
+        import wechatauto.db as dbmod
+        found = dbmod._find_weixin_module(processId)
+        if not found:
+            return None
+        base, _, dllPath = found
+        key = (processId, dllPath)
+        if key not in cached:
+            profiles = json.loads(PROFILES_PATH.read_text(encoding='utf-8-sig'))
+            cached[key] = selectProfile(dllPath, profiles)
+        profile = cached[key]
+        rootRva = profile['addresses'].get('accountRoot')
+        vtableRva = profile['addresses'].get('contextVtable')
+        if not rootRva or not vtableRva:
+            return None
+        handle = dbmod._k32.OpenProcess(0x0010 | 0x0400, False, processId)
+        if not handle:
+            return None
+        try:
+            def read(addr, size):
+                buf = ctypes.create_string_buffer(size)
+                got = ctypes.c_size_t(0)
+                if dbmod._k32.ReadProcessMemory(handle, ctypes.c_void_p(addr), buf, size, ctypes.byref(got)) and got.value == size:
+                    return buf.raw
+                return None
+
+            rootBuf = read(base + rootRva, 8)
+            root = struct.unpack_from('<Q', rootBuf)[0] if rootBuf else 0
+            if not (0x10000 <= root < 0x800000000000):
+                return None
+            ctxBuf = read(root + CTX_OFFSET, 8)
+            ctx = struct.unpack_from('<Q', ctxBuf)[0] if ctxBuf else 0
+            if not (0x10000 <= ctx < 0x800000000000):
+                return None
+            vtBuf = read(ctx, 8)
+            if not vtBuf or struct.unpack_from('<Q', vtBuf)[0] != base + vtableRva:
+                return None
+            dwBuf = read(ctx + CTX_DWORD_OFFSET, 4)
+            cfgDword = struct.unpack_from('<I', dwBuf)[0] if dwBuf else 0
+            if not cfgDword:
+                return None
+            wxid = dbmod._read_remote_string(handle, read, ctx + CTX_WXID_OFFSET)
+            if not wxid:
+                return None
+            return ('', cfgDword, wxid)
+        finally:
+            dbmod._k32.CloseHandle(handle)
+
+    return readConfig
 
 
 class ImageUnavailable(RuntimeError):
@@ -82,20 +147,23 @@ def referenceRow(database, chatId, messageId):
 
 
 class ScopedMedia(MediaDownloader):
-    def __init__(self, database, checkProcess):
+    def __init__(self, database, checkProcess, cfgReader=None):
         super().__init__(database)
         self.checkProcess = checkProcess
+        self.cfgReader = cfgReader
         self.probeFile = None
         self.templates = []
         self.cfgAttempted = False
 
     def _derive_cfg_key(self):
         if not self.cfgAttempted:
-            self.cfgAttempted = True
             self.checkProcess()
-            config = self.db.extract_master_key()
+            config = self.cfgReader() if self.cfgReader is not None else None
+            if config is None:
+                config = self.db.extract_master_key()
             self.checkProcess()
             if config:
+                self.cfgAttempted = True
                 if config[2] != self.db.wxid: raise RuntimeError('图片配置与绑定账号不符')
                 self._cfg_dword = config[1]
         return super()._derive_cfg_key()
@@ -122,8 +190,10 @@ class ScopedMedia(MediaDownloader):
 
 
 class IncomingImages:
-    def __init__(self, database, config, checkProcess):
+    def __init__(self, database, config, checkProcess, cfgReader=None):
         self.database, self.config, self.checkProcess = database, config, checkProcess
+        pid = config.get('processId') if isinstance(config, dict) else None
+        self.cfgReader = cfgReader if cfgReader is not None else (makeAccountCfgReader(pid) if type(pid) is int and pid > 0 else None)
         self.media = None
 
     def readReference(self, chatId, reference):
@@ -144,7 +214,7 @@ class IncomingImages:
         if not any(chat['id'] == chatId for chat in self.config['chats']):
             raise ValueError('图片必须来自已配置的聊天')
         self.checkProcess()
-        if self.media is None: self.media = ScopedMedia(self.database, self.checkProcess)
+        if self.media is None: self.media = ScopedMedia(self.database, self.checkProcess, cfgReader=self.cfgReader)
         raw = self.database.get_message_row(chatId, row['local_id'], local_type=3, shard=row['shard'])
         if not raw or raw.get('local_type') != 3 or raw.get('sender_username') != row.get('sender_username'):
             raise ImageUnavailable('图片的消息来源无法核对')
