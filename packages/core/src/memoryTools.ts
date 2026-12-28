@@ -164,7 +164,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
     // A picture in memory is one line naming the stored object; the line itself is what brings it back, so nothing is looked up.
     defineTool({
       name: 'memory_image',
-      description: 'View an image from memory again. Pass the full "[图片 sha256:… image/jpeg W×H N bytes]" marker verbatim from [ through ] as image; the image is attached to the next message.',
+      description: 'View an image from memory again. Pass the full "[图片 sha256:… image/jpeg W×H N字节]" marker verbatim from [ through ] as image (for album entries, use the image field from list_photos); the image is attached to the next message.',
       parameters: { image: { type: 'string', required: true } },
       output,
       execute: async ({ image }, context) => {

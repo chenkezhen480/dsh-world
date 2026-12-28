@@ -3,8 +3,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'no
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { ImageAttachmentRef, StoredImageAttachment } from '@deepseek-ai/dsh-attachment';
+import { imagePlaceholder } from '../images.ts';
 
-export interface PhotoSummary { id: string; savedAt: string; attachmentId: string; mediaType: string; bytes: number; width: number; height: number; description: string; tags: string[] }
+export interface PhotoSummary { id: string; savedAt: string; attachmentId: string; mediaType: string; bytes: number; width: number; height: number; description: string; tags: string[]; image?: string }
 interface Row { id: string; savedAt: string; ref: string; description: string; tags: string; data?: Uint8Array }
 const MAX_BYTES = 20 * 1024 * 1024;
 function validate(image: StoredImageAttachment): void {
@@ -16,7 +17,10 @@ function validate(image: StoredImageAttachment): void {
 }
 function summary(row: Row): PhotoSummary {
   const ref = JSON.parse(row.ref) as ImageAttachmentRef;
-  return { id: row.id, savedAt: row.savedAt, attachmentId: ref.attachmentId, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, description: row.description, tags: JSON.parse(row.tags) as string[] };
+  let image: string | undefined;
+  // Legacy or synthetic test refs with short opaque ids cannot form a memory_image placeholder; keep listing them safely.
+  try { image = imagePlaceholder(ref); } catch { /* omit image placeholder when ref fails strict placeholder rules */ }
+  return { id: row.id, savedAt: row.savedAt, attachmentId: ref.attachmentId, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, description: row.description, tags: JSON.parse(row.tags) as string[], ...(image ? { image } : {}) };
 }
 function metadata(description: string, tags: readonly string[]) {
   if (typeof description !== 'string' || description.length > 500 || !Array.isArray(tags) || tags.length > 8 || tags.some(tag => typeof tag !== 'string' || tag.length > 40)) throw new Error('照片说明最多 500 字，标签最多 8 个、每个最多 40 字');

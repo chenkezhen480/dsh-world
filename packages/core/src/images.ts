@@ -11,7 +11,7 @@ const MEDIA_TYPES: readonly ImageMediaType[] = ['image/png', 'image/jpeg', 'imag
 const ID = /^[A-Za-z0-9:_.-]{8,200}$/;
 /** How the archive has always written an image block (`visibleText`); read back, never rewritten. */
 const ARCHIVED = /\{"type":"image","attachment":(\{[^{}]*\})\}/g;
-const PLACEHOLDER = /\[图片 ([A-Za-z0-9:_.-]{8,200}) (image\/[a-z]+) (\d{1,6})×(\d{1,6}) (\d{1,10})字节(?: ([^[\]\n]{1,120}))?\]/;
+const PLACEHOLDER = /\[图片 ([A-Za-z0-9:_.-]{8,200}) (image\/[a-z]+) (\d{1,6})×(\d{1,6}) (\d{1,10})(?:字节|\s*bytes)(?: ([^[\]\n]{1,120}))?\]/;
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 function checkedRef(value: unknown): ImageAttachmentRef | undefined {
@@ -47,7 +47,7 @@ export function shortenArchivedImages(content: string): string {
 /** The stored picture a placeholder names, read back and verified; a picture the store no longer has is said, not shown wrong. */
 export async function storedImage(store: AttachmentStore | undefined, placeholder: string, signal?: AbortSignal): Promise<ImageAttachmentRef> {
   const ref = placeholderImage(placeholder);
-  if (!ref) throw new Error('image 要原样填记忆里那一整段 [图片 sha256:… ]，从 [ 到 ]');
+  if (!ref) throw new Error('image 要原样填记忆或相册里那一整段 [图片 sha256:… image/jpeg W×H N字节]，从 [ 到 ]（单位用“字节”，不要漏掉尺寸和字节数）');
   if (!store) throw new Error('宿主图片存储不可用');
   try { return (await store.readImage(ref, signal)).ref; }
   catch (error) { signal?.throwIfAborted(); throw new Error(`这张图片在本地找不到了，或者和记下的不一样：${error instanceof Error ? error.message : String(error)}`); }

@@ -18,6 +18,11 @@ test('album persists images and metadata together, deduplicates and pages withou
   assert.doesNotMatch(JSON.stringify(store.list()), /data|base64/);
   store.close(); store = createPhotoStore(root);
   assert.deepEqual([...store.image(saved.id)!.data], [...image.data]);
+  const shaRef = { attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`), mediaType: 'image/jpeg' as const, bytes: 4, width: 2, height: 2 };
+  const shaPhoto = store.keep({ ref: shaRef, data: new Uint8Array([1, 2, 3, 4]) }, '可重看');
+  assert.equal(store.list().photos[0]!.image, `[图片 sha256:${'a'.repeat(64)} image/jpeg 2×2 4字节]`);
+  assert.equal(store.list().photos.find(photo => photo.attachmentId === 'image-2')!.image, undefined);
+  store.forget(shaPhoto.id);
   store.forget(saved.id); assert.equal(store.image(saved.id), undefined); assert.equal(store.list().total, 1);
   assert.throws(() => store.list(101, 0), /分页/);
   assert.throws(() => store.keep({ ...image, data: new Uint8Array([1]) }), /大小/);
