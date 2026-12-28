@@ -97,6 +97,7 @@ export function createWorldCfcController(deps: {
   reflection?: CfcOptions['reflection'];
   dreamIdle?: CfcOptions['dreamIdle'];
   clue?: CfcOptions['clue'];
+  lastChannel?: CfcOptions['lastChannel'];
   proof?: CfcOptions['proof'];
   onStateChange?(): void;
 }) {
@@ -307,7 +308,7 @@ export function createWorldCfcController(deps: {
       proactive: p.proactive && (!legacy || legacyHostOk) ? deps.proactive : undefined,
       reflection: p.finalOnly && routeOk && inlineScorer ? deps.reflection : undefined,
       dreamIdle: p.dream ? deps.dreamIdle : undefined,
-      clue: deps.clue, proof: deps.proof,
+      clue: deps.clue, lastChannel: deps.lastChannel, proof: deps.proof,
       fault: op => setSlotFault(op, op === 'voiceArchive' ? '内心 OS 本地存档写入失败，请检查磁盘空间与目录权限。' : `CfC 心境时钟异常（${op}），不影响生活线。`),
       healthy: slot => clearSlotFault(slot),
     });

@@ -190,6 +190,14 @@ export function createPartnerContact(deps: {
 
   return {
     latest,
+    lastChannel(now: number, archived = archivedFloor()): PartnerChannel | undefined {
+      const words = latest(now, archived);
+      const outgoing = state.outgoing;
+      if (outgoing && outgoing.at <= now && (!words || outgoing.at > words.at)) {
+        return outgoing.channel ?? words?.channel;
+      }
+      return words?.channel;
+    },
     receive(identity: PartnerMessageInput | undefined, text: string, at: number): void {
       if (!speaksToPartner(identity) || !Number.isFinite(at)) return;
       const key = identity?.speakerId ?? NATIVE;

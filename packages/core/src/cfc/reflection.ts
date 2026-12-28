@@ -7,7 +7,7 @@ import { decodeRef, fileRef, type MemoryStore } from '../memoryStore.ts';
 import type { AffectPulse } from './backends.ts';
 import type { InlineAffectScorer } from './inlineScorer.ts';
 import type { Point } from './lifecycle.ts';
-import { formatGapZh } from './mood.ts';
+import { formatGapZh, formatLastChannelLine } from './mood.ts';
 import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { createReflectionMemory } from './reflectionMemory.ts';
 import { parseRole } from './turn.ts';
@@ -93,6 +93,7 @@ export type ReflectionPhase = 'catalogs' | 'controls' | 'llm' | 'validate' | 'fi
 
 export interface ReflectionContext {
   lastEventTs?: string | null;
+  lastChannel?: string;
   onProgress?(step: { call: number; phase: ReflectionPhase }): void;
 }
 
@@ -109,9 +110,10 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
     throw new RangeError('Invalid reflection request budget');
   }
   const gapMs = context?.lastEventTs ? Date.parse(point.ts) - Date.parse(context.lastEventTs) : NaN;
-  const timeHeader = Number.isFinite(gapMs) && gapMs >= 60_000
+  const placeLine = formatLastChannelLine(context?.lastChannel);
+  const timeHeader = (Number.isFinite(gapMs) && gapMs >= 60_000
     ? `【时间背景】现在是 ${point.ts}，已经安静了${formatGapZh(gapMs)}。`
-    : `【时间背景】现在是 ${point.ts}。`;
+    : `【时间背景】现在是 ${point.ts}。`) + (placeLine ?? '');
   const mark = (call: number, phase: ReflectionPhase) => context?.onProgress?.({ call, phase });
   const facts = recent ? [recent, timeHeader] : [timeHeader];
   if (memory.catalogs) {

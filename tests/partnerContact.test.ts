@@ -312,3 +312,29 @@ test('partner contact survives reopening, while corrupt input reports a fault', 
   assert.match(restored.fact('小伙伴', 2_000 + 30 * 60_000)!, /前面发的话还没回音/);
   assert.deepEqual(restored.latest(3_000), { at: 1_000, text: '我来啦', channel: '屋子里' });
 });
+
+test('lastChannel picks the newest trusted incoming or proactive outgoing channel without future entries', () => {
+  const at = (clock: string) => Date.parse(`2026-12-28T${clock}:00+08:00`);
+  const channels = {
+    has: (id: string) => id === 'wechat' || id === 'qq',
+    label: (id: string) => id === 'wechat' ? '微信' : 'QQ',
+  };
+  const contacts = createPartnerContact({
+    timeZone: 'Asia/Shanghai',
+    accounts: () => new Set(['wechat:friend', 'qq:friend']),
+    channels: channels as never,
+  });
+  assert.equal(contacts.lastChannel(at('10:00')), undefined);
+  assert.equal(contacts.lastChannel(at('10:00'), { at: at('09:30'), text: '存档里的微信', channel: '微信' }), '微信');
+  contacts.receive(undefined, '屋里说一句', at('10:00'));
+  assert.equal(contacts.lastChannel(at('10:05'), { at: at('09:30'), text: '存档里的微信', channel: '微信' }), '屋子里');
+  contacts.receive(privateChat('wechat:friend'), '微信再说一句', at('10:10'));
+  assert.equal(contacts.lastChannel(at('10:15')), '微信');
+  // A newer proactive send overrides the incoming channel, while a future send is ignored.
+  contacts.sent('QQ', '主动去QQ问一句', at('10:20'));
+  assert.equal(contacts.lastChannel(at('10:15')), '微信');
+  assert.equal(contacts.lastChannel(at('10:25')), 'QQ');
+  // A newer incoming reply overrides the earlier proactive outgoing channel.
+  contacts.receive(undefined, '我回屋里啦', at('10:30'));
+  assert.equal(contacts.lastChannel(at('10:35')), '屋子里');
+});

@@ -423,6 +423,17 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           return [...excerpt].slice(0, 160).join('') || undefined;
         } catch { return undefined; }
       },
+      lastChannel() {
+        try {
+          const nowDate = new Date();
+          const archived = store.latestPartnerMessage(partnerAccounts(), nowDate);
+          faults.clear('cfc-channel');
+          return lifeRef()?.contact?.lastChannel(nowDate.getTime(), archived) ?? archived?.channel;
+        } catch (error) {
+          faults.set('cfc-channel', `最近回话渠道读不了：${errorText(error)}`);
+          return undefined;
+        }
+      },
       proof(route) {
         if (route.channel !== 'room') return;
         const agent = ctx.agents.list().find(candidate => candidate.id === route.target);

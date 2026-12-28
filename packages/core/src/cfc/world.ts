@@ -48,6 +48,7 @@ interface Options {
   reflection?: () => ReflectionRoom | undefined;
   dreamIdle?: () => boolean;
   clue?(id: string): string | undefined;
+  lastChannel?(): string | undefined;
   proof?(route: DeliveryRoute): Pick<DeliveryAck, 'status' | 'ts'> | undefined;
   thresholds?: CfcThresholds;
   fault(code: CfcFaultSlot): void;
@@ -511,6 +512,8 @@ export function createWorldCfc(options: Options) {
       return true;
     }
 
+    const currentChannel = () => options.lastChannel?.()?.trim() || undefined;
+
     async function think(point: Point, signal: AbortSignal) {
       const controller = new AbortController();
       thinking = controller;
@@ -533,6 +536,7 @@ export function createWorldCfc(options: Options) {
         const recent = renderThoughts(clock.recentThoughts(), id => !!room!.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
           lastEventTs: anchor.lastEventTs,
+          lastChannel: currentChannel(),
           onProgress: step => { progress = step; },
         }), call);
         if (!current() || !room.allowed()) return;
@@ -606,11 +610,11 @@ export function createWorldCfc(options: Options) {
       }
     }
 
-    function pendingThoughtBlock() {
+    function pendingThoughtBlock(includeChannel = false) {
       const room = scorerActive ? options.reflection?.() : undefined;
       if (!room) return;
       const entries = clock.pendingThoughts().filter(entry => entry.memoryRefs.every(id => !!room.excerpt(id)));
-      const text = renderThoughts(entries, id => !!room.excerpt(id));
+      const text = renderThoughts(entries, id => !!room.excerpt(id), includeChannel ? currentChannel() : undefined);
       return text ? { text, createdAts: entries.map(entry => entry.createdAt) } : undefined;
     }
 
@@ -627,6 +631,7 @@ export function createWorldCfc(options: Options) {
       queueMicrotask(() => {
         try {
           const clue = attempt.origin.clue_id;
+          const channel = currentChannel();
           let moment: Moment;
           if (attempt.origin.action === 'expression') {
             const fromReflection = Boolean(attempt.origin.reflection_ts);
@@ -634,14 +639,15 @@ export function createWorldCfc(options: Options) {
               kind: 'expression',
               excerpt: clue ? options.reflection?.()?.excerpt(clue) : undefined,
               fromReflection,
+              ...(channel ? { channel } : {}),
             };
           } else if (attempt.origin.action === 'recall') {
             if (!clue) throw new Error('Missing recall cue');
-            moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '' };
+            moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '', ...(channel ? { channel } : {}) };
           } else {
-            moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined };
+            moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined, ...(channel ? { channel } : {}) };
           }
-          const pending = pendingThoughtBlock();
+          const pending = pendingThoughtBlock(false);
           const prompt = [pending?.text, renderMood(attempt.origin, {
             now: Date.parse(attempt.origin.ts),
             moment,
@@ -799,7 +805,7 @@ export function createWorldCfc(options: Options) {
     moodNotice(_kind: 'chat' | 'alarm'): { text: string; consume?: () => void } | undefined {
       if (!run || options.observeOnly) return;
       try {
-        const pending = run.pendingThoughtBlock();
+        const pending = run.pendingThoughtBlock(true);
         if (!pending) return;
         const currentRun = run;
         return {
