@@ -2,6 +2,7 @@ import { createInlineAffectScorer, type InlineScoringScale } from '../../cfc/inl
 import { moodLabelZh } from '../../cfc/mood.ts';
 import { createLockedDshPrivateHost, type CfcPrivateHost, type ReasoningPreset } from '../../cfc/privateOutput.ts';
 import { createWorldCfc, type CfcFaultSlot, type WorldCfc } from '../../cfc/world.ts';
+import type { TrailKind } from '../../cfc/trail.ts';
 import { VA_CFC_WEIGHTS_REVISION } from '../../cfc/weights.ts';
 import type { Faults } from '../../faults.ts';
 import type { WorldConfig } from '../../types.ts';
@@ -353,6 +354,7 @@ export function createWorldCfcController(deps: {
     clearQuarantined: id => active?.clearQuarantined(id) ?? 0,
     // A stopped world keeps its path in memory, but the console only shows a running one.
     trail: () => (active && activeStarted ? active.trail() : []),
+    voice: (ts: string, kind: TrailKind) => (active && activeStarted ? active.voice(ts, kind) : undefined),
     snapshot: () => active?.snapshot() ?? { running: false },
   };
 

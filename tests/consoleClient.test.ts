@@ -1681,8 +1681,8 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
   ] }));
   const svg = all(plot, el => el.type === 'svg')[0];
   assert.equal(svg.props!.role, 'img');
-  assert.match(String(svg.props!['aria-label']), /3 个点/);
-  assert.equal(all(plot, el => el.type === 'line' && el.props?.className === 'dw-va-path').length, 2);
+  assert.match(String(svg.props!['aria-label']), /2 个点/);
+  assert.equal(all(plot, el => el.type === 'line' && el.props?.className === 'dw-va-path').length, 1);
   assert.equal(all(plot, el => el.type === 'circle' && el.props?.className === 'dw-va-event').length, 2);
   assert.match(text(plot), /愉快 · 激动/);
   assert.match(text(plot), /聊天/);
@@ -1751,7 +1751,8 @@ test('TrailPlot separates the now marker and TrailSumChart plots V+A over time w
   const hits = all(line, el => el.type === 'circle' && el.props?.className === 'dw-va-hit');
   assert.equal(hits.length, 5);
   assert.match(text(hits[1]!), /自主思考/);
-  assert.match(text(hits[1]!), /V -0\.10 A \+0\.30 · V\+A \+0\.20/);
+  assert.match(text(hits[1]!), /V -0\.10 A \+0\.30/);
+  assert.doesNotMatch(text(hits[1]!), /V\+A/);
   assert.match(text(hits[2]!), /分享（CfC 推送）/);
   assert.match(text(hits[3]!), /闹钟（自定钟）/);
 
@@ -1760,9 +1761,116 @@ test('TrailPlot separates the now marker and TrailSumChart plots V+A over time w
   const tip = all(withTip, el => el.props?.role === 'tooltip')[0];
   assert.ok(tip);
   assert.match(text(tip), /分享（CfC 推送）/);
-  assert.match(text(tip), /V \+0\.40 · A \+0\.20 · V\+A \+0\.60/);
+  assert.match(text(tip), /V \+0\.40 · A \+0\.20/);
+  assert.doesNotMatch(text(tip), /V\+A/);
   (hits[2]!.props!.onMouseLeave as () => void)();
   assert.equal(all(renderLine(), el => el.props?.role === 'tooltip').length, 0);
+
+  // 2b. Drift points without a kind are ignored, and clicking a dot notifies onSelect + highlights it.
+  const picked: unknown[] = [];
+  slots.length = 0;
+  const renderSelect = () => {
+    at = 0;
+    return expand(react.createElement(tested.TrailSumChart as never, {
+      zone: 'Asia/Tokyo',
+      points: [{ t: '2026-12-21T09:59:00+09:00', v: .9, a: .9 }, ...points],
+      now,
+      selectedKey: `${points[1].t}|${points[1].k}`,
+      onSelect: (item: unknown) => picked.push(item),
+    }));
+  };
+  const selectLine = renderSelect();
+  assert.equal(all(selectLine, el => el.type === 'circle' && el.props?.className === 'dw-va-hit').length, 5);
+  assert.equal(all(selectLine, el => el.type === 'circle' && el.props?.className === 'dw-va-line-sel').length, 1);
+  (all(selectLine, el => el.type === 'circle' && el.props?.className === 'dw-va-hit')[1]!.props!.onClick as () => void)();
+  assert.equal(picked.length, 1);
+  assert.deepEqual({ ...(picked[0] as Record<string, unknown>) }, { t: points[1].t, v: points[1].v, a: points[1].a, k: points[1].k, isNow: false });
+
+  // 2c. Wheel zoom narrows the time axis without passive scroll bleed and reveals the reset button.
+  const wheelListeners: Array<{ type: string; fn: (e: unknown) => void; opts: unknown }> = [];
+  const effects: (() => void | (() => void))[] = [];
+  const zoomReact = {
+    ...react,
+    useEffect: (fn: () => void | (() => void)) => { effects.push(fn); },
+    useRef: (current: unknown) => ({ current }),
+  };
+  let zoomLoaded: typeof loaded;
+  runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { zoomLoaded = e; } } } });
+  const zoomTested = zoomLoaded!.factory(() => zoomReact).__test('fish') as { TrailSumChart: unknown };
+  slots.length = 0;
+  const renderZoom = () => { at = 0; return expand(zoomReact.createElement(zoomTested.TrailSumChart as never, { zone: 'Asia/Tokyo', points, now })); };
+  const initialZoom = renderZoom();
+  const initialSvg = all(initialZoom, el => el.type === 'svg')[0];
+  const refObj = initialSvg.props!.ref as { current: unknown };
+  refObj.current = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 440, height: 310 }),
+    addEventListener: (type: string, fn: (e: unknown) => void, opts: unknown) => wheelListeners.push({ type, fn, opts }),
+    removeEventListener: () => {},
+  };
+  effects.splice(0).forEach(fn => fn());
+  assert.equal(wheelListeners.length, 1);
+  assert.equal(wheelListeners[0].type, 'wheel');
+  assert.equal((wheelListeners[0].opts as { passive?: boolean }).passive, false);
+  let prevented = false;
+  wheelListeners[0].fn({ clientX: 220, deltaY: -120, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  const zoomed = renderZoom();
+  assert.match(text(zoomed), /1\.3×/);
+  assert.match(text(zoomed), /重置/);
+
+  // 2d. MoodTrail displays the clicked point's full innerVoice above both charts and clears it on close.
+  const voiceUrls: string[] = [];
+  const mtSlots: unknown[] = [];
+  const mtEffects: (() => void | (() => void))[] = [];
+  let mtAt = 0;
+  const mtReact = {
+    createElement: react.createElement,
+    useState(init: unknown) {
+      const i = mtAt++;
+      if (!(i in mtSlots)) mtSlots[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+      return [mtSlots[i], (v: unknown) => { mtSlots[i] = typeof v === 'function' ? (v as (cur: unknown) => unknown)(mtSlots[i]) : v; }];
+    },
+    useEffect: (fn: () => void | (() => void)) => { mtEffects.push(fn); },
+    useRef: (current: unknown) => ({ current }),
+  };
+  let mtLoaded: typeof loaded;
+  runInNewContext(source, {
+    fetch: async (url: string) => {
+      voiceUrls.push(url);
+      if (url.includes('/cfc/voice')) return { ok: true, json: async () => ({ t: points[1].t, k: points[1].k, innerVoice: '刚才那句让我安静想了一会儿。' }) };
+      return { ok: true, json: async () => ({ points }) };
+    },
+    window: { __ModuleLoader__: { load: (e: typeof loaded) => { mtLoaded = e; } } },
+  });
+  const mtTested = mtLoaded!.factory(() => mtReact).__test('fish') as { MoodTrail: unknown };
+  const renderMt = () => {
+    mtAt = 0;
+    return expand(mtReact.createElement(mtTested.MoodTrail as never, { zone: 'Asia/Tokyo', cfc: { running: true, state: { ts: now.t, valence: now.v, arousal: now.a } } }));
+  };
+  renderMt();
+  mtEffects.splice(0).forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const mtWithPoints = renderMt();
+  const container = all(mtWithPoints, el => el.props?.className === 'dw-va-container')[0];
+  assert.ok(container);
+  assert.equal(container.children[1] && (container.children[1] as El).props?.className, 'dw-va-charts');
+  const mtHits = all(mtWithPoints, el => el.type === 'circle' && el.props?.className === 'dw-va-hit');
+  (mtHits[1]!.props!.onClick as () => void)();
+  renderMt();
+  mtEffects.splice(0).forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const mtSelected = renderMt();
+  const selContainer = all(mtSelected, el => el.props?.className === 'dw-va-container')[0];
+  const voiceBox = selContainer.children[0] as El;
+  assert.equal(voiceBox.props?.className, 'dw-va-voice-box');
+  assert.equal((selContainer.children[1] as El).props?.className, 'dw-va-charts');
+  assert.match(text(voiceBox), /刚才那句让我安静想了一会儿。/);
+  assert.match(text(voiceBox), /V -0\.10 · A \+0\.30/);
+  assert.doesNotMatch(text(voiceBox), /V\+A/);
+  assert.ok(voiceUrls.some(u => u.includes('/cfc/voice?t=')));
+  const closeBtn = all(voiceBox, el => el.type === 'button' && text(el) === '关闭')[0];
+  (closeBtn!.props!.onClick as () => void)();
+  assert.equal(all(renderMt(), el => el.props?.className === 'dw-va-voice-box').length, 0);
 
   // 3. MoodTrail places both charts side-by-side in a container-queried grid when room permits.
   assert.match(source, /\.dw-va-container\{container:va-charts\/inline-size\}/);

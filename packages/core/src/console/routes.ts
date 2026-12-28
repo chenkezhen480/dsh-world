@@ -1,5 +1,5 @@
 import type { DreamFeedback } from '../cfc/dream.ts';
-import type { TrailPoint } from '../cfc/trail.ts';
+import { isTrailKind, type TrailKind, type TrailPoint } from '../cfc/trail.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
@@ -50,6 +50,7 @@ export interface ConsoleActions {
   cfcResetDream?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall' | 'expression'; deliveredAt: string }[];
   cfcTrail?(): TrailPoint[];
+  cfcVoice?(ts: string, kind: TrailKind): string | undefined;
   cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
   cfcClearQuarantine?(id?: string): number;
   /** Run one action after the home goes idle, or return a refusal. */
@@ -388,6 +389,13 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   switch (path) {
     case '/console/snapshot': return ok(await sources.snapshot());
     case '/console/cfc/trail': return actions.cfcTrail ? ok({ points: actions.cfcTrail() }) : { status: 404, body: { error: 'VA-CfC 不可用' } };
+    case '/console/cfc/voice': {
+      if (!actions.cfcVoice) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      const t = url.searchParams.get('t') ?? '';
+      const k = url.searchParams.get('k') ?? '';
+      if (!t || !Number.isFinite(Date.parse(t)) || !isTrailKind(k)) return bad('心境点参数无效');
+      return ok({ t, k, innerVoice: actions.cfcVoice(t, k) ?? null });
+    }
     case '/console/cfc/feedback': return actions.cfcFeedbackTargets && (!actions.cfcActive || actions.cfcActive().dream)
       ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };

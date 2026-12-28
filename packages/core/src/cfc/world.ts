@@ -17,7 +17,7 @@ import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls } from './privateOutput.ts';
 import { createCfcSdk } from './sdk.ts';
-import { createCfcTrail, readTrailSeed } from './trail.ts';
+import { createCfcTrail, readTrailSeed, readTrailVoice, type TrailKind } from './trail.ts';
 import { parseRole, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
@@ -884,6 +884,7 @@ export function createWorldCfc(options: Options) {
       } catch { options.fault('delivery'); return 0; }
     },
     trail: () => trail.list(Date.parse(now())),
+    voice: (ts: string, kind: TrailKind) => readTrailVoice(options.worldDir, ts, kind, Date.parse(now())),
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };
 }

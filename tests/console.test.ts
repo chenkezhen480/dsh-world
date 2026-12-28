@@ -924,6 +924,21 @@ test('cfc trail is a read-only GET that lists the mood path', async () => {
   assert.equal((await get('/dsh-world/worlds/fish/console/cfc/trail')).status, 404);
 });
 
+test('cfc voice is a read-only GET that validates parameters and returns innerVoice', async () => {
+  const t = '2026-12-21T10:01:00+09:00';
+  const actions: ConsoleActions = {
+    ...fakeActions().actions,
+    cfcVoice: (ts, kind) => (ts === t && kind === 'chat' ? '有点开心，也有点舍不得。' : undefined),
+  };
+  const found = await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=chat`, actions);
+  assert.deepEqual(found, { status: 200, body: { t, k: 'chat', innerVoice: '有点开心，也有点舍不得。' } });
+  const missing = await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=alarm`, actions);
+  assert.deepEqual(missing, { status: 200, body: { t, k: 'alarm', innerVoice: null } });
+  assert.equal((await get('/dsh-world/worlds/fish/console/cfc/voice?t=bad&k=chat', actions)).status, 400);
+  assert.equal((await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=drift`, actions)).status, 400);
+  assert.equal((await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=chat`)).status, 404);
+});
+
 test('appearance header entry switches default on, validate writes, and survive a restart (#191)', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-world-appearance-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

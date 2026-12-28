@@ -825,6 +825,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         },
         cfcFeedbackTargets: () => cfc!.dreamTargets(),
         cfcTrail: () => cfc!.trail(),
+        cfcVoice: (t, k) => cfc!.voice(t, k),
         cfcFeedback: (id, value) => cfc!.recordDreamFeedback(id, value),
         cfcClearQuarantine: id => {
           const cleared = cfcController!.clearQuarantined(id);

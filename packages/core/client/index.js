@@ -58,7 +58,7 @@ function worldConsole(react, worldId, createExtension) {
       { key: '名字', hint: '我叫什么。家的标题和记忆里我的署名都用它。', rows: 1 },
       { key: '我是谁', hint: '用一句话写我是什么样的存在。', rows: 2 },
       { key: '性格', hint: '我的脾气、偏好和小习惯。', rows: 4 },
-      { key: '说话方式', hint: '口吻、句子长短、会不会用表情。', rows: 3 },
+      { key: '说话方式', hint: '口吻、句子长短、会不会用表情。可以写几句原则，再配一两句口语例子（只学味道，不必逐字照念）；也可以按场合自己分小段写。', rows: 3 },
       { key: '愿景', hint: '你希望我成为什么样子。', rows: 4 },
       { key: '补充', hint: '其他想让我知道的底线、默契和约定。', rows: 3 },
     ]
@@ -175,15 +175,30 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;font-size:11.5px;color:var(--soft)}',
       '.dw-va-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}',
       '.dw-va-legend i.dw-va-swatch-now{background:var(--ink);box-shadow:0 0 0 1.5px var(--dsw-alias-background-primary,#fffaf0),0 0 0 2.5px var(--ink)}',
-      '.dw-va-subhead{margin:0 0 8px;font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
+      '.dw-va-subhead{margin:0;font:600 12px var(--serif);letter-spacing:.08em;color:var(--soft)}',
+      '.dw-va-subhead-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}',
+      '.dw-va-zoom{display:inline-flex;align-items:center;gap:6px;font:11px var(--sans);color:var(--soft);font-variant-numeric:tabular-nums}',
+      '.dw-va-mini-btn{border:1px solid var(--line);background:transparent;color:var(--soft);border-radius:6px;padding:1px 7px;font:inherit;font-size:11px;line-height:1.4;cursor:pointer}',
+      '.dw-va-mini-btn:hover,.dw-va-mini-btn:focus-visible{color:var(--ink);border-color:var(--soft);outline:none}',
+      '.dw-va-hint{margin:0 0 10px;font-size:11.5px;color:var(--soft)}',
+      '.dw-va-voice-box{margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--gold) 5%,transparent)}',
+      '.dw-va-voice-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}',
+      '.dw-va-voice-head i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}',
+      '.dw-va-voice-head b{color:var(--ink);font-weight:600}',
+      '.dw-va-voice-head .dw-va-mini-btn{margin-left:auto}',
+      '.dw-va-voice-text{margin:6px 0 0;font:13px/1.6 var(--serif);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}',
       '.dw-va-line-wrap{position:relative;width:100%;margin-block:auto}',
       '@container va-charts (inline-size >= 680px){.dw-va-charts{grid-template-columns:minmax(0,1.06fr) minmax(300px,1fr);gap:20px}.dw-va-col-plot{border-top:0;padding-top:0;border-left:1px dashed var(--line);padding-inline-start:20px}.dw-va-wrap{max-width:none}.dw-va-plot{max-width:none}}',
       '.dw-va-line-svg{display:block;width:100%;height:auto;overflow:visible}',
+      '.dw-va-line-svg.zoomed,.dw-va-plot.zoomed{cursor:grab;overflow:hidden}',
+      '.dw-va-line-svg.zoomed.dragging,.dw-va-plot.zoomed.dragging{cursor:grabbing}',
       '.dw-va-grid{stroke:var(--line);stroke-width:1}',
       '.dw-va-zero{stroke:var(--soft);stroke-width:1;stroke-opacity:.5;stroke-dasharray:4 4}',
       '.dw-va-tick{font:10.5px ui-monospace,SFMono-Regular,Consolas,monospace;fill:var(--soft);font-variant-numeric:tabular-nums}',
       '.dw-va-series{fill:none;stroke:var(--gold);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}',
       '.dw-va-line-dot{stroke:#fffaf0;stroke-width:1.4;pointer-events:none}',
+      '.dw-va-line-sel,.dw-va-event-sel{fill:none;stroke:var(--ink);pointer-events:none}',
+      '.dw-va-line-sel{stroke-width:2}',
       '.dw-va-line-now-ring{fill:var(--dsw-alias-background-primary,#fffaf0);stroke:var(--ink);stroke-width:1.8;pointer-events:none}',
       '.dw-va-line-now-core{fill:var(--ink);pointer-events:none}',
       '.dw-va-line-now-label{font:600 10.5px var(--serif);fill:var(--ink);paint-order:stroke;stroke:var(--dsw-alias-background-primary,#fffaf0);stroke-width:3;stroke-linejoin:round;pointer-events:none}',
@@ -330,7 +345,7 @@ function worldConsole(react, worldId, createExtension) {
       function set(key, value) { var next = Object.assign({}, persona); next[key] = value; setPersona(next); setMsg('') }
       function save() {
         setBusy(true)
-        post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。想让家会话下轮生效，可点击「仅应用已保存设置」。'); if (props.onSaved) props.onSaved() },
+        post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。当前会话默认在下次压缩、久未开口变冷或新开会话时生效；想让家会话下轮立即生效，可点击上方的「仅应用已保存设置」。'); if (props.onSaved) props.onSaved() },
           failedTo(setMsg)).then(function () { setBusy(false) })
       }
       var preview = renderPersona(persona)
@@ -358,7 +373,7 @@ function worldConsole(react, worldId, createExtension) {
         setLimit({ draft: limit.draft, busy: true, message: '' })
         post(route, { [field]: maxChars }).then(function (result) {
           onSaved(field, result[field])
-          setLimit({ draft: null, busy: false, message: '已保存。家会话可点「仅应用已保存设置」。' })
+          setLimit({ draft: null, busy: false, message: '已保存。默认在下次压缩、久未开口变冷或新开会话时生效；想让家会话下轮立即生效，可点上方的「仅应用已保存设置」。' })
         }, failedTo(function (message) { setLimit({ draft: limit.draft, busy: false, message: message }) }))
       }
       return [
@@ -694,112 +709,232 @@ function worldConsole(react, worldId, createExtension) {
     }
     var VA_VIEW = { x: -1.04, y: -1.14, w: 2.08, h: 2.28 }
     var VA_QUADRANTS = [['愉快 · 激动', .98, -1.05, 'end'], ['愉快 · 放松', .98, 1.10, 'end'], ['低落 · 乏力', -.98, 1.10, 'start'], ['难受 · 紧张', -.98, -1.05, 'start']]
+    function clampNum(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v }
     function signedVa(n) { return (n >= 0 ? '+' : '') + Number(n).toFixed(2) }
+    function clockTick(ms, zone, showSec) {
+      var iso = new Date(ms).toISOString()
+      if (!showSec) return clock(iso, zone)
+      try { return new Date(ms).toLocaleTimeString('zh-CN', { timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }) } catch (e) { return clock(iso, zone) }
+    }
     function trailKindLabel(kind) {
       var info = kind && TRAIL_KINDS[kind]
-      if (!info) return '漂移'
+      if (!info) return '事件'
       return info[2] && info[2] !== info[0] ? info[0] + '（' + info[2] + '）' : info[0]
+    }
+    function trailItemKey(item) { return item ? (item.t + '|' + (item.k || (item.isNow ? 'now' : ''))) : '' }
+    function trailVaText(v, a) { return 'V ' + signedVa(v) + ' · A ' + signedVa(a) }
+    function trailTitle(item, zone) {
+      var head = item.isNow ? ('此刻' + (item.k ? ' · ' + trailKindLabel(item.k) : '')) : trailKindLabel(item.k)
+      var when = item.t ? (item.isNow ? '（' + local(item.t, zone) + '）' : local(item.t, zone) + ' ') : ''
+      return (item.isNow ? head + when : when + head) + ' · V ' + signedVa(item.v) + ' A ' + signedVa(item.a)
+    }
+    function isTrailEventPoint(p) {
+      return Boolean(p && Number.isFinite(p.v) && Number.isFinite(p.a) && p.k && TRAIL_KINDS[p.k])
+    }
+    function useWheelZoom(ref, active, handler) {
+      var fnRef = useRef(handler)
+      fnRef.current = handler
+      useEffect(function () {
+        var el = ref.current
+        if (!active || !el || !el.addEventListener) return
+        var listener = function (e) { fnRef.current(e) }
+        el.addEventListener('wheel', listener, { passive: false })
+        return function () { el.removeEventListener('wheel', listener) }
+      }, [active])
     }
     function trailTip(item, zone, leftPct, topPct) {
       var isNow = item.isNow === true
       var info = item.k && TRAIL_KINDS[item.k]
       var color = isNow ? 'var(--ink)' : info ? info[1] : 'var(--gold)'
       var title = isNow ? '此刻' : trailKindLabel(item.k)
-      var align = leftPct < 20 ? ' left' : leftPct > 80 ? ' right' : ''
-      var vert = topPct < 26 ? ' below' : ''
-      var sum = item.v + item.a
+      var lx = clampNum(leftPct, 0, 100), ty = clampNum(topPct, 0, 100)
+      var align = lx < 20 ? ' left' : lx > 80 ? ' right' : ''
+      var vert = ty < 26 ? ' below' : ''
       return h('div', {
         className: 'dw-va-tip' + align + vert,
         role: 'tooltip',
-        style: { left: leftPct.toFixed(2) + '%', top: topPct.toFixed(2) + '%' },
+        style: { left: lx.toFixed(2) + '%', top: ty.toFixed(2) + '%' },
       },
         h('div', { className: 'dw-va-tip-head' },
           h('i', { style: { background: color } }),
           h('span', null, title)),
         item.t ? h('div', { className: 'dw-va-tip-meta' }, local(item.t, zone)) : null,
-        h('div', null, 'V ' + signedVa(item.v) + ' · A ' + signedVa(item.a) + ' · V+A ' + signedVa(sum)))
+        h('div', null, trailVaText(item.v, item.a)))
     }
-    /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。越早的路线越淡；「此刻」用高对比准星与常驻标签置顶。 */
+    function trailZoomBar(scale, onReset) {
+      if (!(scale > 1.01)) return null
+      return h('span', { className: 'dw-va-zoom' },
+        h('span', null, scale.toFixed(scale >= 10 ? 0 : 1) + '×'),
+        h('button', { type: 'button', className: 'dw-va-mini-btn', onClick: onReset }, '重置'))
+    }
+    function pickOnKey(e, fn) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn() }
+    }
+    /** V-A 平面：x = 效价，y = -唤醒度（向上为高唤醒）。仅绘制真实事件点，支持点击看内心 OS、滚轮缩放与拖动平移。 */
     function TrailPlot(props) {
-      var pts = list(props.points), n = pts.length, zone = props.zone
-      var cur = props.now || pts[n - 1]
+      var pts = list(props.points).filter(isTrailEventPoint), n = pts.length, zone = props.zone
+      var cur = props.now && Number.isFinite(props.now.v) && Number.isFinite(props.now.a) ? props.now : pts[n - 1]
+      var nowEventKey = cur && n && Date.parse(cur.t) === Date.parse(pts[n - 1].t) ? pts[n - 1].k : undefined
       var hoverState = useState(null), hovered = hoverState[0], setHovered = hoverState[1]
+      var viewState = useState(null), zoomView = viewState[0], setZoomView = viewState[1]
+      var dragState = useState(false), dragging = dragState[0], setDragging = dragState[1]
+      var svgRef = useRef(null), dragRef = useRef(null), skipClickRef = useRef(false)
+      var activeView = zoomView || VA_VIEW
+      var scale = VA_VIEW.w / activeView.w
+      var inv = 1 / scale
+      function clampView(v) {
+        var w = clampNum(v.w, VA_VIEW.w / 20, VA_VIEW.w)
+        var h = w * (VA_VIEW.h / VA_VIEW.w)
+        if (w >= VA_VIEW.w * 0.995) return null
+        return {
+          x: clampNum(v.x, VA_VIEW.x, VA_VIEW.x + VA_VIEW.w - w),
+          y: clampNum(v.y, VA_VIEW.y, VA_VIEW.y + VA_VIEW.h - h),
+          w: w, h: h,
+        }
+      }
+      useWheelZoom(svgRef, true, function (e) {
+        if (!e || !svgRef.current || !svgRef.current.getBoundingClientRect) return
+        var rect = svgRef.current.getBoundingClientRect()
+        if (!(rect.width > 0 && rect.height > 0)) return
+        e.preventDefault()
+        var u = clampNum((e.clientX - rect.left) / rect.width, 0, 1)
+        var v = clampNum((e.clientY - rect.top) / rect.height, 0, 1)
+        var factor = e.deltaY < 0 ? 0.8 : 1 / 0.8
+        setHovered(null)
+        setZoomView(function (prev) {
+          var base = prev || VA_VIEW
+          var nw = base.w * factor, nh = nw * (VA_VIEW.h / VA_VIEW.w)
+          var ax = base.x + u * base.w, ay = base.y + v * base.h
+          return clampView({ x: ax - u * nw, y: ay - v * nh, w: nw, h: nh })
+        })
+      })
+      function onPointerDown(e) {
+        if (!zoomView || e.button !== 0 || !svgRef.current) return
+        dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, view: zoomView, moved: false }
+      }
+      function onPointerMove(e) {
+        var d = dragRef.current
+        if (!d || d.id !== e.pointerId || !svgRef.current) return
+        var dx = e.clientX - d.x, dy = e.clientY - d.y
+        if (!d.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+          d.moved = true
+          setDragging(true)
+          setHovered(null)
+          if (svgRef.current.setPointerCapture) svgRef.current.setPointerCapture(e.pointerId)
+        }
+        if (!d.moved) return
+        var rect = svgRef.current.getBoundingClientRect()
+        if (!(rect.width > 0 && rect.height > 0)) return
+        setZoomView(clampView({
+          x: d.view.x - dx / rect.width * d.view.w,
+          y: d.view.y - dy / rect.height * d.view.h,
+          w: d.view.w, h: d.view.h,
+        }))
+      }
+      function onPointerUp(e) {
+        var d = dragRef.current
+        if (!d || d.id !== e.pointerId) return
+        dragRef.current = null
+        if (d.moved) { skipClickRef.current = true; setDragging(false) }
+      }
+      function selectPoint(item) {
+        if (skipClickRef.current) { skipClickRef.current = false; return }
+        if (props.onSelect) props.onSelect(item)
+      }
       var label = n
         ? '最近 24 小时心境轨迹，共 ' + n + ' 个点，从 V ' + signedVa(pts[0].v) + ' A ' + signedVa(pts[0].a) + ' 移到 V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a)
         : '最近 24 小时还没有心境轨迹'
       var kids = [
-        h('rect', { key: 'frame', x: -1, y: -1, width: 2, height: 2, rx: .04, className: 'dw-va-frame' }),
-        h('line', { key: 'ax', x1: -1, y1: 0, x2: 1, y2: 0, className: 'dw-va-axis' }),
-        h('line', { key: 'ay', x1: 0, y1: -1, x2: 0, y2: 1, className: 'dw-va-axis' }),
+        h('rect', { key: 'frame', x: -1, y: -1, width: 2, height: 2, rx: .04, className: 'dw-va-frame', strokeWidth: .006 * inv }),
+        h('line', { key: 'ax', x1: -1, y1: 0, x2: 1, y2: 0, className: 'dw-va-axis', strokeWidth: .005 * inv }),
+        h('line', { key: 'ay', x1: 0, y1: -1, x2: 0, y2: 1, className: 'dw-va-axis', strokeWidth: .005 * inv }),
       ]
-      VA_QUADRANTS.forEach(function (q, i) { kids.push(h('text', { key: 'q' + i, x: q[1], y: q[2], textAnchor: q[3], className: 'dw-va-quad' }, q[0])) })
+      VA_QUADRANTS.forEach(function (q, i) { kids.push(h('text', { key: 'q' + i, x: q[1], y: q[2], textAnchor: q[3], className: 'dw-va-quad', style: { fontSize: (.065 * inv).toFixed(4) + 'px' } }, q[0])) })
       for (var i = 1; i < n; i++) {
-        kids.push(h('line', { key: 's' + i, x1: pts[i - 1].v, y1: -pts[i - 1].a, x2: pts[i].v, y2: -pts[i].a, className: 'dw-va-path', strokeOpacity: (.14 + .76 * i / (n - 1)).toFixed(3) }))
+        kids.push(h('line', { key: 's' + i, x1: pts[i - 1].v, y1: -pts[i - 1].a, x2: pts[i].v, y2: -pts[i].a, className: 'dw-va-path', strokeWidth: .011 * inv, strokeOpacity: (.14 + .76 * i / (n - 1)).toFixed(3) }))
       }
-      var seen = {}
+      var seen = {}, selKey = props.selectedKey || ''
       pts.forEach(function (p, i) {
-        var kind = p.k && TRAIL_KINDS[p.k]
-        if (!kind) return
+        var kind = TRAIL_KINDS[p.k]
         seen[p.k] = true
-        var title = local(p.t, zone) + ' ' + trailKindLabel(p.k) + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a) + ' · V+A ' + signedVa(p.v + p.a)
+        var item = { t: p.t, v: p.v, a: p.a, k: p.k, isNow: false }
+        var isSel = selKey && trailItemKey(item) === selKey
+        if (isSel) kids.push(h('circle', { key: 'sel' + i, cx: p.v, cy: -p.a, r: .038 * inv, className: 'dw-va-event-sel', strokeWidth: .012 * inv }))
         kids.push(h('circle', {
-          key: 'e' + i, cx: p.v, cy: -p.a, r: .022, fill: kind[1], fillOpacity: .86, className: 'dw-va-event', tabIndex: 0,
-          onMouseEnter: function () { setHovered({ t: p.t, v: p.v, a: p.a, k: p.k }) },
+          key: 'e' + i, cx: p.v, cy: -p.a, r: .022 * inv, fill: kind[1], fillOpacity: .86, strokeWidth: .006 * inv, className: 'dw-va-event', tabIndex: 0,
+          onMouseEnter: function () { if (!dragRef.current || !dragRef.current.moved) setHovered(item) },
           onMouseLeave: function () { setHovered(null) },
-          onFocus: function () { setHovered({ t: p.t, v: p.v, a: p.a, k: p.k }) },
+          onFocus: function () { setHovered(item) },
           onBlur: function () { setHovered(null) },
-        }, h('title', null, title)))
+          onClick: function () { selectPoint(item) },
+          onKeyDown: function (e) { pickOnKey(e, function () { selectPoint(item) }) },
+        }, h('title', null, trailTitle(item, zone))))
       })
-      // Keyed by the newest stored point so the outer reticle pulse stays distinct without resetting on every poll.
       if (cur) {
         var cx = cur.v, cy = -cur.a
         var flipX = cx > .52
-        var nowY = cy < -.72 ? cy + .095 : cy > .72 ? cy - .072 : cy + .022
-        var nowTitle = '此刻' + (cur.t ? '（' + local(cur.t, zone) + '）' : '') + ' · V ' + signedVa(cur.v) + ' A ' + signedVa(cur.a) + ' · V+A ' + signedVa(cur.v + cur.a)
+        var nowY = cy < -.72 ? cy + .095 * inv : cy > .72 ? cy - .072 * inv : cy + .022 * inv
+        var nowItem = Object.assign({ t: cur.t, v: cur.v, a: cur.a, isNow: true }, nowEventKey ? { k: nowEventKey } : {})
         kids.push(h('g', { key: 'now-' + (n ? pts[n - 1].t : cur.t) },
-          h('line', { x1: cx, y1: -1, x2: cx, y2: 1, className: 'dw-va-guide' }),
-          h('line', { x1: -1, y1: cy, x2: 1, y2: cy, className: 'dw-va-guide' }),
-          h('circle', { cx: cx, cy: cy, r: .056, className: 'dw-va-now-halo' }),
+          h('line', { x1: cx, y1: -1, x2: cx, y2: 1, className: 'dw-va-guide', strokeWidth: .005 * inv }),
+          h('line', { x1: -1, y1: cy, x2: 1, y2: cy, className: 'dw-va-guide', strokeWidth: .005 * inv }),
+          h('circle', { cx: cx, cy: cy, r: .056 * inv, className: 'dw-va-now-halo', strokeWidth: .009 * inv }),
           h('circle', {
-            cx: cx, cy: cy, r: .044, className: 'dw-va-now-ring', tabIndex: 0,
-            onMouseEnter: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
+            cx: cx, cy: cy, r: .044 * inv, className: 'dw-va-now-ring', strokeWidth: .011 * inv, tabIndex: 0,
+            onMouseEnter: function () { if (!dragRef.current || !dragRef.current.moved) setHovered(nowItem) },
             onMouseLeave: function () { setHovered(null) },
-            onFocus: function () { setHovered({ t: cur.t, v: cur.v, a: cur.a, isNow: true }) },
+            onFocus: function () { setHovered(nowItem) },
             onBlur: function () { setHovered(null) },
-          }, h('title', null, nowTitle)),
-          h('circle', { cx: cx, cy: cy, r: .019, className: 'dw-va-now-core' }),
+            onClick: function () { selectPoint(nowItem) },
+            onKeyDown: function (e) { pickOnKey(e, function () { selectPoint(nowItem) }) },
+          }, h('title', null, trailTitle(nowItem, zone))),
+          h('circle', { cx: cx, cy: cy, r: .019 * inv, className: 'dw-va-now-core' }),
           h('text', {
-            x: flipX ? cx - .068 : cx + .068,
+            x: flipX ? cx - .068 * inv : cx + .068 * inv,
             y: nowY,
             textAnchor: flipX ? 'end' : 'start',
             className: 'dw-va-now-label',
+            style: { fontSize: (.068 * inv).toFixed(4) + 'px', strokeWidth: (.022 * inv).toFixed(4) },
           }, '此刻')))
       }
       var tip = null
       if (hovered) {
-        var leftPct = (hovered.v - VA_VIEW.x) / VA_VIEW.w * 100
-        var topPct = (-hovered.a - VA_VIEW.y) / VA_VIEW.h * 100
-        tip = trailTip(hovered, zone, leftPct, topPct)
+        var leftPct = (hovered.v - activeView.x) / activeView.w * 100
+        var topPct = (-hovered.a - activeView.y) / activeView.h * 100
+        if (leftPct >= 0 && leftPct <= 100 && topPct >= 0 && topPct <= 100) tip = trailTip(hovered, zone, leftPct, topPct)
       }
       var legend = Object.keys(TRAIL_KINDS).filter(function (k) { return seen[k] }).map(function (k) {
         return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0])
       })
       return h('div', { className: 'dw-va-col dw-va-col-plot' },
-        h('div', { className: 'dw-va-subhead' }, 'V - A 坐标平面'),
+        h('div', { className: 'dw-va-subhead-row' },
+          h('div', { className: 'dw-va-subhead' }, 'V - A 坐标平面'),
+          trailZoomBar(scale, function () { setZoomView(null) })),
         h('div', { className: 'dw-va-wrap' },
-          h('svg', { viewBox: VA_VIEW.x + ' ' + VA_VIEW.y + ' ' + VA_VIEW.w + ' ' + VA_VIEW.h, role: 'img', 'aria-label': label, className: 'dw-va-plot' }, kids),
+          h('svg', {
+            ref: svgRef,
+            viewBox: activeView.x.toFixed(4) + ' ' + activeView.y.toFixed(4) + ' ' + activeView.w.toFixed(4) + ' ' + activeView.h.toFixed(4),
+            role: 'img', 'aria-label': label,
+            className: 'dw-va-plot' + (zoomView ? ' zoomed' : '') + (dragging ? ' dragging' : ''),
+            onPointerDown: onPointerDown, onPointerMove: onPointerMove, onPointerUp: onPointerUp, onPointerCancel: onPointerUp,
+            onDoubleClick: function () { setZoomView(null) },
+          }, kids),
           tip),
         h('div', { className: 'dw-va-legend' },
           legend,
           cur ? h('span', { key: 'now-swatch' }, h('i', { className: 'dw-va-swatch-now' }), '此刻') : null,
           h('span', { key: 'axes' }, '横轴效价 V，纵轴唤醒度 A；越早的路线越淡')))
     }
-    /** V + A 时间折线图：x 轴为时间，y 轴为 V+A；按来源类型着色，悬停显示具体时间与 VA 值。 */
+    /** V + A 时间折线图：仅绘制真实事件点与此刻；支持点击看内心 OS、滚轮缩放时间轴与拖动平移。 */
     function TrailSumChart(props) {
       var zone = props.zone
       var hoverState = useState(null), hovered = hoverState[0], setHovered = hoverState[1]
+      var zoomState = useState(null), zoom = zoomState[0], setZoom = zoomState[1]
+      var dragState = useState(false), dragging = dragState[0], setDragging = dragState[1]
+      var clipId = useState(function () { return 'dw-va-clip-' + Math.random().toString(36).slice(2, 9) })[0]
+      var svgRef = useRef(null), dragRef = useRef(null), skipClickRef = useRef(false)
       var raw = list(props.points).filter(function (p) {
-        return p && Number.isFinite(p.v) && Number.isFinite(p.a) && Number.isFinite(Date.parse(p.t))
+        return isTrailEventPoint(p) && Number.isFinite(Date.parse(p.t))
       }).map(function (p) {
         return { t: p.t, ms: Date.parse(p.t), v: p.v, a: p.a, k: p.k, sum: p.v + p.a, isNow: false }
       }).sort(function (a, b) { return a.ms - b.ms })
@@ -812,22 +947,88 @@ function worldConsole(react, worldId, createExtension) {
       }
       var W = 440, H = 310, padL = 46, padR = 22, padT = 24, padB = 34
       var plotW = W - padL - padR, plotH = H - padT - padB
+      var minT = raw.length ? raw[0].ms : 0, maxT = raw.length ? raw[raw.length - 1].ms : 0
+      if (raw.length && maxT <= minT) { minT -= 30 * 60000; maxT += 30 * 60000 }
+      var fullSpan = maxT - minT
+      var minSpan = Math.max(10000, fullSpan / 120)
+      function clampRange(nextMin, nextSpan) {
+        if (!(fullSpan > 0)) return null
+        var span = clampNum(nextSpan, Math.min(minSpan, fullSpan), fullSpan)
+        if (span >= fullSpan * 0.995) return null
+        var lo = clampNum(nextMin, minT, maxT - span)
+        return { minT: lo, maxT: lo + span }
+      }
+      var activeRange = zoom && fullSpan > 0 ? clampRange(zoom.minT, zoom.maxT - zoom.minT) : null
+      var viewMinT = activeRange ? activeRange.minT : minT
+      var viewMaxT = activeRange ? activeRange.maxT : maxT
+      var viewSpan = viewMaxT - viewMinT
+      var scale = activeRange && viewSpan > 0 ? fullSpan / viewSpan : 1
+      useWheelZoom(svgRef, raw.length > 0, function (e) {
+        if (!e || !(fullSpan > 0) || !svgRef.current || !svgRef.current.getBoundingClientRect) return
+        var rect = svgRef.current.getBoundingClientRect()
+        if (!(rect.width > 0)) return
+        e.preventDefault()
+        var svgX = (e.clientX - rect.left) / rect.width * W
+        var u = clampNum((svgX - padL) / plotW, 0, 1)
+        var factor = e.deltaY < 0 ? 0.78 : 1 / 0.78
+        setHovered(null)
+        setZoom(function (prev) {
+          var base = prev ? clampRange(prev.minT, prev.maxT - prev.minT) : null
+          var curMin = base ? base.minT : minT
+          var curSpan = base ? base.maxT - base.minT : fullSpan
+          var anchor = curMin + u * curSpan
+          var nextSpan = curSpan * factor
+          return clampRange(anchor - u * nextSpan, nextSpan)
+        })
+      })
+      function onPointerDown(e) {
+        if (!activeRange || e.button !== 0 || !svgRef.current) return
+        dragRef.current = { id: e.pointerId, x: e.clientX, startMinT: activeRange.minT, startSpan: viewSpan, moved: false }
+      }
+      function onPointerMove(e) {
+        var d = dragRef.current
+        if (!d || d.id !== e.pointerId || !svgRef.current) return
+        var dx = e.clientX - d.x
+        if (!d.moved && Math.abs(dx) > 4) {
+          d.moved = true
+          setDragging(true)
+          setHovered(null)
+          if (svgRef.current.setPointerCapture) svgRef.current.setPointerCapture(e.pointerId)
+        }
+        if (!d.moved) return
+        var rect = svgRef.current.getBoundingClientRect()
+        if (!(rect.width > 0)) return
+        var plotPx = rect.width * (plotW / W)
+        if (!(plotPx > 0)) return
+        setZoom(clampRange(d.startMinT - dx / plotPx * d.startSpan, d.startSpan))
+      }
+      function onPointerUp(e) {
+        var d = dragRef.current
+        if (!d || d.id !== e.pointerId) return
+        dragRef.current = null
+        if (d.moved) { skipClickRef.current = true; setDragging(false) }
+      }
+      function selectPoint(item) {
+        if (skipClickRef.current) { skipClickRef.current = false; return }
+        if (props.onSelect) props.onSelect(item)
+      }
       if (!raw.length) {
         return h('div', { className: 'dw-va-col' },
-          h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
+          h('div', { className: 'dw-va-subhead-row' }, h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴')),
           h('div', { className: 'dw-muted' }, '暂无可绘制的心境时间点。'))
       }
-      var minT = raw[0].ms, maxT = raw[raw.length - 1].ms
-      if (maxT <= minT) { minT -= 30 * 60000; maxT += 30 * 60000 }
       var absMax = 0.5
       raw.forEach(function (p) { if (Math.abs(p.sum) > absMax) absMax = Math.abs(p.sum) })
       var maxY = Math.max(0.5, Math.ceil(absMax * 2) / 2)
-      var sx = function (ms) { return padL + (ms - minT) / (maxT - minT) * plotW }
+      var sx = function (ms) { return padL + (ms - viewMinT) / viewSpan * plotW }
       var sy = function (val) { return padT + (maxY - val) / (2 * maxY) * plotH }
       var poly = raw.map(function (p) { return sx(p.ms).toFixed(1) + ',' + sy(p.sum).toFixed(1) }).join(' ')
       var yTicks = [maxY, maxY / 2, 0, -maxY / 2, -maxY]
-      var xCount = maxT - minT > 10 * 60000 ? 4 : 2
-      var kids = []
+      var xCount = viewSpan > 10 * 60000 ? 4 : 2
+      var showSec = viewSpan < 5 * 60000
+      var kids = [
+        h('defs', { key: 'defs' }, h('clipPath', { id: clipId }, h('rect', { x: padL - 10, y: padT - 12, width: plotW + 20, height: plotH + 24 }))),
+      ]
       yTicks.forEach(function (val, i) {
         var y = sy(val)
         kids.push(h('line', { key: 'gy' + i, x1: padL, y1: y, x2: W - padR, y2: y, className: val === 0 ? 'dw-va-zero' : 'dw-va-grid' }))
@@ -836,25 +1037,29 @@ function worldConsole(react, worldId, createExtension) {
         }
       })
       for (var xi = 0; xi <= xCount; xi++) {
-        var tMs = minT + (maxT - minT) * (xi / xCount)
+        var tMs = viewMinT + viewSpan * (xi / xCount)
         var x = sx(tMs)
         kids.push(h('text', {
           key: 'tx' + xi, x: x, y: H - 8,
           textAnchor: xi === 0 ? 'start' : xi === xCount ? 'end' : 'middle',
           className: 'dw-va-tick',
-        }, clock(new Date(tMs).toISOString(), zone)))
+        }, clockTick(tMs, zone, showSec)))
       }
-      if (raw.length > 1) kids.push(h('polyline', { key: 'series', points: poly, className: 'dw-va-series' }))
-      var seen = {}
+      var seriesKids = []
+      if (raw.length > 1) seriesKids.push(h('polyline', { key: 'series', points: poly, className: 'dw-va-series' }))
+      var seen = {}, selKey = props.selectedKey || ''
       raw.forEach(function (p, i) {
-        var px = sx(p.ms), py = sy(p.sum)
         var info = p.k && TRAIL_KINDS[p.k]
-        if (p.k && info) seen[p.k] = true
-        var title = (p.isNow ? '此刻 · ' : '') + local(p.t, zone) + ' ' + trailKindLabel(p.k) + ' · V ' + signedVa(p.v) + ' A ' + signedVa(p.a) + ' · V+A ' + signedVa(p.sum)
+        if (info) seen[p.k] = true
+        if (p.ms < viewMinT || p.ms > viewMaxT) return
+        var px = sx(p.ms), py = sy(p.sum)
+        var item = Object.assign({ t: p.t, v: p.v, a: p.a, isNow: p.isNow }, p.k ? { k: p.k } : {})
+        var isSel = selKey && trailItemKey(item) === selKey
+        if (isSel) seriesKids.push(h('circle', { key: 'sel' + i, cx: px, cy: py, r: p.isNow ? 8.5 : 7.4, className: 'dw-va-line-sel' }))
         if (p.isNow) {
-          kids.push(h('circle', { key: 'nd' + i, cx: px, cy: py, r: 5.5, className: 'dw-va-line-now-ring' }))
-          kids.push(h('circle', { key: 'nc' + i, cx: px, cy: py, r: 2.3, className: 'dw-va-line-now-core' }))
-          kids.push(h('text', {
+          seriesKids.push(h('circle', { key: 'nd' + i, cx: px, cy: py, r: 5.5, className: 'dw-va-line-now-ring' }))
+          seriesKids.push(h('circle', { key: 'nc' + i, cx: px, cy: py, r: 2.3, className: 'dw-va-line-now-core' }))
+          seriesKids.push(h('text', {
             key: 'nl' + i,
             x: px > W - 56 ? px - 9 : px + 9,
             y: py < padT + 14 ? py + 14 : py > H - padB - 14 ? py - 10 : py + 4,
@@ -862,55 +1067,101 @@ function worldConsole(react, worldId, createExtension) {
             className: 'dw-va-line-now-label',
           }, '此刻'))
         } else {
-          kids.push(h('circle', {
-            key: 'pt' + i, cx: px, cy: py, r: info ? 4.4 : 2.7,
-            fill: info ? info[1] : 'var(--gold)', fillOpacity: info ? .95 : .55,
+          seriesKids.push(h('circle', {
+            key: 'pt' + i, cx: px, cy: py, r: 4.4,
+            fill: info[1], fillOpacity: .95,
             className: 'dw-va-line-dot',
           }))
         }
-        kids.push(h('circle', {
+        seriesKids.push(h('circle', {
           key: 'hit' + i, cx: px, cy: py, r: 10, className: 'dw-va-hit', tabIndex: 0,
-          onMouseEnter: function () { setHovered(Object.assign({}, p, { x: px, y: py })) },
+          onMouseEnter: function () { if (!dragRef.current || !dragRef.current.moved) setHovered(Object.assign({}, item, { x: px, y: py })) },
           onMouseLeave: function () { setHovered(null) },
-          onFocus: function () { setHovered(Object.assign({}, p, { x: px, y: py })) },
+          onFocus: function () { setHovered(Object.assign({}, item, { x: px, y: py })) },
           onBlur: function () { setHovered(null) },
-        }, h('title', null, title)))
+          onClick: function () { selectPoint(item) },
+          onKeyDown: function (e) { pickOnKey(e, function () { selectPoint(item) }) },
+        }, h('title', null, trailTitle(item, zone))))
       })
+      kids.push(h('g', { key: 'plot', clipPath: 'url(#' + clipId + ')' }, seriesKids))
       var tip = hovered ? trailTip(hovered, zone, hovered.x / W * 100, hovered.y / H * 100) : null
       var label = '最近 24 小时 V+A 时间折线图，共 ' + raw.length + ' 个点，纵轴范围 ' + signedVa(-maxY) + ' 到 ' + signedVa(maxY)
       var legendKeys = ['reflection', 'followup', 'expression', 'recall', 'alarm', 'chat', 'group'].filter(function (k) {
         return k === 'reflection' || k === 'expression' || k === 'alarm' || k === 'chat' || seen[k]
       })
       return h('div', { className: 'dw-va-col' },
-        h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
+        h('div', { className: 'dw-va-subhead-row' },
+          h('div', { className: 'dw-va-subhead' }, 'V + A 变化折线 · 时间轴'),
+          trailZoomBar(scale, function () { setZoom(null) })),
         h('div', { className: 'dw-va-line-wrap' },
-          h('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, className: 'dw-va-line-svg' }, kids),
+          h('svg', {
+            ref: svgRef,
+            viewBox: '0 0 ' + W + ' ' + H,
+            role: 'img', 'aria-label': label,
+            className: 'dw-va-line-svg' + (activeRange ? ' zoomed' : '') + (dragging ? ' dragging' : ''),
+            onPointerDown: onPointerDown, onPointerMove: onPointerMove, onPointerUp: onPointerUp, onPointerCancel: onPointerUp,
+            onDoubleClick: function () { setZoom(null) },
+          }, kids),
           tip),
         h('div', { className: 'dw-va-legend' },
           legendKeys.map(function (k) {
             return h('span', { key: k }, h('i', { style: { background: TRAIL_KINDS[k][1] } }), TRAIL_KINDS[k][0] + (TRAIL_KINDS[k][2] && TRAIL_KINDS[k][2] !== TRAIL_KINDS[k][0] ? '（' + TRAIL_KINDS[k][2] + '）' : ''))
           }),
           h('span', { key: 'now-swatch' }, h('i', { className: 'dw-va-swatch-now' }), '此刻'),
-          h('span', { key: 'sum-note' }, '纵轴为 V+A（效价+唤醒度），悬停圆点查看具体 VA')))
+          h('span', { key: 'sum-note' }, '纵轴为 V+A（效价+唤醒度），点击看内心 OS，滚轮缩放')))
     }
-    /** 轨迹不在快照里：每次快照带来新的此刻，再单独拉一次。 */
+    /** 轨迹不在快照里：每次快照带来新的此刻，再单独拉一次；点击事件点再按需拉取内心 OS。 */
     function MoodTrail(props) {
       var cfc = props.cfc, state = cfc.state
       var pointsState = useState([]), points = pointsState[0], setPoints = pointsState[1]
       var errState = useState(''), err = errState[0], setErr = errState[1]
+      var selState = useState(null), selected = selState[0], setSelected = selState[1]
+      var voiceState = useState({ loading: false, text: null, error: '' }), voice = voiceState[0], setVoice = voiceState[1]
       useEffect(function () {
-        if (!cfc.running) { setPoints([]); setErr(''); return }
+        if (!cfc.running) { setPoints([]); setErr(''); setSelected(null); setVoice({ loading: false, text: null, error: '' }); return }
         var live = true
         api('cfc/trail').then(function (r) { if (live) { setPoints(list(r && r.points)); setErr('') } }, function (e) { if (live) setErr('读取失败：' + (e.message || e)) })
         return function () { live = false }
       }, [cfc.running, state && state.ts])
+      var selKey = trailItemKey(selected)
+      useEffect(function () {
+        if (!cfc.running || !selected) { setVoice({ loading: false, text: null, error: '' }); return }
+        if (!selected.k) { setVoice({ loading: false, text: null, error: '' }); return }
+        var live = true
+        setVoice({ loading: true, text: null, error: '' })
+        api('cfc/voice?t=' + encodeURIComponent(selected.t) + '&k=' + encodeURIComponent(selected.k)).then(function (r) {
+          if (live) setVoice({ loading: false, text: r && typeof r.innerVoice === 'string' ? r.innerVoice : null, error: '' })
+        }, function (e) {
+          if (live) setVoice({ loading: false, text: null, error: '读取失败：' + (e.message || e) })
+        })
+        return function () { live = false }
+      }, [cfc.running, selKey])
+      function handleSelect(item) {
+        setSelected(function (prev) { return trailItemKey(prev) === trailItemKey(item) ? null : item })
+      }
+      var selInfo = selected && selected.k && TRAIL_KINDS[selected.k]
+      var selColor = selected && selected.isNow ? 'var(--ink)' : selInfo ? selInfo[1] : 'var(--gold)'
+      var voicePanel = selected ? h('div', { className: 'dw-va-voice-box', role: 'region', 'aria-label': '选中点的内心 OS' },
+        h('div', { className: 'dw-va-voice-head' },
+          h('i', { style: { background: selColor } }),
+          h('b', null, selected.isNow ? (selected.k ? '此刻 · ' + trailKindLabel(selected.k) : '此刻') : trailKindLabel(selected.k)),
+          selected.t ? h('span', null, local(selected.t, props.zone)) : null,
+          h('span', null, trailVaText(selected.v, selected.a)),
+          h('button', { type: 'button', className: 'dw-va-mini-btn', onClick: function () { setSelected(null) } }, '关闭')),
+        voice.loading ? h('div', { className: 'dw-va-voice-text dw-muted' }, '读取内心 OS…')
+          : voice.error ? h('div', { className: 'dw-va-voice-text dw-bad' }, voice.error)
+          : voice.text ? h('div', { className: 'dw-va-voice-text' }, voice.text)
+          : !selected.k ? h('div', { className: 'dw-va-voice-text dw-muted' }, '此刻是当前心境状态，尚未对应新的内心 OS 事件。')
+          : h('div', { className: 'dw-va-voice-text dw-muted' }, '这条记录没有保存内心 OS（可能关闭了诊断日志，或已超出最近 1 MB 日志范围）。'))
+        : h('div', { className: 'dw-va-hint' }, '点击图上的任意事件点，在此查看当时完整内心 OS；图上可用滚轮缩放，放大后可拖动平移。')
       var now = state && Number.isFinite(state.valence) && Number.isFinite(state.arousal) ? { t: state.ts, v: state.valence, a: state.arousal } : null
       return h(Card, { title: '心境轨迹 · 最近 24 小时' },
         cfc.running
           ? h('div', { className: 'dw-va-container' },
+              voicePanel,
               h('div', { className: 'dw-va-charts' },
-                h(TrailSumChart, { points: points, zone: props.zone, now: now }),
-                h(TrailPlot, { points: points, zone: props.zone, now: now })))
+                h(TrailSumChart, { points: points, zone: props.zone, now: now, selectedKey: selKey, onSelect: handleSelect }),
+                h(TrailPlot, { points: points, zone: props.zone, now: now, selectedKey: selKey, onSelect: handleSelect })))
           : h('div', { className: 'dw-muted' }, 'VA-CfC 运行后，这里会画出她最近 24 小时的心境移动路线。'),
         h(Status, { msg: err }))
     }
