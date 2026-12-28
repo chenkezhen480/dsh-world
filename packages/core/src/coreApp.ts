@@ -34,10 +34,10 @@ import { createMemory, type MemoryService } from './memory.ts';
 import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts';
 import { createNotes, NOTE_FILE, type Notes } from './notes.ts';
 import { readPackageManifest, type ProfileContext } from './packageInstall.ts';
-import { readPersona, writePersona, type Persona } from './persona.ts';
+import { readPersona, renderPersona, writePersona, type Persona } from './persona.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
-import { DEFAULT_SELF_MAX_CHARS, readSelfText, selfFileIn } from './self.ts';
+import { capOwn, DEFAULT_SELF_MAX_CHARS, readSelfText, selfFileIn } from './self.ts';
 import { createWorldCfcController, resolveCfcBackend } from './senses/cfc/controller.ts';
 import { sharedCfcDir, sharedCfcPaths } from './senses/cfc/env.ts';
 import { createCfcInstaller, type CfcInstaller } from './senses/cfc/installer.ts';
@@ -54,13 +54,11 @@ import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, worldNames, type WorldName
 import { validWorldId, worldListRoute, worldPath, type SelectedWorldStore } from './worldRoutes.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
 
-export function buildIdentityText(names: WorldNames, persona: Persona, selfText = ''): string {
-  const parts = [
-    `我是${names.companion}，我的伴侣是${names.partner}。`,
-    ...[persona.我是谁, persona.性格, persona.愿景].map(v => v.trim()).filter(Boolean),
-    ...(selfText.trim() ? [selfText.trim()] : []),
-  ];
-  return [...parts.join('\n')].slice(0, 2048).join('');
+export function buildIdentityText(names: WorldNames, persona: Persona, selfText = '', selfMaxChars = DEFAULT_SELF_MAX_CHARS): string {
+  const personaText = renderPersona({ ...persona, 名字: persona.名字.trim() || names.companion });
+  const trimmedSelf = selfText.trim();
+  const self = trimmedSelf ? capOwn(trimmedSelf, selfMaxChars).text : '';
+  return [personaText, self].filter(Boolean).join('\n\n');
 }
 
 export function formatLifeContext(state: LifeState | undefined, _todayYmd?: string, _timeZone?: string): string | undefined {
@@ -696,7 +694,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
               const persona = readPersona(personaFile);
               let selfText = '';
               try { selfText = readSelfText(selfFile); } catch { /* non-fatal self read */ }
-              return buildIdentityText(names(), persona, selfText);
+              return buildIdentityText(names(), persona, selfText, power.selfMaxChars());
             },
             lifeContext() {
               if (!lifeStore) return undefined;

@@ -65,31 +65,40 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
     assert.equal(scorer.parseReach({ reachLevel: 1 }).reachImpulse, 0.30);
   });
 
-  it('merges persona.md and room/我.md safely into identity within 2048 unicode chars', () => {
+  it('reuses full six-layer renderPersona without hardcoded partner framing and caps selfText at selfMaxChars', () => {
     const bare = buildIdentityText(
       { companion: '墨', partner: 'TA' },
-      { 名字: '墨', 我是谁: '', 性格: '', 说话方式: '', 愿景: '', 补充: '' },
+      { 名字: '', 我是谁: '', 性格: '', 说话方式: '', 愿景: '', 补充: '' },
       '# 我\n说话直接，不缠着人，宁可听实话。',
     );
-    assert.ok(bare.includes('我是墨，我的伴侣是TA。'));
+    assert.ok(bare.includes('我是墨。'));
+    assert.doesNotMatch(bare, /我的伴侣是/);
     assert.ok(bare.includes('说话直接，不缠着人'));
 
+    const speech = '分场合说话：' + '轻'.repeat(1200);
+    const supplement = '边界约定：双方是平等伙伴，亲昵需要自愿。' + '守'.repeat(1200);
     const both = buildIdentityText(
       { companion: '墨', partner: 'TA' },
-      { 名字: '墨', 我是谁: '旧人设', 性格: '稳重', 说话方式: '', 愿景: '', 补充: '' },
-      '新自述正文',
+      { 名字: '墨', 我是谁: '旧人设', 性格: '稳重', 说话方式: speech, 愿景: '踏实相处', 补充: supplement },
+      '新自述正文——和伙伴的关系在末尾。',
     );
     assert.ok(both.includes('旧人设'));
-    assert.ok(both.includes('新自述正文'));
+    assert.ok(both.includes('稳重'));
+    assert.ok(both.includes(speech), 'must include 说话方式');
+    assert.ok(both.includes('踏实相处'));
+    assert.ok(both.includes(supplement), 'must include 补充');
+    assert.ok(both.includes('新自述正文——和伙伴的关系在末尾。'), 'must not silently truncate selfText at 2048');
+    assert.doesNotMatch(both, /我的伴侣是/);
 
-    // Emoji-safe unicode truncation at 2048 chars
-    const longSelf = '🌊'.repeat(2500);
+    // Emoji-safe unicode truncation applies to selfText only, matching foreground selfMaxChars.
+    const longSelf = '🌊'.repeat(6000);
     const clipped = buildIdentityText(
       { companion: '墨', partner: 'TA' },
       { 名字: '墨', 我是谁: '', 性格: '', 说话方式: '', 愿景: '', 补充: '' },
       longSelf,
+      5000,
     );
-    assert.equal([...clipped].length, 2048);
+    assert.equal(clipped, `我是墨。\n\n${'🌊'.repeat(5000)}`);
     assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(clipped), false);
   });
 
