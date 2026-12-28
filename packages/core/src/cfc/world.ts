@@ -176,7 +176,8 @@ export function createWorldCfc(options: Options) {
       authorizeRoute: (route, binding) => route.channel === 'room' && route.target === binding.homeSessionId,
     });
     const dream = options.dreamIdle ? createCfcDream({
-      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone, idle: options.dreamIdle,
+      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone,
+      wakeTime: () => currentSleepWindow?.[1] ?? '09:00', idle: options.dreamIdle,
       load: () => dreamState,
       save(next) {
         const checkpoint = ledger.loadCheckpoint();
@@ -836,6 +837,10 @@ export function createWorldCfc(options: Options) {
         return run.apply({ type: 'memory_fragment_spark', ts: now(), clue_id: id,
           expires_ts: formatLocalTime(expires, options.timeZone) });
       } catch { options.fault('event'); return false; }
+    },
+    requestDream() {
+      try { run?.dream?.requestAfterReview(now()); }
+      catch { options.fault('dream'); }
     },
     rollbackDream() {
       try { return !!(run?.dream && options.dreamIdle?.() && run.dream.rollback(run.owner)); }

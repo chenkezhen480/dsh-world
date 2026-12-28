@@ -648,7 +648,10 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
               revision: agent => ext.homeTools!.revision?.(agent) ?? 'off',
             },
           } : {}),
-          afterReview: agent => { if (power.compactAfterReview()) homeApply.auto(agent); },
+          afterReview: agent => {
+            if (power.compactAfterReview()) homeApply.auto(agent);
+            cfc?.requestDream();
+          },
         });
         life = current = runtime; isHome = runtime.isHome; alarmState = runtime.alarmState; cfcAlarm = runtime.cfcAlarm;
         const hasRealQueuedInput = (agent: Agent) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => message.source.kind === 'user');
