@@ -456,13 +456,12 @@ test('M5b 修复：家会话自动回复送达，结束后 telegram_send 的主�
   t.after(() => module.stop()); module.start();
   await waitFor(() => module.status().botId !== null, 'bot id');
   fake.pushUpdate(privateUpdate(700, 31, '在吗'));
-  await module.pollOnce({ timeout: 0 });
-  await waitFor(() => fake.requestsFor('sendMessage').length >= 1, 'home auto reply');
+  await waitFor(() => module.status().counters.received === 1 && fake.requestsFor('sendMessage').length >= 1, 'home auto reply and release');
   const tool = agent.ctx.tools.get('telegram_send', agent)!;
   const success = fake.requestsFor('sendMessage').at(-1)!;
   assert.equal(String(success.params.chat_id), '42');
   assert.equal(success.params.text, 'ok');
-  // 结束后不再拦住主动发送（尽力确保无待处理轮；没待处理则立即命中）
+  // received 在回复守卫释放之后更新，此时主动发送必须可用。
   const resent = await tool.execute({ kind: 'private', targetId: '42', text: '[偷笑]主动' }, { agent } as unknown as Parameters<typeof tool.execute>[1]);
   assert.match(String(resent), /已发送/);
   assert.equal(fake.requestsFor('sendMessage').length >= 2, true);
