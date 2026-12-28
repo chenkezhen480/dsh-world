@@ -1040,3 +1040,31 @@ test('CfC reset-dream route enforces owner/write guard, dream active check, and 
   dreamOn = false;
   assert.equal((await post(true)).status, 404);
 });
+
+test('consoleRoute guards cfc/reset-dream and cfc/quarantine/clear with memoryAccess via CONSOLE_ACCESS_RULES', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const { consoleRoute, consoleRouteAccess } = await import('dsh-world-core/internal/console/routes');
+  assert.equal(consoleRouteAccess('POST', '/console/cfc/reset-dream'), 'private-memory');
+  assert.equal(consoleRouteAccess('POST', '/console/cfc/quarantine/clear'), 'private-memory');
+  assert.equal(consoleRouteAccess('GET', '/status'), 'local');
+  const route = consoleRoute(prefix, sources, {
+    ...fakeActions().actions,
+    cfcActive: () => ({ proactive: true, dream: true }),
+    cfcResetDream: () => true,
+    cfcClearQuarantine: () => 2,
+  }, [], undefined, () => ({ status: 403, body: { error: 'owner only' } }));
+  for (const path of ['/console/cfc/reset-dream', '/console/cfc/quarantine/clear', '/console/cfc/rollback', '/console/cfc/feedback']) {
+    let status = 0;
+    const res = {
+      writeHead(code: number) { status = code; return this; },
+      end() {},
+    };
+    await route.handler({
+      method: 'POST',
+      url: `${prefix}${path}`,
+      headers: { host: 'localhost', 'x-dsh-world': '1', 'content-type': 'application/json' },
+      [Symbol.asyncIterator]: async function* () { yield Buffer.from('{}'); },
+    } as never, res as never);
+    assert.equal(status, 403, `expected memoryAccess 403 for ${path}`);
+  }
+});

@@ -434,6 +434,29 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
+export type RouteAccess = 'local' | 'private-memory';
+export interface ConsoleRouteAccessRule {
+  method: 'GET' | 'POST' | '*';
+  path: string;
+  match: 'exact' | 'prefix';
+  access: RouteAccess;
+}
+/** Single source of truth for console routes requiring owner / direct-loopback `memoryAccess`. */
+export const CONSOLE_ACCESS_RULES: readonly ConsoleRouteAccessRule[] = Object.freeze([
+  { method: 'GET', path: '/console/memory/', match: 'prefix', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/feedback', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/clue', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/rollback', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/reset-dream', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/quarantine/clear', match: 'exact', access: 'private-memory' },
+]);
+export function consoleRouteAccess(method: string, subPath: string): RouteAccess {
+  const hit = CONSOLE_ACCESS_RULES.find(rule =>
+    (rule.method === '*' || rule.method === method)
+    && (rule.match === 'prefix' ? subPath.startsWith(rule.path) : subPath === rule.path));
+  return hit?.access ?? 'local';
+}
+
 export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], extraRoute?: ExtraConsoleRoute, memoryAccess: MemoryAccess = privateMemoryAccess()) {
   return {
     kind: 'prefix' as const, path: prefix,
@@ -445,7 +468,8 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
           if (extraRoute && (url.pathname === extraRoute.path || url.pathname.startsWith(extraRoute.path + '/'))) return extraRoute.handler(req, res, peer);
-          if ((method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) || url.pathname === prefix + '/console/cfc/feedback' || url.pathname === prefix + '/console/cfc/clue' || url.pathname === prefix + '/console/cfc/rollback') {
+          const subPath = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
+          if (subPath && consoleRouteAccess(method, subPath) === 'private-memory') {
             const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);
           }

@@ -580,19 +580,22 @@ export function apply(ctx: Context, config: Config): void {
             power.setModules(patch);
             if (patch.listen === false) senses.stop();
             if (patch.listen === true && life) { await senses.start(); core.invalidateConsole(); if (!senses.status().running) return '听歌依赖未就绪，请查看健康状态'; }
+            let activeFault: { slot: string; label: string } = { slot: 'modules', label: '模块' };
             try {
-              if (patch.inbox !== undefined) { reconcileInbox(); if (patch.inbox && life && !inbox) return '信箱没能启动，请查看健康状态'; }
-              if (patch.wechat === false) await stopWechat();
-              if (patch.wechat === true && life) await startWechat(life);
+              if (patch.inbox !== undefined) { activeFault = { slot: 'inbox-module', label: '信箱模块' }; reconcileInbox(); if (patch.inbox && life && !inbox) return '信箱没能启动，请查看健康状态'; }
+              if (patch.wechat === false) { activeFault = { slot: 'wechat', label: '微信模块' }; await stopWechat(); faults.clear('wechat'); }
+              if (patch.wechat === true && life) { activeFault = { slot: 'wechat', label: '微信模块' }; await startWechat(life); faults.clear('wechat'); }
               if (patch.computer !== undefined || patch.desktop !== undefined) {
+                activeFault = { slot: 'computer-module', label: '电脑模块' };
                 reconcileComputer();
                 if (patch.computer === true && life && (!computer || !computer.browserOn())) return '我的浏览器模块没能启动，请查看健康状态';
                 if (patch.desktop === true && life && (!computer || !computer.desktopOn())) return '我用电脑没能打开，请查看健康状态';
               }
-              if (patch.cottage === false) stopCottage();
-              if (patch.cottage === true && life) await startCottage();
+              if (patch.cottage === false) { activeFault = { slot: 'cottage-module', label: '小屋模块' }; stopCottage(); }
+              if (patch.cottage === true && life) { activeFault = { slot: 'cottage-module', label: '小屋模块' }; await startCottage(); }
               if (patch.cottage === true && life && !cottage) return '我的小屋没能打开，请查看健康状态';
               if (patch.foreground !== undefined) {
+                activeFault = { slot: 'computer-module', label: '前台模式' };
                 if (!life || !computer) {
                   if (patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); }
                   return !life ? '请先启动世界生活线' : '先打开「我用电脑」';
@@ -605,15 +608,18 @@ export function apply(ctx: Context, config: Config): void {
                   return refused;
                 }
               }
-              if (patch.qq === false) stopQqNative();
-              if (patch.qq === true && life) await startQqNative(life);
+              if (patch.qq === false) { activeFault = { slot: 'qq', label: 'QQ 模块' }; stopQqNative(); }
+              if (patch.qq === true && life) { activeFault = { slot: 'qq', label: 'QQ 模块' }; await startQqNative(life); }
               if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
-              if (patch.telegram === false) stopTelegram();
-              if (patch.telegram === true && life) await startTelegram(life);
+              if (patch.telegram === false) { activeFault = { slot: 'telegram', label: 'Telegram 模块' }; stopTelegram(); }
+              if (patch.telegram === true && life) { activeFault = { slot: 'telegram', label: 'Telegram 模块' }; await startTelegram(life); }
               if (patch.telegram === true && life && !telegram) return 'Telegram 模块没能启动，请查看健康状态';
-            } catch (error) { faults.set('wechat', `微信模块没能切换：${errorText(error)}`); lifeCtx.logger.error(error); return `切换失败：${errorText(error)}`; }
+            } catch (error) {
+              faults.set(activeFault.slot, `${activeFault.label}没能切换：${errorText(error)}`);
+              lifeCtx.logger.error(error);
+              return `切换失败：${errorText(error)}`;
+            }
             finally { core.invalidateConsole(); }
-            faults.clear('wechat');
             return undefined;
           },
           installRoom: async () => {
