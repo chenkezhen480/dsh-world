@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from 'dsh-world-core/internal/worldSwitch';
+import { isWeather, WEATHERS } from '../src/cottage/life.ts';
 
 const sources: ConsoleSources = {
   snapshot: async () => ({ worldId: 'jingjing' }),
@@ -36,7 +37,11 @@ function fakeActions() {
     setCompactAfterReview: on => { calls.push(`compact-after-review:${on}`); },
     setSchedule: next => { calls.push(`schedule:${JSON.stringify(next)}`); },
     setModules: async modules => { calls.push(`modules:${JSON.stringify(modules)}`); return undefined; },
-    setCottageWeather: weather => { calls.push(`weather:${weather}`); return undefined; },
+    setCottageWeather: weather => {
+      if (!isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}`;
+      calls.push(`weather:${weather}`);
+      return undefined;
+    },
     showComputer: async () => { calls.push('show-computer'); return undefined; },
     installRoom: async () => { calls.push('install-room'); return undefined; },
     uninstallRoom: async () => { calls.push('uninstall-room'); return undefined; },
@@ -924,6 +929,70 @@ test('cfc trail is a read-only GET that lists the mood path', async () => {
   assert.equal((await get('/dsh-world/worlds/fish/console/cfc/trail')).status, 404);
 });
 
+test('status is a minimal read-only GET outside console internals', async () => {
+  const projected = consoleSources({
+    ctx: { agents: { get: () => ({ status: 'idle' }) } } as never,
+    config: { worldId: 'fish', agentPreset: 'default', timeZone: 'Asia/Shanghai' },
+    archive: {} as never,
+    names: () => ({ companion: '鲸鲸', partner: '伙伴' }),
+    life: () => ({ snapshot: () => ({ homeSessionId: 'h1', status: 'idle', faults: [] }) } as never),
+    diaryDir: '',
+    running: () => true,
+    dailyBudget: () => 50,
+    memoryBlock: () => 12,
+    faults: () => ['secret fault'],
+    room: () => ({ life: { at: '书房', weather: { kind: 'sunny' } } }),
+    cfc: () => ({ running: true, state: { moodLabel: '平静', valence: 0.12, arousal: -0.05, reflectionUrge: 0.9 } }),
+  });
+  const src: ConsoleSources = { ...sources, status: projected.status };
+  const reply = await handleConsole('/dsh-world/worlds/fish', src, fakeActions().actions, { url: '/dsh-world/worlds/fish/status', method: 'GET', write: false });
+  assert.equal(reply.status, 200);
+  const body = reply.body as Record<string, unknown>;
+  assert.deepEqual(Object.keys(body).sort(), ['lifeStatus', 'mood', 'now', 'room', 'running', 'schemaVersion', 'timeZone', 'worldId']);
+  assert.equal(body.schemaVersion, 1);
+  assert.equal(body.worldId, 'fish');
+  assert.equal(body.lifeStatus, 'idle');
+  assert.deepEqual(body.room, { place: '书房', weather: 'sunny' });
+  assert.deepEqual(body.mood, { label: '平静', valence: 0.12, arousal: -0.05 });
+
+  const stopped = consoleSources({
+    ctx: { agents: { get: () => undefined } } as never,
+    config: { worldId: 'fish', agentPreset: 'default', timeZone: 'Asia/Shanghai' },
+    archive: {} as never,
+    names: () => ({ companion: '鲸鲸', partner: '伙伴' }),
+    life: () => undefined,
+    diaryDir: '',
+    running: () => false,
+    dailyBudget: () => undefined,
+    memoryBlock: () => 12,
+    faults: () => [],
+    room: () => null,
+    cfc: () => ({ running: false, state: { moodLabel: '旧值', valence: 0.9, arousal: 0.9 } }),
+  }).status!();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.lifeStatus, null);
+  assert.equal(stopped.room, null);
+  assert.equal(stopped.mood, null);
+
+  const missing = await handleConsole('/dsh-world/worlds/fish', sources, fakeActions().actions, { url: '/dsh-world/worlds/fish/status', method: 'GET', write: false });
+  assert.equal(missing.status, 404);
+});
+
+test('cfc voice is a read-only GET that validates parameters and returns innerVoice', async () => {
+  const t = '2026-12-21T10:01:00+09:00';
+  const actions: ConsoleActions = {
+    ...fakeActions().actions,
+    cfcVoice: (ts, kind) => (ts === t && kind === 'chat' ? '有点开心，也有点舍不得。' : undefined),
+  };
+  const found = await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=chat`, actions);
+  assert.deepEqual(found, { status: 200, body: { t, k: 'chat', innerVoice: '有点开心，也有点舍不得。' } });
+  const missing = await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=alarm`, actions);
+  assert.deepEqual(missing, { status: 200, body: { t, k: 'alarm', innerVoice: null } });
+  assert.equal((await get('/dsh-world/worlds/fish/console/cfc/voice?t=bad&k=chat', actions)).status, 400);
+  assert.equal((await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=drift`, actions)).status, 400);
+  assert.equal((await get(`/dsh-world/worlds/fish/console/cfc/voice?t=${encodeURIComponent(t)}&k=chat`)).status, 404);
+});
+
 test('appearance header entry switches default on, validate writes, and survive a restart (#191)', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-world-appearance-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -975,4 +1044,32 @@ test('CfC reset-dream route enforces owner/write guard, dream active check, and 
   assert.equal((await post(true)).status, 409);
   dreamOn = false;
   assert.equal((await post(true)).status, 404);
+});
+
+test('consoleRoute guards cfc/reset-dream and cfc/quarantine/clear with memoryAccess via CONSOLE_ACCESS_RULES', async () => {
+  const prefix = '/dsh-world/worlds/fish';
+  const { consoleRoute, consoleRouteAccess } = await import('dsh-world-core/internal/console/routes');
+  assert.equal(consoleRouteAccess('POST', '/console/cfc/reset-dream'), 'private-memory');
+  assert.equal(consoleRouteAccess('POST', '/console/cfc/quarantine/clear'), 'private-memory');
+  assert.equal(consoleRouteAccess('GET', '/status'), 'local');
+  const route = consoleRoute(prefix, sources, {
+    ...fakeActions().actions,
+    cfcActive: () => ({ proactive: true, dream: true }),
+    cfcResetDream: () => true,
+    cfcClearQuarantine: () => 2,
+  }, [], undefined, () => ({ status: 403, body: { error: 'owner only' } }));
+  for (const path of ['/console/cfc/reset-dream', '/console/cfc/quarantine/clear', '/console/cfc/rollback', '/console/cfc/feedback']) {
+    let status = 0;
+    const res = {
+      writeHead(code: number) { status = code; return this; },
+      end() {},
+    };
+    await route.handler({
+      method: 'POST',
+      url: `${prefix}${path}`,
+      headers: { host: 'localhost', 'x-dsh-world': '1', 'content-type': 'application/json' },
+      [Symbol.asyncIterator]: async function* () { yield Buffer.from('{}'); },
+    } as never, res as never);
+    assert.equal(status, 403, `expected memoryAccess 403 for ${path}`);
+  }
 });

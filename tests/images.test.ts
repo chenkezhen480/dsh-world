@@ -16,10 +16,12 @@ const LINE = `[图片 sha256:${'0'.repeat(63)}7 image/jpeg 180×176 10022字节 
 test('a picture in her memory is one line that names the stored object whole, and reads back to the same reference', () => {
   assert.equal(imagePlaceholder(REF), LINE);
   assert.deepEqual(placeholderImage(`前面的话 ${LINE} 后面的话`), REF);
+  assert.deepEqual(placeholderImage(LINE.replace('10022字节', '10022 bytes')), REF);
+  assert.deepEqual(placeholderImage(LINE.replace('10022字节', '10022bytes')), REF);
   const { name: _name, ...bare } = REF;
   assert.deepEqual(placeholderImage(imagePlaceholder(bare)), bare);
   assert.equal(imagePlaceholder({ ...REF, name: '带[括号]\n的名字' }), LINE.replace('猫.webp', '带 括号  的名字'), 'a name cannot close the line early');
-  for (const broken of ['[图片]', LINE.replace('10022字节', '字节'), LINE.replace('image/jpeg', 'text/html'), LINE.replace('180×176', '0×176'), LINE.slice(0, -1), '[图片 a b image/png 1×1 1字节]'])
+  for (const broken of ['[图片]', LINE.replace('10022字节', '字节'), LINE.replace('10022字节', ' bytes'), LINE.replace('image/jpeg', 'text/html'), LINE.replace('180×176', '0×176'), LINE.slice(0, -1), '[图片 a b image/png 1×1 1字节]'])
     assert.equal(placeholderImage(broken), undefined, broken);
   assert.throws(() => imagePlaceholder({ ...REF, width: 0 }), /图片引用不完整/);
 });
@@ -40,7 +42,7 @@ const fakeStore = (has: (ref: ImageAttachmentRef) => boolean) => ({ readImage: a
 test('the line brings the picture back from the local store, verified; a missing one is said', async () => {
   assert.deepEqual(await storedImage(fakeStore(() => true), LINE), REF);
   await assert.rejects(storedImage(fakeStore(() => false), LINE), /这张图片在本地找不到了，或者和记下的不一样：object missing/);
-  await assert.rejects(storedImage(fakeStore(() => true), '那张猫的图'), /image 要原样填记忆里那一整段/);
+  await assert.rejects(storedImage(fakeStore(() => true), '那张猫的图'), /\[图片 sha256:… image\/jpeg W×H N字节\]/);
   await assert.rejects(storedImage(undefined, LINE), /宿主图片存储不可用/);
 });
 
@@ -58,6 +60,9 @@ test('memory tools show her the short line, and memory_image hands the picture o
   assert.equal(JSON.parse(await run('memory_read', { ref: 'c:1' })).content, LINE);
   const deferred: { source: { kind: string; worldId?: string }; content: { type: string; text?: string; attachment?: unknown }[] }[] = [];
   const context = { signal: new AbortController().signal, deferContext: (message: never) => { deferred.push(message); } };
+  const imageTool = tools.find(tool => tool.name === 'memory_image')!;
+  assert.match(imageTool.description, /W×H N字节/);
+  assert.doesNotMatch(imageTool.description, /N bytes/);
   assert.equal(await run('memory_image', { image: LINE }, context), '图片已附在下一条消息里。');
   assert.equal(deferred[0]!.source.worldId, 'fish');
   assert.deepEqual(deferred[0]!.content, [{ type: 'text', text: '这是记忆里的那张图片。' }, { type: 'image', attachment: REF }]);

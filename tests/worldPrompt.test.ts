@@ -100,7 +100,7 @@ test('the shipped template: memory, 我, room, world line and ask-first rules, w
   assert.match(home, /【我的时间】/);
   assert.match(home, /不用等伙伴来找我[^\n]*plan_next[^\n]*隔一两分钟也行/);
   assert.match(home, /check_alarm[^\n]*嘴上说的时间不会改变闹钟[^\n]*cancel_alarm[^\n]*07:30/);
-  assert.match(home, /plan_day[^\n]*同一分钟/);
+  assert.doesNotMatch(home, /plan_day/);
   assert.match(home, /想和伙伴说话就说[^\n]*在微信、QQ 上就用对应私聊发过去/);
   assert.doesNotMatch(home, /reach_out/);
   assert.match(home, /问完不用干等，先去做别的，伙伴回话时会直接插进来。其余的事我自己决定。/);
@@ -257,7 +257,7 @@ for (const failing of [false, true]) test(`a cold session ${failing ? 'whose com
   const { agent } = await ctx.agents.create({ sessionId: SessionId('group'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   const compactions = () => agent.session.snapshotEvents().filter(event => event.type === 'compaction/end' && event.data.error === undefined).length;
   const ownWords = (request: GenerateOptions) => request.messages.filter(m => m.source?.kind === 'user').map(m => textOf([m]));
-  for (const words of ['OLD_ONE', 'OLD_TWO']) { agent.followup(user(words)); await agent.whenIdle(); clock += 60 * 60_000; }
+  for (const words of ['OLD_ONE ' + '聊了很久 '.repeat(40), 'OLD_TWO ' + '聊了很久 '.repeat(40)]) { agent.followup(user(words)); await agent.whenIdle(); clock += 60 * 60_000; }
   assert.equal(summaries, 0, 'a conversation an hour apart is never compacted for being cold');
 
   // Meanwhile she rewrote 我是谁 and talked on WeChat.

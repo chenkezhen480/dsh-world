@@ -144,10 +144,11 @@ test('memory loads through pre-step, host time stays last, and tool-step compact
   const first = kinds(requests[0]);
   assert.ok(first.indexOf('dsh-world-history') < first.indexOf('user'), first.join(','));
   assert.equal(first.at(-1), 'time-context');
-  // The tool step was compacted away, so the continuation re-admits memory after the summary.
+  // The continuation lands right after the checkpoint (DSH 0.3 BasicCompactionEngine keeps the newest balanced tool step on pressure compaction).
   const resumed = kinds(requests[1]);
-  assert.deepEqual(resumed.slice(0, 3), ['system-prompt', 'compact-checkpoint', 'dsh-world-history'], resumed.join(','));
-  assert.ok(!requests[1].messages.some(m => m.role === 'tool' || m.content.some(b => b.type === 'tool-call')));
+  assert.deepEqual(resumed.slice(0, 2), ['system-prompt', 'compact-checkpoint'], resumed.join(','));
+  assert.ok(resumed.includes('dsh-world-history'), resumed.join(','));
+  assert.ok(!textOf(requests[1]).includes('hello words'), 'compacted user turn is removed');
   assert.ok(textOf(requests[1]).includes('memory from yesterday'));
   assert.equal(resumed.filter(kind => kind === 'dsh-world-history').length, 1);
 });
@@ -487,7 +488,8 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const entries = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line) as { session: string; content: string });
-  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns);
+  const keptAssistant = requests[1].messages.some(message => message.role === 'assistant');
+  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns - (keptAssistant ? 1 : 0));
   assert.ok(entries.some(entry => entry.session === 'auto-com' && entry.content === 'first'));
   assert.ok(!entries.some(entry => entry.content === 'seed-message-0'));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);

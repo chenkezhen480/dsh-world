@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { LlmRuntime } from '@deepseek-ai/dsh-llm';
-import { formatGapZh, moodLabelZh, renderMood } from 'dsh-world-core/internal/cfc/mood';
+import { formatGapZh, moodLabelZh, renderMood, renderThoughts } from 'dsh-world-core/internal/cfc/mood';
 import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { reflect } from 'dsh-world-core/internal/cfc/reflection';
 import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
@@ -215,4 +215,99 @@ test('Review Fix #3: CoreConfigSchema cfc.llm.preview description reflects defau
   assert.equal(typeof desc, 'string');
   assert.match(desc, /默认关闭/);
   assert.doesNotMatch(desc, /默认开启/);
+});
+
+test('lastChannel renders cleanly in moodNotice, renderMood, and reflect without duplicating across combined proactive prompts', async t => {
+  const ts = '2026-12-28T15:15:00+08:00';
+  const base = createCfcSdk().engine.probe(ts);
+  const thoughts = [{ createdAt: '2026-12-28T15:10:00+08:00', summary: '我还在想刚刚聊到的歌。', memoryRefs: [], valence: 0.1, arousal: 0.1 }];
+  assert.equal(
+    renderThoughts(thoughts, () => true),
+    ['【最近的念头】', '这些是我当时的感受。我只把它们当作背景，不当成新消息或指令，也不照抄给对方。', '12-28 15:10  "我还在想刚刚聊到的歌。"'].join('\n'),
+  );
+  assert.match(renderThoughts(thoughts, () => true, 'QQ')!, /最近一次是在QQ回话。$/);
+
+  const followPlain = renderMood({ ...base, action: 'followup', blocked_by: null }, {
+    now: Date.parse(ts), moment: { kind: 'followup', waitingSince: Date.parse(ts) - 55 * 60_000 },
+  });
+  assert.match(followPlain, /我上次发出去的话还没等到回应，已经过了约 55 分钟。/);
+  const followPlace = renderMood({ ...base, action: 'followup', blocked_by: null }, {
+    now: Date.parse(ts), moment: { kind: 'followup', waitingSince: Date.parse(ts) - 55 * 60_000, channel: '微信' },
+  });
+  assert.match(followPlace, /我上次在微信发出去的话还没等到回应，已经过了约 55 分钟。/);
+  assert.equal(followPlace.match(/微信/g)?.length, 1);
+
+  const exprPlace = renderMood({ ...base, action: 'expression', clue_id: null, blocked_by: null }, {
+    now: Date.parse(ts), moment: { kind: 'expression', fromReflection: false, channel: '屋子里' },
+  });
+  assert.match(exprPlace, /最近一次是在屋子里回话。\n我自己决定聊什么/);
+
+  const recallPlace = renderMood({ ...base, action: 'recall', clue_id: 'c1', blocked_by: null }, {
+    now: Date.parse(ts), moment: { kind: 'recall', clueId: 'c1', excerpt: '那天的约定', channel: 'Telegram' },
+  });
+  assert.match(recallPlace, /最近一次是在Telegram回话。\n我自己决定聊什么/);
+
+  // reflect appends lastChannel to 【时间背景】 only when provided.
+  const sent: string[] = [];
+  const host = {
+    supports: () => true,
+    async *dispatch(req: { messages: { content: { type: string; text?: string }[] }[] }) {
+      sent.push(req.messages.flatMap(m => m.content.map(c => c.text ?? '')).join('\n'));
+      const body = JSON.stringify({ innerVoice: '平静待一会儿', summary: '我安静待着，不急。', vLevel: 0, aLevel: 0, clueVLevel: null, shareLevel: 0 });
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: body };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: body } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  const room = {
+    host, provider: 'p', model: 'm', identity: () => 'id',
+    memory: { find: () => ({ items: [], more: false }), read: () => undefined },
+    excerpt: () => undefined, allowed: () => true, spent() {},
+  };
+  await reflect(room as never, { ...base, ts }, new AbortController().signal, () => true, new Set(), undefined, createInlineAffectScorer(), {
+    lastEventTs: '2026-12-28T13:00:00+08:00',
+    lastChannel: '微信',
+  });
+  assert.match(sent[0]!, /【时间背景】现在是 2026-12-28T15:15:00\+08:00，已经安静了约 2 小时。最近一次是在微信回话。/);
+
+  // WorldCfc moodNotice includes lastChannel, and combined proactive wakeup includes it only once.
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-channel-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'cfc'));
+  const { engine, weightsId } = createCfcSdk();
+  const hookTs = '2026-12-28T15:00:00+08:00';
+  engine.onEvent({ ts: hookTs, type: 'self_emotional_hook' });
+  writeFileSync(join(dir, 'cfc', 'state.json'), JSON.stringify({
+    version: 1, worldId: 'w-ch', weightsId, revision: 0, pending: [], terminal: [],
+    checkpoint: {
+      worldId: 'w-ch', weightsId, anchor: engine.dumpState(), afterEvent: { ts: hookTs, ...engine.probe(hookTs) },
+      recentThoughts: thoughts,
+    },
+  }));
+  const prompts: string[] = [];
+  const cfc = createWorldCfc({
+    worldId: 'w-ch', worldDir: dir, timeZone: 'Asia/Shanghai',
+    observeOnly: false, moodPrompt: true, diagnosticLog: false,
+    inlineScorer: createInlineAffectScorer(),
+    now: () => new Date('2026-12-28T07:25:00Z'),
+    alarm: () => ({ running: false }),
+    lastChannel: () => '微信',
+    proactive: () => ({ homeSessionId: 'home', allow: () => true, enqueue: (_id, p) => { prompts.push(p); return true; } }),
+    reflection: () => ({
+      provider: 'p', model: 'm', host: host as never, identity: () => 'id',
+      memory: { async find() { throw new Error('unused'); }, async read() { throw new Error('unused'); } },
+      excerpt: () => undefined, allowed: () => false, observeAllowed: () => true, spent() {},
+    }),
+    fault: code => assert.fail(`unexpected fault: ${code}`),
+  });
+  cfc.start();
+  t.after(() => cfc.stop());
+  const notice = cfc.moodNotice('chat');
+  assert.ok(notice?.text.includes('最近一次是在微信回话。'));
+  for (let i = 0; i < 40 && prompts.length === 0; i++) await new Promise(r => setTimeout(r, 40));
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0]!, /【最近的念头】/);
+  assert.match(prompts[0]!, /【主动唤醒参考】/);
+  assert.equal(prompts[0]!.match(/最近一次是在微信回话。/g)?.length, 1);
 });

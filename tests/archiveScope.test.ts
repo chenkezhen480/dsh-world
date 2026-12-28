@@ -66,6 +66,46 @@ test('workspace membership follows the room path only and is empty until the hos
   assert.equal(inWorkspace('home'), false, 'a home recorded in another workspace does not pull it in');
 });
 
+test('workspace membership reads DSH 0.4 defaultEnvironmentId via environments.mainDirectory', () => {
+  const ctx = new Context();
+  const dirs: Record<string, string> = { 'env-room': 'room', 'env-other': 'other', 'env-room2': 'room2' };
+  ctx.provide('workspaceRegistry', {
+    list: () => [
+      { defaultEnvironmentId: 'env-other', sessionIds: ['home', 'coding'] },
+      { defaultEnvironmentId: 'env-room', sessionIds: ['home', 'family', 'shared'] },
+      { defaultEnvironmentId: 'env-room2', sessionIds: ['shared'] },
+    ],
+    environments: {
+      mainDirectory: (id: string) => {
+        const dir = dirs[id];
+        if (!dir) throw new Error(`missing env ${id}`);
+        return dir;
+      },
+    },
+  });
+  const inWorkspace = createWorkspaceMembership(ctx, 'room', () => ['room', 'room2']);
+  assert.equal(inWorkspace('home'), true);
+  assert.equal(inWorkspace('family'), true);
+  assert.equal(inWorkspace('coding'), false);
+  assert.equal(inWorkspace('shared'), false, 'another room workspace claiming the session blocks membership');
+  const archived = createArchiveSelection('workspace', id => id === 'home', inWorkspace);
+  assert.equal(archived('family'), true);
+  assert.equal(archived('coding'), false);
+
+  const missingEnvCtx = new Context();
+  missingEnvCtx.provide('workspaceRegistry', {
+    list: () => [{ defaultEnvironmentId: 'env-missing', sessionIds: ['home'] }],
+    environments: { mainDirectory: (id: string) => { throw new Error(`missing env ${id}`); } },
+  });
+  assert.throws(() => createWorkspaceMembership(missingEnvCtx, 'room')('home'), /missing env env-missing/);
+
+  const incompleteCtx = new Context();
+  incompleteCtx.provide('workspaceRegistry', {
+    list: () => [{ defaultEnvironmentId: 'env-room', sessionIds: ['home'] }],
+  });
+  assert.equal(createWorkspaceMembership(incompleteCtx, 'room')('home'), false);
+});
+
 test('home-only archive catches up when the workspace registry appears late', async t => {
   const { ctx, root, cleanup } = await hostFixture(t, () => textResponse('reply'));
   const config = { worldId: 'fish', agentPreset: 'companion', timeZone: 'UTC', archiveScope: 'home' as const };

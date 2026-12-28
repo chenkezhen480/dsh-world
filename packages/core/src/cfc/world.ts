@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
+import { classifyReflectionError, createCfcErrorLog, createVoiceArchive, type VoiceSource } from './voiceArchive.ts';
 import { abortable } from '../abortable.ts';
 import { writePrivateFile } from '../life/lifeStore.ts';
 import { formatLocalTime } from '../timeContext.ts';
@@ -17,7 +17,7 @@ import { renderMood, renderThoughts, type Moment } from './mood.ts';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls } from './privateOutput.ts';
 import { createCfcSdk } from './sdk.ts';
-import { createCfcTrail, readTrailSeed } from './trail.ts';
+import { createCfcTrail, readTrailSeed, readTrailVoice, type TrailKind } from './trail.ts';
 import { parseRole, type Turn } from './turn.ts';
 
 export type CfcFaultSlot = 'clock' | 'start' | 'stop' | 'event' | 'sample' | 'scorer' | 'delivery' | 'recovery' | 'dream' | 'reflection' | 'voiceArchive';
@@ -48,6 +48,7 @@ interface Options {
   reflection?: () => ReflectionRoom | undefined;
   dreamIdle?: () => boolean;
   clue?(id: string): string | undefined;
+  lastChannel?(): string | undefined;
   proof?(route: DeliveryRoute): Pick<DeliveryAck, 'status' | 'ts'> | undefined;
   thresholds?: CfcThresholds;
   fault(code: CfcFaultSlot): void;
@@ -103,6 +104,9 @@ export function createWorldCfc(options: Options) {
       worldDir: options.worldDir, worldId: options.worldId, weightsId,
       scorer: 'llm-inline', scale: inlineScorer?.scale,
       onWrite: success => success ? options.healthy?.('voiceArchive') : options.fault('voiceArchive'),
+    });
+    const logCfcError = options.diagnosticLog === false ? undefined : createCfcErrorLog({
+      worldDir: options.worldDir, worldId: options.worldId, weightsId,
     });
     if (!trailSeeded) {
       trailSeeded = true;
@@ -173,7 +177,8 @@ export function createWorldCfc(options: Options) {
       authorizeRoute: (route, binding) => route.channel === 'room' && route.target === binding.homeSessionId,
     });
     const dream = options.dreamIdle ? createCfcDream({
-      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone, idle: options.dreamIdle,
+      worldId: options.worldId, weightsDir: options.weightsDir, engineWeightsId: weightsId, timeZone: options.timeZone,
+      wakeTime: () => currentSleepWindow?.[1] ?? '09:00', idle: options.dreamIdle,
       load: () => dreamState,
       save(next) {
         const checkpoint = ledger.loadCheckpoint();
@@ -507,14 +512,19 @@ export function createWorldCfc(options: Options) {
       return true;
     }
 
+    const currentChannel = () => options.lastChannel?.()?.trim() || undefined;
+
     async function think(point: Point, signal: AbortSignal) {
       const controller = new AbortController();
       thinking = controller;
+      const startedAt = Date.now();
       const call = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90_000)]);
       const revision = ledger.revision();
       let release: (() => void) | undefined;
+      let room: ReflectionRoom | undefined;
+      let progress: { call: number; phase: string } | undefined;
       try {
-        const room = options.reflection?.();
+        room = options.reflection?.();
         if (!scorerActive || !room) return;
         if (room.begin) {
           release = room.begin(call);
@@ -523,9 +533,11 @@ export function createWorldCfc(options: Options) {
         const current = () => !call.aborted && ledger.revision() === revision && !ledger.pending();
         const anchor = engine.dumpState();
         const excluded = new Set([...anchor.deliveredClueIds, ...(anchor.reflectedRefs ?? [])]);
-        const recent = renderThoughts(clock.recentThoughts(), id => !!room.excerpt(id));
+        const recent = renderThoughts(clock.recentThoughts(), id => !!room!.excerpt(id));
         const result = await abortable(reflect(room, point, call, current, excluded, recent, inlineScorer, {
           lastEventTs: anchor.lastEventTs,
+          lastChannel: currentChannel(),
+          onProgress: step => { progress = step; },
         }), call);
         if (!current() || !room.allowed()) return;
         const recordedAt = currentTime().toISOString();
@@ -533,7 +545,7 @@ export function createWorldCfc(options: Options) {
         const pulse: AffectPulse = result.inlinePulse;
         if (result.pulseDegraded) options.fault('scorer');
         else options.healthy?.('scorer');
-        if (!current() || !room.allowed() || result.memoryRefs.some(id => !room.excerpt(id))) return;
+        if (!current() || !room.allowed() || result.memoryRefs.some(id => !room!.excerpt(id))) return;
         const sample = clock.sample();
         if (sample.blocked_by ||
             (result.ref && result.ref === anchor.activeClueId && anchor.activeClueExpiresTs &&
@@ -568,19 +580,41 @@ export function createWorldCfc(options: Options) {
           ...(after && { valence: after.valence, arousal: after.arousal, mood: after.mood_label }),
         });
         options.healthy?.('reflection');
-      } catch {
-        if (!signal.aborted && !controller.signal.aborted) options.fault('reflection');
+      } catch (error) {
+        if (!signal.aborted && !controller.signal.aborted) {
+          let roomAllowed: boolean | undefined;
+          try { roomAllowed = room?.allowed(); } catch { roomAllowed = undefined; }
+          logCfcError?.({
+            ts: now(),
+            recordedAt: currentTime().toISOString(),
+            slot: 'reflection',
+            triggeredAt: point.ts,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            ...(progress ? { phase: progress.phase, call: progress.call } : {}),
+            ...(room ? { provider: room.provider, model: room.model } : {}),
+            aborted: { outer: signal.aborted, local: controller.signal.aborted, call: call.aborted },
+            revisionChanged: ledger.revision() !== revision,
+            ledgerPending: Boolean(ledger.pending()),
+            ...(roomAllowed !== undefined ? { roomAllowed } : {}),
+            ...classifyReflectionError(error, {
+              callAborted: call.aborted,
+              outerAborted: signal.aborted,
+              localAborted: controller.signal.aborted,
+            }),
+          });
+          options.fault('reflection');
+        }
       } finally {
         if (thinking === controller) thinking = undefined;
         release?.();
       }
     }
 
-    function pendingThoughtBlock() {
+    function pendingThoughtBlock(includeChannel = false) {
       const room = scorerActive ? options.reflection?.() : undefined;
       if (!room) return;
       const entries = clock.pendingThoughts().filter(entry => entry.memoryRefs.every(id => !!room.excerpt(id)));
-      const text = renderThoughts(entries, id => !!room.excerpt(id));
+      const text = renderThoughts(entries, id => !!room.excerpt(id), includeChannel ? currentChannel() : undefined);
       return text ? { text, createdAts: entries.map(entry => entry.createdAt) } : undefined;
     }
 
@@ -597,6 +631,7 @@ export function createWorldCfc(options: Options) {
       queueMicrotask(() => {
         try {
           const clue = attempt.origin.clue_id;
+          const channel = currentChannel();
           let moment: Moment;
           if (attempt.origin.action === 'expression') {
             const fromReflection = Boolean(attempt.origin.reflection_ts);
@@ -604,14 +639,15 @@ export function createWorldCfc(options: Options) {
               kind: 'expression',
               excerpt: clue ? options.reflection?.()?.excerpt(clue) : undefined,
               fromReflection,
+              ...(channel ? { channel } : {}),
             };
           } else if (attempt.origin.action === 'recall') {
             if (!clue) throw new Error('Missing recall cue');
-            moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '' };
+            moment = { kind: 'recall', clueId: clue, excerpt: options.clue?.(clue) ?? '', ...(channel ? { channel } : {}) };
           } else {
-            moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined };
+            moment = { kind: 'followup', waitingSince: waitingSince ? Date.parse(waitingSince) : undefined, ...(channel ? { channel } : {}) };
           }
-          const pending = pendingThoughtBlock();
+          const pending = pendingThoughtBlock(false);
           const prompt = [pending?.text, renderMood(attempt.origin, {
             now: Date.parse(attempt.origin.ts),
             moment,
@@ -769,7 +805,7 @@ export function createWorldCfc(options: Options) {
     moodNotice(_kind: 'chat' | 'alarm'): { text: string; consume?: () => void } | undefined {
       if (!run || options.observeOnly) return;
       try {
-        const pending = run.pendingThoughtBlock();
+        const pending = run.pendingThoughtBlock(true);
         if (!pending) return;
         const currentRun = run;
         return {
@@ -807,6 +843,10 @@ export function createWorldCfc(options: Options) {
         return run.apply({ type: 'memory_fragment_spark', ts: now(), clue_id: id,
           expires_ts: formatLocalTime(expires, options.timeZone) });
       } catch { options.fault('event'); return false; }
+    },
+    requestDream() {
+      try { run?.dream?.requestAfterReview(now()); }
+      catch { options.fault('dream'); }
     },
     rollbackDream() {
       try { return !!(run?.dream && options.dreamIdle?.() && run.dream.rollback(run.owner)); }
@@ -850,6 +890,7 @@ export function createWorldCfc(options: Options) {
       } catch { options.fault('delivery'); return 0; }
     },
     trail: () => trail.list(Date.parse(now())),
+    voice: (ts: string, kind: TrailKind) => readTrailVoice(options.worldDir, ts, kind, Date.parse(now())),
     snapshot: () => run?.clock.snapshot() ?? { running: false },
   };
 }

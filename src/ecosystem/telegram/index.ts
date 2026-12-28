@@ -8,12 +8,13 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import type { ChannelContextMessage, ChannelReference } from '../shared/context.ts';
 import { createBatcher } from '../shared/batch.ts';
+import { formatTelegramText } from './format.ts';
 import { TelegramApiError, type TelegramApi, type TelegramMessage, type TelegramUpdate, type TelegramUser } from './api.ts';
 import { isGroupAllowed, isUserAllowed, type TelegramAccessConfig } from './directory.ts';
 import { telegramIdentity, telegramMessageText } from './identity.ts';
 import { checkTelegramOutboundFile, telegramMediaText, type TelegramMedia } from './media.ts';
 import { telegramQuote } from './quote.ts';
-import { bubbleDelayMs, planBubbleSends, splitReplyBubbles, type ReplySendStep } from './replies.ts';
+import { bubbleDelayMs, extractReplyQuote, planBubbleSends, splitReplyBubbles, type ReplySendStep } from './replies.ts';
 import type { TelegramStateStore } from './state.ts';
 import { isIgnoredUpdate, shouldHandleGroupMessage, type TelegramGroupTrigger, type TelegramTriggerReason } from './trigger.ts';
 
@@ -53,6 +54,8 @@ export interface TelegramTextLineReplyInput {
   trigger?: TelegramTriggerReason | 'private';
   /** M4：这条消息的媒体 blocks（图片/文件说明），传给 home.ask 的 loadImages。 */
   images?: ContentBlock[];
+  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
+  onReplyTarget?(target: string | undefined): void;
   /** 群聊里这条消息之前的聊天记录（contextMessages 条）。 */
   context?: ChannelContextMessage[];
 }
@@ -86,6 +89,8 @@ export interface TelegramTextLineDeps {
   roomDir?: string;
   /** 每条白名单内消息都会报到（含群里没叫她的）：presence 未读与 groupSpokeSince 用。 */
   onInbound?(notice: TelegramInboundNotice): void;
+  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
+  onReplyTarget?(target: string | undefined): void;
 }
 
 export interface TelegramPollSummary {
@@ -135,12 +140,12 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     return botLoading;
   }
 
-  /** 一个发送步骤：reply 只给整条回复的第一条；thread 每条都带。出站文件走 roomFilesOnly + 大小/格式校验。 */
-  async function sendStep(step: ReplySendStep, message: TelegramMessage, reply: boolean): Promise<void> {
+  /** 一个发送步骤：quote 只给整条回复的第一条；thread 每条都带。出站文件走 roomFilesOnly + 大小/格式校验。 */
+  async function sendStep(step: ReplySendStep, message: TelegramMessage, quote: boolean): Promise<void> {
     const base = {
       chat_id: message.chat.id,
       ...(message.message_thread_id === undefined ? {} : { message_thread_id: message.message_thread_id }),
-      ...(reply ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
+      ...(quote ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}),
     };
     const checked = (path: string, kind: 'photo' | 'file' | 'voice' | 'video'): string => {
       const result = checkTelegramOutboundFile(path, kind, { ...(deps.roomDir === undefined ? {} : { roomDir: deps.roomDir }) });
@@ -179,26 +184,28 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
   }
 
   async function sendBubbles(message: TelegramMessage, answer: string): Promise<number> {
-    const bubbles = splitReplyBubbles(answer);
+    const extracted = extractReplyQuote(answer);
+    // 格式处理放在拆气泡前，避免方括号表情把气泡边界切坏；仅在投递时改字，不改房间归档原文。
+    const bubbles = splitReplyBubbles(formatTelegramText(extracted.text));
     let sent = 0;
-    let first = true;
+    let quote = extracted.quote;
     for (let index = 0; index < bubbles.length; index++) {
       if (index > 0) await sleep(bubbleDelayMs(random));
       for (const step of planBubbleSends(bubbles[index]!)) {
         try {
-          await sendStep(step, message, first);
+          await sendStep(step, message, quote);
         } catch (firstError) {
           // v6 §3.2：中途失败重试一次，仍失败告知；已发的保留（sent 计数已记）。
           deps.logger?.warn?.(`Telegram 第 ${index + 1}/${bubbles.length} 条气泡发送失败，重试一次：`, firstError);
           await sleep(BUBBLE_RETRY_DELAY_MS);
           try {
-            await sendStep(step, message, first);
+            await sendStep(step, message, quote);
           } catch (secondError) {
             const detail = secondError instanceof Error ? secondError.message : String(secondError);
             throw new Error(`Telegram 回复第 ${index + 1}/${bubbles.length} 条气泡发送失败（已发 ${sent} 条）：${detail}`, { cause: secondError });
           }
         }
-        first = false;
+        quote = false;
         deps.state.bump('sent');
         sent += 1;
       }
@@ -316,20 +323,28 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     const quoted = items.some(item => item.quoted);
     const reference = items.findLast(item => item.reference !== undefined)?.reference;
     const trigger = items.findLast(item => item.trigger !== undefined)?.trigger;
-    const answer = await deps.reply({
-      identity: first.identity,
-      text,
-      message: last.message,
-      quoted,
-      ...(reference === undefined ? {} : { reference }),
-      ...(trigger === undefined ? {} : { trigger }),
-      ...(images.length ? { images } : {}),
-      ...(context.length ? { context } : {}),
-    });
-    const sent = await sendBubbles(last.message, answer);
+    const target = `${isGroup ? 'group' : 'private'}:${first.identity.conversationId}`;
+    deps.onReplyTarget?.(target);
+    let answer: string;
+    let sent: number;
+    try {
+      answer = await deps.reply({
+        identity: first.identity,
+        text,
+        message: last.message,
+        quoted,
+        ...(reference === undefined ? {} : { reference }),
+        ...(trigger === undefined ? {} : { trigger }),
+        ...(images.length ? { images } : {}),
+        ...(context.length ? { context } : {}),
+      });
+      sent = await sendBubbles(last.message, answer);
+    } finally {
+      deps.onReplyTarget?.(undefined);
+    }
     deps.state.bump('received', items.length);
     for (const item of items) remember(key, contextEntry(item.message, item.identity, item.text));
-    const said = Array.from(answer).slice(0, 2000).join('');
+    const said = Array.from(extractReplyQuote(answer).text).slice(0, 2000).join('');
     if (said.trim()) remember(key, { id: `assistant:${Date.now()}`, occurredAt: new Date().toISOString(), text: said, identity: herIdentityOf(first.identity) });
     return sent;
   }

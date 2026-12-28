@@ -99,7 +99,7 @@ test('a scheduled wake keeps the entire original notice and tools, injects dsh-w
   assert.equal(errors.length, 0);
 });
 
-test('real temporary alarms and daily schedule wakes inject alarm mood without thoughts and preserve the full notice', async t => {
+test('real temporary alarms inject alarm mood without thoughts and preserve the full notice', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => {
     requests.push(request);
@@ -195,19 +195,6 @@ test('real temporary alarms and daily schedule wakes inject alarm mood without t
   assert.match(planOriginalText, /上次留的念头：「不早了，收拾一下准备睡」。/);
   assert.ok(planOriginalText.includes(partnerFactText));
   assert.equal(cfc.moodNotice('chat'), undefined);
-
-  // 2) Daily schedule wake (planDay) also keeps the prior history intact without injecting numeric rhythm blocks.
-  const beforeDay = requests.length;
-  life.planDay([{ at: '12:00', note: '午间看会儿书' }]);
-  timers.advance(115 * 60_000); await settle();
-  const dayReq = requests[beforeDay]!;
-  const dayOriginal = dayReq.messages.findLast(m => m.source?.kind === 'dsh-world-life' && m.source.alarmWake);
-  assert.ok(dayOriginal, 'daily schedule wake keeps its original life message');
-  assert.deepEqual(dayReq.messages.slice(0, planReq.messages.length), planReq.messages, 'prior history stays intact for prefix cache (#196)');
-  assert.equal(moods(dayReq).length, 0, 'daily schedule wake without pending thoughts injects zero numeric rhythm blocks');
-  const dayOriginalText = dayOriginal.content.map(b => b.type === 'text' ? b.text : '').join('');
-  assert.match(dayOriginalText, /上次留的念头：「午间看会儿书」。/);
-  assert.ok(dayOriginalText.includes(partnerFactText));
   assert.deepEqual(cfcFaults, []);
   assert.deepEqual(errors, []);
 });

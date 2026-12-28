@@ -1,5 +1,5 @@
 import type { DreamFeedback } from '../cfc/dream.ts';
-import type { TrailPoint } from '../cfc/trail.ts';
+import { isTrailKind, type TrailKind, type TrailPoint } from '../cfc/trail.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
@@ -24,8 +24,20 @@ export interface ExtraConsoleRoute {
 
 export { WRITE_HEADER };
 const MAX_BODY_BYTES = 64 * 1024;
+export interface WorldStatus {
+  schemaVersion: 1;
+  worldId: string;
+  timeZone: string;
+  now: string;
+  running: boolean;
+  lifeStatus: 'running' | 'idle' | 'cold' | null;
+  room: { place: string | null; weather: string | null } | null;
+  mood: { label: string; valence: number; arousal: number } | null;
+}
+
 export interface ConsoleSources {
   snapshot(): Promise<unknown>;
+  status?(): WorldStatus;
   cottageView?(): { name: string; running: boolean; homeSessionId: string | null; status: string; roomReady: boolean; headerEntries?: { cottage: boolean; memory: boolean } };
   activity(day: string, outsideOnly: boolean): unknown;
   diary(date: string): string | undefined;
@@ -50,6 +62,7 @@ export interface ConsoleActions {
   cfcResetDream?(): boolean;
   cfcFeedbackTargets?(): { id: string; action: 'followup' | 'recall' | 'expression'; deliveredAt: string }[];
   cfcTrail?(): TrailPoint[];
+  cfcVoice?(ts: string, kind: TrailKind): string | undefined;
   cfcFeedback?(id: string, value: Pick<DreamFeedback, 'source' | 'outcome' | 'valence' | 'arousal'>): boolean;
   cfcClearQuarantine?(id?: string): number;
   /** Run one action after the home goes idle, or return a refusal. */
@@ -101,8 +114,21 @@ export interface ConsoleActions {
   setBridge?(port: number): Promise<unknown>;
   bridgeLine?(): string;
 }
-const COTTAGE_WEATHERS = new Set(['sunny', 'cloudy', 'rain']);
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
+const MODULE_FLAGS = ['listen', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
+const pickBooleanPatch = <K extends string>(body: Record<string, unknown> | undefined, keys: readonly K[], badMsg: { keys: string; type: string }): { patch?: Partial<Record<K, boolean>>; error?: JsonResult } => {
+  const entries = Object.entries(body ?? {});
+  if (!entries.length || entries.some(([key]) => !keys.includes(key as K))) return { error: bad(badMsg.keys) };
+  if (entries.some(([, value]) => !optionalFlag(value))) return { error: bad(badMsg.type) };
+  const patch: Partial<Record<K, boolean>> = {};
+  for (const key of keys) if (body?.[key] !== undefined) patch[key] = body[key] as boolean;
+  return { patch };
+};
+const runOptionalAction = async (fn: (() => Promise<string | undefined>) | undefined, missing: string): Promise<JsonResult> => {
+  if (!fn) return { status: 404, body: { error: missing } };
+  const refused = await fn();
+  return refused ? bad(refused) : ok();
+};
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
 const MEMORY_STATUS: Record<MemoryErrorCode, number> = { invalidQuery: 400, invalidRef: 400, invalidCursor: 400, notFound: 404, outOfScope: 403, cursorExpired: 409, sourceChanged: 409, scopeChanged: 409, readFailed: 500 };
@@ -292,28 +318,23 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/modules': {
       if (!actions.setModules) return { status: 404, body: { error: '当前版本未启用外部渠道模块' } };
-      const { listen, wechat, qq, telegram, computer, desktop, foreground, inbox, cottage } = body ?? {};
-      if (!optionalFlag(listen) || !optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(telegram) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
-      if ([listen, wechat, qq, telegram, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(listen === undefined ? {} : { listen }), ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(telegram === undefined ? {} : { telegram }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
+      const patch: Partial<Record<typeof MODULE_FLAGS[number], boolean>> = {};
+      for (const flag of MODULE_FLAGS) {
+        const value = body?.[flag];
+        if (!optionalFlag(value)) return bad('模块开关必须是 true 或 false');
+        if (value !== undefined) patch[flag] = value;
+      }
+      if (!Object.keys(patch).length) return bad('nothing to change');
+      const refused = await actions.setModules(patch);
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
-    case '/console/computer/open': {
-      if (!actions.showComputer) return { status: 404, body: { error: '浏览器模块未启用' } };
-      const refused = await actions.showComputer(); return refused ? bad(refused) : ok();
-    }
-    case '/console/room/install': {
-      if (!actions.installRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
-      const refused = await actions.installRoom(); return refused ? bad(refused) : ok();
-    }
-    case '/console/room/uninstall': {
-      if (!actions.uninstallRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
-      const refused = await actions.uninstallRoom(); return refused ? bad(refused) : ok();
-    }
+    case '/console/computer/open': return runOptionalAction(actions.showComputer, '浏览器模块未启用');
+    case '/console/room/install': return runOptionalAction(actions.installRoom, '小屋扩展未启用');
+    case '/console/room/uninstall': return runOptionalAction(actions.uninstallRoom, '小屋扩展未启用');
     case '/console/cottage/weather': {
       if (!actions.setCottageWeather) return { status: 404, body: { error: '小屋扩展未启用' } };
       const weather = body?.weather;
-      if (typeof weather !== 'string' || !COTTAGE_WEATHERS.has(weather)) return bad(`weather 只能是 ${[...COTTAGE_WEATHERS].join('、')}`);
+      if (typeof weather !== 'string' || !weather.trim()) return bad('weather 必须是字符串');
       const refused = actions.setCottageWeather(weather);
       return refused ? bad(refused) : ok();
     }
@@ -323,24 +344,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/appearance': {
       if (!actions.setHeaderEntries) return { status: 404, body: { error: 'not found' } };
-      const keys = Object.keys(body ?? {});
-      if (!keys.length || keys.some(key => key !== 'cottage' && key !== 'memory')) return bad('appearance 只能设置 cottage 或 memory');
-      const { cottage, memory } = body ?? {};
-      if (!optionalFlag(cottage) || !optionalFlag(memory)) return bad('入口显示开关必须是 true 或 false');
-      const patch = { ...(cottage === undefined ? {} : { cottage }), ...(memory === undefined ? {} : { memory }) };
-      return ok(actions.setHeaderEntries(patch));
+      const { patch, error } = pickBooleanPatch(body, ['cottage', 'memory'], { keys: 'appearance 只能设置 cottage 或 memory', type: '入口显示开关必须是 true 或 false' });
+      return error ?? ok(actions.setHeaderEntries(patch!));
     }
     case '/console/telemetry': {
       if (!actions.setTelemetry) return { status: 404, body: { error: 'not found' } };
-      const keys = Object.keys(body ?? {});
-      if (!keys.length || keys.some(key => key !== 'enabled' && key !== 'noticeDismissed' && key !== 'resetId')) return bad('telemetry 只能设置 enabled、noticeDismissed 或 resetId');
-      const { enabled, noticeDismissed, resetId } = body ?? {};
-      if (!optionalFlag(enabled) || !optionalFlag(noticeDismissed) || !optionalFlag(resetId)) return bad('telemetry 开关必须是 true 或 false');
-      return ok(actions.setTelemetry({
-        ...(enabled === undefined ? {} : { enabled }),
-        ...(noticeDismissed === undefined ? {} : { noticeDismissed }),
-        ...(resetId === undefined ? {} : { resetId }),
-      }));
+      const { patch, error } = pickBooleanPatch(body, ['enabled', 'noticeDismissed', 'resetId'], { keys: 'telemetry 只能设置 enabled、noticeDismissed 或 resetId', type: 'telemetry 开关必须是 true 或 false' });
+      return error ?? ok(actions.setTelemetry(patch!));
     }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');
@@ -386,8 +396,16 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
   }
   if (request.method !== 'GET') return { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET, POST' } };
   switch (path) {
+    case '/status': return sources.status ? ok(sources.status()) : { status: 404, body: { error: '状态接口不可用' } };
     case '/console/snapshot': return ok(await sources.snapshot());
     case '/console/cfc/trail': return actions.cfcTrail ? ok({ points: actions.cfcTrail() }) : { status: 404, body: { error: 'VA-CfC 不可用' } };
+    case '/console/cfc/voice': {
+      if (!actions.cfcVoice) return { status: 404, body: { error: 'VA-CfC 不可用' } };
+      const t = url.searchParams.get('t') ?? '';
+      const k = url.searchParams.get('k') ?? '';
+      if (!t || !Number.isFinite(Date.parse(t)) || !isTrailKind(k)) return bad('心境点参数无效');
+      return ok({ t, k, innerVoice: actions.cfcVoice(t, k) ?? null });
+    }
     case '/console/cfc/feedback': return actions.cfcFeedbackTargets && (!actions.cfcActive || actions.cfcActive().dream)
       ? ok({ deliveries: actions.cfcFeedbackTargets() }) : { status: 404, body: { error: 'CfC 夜训未开启' } };
     case '/console/cottage-view': return sources.cottageView ? ok(sources.cottageView()) : { status: 404, body: { error: '小屋不可用' } };
@@ -413,6 +431,29 @@ export async function handleConsole(prefix: string, sources: ConsoleSources, act
     default: return { status: 404, body: { error: 'not found' } };
   }
 }
+export type RouteAccess = 'local' | 'private-memory';
+export interface ConsoleRouteAccessRule {
+  method: 'GET' | 'POST' | '*';
+  path: string;
+  match: 'exact' | 'prefix';
+  access: RouteAccess;
+}
+/** Single source of truth for console routes requiring owner / direct-loopback `memoryAccess`. */
+export const CONSOLE_ACCESS_RULES: readonly ConsoleRouteAccessRule[] = Object.freeze([
+  { method: 'GET', path: '/console/memory/', match: 'prefix', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/feedback', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/clue', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/rollback', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/reset-dream', match: 'exact', access: 'private-memory' },
+  { method: '*', path: '/console/cfc/quarantine/clear', match: 'exact', access: 'private-memory' },
+]);
+export function consoleRouteAccess(method: string, subPath: string): RouteAccess {
+  const hit = CONSOLE_ACCESS_RULES.find(rule =>
+    (rule.method === '*' || rule.method === method)
+    && (rule.match === 'prefix' ? subPath.startsWith(rule.path) : subPath === rule.path));
+  return hit?.access ?? 'local';
+}
+
 export function consoleRoute(prefix: string, sources: ConsoleSources, actions: ConsoleActions, allowedHosts: readonly string[] = [], extraRoute?: ExtraConsoleRoute, memoryAccess: MemoryAccess = privateMemoryAccess()) {
   return {
     kind: 'prefix' as const, path: prefix,
@@ -424,7 +465,8 @@ export function consoleRoute(prefix: string, sources: ConsoleSources, actions: C
           const method = req.method ?? 'GET';
           const url = new URL(req.url ?? '/', 'http://localhost');
           if (extraRoute && (url.pathname === extraRoute.path || url.pathname.startsWith(extraRoute.path + '/'))) return extraRoute.handler(req, res, peer);
-          if ((method === 'GET' && url.pathname.startsWith(prefix + '/console/memory/')) || url.pathname === prefix + '/console/cfc/feedback' || url.pathname === prefix + '/console/cfc/clue' || url.pathname === prefix + '/console/cfc/rollback') {
+          const subPath = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
+          if (subPath && consoleRouteAccess(method, subPath) === 'private-memory') {
             const refused = memoryAccess(req, peer);
             if (refused) return sendJson(res, refused);
           }

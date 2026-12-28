@@ -201,12 +201,12 @@ test('upgrading a legacy v3.2 cfc/state.json to v4 migrates smoothly without fau
   assert.notEqual(cfc.snapshot().current.mood_label, 'restless');
 });
 
-test('World CfC trail refills committed archive points on start and adds a drift point each tick', async t => {
+test('World CfC trail refills committed archive points on start without adding drift ticks and exposes voice lookup', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'dsh-cfc-trail-world-'));
   t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const { mkdirSync, writeFileSync } = await import('node:fs');
   mkdirSync(join(worldDir, 'cfc'));
-  const marker = 'DO-NOT-LEAK-INNER-VOICE';
+  const marker = 'INNER-VOICE-ON-DEMAND';
   writeFileSync(join(worldDir, 'cfc', 'inner-voice.jsonl'), JSON.stringify({ stage: 'committed', kind: 'chat',
     ts: '2026-12-14T14:30:00+08:00', valence: .25, arousal: -.15, innerVoice: marker }) + '\n');
   const faults = [];
@@ -217,8 +217,9 @@ test('World CfC trail refills committed archive points on start and adds a drift
   assert.deepEqual(cfc.trail(), [{ t: '2026-12-14T14:30:00+08:00', v: .25, a: -.15, k: 'chat' }]);
   await new Promise(resolve => setTimeout(resolve, 1300));
   const trail = cfc.trail();
-  assert.equal(trail.length, 2);
-  assert.equal(trail[1].k, undefined);
+  assert.equal(trail.length, 1);
   assert.ok(!JSON.stringify(trail).includes(marker));
+  assert.equal(cfc.voice('2026-12-14T14:30:00+08:00', 'chat'), marker);
+  assert.equal(cfc.voice('2026-12-14T14:30:00+08:00', 'alarm'), undefined);
   assert.deepEqual(faults, []);
 });

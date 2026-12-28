@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCfcDream, trainDream } from 'dsh-world-core/internal/cfc/dream';
+import { createCfcDream, nightIdFor, trainDream } from 'dsh-world-core/internal/cfc/dream';
 import { adapterDimFor } from 'dsh-world-core/internal/cfc/dreamAdapter';
 import { factoryWeights } from 'dsh-world-core/internal/cfc/dreamTrainer';
 import { VACfCEngineV3TS } from 'dsh-world-core/internal/cfc/engine';
@@ -146,4 +146,68 @@ test('dream status filters mismatched-dim experiences, reports dynamic adapterDi
   assert.equal(await dream.tick(owner.signal, night, true), 'skip');
   assert.deepEqual(state.pending, [], 'tick must prune incompatible-dim pending items from persisted state');
   assert.deepEqual(state.experiences, [], 'tick must prune incompatible-dim experiences from persisted state');
+});
+
+test('post-review dream runs once on idle, deduplicates across midnight, and respects wakeTime (#220)', async () => {
+  assert.equal(nightIdFor('2026-12-28T23:40:00+08:00', '09:00'), '2026-12-28');
+  assert.equal(nightIdFor('2026-12-29T00:30:00+08:00', '09:00'), '2026-12-28');
+  assert.equal(nightIdFor('2026-12-29T08:59:00+08:00', '09:00'), '2026-12-28');
+  assert.equal(nightIdFor('2026-12-29T09:00:00+08:00', '09:00'), '2026-12-29');
+
+  let state, idle = false;
+  const dream = createCfcDream({
+    worldId: 'world', wakeTime: '09:00',
+    load: () => state, save: next => { state = structuredClone(next); },
+    idle: () => idle, fault: () => assert.fail('unexpected fault'),
+  });
+  const owner = new AbortController();
+  assert.equal(dream.recordExperience({
+    source: 'reflection', recordedAt: '2026-12-28T20:00:00+08:00',
+    origin: { ts: origin, anchor }, target: { expression: 0.72 },
+  }), true);
+  dream.requestAfterReview('2026-12-28T23:40:00+08:00');
+  // While the review turn is still running (busy), the request stays armed and does not train yet.
+  assert.equal(await dream.tick(owner.signal, '2026-12-28T23:40:00+08:00', false), 'skip');
+  idle = true;
+  assert.equal(await dream.tick(owner.signal, '2026-12-28T23:41:00+08:00', false), 'published');
+  assert.equal(state.attemptedNight, '2026-12-28');
+  // Cross-midnight sleep window shares the same night id and must not double-train.
+  assert.equal(await dream.tick(owner.signal, '2026-12-29T00:30:00+08:00', true), 'skip');
+  assert.equal(state.active.trainedNights, 1);
+});
+
+test('missed-night catch-up runs once for untrained pre-wake experiences without firing on fresh daytime ones (#220)', async () => {
+  let state, idle = true;
+  const dream = createCfcDream({
+    worldId: 'world', wakeTime: '09:00',
+    load: () => state, save: next => { state = structuredClone(next); },
+    idle: () => idle, fault: () => assert.fail('unexpected fault'),
+  });
+  const owner = new AbortController();
+  assert.equal(dream.recordExperience({
+    source: 'reflection', recordedAt: '2026-12-28T20:00:00+08:00',
+    origin: { ts: origin, anchor }, target: { expression: 0.72 },
+  }), true);
+  state = { ...state, attemptedNight: '2026-12-27' };
+  // Next morning after wakeTime, sleeping=false: catches up 2026-12-28 once.
+  assert.equal(await dream.tick(owner.signal, '2026-12-29T09:15:00+08:00', false), 'published');
+  assert.equal(state.attemptedNight, '2026-12-28');
+  // A fresh daytime experience after wakeTime does not trigger another daytime train.
+  assert.equal(dream.recordExperience({
+    source: 'reflection', recordedAt: '2026-12-29T09:20:00+08:00',
+    origin: { ts: '2026-12-29T09:19:00+08:00', anchor: { ...anchor, lastEventTs: '2026-12-29T09:18:00+08:00' } },
+    target: { expression: 0.65 },
+  }), true);
+  assert.equal(await dream.tick(owner.signal, '2026-12-29T09:25:00+08:00', false), 'skip');
+  assert.equal(state.active.trainedNights, 1);
+
+  // Even when a daytime experience exists before wake, an already-trained pre-wake experience must not trigger catch-up.
+  state = { ...state, attemptedNight: '2026-12-28' };
+  assert.equal(dream.recordExperience({
+    source: 'reflection', recordedAt: '2026-12-30T09:10:00+08:00',
+    origin: { ts: '2026-12-30T09:09:00+08:00', anchor: { ...anchor, lastEventTs: '2026-12-30T09:08:00+08:00' } },
+    target: { expression: 0.5 },
+  }), true);
+  state = { ...state, lastTrainedExperienceKey: state.experiences[1].key };
+  assert.equal(await dream.tick(owner.signal, '2026-12-30T09:15:00+08:00', false), 'skip');
 });

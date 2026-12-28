@@ -56,7 +56,10 @@ export function extractConversationRecords(event: SessionEvent, scope: ArchiveSc
   const sentMessages = channelOutgoing ? channelOutgoingMessages(channelOutgoing.messages) : legacyWechatOutgoing ? replyMessages(legacyWechatOutgoing.messages) : undefined;
   if (legacyWechatOutgoing && (identity?.channel !== 'wechat' || identity.speakerId !== `wechat:${identity.accountId}`)) throw new Error('Invalid WeChat outgoing identity');
   if (channelOutgoing && !identity) throw new Error('Invalid channel outgoing identity');
-  const visible = visibleText(message.content);
+  // Channel-inbound images sit inside the user bubble for display, but are never serialized into shared memory.
+  const visible = event.type === 'user/message' && !outgoing && identity
+    ? visibleText(message.content.filter(block => block.type !== 'image' && block.type !== 'file'))
+    : visibleText(message.content);
   const prefix = identity && [identityPrefix(identity, scope.channels), legacyIdentityPrefix(identity)].find(prefix => visible.startsWith(prefix));
   const newline = !prefix && identity ? visible.indexOf('\n') : -1;
   // Also strip headers written by a bundle with a different channel label map (e.g. standalone core reading an existing archive).

@@ -7,7 +7,7 @@ import { decodeRef, fileRef, type MemoryStore } from '../memoryStore.ts';
 import type { AffectPulse } from './backends.ts';
 import type { InlineAffectScorer } from './inlineScorer.ts';
 import type { Point } from './lifecycle.ts';
-import { formatGapZh } from './mood.ts';
+import { formatGapZh, formatLastChannelLine } from './mood.ts';
 import { CFC_PRIVATE_SESSION_ID, privateJson, resolvePrivateCallControls, type CfcPrivateHost, type PrivateCallControls, type ReasoningPreset } from './privateOutput.ts';
 import { createReflectionMemory } from './reflectionMemory.ts';
 import { parseRole } from './turn.ts';
@@ -89,8 +89,12 @@ const instruction = [
   '两句各不超过 64 字。我不写推理过程、行动计划、指令、隐私原文，也不编造往事。我只把旧记录当作背景。',
 ].join('\n');
 
+export type ReflectionPhase = 'catalogs' | 'controls' | 'llm' | 'validate' | 'find' | 'read' | 'finish';
+
 export interface ReflectionContext {
   lastEventTs?: string | null;
+  lastChannel?: string;
+  onProgress?(step: { call: number; phase: ReflectionPhase }): void;
 }
 
 // Each call chooses one read-only operation or finishes. Only the finish can produce a pulse.
@@ -106,11 +110,14 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
     throw new RangeError('Invalid reflection request budget');
   }
   const gapMs = context?.lastEventTs ? Date.parse(point.ts) - Date.parse(context.lastEventTs) : NaN;
-  const timeHeader = Number.isFinite(gapMs) && gapMs >= 60_000
+  const placeLine = formatLastChannelLine(context?.lastChannel);
+  const timeHeader = (Number.isFinite(gapMs) && gapMs >= 60_000
     ? `【时间背景】现在是 ${point.ts}，已经安静了${formatGapZh(gapMs)}。`
-    : `【时间背景】现在是 ${point.ts}。`;
+    : `【时间背景】现在是 ${point.ts}。`) + (placeLine ?? '');
+  const mark = (call: number, phase: ReflectionPhase) => context?.onProgress?.({ call, phase });
   const facts = recent ? [recent, timeHeader] : [timeHeader];
   if (memory.catalogs) {
+    mark(0, 'catalogs');
     const catalogs = await memory.catalogs().catch(() => undefined);
     check();
     if (catalogs?.diary.text) facts.push('【近期日记目录】\n' + [...catalogs.diary.text.trim()].slice(0, 600).join(''));
@@ -120,6 +127,7 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
   const initial = lookup.initial(point.clue_id);
   if (initial) facts.push('我想起了这个片段 ' + JSON.stringify(initial));
   const identity = room.identity();
+  mark(0, 'controls');
   const controls: PrivateCallControls = await resolvePrivateCallControls(room.host, provider, model, {
     preset: room.reasoningPreset?.reflect ?? (inlineScorer ? 'low' : undefined),
     requestedMaxTokens: room.maxTokens?.reflect,
@@ -145,25 +153,30 @@ export async function reflect(room: ReflectionRoom, point: Point, signal: AbortS
         properties: { memory_read: { type: 'integer', enum: readable } } });
     }
     const prompt = last ? promptInstruction + '\n本次按收尾格式填写全部必填字段，不再查阅。' : promptInstruction;
+    mark(reflectionCalls, 'llm');
     const response = await privateJson(room.host, {
       provider, model, sessionId: SessionId(room.sessionId ?? CFC_PRIVATE_SESSION_ID), signal,
       ...controls,
       system: identity, messages: [{ role: 'user', content: [{ type: 'text', text: facts.join('\n') }] }],
     }, prompt, { oneOf: choices }, current, room.spent);
     lookup.assertAccess();
+    mark(reflectionCalls, 'validate');
     if (!response || typeof response !== 'object' || Array.isArray(response)) throw new Error('Invalid reflection');
     const result = response as Record<string, unknown>;
     const keys = Object.keys(result);
     if ('innerVoice' in result) {
       if (!('summary' in result) || !keys.every(k => allowedFinishKeys.has(k))) throw new Error('Invalid reflection');
+      mark(reflectionCalls, 'finish');
       const { ref, text, memoryRefs } = lookup.finish(result.memoryId);
       return { ref, context: text || timeHeader, memoryRefs, reflectionCalls, ...finishThought(result, ref, inlineScorer) };
     }
     if (last) break;
     if (keys.length !== 1) throw new Error('Invalid reflection operation');
     if ('memory_find' in result) {
+      mark(reflectionCalls, 'find');
       facts.push('我找到的旧记录 ' + JSON.stringify(await lookup.find(result.memory_find)));
     } else if ('memory_read' in result) {
+      mark(reflectionCalls, 'read');
       facts.push('我选中的旧记录 ' + JSON.stringify(await lookup.read(result.memory_read)));
     } else {
       throw new Error('Invalid reflection operation');

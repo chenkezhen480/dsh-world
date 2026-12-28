@@ -80,6 +80,8 @@ interface Options {
   weightsDir?: string;
   engineWeightsId?: string;
   timeZone?: string;
+  /** Local wake time (HH:MM). When set, aligns night IDs across midnight and enables missed-night catch-up. */
+  wakeTime?: string | (() => string | undefined);
   load(): DreamState | undefined;
   /** One synchronous, atomic host checkpoint, including active pointer, h, cursor and snapshots. */
   save(next: DreamState): void;
@@ -99,6 +101,25 @@ const validAxis = (x: number | undefined): x is number => typeof x === 'number' 
 const validProb = (x: number | undefined): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1;
 const validTs = (x: string): boolean => typeof x === 'string' && /(Z|[+-]\d{2}:\d{2})$/.test(x) && Number.isFinite(Date.parse(x));
 const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
+
+function shiftDate(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + deltaDays)).toISOString().slice(0, 10);
+}
+
+function parseClockMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (Number.isFinite(h) ? h! : 0) * 60 + (Number.isFinite(m) ? m! : 0);
+}
+
+/** Maps a local ISO timestamp to the evening date of its sleep night so 23:40 and 00:30 share one night id. */
+export function nightIdFor(localIso: string, wakeTime: string): string {
+  const ymd = localIso.slice(0, 10);
+  const hour = Number(localIso.slice(11, 13));
+  const minute = Number(localIso.slice(14, 16));
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return ymd;
+  return hour * 60 + minute < parseClockMinutes(wakeTime) ? shiftDate(ymd, -1) : ymd;
+}
 
 function sanitizeAnchor(anchor: CfcState, weightsDir?: string): CfcState | undefined {
   const base = factoryWeights(weightsDir);
@@ -216,11 +237,25 @@ export function trainDream(request: DreamTrainRequest, signal: AbortSignal): Pro
 
 export function createCfcDream(options: Options) {
   const read = () => normalizeDreamState(options.load());
+  const readWakeTime = (): string | undefined => {
+    const raw = typeof options.wakeTime === 'function' ? options.wakeTime() : options.wakeTime;
+    return raw && /^\d{2}:\d{2}$/.test(raw) ? raw : undefined;
+  };
+  const resolveNightId = (localIso: string): string => {
+    const wake = readWakeTime();
+    return wake ? nightIdFor(localIso, wake) : localIso.slice(0, 10);
+  };
   let running: Promise<string> | undefined;
-  let sleepEligible = false;
+  let trainEligible = false;
+  let requestedNight: string | undefined;
   let work: AbortController | undefined;
 
   return {
+    /** Arms local night training to run on the next idle tick after daily review finishes. */
+    requestAfterReview(localIso: string): void {
+      if (!validTs(localIso)) return;
+      requestedNight = resolveNightId(localIso);
+    },
     recordExperience(input: DreamExperienceInput): boolean {
       if (!input || !VALID_SOURCES.has(input.source) || !validTs(input.recordedAt) || !validTs(input.origin?.ts)) return false;
       const target: DreamExperienceTarget = {};
@@ -286,31 +321,73 @@ export function createCfcDream(options: Options) {
       return true;
     },
 
-    async tick(owner: AbortSignal, localIso: string, sleeping: boolean, nightId = localIso.slice(0, 10)): Promise<string> {
-      sleepEligible = sleeping && options.idle();
-      if (owner.aborted || !sleepEligible || !validTs(localIso) || !/^\d{4}-\d{2}-\d{2}$/.test(nightId)) {
+    async tick(owner: AbortSignal, localIso: string, sleeping: boolean, nightId?: string): Promise<string> {
+      const validIso = validTs(localIso);
+      const wakeTime = validIso ? readWakeTime() : undefined;
+      const currentNightId = validIso ? (nightId ?? resolveNightId(localIso)) : '';
+      const idle = options.idle();
+      if (owner.aborted || !idle || !validIso || !/^\d{4}-\d{2}-\d{2}$/.test(currentNightId)) {
+        trainEligible = false;
         work?.abort();
         return 'skip';
       }
-      if (running) return 'busy';
+      if (running) {
+        trainEligible = true;
+        return 'busy';
+      }
       const state = read();
-      if (state.attemptedNight === nightId) return 'skip';
-
       const baseHiddenDim = factoryWeights(options.weightsDir).hidden_dim;
       const nowMs = Date.parse(localIso);
       const activeExps = pruneExperiences(state.experiences, nowMs).filter(exp => exp.origin.anchor.h?.length === baseHiddenDim);
       const compatPending = state.pending.filter(item => item.origin.anchor.h?.length === baseHiddenDim);
       const hasStaleDim = compatPending.length !== state.pending.length || activeExps.length !== (state.experiences?.length ?? 0);
-      const latestExpKey = activeExps.at(-1)?.key;
-      const hasNewExperience = Boolean(latestExpKey && latestExpKey !== state.lastTrainedExperienceKey);
-      const hasPending = compatPending.length > 0;
-      if (!hasNewExperience && !hasPending) {
+
+      // Select tonight's id from sleep window, post-review request, or a single missed-night catch-up before wakeTime.
+      let targetNightId: string | undefined;
+      let consumingRequest = false;
+      if (sleeping) {
+        targetNightId = currentNightId;
+      } else if (requestedNight !== undefined) {
+        targetNightId = requestedNight;
+        consumingRequest = true;
+      } else if (wakeTime !== undefined) {
+        const lastNightId = shiftDate(currentNightId, -1);
+        const alreadyAttempted = state.attemptedNight !== undefined && state.attemptedNight >= lastNightId;
+        if (!alreadyAttempted) {
+          const offset = localIso.match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] ?? 'Z';
+          const cutoffMs = Date.parse(`${shiftDate(lastNightId, 1)}T${wakeTime}:00${offset}`);
+          const trainedIdx = state.lastTrainedExperienceKey
+            ? activeExps.findIndex(exp => exp.key === state.lastTrainedExperienceKey)
+            : -1;
+          const hasMissedExp = activeExps.some((exp, idx) => idx > trainedIdx && Date.parse(exp.recordedAt) < cutoffMs);
+          const hasMissedPending = compatPending.some(item => Date.parse(item.origin.ts) < cutoffMs);
+          if (hasMissedExp || hasMissedPending) targetNightId = lastNightId;
+        }
+      }
+
+      if (!targetNightId || state.attemptedNight === targetNightId) {
+        if (consumingRequest) requestedNight = undefined;
+        trainEligible = false;
         if (hasStaleDim) {
           try { options.save({ ...state, pending: compatPending, experiences: activeExps }); } catch { /* ignore when checkpoint absent */ }
         }
         return 'skip';
       }
 
+      const latestExpKey = activeExps.at(-1)?.key;
+      const hasNewExperience = Boolean(latestExpKey && latestExpKey !== state.lastTrainedExperienceKey);
+      const hasPending = compatPending.length > 0;
+      if (!hasNewExperience && !hasPending) {
+        if (consumingRequest) requestedNight = undefined;
+        trainEligible = false;
+        if (hasStaleDim) {
+          try { options.save({ ...state, pending: compatPending, experiences: activeExps }); } catch { /* ignore when checkpoint absent */ }
+        }
+        return 'skip';
+      }
+
+      trainEligible = true;
+      if (consumingRequest) requestedNight = undefined;
       const ownerWork = new AbortController();
       work = ownerWork;
       const signal = AbortSignal.any([owner, ownerWork.signal]);
@@ -349,7 +426,7 @@ export function createCfcDream(options: Options) {
 
       running = (async () => {
         try {
-          options.save({ ...state, attemptedNight: nightId, pending: compatPending, experiences: activeExps });
+          options.save({ ...state, attemptedNight: targetNightId, pending: compatPending, experiences: activeExps });
           const activeDelta = resolveAdapterDelta(state.active, options.weightsDir);
           const candidate = await (options.train ?? trainDream)({
             active: state.active?.biases,
@@ -360,14 +437,14 @@ export function createCfcDream(options: Options) {
             expectedEngineId,
             examples,
           }, signal);
-          if (signal.aborted || !sleepEligible || !options.idle()) return 'cancelled';
+          if (signal.aborted || !trainEligible || !options.idle()) return 'cancelled';
           if (!candidate || !validDreamVersion(candidate, options.weightsDir, expectedEngineId)) {
             const latest = read();
-            if (latest.attemptedNight === nightId) rotateRejected(latest);
+            if (latest.attemptedNight === targetNightId) rotateRejected(latest);
             return 'rejected';
           }
           const next = read();
-          if (next.active?.id !== state.active?.id || next.attemptedNight !== nightId || candidate.id === next.active?.id) return 'cancelled';
+          if (next.active?.id !== state.active?.id || next.attemptedNight !== targetNightId || candidate.id === next.active?.id) return 'cancelled';
           options.save({
             ...next,
             active: candidate,
@@ -381,7 +458,7 @@ export function createCfcDream(options: Options) {
           if (signal.aborted) return 'cancelled';
           try {
             const latest = read();
-            if (latest.attemptedNight === nightId) rotateRejected(latest);
+            if (latest.attemptedNight === targetNightId) rotateRejected(latest);
           } catch { /* ignore secondary persistence error */ }
           options.fault();
           return 'failed';
