@@ -113,7 +113,7 @@ var nodes = [], links = [], byId = {};
 var POOL_MAX = 800, pool = [], poolSeq = 0, pulseIdx = new Int16Array(64), pulseN = 0;
 var PT_BEAM = 1, PT_BURST = 2, PT_FLY = 3, PT_RIPPLE = 4, PT_PULSE = 5;
 var calls = {};
-var selected = null, hover = null, drag = null;
+var selected = null, hover = null, drag = null, pointers = {}, pinch = null, overviewOpen = false;
 var T = 0, W = 0, H = 0, DPR = 1, cx = 0, cy0 = 0, fov = 1, baseFov = 1, cY = 1, sY = 0, cP = 1, sP = 0, padL = 0, padR = 0;
 var waveAcc = 0, beatAcc = 0, eegAcc = 0;
 var core = { id: 'persona', layer: 'persona', color: C.core, flash: 0, sx: 0, sy: 0, z: 0, k: 1, size: 0.13, data: null, links: [], shell: { visible: true, key: 'inner' } };
@@ -625,7 +625,14 @@ function bodyOf(n) { var d = n.data || {}; return d.text || d.summary || ''; }
 /* ===== 详情面板 ===== */
 function select(n) {
   selected = n;
+  overviewOpen = false;
   if (n) { n.flash = Math.max(n.flash, 0.9); focusLevel(n); }
+  renderPanel();
+}
+function showOverview() { selected = null; overviewOpen = true; renderPanel(); }
+function toggleOverview() {
+  if (selected) { selected = null; overviewOpen = true; }
+  else overviewOpen = !overviewOpen;
   renderPanel();
 }
 function focusLevel(n) {
@@ -635,9 +642,10 @@ function focusLevel(n) {
 }
 function renderPanel() {
   var n = selected, html, rel, d, c;
+  var closeBtn = '<button class="back panel-close" id="panelClose" type="button" aria-label="收起面板">收起 ✕</button>';
   if (!n) {
     c = counts();
-    html = '<h2>星图概览</h2>' +
+    html = closeBtn + '<h2>星图概览</h2>' +
       '<p>三层同心球壳的记忆星图：内核、中层、外环。展示这个世界的近期归档、日记、认识页和笔记。要查找更早的条目，请打开世界控制台的「档案」。</p>' +
       '<ul class="layers">' +
       '<li data-layer="inner" class="' + (shells.inner.visible ? '' : 'off') + '"><i style="--c:var(--memory)"></i><div><b>内核 · 人设与归档</b><span>角色设定「' + esc(core.data.name) + '」+ ' + c.memory + ' 条总记忆归档条（近期摘录）</span></div></li>' +
@@ -646,11 +654,11 @@ function renderPanel() {
       '<li data-layer="outer" class="' + (shells.outer.visible ? '' : 'off') + '"><i style="--c:var(--note)"></i><div><b>外环 · 笔记</b><span>' + c.note + ' 条随手笔记，灵感、思考与随手记录</span></div></li>' +
       '<li data-layer="field" class="' + (shells.field.visible ? '' : 'off') + '"><i style="--c:#b9a2ff"></i><div><b>星野 · 游离记忆</b><span>' + c.field + ' 条记忆散落在三层之外，只在全景显示</span></div></li>' +
       '</ul>' +
-      '<p class="dim">点任意节点查看内容（会自动推进到它所在的那一层）；点上面任一层可单独开关。滚轮放大逐层递进，拖拽旋转，双击复位，键盘 0-3 切层。</p>';
+      '<p class="dim">点任意节点查看内容（会自动推进到它所在的那一层）；点上面任一层可单独开关。滚轮或双指捏合放大逐层递进，拖拽旋转，双击复位，键盘 0-3 切层。</p>';
   } else {
     d = n.data || {};
     rel = n.links.map(function (L) { return L.a === n ? L.b : L.a; });
-    html = '<button class="back" id="back">← 返回概览</button>' +
+    html = closeBtn + '<button class="back" id="back">← 返回概览</button>' +
       '<div class="tag" style="--c:' + n.color + '">' + layerName(n) + '</div>' +
       '<h2>' + esc(titleOf(n)) + '</h2>' +
       '<p class="dim">' + esc(d.date || d.id || '') + (n !== core ? ' · 星图邻点 ' + rel.length + ' 个' : ' · ' + esc(d.role || '')) + '</p>' +
@@ -660,13 +668,18 @@ function renderPanel() {
       (rel.length ? '<div class="rel"><h3>星图邻点（布局连线）</h3><ul>' + rel.map(function (o) { return '<li><button data-id="' + esc(o.id) + '" style="--c:' + o.color + '"><i></i>' + esc(trunc(titleOf(o), 22)) + '</button></li>'; }).join('') + '</ul></div>' : '');
   }
   panel.innerHTML = html;
-  panel.closest('.col-r').classList.toggle('inspecting', !!n);
+  var panelOpen = !!n || overviewOpen;
+  var col = panel.closest('.col-r');
+  if (col) col.classList.toggle('inspecting', panelOpen);
+  var ovBtn = $('#btnOverview');
+  if (ovBtn) { ovBtn.classList.toggle('on', panelOpen); ovBtn.setAttribute('aria-expanded', String(panelOpen)); }
 }
 panel.addEventListener('click', function (e) {
   var b = e.target.closest('button'), li = e.target.closest('li[data-layer]');
   if (li) { toggleLayer(li.dataset.layer); li.classList.toggle('off', !layerOn(li.dataset.layer)); return; }
   if (!b) return;
-  if (b.id === 'back') select(null);
+  if (b.id === 'back') showOverview();
+  else if (b.id === 'panelClose') { selected = null; overviewOpen = false; renderPanel(); }
   else if (b.id === 'readNode' && selected && selected.data.ref) {
     var source = $('#nodeSource'), node = selected;
     b.disabled = true; source.hidden = false; source.textContent = '读取中…';
@@ -738,15 +751,40 @@ function hoverAt(n, x, y) {
   if (n && hNode === n) placeCard();
 }
 function resetView() { view.pitch = 0.3; view.vy = 0; view.vp = 0; setLevel(0); }
+/* 触摸 / 鼠标统一走 Pointer Events：单指或拖拽旋转、点选；双指捏合缩放（与滚轮共用 view.zoom 与层级判定） */
+function pointerIds() { var ids = [], k; for (k in pointers) ids.push(k); return ids; }
+function stopMomentum() { view.vy = 0; view.vp = 0; view.zt = 0; stopTour(); zoomTw.t0 = -1; }
 cv.addEventListener('pointerdown', function (e) {
-  drag = { x: e.clientX, y: e.clientY, vx: 0, vy: 0, dist: 0, moved: false };
-  view.vy = 0; view.vp = 0; view.zt = 0; stopTour(); zoomTw.t0 = -1;
-  if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId);
-  cv.classList.add('dragging');
+  var ids, a, b;
+  pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (cv.setPointerCapture) { try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 合成事件没有可捕获的指针 */ } }
+  stopMomentum();
   hideCard();
+  ids = pointerIds();
+  if (ids.length === 1) {
+    drag = { x: e.clientX, y: e.clientY, vx: 0, vy: 0, dist: 0, moved: false };
+    cv.classList.add('dragging');
+  } else if (ids.length === 2) {
+    /* 第二根手指按下：放弃单指旋转，改走双指捏合缩放 */
+    drag = null;
+    cv.classList.remove('dragging');
+    a = pointers[ids[0]]; b = pointers[ids[1]];
+    pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: view.zoom };
+  }
 });
 cv.addEventListener('pointermove', function (e) {
-  var dx, dy;
+  var dx, dy, ids, a, b, d;
+  if (pointers[e.pointerId]) { pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY; }
+  if (pinch) {
+    ids = pointerIds();
+    if (ids.length >= 2) {
+      a = pointers[ids[0]]; b = pointers[ids[1]];
+      d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0) view.zoom = clamp(pinch.zoom * d / pinch.dist, 0.6, 4.4);
+      return;
+    }
+    pinch = null;
+  }
   if (drag) {
     dx = e.clientX - drag.x; dy = e.clientY - drag.y;
     drag.x = e.clientX; drag.y = e.clientY;
@@ -757,6 +795,7 @@ cv.addEventListener('pointermove', function (e) {
     drag.vx = lerp(drag.vx, dx, 0.5); drag.vy = lerp(drag.vy, dy, 0.5);
     return;
   }
+  if (e.pointerType === 'touch') return;
   hover = hitTest(e.clientX, e.clientY);
   sectorHover = sectorAt(e.clientX, e.clientY);
   cv.style.cursor = hover ? 'pointer' : 'grab';
@@ -770,8 +809,27 @@ function endDrag(e) {
   drag = null;
   cv.classList.remove('dragging');
 }
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('pointercancel', function () { drag = null; cv.classList.remove('dragging'); });
+function releasePointer(e, cancelled) {
+  var ids, p;
+  delete pointers[e.pointerId];
+  ids = pointerIds();
+  if (pinch) {
+    if (ids.length >= 2) return;
+    pinch = null;
+    if (ids.length === 1 && !cancelled) {
+      /* 捏合结束后还剩一根手指：可以接着旋转，但不把这次抬手当成点选 */
+      p = pointers[ids[0]];
+      drag = { x: p.x, y: p.y, vx: 0, vy: 0, dist: 5, moved: true };
+    } else {
+      drag = null; cv.classList.remove('dragging');
+    }
+    return;
+  }
+  if (cancelled) { drag = null; cv.classList.remove('dragging'); return; }
+  endDrag(e);
+}
+cv.addEventListener('pointerup', function (e) { releasePointer(e, false); });
+cv.addEventListener('pointercancel', function (e) { releasePointer(e, true); });
 cv.addEventListener('pointerleave', function () { if (!drag) { hover = null; sectorHover = -1; hideCard(); } });
 cv.addEventListener('wheel', function (e) {
   e.preventDefault();
@@ -834,6 +892,8 @@ $('#dock').addEventListener('click', function (e) {
   else if (k === 'reset') resetView();
   else if (k === 'refresh') void refreshMemory();
 });
+var ovBtnEl = $('#btnOverview');
+if (ovBtnEl) ovBtnEl.addEventListener('click', toggleOverview);
 
 /* ===== 每帧更新 ===== */
 function update(dt) {
