@@ -115,6 +115,20 @@ export interface ConsoleActions {
   bridgeLine?(): string;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
+const MODULE_FLAGS = ['listen', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
+const pickBooleanPatch = <K extends string>(body: Record<string, unknown> | undefined, keys: readonly K[], badMsg: { keys: string; type: string }): { patch?: Partial<Record<K, boolean>>; error?: JsonResult } => {
+  const entries = Object.entries(body ?? {});
+  if (!entries.length || entries.some(([key]) => !keys.includes(key as K))) return { error: bad(badMsg.keys) };
+  if (entries.some(([, value]) => !optionalFlag(value))) return { error: bad(badMsg.type) };
+  const patch: Partial<Record<K, boolean>> = {};
+  for (const key of keys) if (body?.[key] !== undefined) patch[key] = body[key] as boolean;
+  return { patch };
+};
+const runOptionalAction = async (fn: (() => Promise<string | undefined>) | undefined, missing: string): Promise<JsonResult> => {
+  if (!fn) return { status: 404, body: { error: missing } };
+  const refused = await fn();
+  return refused ? bad(refused) : ok();
+};
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
 const MEMORY_STATUS: Record<MemoryErrorCode, number> = { invalidQuery: 400, invalidRef: 400, invalidCursor: 400, notFound: 404, outOfScope: 403, cursorExpired: 409, sourceChanged: 409, scopeChanged: 409, readFailed: 500 };
@@ -304,24 +318,19 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/modules': {
       if (!actions.setModules) return { status: 404, body: { error: '当前版本未启用外部渠道模块' } };
-      const { listen, wechat, qq, telegram, computer, desktop, foreground, inbox, cottage } = body ?? {};
-      if (!optionalFlag(listen) || !optionalFlag(wechat) || !optionalFlag(qq) || !optionalFlag(telegram) || !optionalFlag(computer) || !optionalFlag(desktop) || !optionalFlag(foreground) || !optionalFlag(inbox) || !optionalFlag(cottage)) return bad('模块开关必须是 true 或 false');
-      if ([listen, wechat, qq, telegram, computer, desktop, foreground, inbox, cottage].every(flag => flag === undefined)) return bad('nothing to change');
-      const refused = await actions.setModules({ ...(listen === undefined ? {} : { listen }), ...(wechat === undefined ? {} : { wechat }), ...(qq === undefined ? {} : { qq }), ...(telegram === undefined ? {} : { telegram }), ...(computer === undefined ? {} : { computer }), ...(desktop === undefined ? {} : { desktop }), ...(foreground === undefined ? {} : { foreground }), ...(inbox === undefined ? {} : { inbox }), ...(cottage === undefined ? {} : { cottage }) });
+      const patch: Partial<Record<typeof MODULE_FLAGS[number], boolean>> = {};
+      for (const flag of MODULE_FLAGS) {
+        const value = body?.[flag];
+        if (!optionalFlag(value)) return bad('模块开关必须是 true 或 false');
+        if (value !== undefined) patch[flag] = value;
+      }
+      if (!Object.keys(patch).length) return bad('nothing to change');
+      const refused = await actions.setModules(patch);
       return typeof refused === 'string' ? bad(refused) : ok({ ok: true, ...refused });
     }
-    case '/console/computer/open': {
-      if (!actions.showComputer) return { status: 404, body: { error: '浏览器模块未启用' } };
-      const refused = await actions.showComputer(); return refused ? bad(refused) : ok();
-    }
-    case '/console/room/install': {
-      if (!actions.installRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
-      const refused = await actions.installRoom(); return refused ? bad(refused) : ok();
-    }
-    case '/console/room/uninstall': {
-      if (!actions.uninstallRoom) return { status: 404, body: { error: '小屋扩展未启用' } };
-      const refused = await actions.uninstallRoom(); return refused ? bad(refused) : ok();
-    }
+    case '/console/computer/open': return runOptionalAction(actions.showComputer, '浏览器模块未启用');
+    case '/console/room/install': return runOptionalAction(actions.installRoom, '小屋扩展未启用');
+    case '/console/room/uninstall': return runOptionalAction(actions.uninstallRoom, '小屋扩展未启用');
     case '/console/cottage/weather': {
       if (!actions.setCottageWeather) return { status: 404, body: { error: '小屋扩展未启用' } };
       const weather = body?.weather;
@@ -335,24 +344,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     }
     case '/console/appearance': {
       if (!actions.setHeaderEntries) return { status: 404, body: { error: 'not found' } };
-      const keys = Object.keys(body ?? {});
-      if (!keys.length || keys.some(key => key !== 'cottage' && key !== 'memory')) return bad('appearance 只能设置 cottage 或 memory');
-      const { cottage, memory } = body ?? {};
-      if (!optionalFlag(cottage) || !optionalFlag(memory)) return bad('入口显示开关必须是 true 或 false');
-      const patch = { ...(cottage === undefined ? {} : { cottage }), ...(memory === undefined ? {} : { memory }) };
-      return ok(actions.setHeaderEntries(patch));
+      const { patch, error } = pickBooleanPatch(body, ['cottage', 'memory'], { keys: 'appearance 只能设置 cottage 或 memory', type: '入口显示开关必须是 true 或 false' });
+      return error ?? ok(actions.setHeaderEntries(patch!));
     }
     case '/console/telemetry': {
       if (!actions.setTelemetry) return { status: 404, body: { error: 'not found' } };
-      const keys = Object.keys(body ?? {});
-      if (!keys.length || keys.some(key => key !== 'enabled' && key !== 'noticeDismissed' && key !== 'resetId')) return bad('telemetry 只能设置 enabled、noticeDismissed 或 resetId');
-      const { enabled, noticeDismissed, resetId } = body ?? {};
-      if (!optionalFlag(enabled) || !optionalFlag(noticeDismissed) || !optionalFlag(resetId)) return bad('telemetry 开关必须是 true 或 false');
-      return ok(actions.setTelemetry({
-        ...(enabled === undefined ? {} : { enabled }),
-        ...(noticeDismissed === undefined ? {} : { noticeDismissed }),
-        ...(resetId === undefined ? {} : { resetId }),
-      }));
+      const { patch, error } = pickBooleanPatch(body, ['enabled', 'noticeDismissed', 'resetId'], { keys: 'telemetry 只能设置 enabled、noticeDismissed 或 resetId', type: 'telemetry 开关必须是 true 或 false' });
+      return error ?? ok(actions.setTelemetry(patch!));
     }
     case '/console/archive-scope': {
       if (!validArchiveScope(body?.scope)) return bad('scope must be home or workspace');

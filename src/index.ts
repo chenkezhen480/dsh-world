@@ -595,42 +595,49 @@ export function apply(ctx: Context, config: Config): void {
             const mutatesDesktop = patch.desktop !== undefined || patch.foreground !== undefined;
             const myDesktopSeq = mutatesDesktop ? ++desktopMutationSeq : desktopMutationSeq;
             power.setModules(patch);
-            if (patch.listen === false) senses.stop();
-            if (patch.listen === true && life) { await senses.start(); core.invalidateConsole(); if (!senses.status().running) return '听歌依赖未就绪，请查看健康状态'; }
             let activeFault: { slot: string; label: string } = { slot: 'modules', label: '模块' };
+            const toggleOne = async (
+              flag: boolean | undefined,
+              slot: string,
+              label: string,
+              start: (cur: LifeRuntime) => Promise<void> | void,
+              stop: () => Promise<void> | void,
+              isRunning: () => boolean,
+              fail?: string,
+              clearSlot = false,
+            ): Promise<string | undefined> => {
+              if (flag === undefined) return undefined;
+              activeFault = { slot, label };
+              if (flag === false) await stop();
+              else if (life) await start(life);
+              if (clearSlot) faults.clear(slot);
+              return flag && life && fail && !isRunning() ? fail : undefined;
+            };
+            const listenErr = await toggleOne(patch.listen, 'listen-song', '听歌模块', () => senses.start(), () => senses.stop(), () => senses.status().running, '听歌依赖未就绪，请查看健康状态');
+            if (patch.listen === true && life) core.invalidateConsole();
+            if (listenErr) return listenErr;
             try {
-              if (patch.inbox !== undefined) { activeFault = { slot: 'inbox-module', label: '信箱模块' }; reconcileInbox(); if (patch.inbox && life && !inbox) return '信箱没能启动，请查看健康状态'; }
-              if (patch.wechat === false) { activeFault = { slot: 'wechat', label: '微信模块' }; await stopWechat(); faults.clear('wechat'); }
-              if (patch.wechat === true && life) { activeFault = { slot: 'wechat', label: '微信模块' }; await startWechat(life); faults.clear('wechat'); }
+              const err = await toggleOne(patch.inbox, 'inbox-module', '信箱模块', () => reconcileInbox(), () => reconcileInbox(), () => inbox !== undefined, '信箱没能启动，请查看健康状态')
+                ?? await toggleOne(patch.wechat, 'wechat', '微信模块', startWechat, stopWechat, () => wechat !== undefined, undefined, true);
+              if (err) return err;
               if (patch.computer !== undefined || patch.desktop !== undefined) {
                 activeFault = { slot: 'computer-module', label: '电脑模块' };
                 reconcileComputer();
-                if (patch.computer === true && life && (!computer || !computer.browserOn())) return '我的浏览器模块没能启动，请查看健康状态';
-                if (patch.desktop === true && life && (!computer || !computer.desktopOn())) return '我用电脑没能打开，请查看健康状态';
+                if (patch.computer === true && life && !computer?.browserOn()) return '我的浏览器模块没能启动，请查看健康状态';
+                if (patch.desktop === true && life && !computer?.desktopOn()) return '我用电脑没能打开，请查看健康状态';
               }
-              if (patch.cottage === false) { activeFault = { slot: 'cottage-module', label: '小屋模块' }; stopCottage(); }
-              if (patch.cottage === true && life) { activeFault = { slot: 'cottage-module', label: '小屋模块' }; await startCottage(); }
-              if (patch.cottage === true && life && !cottage) return '我的小屋没能打开，请查看健康状态';
+              const cottageErr = await toggleOne(patch.cottage, 'cottage-module', '小屋模块', () => startCottage(), stopCottage, () => cottage !== undefined, '我的小屋没能打开，请查看健康状态');
+              if (cottageErr) return cottageErr;
               if (patch.foreground !== undefined) {
                 activeFault = { slot: 'computer-module', label: '前台模式' };
-                if (!life || !computer) {
-                  if (patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); }
-                  return !life ? '请先启动世界生活线' : '先打开「我用电脑」';
-                }
+                const rollbackDesktop = () => { if (patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); } };
+                if (!life || !computer) { rollbackDesktop(); return !life ? '请先启动世界生活线' : '先打开「我用电脑」'; }
                 const refused = await computer.setForeground(patch.foreground);
-                if (refused) {
-                  if (patch.foreground === true && patch.desktop === true && !previousDesktop && desktopMutationSeq === myDesktopSeq) {
-                    power.setModules({ desktop: false }); reconcileComputer();
-                  }
-                  return refused;
-                }
+                if (refused) { if (patch.foreground === true) rollbackDesktop(); return refused; }
               }
-              if (patch.qq === false) { activeFault = { slot: 'qq', label: 'QQ 模块' }; stopQqNative(); }
-              if (patch.qq === true && life) { activeFault = { slot: 'qq', label: 'QQ 模块' }; await startQqNative(life); }
-              if (patch.qq === true && life && !qqNative) return 'QQ 模块没能启动，请查看健康状态';
-              if (patch.telegram === false) { activeFault = { slot: 'telegram', label: 'Telegram 模块' }; stopTelegram(); }
-              if (patch.telegram === true && life) { activeFault = { slot: 'telegram', label: 'Telegram 模块' }; await startTelegram(life); }
-              if (patch.telegram === true && life && !telegram) return 'Telegram 模块没能启动，请查看健康状态';
+              const channelErr = await toggleOne(patch.qq, 'qq', 'QQ 模块', startQqNative, stopQqNative, () => qqNative !== undefined, 'QQ 模块没能启动，请查看健康状态')
+                ?? await toggleOne(patch.telegram, 'telegram', 'Telegram 模块', startTelegram, stopTelegram, () => telegram !== undefined, 'Telegram 模块没能启动，请查看健康状态');
+              if (channelErr) return channelErr;
             } catch (error) {
               faults.set(activeFault.slot, `${activeFault.label}没能切换：${errorText(error)}`);
               lifeCtx.logger.error(error);
