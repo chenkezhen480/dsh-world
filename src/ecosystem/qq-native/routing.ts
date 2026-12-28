@@ -1,9 +1,8 @@
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { usesChannelHome, type ChannelBindHomeSession } from '../shared/routing.ts';
 
-export function usesQqHome(identity: SpeakerIdentity, mode: 'owner' | 'all' | 'none' | '', ownerQQ: string): boolean {
-  if (identity.channel !== 'qq' || mode === 'none') return false;
-  if (mode === 'all') return true;
-  return identity.conversationType === 'private' && ownerQQ !== '' && identity.speakerId === `qq:${ownerQQ}`;
+export function usesQqHome(identity: SpeakerIdentity, mode: ChannelBindHomeSession, ownerQQ: string): boolean {
+  return usesChannelHome('qq', identity, mode, ownerQQ);
 }
 
 export interface QqQuotedMessage {

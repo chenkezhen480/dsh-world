@@ -44,6 +44,7 @@ import type { TelegramModule } from './ecosystem/telegram/module.ts';
 import { telegramRoute } from './ecosystem/telegram/route.ts';
 import { WORLD_CHANNELS } from './channels.ts';
 import { createSenses } from './senses/index.ts';
+import { sharedChannelConfigFields } from './ecosystem/shared/routing.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
 
@@ -70,17 +71,14 @@ export const Config = z.object({
     allowPrivate: z.array(z.string()).default([]),
     ownerQQ: z.string().default(''),
     allowGroups: z.array(z.string()).default([]),
-    autoReply: z.boolean().default(true),
+    ...sharedChannelConfigFields({
+      forwardOwn: '她自己时间那一轮说的话要不要推到 ownerQQ',
+      bindHomeAll: 'QQ 群和私聊都用我的家会话',
+      bindHomeNone: 'QQ 群和私聊各自用独立会话',
+    }),
     ownerAlwaysReply: z.boolean().default(false).description('群里主人（ownerQQ）说话时不用 @ 也必接'),
     splitSentences: z.boolean().default(false).description('QQ 回复按句末标点拆成多条短消息发送（上限 12 条）'),
-    contextMessages: z.number().default(6),
-    batchQuietMs: z.number().default(10_000),
     replyTimeoutMs: z.number().default(10 * 60_000).description('QQ 单轮回复超时时间（毫秒，1–60 分钟，默认 10 分钟）'),
-    groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
-    groupTriggers: z.dict(z.union([z.const('mention').description('只接被叫到的'), z.const('all').description('每句都接')])).default({}),
-    groupKeywords: z.array(z.string()).default([]),
-    mutedUntil: z.string().default(''),
-    bindHomeSession: z.union([z.const('owner').description('只有主人私聊用我的家会话'), z.const('all').description('QQ 群和私聊都用我的家会话'), z.const('none').description('QQ 群和私聊各自用独立会话'), z.const('')]).default('owner'),
     bridge: z.object({
       port: z.number().default(0),
       token: z.string().default(''),

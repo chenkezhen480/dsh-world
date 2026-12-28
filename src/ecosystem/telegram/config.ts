@@ -8,9 +8,10 @@ import z from '@deepseek-ai/schemastery';
 import type { WorldConfig } from 'dsh-world-core/internal/types';
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { normalizeTelegramId } from './directory.ts';
+import { sharedChannelConfigFields, usesChannelHome, type ChannelBindHomeSession, type ChannelGroupTrigger } from '../shared/routing.ts';
 
-export type TelegramGroupTrigger = 'mention' | 'all';
-export type TelegramBindHomeSession = 'owner' | 'all' | 'none' | '';
+export type TelegramGroupTrigger = ChannelGroupTrigger;
+export type TelegramBindHomeSession = ChannelBindHomeSession;
 
 /** Zod fills every default, so the module always reads this complete shape. */
 export interface TelegramConfig {
@@ -36,15 +37,11 @@ export const telegramConfigSchema = z.object({
   allowUsers: z.array(z.string()).default([]).description('允许私聊她的 Telegram 用户 id（空名单 = 谁都不收）'),
   ownerTelegramId: z.string().default('').description('她的伙伴自己的 Telegram 用户 id（partnerAccounts / 主动推送）'),
   allowGroups: z.array(z.string()).default([]).description('允许的群 / 超级群 / 频道 id（空名单 = 谁都不收）'),
-  autoReply: z.boolean().default(true),
-  forwardOwn: z.boolean().default(true).description('她自己时间那一轮说的话要不要推到 ownerTelegramId'),
-  contextMessages: z.number().default(6).description('群聊里随每条消息带上的前几条聊天记录'),
-  batchQuietMs: z.number().default(10_000).description('同一会话这几毫秒内说的话攒成一条再问她'),
-  groupTrigger: z.union([z.const('mention').description('只接被叫到的（被 @ / 被引用我的话 / 命中关键词）'), z.const('all').description('每句都接')]).default('mention'),
-  groupTriggers: z.dict(z.union([z.const('mention').description('只接被叫到的'), z.const('all').description('每句都接')])).default({}),
-  groupKeywords: z.array(z.string()).default([]),
-  mutedUntil: z.string().default(''),
-  bindHomeSession: z.union([z.const('owner').description('只有主人私聊用我的家会话'), z.const('all').description('群和私聊都用我的家会话'), z.const('none').description('各自用独立会话'), z.const('')]).default('owner'),
+  ...sharedChannelConfigFields({
+    forwardOwn: '她自己时间那一轮说的话要不要推到 ownerTelegramId',
+    contextMessages: '群聊里随每条消息带上的前几条聊天记录',
+    batchQuietMs: '同一会话这几毫秒内说的话攒成一条再问她',
+  }),
 }).description('Telegram 通道：getUpdates 长轮询，不经过 @xmanrui/dsh-im');
 
 /** The zod defaults, applied again for tests and for a config read before zod ran. */
@@ -70,8 +67,5 @@ export function resolveTelegramConfig(raw: NonNullable<WorldConfig['telegram']> 
 
 /** Whether a Telegram identity shares her home session (same rule as QQ's usesQqHome). */
 export function usesTelegramHome(identity: SpeakerIdentity, mode: TelegramBindHomeSession, ownerTelegramId: string): boolean {
-  if (identity.channel !== 'telegram' || mode === 'none') return false;
-  if (mode === 'all') return true;
-  const owner = normalizeTelegramId(ownerTelegramId);
-  return owner !== '' && identity.conversationType === 'private' && identity.speakerId === `telegram:${owner}`;
+  return usesChannelHome('telegram', identity, mode, normalizeTelegramId(ownerTelegramId));
 }

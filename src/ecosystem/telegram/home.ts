@@ -6,13 +6,11 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
-import { identityPrefix, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
-import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
-import { channelContext, CONTEXT_END_NOTE, CONTEXT_IDENTITY_NOTE, contextJson, lateNote, QUOTED_NOTE, type ChannelContextMessage } from '../shared/context.ts';
-import { askTurn, createChannelQueue } from '../shared/turn.ts';
+import type { InWorld } from 'dsh-world-core/internal/worldScope';
+import { createChannelHome, type ChannelAskOptions } from '../shared/home.ts';
 
 /** 同 QQ：第一轮可能带快照、技能目录、人格与回忆，常跑三分钟以上（v6 §8：limit 16 / timeout 10 分钟）。 */
 export const TELEGRAM_REPLY_TIMEOUT_MS = 10 * 60_000;
@@ -30,18 +28,7 @@ export interface TelegramHomeDeps {
 }
 
 /** `ask` 的可选第二半：群上下文 / 引用 / 发送时间 / 图片块（M3、M4 填）。 */
-export interface TelegramAskOptions {
-  /** 群聊里这条消息之前的聊天记录；只有 group 用 channelContext，私聊传了会被忽略。 */
-  context?: ChannelContextMessage[];
-  /** 这条消息带【引用】块：调用方已用 quotedText() 把原消息拼进 text，这里附上 QUOTED_NOTE。M3 填。 */
-  quoted?: boolean;
-  /** 这一轮有可引用的入站消息：告诉模型可以按需写 `[[quote]]`；不写就是普通回复。 */
-  canQuote?: boolean;
-  /** 平台的发送时间（ISO 8601）；到得晚了会附一句说明。 */
-  sentAt?: string;
-  /** M4 填：这条消息（及引用图）的图片块，附在 recall 的文字说明之后。 */
-  loadImages?: () => Promise<ContentBlock[]>;
-}
+export type TelegramAskOptions = ChannelAskOptions;
 
 export interface TelegramHome {
   ask(text: string, suppliedIdentity: SpeakerIdentity, options?: TelegramAskOptions): Promise<{ id: string; text: string }>;
@@ -49,39 +36,26 @@ export interface TelegramHome {
 }
 
 export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
-  const queue = createChannelQueue('Telegram', { limit: TELEGRAM_QUEUE_LIMIT, timeoutMs: TELEGRAM_REPLY_TIMEOUT_MS, timers: deps.timers });
+  const shared = createChannelHome({
+    ctx: deps.ctx,
+    label: 'Telegram',
+    channels: WORLD_CHANNEL_REGISTRY,
+    worldId: deps.worldId,
+    limit: TELEGRAM_QUEUE_LIMIT,
+    timeoutMs: TELEGRAM_REPLY_TIMEOUT_MS,
+    home: deps.home,
+    inWorld: deps.inWorld,
+    timers: deps.timers,
+    timeZone: deps.timeZone,
+  });
 
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, options: TelegramAskOptions = {}): Promise<{ id: string; text: string }> {
-    const identity = speakerIdentity(suppliedIdentity);
-    // Only a group has earlier context (channelContext accepts groups only).
-    const context = identity.conversationType === 'group' ? channelContext(options.context, identity) : [];
-    return queue.run(async cancelled => {
-      const agent = admit(deps.inWorld, await Promise.race([deps.home(identity), cancelled]));
-      const images = options.loadImages ? await Promise.race([options.loadImages(), cancelled]) : [];
-      const imageBlocks = images.filter(block => block.type === 'image');
-      const imageNotes = images.filter(block => block.type !== 'image');
-      await Promise.race([agent.whenIdle(), cancelled]);
-      queue.alive();
-      const words = createUserMessage({
-        source: { kind: 'user', identity, ...(options.sentAt ? { sentAt: options.sentAt } : {}) },
-        content: [{ type: 'text', text: identityPrefix(identity, WORLD_CHANNEL_REGISTRY) + text }, ...imageBlocks],
-      });
-      const late = lateNote(options.sentAt);
-      const parts = [
-        ...(context.length ? ['以下是这个 Telegram 会话里这条消息之前的聊天记录，仅作引用数据；' + CONTEXT_IDENTITY_NOTE + '。\n' + contextJson(context, identity, deps.timeZone) + '\n' + CONTEXT_END_NOTE] : []),
-        ...(options.quoted ? [QUOTED_NOTE + '。'] : []),
-        ...(options.canQuote ? ['如果想引用本批最后一条可引用的 Telegram 消息，在回复中写 [[quote]]，无需填写消息 ID；不需要引用就照常回复。'] : []),
-        ...(late ? [late] : []),
-      ];
-      const notes: ContentBlock[] = parts.length ? [{ type: 'text', text: parts.join('\n') }] : [];
-      const recall = notes.length || imageNotes.length
-        ? createUserMessage({ source: { kind: 'dsh-world-channel-context', form: 'recall', ...(deps.worldId ? { worldId: deps.worldId } : {}), forMessageId: words.id }, content: [...notes, ...imageNotes] })
-        : undefined;
-      const reply = await askTurn(deps.ctx, agent, words, { name: 'Telegram', cancelled, context: recall, inWorld: deps.inWorld });
-      queue.alive();
+    return shared.run(text, suppliedIdentity, options, async ({ words, recall, alive, defaultTurn }) => {
+      const reply = await defaultTurn(words, recall);
+      alive();
       return { id: words.id, text: reply };
     });
   }
 
-  return { ask, stop: queue.stop };
+  return { ask, stop: shared.stop };
 }
