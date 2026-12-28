@@ -59,7 +59,7 @@ function lineFor(api: ReturnType<typeof createTelegramApi>, state: TelegramState
   });
 }
 
-test('M3 群：白名单内的 @mention 用 group identity 走 reply → 发回原群（首条引用、身份齐）', async t => {
+test('M3 群：白名单内的 @mention 用 group identity 走 reply → 发回原群（默认不引用、身份齐）', async t => {
   const { fake, state, api } = await wire(t);
   const calls: TelegramTextLineReplyInput[] = [];
   const line = lineFor(api, state, { allowUsers: ['42'], allowGroups: [String(GROUP)] }, calls, '收到');
@@ -89,7 +89,7 @@ test('M3 群：白名单内的 @mention 用 group identity 走 reply → 发回�
   assert.equal(sends.length, 1);
   assert.equal(sends[0]!.params.chat_id, GROUP);
   assert.equal(sends[0]!.params.text, '收到');
-  assert.deepEqual(sends[0]!.params.reply_parameters, { message_id: 51, allow_sending_without_reply: true });
+  assert.equal('reply_parameters' in sends[0]!.params, false);
   assert.equal(state.data.counters.received, 1);
   assert.deepEqual(fake.requestsFor('getUpdates')[0]!.params.allowed_updates, ['message', 'channel_post']);
 });
@@ -163,10 +163,10 @@ test('M3 每群覆盖：config.groupTriggers 与 state.override 都生效（over
   assert.equal(ignored.ignored, 1);
 });
 
-test('M3 thread：message_thread_id 原样带回（两条气泡都带）', async t => {
+test('M3 thread：message_thread_id 原样带回；[[quote]] 只让第一条气泡引用，第二条不带', async t => {
   const { fake, state, api } = await wire(t);
   const calls: TelegramTextLineReplyInput[] = [];
-  const line = lineFor(api, state, { allowGroups: [String(GROUP)] }, calls, '第一段\n\n第二段');
+  const line = lineFor(api, state, { allowGroups: [String(GROUP)] }, calls, '[[quote]]第一段\n\n第二段');
 
   fake.pushUpdate(groupUpdate(500, 81, {
     message_thread_id: 77, is_topic_message: true,
@@ -180,7 +180,9 @@ test('M3 thread：message_thread_id 原样带回（两条气泡都带）', async
   assert.equal(sends.length, 2);
   assert.equal(sends[0]!.params.message_thread_id, 77);
   assert.equal(sends[1]!.params.message_thread_id, 77);
+  assert.equal(sends[0]!.params.text, '第一段');
   assert.deepEqual(sends[0]!.params.reply_parameters, { message_id: 81, allow_sending_without_reply: true });
+  assert.equal(sends[1]!.params.text, '第二段');
   assert.equal('reply_parameters' in sends[1]!.params, false);
 });
 
