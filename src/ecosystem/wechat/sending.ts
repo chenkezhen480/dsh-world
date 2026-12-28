@@ -4,7 +4,7 @@ import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-ses
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { conversationRecordId } from 'dsh-world-core/internal/archive';
-import { replyingToWechat } from 'dsh-world-core/internal/life/partner';
+import { replyingToChannel } from 'dsh-world-core/internal/life/partner';
 import { channelOutgoingMessage } from 'dsh-world-core/internal/channelDelivery';
 import { chatLabel, speakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
@@ -217,7 +217,7 @@ export function createWechatSending(deps: { ctx: Context; file: string; worldId:
     const last = messages.at(-1)!;
     const preview = last.type === 'text' ? last.text : last.type === 'image' ? '【图片】' : '【表情】';
     // A private chat she is not already answering here went out of her own accord: her contact records it.
-    if (identity.conversationType === 'private' && !replyingToWechat(agent.session, chatId)) deps.queuedMessage?.(id, chatId, preview);
+    if (identity.conversationType === 'private' && !replyingToChannel(agent.session, 'wechat', chatId)) deps.queuedMessage?.(id, chatId, preview);
     const note = deps.isOffline?.() ? '微信离线，已保存到发送队列，等待重连后发送' : '已排队，由适配器发送';
     return JSON.stringify({ id, status: 'queued', total: messages.length, note: note + '。没发出或结果不明时会另行通知，先别重发。' });
   }

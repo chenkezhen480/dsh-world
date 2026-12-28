@@ -277,14 +277,14 @@ export function apply(ctx: Context, config: Config): void {
           ...recorder,
           queuedMessage(id, chatId, text) {
             if (core.life() !== current || chatId !== power.wechatPartner()) return;
-            current.contact?.queuedWechat(id, text, Date.now());
+            current.contact?.queueOutgoing('wechat', id, text, Date.now());
           },
           partnerMessage(identity, text, sentAt) {
             if (core.life() === current) current.contact?.receive(identity, text, sentAt === undefined ? Date.now() : Date.parse(sentAt));
           },
           async receipt(receipt) {
             await recorder.receipt(receipt);
-            if (core.life() === current) current.contact?.wechatReceipt(receipt.id, receipt.status, Date.now());
+            if (core.life() === current) current.contact?.outgoingReceipt(receipt.id, receipt.status, Date.now());
           },
         });
         wechat.start();

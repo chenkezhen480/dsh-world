@@ -101,8 +101,8 @@ test('timing decisions start from the archived private line, so migration never 
   assert.deepEqual(contacts.latest(9_000), { at: 5_000, text: '归档里的私聊', channel: '微信' });
   assert.deepEqual(contacts.latest(4_500), { at: 4_000, text: '晚到的旧话', channel: '微信' }, 'the time bound still holds');
 
-  contacts.queuedWechat('late', '我早就想说的', 4_500);
-  contacts.wechatReceipt('late', 'sent', 4_600);
+  contacts.queueOutgoing('wechat', 'late', '我早就想说的', 4_500);
+  contacts.outgoingReceipt('late', 'sent', 4_600);
   assert.equal(progress.unansweredPings, 2, 'a receipt that began before the archived line is a reply, not new outreach');
   contacts.sent('微信', '新的一句话', 6_000);
   assert.equal(progress.unansweredPings, 3, 'a genuinely newer send still counts');
@@ -260,26 +260,38 @@ test('the home only observes final direct replies and unprompted alarm speech', 
   assert.deepEqual(replies, [undefined, { text: '知道了', proactive: false }, { text: '知道了', proactive: true }, { text: '知道了', proactive: false }]);
 });
 
-test('only a confirmed WeChat receipt counts as outreach', () => {
+test('only a confirmed async outgoing receipt counts as outreach, including legacy queuedWechat entries', () => {
   const progress: PartnerProgress = {};
-  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set() });
+  const channels = { has: (id: string) => id === 'wechat', label: (id: string) => id === 'wechat' ? '微信' : id };
+  const contacts = createPartnerContact({ progress, timeZone: 'UTC', accounts: () => new Set(), channels: channels as never });
   contacts.receive(undefined, '你好', 1_000);
-  contacts.queuedWechat('one', '第一条', 2_000);
-  contacts.wechatReceipt('unrelated', 'sent', 2_500);
+  contacts.queueOutgoing('wechat', 'one', '第一条', 2_000);
+  contacts.outgoingReceipt('unrelated', 'sent', 2_500);
   assert.equal(progress.unansweredPings, 0);
-  contacts.wechatReceipt('one', 'uncertain', 2_500);
+  contacts.outgoingReceipt('one', 'uncertain', 2_500);
   assert.equal(progress.unansweredPings, 0);
-  contacts.queuedWechat('two', '第二条', 3_000);
-  contacts.wechatReceipt('two', 'sent', 4_000);
-  contacts.wechatReceipt('two', 'sent', 4_200);
+  contacts.queueOutgoing('wechat', 'two', '第二条', 3_000);
+  contacts.outgoingReceipt('two', 'sent', 4_000);
+  contacts.outgoingReceipt('two', 'sent', 4_200);
   assert.equal(progress.unansweredPings, 1);
+  assert.equal(contacts.lastChannel(4_500), '微信');
   assert.equal(contacts.fact('小伙伴', 4_500), undefined);
   assert.match(contacts.fact('小伙伴', 4_000 + 30 * 60_000)!, /前面发的话还没回音/);
-  contacts.queuedWechat('three', '已经有新回话了', 4_600);
+  contacts.queueOutgoing('wechat', 'three', '已经有新回话了', 4_600);
   contacts.receive(undefined, '回来了', 4_700);
-  contacts.wechatReceipt('three', 'sent', 4_800);
+  contacts.outgoingReceipt('three', 'sent', 4_800);
   assert.equal(progress.unansweredPings, 0);
   assert.equal(contacts.fact('小伙伴', 4_900), undefined);
+
+  // Legacy queuedWechat numeric timestamp still resolves cleanly across upgrade.
+  const legacyProgress: PartnerProgress = {
+    partnerContact: { version: 2, incoming: {}, queuedWechat: { legacy: 5_000 } },
+    unansweredPings: 0,
+  };
+  const legacy = createPartnerContact({ progress: legacyProgress, timeZone: 'UTC', accounts: () => new Set(), channels: channels as never });
+  legacy.outgoingReceipt('legacy', 'sent', 6_000);
+  assert.equal(legacyProgress.unansweredPings, 1);
+  assert.equal(legacy.lastChannel(6_500), '微信');
 });
 
 test('the wake fact uses genuine, recent room gestures and leaving invalidates an older gesture', () => {

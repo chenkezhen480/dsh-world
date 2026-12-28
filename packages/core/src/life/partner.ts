@@ -15,6 +15,9 @@ interface PartnerState {
   version?: number;
   incoming: Record<string, PartnerWords>;
   outgoing?: PartnerWords;
+  /** New generic async outgoing queue keyed by delivery id. */
+  queuedOutgoing?: Record<string, PartnerWords>;
+  /** Legacy WeChat-only queue kept read-compatible for in-flight receipts across upgrades. */
   queuedWechat?: Record<string, number | PartnerWords>;
 }
 export interface PartnerProgress { partnerContact?: PartnerState; unansweredPings?: number }
@@ -88,11 +91,11 @@ function* latestTurnEvents(session: Session) {
   }
 }
 
-export function replyingToWechat(session: Session, chatId: string): boolean {
+export function replyingToChannel(session: Session, channelId: string, chatId: string): boolean {
   for (const event of latestTurnEvents(session)) {
     if (event.type !== 'user/message' || !isAppendSurfaceEvent(event) || event.data.source.kind !== 'user') continue;
     const { identity } = event.data.source as { identity?: SpeakerIdentity };
-    return identity?.channel === 'wechat' && identity.conversationType === 'private' && identity.conversationId === chatId;
+    return identity?.channel === channelId && identity.conversationType === 'private' && identity.conversationId === chatId;
   }
   return false;
 }
@@ -220,21 +223,37 @@ export function createPartnerContact(deps: {
     sent(channel: PartnerChannel, text: string, at: number, proactive = true): void {
       if (proactive) sent({ at, text: excerpt(text), channel });
     },
-    queuedWechat(id: string, text: string, at: number): void {
-      const queuedWechat = { ...state.queuedWechat, [id]: { text: excerpt(text), at, channel: '微信' as const } };
-      save({ ...state, queuedWechat });
+    queueOutgoing(channelId: string, id: string, text: string, at: number): void {
+      const channel = partnerChannel(channelId, deps.channels);
+      const queuedOutgoing = { ...state.queuedOutgoing, [id]: { text: excerpt(text), at, channel } };
+      save({ ...state, queuedOutgoing });
     },
-    wechatReceipt(id: string, status: string, at: number): void {
-      if (!Object.hasOwn(state.queuedWechat ?? {}, id)) return;
-      const queuedWechat = { ...state.queuedWechat };
-      const pending = queuedWechat[id]!;
-      delete queuedWechat[id];
-      const next = { ...state, queuedWechat };
-      if (status === 'sent') {
-        const queued = typeof pending === 'number' ? { at: pending, text: '', channel: '微信' as const } : pending;
-        sent({ ...queued, at }, next, queued.at);
+    outgoingReceipt(id: string, status: string, at: number): void {
+      let pending: number | PartnerWords | undefined;
+      let next: PartnerState;
+      let fallbackChannel: PartnerChannel | undefined;
+      if (Object.hasOwn(state.queuedOutgoing ?? {}, id)) {
+        const queuedOutgoing = { ...state.queuedOutgoing };
+        pending = queuedOutgoing[id]!;
+        delete queuedOutgoing[id];
+        next = Object.keys(queuedOutgoing).length ? { ...state, queuedOutgoing } : (() => { const { queuedOutgoing: _old, ...rest } = state; return rest; })();
+      } else if (Object.hasOwn(state.queuedWechat ?? {}, id)) {
+        const queuedWechat = { ...state.queuedWechat };
+        pending = queuedWechat[id]!;
+        delete queuedWechat[id];
+        fallbackChannel = partnerChannel('wechat', deps.channels);
+        next = Object.keys(queuedWechat).length ? { ...state, queuedWechat } : (() => { const { queuedWechat: _old, ...rest } = state; return rest; })();
+      } else {
+        return;
       }
-      else save(next);
+      if (status === 'sent') {
+        const queued = typeof pending === 'number'
+          ? { at: pending, text: '', ...(fallbackChannel ? { channel: fallbackChannel } : {}) }
+          : { ...pending, ...(pending.channel ? {} : fallbackChannel ? { channel: fallbackChannel } : {}) };
+        sent({ ...queued, at }, next, queued.at);
+      } else {
+        save(next);
+      }
     },
     fact(partner: string, now: number, archived?: PartnerWords, roomActive = false): string | undefined {
       const words = latest(now, archived);
@@ -263,5 +282,6 @@ function isPartnerState(value: unknown): value is PartnerState {
   return object(value) && (value.version === undefined || typeof value.version === 'number' && Number.isFinite(value.version))
     && object(value.incoming) && Object.values(value.incoming).every(words)
     && (value.outgoing === undefined || words(value.outgoing))
+    && (value.queuedOutgoing === undefined || object(value.queuedOutgoing) && Object.values(value.queuedOutgoing).every(words))
     && (value.queuedWechat === undefined || object(value.queuedWechat) && Object.values(value.queuedWechat).every(item => typeof item === 'number' && Number.isFinite(item) || words(item)));
 }
