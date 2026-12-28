@@ -114,7 +114,6 @@ export interface ConsoleActions {
   setBridge?(port: number): Promise<unknown>;
   bridgeLine?(): string;
 }
-const COTTAGE_WEATHERS = new Set(['sunny', 'cloudy', 'rain']);
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
 const optionalFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
 export interface ConsoleRequest { method: string; url: string; write: boolean; body?: Record<string, unknown> | undefined }
@@ -326,7 +325,7 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/cottage/weather': {
       if (!actions.setCottageWeather) return { status: 404, body: { error: '小屋扩展未启用' } };
       const weather = body?.weather;
-      if (typeof weather !== 'string' || !COTTAGE_WEATHERS.has(weather)) return bad(`weather 只能是 ${[...COTTAGE_WEATHERS].join('、')}`);
+      if (typeof weather !== 'string' || !weather.trim()) return bad('weather 必须是字符串');
       const refused = actions.setCottageWeather(weather);
       return refused ? bad(refused) : ok();
     }

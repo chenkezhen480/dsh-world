@@ -240,8 +240,7 @@ export interface WorldCoreLifeEnv {
 export interface WorldCoreLifeExtension {
   homeTools?: {
     tools?: () => import('@deepseek-ai/dsh-tools').ToolDefinition[];
-    computer?: (agent?: Agent) => import('@deepseek-ai/dsh-tools').ToolDefinition[];
-    listen?: () => import('@deepseek-ai/dsh-tools').ToolDefinition[];
+    groups?: (agent: Agent) => readonly import('./life/toolRegistry.ts').HomeToolGroup[];
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
@@ -639,8 +638,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
           ...(ext.homeTools ? {
             homeTools: {
               tools: () => ext.homeTools!.tools?.() ?? [],
-              computer: agent => ext.homeTools!.computer?.(agent) ?? [],
-              listen: () => ext.homeTools!.listen?.() ?? [],
+              groups: agent => ext.homeTools!.groups?.(agent) ?? [],
               revision: agent => ext.homeTools!.revision?.(agent) ?? 'off',
             },
           } : {}),

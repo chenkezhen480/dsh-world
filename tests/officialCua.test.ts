@@ -700,7 +700,7 @@ test('browser can be turned off and back on repeatedly while desktop stays activ
     catalog,
     extras: {
       tools: () => [],
-      computer: a => module.tools(a),
+      groups: () => [{ id: 'computer', description: 'Browser, computer, and saved procedures', tools: a => module.tools(a) }],
       revision: a => module.revision(a),
     },
   });

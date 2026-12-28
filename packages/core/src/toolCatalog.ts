@@ -7,13 +7,16 @@ import type { ChannelRegistry } from './channelRegistry.ts';
 import { registerScopedTool } from './worldScope.ts';
 
 const coreLabels = {
-  computer: 'Browser, computer, and saved procedures',
   photos: 'Album photos',
-  listen_song: 'Listen to local music through audio measurements and spectral analysis',
 };
 type GroupName = keyof typeof coreLabels | (string & {});
 type Dispose = () => void;
-interface Group { tools: readonly ToolDefinition[]; allowed(): boolean; close?: Dispose; closeAtTurnEnd?: boolean }
+export interface ToolGroupOptions {
+  description?: string;
+  beforeOpen?(): void;
+  left?: Dispose;
+}
+interface Group { tools: readonly ToolDefinition[]; allowed(): boolean; description?: string; beforeOpen?(): void; close?: Dispose; closeAtTurnEnd?: boolean }
 interface CatalogEntry { groups: Map<GroupName, Group>; directory?: Dispose }
 
 function registerTools(agent: Agent, tools: readonly ToolDefinition[], allowed: () => boolean, left?: Dispose): Dispose {
@@ -37,7 +40,7 @@ function closeGroup(group: Group): void {
 
 export function createToolCatalog(ctx: Context, channels?: ChannelRegistry) {
   const labels: Record<string, string> = { ...coreLabels, ...channels?.toolGroupLabels() };
-  const labelOf = (name: string) => labels[name] ?? name;
+  const labelOf = (name: string, entry?: CatalogEntry) => entry?.groups.get(name)?.description ?? labels[name] ?? name;
   const entries = new WeakMap<Session, CatalogEntry>();
   const openTurns = new WeakSet<Session>();
   ctx.on('agent/disposed', ({ agent }) => {
@@ -71,26 +74,21 @@ export function createToolCatalog(ctx: Context, channels?: ChannelRegistry) {
     const names = [...entry.groups.keys()].sort();
     const tool = defineTool({
       name: 'open_tool_group',
-      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labelOf(name)}`).join('; ')}.`,
+      description: `Open a module's tool group when its tools are not yet available so you can call them on the next step. ${names.map(name => `${name}: ${labelOf(name, entry)}`).join('; ')}.`,
       parameters: { group: { type: 'string', enum: names, required: true } },
       output: { schema: { type: 'string' }, render: (_args, text: string) => [{ type: 'text', text }] },
       execute: async ({ group: name }) => {
         const key = name as GroupName;
         const group = entry.groups.get(key);
         if (!group?.allowed()) throw new Error(`工具目录「${name}」当前不可用`);
-        const registry = agent.ctx.tools;
-        if (key === 'listen_song' && !group.close && 'setRoot' in registry && 'get' in registry && typeof registry.get === 'function') {
-          const lookup = registry.get.bind(registry);
-          const conflict = group.tools.find(tool => lookup(tool.name, agent));
-          if (conflict) throw new Error(`听歌工具 ${conflict.name} 已被注册。若启用了独立 dsh-listen，请将 registerTools 设为 false，保留 World 工具组。`);
-        }
+        if (!group.close) group.beforeOpen?.();
         const alreadyOpen = group.close !== undefined;
         delete group.closeAtTurnEnd;
         group.close ??= registerTools(agent, group.tools, () => group.close !== undefined && group.allowed());
         const available = group.tools.map(tool => tool.name).join('、');
         return alreadyOpen
-          ? `「${labelOf(key)}」目录已开启，可以直接使用：${available}。`
-          : `已打开「${labelOf(key)}」目录。下一步可用：${available}。`;
+          ? `「${labelOf(key, entry)}」目录已开启，可以直接使用：${available}。`
+          : `已打开「${labelOf(key, entry)}」目录。下一步可用：${available}。`;
       },
     });
     entry.directory = registerScopedTool(agent, tool, () => [...entry.groups.values()].some(group => group.allowed()));
@@ -101,11 +99,15 @@ export function createToolCatalog(ctx: Context, channels?: ChannelRegistry) {
       const group = entries.get(session)?.groups.get(name);
       return group?.close !== undefined && group.allowed();
     },
-    offer(agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean): Dispose {
+    offer(agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean, options?: Pick<ToolGroupOptions, 'description' | 'beforeOpen'>): Dispose {
       const entry = entries.get(agent.session) ?? { groups: new Map<GroupName, Group>() };
       entries.set(agent.session, entry);
       if (entry.groups.has(name)) throw new Error(`工具目录重复注册：${name}`);
-      const group: Group = { tools, allowed };
+      const group: Group = {
+        tools, allowed,
+        ...(options?.description ? { description: options.description } : {}),
+        ...(options?.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
+      };
       entry.groups.set(name, group);
       try { advertise(agent, entry); }
       catch (error) { entry.groups.delete(name); advertise(agent, entry); throw error; }
@@ -122,6 +124,7 @@ export function createToolCatalog(ctx: Context, channels?: ChannelRegistry) {
 export type ToolCatalog = ReturnType<typeof createToolCatalog>;
 
 /** A module can also be mounted directly by a host without the world's shared catalog. */
-export function offerToolGroup(catalog: ToolCatalog | undefined, agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean, left?: Dispose): Dispose {
-  return catalog ? catalog.offer(agent, name, tools, allowed) : registerTools(agent, tools, allowed, left);
+export function offerToolGroup(catalog: ToolCatalog | undefined, agent: Agent, name: GroupName, tools: readonly ToolDefinition[], allowed: () => boolean, extra?: Dispose | ToolGroupOptions): Dispose {
+  const options = typeof extra === 'function' ? { left: extra } : extra;
+  return catalog ? catalog.offer(agent, name, tools, allowed, options) : registerTools(agent, tools, allowed, options?.left);
 }

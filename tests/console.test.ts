@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorldSwitch, DEFAULT_COLD_HOURS, DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_TURNS } from 'dsh-world-core/internal/worldSwitch';
+import { isWeather, WEATHERS } from '../src/cottage/life.ts';
 
 const sources: ConsoleSources = {
   snapshot: async () => ({ worldId: 'jingjing' }),
@@ -36,7 +37,11 @@ function fakeActions() {
     setCompactAfterReview: on => { calls.push(`compact-after-review:${on}`); },
     setSchedule: next => { calls.push(`schedule:${JSON.stringify(next)}`); },
     setModules: async modules => { calls.push(`modules:${JSON.stringify(modules)}`); return undefined; },
-    setCottageWeather: weather => { calls.push(`weather:${weather}`); return undefined; },
+    setCottageWeather: weather => {
+      if (!isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}`;
+      calls.push(`weather:${weather}`);
+      return undefined;
+    },
     showComputer: async () => { calls.push('show-computer'); return undefined; },
     installRoom: async () => { calls.push('install-room'); return undefined; },
     uninstallRoom: async () => { calls.push('uninstall-room'); return undefined; },

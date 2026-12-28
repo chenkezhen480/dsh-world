@@ -496,8 +496,27 @@ export function apply(ctx: Context, config: Config): void {
       return {
         homeTools: {
           tools: () => cottage?.tools() ?? [],
-          computer: agent => agent ? computer?.tools(agent) ?? [] : [],
-          listen: () => senses.tools(),
+          groups: () => [
+            {
+              id: 'computer',
+              description: 'Browser, computer, and saved procedures',
+              tools: agent => computer?.tools(agent) ?? [],
+            },
+            {
+              id: 'listen_song',
+              description: 'Listen to local music through audio measurements and spectral analysis',
+              tools: () => senses.tools(),
+              allowed: () => senses.tools().length > 0,
+              beforeOpen(agent, tools) {
+                const registry = agent.ctx.tools;
+                if ('setRoot' in registry && 'get' in registry && typeof registry.get === 'function') {
+                  const lookup = registry.get.bind(registry);
+                  const conflict = tools.find(tool => lookup(tool.name, agent));
+                  if (conflict) throw new Error(`听歌工具 ${conflict.name} 已被注册。若启用了独立 dsh-listen，请将 registerTools 设为 false，保留 World 工具组。`);
+                }
+              },
+            },
+          ],
           revision: agent => `${computer?.revision(agent) ?? 'off'}|${cottage ? 'cottage' : 'off'}|${senses.revision()}`,
         },
         async alarmFacts(now, since) {
@@ -530,7 +549,7 @@ export function apply(ctx: Context, config: Config): void {
             cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined },
             foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true },
           }),
-          room: () => ({ ...room(), ...(cottage ? { life: cottage.view() } : {}) }),
+          room: () => ({ ...room(), weathers: Object.entries(WEATHERS), ...(cottage ? { life: cottage.view() } : {}) }),
           computer: () => computer?.status(),
         },
         extraFaults: () => [

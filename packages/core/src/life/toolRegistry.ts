@@ -9,10 +9,16 @@ type Registration = (() => void)[];
 const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
 const HOME_TOOLS = ['keep_photo', 'list_photos', 'forget_photo'];
 
+export interface HomeToolGroup {
+  id: string;
+  description?: string;
+  tools(agent: Agent): readonly ToolDefinition[];
+  allowed?(agent: Agent): boolean;
+  beforeOpen?(agent: Agent, tools: readonly ToolDefinition[]): void;
+}
 export interface HomeTools {
   tools(agent: Agent): readonly ToolDefinition[];
-  computer?(agent: Agent): readonly ToolDefinition[];
-  listen?(agent: Agent): readonly ToolDefinition[];
+  groups?(agent: Agent): readonly HomeToolGroup[];
   revision(agent?: Agent): string;
 }
 
@@ -68,12 +74,21 @@ export function createToolRegistry(deps: { faults: Faults; logger: { error(...ar
         const revision = isHome ? deps.extras?.revision(agent) : undefined;
         if (revision !== undefined && extras.get(agent)?.revision !== revision) {
           dropExtras(agent);
-          const computer = deps.extras!.computer?.(agent) ?? [];
-          const listen = deps.extras!.listen?.(agent) ?? [];
+          const groups = deps.extras!.groups?.(agent) ?? [];
           const done = register(agent, deps.extras!.tools(agent));
           try {
-            if (computer.length) done.push(offerToolGroup(deps.catalog, agent, 'computer', computer, homeAllowed));
-            if (listen.length) done.push(offerToolGroup(deps.catalog, agent, 'listen_song', listen, () => homeAllowed() && (deps.extras!.listen?.(agent).length ?? 0) > 0));
+            for (const group of groups) {
+              const groupTools = group.tools(agent);
+              if (!groupTools.length) continue;
+              done.push(offerToolGroup(
+                deps.catalog, agent, group.id, groupTools,
+                () => homeAllowed() && (group.allowed?.(agent) ?? true),
+                {
+                  ...(group.description ? { description: group.description } : {}),
+                  ...(group.beforeOpen ? { beforeOpen: () => group.beforeOpen!(agent, groupTools) } : {}),
+                },
+              ));
+            }
           }
           catch (error) { undo(done); throw error; }
           extras.set(agent, { revision, done }); changed = true;
