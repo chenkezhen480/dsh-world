@@ -63,27 +63,10 @@ export function buildIdentityText(names: WorldNames, persona: Persona, selfText 
   return [...parts.join('\n')].slice(0, 2048).join('');
 }
 
-export function formatLifeContext(state: LifeState | undefined, todayYmd: string, timeZone: string): string | undefined {
-  if (!state) return undefined;
-  const parts: string[] = [];
-  if (state.dayPlan?.day === todayYmd && Array.isArray(state.dayPlan.items)) {
-    const delivered = new Set(state.dayPlan.delivered ?? []);
-    for (const item of state.dayPlan.items) {
-      if (delivered.has(item.at)) continue;
-      const note = item.note?.trim();
-      if (!note) continue;
-      const ms = Date.parse(item.at);
-      const hm = Number.isFinite(ms) ? formatLocalTime(new Date(ms), timeZone).slice(11, 16) : '';
-      parts.push(hm ? `${hm} ${note}` : note);
-      if (parts.length >= 4) break;
-    }
-  }
-  const alarmNote = state.alarm?.note?.trim();
-  if (alarmNote && !parts.some(p => p.includes(alarmNote))) {
-    parts.push(`当前闹钟：${alarmNote}`);
-  }
-  if (!parts.length) return undefined;
-  return observationText(parts.join('；'), 180);
+export function formatLifeContext(state: LifeState | undefined, _todayYmd?: string, _timeZone?: string): string | undefined {
+  const alarmNote = state?.alarm?.note?.trim();
+  if (!alarmNote) return undefined;
+  return observationText(`当前闹钟：${alarmNote}`, 180);
 }
 
 const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';

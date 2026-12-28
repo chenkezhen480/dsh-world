@@ -1479,11 +1479,6 @@ function worldConsole(react, worldId, createExtension) {
           h(Card, { title: '家', delay: 60 }, KV([
             ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
             ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-            ['今日安排', life.dayPlan ? (life.dayPlan.items.length ? h('div', { className: 'dw-trail' }, life.dayPlan.items.map(function (item) {
-              return h('div', { key: item.at, style: { opacity: item.status === 'delivered' || item.status === 'skipped' ? 0.55 : 1 } },
-                h('span', { className: 'dw-muted' }, local(item.at, zone) + ' · '),
-                item.note, item.label ? '（' + item.label + '）' : '')
-            })) : h('span', { className: 'dw-muted' }, '今天没有预定安排')) : '—'],
           ]))) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),

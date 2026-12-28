@@ -1280,7 +1280,7 @@ test('Health shows 运行中 for running legacy observeOnly world and VaCfc reje
   assert.match(lastStatus, /请填入/);
 });
 
-test('Overview renders dayPlan under 今日安排 inside Home card instead of a standalone 今日生活安排 card or 最近 row', async () => {
+test('Overview Home card omits removed 今日生活安排 and 今日安排 rows as well as 最近', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
   const react = {
@@ -1315,40 +1315,17 @@ test('Overview renders dayPlan under 今日安排 inside Home card instead of a 
     life: {
       homeSessionId: 'session-12345678', status: 'idle', alarm: null, review: null,
       recentWakes: [{ deliveredAt: '2026-12-16T01:00:00Z', source: 'alarm', lateMs: 0 }],
-      dayPlan: {
-        day: '2026-12-16',
-        items: [
-          { at: '2026-12-16T02:00:00Z', note: '吃午饭', status: 'delivered', label: '准点' },
-          { at: '2026-12-16T06:00:00Z', note: '看书', status: 'pending' },
-        ],
-      },
     },
   };
   const vdom = react.createElement(tested.Overview as never, { snap: baseSnap, refresh: () => {} });
   const overviewText = text(vdom);
-  assert.doesNotMatch(overviewText, /今日生活安排/);
-  assert.match(overviewText, /今日安排/);
-  assert.match(overviewText, /吃午饭（准点）/);
-  assert.match(overviewText, /看书/);
+  assert.doesNotMatch(overviewText, /今日生活安排|今日安排/);
   const cards = flatten(vdom).filter(el => el.type === 'section');
   const homeCard = cards.find(c => text(c).startsWith('家'));
   assert.ok(homeCard, 'Home card exists');
   const homeText = text(homeCard);
-  assert.match(homeText, /今日安排/);
-  assert.match(homeText, /吃午饭（准点）/);
-  assert.doesNotMatch(homeText, /最近|alarm/);
-
-  const emptyPlanText = text(react.createElement(tested.Overview as never, {
-    snap: { ...baseSnap, life: { ...baseSnap.life, dayPlan: { day: '2026-12-16', items: [] } } },
-    refresh: () => {},
-  }));
-  assert.match(emptyPlanText, /今日安排.*今天没有预定安排/);
-
-  const noPlanText = text(react.createElement(tested.Overview as never, {
-    snap: { ...baseSnap, life: { ...baseSnap.life, dayPlan: undefined } },
-    refresh: () => {},
-  }));
-  assert.match(noPlanText, /今日安排—/);
+  assert.match(homeText, /下次回顾/);
+  assert.doesNotMatch(homeText, /今日安排|最近|alarm/);
 });
 
 test('Health displays concrete VA-CfC live coordinates when cfc.state is present', async () => {

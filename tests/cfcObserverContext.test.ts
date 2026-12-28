@@ -93,38 +93,28 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
     assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(clipped), false);
   });
 
-  it('extracts today undelivered dayPlan items and active alarm note within 180 chars', () => {
+  it('extracts active alarm note within 180 chars and ignores legacy dayPlan fields', () => {
     const empty = formatLifeContext({ version: 1 }, '2026-12-25', 'Asia/Shanghai');
     assert.equal(empty, undefined);
 
-    const otherDay = formatLifeContext(
-      {
-        version: 1,
-        dayPlan: {
-          day: '2026-12-24',
-          setAt: '2026-12-24T01:00:00.000Z',
-          items: [{ at: '2026-12-24T07:00:00.000Z', note: '昨天的计划' }],
-          delivered: [],
-        },
-      },
-      '2026-12-25',
-      'Asia/Shanghai',
-    );
-    assert.equal(otherDay, undefined);
-
-    const active = formatLifeContext(
+    const legacyOnly = formatLifeContext(
       {
         version: 1,
         dayPlan: {
           day: '2026-12-25',
           setAt: '2026-12-25T01:00:00.000Z',
-          items: [
-            { at: '2026-12-25T03:20:00.000Z', note: '已完成的配送判断' },
-            { at: '2026-12-25T07:00:00.000Z', note: '去广场看圣诞树星海彩灯' },
-            { at: '2026-12-25T10:30:00.000Z', note: '晚饭跟经鲸吃热的' },
-          ],
-          delivered: ['2026-12-25T03:20:00.000Z'],
+          items: [{ at: '2026-12-25T07:00:00.000Z', note: '旧日程节点' }],
+          delivered: [],
         },
+      } as never,
+      '2026-12-25',
+      'Asia/Shanghai',
+    );
+    assert.equal(legacyOnly, undefined);
+
+    const active = formatLifeContext(
+      {
+        version: 1,
         alarm: {
           at: '2026-12-25T05:57:00.000Z',
           note: '到广场站在树下看一会儿彩灯',
@@ -136,10 +126,7 @@ describe('VA-CfC v4.3 unified observer contract and context builders', () => {
       'Asia/Shanghai',
     );
     assert.ok(active);
-    assert.ok(!active.includes('已完成的配送判断'), 'must skip delivered dayPlan items');
-    assert.ok(active.includes('15:00 去广场看圣诞树星海彩灯'));
-    assert.ok(active.includes('18:30 晚饭跟经鲸吃热的'));
-    assert.ok(active.includes('到广场站在树下看一会儿彩灯'));
+    assert.ok(active.includes('当前闹钟：到广场站在树下看一会儿彩灯'));
     assert.ok([...active].length <= 180);
   });
 
