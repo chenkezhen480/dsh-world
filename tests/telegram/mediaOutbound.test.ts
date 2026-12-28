@@ -191,7 +191,7 @@ test('出站拒发：照片 >10MB / 房间外文件 → 报错、不发送、不
   assert.equal(fake.requestsFor('sendDocument').length, 0);
 });
 
-test('引用图 + home.ask：content blocks 含 image，引用文本与 QUOTED_NOTE 仍在，image 在引用文字之前', async t => {
+test('引用图 + home.ask：当前消息的 image 与引用文字同在 user 气泡，QUOTED_NOTE 仍在上下文', async t => {
   const requests: GenerateOptions[] = [];
   const { ctx, cleanup } = await hostFixture(t, request => { requests.push(request); return textResponse('看到了'); });
   const agent = (await ctx.agents.create({ sessionId: SessionId('tg-m4-quote'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -226,5 +226,10 @@ test('引用图 + home.ask：content blocks 含 image，引用文本与 QUOTED_N
   assert.ok(json.includes(QUOTED_NOTE), 'QUOTED_NOTE 仍在');
   const imageAt = messages.findIndex(message => message.content.some(block => block.type === 'image'));
   const wordsAt = messages.findIndex(message => message.source?.kind === 'user');
-  assert.ok(imageAt >= 0 && imageAt < wordsAt, 'image 在引用文字（user 消息）之前');
+  assert.ok(imageAt >= 0 && imageAt === wordsAt, '当前消息的 image 在 user 消息气泡里（不再拆到 recall 上下文）');
+  const words = messages[wordsAt]!;
+  assert.ok(words.content.findIndex(block => block.type === 'image') > words.content.findIndex(block => block.type === 'text'), '图片块跟在文字块之后');
+  const recall = messages.find(message => message.source?.kind === 'dsh-world-channel-context');
+  assert.ok(recall, 'QUOTED_NOTE 仍在 channel-context 消息里');
+  assert.ok(recall.content.every(block => block.type !== 'image'), '图片不再重复进入 recall 上下文');
 });
