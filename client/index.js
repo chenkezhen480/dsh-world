@@ -2665,6 +2665,7 @@ function createEcosystemConsole(c) {
         h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
           h('a', { className: 'dw-btn', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
           h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
+        h('div', { className: 'dw-muted', style: { marginTop: 8, fontSize: 12, wordBreak: 'break-all' } }, '源码仓库：', h('code', null, PHONE_REPO)),
         h('details', { style: { marginTop: 8 } },
           h('summary', { className: 'dw-muted', style: { cursor: 'pointer' } }, '手动装网页版插件时的配置示例'),
           h('pre', { className: 'dw-preview', style: { marginTop: 8 } }, yaml),
