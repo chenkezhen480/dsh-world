@@ -98,6 +98,7 @@
     "date-holidays": "^3.40.0",
     "dsh-world-core": "0.9.7",
     "js-yaml": "5.5.0",
+    "qrcode-generator": "^2.0.4",
     "ws": "^8.18.0"
   },
   "peerDependencies": {

@@ -24,6 +24,7 @@ import { roomTitle } from 'dsh-world-core/internal/worldPrompt';
 import { validBalconyPort } from 'dsh-world-core/internal/worldSwitch';
 import { createMemoryStarmap, memoryStarmapRoute } from './console/memoryStarmap.ts';
 import { installedRoom, ROOM_PACKAGE, roomRoute, roomStatus } from './console/room.ts';
+import { createPhoneLinkHost, phoneLinkRoute } from './console/phoneLink.ts';
 import { createCottageModule, loadLayout, type CottageModule } from './cottage/index.ts';
 import { isWeather, WEATHERS } from './cottage/life.ts';
 import { createBalcony, type Balcony } from './ecosystem/bridge/balcony.ts';
@@ -181,6 +182,13 @@ export function apply(ctx: Context, config: Config): void {
       const readyRoom = () => roomPackage.installing() ? undefined : findRoom();
       const room = () => roomStatus(readyRoom);
       lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
+      lifeCtx.effect(() => {
+        const phoneLink = createPhoneLinkHost({ profileDir: profileDir() ?? '' });
+        if (!phoneLink.available()) return () => {};
+        phoneLink.boot();
+        const unregister = webServer.register(phoneLinkRoute(prefix, config.allowedHosts, phoneLink));
+        return () => { unregister(); void phoneLink.dispose(); };
+      }, 'dsh-world phone link route');
 
       let bridge: Bridge | undefined;
       let balcony: Balcony | undefined;

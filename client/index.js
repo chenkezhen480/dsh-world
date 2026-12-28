@@ -2574,7 +2574,12 @@ function createEcosystemConsole(c) {
     var PHONE_APK = 'https://www.npmjs.com/package/an-shore-apk'
     function Phone(props) {
       var id = props.worldId || 'default'
+      var base = '/dsh-world/worlds/' + encodeURIComponent(id) + '/phone-link'
       var copyState = useState(''), copyMsg = copyState[0], setCopyMsg = copyState[1]
+      var stState = useState(null), st = stState[0], setSt = stState[1]
+      var plState = useState(null), pairing = plState[0], setPairing = plState[1]
+      var noteState = useState(''), note = noteState[0], setNote = noteState[1]
+      var busyState = useState(''), busy = busyState[0], setBusy = busyState[1]
       var yaml = [
         '- id: dsh-an-shore',
         '  name: dsh-an-shore',
@@ -2592,21 +2597,81 @@ function createEcosystemConsole(c) {
           setCopyMsg('当前环境不支持自动复制，请手动复制下方配置。')
         }
       }
-      return h('div', { className: 'dw-pane' },
-        h(Card, { title: '岸 · 潮生（独立手机端插件）' },
-          h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机浏览器聊天、看小屋、写手账、查看世界状态与 108 景出游。'),
-          h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
-            h('a', { className: 'dw-btn primary', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
-            h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
-          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '安装与接入步骤：'),
-          h('ol', { className: 'dw-steps' },
-            h('li', null, '克隆 ', h('code', null, PHONE_REPO), ' 并运行 ', h('code', null, 'npm pack'), '，把生成的 ', h('code', null, 'dsh-an-shore-*.tgz'), ' 装入当前 DSH profile。'),
-            h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，并在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机口令）后完整重启 DSH。'),
-            h('li', null, '同一局域网下用手机浏览器打开 ', h('code', null, 'http://<电脑局域网IP>:8899/an/<secret>/chat'), '（含口令的地址等同凭证，勿公开或直接暴露公网）。')),
+      function loadStatus() {
+        fetch(base + '/status', { cache: 'no-store' }).then(function (r) { return r.json() }).then(function (j) {
+          setSt(j)
+        }).catch(function (e) { setSt({ ok: false, status: '读不到连接状态：' + ((e && e.message) || e) }) })
+      }
+      function loadPairing() {
+        fetch(base + '/pairing', { cache: 'no-store' }).then(function (r) { return r.json() }).then(function (j) {
+          if (j && j.ok) { setPairing(j); if (j.qrError && j.qrError.length) setNote('二维码生成失败：' + j.qrError + '（可以复制下面的配对码手动配对）') }
+          else setNote((j && j.error) || '配对码还没准备好')
+        }).catch(function (e) { setNote('读不到配对码：' + ((e && e.message) || e)) })
+      }
+      useEffect(function () {
+        setSt(null); setPairing(null); setNote(''); loadStatus(); loadPairing()
+        var timer = setInterval(function () { loadStatus() }, 5000)
+        return function () { clearInterval(timer) }
+      }, [id])
+      function act(path, body, okText) {
+        if (busy) return
+        setBusy(path); setNote('')
+        fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
+          .then(function (r) { return r.json().catch(function () { return {} }).then(function (j) { if (!r.ok && j && !j.error) j.error = 'HTTP ' + r.status; return j }) })
+          .then(function (j) {
+            setBusy('')
+            if (!j || j.ok === false) { setNote((j && j.error) || '操作没有成功'); loadStatus(); return }
+            if (j.payload) setPairing(j)
+            if (j.status && typeof j.status === 'object') setSt(j.status)
+            setNote(okText || '')
+            loadStatus()
+          }).catch(function (e) { setBusy(''); setNote('操作失败：' + ((e && e.message) || e)) })
+      }
+      function copyPairing() {
+        if (!pairing || !pairing.payload) return
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pairing.payload).then(function () { setNote('已复制配对码：手机上点「手动更换电脑地址」粘贴即可。') }, function () { setNote('复制失败，请手动选中下面的配对码复制。') })
+        } else {
+          setNote('当前环境不能自动复制，请手动选中下面的配对码复制。')
+        }
+      }
+      var statusText = st ? (st.status || '') : '正在读连接状态…'
+      var dotColor = st && st.connected ? '#1f9d63' : (st && st.core ? '#d9921e' : '#d04a37')
+      var textStyle = { wordBreak: 'break-word' }
+      var linkCard = h(Card, { title: '手机连接（岸桥 · 扫码配对）' },
+        h('div', { className: 'dw-muted', style: textStyle }, '电脑端的岸桥连接由 World 直接托管，不用再单独运行「岸桥主机.exe」。手机上的「岸 · 潮生」App 扫下面的二维码即可连上这台电脑。'),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: '10px 12px', borderRadius: 12, background: '#f1f6f7', fontWeight: 600 } },
+          h('span', { style: { width: 9, height: 9, borderRadius: '50%', background: dotColor, display: 'inline-block', flex: 'none' } }),
+          h('span', null, statusText)),
+        pairing && pairing.qr
+          ? h('div', { style: { textAlign: 'center', marginTop: 12 } },
+              h('img', { src: pairing.qr, alt: '扫码配对二维码', style: { width: 232, height: 232, maxWidth: '100%', background: '#fff', borderRadius: 16, padding: 10, boxSizing: 'border-box', border: '1px solid #e3ebee' } }),
+              h('div', { className: 'dw-muted', style: { marginTop: 6 } }, '打开手机「岸 · 潮生」→ 扫码配对电脑'),
+              h('div', { className: 'dw-muted', style: { marginTop: 4, fontSize: 12 } }, '网络 ' + (pairing.networkName || '') + ' · 电脑 ' + (pairing.host || '') + ':' + (pairing.port || '') + ' · 手机 ' + (pairing.phoneIp || '')))
+          : h('div', { className: 'dw-muted', style: { marginTop: 12 } }, pairing ? '二维码没有生成出来，可以点「复制配对码」在手机上手动粘贴。' : '正在准备配对码…'),
+        pairing && pairing.payload
+          ? h('details', { style: { marginTop: 10 } },
+              h('summary', { className: 'dw-muted', style: { cursor: 'pointer' } }, '手动配对码（扫不出来时用）'),
+              h('pre', { className: 'dw-preview', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', marginTop: 8, fontSize: 12, maxHeight: 140, overflow: 'auto' } }, pairing.payload))
+          : null,
+        h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10, marginTop: 12 } },
+          h('button', { className: 'dw-btn', type: 'button', disabled: !!busy, onClick: function () { act('/reconnect', {}, '已重启连接核心，等手机重新连上。') } }, busy === '/reconnect' ? '重启中…' : '重连核心'),
+          h('button', { className: 'dw-btn', type: 'button', disabled: !!busy, onClick: copyPairing }, '复制配对码'),
+          h('button', { className: 'dw-btn', type: 'button', disabled: !!busy, onClick: function () { if (typeof confirm === 'function' && !confirm('重新生成配对码会换掉网络口令，之前扫过码的手机会连不上，需要重新扫码。继续吗？')) return; act('/regenerate', {}, '配对码已更新，旧手机需要重新扫码。') } }, busy === '/regenerate' ? '生成中…' : '重新生成配对码')),
+        note ? h('div', { className: 'dw-muted', style: { marginTop: 10, color: '#8a4a2f' } }, note) : null,
+        h('div', { className: 'dw-muted', style: { marginTop: 10, fontSize: 12 } }, '二维码和配对码里含连接口令，只给信任的手机扫，不要截图外传。'))
+      var extraCard = h(Card, { title: '更多：手机浏览器 / 独立插件' },
+        h('div', { style: textStyle }, '手机也可以用浏览器打开岸（独立开源插件 ', h('code', null, 'dsh-an-shore'), '，不需要安装 App）。'),
+        h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
+          h('a', { className: 'dw-btn', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
+          h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
+        h('details', { style: { marginTop: 8 } },
+          h('summary', { className: 'dw-muted', style: { cursor: 'pointer' } }, '手动装网页版插件时的配置示例'),
           h('pre', { className: 'dw-preview', style: { marginTop: 8 } }, yaml),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', type: 'button', onClick: copyYaml }, '复制配置示例'),
             h(Status, { msg: copyMsg }))))
+      return h('div', { className: 'dw-pane' }, linkCard, extraCard)
     }
     function Appearance(props) {
       var saved = props.entries || {}

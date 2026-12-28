@@ -69,6 +69,7 @@ flowchart LR
 
 - 手机端已独立拆分为开源项目 **[lin12318nnn/dsh-an-shore](https://github.com/lin12318nnn/dsh-an-shore)**，与 `dsh-world` 主包解耦演进，直接复用世界的本地桥与控制台接口。
 - 支持手机局域网直连聊天、查看世界状态、小屋互动、手账与 108 景出游；在世界控制台顶部新增 **「手机端」** 标签页，可直接查看安装指引、配置示例与项目链接（源码与安装说明见 **[https://github.com/lin12318nnn/dsh-an-shore](https://github.com/lin12318nnn/dsh-an-shore)**）。
+- 「手机端」页签现在可以直接托管**岸桥**（扫码配对）：把 EasyTier v2.7.2 的 `easytier-core` 与 `easytier-cli`（LGPL-3.0，不随本包分发）放到 `$DSH_HOME/an-shore-host/easytier/`，或用环境变量 `AN_SHORE_RUNTIME` 指定目录，然后完整重启 DSH；页签会直接显示配对二维码、连接状态与「重连核心 / 复制配对码 / 重新生成配对码」，电脑端无需再单独运行桥程序。没放这两个核心文件时不写配置、不监听端口。配对码需要 profile 里已安装并配置好 `dsh-an-shore` 的 `secret`；运行时放置、接口与安全边界见 [docs/test/phone-link.md](docs/test/phone-link.md)。
 
 ---
 
