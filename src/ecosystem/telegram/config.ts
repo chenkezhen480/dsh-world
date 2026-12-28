@@ -8,10 +8,10 @@ import z from '@deepseek-ai/schemastery';
 import type { WorldConfig } from 'dsh-world-core/internal/types';
 import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { normalizeTelegramId } from './directory.ts';
-import { sharedChannelConfigFields, usesChannelHome, type ChannelBindHomeSession, type ChannelGroupTrigger } from '../shared/routing.ts';
+import { sharedChannelConfigFields } from '../shared/routing.ts';
 
-export type TelegramGroupTrigger = ChannelGroupTrigger;
-export type TelegramBindHomeSession = ChannelBindHomeSession;
+export type TelegramGroupTrigger = 'mention' | 'all';
+export type TelegramBindHomeSession = 'owner' | 'all' | 'none' | '';
 
 /** Zod fills every default, so the module always reads this complete shape. */
 export interface TelegramConfig {
@@ -67,5 +67,8 @@ export function resolveTelegramConfig(raw: NonNullable<WorldConfig['telegram']> 
 
 /** Whether a Telegram identity shares her home session (same rule as QQ's usesQqHome). */
 export function usesTelegramHome(identity: SpeakerIdentity, mode: TelegramBindHomeSession, ownerTelegramId: string): boolean {
-  return usesChannelHome('telegram', identity, mode, normalizeTelegramId(ownerTelegramId));
+  if (identity.channel !== 'telegram' || mode === 'none') return false;
+  if (mode === 'all') return true;
+  const owner = normalizeTelegramId(ownerTelegramId);
+  return owner !== '' && identity.conversationType === 'private' && identity.speakerId === `telegram:${owner}`;
 }

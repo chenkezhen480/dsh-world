@@ -6,11 +6,14 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import type { ContentBlock } from '@deepseek-ai/dsh-llm';
+import { speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
 import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import type { LifeTimers } from 'dsh-world-core/internal/life/alarmTimer';
-import type { InWorld } from 'dsh-world-core/internal/worldScope';
-import { createChannelHome, type ChannelAskOptions } from '../shared/home.ts';
+import { admit, type InWorld } from 'dsh-world-core/internal/worldScope';
+import { channelContext, type ChannelContextMessage } from '../shared/context.ts';
+import { buildChannelInbound } from '../shared/home.ts';
+import { askTurn, createChannelQueue } from '../shared/turn.ts';
 
 /** 同 QQ：第一轮可能带快照、技能目录、人格与回忆，常跑三分钟以上（v6 §8：limit 16 / timeout 10 分钟）。 */
 export const TELEGRAM_REPLY_TIMEOUT_MS = 10 * 60_000;
@@ -28,7 +31,13 @@ export interface TelegramHomeDeps {
 }
 
 /** `ask` 的可选第二半：群上下文 / 引用 / 发送时间 / 图片块（M3、M4 填）。 */
-export type TelegramAskOptions = ChannelAskOptions;
+export interface TelegramAskOptions {
+  context?: ChannelContextMessage[];
+  quoted?: boolean;
+  canQuote?: boolean;
+  sentAt?: string;
+  loadImages?: () => Promise<ContentBlock[]>;
+}
 
 export interface TelegramHome {
   ask(text: string, suppliedIdentity: SpeakerIdentity, options?: TelegramAskOptions): Promise<{ id: string; text: string }>;
@@ -36,26 +45,22 @@ export interface TelegramHome {
 }
 
 export function createTelegramHome(deps: TelegramHomeDeps): TelegramHome {
-  const shared = createChannelHome({
-    ctx: deps.ctx,
-    label: 'Telegram',
-    channels: WORLD_CHANNEL_REGISTRY,
-    worldId: deps.worldId,
-    limit: TELEGRAM_QUEUE_LIMIT,
-    timeoutMs: TELEGRAM_REPLY_TIMEOUT_MS,
-    home: deps.home,
-    inWorld: deps.inWorld,
-    timers: deps.timers,
-    timeZone: deps.timeZone,
-  });
+  const queue = createChannelQueue('Telegram', { limit: TELEGRAM_QUEUE_LIMIT, timeoutMs: TELEGRAM_REPLY_TIMEOUT_MS, timers: deps.timers });
 
   async function ask(text: string, suppliedIdentity: SpeakerIdentity, options: TelegramAskOptions = {}): Promise<{ id: string; text: string }> {
-    return shared.run(text, suppliedIdentity, options, async ({ words, recall, alive, defaultTurn }) => {
-      const reply = await defaultTurn(words, recall);
-      alive();
+    const identity = speakerIdentity(suppliedIdentity);
+    const context = identity.conversationType === 'group' ? channelContext(options.context, identity) : [];
+    return queue.run(async cancelled => {
+      const agent = admit(deps.inWorld, await Promise.race([deps.home(identity), cancelled]));
+      const images = options.loadImages ? await Promise.race([options.loadImages(), cancelled]) : [];
+      await Promise.race([agent.whenIdle(), cancelled]);
+      queue.alive();
+      const { words, recall } = buildChannelInbound('Telegram', WORLD_CHANNEL_REGISTRY, identity, text, { worldId: deps.worldId, timeZone: deps.timeZone, context, images, quoted: options.quoted, sentAt: options.sentAt, canQuote: options.canQuote });
+      const reply = await askTurn(deps.ctx, agent, words, { name: 'Telegram', cancelled, context: recall, inWorld: deps.inWorld });
+      queue.alive();
       return { id: words.id, text: reply };
     });
   }
 
-  return { ask, stop: shared.stop };
+  return { ask, stop: queue.stop };
 }
