@@ -1,10 +1,10 @@
-import type { Message } from '@deepseek-ai/dsh-llm';
+import type { RequestMessage } from '@deepseek-ai/dsh-llm';
 import BaseToolFreeCompaction, { foldQuietWakes as foldCoreQuietWakes } from 'dsh-world-core/compaction';
 import { WORLD_CHANNEL_REGISTRY } from './channels.ts';
 
 export * from 'dsh-world-core/compaction';
 
-export function foldQuietWakes(messages: readonly Message[], isSendTool: (name: string) => boolean = WORLD_CHANNEL_REGISTRY.isSendTool): readonly Message[] {
+export function foldQuietWakes(messages: readonly RequestMessage[], isSendTool: (name: string) => boolean = WORLD_CHANNEL_REGISTRY.isSendTool): readonly RequestMessage[] {
   return foldCoreQuietWakes(messages, isSendTool);
 }
 

@@ -257,7 +257,7 @@ for (const failing of [false, true]) test(`a cold session ${failing ? 'whose com
   const { agent } = await ctx.agents.create({ sessionId: SessionId('group'), meta: { agentPreset: 'companion' }, agentOptions: { provider: 'test', model: 'test' } });
   const compactions = () => agent.session.snapshotEvents().filter(event => event.type === 'compaction/end' && event.data.error === undefined).length;
   const ownWords = (request: GenerateOptions) => request.messages.filter(m => m.source?.kind === 'user').map(m => textOf([m]));
-  for (const words of ['OLD_ONE', 'OLD_TWO']) { agent.followup(user(words)); await agent.whenIdle(); clock += 60 * 60_000; }
+  for (const words of ['OLD_ONE ' + '聊了很久 '.repeat(40), 'OLD_TWO ' + '聊了很久 '.repeat(40)]) { agent.followup(user(words)); await agent.whenIdle(); clock += 60 * 60_000; }
   assert.equal(summaries, 0, 'a conversation an hour apart is never compacted for being cold');
 
   // Meanwhile she rewrote 我是谁 and talked on WeChat.

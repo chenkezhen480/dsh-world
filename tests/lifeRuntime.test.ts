@@ -1008,6 +1008,8 @@ test('compactions in world sessions are recorded for the console', async t => {
   await s.ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128 }).await();
   await s.start();
   const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+  home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '长一点的对话内容 '.repeat(40) }] }));
+  await home.whenIdle();
   assert.ok(await s.ctx.compaction.compactNow(home, new AbortController().signal));
   assert.equal(s.store.compactions().length, 1); assert.equal(s.store.compactions()[0].ok, true);
   assert.ok((s.store.compactions()[0].shadowedTokens ?? 0) > 0);
@@ -1018,6 +1020,8 @@ test('a compaction log that cannot be written is a fault', async t => {
   await s.ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128 }).await();
   await s.start();
   const home = s.ctx.agents.get(SessionId(s.life.snapshot().homeSessionId!))!;
+  home.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '长一点的对话内容 '.repeat(40) }] }));
+  await home.whenIdle();
   assert.ok(await s.ctx.compaction.compactNow(home, new AbortController().signal));
   assert.ok(s.faults().some(fault => fault.startsWith('压缩记录写入失败：')));
 });
