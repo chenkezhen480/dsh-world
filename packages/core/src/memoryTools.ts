@@ -6,7 +6,7 @@ import { imagesMessage, shortenArchivedImages, shownImage, storedImage } from '.
 import { MemoryError, type MemoryPage, type MemoryService, type MemoryTextItem } from './memory.ts';
 import type { MemoryOrigin } from './memoryStore.ts';
 import type { Notes } from './notes.ts';
-import { GROUP_PRIVACY } from './history.ts';
+import { GROUP_PRIVACY, sessionMarker } from './history.ts';
 import type { PageRelations } from './wiki.ts';
 import { OutsideWorldError, registerScopedTool } from './worldScope.ts';
 
@@ -50,11 +50,13 @@ function compactRelated(related: PageRelations | undefined) {
  * Said only when words found nothing: the match is literal, and the partner's words are often not the ones written
  * down (他说「房子」，日记里写的是「两居室」). Measured: with months of diary she took five misses for "never said".
  */
-export const NO_LITERAL_MATCH = '照字面没找到。可以换个词，或者去掉 query，用 kinds 和 from / to 翻那几天的日记和聊天。';
+export const NO_LITERAL_MATCH = '照字面没找到。换 1 个核心词试一次，或者去掉 query，用 kinds 和 from / to 翻那几天的日记和聊天；连查 2–3 次仍没有就如实说没找到，不必反复换近义词。';
 function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: unknown, inGroup: boolean) {
   return {
     items: page.items.map(item => ({
       ref: item.ref, time: shownTime(item.time), kind: item.kind, ...(item.kind === 'conversation' ? {} : { title: item.title, timeBasis: item.timeBasis }),
+      ...(item.kind === 'conversation' && item.origin?.sessionId ? { session: sessionMarker(item.origin.sessionId) } : {}),
+      ...(item.kind === 'conversation' && item.turnId ? { turnId: item.turnId } : {}),
       ...(item.path ? { path: item.path } : {}),
       ...(who(item.origin) ? { who: who(item.origin) } : {}), ...(item.current ? {} : { old: true }),
       ...(item.content === undefined ? {} : { text: shortenArchivedImages(item.content) }),
@@ -62,10 +64,13 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: 
       ...(item.matches ? { matches: item.matches.map(({ line, text }) => ({ line, text: shortenArchivedImages(text) })) } : {}),
       ...(item.nextOffset === undefined ? {} : { nextOffset: item.nextOffset, totalChars: item.totalChars }),
       ...(item.missing ? { missing: item.missing } : {}),
+      ...(item.matchedInTurn ? { matchedInTurn: true } : {}),
+      ...(item.wikiRefs?.length ? { wikiRefs: item.wikiRefs } : {}),
       ...(item.matchedFeeling ? { matchedFeeling: item.matchedFeeling } : {}),
       ...compactRelated(item.related),
     })),
     remaining: page.remaining,
+    ...(page.remainingCapped ? { remainingCapped: true } : {}),
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     ...(page.coverage.state === 'ready' ? {} : { coverage: page.coverage }),
     ...withNote(
@@ -76,7 +81,11 @@ function compactFind(page: MemoryPage<MemoryTextItem>, query: unknown, feeling: 
               : query ? NO_LITERAL_MATCH : undefined)
         : undefined,
       page.coverage.state === 'partial' ? '有些来源没能读到，这次结果可能不全。' : undefined,
-      page.nextCursor ? `还有 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找。` : undefined,
+      page.nextCursor
+        ? (page.remainingCapped
+          ? `还有超过 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找，或加关键词/时间缩小范围。`
+          : `还有 ${page.remaining} 条，沿用这次的条件，把 nextCursor 填进 cursor 接着找。`)
+        : undefined,
       page.items.some(item => item.nextOffset !== undefined) ? '想接着读截断的那条原话，用 memory_read，带上它的 ref，把 nextOffset 填进 offset。' : undefined,
       page.items.some(item => item.missing?.length) ? '带 missing 的条目只找到了部分词，missing 里是原处没找到的词。' : undefined,
       page.items.length && inGroup ? GROUP_PRIVACY : undefined,
@@ -116,8 +125,9 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       name: 'memory_find',
       description: [
         'Search past conversations, diary entries, and wiki pages. ',
-        'When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. ',
-        'Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. ',
+        ...(service.wiki.dir ? ['If 目录.md or the recent snapshot already lists a relevant page, call wiki_open first (and follow [[links]]) before scanning raw logs. '] : []),
+        'When the user mentions past events, people, preferences, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") or asking the user to remind you—call this tool immediately before replying; not recalling does not mean it never happened. ',
+        'Pass 1 to 5 space-separated terms in query (multi-word chat matching also counts words split across the same turn; session and turnId are returned so you can pull the full turn), or omit both query and feeling to browse by time or kind. ',
         'Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. ',
         'Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
       ].join(''),
@@ -136,7 +146,8 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
       output,
       execute: async input => {
         const { query, feeling } = input as Record<string, unknown>;
-        const found = compactFind(await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.())), query, feeling, inGroup());
+        const raw = await checked(() => service.findText(input as Record<string, unknown>, session.turnId?.()));
+        const found = compactFind(raw, query, feeling, inGroup());
         return JSON.stringify(found);
       },
     }),
@@ -150,11 +161,11 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
         return JSON.stringify({ ref: found.ref, kind: found.kind, title: found.title, time: shownTime(found.time), ...(who(found.origin) ? { who: who(found.origin) } : {}), ...(found.turnId ? { turnId: found.turnId } : {}), content: shortenArchivedImages(found.content), offset: found.offset, ...(found.nextOffset === undefined ? {} : { nextOffset: found.nextOffset }), totalChars: found.totalChars, ...compactRelated(found.related), ...withNote(found.nextOffset === undefined ? undefined : readMore(found.nextOffset), relatedNote(found.related), inGroup() ? GROUP_PRIVACY : undefined) });
       },
     }),
-    // Her own pages by the name she gave them: the catalog she sees names them, and a name needs no ref first.
+    // Her own pages by the name or alias she gave them: the catalog she sees names them, and a name needs no ref first.
     ...service.wiki.dir ? [defineTool({
       name: 'wiki_open',
-      description: 'Open a wiki page by title to read its content and linked pages.',
-      parameters: { title: { type: 'string', required: true }, offset: { type: 'integer' }, limit: { type: 'integer' } },
+      description: 'Open a wiki page by title or alias (optionally one ## section, e.g. "当前状态") to read its content and linked pages.',
+      parameters: { title: { type: 'string', required: true }, section: { type: 'string', description: 'Optional ## heading to read only that section.' }, offset: { type: 'integer' }, limit: { type: 'integer' } },
       output,
       execute: async input => {
         const found = await checked(() => service.wiki.open({ limit: TOOL_READ_LIMIT, ...(input as Record<string, unknown>) }));
@@ -180,7 +191,7 @@ export function memoryTools(service: MemoryService, inside: () => boolean, sessi
 export function noteTools(notes: Notes, inside: () => boolean): ToolDefinition[] {
   return [defineTool({
     name: 'note_add',
-    description: 'Leave timestamped notes for yourself. Keep ideas you want to revisit, unfinished things, or your thoughts and feelings. Promises and updates about your partner are welcome too. Write one note per call (up to 200 characters). When something changes, add a new entry stating it supersedes the old one.',
+    description: 'Leave a fleeting, short-term timestamped reminder for yourself (sliding window; older reminders naturally expire and are not searchable). Write one note per call (up to 200 characters). When a reminder changes, add a new entry stating it supersedes the old one. For durable cross-session facts, partner preferences, people, or ongoing commitments, write directly into your wiki pages instead.',
     parameters: { notes: { type: 'string', required: true } },
     output,
     execute: async input => {

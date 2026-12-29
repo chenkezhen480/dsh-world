@@ -51,7 +51,7 @@ export function createHistory(store: ArchiveReader) {
       afterSeq = batch.at(-1)!.sourceSeq;
     }
   }
-  async function loadRecentMessages(count: number, includes: (sessionId: string) => boolean = () => true): Promise<ConversationRecord[]> {
+  async function loadRecentMessages(count: number, includes: (sessionId: string) => boolean = () => true, skipIds?: ReadonlySet<string>): Promise<ConversationRecord[]> {
     if (count === 0) return [];
     const kept: ConversationRecord[] = [];
     const replied = new Map<string, boolean>();
@@ -60,6 +60,8 @@ export function createHistory(store: ArchiveReader) {
       const page = await store.readPage({ limit: pageSize, before });
       for (const record of page.records) {
         if (!includes(record.sourceSessionId)) continue;
+        // Skip messages already visible on the session surface (unless carrying a later delivery state) so long sessions still backfill cross-session history.
+        if (skipIds?.has(record.sourceMessageId) && !deliveryOf(record)) continue;
         if (record.role === 'assistant') replied.set(record.turnId, true);
         else if (!await turnHasReply(record.turnId, replied)) continue;
         kept.push(record);
@@ -76,6 +78,65 @@ export function excludePresentRecords(records: readonly ConversationRecord[], so
   return records.flatMap(record => {
     if (!sourceMessageIds.has(record.sourceMessageId)) return [record];
     // The retained host message has the words but not the adapter's later delivery result.
+    return deliveryOf(record) ? [{ ...record, content: '' }] : [];
+  });
+}
+
+const RECENT_MESSAGES_BLOCK = /<recent-messages>([\s\S]*?)<\/recent-messages>/g;
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const normalizeForDedup = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Extracts normalized `<recent-messages>` text embedded by DSH 0.4's default `dsh-compaction-basic`
+ * checkpoint (which drops original message IDs when `retainTail: false`).
+ */
+export function extractCheckpointRecentText(texts: readonly string[]): string | undefined {
+  const parts: string[] = [];
+  for (const text of texts) {
+    for (const match of text.matchAll(RECENT_MESSAGES_BLOCK)) {
+      const normalized = normalizeForDedup(match[1] ?? '');
+      if (normalized) parts.push(normalized);
+    }
+  }
+  return parts.length ? parts.join(' ') : undefined;
+}
+
+/**
+ * Drops same-session records already embedded inside `<recent-messages>` so desktop `standard`-preset
+ * users do not receive the same recent dialogue twice after compaction. Cross-session records and any
+ * messages outside the matched tail span are preserved; outbound delivery metadata is kept with empty text.
+ */
+export function excludeCheckpointRecentRecords(
+  records: readonly ConversationRecord[],
+  sessionId: string,
+  recentText: string | undefined,
+): ConversationRecord[] {
+  if (!recentText) return [...records];
+  const matchedIds = new Set<string>();
+  let oldestMs: number | undefined;
+  let newestMs: number | undefined;
+  const isLongEnough = (norm: string) => norm.length >= 12 || (norm.length >= 8 && CJK_CHAR.test(norm));
+  for (const record of records) {
+    if (record.sourceSessionId !== sessionId) continue;
+    const norm = normalizeForDedup(record.content);
+    if (!isLongEnough(norm)) continue;
+    const probe = norm.length > 160 ? norm.slice(0, 160) : norm;
+    if (!recentText.includes(probe)) continue;
+    matchedIds.add(record.sourceMessageId);
+    const ms = Date.parse(record.occurredAt);
+    if (!Number.isFinite(ms)) continue;
+    if (oldestMs === undefined || ms < oldestMs) oldestMs = ms;
+    if (newestMs === undefined || ms > newestMs) newestMs = ms;
+  }
+  if (!matchedIds.size) return [...records];
+  return records.flatMap(record => {
+    if (record.sourceSessionId !== sessionId) return [record];
+    const norm = normalizeForDedup(record.content);
+    const ms = Date.parse(record.occurredAt);
+    const inMatchedSpan = !isLongEnough(norm)
+      && oldestMs !== undefined && newestMs !== undefined
+      && Number.isFinite(ms) && ms >= oldestMs && ms <= newestMs;
+    if (!matchedIds.has(record.sourceMessageId) && !inMatchedSpan) return [record];
     return deliveryOf(record) ? [{ ...record, content: '' }] : [];
   });
 }

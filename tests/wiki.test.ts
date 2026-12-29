@@ -62,15 +62,14 @@ test('her evening review is told what her wiki is missing, and nothing when it i
   assert.match(crowd, /8 处 \[\[链接\]\] 指向还没有的页：页0 → 没有、页1 → 没有、页2 → 没有、页3 → 没有、页4 → 没有 等 8 个/);
 });
 
-test('only her home writes her wiki; other sessions are told to note it in today\'s diary, and nothing else is judged', () => {
+test('any world session may write her wiki directly; only 目录.md has a length cap', () => {
   // This machine's own absolute paths: a Windows one is not absolute on Linux, and nothing would be found inside it.
   const cwd = resolve('world', 'room'), wiki = join(cwd, '认识');
   const write = (path: string) => ({ file_path: path, content: '…' });
-  assert.equal(wikiRefusal('write', write(join(wiki, '小林.md')), wiki, cwd, true), undefined, 'at home');
-  assert.match(wikiRefusal('write', write(join(wiki, '小林.md')), wiki, cwd, false)!, /认识页只在家里整理.*先记进今天的日记/);
-  assert.match(wikiRefusal('edit', write('认识/小林.md'), wiki, cwd, false)!, /认识页只在家里整理/, 'a relative path resolves against the session\'s folder');
-  assert.equal(wikiRefusal('read', write(join(wiki, '小林.md')), wiki, cwd, false), undefined, 'reading is anyone\'s');
-  assert.equal(wikiRefusal('write', write(join(cwd, '日记', '2026-11-19.md')), wiki, cwd, false), undefined);
+  assert.equal(wikiRefusal('write', write(join(wiki, '小林.md')), wiki, cwd), undefined);
+  assert.equal(wikiRefusal('edit', write('认识/小林.md'), wiki, cwd), undefined);
+  assert.equal(wikiRefusal('read', write(join(wiki, '小林.md')), wiki, cwd), undefined);
+  assert.equal(wikiRefusal('write', write(join(cwd, '日记', '2026-11-19.md')), wiki, cwd), undefined);
 });
 
 async function setup(t: test.TestContext) {

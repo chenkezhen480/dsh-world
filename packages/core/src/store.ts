@@ -7,6 +7,7 @@ import { partnerChannel, type PartnerWords } from './life/partner.ts';
 import type { ChannelRegistry } from './channelRegistry.ts';
 import type { SpeakerIdentity } from './channelIdentity.ts';
 import { createMemoryStore } from './memoryStore.ts';
+import { FTS_VERSION, tokenizeForFts } from './memoryFts.ts';
 import { NON_BLANK_CONTENT } from './archiveContent.ts';
 import { validWorldId } from './worldRoutes.ts';
 import { errorText, type Faults } from './faults.ts';
@@ -30,6 +31,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       body TEXT NOT NULL, fileOffset INTEGER, fileBytes INTEGER
     );
     CREATE INDEX IF NOT EXISTS recordOrder ON records(day DESC, occurredAt DESC, recordId DESC);
+    CREATE INDEX IF NOT EXISTS recordInstantOrder ON records(strftime('%Y-%m-%dT%H:%M:%f', occurredAt) DESC, recordId DESC);
     CREATE INDEX IF NOT EXISTS exportOrder ON records(day, sequence);
     CREATE INDEX IF NOT EXISTS turnOrder ON records(turnId, sourceSeq);
     CREATE INDEX IF NOT EXISTS pendingExports ON records(day, sequence) WHERE fileOffset IS NULL;
@@ -41,7 +43,15 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
     CREATE TABLE IF NOT EXISTS channelSessions (conversationKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS channelDeliveries (recordId TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS turnStates (sessionId TEXT PRIMARY KEY REFERENCES progress(sessionId) ON DELETE CASCADE, flags INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS notes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, retiredAt TEXT NOT NULL);
+    CREATE VIRTUAL TABLE IF NOT EXISTS recordsFts USING fts5(text, tokenize='porter unicode61 remove_diacritics 2');`);
+  const storedFtsVersion = Number(db.prepare("SELECT value FROM archiveMeta WHERE key='ftsVersion'").get()?.value ?? 0);
+  if (storedFtsVersion !== FTS_VERSION) {
+    db.exec(`DELETE FROM recordsFts;
+      INSERT OR REPLACE INTO archiveMeta(key, value) VALUES ('ftsVersion', ${FTS_VERSION});
+      INSERT OR REPLACE INTO archiveMeta(key, value) VALUES ('ftsSeq', 0);`);
+  }
+  db.exec("INSERT OR IGNORE INTO archiveMeta(key, value) VALUES ('ftsSeq', 0);");
 
   function transaction<T>(work: () => T): T {
     db.exec('BEGIN IMMEDIATE');
@@ -138,10 +148,25 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   async function commitRecords(records: readonly ConversationRecord[], progress?: ExportProgress): Promise<void> {
     try {
       transaction(() => {
+        const beforeHead = lastSequence();
+        const ftsSeq = Number(db.prepare("SELECT value FROM archiveMeta WHERE key='ftsSeq'").get()?.value ?? 0);
+        const ftsCaughtUp = ftsSeq >= beforeHead;
+        const insertRecord = db.prepare('INSERT OR IGNORE INTO records(recordId, day, occurredAt, turnId, sourceSeq, body) VALUES (?,?,?,?,?,?)');
+        const insertDay = db.prepare('INSERT OR IGNORE INTO days(day) VALUES (?)');
+        const insertFts = ftsCaughtUp ? db.prepare('INSERT OR REPLACE INTO recordsFts(rowid, text) VALUES (?,?)') : undefined;
+        let maxInserted = beforeHead;
         for (const record of records) {
           const day = dayOf(record);
-          db.prepare('INSERT OR IGNORE INTO records(recordId, day, occurredAt, turnId, sourceSeq, body) VALUES (?,?,?,?,?,?)').run(record.recordId, day, record.occurredAt, record.turnId, record.sourceSeq, JSON.stringify(record));
-          db.prepare('INSERT OR IGNORE INTO days(day) VALUES (?)').run(day);
+          const inserted = insertRecord.run(record.recordId, day, record.occurredAt, record.turnId, record.sourceSeq, JSON.stringify(record));
+          insertDay.run(day);
+          if (inserted.changes) {
+            const seq = Number(inserted.lastInsertRowid);
+            if (seq > maxInserted) maxInserted = seq;
+            insertFts?.run(seq, tokenizeForFts(record.content));
+          }
+        }
+        if (ftsCaughtUp && maxInserted > ftsSeq) {
+          db.prepare("UPDATE archiveMeta SET value=? WHERE key='ftsSeq'").run(maxInserted);
         }
         if (progress) {
           const { sessionId, nextSeq, turn, turnFlags = 0 } = progress;
@@ -170,7 +195,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
   }
   async function updateRecord(recordId: string, revise: (record: ConversationRecord) => Pick<ConversationRecord, 'content' | 'delivery' | 'wechatDelivery'> & Partial<SpeakerIdentity>): Promise<void> {
     transaction(() => {
-      const row = db.prepare('SELECT day, body FROM records WHERE recordId=? LIMIT 1').get(recordId) as unknown as StoredRow | undefined;
+      const row = db.prepare('SELECT sequence, day, body FROM records WHERE recordId=? LIMIT 1').get(recordId) as unknown as StoredRow | undefined;
       if (!row) throw new Error('Archive record not found');
       const record = decode(row);
       const updated = { ...record, ...revise(record) };
@@ -179,6 +204,11 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       if (deliveryState) db.prepare('UPDATE channelDeliveries SET body=? WHERE recordId=?').run(JSON.stringify(deliveryState), recordId);
       if (body === row.body) return;
       db.prepare('UPDATE records SET body=? WHERE recordId=?').run(body, recordId);
+      const ftsSeq = Number(db.prepare("SELECT value FROM archiveMeta WHERE key='ftsSeq'").get()?.value ?? 0);
+      if (row.sequence <= ftsSeq) {
+        db.prepare('DELETE FROM recordsFts WHERE rowid=?').run(row.sequence);
+        db.prepare('INSERT INTO recordsFts(rowid, text) VALUES (?,?)').run(row.sequence, tokenizeForFts(updated.content));
+      }
       db.prepare("UPDATE archiveMeta SET value=value+1 WHERE key='revision'").run();
       // A changed line invalidates later byte offsets; rebuild this day from the canonical database.
       db.prepare('UPDATE records SET fileOffset=NULL, fileBytes=NULL WHERE day=?').run(row.day);

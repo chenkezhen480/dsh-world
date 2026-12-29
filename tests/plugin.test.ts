@@ -489,8 +489,8 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const entries = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line) as { session: string; content: string });
-  const keptAssistant = requests[1].messages.some(message => message.role === 'assistant');
-  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns - (keptAssistant ? 1 : 0));
+  // Backfill skips messages already visible on the session surface, so the full turn window is filled.
+  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns);
   assert.ok(entries.some(entry => entry.session === 'auto-com' && entry.content === 'first'));
   assert.ok(!entries.some(entry => entry.content === 'seed-message-0'));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);

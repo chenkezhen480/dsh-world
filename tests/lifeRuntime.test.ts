@@ -387,18 +387,17 @@ test('her file tools can create an old diary and write today’s diary', async t
   await s.start();
   assert.deepEqual(written, [diary('2026-10-22'), diary('2026-10-23')]);
 });
-test('her wiki is written at home only; another of her sessions is told to note it in today\'s diary instead', async t => {
+test('her wiki may be written directly from both home and group sessions', async t => {
   const written: string[] = [];
   const page = () => join(s.worldDir, 'room', '认识', '小林.md');
-  // The home's first turn writes a page; the group session's first request tries the same page.
+  // Both home and group sessions may write directly to `认识/`.
   const s = await setup(t, (_request, index) => index === 0 || index === 2 ? toolCall('write', { file_path: page(), content: '几次相处' }, `wiki-${index}`) : textResponse('好'));
   s.ctx.tools.register(defineTool({ name: 'write', description: 'test', parameters: { file_path: { type: 'string' }, content: { type: 'string' } }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async args => { written.push(String((args as { file_path: string }).file_path)); return 'ok'; } }));
   await s.start();
   assert.deepEqual(written, [page()], 'her home wrote the page');
   const group = await createAgent(s.ctx, 'group');
   group.followup(userMessage('群里说起小林')); await group.whenIdle();
-  assert.deepEqual(written, [page()], 'the group session did not');
-  assert.match(JSON.stringify(s.requests.at(-1)!.messages), /认识页只在家里整理（每晚回顾时）。现在想到的，先记进今天的日记/);
+  assert.deepEqual(written, [page(), page()], 'the group session wrote the page directly too');
 });
 test('the home only checks the total character count before handing off a self write', async t => {
   const saved: string[] = [];
@@ -419,12 +418,15 @@ test('her evening review asks her to tidy her wiki, and is followed by what it i
   await createAgent(shipped.ctx, 'home-0'); await shipped.start();
   shipped.timers.advance(11 * 3_600_000); await shipped.idle();
   const text = textOf(shipped.requests[0]!);
-  assert.match(text, /\n\*\*认识\*\*\n对照今天的对话和刚记完的日记，再看看 [^ ]*room[\\/]认识 下的目录和相关页/);
-  assert.match(text, /目录\.md 是帮我想起各页内容的索引，全篇 3000 字以内/);
-  assert.match(text, /每页占一行（50 字以内），顺手带上外号、别称、关键地点、物件、没了结的小事或学到的关键技能当线索/);
-  assert.match(text, /只聊过几句的陌生人[^\n]*觉得这人不错、也有具体、值得记住的事才单独建页[\s\S]*自己当时猜的或随口提的，就按「我觉得\/好像」来记[\s\S]*先改指向旧页的 \[\[链接\]\] 再收掉旧页/);
-  assert.doesNotMatch(text, /原话照录并留下 memory_read 引用/);
-  assert.match(text, /\n\*\*笔记\*\*\n[^\n]*给我自己看[^\n]*情绪[^\n]*note_add[^\n]*room[\\/]note\.md[^\n]*想法和感受[^\n]*记过的也不用重抄/);
+  assert.match(text, /\n\*\*认识\*\*\n看看今天有没有什么值得慢慢留进 [^ ]*room[\\/]认识 的新东西（没有新变化就跳过）。/);
+  assert.match(text, /wiki_obs_add[^\n]*YYYY-MM-DD/);
+  assert.match(text, /`aliases` 写短一点的核心词/);
+  assert.match(text, /`thread` 留给真正还没完的事/);
+  assert.match(text, /太老的状态不会硬塞/);
+  assert.match(text, /更新 `目录\.md`（全篇 3000 字以内）/);
+  assert.match(text, /每页一行（50 字以内）/);
+  assert.match(text, /wiki_obs_done/);
+  assert.match(text, /\n\*\*笔记\*\*\n[^\n]*这几天还要惦记的短期提醒[^\n]*滑出窗口就会过去[^\n]*note_add[^\n]*room[\\/]note\.md[^\n]*直接写进上面的「认识」/);
   assert.match(text, /认识页的情况：1 处 \[\[链接\]\] 指向还没有的页：小林 → 林子/);
   gaps = undefined;
   wikiCatalogMaxChars = 2500;
@@ -549,7 +551,7 @@ test('every evening at 23:00 she looks back on the day: its records, her diary, 
   assert.ok(!text.includes('做过的事在'), 'no activity file today, so it is not mentioned');
   // The diary first, then whether she has changed: what happened goes to the diary, never into her 「我」.
   assert.match(text, /\n\*\*日记\*\*\n回头想想今天[^\n]*流水账[^\n]*金句[^\n]*写检讨[^\n]*三五句也没关系。[^\n]*2026-10-23[^\n]*对应日期的文件。[^\n]*<!-- 感受：松了口气｜不用为自己辩解 -->[^\n]*不用每篇都标。\n\n\*\*我\*\*\n[^\n]*全篇 5000 字以内[^\n]*太长时先收短过时或重复的内容/);
-  assert.doesNotMatch(text, /固定六段|每段 800 字|每页一行/);
+  assert.doesNotMatch(text, /固定六段|每段 800 字/);
   assert.match(text, /改之前的那份在 [^ ]*self\.history[\\/]2026-10-23\.md/);
   assert.equal(await readFile(join(s.worldDir, 'room', 'self.history', '2026-10-23.md'), 'utf8'), '我是早上的我');
   assert.deepEqual(s.store.read().review, { at: '2026-10-24T14:00:00.000Z', day: '2026-10-24' });
@@ -625,7 +627,7 @@ test('a look back missed while the app was closed comes late, for the day it bel
   await s.start();
   const text = textOf(s.requests[0]!);
   assert.match(text, /回头看看 2026-10-22 这一天吧[\s\S]*这一天没有聊天记录[\s\S]*做过的事在 [^\n]*2026-10-22\.jsonl[\s\S]*（晚了 13 小时/);
-  assert.match(text, /对照今天的对话和刚记完的日记/);
+  assert.match(text, /看看今天有没有什么值得慢慢留进 [^\n]*认识 的新东西/);
   assert.ok(!text.includes('改之前的那份'), 'no 「我」 yet, nothing kept');
   assert.deepEqual(s.store.read().review, { at: '2026-10-23T14:00:00.000Z', day: '2026-10-23' }, 'the next one is tonight');
 });

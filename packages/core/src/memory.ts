@@ -6,7 +6,7 @@ import {
 import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
 import { bestMatch, matchingLines, queryTerms, sections, wikiMatchingLines, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
-import { nearTitles, pageNamed, pageRelations, wikiCatalog, wikiGaps, type PageRelations } from './wiki.ts';
+import { formatWikiLint, nearTitles, pageNamed, pageRelations, wikiBackrefs, wikiCatalog, wikiCurrentPicture, wikiGaps, wikiSection, wikiTriggerEntries, type PageRelations, type WikiTriggerEntry } from './wiki.ts';
 import { recentDiaryCatalog } from './diaryMemory.ts';
 import { formatLocalTime } from './timeContext.ts';
 
@@ -22,10 +22,14 @@ export interface MemoryTextItem extends MemoryItemMeta {
   excerpt?: string;
   nextOffset?: number;
   totalChars?: number;
+  /** True when multi-term chat match succeeded across lines of the same turn rather than one line. */
+  matchedInTurn?: boolean;
+  /** Wiki page titles that cite this record or document via `引用：` or `[mem:...]`. */
+  wikiRefs?: string[];
 }
 export type EmptyFindReason = 'beforeEarliest' | 'emptyWindow' | 'noMatch';
 export interface MemoryPage<Item = MemoryItem> {
-  items: Item[]; remaining: number; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'scan'; elapsedMs: number };
+  items: Item[]; remaining: number; remainingCapped?: true; nextCursor?: string; coverage: MemoryStatus; search: { method: 'browse' | 'fts' | 'scan'; elapsedMs: number };
   /** Set only on empty non-feeling searches to distinguish missing archive history from literal misses. */
   emptyReason?: EmptyFindReason;
   earliest?: string;
@@ -50,7 +54,13 @@ export interface MemoryService {
   wiki: {
     dir?: string;
     gaps(): Promise<string | undefined>;
-    /** One page by its name, with its relations; a name that fits none is refused with the names close to it. */
+    /** Extended mechanical lint for evening Dreaming (links, catalog, stale refs, relative dates, oversized, stale threads). */
+    lint(): Promise<string | undefined>;
+    /** Always-loaded summary extracted from `kind: partner` and active `kind: thread` pages. */
+    picture(): Promise<string | undefined>;
+    /** Concrete trigger entries extracted from wiki page titles and YAML aliases. */
+    triggers(): Promise<WikiTriggerEntry[]>;
+    /** One page by its name or alias (optionally one `##` section), with its relations. */
     open(input: Record<string, unknown>): Promise<MemoryContent>;
   };
 }
@@ -130,14 +140,15 @@ export function normalizeRead(input: Record<string, unknown>): { ref: string; of
   if (!ref) throw new MemoryError('invalidQuery', 'ref 必须是 memory_find 给出的引用');
   return { ref, offset: whole(input, 'offset', 0, 0, Number.MAX_SAFE_INTEGER), limit: whole(input, 'limit', DEFAULT_READ_LIMIT, 1, MAX_READ_LIMIT) };
 }
-export function normalizeOpen(input: Record<string, unknown>): { title: string; offset: number; limit: number } {
+export function normalizeOpen(input: Record<string, unknown>): { title: string; section?: string; offset: number; limit: number } {
   const title = text(input, 'title', 200);
   if (!title?.trim()) throw new MemoryError('invalidQuery', 'title 写认识页的页名，就是目录里 [[ ]] 中间的字');
-  return { title, offset: whole(input, 'offset', 0, 0, Number.MAX_SAFE_INTEGER), limit: whole(input, 'limit', DEFAULT_READ_LIMIT, 1, MAX_READ_LIMIT) };
+  const section = text(input, 'section', 100);
+  return { title, ...(section?.trim() ? { section: section.trim() } : {}), offset: whole(input, 'offset', 0, 0, Number.MAX_SAFE_INTEGER), limit: whole(input, 'limit', DEFAULT_READ_LIMIT, 1, MAX_READ_LIMIT) };
 }
 
 /** A hit of either source, before it becomes an item: what the filters and the ordering need. `hits`: how many of the query's words its best place has. */
-interface Candidate { item: MemoryItemMeta; content: string; path?: string; at?: number; matchedSection?: MatchUnit; hits: number; feelingHits: number; timeMs: number }
+interface Candidate { item: MemoryItemMeta; content: string; path?: string; at?: number; matchedSection?: MatchUnit; hits: number; lineHits?: number; matchedInTurn?: boolean; feelingHits: number; timeMs: number }
 const chatKind = (params: FindParams) => !params.kinds || params.kinds.includes('conversation');
 const asksForChat = (params: FindParams) => chatKind(params) && (!params.feelingTerms || !!params.terms) && (!params.sourceId || params.sourceId.startsWith('chat:'));
 /** The filters every candidate passes the same way, whichever source it came from. */
@@ -168,27 +179,43 @@ function authorCandidate(doc: AuthorDoc, { terms, feelingTerms }: FindParams): C
   const item = { ref: doc.ref, sourceId: doc.sourceId, kind: doc.kind, title: doc.title, time: doc.time, timeBasis: doc.timeBasis, current: true, ...missingOf(match, terms), ...(matchedFeeling ? { matchedFeeling } : {}) };
   return { item, content, path: doc.path, ...(match ? { at: match.at } : {}), ...(matchedSection ? { matchedSection } : {}), hits: match?.hits ?? 0, feelingHits, timeMs: doc.timeMs };
 }
-/** A chat line is one place. */
-function chatCandidate(store: MemoryStore, record: ConversationRecord, terms: readonly string[] | undefined): Candidate {
+/** A chat line is one place; FTS-matched terms keep Porter-stemmed hits from being dropped by literal checks. */
+function chatCandidate(
+  store: MemoryStore,
+  record: ConversationRecord,
+  terms: readonly string[] | undefined,
+  turnMatched?: readonly string[],
+  lineMatched?: readonly string[],
+): Candidate {
   const match = terms && bestMatch([{ text: record.content, offset: 0 }], terms);
-  const item = { ...store.item(record), ...missingOf(match, terms) };
-  return { item, content: record.content, ...(match ? { at: match.at } : {}), hits: match?.hits ?? 0, feelingHits: 0, timeMs: Date.parse(record.occurredAt) };
+  const lineHits = lineMatched ? lineMatched.length : (match?.hits ?? 0);
+  const effectiveHits = turnMatched && turnMatched.length > lineHits ? turnMatched.length : lineHits;
+  const effectiveMissing = terms && terms.length > 1
+    ? (turnMatched ? terms.filter(term => !turnMatched.includes(term)) : lineMatched ? terms.filter(term => !lineMatched.includes(term)) : match?.missing ?? [])
+    : [];
+  const matchedInTurn = Boolean(terms && terms.length > 1 && turnMatched && turnMatched.length > lineHits);
+  const missing = terms && terms.length > 1 && effectiveMissing.length ? { missing: effectiveMissing } : {};
+  const item = { ...store.item(record), ...missing };
+  return { item, content: record.content, ...(match ? { at: match.at } : {}), hits: effectiveHits, lineHits, ...(matchedInTurn ? { matchedInTurn: true } : {}), feelingHits: 0, timeMs: Date.parse(record.occurredAt) };
 }
 
-function toolItem({ item, content, path, matchedSection }: Candidate, params: FindParams): MemoryTextItem {
+function toolItem({ item, content, path, matchedSection, matchedInTurn }: Candidate, params: FindParams, allDocs: readonly AuthorDoc[]): MemoryTextItem {
+  const backrefs = item.kind === 'conversation' ? wikiBackrefs(item.ref, allDocs) : [];
+  const refsField = backrefs.length ? { wikiRefs: backrefs } : {};
   if (item.kind !== 'conversation') return {
     ...item, path,
     ...(matchedSection && params.terms
       ? { matches: item.kind === 'wiki' ? wikiMatchingLines(content, params.terms) : matchingLines(content, matchedSection, params.terms) }
       : item.matchedFeeling ? { excerpt: excerptOf(content) } : {}),
   };
-  if (content.length <= TOOL_CHAT_CHARS) return { ...item, content };
+  const extra = { ...(matchedInTurn ? { matchedInTurn: true } : {}), ...refsField };
+  if (content.length <= TOOL_CHAT_CHARS) return { ...item, content, ...extra };
   const chars = Array.from(content);
-  if (chars.length <= TOOL_CHAT_CHARS) return { ...item, content };
+  if (chars.length <= TOOL_CHAT_CHARS) return { ...item, content, ...extra };
   const start = chars.slice(0, TOOL_CHAT_CHARS).join('');
   const beyond = params.terms?.find(term => !start.includes(term) && content.includes(term));
   return {
-    ...item, content: start, nextOffset: TOOL_CHAT_CHARS, totalChars: chars.length,
+    ...item, content: start, nextOffset: TOOL_CHAT_CHARS, totalChars: chars.length, ...extra,
     ...(beyond ? { excerpt: excerptOf(content, content.indexOf(beyond)) } : {}),
   };
 }
@@ -275,22 +302,41 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       const all = await docs();
       return wikiGaps(wikiPages(all), page => staleRefs(page, all));
     },
+    async lint() {
+      if (!deps.sources.wikiDir) return undefined;
+      const all = await docs();
+      return formatWikiLint(wikiPages(all), page => staleRefs(page, all), now().getTime());
+    },
+    async picture() {
+      if (!deps.sources.wikiDir) return undefined;
+      return wikiCurrentPicture(wikiPages(await docs()), undefined, now().getTime());
+    },
+    async triggers() {
+      if (!deps.sources.wikiDir) return [];
+      return wikiTriggerEntries(wikiPages(await docs()));
+    },
     async open(input) {
-      const { title, offset, limit } = normalizeOpen(input);
+      const { title, section, offset, limit } = normalizeOpen(input);
       if (!deps.sources.wikiDir) throw new MemoryError('notFound', '这个世界没有认识页');
       const all = await docs(), pages = wikiPages(all), page = pageNamed(pages, title);
       if (!page) {
         const near = nearTitles(pages, title);
         throw new MemoryError('notFound', near.length ? `没有叫「${title}」的认识页；有的页：${near.join('、')}` : '还没有写过认识页');
       }
-      return contentPage(fileFound(page), offset, limit, relationsOf(page, all));
+      const found = fileFound(page);
+      if (section) {
+        const body = wikiSection(page.content, section);
+        if (body === undefined) throw new MemoryError('notFound', `认识页「${page.title}」里没有「${section}」这一节`);
+        return contentPage({ ...found, content: body }, offset, limit, relationsOf(page, all));
+      }
+      return contentPage(found, offset, limit, relationsOf(page, all));
     },
   };
 
   async function findPage<Item extends MemoryItemMeta>(
     input: Record<string, unknown>,
     exceptTurnId: string | undefined,
-    project: (candidate: Candidate, params: FindParams) => Item,
+    project: (candidate: Candidate, params: FindParams, allDocs: readonly AuthorDoc[]) => Item,
   ): Promise<MemoryPage<Item>> {
     const started = performance.now();
     const params = { ...normalizeFind(input, timeZone), ...(exceptTurnId ? { exceptTurnId } : {}) };
@@ -308,22 +354,39 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     const want = offset + params.limit + 1;
     let candidates: Candidate[];
     let total: number;
+    let remainingCapped = false;
+    let chatMethod: 'browse' | 'fts' | 'scan' = params.query || params.feeling ? 'scan' : 'browse';
     if (params.linkedTo) {
       candidates = linked(params.linkedTo, all, params).filter(candidate => accepts(candidate, params));
       total = candidates.length;
     } else {
-      const chat = asksForChat(params) ? store.find(params, sessions, upTo, want).map(record => chatCandidate(store, record, params.terms)) : [];
+      const chatRes = asksForChat(params) ? store.findWithMethod(params, sessions, upTo, want) : { records: [], method: chatMethod };
+      const chatRecords = chatRes.records;
+      if (asksForChat(params)) chatMethod = chatRes.method;
+      const lineMap = params.terms?.length && chatMethod === 'fts' && chatRecords.length
+        ? store.lineHitsByRecord(chatRecords.map(record => record.recordId), params.terms)
+        : undefined;
+      const turnMap = params.terms && params.terms.length > 1 && !params.turnId && chatRecords.length
+        ? store.turnHits(chatRecords.map(record => record.turnId), params.terms)
+        : undefined;
+      const chat = chatRecords.map(record => chatCandidate(store, record, params.terms, turnMap?.get(record.turnId), lineMap?.get(record.recordId)));
       const written = params.turnId || params.role ? [] : all.map(doc => authorCandidate(doc, params)).filter(candidate => accepts(candidate, params));
       candidates = [...chat, ...written];
-      // A full SQL batch may have left more chat lines on disk. Count those under the same filters and snapshot.
-      total = (chat.length === want ? store.count(params, sessions, upTo) : chat.length) + written.length;
+      // Bound counting on large archives so common words never trigger a 50k-row recount just to format `remaining`.
+      const COUNT_CAP = 200;
+      const countLimit = want + COUNT_CAP;
+      const chatTotal = chat.length === want ? store.count(params, sessions, upTo, countLimit) : chat.length;
+      if (chat.length === want && chatTotal >= countLimit) remainingCapped = true;
+      total = chatTotal + written.length;
     }
     // Keep a turn in spoken order. Otherwise a requested feeling adds its hits before pagination.
     // With no feeling query all feeling scores are zero, so the existing keyword/time ordering is unchanged.
     if (!params.turnId) {
       const way = params.order === 'newest' ? -1 : 1;
       candidates.sort((a, b) => (b.hits + b.feelingHits) - (a.hits + a.feelingHits)
-        || b.feelingHits - a.feelingHits || way * (a.timeMs - b.timeMs));
+        || b.feelingHits - a.feelingHits
+        || (b.lineHits ?? b.hits) - (a.lineHits ?? a.hits)
+        || way * (a.timeMs - b.timeMs));
     }
     const page = candidates.slice(offset, offset + params.limit);
     // Membership is asked again on what is about to be returned: a session that left the scope meanwhile is refused, not trimmed.
@@ -353,10 +416,11 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       }
     }
     return {
-      items: page.map(candidate => withRelations(project(candidate, params), all)),
+      items: page.map(candidate => withRelations(project(candidate, params, all), all)),
       remaining,
+      ...(remainingCapped ? { remainingCapped: true as const } : {}),
       ...(remaining ? { nextCursor: cursorOf({ hash, upTo, revisions, files, offset: offset + page.length }) } : {}),
-      coverage: status(), search: { method: params.query || params.feeling ? 'scan' : 'browse', elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
+      coverage: status(), search: { method: chatMethod, elapsedMs: Math.round((performance.now() - started) * 10) / 10 },
       ...emptyMeta,
     };
   }
@@ -386,8 +450,10 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     async catalogs() {
       const all = await docs();
       const { wikiDir, diaryDir } = deps.sources;
+      const pages = wikiPages(all);
+      const wikiText = wikiDir ? [wikiCatalog(pages, wikiDir, deps.wikiCatalogMaxChars?.()), wikiCurrentPicture(pages, undefined, now().getTime())].filter(Boolean).join('\n\n') || undefined : undefined;
       return {
-        wiki: catalogResult('wiki', wikiDir ? wikiCatalog(wikiPages(all), wikiDir, deps.wikiCatalogMaxChars?.()) : undefined),
+        wiki: catalogResult('wiki', wikiText),
         diary: catalogResult('diary', diaryDir ? recentDiaryCatalog(all, diaryDir) : undefined),
       };
     },

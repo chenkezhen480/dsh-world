@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { durableWrite } from './life/lifeStore.ts';
 import type { MemoryService } from './memory.ts';
+import type { WikiTriggerEntry } from './wiki.ts';
 import { shortenArchivedImages } from './images.ts';
 import { GROUP_PRIVACY } from './history.ts';
 import { IDENTITY_HEADER_LINE } from './channelIdentity.ts';
@@ -210,5 +211,73 @@ export async function autoRecall(service: Pick<MemoryService, 'find'>, query: st
     ...(page.coverage.state === 'partial' ? ['有些记忆来源未能读取，结果可能不全。'] : []),
     '如果有需要，可以自己提取更准确的关键词，用 memory_find 继续检索，再用 memory_read 看原文；不必强行回忆。',
     ...(inGroup && items.length ? [GROUP_PRIVACY] : []),
+  ].join('\n');
+}
+
+const ASCII_WORD = /^[a-z0-9][a-z0-9_-]*$/;
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function termMatchesText(normText: string, rawTerm: string): boolean {
+  const normTerm = normalized(rawTerm);
+  if (!normTerm) return false;
+  if (ASCII_WORD.test(normTerm)) {
+    return new RegExp(`(?<![a-z0-9])${escapeRegExp(normTerm)}(?![a-z0-9])`).test(normText);
+  }
+  return normText.includes(normTerm);
+}
+
+/** Matches stripped human text against Wiki titles and YAML aliases; returns unique page pointers (max 3). */
+export function matchWikiTriggers(text: string, entries: readonly WikiTriggerEntry[], limit = 3): Array<{ term: string; title: string; hint?: string }> {
+  const candidate = extractRecallSourceText(text).trim();
+  const key = normalized(candidate);
+  if (!key || candidate.includes('\0') || !entries.length) return [];
+  const seenPages = new Set<string>();
+  const matched: Array<{ term: string; title: string; hint?: string }> = [];
+  for (const entry of entries) {
+    const pageKey = normalized(entry.title);
+    if (seenPages.has(pageKey)) continue;
+    if (termMatchesText(key, entry.term)) {
+      seenPages.add(pageKey);
+      matched.push({ term: entry.term, title: entry.title, ...(entry.hint ? { hint: entry.hint } : {}) });
+      if (matched.length >= limit) break;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Wiki-first automatic recall: emits compact 1-line Wiki pointers for matching page titles/aliases first,
+ * and falls back to raw literal chat excerpts only for remaining slots when manual triggers also matched.
+ */
+export async function wikiAutoRecall(
+  rawText: string,
+  wikiEntries: readonly WikiTriggerEntry[],
+  manualQuery: string | undefined,
+  service: Pick<MemoryService, 'find'>,
+  turnId?: string,
+  inGroup = false,
+): Promise<string | undefined> {
+  const wikiHits = matchWikiTriggers(rawText, wikiEntries, 3);
+  if (!wikiHits.length) {
+    return manualQuery !== undefined ? autoRecall(service, manualQuery, turnId, inGroup) : undefined;
+  }
+  const pointerLines = wikiHits.map((hit, index) => `${index + 1}. 提到「${hit.term}」→ [[${hit.title}]]${hit.hint ? `（${hit.hint}）` : ''}，可用 wiki_open 查看`);
+  const left = 3 - wikiHits.length;
+  const excerptLines: string[] = [];
+  let partial = false;
+  if (left > 0 && manualQuery !== undefined) {
+    const page = await service.find({ query: manualQuery, limit: left }, turnId);
+    partial = page.coverage.state === 'partial';
+    const words = manualQuery.split(/\s+/u).filter(Boolean);
+    for (const item of page.items.slice(0, left)) {
+      excerptLines.push(`${pointerLines.length + excerptLines.length + 1}. ${item.time.slice(0, 10)} ${JSON.stringify(recallExcerpt(item.excerpt, words))}`);
+    }
+  }
+  return [
+    '【自动联想】程序从这次新消息中匹配的认识页与记忆线索，仅作参考。',
+    ...pointerLines,
+    ...excerptLines,
+    ...(partial ? ['有些记忆来源未能读取，结果可能不全。'] : []),
+    '需要细节时先用 wiki_open 打开认识页（顺着 [[链接]] 翻），不够再用 memory_find 查原文；不必强行回忆。',
+    ...(inGroup ? [GROUP_PRIVACY] : []),
   ].join('\n');
 }

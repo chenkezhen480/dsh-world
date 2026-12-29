@@ -61,21 +61,20 @@ test('the wiki catalog accepts groups and notes within the total character limit
   const dir = join(await diaryDir(t), '认识');
   await mkdir(dir);
   const file = join(dir, '目录.md');
-  const write = (content: string, maxChars?: number) => wikiRefusal('write', { file_path: file, content }, dir, dir, true, maxChars);
+  const write = (content: string, maxChars?: number) => wikiRefusal('write', { file_path: file, content }, dir, dir, maxChars);
   assert.equal(write('# 目录\n## 手艺\n- [[厨房]]：做过的菜\n补充备注\n[[厨房]]：练习'), undefined);
   assert.equal(write('🐋'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS)), undefined);
   assert.ok(write('字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 1))?.includes(`${DEFAULT_WIKI_CATALOG_MAX_CHARS} 字`));
   assert.equal(write('🐋甲', 2), undefined);
   assert.match(write('🐋甲乙', 2)!, /最多写 2 字/);
-  assert.equal(wikiRefusal('write', { file_path: '小林.md', content: '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 1) }, dir, dir, true), undefined);
-  assert.match(wikiRefusal('write', { file_path: '小林.md', content: '' }, dir, dir, false)!, /只在家里/);
+  assert.equal(wikiRefusal('write', { file_path: '小林.md', content: '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS + 1) }, dir, dir), undefined);
 });
 
 test('an existing wiki catalog above the limit can be edited without making it longer', async t => {
   const dir = await diaryDir(t);
   const file = join(dir, '目录.md');
   await writeFile(file, '## 手艺\n旧备注\n' + '字'.repeat(DEFAULT_WIKI_CATALOG_MAX_CHARS));
-  const edit = (newString: string) => wikiRefusal('edit', { file_path: file, old_string: '旧备注', new_string: newString }, dir, dir, true);
+  const edit = (newString: string) => wikiRefusal('edit', { file_path: file, old_string: '旧备注', new_string: newString }, dir, dir);
   assert.equal(edit('新备注'), undefined);
   assert.equal(edit('备注'), undefined);
   assert.match(edit('更多备注')!, /字/);

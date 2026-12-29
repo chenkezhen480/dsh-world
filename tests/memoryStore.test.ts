@@ -20,23 +20,33 @@ async function setup(t: test.TestContext) {
 const params = (over: Partial<FindParams> = {}): FindParams => ({ order: 'newest', limit: 20, ...over, ...(over.query ? { terms: queryTerms(over.query) } : {}) });
 const words = (store: ReturnType<typeof createArchiveStore>, over: Partial<FindParams> = {}, sessions = ['a', 'home']) => store.memory.find(params(over), sessions, store.memory.snapshot().head, 50).map(r => r.content);
 
-test('memory adds nothing to the archive: an existing archive answers at once, with no tables, queue or rebuild', async t => {
+test('memory keeps records untouched while maintaining a rebuildable FTS5 derived index', async t => {
   const s = await setup(t);
   const first = s.open();
   await first.commitRecords([record('a1', { content: '旧的话' })], { sessionId: 'a', nextSeq: 5, turn: 2 });
   first.close();
   const before = new DatabaseSync(s.db);
-  const tables = () => (before.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map(row => row.name);
-  const known = tables();
+  const rowsBefore = before.prepare('SELECT sequence, recordId, body FROM records ORDER BY sequence').all();
   before.close();
   const store = s.open();
   assert.equal(store.progress('a').nextSeq, 5);
-  assert.deepEqual(words(store, { query: '旧的话' }, ['a']), ['旧的话'], 'no waiting for an index: the first query already finds it');
+  assert.equal(store.memory.ftsStatus().state, 'ready');
+  assert.deepEqual(words(store, { query: '旧的话' }, ['a']), ['旧的话'], 'finds indexed text immediately');
+  // Simulate a legacy DB whose FTS5 derived index is empty: literal fallback still answers, rebuild restores FTS5.
   store.close();
+  const raw = new DatabaseSync(s.db);
+  raw.exec("DELETE FROM recordsFts; UPDATE archiveMeta SET value=0 WHERE key='ftsSeq';");
+  raw.close();
+  const legacy = s.open();
+  assert.equal(legacy.memory.ftsStatus().state, 'building');
+  assert.deepEqual(words(legacy, { query: '旧的话' }, ['a']), ['旧的话'], 'falls back cleanly while FTS5 is building');
+  assert.equal(legacy.memory.rebuildFts(), 1);
+  assert.equal(legacy.memory.ftsStatus().state, 'ready');
+  assert.deepEqual(words(legacy, { query: '旧的话' }, ['a']), ['旧的话']);
+  legacy.close();
   const after = new DatabaseSync(s.db);
-  assert.deepEqual((after.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map(row => row.name), known, 'opening and searching created no table');
+  assert.deepEqual(after.prepare('SELECT sequence, recordId, body FROM records ORDER BY sequence').all(), rowsBefore, 'original records table is untouched');
   after.close();
-  assert.ok(!known.some(name => /^memory/.test(name)));
 });
 
 test('added and revised chat lines are found at once: the old words vanish and the new appear, also after a restart', async t => {

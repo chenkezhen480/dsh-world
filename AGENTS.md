@@ -33,7 +33,8 @@
 
 ## 记忆检索约束
 
-- 检索（`memory_find` / `memory_read`）直接扫描 `archive.sqlite` 原表和日记文件做字面匹配，不建全文索引、不做向量检索、不引入实体图谱。
+- 检索（`memory_find` / `memory_read`）保留 `archive.sqlite` 原表 `records` 不动，允许维护**可从 `records` 重建的 SQLite FTS5/BM25 衍生索引** `recordsFts`（`porter unicode61` + CJK 二元组，单字 CJK / 索引构建中自动回退原表字面扫描）加速多词与英文词形召回；暂不做向量检索、不引入实体图谱。
+- 计数保护：分页计算 `remaining` 时传入上限（`want + 200`）并在超过时标注 `remainingCapped`，避免高频词在数万行归档上全表重计。
 - 首步自动联想仅在触发词命中时追加最多 3 条极短线索，可按世界关闭，不替代主动检索。
 - 工具返回要短（后续每步都会重发）：检索固定每页 8 条（调用方不能改）、摘录约 200 字、读原文约 2000 字。
 

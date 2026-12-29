@@ -185,8 +185,10 @@ test('literal queries: two-character names, three-character words, quotes, perce
   assert.deepEqual(await find('😀😀'), ['开心 😀😀 一整天']);
   assert.deepEqual(await find('NEAR OR'), ['NEAR OR AND *']);
   assert.deepEqual(await find("'Br"), ["it's a O'Brien"]);
-  assert.deepEqual(await find('near'), [], 'matching is case sensitive');
-  assert.equal((await s.memory.find({ query: '记忆' })).search.method, 'scan'); assert.equal((await s.memory.find({})).search.method, 'browse');
+  assert.deepEqual(await find('near'), ['NEAR OR AND *'], 'FTS5 unicode61 matches case-insensitively');
+  assert.equal((await s.memory.find({ query: '记忆' })).search.method, 'fts');
+  assert.equal((await s.memory.find({ query: '记' })).search.method, 'scan');
+  assert.equal((await s.memory.find({})).search.method, 'browse');
   await assert.rejects(s.memory.find({ query: 'x'.repeat(201) }), code('invalidQuery'));
   await assert.rejects(s.memory.find({ query: 'a\0b' }), code('invalidQuery'));
 });

@@ -67,13 +67,12 @@ export function noteRefusal(tool: string, args: unknown, noteFile: string, cwd: 
     ? '笔记只用 note_add 往后加，不直接改 note.md：事情变了就记一条新的，写明以新的为准。' : undefined;
 }
 /**
- * Why a file tool call may not run: it changes her wiki from a session other than her home. Her sessions run side by
- * side, and two writers of one page overwrite each other; her home's turns come one after another.
+ * Why a file tool call may not run: keeps `目录.md` within its configured character limit across all world sessions.
+ * Any world session (including group chats) may write directly to `认识/`.
  */
-export function wikiRefusal(tool: string, args: unknown, wikiDir: string, cwd: string, home: boolean, maxChars = DEFAULT_WIKI_CATALOG_MAX_CHARS): string | undefined {
+export function wikiRefusal(tool: string, args: unknown, wikiDir: string, cwd: string, maxChars = DEFAULT_WIKI_CATALOG_MAX_CHARS): string | undefined {
   const files = writtenFiles(tool, args, cwd).filter(file => directlyIn(wikiDir, file));
   if (!files.length) return undefined;
-  if (!home) return '认识页只在家里整理（每晚回顾时）。现在想到的，先记进今天的日记，回顾时再改那一页。';
   const index = files.find(file => basename(file) === `${WIKI_INDEX}.md`);
   return index ? fileLengthRefusal(tool, args, index, WIKI_INDEX, maxChars) : undefined;
 }

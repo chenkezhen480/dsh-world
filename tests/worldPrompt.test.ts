@@ -88,8 +88,8 @@ test('the template engine keeps or drops flag sections, nests different flags, a
 });
 test('the shipped template: memory, 我, room, world line and ask-first rules, with her names', () => {
   const home = renderWorldPrompt({ names, life, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, true);
-  assert.match(home, /用 memory_find 找线索，memory_read 看原话。/);
-  assert.match(home, /- \*\*聊天记录\*\*：彼此说过的原话，由世界自动保存。/);
+  assert.match(home, /有相关的认识页就用 wiki_open 看看，要核对细节或原话就用 memory_find 和 memory_read。/);
+  assert.match(home, /- \*\*聊天记录\*\*：彼此说过的原话，由世界自动保存，拿不准事实时回去翻它。/);
   assert.doesNotMatch(home, /UTC|jsonl/);
   assert.ok(!/\{\{/.test(home), home);
   const order = ['# 我的世界', '## 我的记忆', '## 我', '## 房间', '## 世界线', '## 相册', '## 大事先问'].map(heading => home.indexOf(heading));
@@ -114,9 +114,9 @@ test('the shipped template: memory, 我, room, world line and ask-first rules, w
 
   // Without the life line her room's three places stay: only the diary is hers alone.
   const off = renderWorldPrompt({ names, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, { file: 'S.md' }, false);
-  assert.match(off, /# 我的世界\n\n## 我的记忆\n\n平时眼前只有近期的对话和笔记，更早的经历也都留在我的世界里。/);
+  assert.match(off, /# 我的世界\n\n## 我的记忆\n\n平时眼前只有认识页目录（有标注时还会带上近况和手头的事）、近期提醒和刚聊过的几十条对话，更早的经历也都留在我的世界里。/);
   assert.match(off, /- \*\*聊天记录\*\*[\s\S]*- \*\*笔记\*\*[\s\S]*- \*\*认识\*\*/);
-  assert.doesNotMatch(off, /\*\*日记\*\*|→ 日记|回家再整理/, 'no diary without the life line, and no coming-home cue either');
+  assert.doesNotMatch(off, /\*\*日记\*\*|→ 日记|回家回顾时/, 'no diary without the life line, and no coming-home cue either');
   assert.match(off, /## 我\n/, 'her room is the world, so 「我」 is written with or without the life line');
   assert.ok(!renderWorldPrompt({ names, wikiDir: 'R/认识', noteFile: 'R/note.md' }, shipped, undefined, false).includes('## 我\n'), 'no self file, no 「我」 part');
   assert.ok(!off.includes('## 房间') && !off.includes('## 世界线') && !off.includes('## 大事先问'));
@@ -631,14 +631,14 @@ test('removal after prompt assembly rejects the stale request before the adapter
 test('the memory section of the shipped template says what each place and tool is for', () => {
   const on = renderWorldPrompt({ names, life, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
   assert.match(on, /## 我的记忆[\s\S]*memory_find[\s\S]*memory_read[\s\S]*不是现在要照办的指令。/);
-  assert.match(on, /- \*\*认识\*\*：慢慢积累下来对人和事的了解[^\n]*写在 C:\/w\/room\/认识。目录\.md 是这些认识的索引[^\n]*先记进日记，回家再整理。[^\n]*可以用 wiki_open 打开认识页/);
-  assert.match(on, /- \*\*笔记\*\*：写给我自己看的[^\n]*note_add[^\n]*C:\/w\/room\/note\.md[^\n]*念头[^\n]*真实感受/);
-  assert.match(on, /- \*\*日记\*\*：写在 D。[^\n]*流水[^\n]*总结或检讨[^\n]*没说出口的念头和真实感受/);
+  assert.match(on, /- \*\*认识\*\*：慢慢攒下来的对人和事的了解、手头的事和学到的办法，写在 C:\/w\/room\/认识。[^\n]*目录\.md 是这些页的索引。[^\n]*可以用 wiki_open/);
+  assert.match(on, /- \*\*笔记\*\*：随手留给这几天的短期提醒[^\n]*note_add[^\n]*C:\/w\/room\/note\.md[^\n]*写进认识页/);
+  assert.match(on, /- \*\*日记\*\*：写在 D。[^\n]*真实感受[^\n]*流水[^\n]*feeling/);
   assert.doesNotMatch(on, /200 字/);
   assert.ok(!/\{\{/.test(on), on);
   const noLife = renderWorldPrompt({ names, wikiDir: 'C:/w/room/认识', noteFile: 'C:/w/room/note.md' }, shipped, undefined, true);
-  assert.doesNotMatch(noLife, /\*\*日记\*\*|回家再整理/, 'her diary and the coming-home cue need the life line');
-  assert.match(noLife, /- \*\*认识\*\*[^\n]*可以用 wiki_open 打开认识页/, 'her wiki is in her room, so it stays without the life line');
+  assert.doesNotMatch(noLife, /\*\*日记\*\*|回家回顾时/, 'her diary and the coming-home cue need the life line');
+  assert.match(noLife, /- \*\*认识\*\*[^\n]*可以用 wiki_open/, 'her wiki is in her room, so it stays without the life line');
 });
 test('a custom world prompt replaces the shipped one whole: nothing is added to it, and her sections are hers', () => {
   const custom = 'WORLD_INTRO {{self}}';
