@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createUserMessage, ToolCallId, type GenerateOptions, type RequestMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, LlmAdapter, ReasoningEffortId, ToolCallId, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { foldQuietWakes, hasConversation, toBasicConfig, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, foldQuietWakes, hasConversation, normalizeSummaryText, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -41,9 +41,13 @@ test('compaction replays the conversation prefix minus tool calls and results, t
   assert.ok(firstTool > 0); assert.deepEqual(request.messages.slice(0, firstTool), last.slice(0, firstTool));
   assert.deepEqual(request.tools, conversation.at(-1)!.tools);
   assert.equal(request.messages.filter(message => message.role === 'assistant').length, 1, 'text around a removed call is rejoined');
-  // The tool is named after the summary, without its arguments or its result.
-  assert.deepEqual(result.summary, [{ type: 'text', text: '第一段 第二段\n\n【压缩前用过的工具】work' }]);
+  // Structured sections preserve newlines, and the tool is named after the summary without arguments or results.
+  assert.deepEqual(result.summary, [{ type: 'text', text: '第一段\n\n第二段\n\n【压缩前用过的工具】work' }]);
   assert.match(JSON.stringify(request.messages.at(-1)), /执行上下文压缩.*当前时间：.*时区：Asia\/Seoul/);
+  for (const heading of ['【相处与情绪】', '【已定与已做】', '【未完与约定】', '【最近话头】']) {
+    assert.ok(JSON.stringify(request.messages.at(-1)).includes(heading), heading);
+  }
+  assert.match(JSON.stringify(request.messages.at(-1)), /不要合并、复述或续写此前的旧摘要/);
   assert.match(JSON.stringify(request.messages.at(-1)), /已完成.*未完成/);
   const context = handle.agent.session.deriveMessages();
   assert.ok(!context.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')));
@@ -51,8 +55,9 @@ test('compaction replays the conversation prefix minus tool calls and results, t
   assert.ok(handle.agent.session.snapshotEvents().some(event => event.type === 'tool/result'));
   const audits = handle.agent.session.snapshotEvents().filter(event => event.type === ('plugin:dsh-world/compaction-request' as never));
   assert.equal(audits.length, 1);
-  const summaryEvent = handle.agent.session.snapshotEvents().find(event => event.type === 'compaction/summary');
-  assert.equal((summaryEvent as { data?: { llmStreamCall?: boolean } })?.data?.llmStreamCall, true, 'single-call summary marks llmStreamCall');
+  const checkpointText = JSON.stringify(context.find(message => message.source?.kind === 'compact-checkpoint')!.content);
+  assert.match(checkpointText, /以下是此前交流的摘要，工具调用过程已省略/);
+  assert.doesNotMatch(checkpointText, /<compacted-summary>|<recent-messages>/);
 });
 test('an oversized summary falls back to smaller requests and commits just one replacement', async t => {
   const attempts: string[] = [];
@@ -91,8 +96,6 @@ test('an oversized summary falls back to smaller requests and commits just one r
   assert.match(attempts[0]!, /oldest[\s\S]*newest/);
   assert.deepEqual(result?.summary, [{ type: 'text', text: 'combined summary' }]);
   assert.equal(agent.session.surface.replaceGeneration, generation + 1);
-  const summaryEvent = agent.session.snapshotEvents().find(event => event.type === 'compaction/summary');
-  assert.equal((summaryEvent as { data?: { llmStreamCall?: boolean } })?.data?.llmStreamCall, undefined, 'multi-call split/merge omits llmStreamCall');
 });
 test('automatic overflow recovery can split one long answered message and retry the next turn', async t => {
   let conversationAttempts = 0, summaryAttempts = 0;
@@ -110,7 +113,6 @@ test('automatic overflow recovery can split one long answered message and retry 
   await ctx.plugin(TokenMeter).await();
   await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'UTC', maxTokens: 128 }).await();
   const { agent } = await ctx.agents.create({ sessionId: SessionId('oversized-turn'), agentOptions: { provider: 'test', model: 'test' } });
-  // BasicCompactionEngine compacts answered history on overflow; unanswered user input stays outside the compacted span.
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'LEFT ' + '消息内容 '.repeat(1300) + ' RIGHT' }] }));
   await agent.whenIdle();
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '继续聊' }] }));
@@ -153,26 +155,38 @@ test('automatic compaction immediately after a tool result keeps the request val
   handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'user facts '.repeat(300) }] })); await handle.agent.whenIdle();
   assert.equal(errors.length, 0, errors.map(error => String((error as { error: Error }).error)).join('\n'));
   assert.equal(resumed.length, 1);
-  assert.ok(resumed[0].messages.some(message => message.source?.kind === 'compact-checkpoint'), 'BasicCompactionEngine compacted the answered history');
+  assert.ok(resumed[0].messages.some(message => message.source?.kind === 'compact-checkpoint'), 'tool-free engine compacted the turn');
+  assert.ok(!resumed[0].messages.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')), 'no tool call/result tail remains');
 });
-test('toBasicConfig strips host-unknown keys and defaults to tool-free checkpoints on DSH 0.3 and 0.4', () => {
-  const v3Keys = new Set(['thresholdRatio', 'headroomTokens', 'retainRatio', 'retainTokens', 'compactionRetries', 'maxTokens', 'modelPolicies', 'auto']);
-  const v4Keys = new Set(['thresholdRatio', 'headroomTokens', 'retainTail', 'retainRatio', 'retainTokens', 'quoteRatio', 'quoteTokens', 'maxTokens', 'modelPolicies', 'auto']);
-  const legacy = {
-    timeZone: 'Asia/Shanghai', defaultContextWindow: 128_000, compactionRetries: 2, maxTokens: 256,
-    modelPolicies: [{ provider: 'p', model: 'm', defaultContextWindow: 64_000, compactionRetries: 1, maxTokens: 128 }],
-  };
-  assert.deepEqual(toBasicConfig(legacy, v3Keys), {
-    compactionRetries: 2, maxTokens: 256, retainTokens: 0,
-    modelPolicies: [{ provider: 'p', model: 'm', compactionRetries: 1, maxTokens: 128 }],
+test('compactionThreshold caps at ratio or contextWindow minus reserved tokens and DSH 0.4 agent/request-finish triggers overflow recovery', async t => {
+  assert.equal(compactionThreshold({ contextWindow: 100_000, ratio: 0.75, reserved: 4_000 }), 75_000);
+  assert.equal(compactionThreshold({ contextWindow: 100_000, ratio: 0.9, reserved: 20_000 }), 80_000);
+  let summaries = 0;
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { summaries++; yield* textResponse('【最近话头】触发溢出恢复。'); return; }
+    yield* textResponse('收到');
   });
-  assert.deepEqual(toBasicConfig(legacy, v4Keys), {
-    maxTokens: 256, quoteTokens: 0,
-    modelPolicies: [{ provider: 'p', model: 'm', maxTokens: 128 }],
-  });
-  assert.equal(toBasicConfig({ retainRatio: 0.2 }, v3Keys).retainTokens, undefined);
-  assert.equal(toBasicConfig({ retainTail: true }, v4Keys).quoteTokens, undefined);
-  assert.equal(toBasicConfig({ quoteTokens: 4096 }, v4Keys).quoteTokens, 4096);
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'UTC', maxTokens: 128 }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('dsh04-finish'), agentOptions: { provider: 'test', model: 'test' } });
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '需要恢复的对话 ' + '详情 '.repeat(120) }] }));
+  await agent.whenIdle();
+  const beforeGen = agent.session.surface.replaceGeneration;
+  // Simulate DSH 0.4's `agent/request-finish` waterfall event firing inside an open turn.
+  agent.session.append('turn/start', { turn: 2 });
+  const outcome = await (ctx.waterfall as unknown as (event: string, payload: unknown, fallback: () => Promise<unknown>) => Promise<unknown>)(
+    'agent/request-finish',
+    {
+      agent,
+      reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'too long' } },
+      signal: new AbortController().signal,
+    },
+    async () => ({ kind: 'passthrough' }),
+  );
+  agent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } });
+  assert.deepEqual(outcome, { kind: 'retry' });
+  assert.equal(summaries, 1);
+  assert.equal(agent.session.surface.replaceGeneration, beforeGen + 1);
 });
 test('a later compaction summarizes only the messages since the previous checkpoint without merging prior summaries', async t => {
   const summaries: GenerateOptions[] = [];
@@ -252,8 +266,7 @@ test('reasoning-only steps left by a removed tool call are dropped, and an echoe
   const compacted = await ctx.compaction.compactNow(handle.agent, new AbortController().signal);
   assert.deepEqual(compacted?.summary, [{ type: 'text', text: '用户打了招呼。' }]);
   const checkpoint = JSON.stringify(handle.agent.session.deriveMessages().find(message => message.source?.kind === 'compact-checkpoint')!.content);
-  assert.match(checkpoint, /<compacted-summary>[\s\S]*用户打了招呼。[\s\S]*<\/compacted-summary>/);
-  assert.equal(checkpoint.split('以下是此前交流的摘要').length - 1, 0, 'echoed legacy lead is stripped before BasicCompactionEngine frames it');
+  assert.equal(checkpoint.split('以下是此前交流的摘要').length - 1, 1, 'echoed lead is stripped before the Chinese frame adds it once');
 });
 test('her own alarm messages stay in the summarized input and the instruction says they are hers, not the user\'s', async t => {
   const summaries: GenerateOptions[] = [];
@@ -281,10 +294,58 @@ test('plugin-sourced time-context blocks are excluded from visible conversation 
   assert.equal(hasConversation([createUserMessage({ source: { kind: 'dsh-world-alarm-state', form: 'notice', worldId: 'fish' }, content: [{ type: 'text', text: '【我的闹钟】\n现在没有闹钟。' }] })]), false, 'her alarm state is the plugin telling her the facts, not a conversation');
 });
 
-test('source-less RequestUserInput markers (DSH 0.4 OMISSION_NOTE) are handled without throwing', () => {
-  const omissionNote = { role: 'user', content: [{ type: 'text', text: '[... earlier messages omitted ...]' }] } as RequestMessage;
-  assert.equal(hasConversation([omissionNote]), false);
-  assert.equal(foldQuietWakes([omissionNote]).length, 1);
-  assert.equal(toolFreeMessages([omissionNote]).length, 1);
-  assert.equal(hasConversation([omissionNote, createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] })]), true);
+test('normalizeSummaryText keeps structured section newlines and strips echoed legacy lead', () => {
+  const normalized = normalizeSummaryText([
+    { type: 'text', text: '以下是此前交流的摘要：\n【相处与情绪】轻松。\r\n\r\n\r\n【已定与已做】定了闹钟。  \n' },
+  ]);
+  assert.equal(normalized, '【相处与情绪】轻松。\n\n【已定与已做】定了闹钟。');
+});
+
+test('compaction forwards reasoningEffort only when summarizing on the routed model and the model supports it', async t => {
+  const summaries: GenerateOptions[] = [];
+  const { ctx, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { summaries.push(request); yield* textResponse('摘要内容。'); return; }
+    yield* textResponse('收到');
+  });
+  class EffortAdapter extends LlmAdapter {
+    override async resolveModel(provider: string, model: string) {
+      return {
+        provider, id: model, name: model,
+        context: { contextWindow: 1048576 }, defaultMaxTokens: 4096,
+        reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] },
+      };
+    }
+    override stream(request: GenerateOptions) {
+      return (async function* () {
+        if (request.purpose === 'compaction') { summaries.push(request); yield* textResponse('摘要内容。'); return; }
+        yield* textResponse('收到');
+      })();
+    }
+  }
+  ctx.llm.registerAdapter(['effort'], new EffortAdapter());
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, {
+    auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 128,
+    modelPolicies: [{ provider: 'effort', model: 'other', summarizationProvider: 'test', summarizationModel: 'test' }],
+  }).await();
+
+  const supported = await ctx.agents.create({
+    sessionId: SessionId('effort-yes'),
+    agentOptions: { provider: 'effort', model: 'm1', reasoningEffort: ReasoningEffortId('high') },
+  });
+  supported.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好 ' + 'context detail '.repeat(120) }] }));
+  await supported.agent.whenIdle();
+  assert.deepEqual(errors, []);
+  assert.ok(await ctx.compaction.compactNow(supported.agent, new AbortController().signal));
+  assert.equal(summaries.at(-1)?.reasoningEffort, 'high');
+
+  const rerouted = await ctx.agents.create({
+    sessionId: SessionId('effort-rerouted'),
+    agentOptions: { provider: 'effort', model: 'other', reasoningEffort: ReasoningEffortId('high') },
+  });
+  rerouted.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '你好 ' + 'context detail '.repeat(120) }] }));
+  await rerouted.agent.whenIdle();
+  assert.deepEqual(errors, []);
+  assert.ok(await ctx.compaction.compactNow(rerouted.agent, new AbortController().signal));
+  assert.equal(summaries.at(-1)?.reasoningEffort, undefined);
 });

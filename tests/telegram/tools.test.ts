@@ -70,7 +70,7 @@ test('telegram_send：白名单校验、主动回复提示、发送结果', asyn
   const sent: Array<[string, string, string]> = [];
   const { get } = makeDeps({
     send: async (kind, targetId, text) => { sent.push([kind, targetId, text]); return text !== '失败' ? 'sent' : 'uncertain'; },
-    activeReplyTarget: () => 'group:-100123',
+    isReplyTargetActive: (kind, id) => kind === 'group' && id === '-100123',
   });
   const send = get('telegram_send');
   await assert.rejects(() => send.execute({ kind: 'nope', targetId: '-100123', text: 'x' }, toolCtx()), /kind/);

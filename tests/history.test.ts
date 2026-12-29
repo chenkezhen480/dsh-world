@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
-import { createHistory, renderHistory, excludePresentMessages, excludePresentRecords, renderRecentMessages } from 'dsh-world-core/internal/history';
+import { createHistory, excludeCheckpointRecentRecords, extractCheckpointRecentText, renderHistory, excludePresentMessages, excludePresentRecords, renderRecentMessages } from 'dsh-world-core/internal/history';
 import { record } from './fixtures.ts';
 import { WORLD_CHANNEL_REGISTRY } from '../src/channels.ts';
 
@@ -228,4 +228,35 @@ test('unified channel outgoing delivery renders via/sent without header line for
   assert.equal(row.content, '主动发到群里');
   assert.doesNotMatch(text, /QQ回复给/);
   assert.ok(excludePresentRecords(extracted, new Set(['qq-out-1']))[0]!.content === '');
+});
+
+test('DSH 0.4 <recent-messages> checkpoint tail deduplicates same-session records without dropping cross-session or post-checkpoint messages', () => {
+  assert.equal(extractCheckpointRecentText(['plain summary without tail']), undefined);
+  const checkpoint = [
+    'Earlier summary...',
+    '<recent-messages>',
+    'user: 刚才我们聊到要去海边看日落吗',
+    'assistant: 好',
+    'assistant: 记得带一件厚外套，海边晚上风挺大的',
+    '</recent-messages>',
+  ].join('\n');
+  const recentText = extractCheckpointRecentText([checkpoint]);
+  assert.ok(recentText);
+
+  const records = [
+    record('before-tail', { sourceSessionId: 'home', sourceMessageId: 'm0', occurredAt: '2026-12-29T01:00:00Z', content: '嗯' }),
+    record('tail-1', { sourceSessionId: 'home', sourceMessageId: 'm1', occurredAt: '2026-12-29T02:00:00Z', content: '刚才我们聊到要去海边看日落吗' }),
+    record('tail-short', { sourceSessionId: 'home', sourceMessageId: 'm2', occurredAt: '2026-12-29T02:01:00Z', content: '好' }),
+    record('tail-delivery', {
+      sourceSessionId: 'home', sourceMessageId: 'm3', occurredAt: '2026-12-29T02:02:00Z',
+      content: '记得带一件厚外套，海边晚上风挺大的', delivery: { status: 'sent', confirmed: 1, total: 1 },
+    }),
+    record('cross-session', { sourceSessionId: 'qq-1', sourceMessageId: 'q1', occurredAt: '2026-12-29T02:01:30Z', content: '记得带一件厚外套，海边晚上风挺大的' }),
+    record('after-tail', { sourceSessionId: 'home', sourceMessageId: 'm4', occurredAt: '2026-12-29T02:10:00Z', content: '好的' }),
+  ];
+
+  const kept = excludeCheckpointRecentRecords(records, 'home', recentText);
+  assert.deepEqual(kept.map(item => item.sourceMessageId), ['m0', 'm3', 'q1', 'm4']);
+  assert.equal(kept.find(item => item.sourceMessageId === 'm3')!.content, '', 'delivery status stays without duplicating text');
+  assert.equal(kept.find(item => item.sourceMessageId === 'q1')!.content, '记得带一件厚外套，海边晚上风挺大的', 'cross-session copy stays');
 });

@@ -144,11 +144,12 @@ test('memory loads through pre-step, host time stays last, and tool-step compact
   const first = kinds(requests[0]);
   assert.ok(first.indexOf('dsh-world-history') < first.indexOf('user'), first.join(','));
   assert.equal(first.at(-1), 'time-context');
-  // The continuation lands right after the checkpoint (DSH 0.3 BasicCompactionEngine keeps the newest balanced tool step on pressure compaction).
+  // The continuation lands right after the checkpoint with no tool call/result tail kept.
   const resumed = kinds(requests[1]);
   assert.deepEqual(resumed.slice(0, 2), ['system-prompt', 'compact-checkpoint'], resumed.join(','));
   assert.ok(resumed.includes('dsh-world-history'), resumed.join(','));
   assert.ok(!textOf(requests[1]).includes('hello words'), 'compacted user turn is removed');
+  assert.ok(!textOf(requests[1]).includes('STOCK_TOOL_RESULT'), 'tool result tail is removed');
   assert.ok(textOf(requests[1]).includes('memory from yesterday'));
   assert.equal(resumed.filter(kind => kind === 'dsh-world-history').length, 1);
 });
@@ -469,7 +470,7 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
     else { summaries.push(request); yield* textResponse('short host summary'); }
   });
   await ctx.plugin(TokenMeter).await();
-  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'Asia/Seoul', thresholdRatio: 0.0002, retainTokens: 0, headroomTokens: 0, maxTokens: 128 }).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: true, timeZone: 'Asia/Seoul', thresholdRatio: 0.0002, headroomTokens: 0, maxTokens: 128 }).await();
   const store = createArchiveStore({ ...config, root });
   await store.commitRecords(Array.from({ length: 200 }, (_, i) => record(`seed${i}`, { turnId: `seed:${i}`, sourceSessionId: 'seed', occurredAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), content: `seed-message-${i}` })));
   const world = createWorldRuntime(ctx, config, store); await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
@@ -488,8 +489,8 @@ test('automatic tool-free compaction is followed by the latest turns of the defa
   }
   const memory = requests[1].messages.find(m => m.source?.kind === 'dsh-world-history')!;
   const entries = memory.content.filter(b => b.type === 'text')[0].text.split('\n').slice(1).map(line => JSON.parse(line) as { session: string; content: string });
-  const keptAssistant = requests[1].messages.some(message => message.role === 'assistant');
-  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns - (keptAssistant ? 1 : 0));
+  // Backfill skips messages already visible on the session surface, so the full turn window is filled.
+  assert.equal(entries.length, DEFAULT_MEMORY_BLOCK.turns);
   assert.ok(entries.some(entry => entry.session === 'auto-com' && entry.content === 'first'));
   assert.ok(!entries.some(entry => entry.content === 'seed-message-0'));
   assert.equal(requests[1].messages.filter(m => m.source?.kind === 'dsh-world-history').length, 1);

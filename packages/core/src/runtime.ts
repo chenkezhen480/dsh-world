@@ -14,10 +14,13 @@ import { conversationMessageRef, conversationTurnId, isOrdinarySession, type Con
 import { compactsWhole, llmError } from './compaction.ts';
 import { compactionFor } from './console/homeApply.ts';
 import { errorText, Faults } from './faults.ts';
-import { createHistory, DELTA_MAX_TURNS, excludePresentRecords, GROUP_PRIVACY, renderHistoryDelta, renderRecentMessages } from './history.ts';
+import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction';
+import { createHistory, DELTA_MAX_TURNS, excludeCheckpointRecentRecords, excludePresentRecords, extractCheckpointRecentText, GROUP_PRIVACY, renderHistoryDelta, renderRecentMessages } from './history.ts';
 import { createHistorySync } from './historySync.ts';
 import { createWorldToolRegistry, memoryTools, noteTools } from './memoryTools.ts';
-import { autoRecall, recallQuery, recallTriggerTool, RECALL_SOURCE } from './memoryRecall.ts';
+import { autoRecall, recallQuery, recallTriggerTool, RECALL_SOURCE, wikiAutoRecall } from './memoryRecall.ts';
+import type { WikiTriggerEntry } from './wiki.ts';
+import { wikiObservationTools } from './wikiObservations.ts';
 import { blockShares, blockTurnLimit, notesSection, type MemoryBlockSetting } from './notes.ts';
 import { createTimeNotice, createTimeNoticeMessage, isTimeContextSource } from './timeContext.ts';
 import { noteRefusal } from './life/diary.ts';
@@ -236,7 +239,7 @@ export function guardWorldContext(
  * Per session: whether the memory block must be (re)built at the next step, whether this turn opened cold, and the
  * position and time of the latest request.
  */
-interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingIds?: Set<MessageId>; retiring: SessionSeq[] }
+interface MemoryState { reload: boolean; cold: boolean; position: RequestPosition; lastRequestAt?: number; inScope: boolean; restart: boolean; pendingIds?: Set<MessageId>; pendingDeltas?: Map<MessageId, () => void>; wikiTriggers?: readonly WikiTriggerEntry[]; retiring: SessionSeq[] }
 
 /**
  * The memory line: her conversations are archived as they happen, and every world session gets a memory
@@ -291,6 +294,11 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         images: () => ctx.get('attachments') as AttachmentStore | undefined,
         inGroup: () => inGroup(agent.session),
         // A tool runs inside the request that called it, so the latest request's turn is the one under way.
+        turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
+      }) : []),
+      ...(service && world?.wikiObservations ? wikiObservationTools(world.wikiObservations, {
+        inside,
+        sessionId: agent.id,
         turnId: () => { const state = memory.get(agent.session); return state && `${agent.session.id}:${state.position.turn}`; },
       }) : []),
       ...(service && notes ? noteTools(notes, inside) : []),
@@ -512,7 +520,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   }
   function refreshContext(session: Session): void {
     const state = memory.get(session);
-    if (state) state.reload = true;
+    if (state) { state.reload = true; state.wikiTriggers = undefined; }
     prompts?.refresh(session);
   }
   /** Retire old blocks, then admit fresh memory through the host's normal append path (#21). The caller checks the scope after the wait. */
@@ -553,12 +561,18 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     // Capture the archive watermark before reading so turns committed concurrently are never skipped by delta sync.
     const syncedSeq = store.lastSequence(), syncedAt = now();
     // The reads are independent, and the first step waits for all of them.
+    // Skip messages already visible on the session surface before slicing so long sessions still backfill cross-session history.
+    const surface = session.deriveMessages();
+    const present = new Set(surface.map(message => message.id));
+    const latestCheckpoint = [...surface].reverse().find(message => message.role === 'user' && message.source && isCompactCheckpointSource(message.source));
+    const checkpointRecentText = latestCheckpoint
+      ? extractCheckpointRecentText(latestCheckpoint.content.flatMap(block => block.type === 'text' ? [block.text] : []))
+      : undefined;
     const setting = memoryBlock();
-    const [allMessages, catalogs, notes] = await Promise.all([history.loadRecentMessages(blockTurnLimit(setting), archivedByScope), memoryCatalogs(), noteLines()]);
+    const [allMessages, catalogs, notes] = await Promise.all([history.loadRecentMessages(blockTurnLimit(setting), archivedByScope, present), memoryCatalogs(), noteLines()]);
     const shares = blockShares(setting, notes.length);
     const shown = shares.notes ? notes.slice(-shares.notes) : [], recent = allMessages.slice(0, shares.turns);
-    const present = new Set(session.deriveMessages().map(message => message.id));
-    const visibleMessages = excludePresentRecords(recent, present);
+    const visibleMessages = excludeCheckpointRecentRecords(excludePresentRecords(recent, present), session.id, checkpointRecentText);
     const rendered = renderRecentMessages(visibleMessages, config.timeZone, names(), { homeOnly: config.archiveScope === 'home', partnerAccounts: world?.partnerAccounts?.(), lookBack: Boolean(service), ...(world?.channels ? { channels: world.channels } : {}) });
     const sections = [
       ['chat', rendered],
@@ -741,6 +755,10 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (state?.pendingIds && event.type === 'user/message' && state.pendingIds.delete(event.data.id) && !state.pendingIds.size) {
           state.reload = false; state.pendingIds = undefined;
         }
+        if (state?.pendingDeltas && event.type === 'user/message') {
+          const commitDelta = state.pendingDeltas.get(event.data.id);
+          if (commitDelta) { state.pendingDeltas.delete(event.data.id); commitDelta(); }
+        }
         if (state && compacted) world?.elsewhere?.retell(session);
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
@@ -795,17 +813,23 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           if (stopped || !included(agent.session)) return leave();
         }
         let recall: UserMessage | undefined;
-        if (step === 1 && world?.recallTriggers && service) {
+        if (step === 1 && service && (world?.recallTriggers || service.wiki.dir)) {
           // Leave prior recall previews in place so the prefix cache stays intact (#196).
-          if (world.autoRecallEnabled?.() !== false) {
+          if (world?.autoRecallEnabled?.() !== false) {
             const text = decision.messages.filter(message => message.source?.kind === 'user')
               .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
             try {
-              const query = text.trim() ? recallQuery(text, world.recallTriggers.all()) : undefined;
-              if (query !== undefined) {
-                const result = await autoRecall(service, query, currentTurnId(agent.session), inGroup(agent.session));
-                if (!stopped && included(agent.session) && !signal.aborted) recall = turnNotice(RECALL_SOURCE, result);
-              }
+              const manualQuery = text.trim() && world?.recallTriggers ? recallQuery(text, world.recallTriggers.all()) : undefined;
+              // Pin wiki trigger clues per session refresh so mid-session 目录.md edits don't drift before refresh.
+              const wikiEntries = text.trim() && service.wiki.dir
+                ? (state.wikiTriggers ??= await service.wiki.triggers())
+                : [];
+              const result = wikiEntries.length
+                ? await wikiAutoRecall(text, wikiEntries, manualQuery, service, currentTurnId(agent.session), inGroup(agent.session))
+                : manualQuery !== undefined
+                  ? await autoRecall(service, manualQuery, currentTurnId(agent.session), inGroup(agent.session))
+                  : undefined;
+              if (result !== undefined && !stopped && included(agent.session) && !signal.aborted) recall = turnNotice(RECALL_SOURCE, result);
               faults.clear(`auto-recall:${agent.id}`);
             } catch (error) {
               if (!stopped && included(agent.session) && !signal.aborted) {
@@ -872,7 +896,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (cfcMoodNotice(agent.session, state, step, decision.messages, head, tail)) decision = { ...decision, startsRequestSeries: true };
         if (head.length || tail.length) decision = { ...decision, messages: [...head, ...decision.messages, ...tail] };
         if (!state.reload) {
-          delta?.commit();
+          // Commit delta watermarks only once the delta message is logged in the session, so an aborted step never skips it.
+          if (delta?.message) {
+            state.pendingDeltas ??= new Map();
+            state.pendingDeltas.set(delta.message.id, delta.commit);
+          } else {
+            delta?.commit();
+          }
           return withRecall(decision);
         }
         // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.

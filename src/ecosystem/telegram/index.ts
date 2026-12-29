@@ -54,8 +54,6 @@ export interface TelegramTextLineReplyInput {
   trigger?: TelegramTriggerReason | 'private';
   /** M4：这条消息的媒体 blocks（图片/文件说明），传给 home.ask 的 loadImages。 */
   images?: ContentBlock[];
-  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
-  onReplyTarget?(target: string | undefined): void;
   /** 群聊里这条消息之前的聊天记录（contextMessages 条）。 */
   context?: ChannelContextMessage[];
 }
@@ -89,8 +87,8 @@ export interface TelegramTextLineDeps {
   roomDir?: string;
   /** 每条白名单内消息都会报到（含群里没叫她的）：presence 未读与 groupSpokeSince 用。 */
   onInbound?(notice: TelegramInboundNotice): void;
-  /** 正在交给模型处理的回复目标，供 telegram_send 拦正文重复；完成/异常时清除。 */
-  onReplyTarget?(target: string | undefined): void;
+  /** 登记正在处理的回复目标；返回的释放函数须在完成或异常时调用，可安全重复调用。 */
+  onReplyTarget?(target: string): () => void;
 }
 
 export interface TelegramPollSummary {
@@ -324,7 +322,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
     const reference = items.findLast(item => item.reference !== undefined)?.reference;
     const trigger = items.findLast(item => item.trigger !== undefined)?.trigger;
     const target = `${isGroup ? 'group' : 'private'}:${first.identity.conversationId}`;
-    deps.onReplyTarget?.(target);
+    const releaseReplyTarget = deps.onReplyTarget?.(target);
     let answer: string;
     let sent: number;
     try {
@@ -340,7 +338,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       });
       sent = await sendBubbles(last.message, answer);
     } finally {
-      deps.onReplyTarget?.(undefined);
+      releaseReplyTarget?.();
     }
     deps.state.bump('received', items.length);
     for (const item of items) remember(key, contextEntry(item.message, item.identity, item.text));

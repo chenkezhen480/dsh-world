@@ -53,7 +53,13 @@ test('the memory tools reach every world session with no life line at all, not o
   const find = s.requests[0]!.tools!.find(tool => tool.name === 'memory_find')!;
   assert.equal(
     find.description,
-    'Search past conversations, diary entries, and wiki pages. When the user mentions past events, people, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") without evidence in recent turns or notes—search once first; not recalling does not mean it never happened. Pass 1 to 5 space-separated terms in query, or omit both query and feeling to browse by time or kind. Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. Each call returns at most 8 results; when more remain, follow the nextCursor prompt to continue.',
+    [
+      'Search past conversations, diary entries, and wiki pages. ',
+      'When the user mentions past events, people, preferences, or promises—or before making a past-claim or denial (e.g., "从没", "没有", "第一次", "不记得", "以前说过") or asking the user to remind you—call this tool immediately before replying; not recalling does not mean it never happened. ',
+      'Pass 1 to 5 space-separated terms in query (multi-word chat matching also counts words split across the same turn; session and turnId are returned so you can pull the full turn), or omit both query and feeling to browse by time or kind. ',
+      'Use feeling only when you want a diary by its optional feeling cues (1 to 5 space-separated terms); a cue can match even without a body keyword hit. Use memory_read for the full original text. ',
+      'Each call returns at most 8 results; follow nextCursor when more remain, and for list/count questions ("all", "which", "how many") also check kinds: ["wiki"] or a follow-up query instead of stopping at the first few hits.',
+    ].join(''),
   );
   const properties = (find.parameters as { properties: Record<string, unknown> }).properties;
   const query = properties.query as { type: string; description: string };

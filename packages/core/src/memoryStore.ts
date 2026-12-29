@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { formatLocalTime } from './timeContext.ts';
 import type { ConversationRecord } from './types.ts';
 import { NON_BLANK_CONTENT } from './archiveContent.ts';
+import { FTS_VERSION, ftsMatchExpression, tokenizeForFts } from './memoryFts.ts';
 
 /** `wiki`: her pages of what she has come to understand about someone or something (`<room>/认识/`). */
 export const MEMORY_KINDS = ['conversation', 'diary', 'wiki'] as const;
@@ -73,11 +74,15 @@ const hashOf = (content: string) => sha(content).slice(0, 12);
 export const chatRef = (recordId: string, content: string) => encodeRef(['c', recordId, hashOf(content)]);
 export const fileRef = (sourceId: string, content: string) => encodeRef(['a', sourceId, hashOf(content)]);
 
-/** Explicit links only: a line `引用：memory:<ref> memory:<ref>`. */
+/** Explicit links only: a line `引用：memory:<ref> ...` or an inline `mem:<ref>` citation tag (e.g. `[mem:m1.xxx]`). */
 export function extractLinks(content: string): string[] {
   const found = new Set<string>();
   for (const line of content.matchAll(/^引用[：:][ \t]*(.+)$/gm)) {
     for (const token of line[1]!.matchAll(/memory:(m1\.[A-Za-z0-9_-]+)/g)) { found.add(token[1]!); if (found.size >= MAX_LINKS_PER_DOC) return [...found]; }
+  }
+  for (const token of content.matchAll(/\bmem:(m1\.[A-Za-z0-9_-]+)/g)) {
+    found.add(token[1]!);
+    if (found.size >= MAX_LINKS_PER_DOC) return [...found];
   }
   return [...found];
 }
@@ -121,16 +126,65 @@ const SQL_INSTANT = "strftime('%Y-%m-%dT%H:%M:%f', occurredAt)";
 const instant = (ms: number) => new Date(ms).toISOString().slice(0, 23);
 const SESSION = "json_extract(body, '$.sourceSessionId')";
 const HAS_TERM = "instr(json_extract(body, '$.content'), ?)>0";
+const TURN_HAS_TERM = "EXISTS (SELECT 1 FROM records r2 WHERE r2.turnId=records.turnId AND instr(json_extract(r2.body, '$.content'), ?)>0)";
+
+export interface FtsStatus { state: 'ready' | 'building'; indexedSeq: number; headSeq: number }
+export interface MemoryFindResult { records: ConversationRecord[]; method: 'fts' | 'scan' | 'browse' }
 
 /**
- * Chat lines are searched where they already are: the archive's `records` table, by scanning. Nothing is copied or
- * indexed, so there is nothing to build, migrate or rebuild; an archive from before this existed answers at once.
+ * Chat lines are searched directly against `records`, accelerated by the rebuildable `recordsFts`
+ * (FTS5/BM25) derived index when caught up. Nothing in `records` is ever rewritten or deleted; while an
+ * existing archive finishes building `recordsFts` in batches, queries fall back cleanly to literal scan.
  */
 export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) {
   const { timeZone } = deps;
   let sessionCache: { head: number; ids: string[] } | undefined;
   const head = () => Number(db.prepare('SELECT COALESCE(MAX(sequence), 0) AS n FROM records').get()?.n);
+  const ftsSeq = () => Number(db.prepare("SELECT value FROM archiveMeta WHERE key='ftsSeq'").get()?.value ?? 0);
+  const ftsStatus = (): FtsStatus => {
+    const indexedSeq = ftsSeq();
+    const headSeq = head();
+    return { state: indexedSeq >= headSeq ? 'ready' : 'building', indexedSeq, headSeq };
+  };
+  const ftsReady = () => ftsStatus().state === 'ready';
   const recordOf = (body: string) => JSON.parse(body) as ConversationRecord;
+
+  /** Indexes up to `limit` unindexed rows from `records` into `recordsFts`; safe to pause and resume. */
+  function syncFtsBatch(limit = 2000): { indexed: number; done: boolean; indexedSeq: number; headSeq: number } {
+    const currentSeq = ftsSeq();
+    const rows = db.prepare('SELECT sequence, body FROM records WHERE sequence>? ORDER BY sequence LIMIT ?')
+      .all(currentSeq, limit) as unknown as { sequence: number; body: string }[];
+    if (!rows.length) {
+      const h = head();
+      if (currentSeq < h) db.prepare("UPDATE archiveMeta SET value=? WHERE key='ftsSeq'").run(h);
+      return { indexed: 0, done: true, indexedSeq: Math.max(currentSeq, h), headSeq: h };
+    }
+    let last = currentSeq;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const insert = db.prepare('INSERT OR REPLACE INTO recordsFts(rowid, text) VALUES (?,?)');
+      for (const row of rows) {
+        insert.run(row.sequence, tokenizeForFts(recordOf(row.body).content));
+        last = row.sequence;
+      }
+      db.prepare("INSERT OR REPLACE INTO archiveMeta(key, value) VALUES ('ftsVersion', ?)").run(FTS_VERSION);
+      db.prepare("INSERT OR REPLACE INTO archiveMeta(key, value) VALUES ('ftsSeq', ?)").run(last);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    const h = head();
+    return { indexed: rows.length, done: last >= h, indexedSeq: last, headSeq: h };
+  }
+  /** Drops and rebuilds `recordsFts` completely from `records` in bounded batches. */
+  function rebuildFts(batchSize = 2000): number {
+    db.exec("DELETE FROM recordsFts; INSERT OR REPLACE INTO archiveMeta(key, value) VALUES ('ftsSeq', 0);");
+    let total = 0;
+    while (true) {
+      const step = syncFtsBatch(batchSize);
+      total += step.indexed;
+      if (step.done) break;
+    }
+    return total;
+  }
 
   /** The newest line the archive has; a page cursor stays inside the lines that existed when it was taken. */
   const snapshot = () => {
@@ -144,29 +198,133 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     return sessionCache.ids;
   }
 
-  function findFilter(params: FindParams, sessions: readonly string[], upTo: number) {
-    const where = [`${SESSION} IN (SELECT value FROM json_each(?))`, 'sequence<=?', NON_BLANK_CONTENT];
+  function findFilter(params: FindParams, sessions: readonly string[], upTo: number, options: { preferOrderIndex?: boolean; prefix?: string; includeTerms?: boolean } = {}) {
+    const p = options.prefix ? `${options.prefix}.` : '';
+    const sessionExpr = `json_extract(${p}body, '$.sourceSessionId')`;
+    const instantExpr = `strftime('%Y-%m-%dT%H:%M:%f', ${p}occurredAt)`;
+    const nonBlankExpr = options.prefix ? NON_BLANK_CONTENT.replace(/\bbody\b/g, `${p}body`) : NON_BLANK_CONTENT;
+    // Unary `+` stops SQLite from preferring a rowid range scan + temp B-tree sort over `recordInstantOrder`.
+    const seqBound = options.preferOrderIndex ? `+${p}sequence<=?` : `${p}sequence<=?`;
+    const where = [`${sessionExpr} IN (SELECT value FROM json_each(?))`, seqBound, nonBlankExpr];
     const values: (string | number)[] = [JSON.stringify(sessions), upTo];
-    if (params.role) { where.push("json_extract(body, '$.role')=?"); values.push(params.role); }
-    if (params.sourceId) { where.push(`${SESSION}=?`); values.push(params.sourceId.slice('chat:'.length)); }
-    if (params.fromMs !== undefined) { where.push(`${SQL_INSTANT}>=?`); values.push(instant(params.fromMs)); }
-    if (params.toMs !== undefined) { where.push(`${SQL_INSTANT}<?`); values.push(instant(params.toMs)); }
-    if (params.turnId) { where.push('turnId=?'); values.push(params.turnId); }
-    if (params.exceptTurnId) { where.push('turnId<>?'); values.push(params.exceptTurnId); }
+    if (params.role) { where.push(`json_extract(${p}body, '$.role')=?`); values.push(params.role); }
+    if (params.sourceId) { where.push(`${sessionExpr}=?`); values.push(params.sourceId.slice('chat:'.length)); }
+    if (params.fromMs !== undefined) { where.push(`${instantExpr}>=?`); values.push(instant(params.fromMs)); }
+    if (params.toMs !== undefined) { where.push(`${instantExpr}<?`); values.push(instant(params.toMs)); }
+    if (params.turnId) { where.push(`${p}turnId=?`); values.push(params.turnId); }
+    if (params.exceptTurnId) { where.push(`${p}turnId<>?`); values.push(params.exceptTurnId); }
     const terms = params.terms ?? [];
-    if (terms.length) { where.push(terms.length === 1 ? HAS_TERM : `(${terms.map(() => HAS_TERM).join(' OR ')})`); values.push(...terms); }
-    return { where: where.join(' AND '), values };
+    if (options.includeTerms !== false && terms.length) {
+      const hasTerm = `instr(json_extract(${p}body, '$.content'), ?)>0`;
+      where.push(terms.length === 1 ? hasTerm : `(${terms.map(() => hasTerm).join(' OR ')})`);
+      values.push(...terms);
+    }
+    return { where: where.join(' AND '), values, instantExpr };
+  }
+  function findWithMethod(params: FindParams, sessions: readonly string[], upTo: number, take: number): MemoryFindResult {
+    const terms = params.terms ?? [];
+    const way = params.order === 'newest' ? 'DESC' : 'ASC';
+    const fts = !params.turnId && terms.length ? (ftsReady() ? ftsMatchExpression(terms) : undefined) : undefined;
+    if (fts) {
+      const { where, values, instantExpr } = findFilter(params, sessions, upTo, { prefix: 'r', includeTerms: false });
+      if (terms.length === 1) {
+        const rows = db.prepare(
+          `SELECT r.body FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} ORDER BY ${instantExpr} ${way}, r.recordId ${way} LIMIT ?`,
+        ).all(fts.or, ...values, take) as unknown as { body: string }[];
+        return { records: rows.map(row => recordOf(row.body)), method: 'fts' };
+      }
+      // Two-phase FTS5/BM25: exact all-terms rows first, then BM25-ranked partial/cross-line matches.
+      const strictRows = db.prepare(
+        `SELECT r.sequence, r.body FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} ORDER BY bm25(recordsFts) ASC, ${instantExpr} ${way}, r.recordId ${way} LIMIT ?`,
+      ).all(fts.and, ...values, take) as unknown as { sequence: number; body: string }[];
+      const seen = new Set(strictRows.map(row => row.sequence));
+      const collected = strictRows.map(row => recordOf(row.body));
+      if (collected.length < take) {
+        const extraLimit = take - collected.length + seen.size;
+        const looseRows = db.prepare(
+          `SELECT r.sequence, r.body FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} ORDER BY bm25(recordsFts) ASC, ${instantExpr} ${way}, r.recordId ${way} LIMIT ?`,
+        ).all(fts.or, ...values, extraLimit) as unknown as { sequence: number; body: string }[];
+        for (const row of looseRows) {
+          if (seen.has(row.sequence)) continue;
+          seen.add(row.sequence);
+          collected.push(recordOf(row.body));
+          if (collected.length >= take) break;
+        }
+      }
+      return { records: collected, method: 'fts' };
+    }
+    // Literal fallback (single-char CJK, punctuation-only, turnId browsing, or while FTS5 finishes initial build).
+    const ranked = terms.length > 1 && !params.turnId;
+    const { where, values } = findFilter(params, sessions, upTo, { preferOrderIndex: !params.turnId && !ranked });
+    const rowScore = `(${terms.map(() => `(${HAS_TERM})`).join('+')})`;
+    const turnScore = `(${terms.map(() => `(${TURN_HAS_TERM})`).join('+')})`;
+    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `${turnScore} DESC, ${rowScore} DESC, ` : ''}${SQL_INSTANT} ${way}, recordId ${way}`;
+    const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? [...terms, ...terms] : []), take) as unknown as { body: string }[];
+    return { records: rows.map(row => recordOf(row.body)), method: terms.length ? 'scan' : 'browse' };
   }
   /** The matching lines of the given sessions in the asked order, at most `take` of them, never past `upTo`. */
   function find(params: FindParams, sessions: readonly string[], upTo: number, take: number): ConversationRecord[] {
-    const { where, values } = findFilter(params, sessions, upTo);
-    const terms = params.terms ?? [];
-    const way = params.order === 'newest' ? 'DESC' : 'ASC';
-    // Lines with more of the words come first, so the limit keeps the best: `bestMatch` on one line, in SQL.
-    const ranked = terms.length > 1 && !params.turnId;
-    const order = params.turnId ? `sourceSeq ${way}, sequence ${way}` : `${ranked ? `(${terms.map(() => `(${HAS_TERM})`).join('+')}) DESC, ` : ''}${SQL_INSTANT} ${way}, recordId ${way}`;
-    const rows = db.prepare(`SELECT body FROM records WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...values, ...(ranked ? terms : []), take) as unknown as { body: string }[];
-    return rows.map(row => recordOf(row.body));
+    return findWithMethod(params, sessions, upTo, take).records;
+  }
+  /** Which query terms match each record (by recordId) using FTS5 when ready, so stemmed English hits keep their score. */
+  function lineHitsByRecord(recordIds: readonly string[], terms: readonly string[]): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    if (!recordIds.length || !terms.length) return out;
+    const unique = [...new Set(recordIds)];
+    const rows = db.prepare(`SELECT sequence, recordId, json_extract(body, '$.content') AS content FROM records WHERE recordId IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(unique)) as unknown as { sequence: number; recordId: string; content: string }[];
+    const fts = ftsReady() ? ftsMatchExpression(terms) : undefined;
+    if (!fts) {
+      for (const row of rows) out.set(row.recordId, terms.filter(term => row.content.includes(term)));
+      return out;
+    }
+    const seqToId = new Map(rows.map(row => [row.sequence, row.recordId]));
+    for (const row of rows) out.set(row.recordId, []);
+    const seqList = JSON.stringify([...seqToId.keys()]);
+    const stmt = db.prepare('SELECT rowid FROM recordsFts WHERE rowid IN (SELECT value FROM json_each(?)) AND recordsFts MATCH ?');
+    for (let i = 0; i < terms.length; i++) {
+      const matches = stmt.all(seqList, fts.terms[i]!) as unknown as { rowid: number }[];
+      for (const m of matches) {
+        const id = seqToId.get(m.rowid);
+        if (id) out.get(id)!.push(terms[i]!);
+      }
+    }
+    return out;
+  }
+  /** Which query terms appear anywhere inside a turn's non-blank messages (for turn-aware ranking and `missing`). */
+  function turnHits(turnIds: readonly string[], terms: readonly string[]): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    if (!turnIds.length || !terms.length) return out;
+    const unique = [...new Set(turnIds)];
+    const rows = db.prepare(`SELECT sequence, turnId, json_extract(body, '$.content') AS content FROM records WHERE turnId IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT}`)
+      .all(JSON.stringify(unique)) as unknown as { sequence: number; turnId: string; content: string }[];
+    const fts = ftsReady() ? ftsMatchExpression(terms) : undefined;
+    if (!fts) {
+      const joined = new Map<string, string[]>();
+      for (const row of rows) {
+        const list = joined.get(row.turnId);
+        if (list) list.push(row.content); else joined.set(row.turnId, [row.content]);
+      }
+      for (const id of unique) {
+        const texts = joined.get(id) ?? [];
+        out.set(id, terms.filter(term => texts.some(text => text.includes(term))));
+      }
+      return out;
+    }
+    const seqToTurn = new Map(rows.map(row => [row.sequence, row.turnId]));
+    const hitSets = new Map<string, Set<string>>();
+    for (const id of unique) hitSets.set(id, new Set());
+    const seqList = JSON.stringify([...seqToTurn.keys()]);
+    const stmt = db.prepare('SELECT rowid FROM recordsFts WHERE rowid IN (SELECT value FROM json_each(?)) AND recordsFts MATCH ?');
+    for (let i = 0; i < terms.length; i++) {
+      const matches = stmt.all(seqList, fts.terms[i]!) as unknown as { rowid: number }[];
+      for (const m of matches) {
+        const turnId = seqToTurn.get(m.rowid);
+        if (turnId) hitSets.get(turnId)!.add(terms[i]!);
+      }
+    }
+    for (const id of unique) out.set(id, terms.filter(term => hitSets.get(id)!.has(term)));
+    return out;
   }
   function between(fromMs: number, toMs: number, sessions: readonly string[]): ConversationRecord[] {
     if (!sessions.length) return [];
@@ -174,9 +332,22 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       .all(JSON.stringify(sessions), instant(fromMs), instant(toMs)) as unknown as { body: string }[];
     return rows.map(row => recordOf(row.body));
   }
-  function count(params: FindParams, sessions: readonly string[], upTo: number): number {
+  /** Counts matching chat rows; pass `maxCount` to stop scanning once at least that many matches are found. */
+  function count(params: FindParams, sessions: readonly string[], upTo: number, maxCount?: number): number {
+    const terms = params.terms ?? [];
+    const fts = !params.turnId && terms.length ? (ftsReady() ? ftsMatchExpression(terms) : undefined) : undefined;
+    if (fts) {
+      const { where, values } = findFilter(params, sessions, upTo, { prefix: 'r', includeTerms: false });
+      const sql = maxCount !== undefined
+        ? `SELECT COUNT(*) AS n FROM (SELECT 1 FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} LIMIT ?)`
+        : `SELECT COUNT(*) AS n FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where}`;
+      return Number(db.prepare(sql).get(fts.or, ...values, ...(maxCount !== undefined ? [maxCount] : []))?.n);
+    }
     const { where, values } = findFilter(params, sessions, upTo);
-    return Number(db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...values)?.n);
+    const sql = maxCount !== undefined
+      ? `SELECT COUNT(*) AS n FROM (SELECT 1 FROM records WHERE ${where} LIMIT ?)`
+      : `SELECT COUNT(*) AS n FROM records WHERE ${where}`;
+    return Number(db.prepare(sql).get(...values, ...(maxCount !== undefined ? [maxCount] : []))?.n);
   }
   function has(params: FindParams, sessions: readonly string[]): boolean {
     const { where, values } = findFilter(params, sessions, head());
@@ -220,6 +391,6 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       timeBasis: 'message', current: true, content: record.content, turnId: record.turnId, origin: originOf(record),
     };
   }
-  return { find, between, count, has, earliest, item, byRecordId, refSession, read, sessionIds, snapshot };
+  return { find, findWithMethod, lineHitsByRecord, turnHits, between, count, has, earliest, item, byRecordId, refSession, read, sessionIds, snapshot, ftsStatus, syncFtsBatch, rebuildFts };
 }
 export type MemoryStore = ReturnType<typeof createMemoryStore>;

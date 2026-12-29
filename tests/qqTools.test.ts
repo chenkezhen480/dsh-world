@@ -145,6 +145,13 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   assert.match(firstChat.note, /offset 填成 1/);
   assert.deepEqual([nextChat.chats[0].id, nextChat.hasMore, nextChat.note], ['200', false, undefined]);
 
+  // An invalid first-page placeholder must not reach OneBot or mark the chat read.
+  for (const beforeSeq of ['0', '000', '', '   ']) {
+    await assert.rejects(() => qqHistory.execute({ targetId: '200', beforeSeq }, toolCtx()), /省略 beforeSeq.*nextBeforeSeq/);
+  }
+  assert.equal(historyCalls, 0);
+  assert.equal(qq.elsewhere.news(new Date(), homeAgent.session).length, 1);
+
   // qq_history reads via OneBot & clears unread
   const hist1 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
   assert.equal(historyCalls, 1);
@@ -166,6 +173,21 @@ test('qq_chats、qq_history、qq_send、qq_recall、qq_react、qq_members、qq_f
   const hist2 = JSON.parse(await qqHistory.execute({ targetId: '200', kind: 'group', limit: 5 }, toolCtx()) as string);
   assert.equal(hist2.source, 'cache');
   assert.equal(hist2.messages[0].text, '群里聊了两句');
+
+  // The cache cursor is opaque: a message ID of "0" is not a bare zero cursor.
+  for (const messageId of ['older', '0']) {
+    opts!.onPrivateMessage?.({ kind: 'private', userId: '100', selfId: '9', messageId, text: messageId });
+  }
+  const privatePage = { kind: 'private', targetId: '100', limit: 1 } as const;
+  for (const beforeSeq of ['0', '000', '', '   ']) {
+    await assert.rejects(() => qqHistory.execute({ ...privatePage, beforeSeq }, toolCtx()), /省略 beforeSeq.*nextBeforeSeq/);
+  }
+  assert.equal(qq.elsewhere.news(new Date(), homeAgent.session).length, 1);
+  const recent = JSON.parse(await qqHistory.execute(privatePage, toolCtx()) as string);
+  assert.equal(recent.nextBeforeSeq, 'cache:0');
+  const older = JSON.parse(await qqHistory.execute({ ...privatePage, beforeSeq: recent.nextBeforeSeq }, toolCtx()) as string);
+  assert.equal(older.messages[0].id, 'older');
+  assert.equal(qq.elsewhere.news(new Date(), homeAgent.session).length, 0);
 
   // Whitelist guard
   await assert.rejects(() => qqHistory.execute({ targetId: '999', kind: 'group' }, toolCtx()), /不在白名单/);
@@ -351,6 +373,8 @@ test('QQ 工具通过真实 DSH 调度拒绝空枚举并避免误发送', async 
     if (idx === 3) return call('qq_send', { action: '', kind: '', targetId: '', text: '无目标不该发' });
     if (idx === 4) return call('qq_chats', { offset: null });
     if (idx === 5) return call('qq_send', { kind: 'private', targetId: '101', text: '纠正后发送' });
+    if (idx === 6) return call('qq_history', { targetId: '200', beforeSeq: '0' });
+    if (idx === 7) return call('qq_history', { targetId: '200' });
     return textResponse('好');
   });
   const homeAgent = (await ctx.agents.create({ sessionId: SessionId('qq-dsh-dispatch'), agentOptions: { provider: 'test', model: 'test' } })).agent;
@@ -377,7 +401,7 @@ test('QQ 工具通过真实 DSH 调度拒绝空枚举并避免误发送', async 
 
   assert.equal(errors.length, 0);
   const results = homeAgent.session.snapshotEvents().filter(e => e.type === 'tool/result');
-  assert.equal(results.length, 6);
+  assert.equal(results.length, 8);
   const msgText = (idx: number) => results[idx]!.data.message.content.map(b => b.type === 'text' ? b.text : '').join('');
   assert.equal(results[0]!.data.message.isError, true);
   assert.match(msgText(0), /省略 kind/);
@@ -390,6 +414,10 @@ test('QQ 工具通过真实 DSH 调度拒绝空枚举并避免误发送', async 
   assert.equal(results[4]!.data.message.isError, true);
   assert.match(msgText(4), /must be an integer/);
   assert.equal(results[5]!.data.message.isError, false);
+  assert.equal(results[6]!.data.message.isError, true);
+  assert.match(msgText(6), /省略 beforeSeq.*nextBeforeSeq/);
+  assert.equal(results[7]!.data.message.isError, false);
+  assert.equal(JSON.parse(msgText(7)).messages[0].id, 'm1');
 });
 
 test('qq_send 主动发消息时写入统一的 dsh-world-channel-outgoing 上下文记录', async t => {

@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+## 0.9.9 — 2026-12-29
+
+本次版本围绕 **LLM-Wiki 长期记忆体系升级、可重建 SQLite FTS5/BM25 衍生索引、DSH 0.4 压缩引擎与留尾去重** 展开，恢复独立无工具压缩引擎与四栏结构化中文摘要，注册专属 `dsh-world` 预设，放开全会话直写认识页与原子观测层（支持未覆盖观测检索、跨语言机械覆盖校验及枚举完整性引导），并合入 **Telegram 并发回复保护隔离（PR #240）** 与 **QQ `qq_history` 首次游标校验（PR #237）**。LoCoMo 100 题基准总分由 `0.8.6` 基线 `53/100` 提升至 `73/100`（开启 `medium` 推理复测达盲评 `77/100` / 保守复核 `82/100`），5 万行归档单关键词检索延迟由 `274.45 ms` 降至 `1.89 ms`。
+
+完整版 `dsh-world@0.9.9` 依赖同版本的 `dsh-world-core@0.9.9`。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：归档从空开始，开箱可用可重建 FTS5/BM25 索引（新写入同事务同步）、LLM-Wiki 认识页与原子观测工具（`wiki_obs_add` / `wiki_obs_done`）、专属 `dsh-world` 预设与四栏中文摘要；默认近期记忆块收紧为 `30` 条笔记 + `40` 轮对话；任意世界会话均可直接沉淀认识页。
+- **老用户**：`archive.sqlite` 原表 `records`、`conversations/`、日记、自述、既有认识页与自定义 `world.json`（含旧记忆块上限与默认 `agentPreset: standard`）均零迁移、不改写不删除。
+  - 启动后在后台按每批 `2,000` 行分批补建可重建虚表 `recordsFts` 与 `recordInstantOrder` 表达式索引；补建期间检索自动回退原表字面扫描，不阻塞启动、不伪装成无结果。
+  - `_observations.jsonl` 按需增量生成，无 frontmatter 的旧认识页兼容读取；继续使用 `standard` 预设的老会话同样受益于 `<recent-messages>` 留尾去重兜底。
+  - 若需使用四栏结构化中文无工具摘要，可在会话预设中切换至新注册的专属 `dsh-world` 预设（原官方 `preset-standard` 不受修改）。
+- **宿主已有会话但未用过插件的用户**：沿用既有归档范围与 `catchUp` 分批补读，补读记录同步进入 `recordsFts` 索引；范围外会话不进入归档或检索；尚未整理 Wiki 时自动走强检索引导。
+
+### 压缩引擎与 DSH 0.4 兼容（#241）
+
+- **恢复独立无工具压缩引擎**：恢复 `compactionRegion.ts` 与独立 `CompactionEngine`（默认 75% 触发线、纯无工具中文外框、不合并旧摘要），兼容 DSH 0.4 `agent/request-finish` 与同路由 `reasoningEffort` 透传；清理已不再使用的 `@deepseek-ai/dsh-compaction-basic` `peerDependencies`。
+- **四栏结构化中文摘要**：将摘要提示词升级为【相处与情绪】【已定与已做】【未完与约定】【最近话头】四节轻量结构化中文，保留小节换行。
+- **注册专属 `dsh-world` 预设**：新增 `worldPreset.ts`，在 `ready` 时从 `standard` 派生注册 `dsh-world` 预设（不改写官方 `preset-standard`，默认 `agentPreset` 仍保持 `standard` 以兼容老用户会话与归档）。
+- **DSH 0.4 `<recent-messages>` 留尾去重**：`history.ts` / `runtime.ts` 新增 `extractCheckpointRecentText` 与 `excludeCheckpointRecentRecords` 接入 `freshBlock()`；当 `standard` 预设触发 `dsh-compaction-basic` 留尾时，按匹配尾段范围跳过同会话重复发言，保留跨会话消息、留尾范围外消息与 `delivery` 状态。
+
+### 长期记忆：FTS5/BM25 索引与 LLM-Wiki 升级（#241）
+
+- **可重建 SQLite FTS5/BM25 衍生索引与计数封顶**：
+  - 新增 `memoryFts.ts`（`porter unicode61` 英文词干 + 忽略大小写 + CJK 二元组短语；单字 CJK 及含 `'` / `"` / `\` / `*` / `%` 的字面查询自动回退原表扫描）。
+  - `store.ts` / `memoryStore.ts` 保留 `records` 原表不动，增量新增 `recordInstantOrder` 表达式索引（修复 `v0.8.6` `strftime` 绕开索引）与可重建虚表 `recordsFts`；`store.count()` 支持 `maxCount` 上限（`memory_find` 传 `want + 200`，超出标注 `remainingCapped`），修复全表重计延迟。
+  - `memory_find` 支持跨行同轮多词打分（`matchedInTurn`）与认识页反向引用（`wikiRefs`）。
+- **LLM-Wiki 结构增强与全会话直写**：
+  - `wiki.ts` 支持可选 YAML frontmatter、`wikiSection`（`wiki_open` 支持别名与 `section` 切片）、`wikiBackrefs`、`wikiTriggerEntries` 与零成本 `wikiLint`（断链 / 漏目录 / 失效引用 / 相对日期 / 超长页 / 超期 `thread`）；排除 `_log.md`。
+  - `wikiCurrentPicture` 更名为「上次整理的近况和进行中的事」，修复无 `thread` 时未按 `maxChars` 封顶的问题（`locomo conv-44` `7,589 → 1,232` 字），并加入保鲜过滤（`## 当前状态` 30 天、`kind: thread` 14 天，`## 偏好与约定` 长期保留）。
+  - `memoryRecall.ts` 改为 Wiki 优先单行指针自动联想（含英文词边界正则），并在会话刷新内固定 `state.wikiTriggers`。
+  - 移除 `diary.ts` `wikiRefusal` 的非家会话拦截（仅保留 `目录.md` 字数上限），任意世界会话（含群聊、QQ、微信）均可直接写入认识页；`note.md` 维持短期过期提醒定位。
+- **原子观测层、未覆盖检索与机械覆盖校验**：
+  - 新增 `wikiObservations.ts`（`认识/_observations.jsonl`），提供全会话可用的可选工具 `wiki_obs_add` / `wiki_obs_done`，强校验锚定 `YYYY-MM-DD` 绝对日期、显式主语与前值/引用；不启用压缩前自动 `wiki-flush`、查空备忘 `_errors.jsonl` 或中转收件箱 `_inbox.jsonl`。
+  - `memory_find` / `memory_read` 纳入尚未被 `.md` 认识页覆盖的原子观测（保持 `MEMORY_KINDS` 不变，兼容运行时行与 Dreaming 行，并列时 `.md` 页优先，单行上限 `420` 字保留末尾 `[mem:m1.xxx]`）。
+  - 新增纯函数 `uncoveredObservations`（校验实体/代码锚点与核心词覆盖率，不信任共享 `[mem:ref]`；跨语言场景仅校验实体/代码锚点）并在 `wiki.lint()` 中报告缺漏。
+- **枚举完整性与近期记忆修复**：
+  - `wikiMatchingLines` 默认返回行数从 `5` 提至 `10`；`memory_find` 与 `world-prompt.md` 补充自然口吻提示，遇到「有哪些 / 一共几次」等枚举问题不轻易停在头一两条；保留原有保守推断表述（不放松“宁可不说也不猜测”边界）。
+  - `world-prompt.md` 与 `alarm.md` 调整为自然第一人称口吻，仅在存在 `wikiDir` 时渲染认识页引导。
+  - 默认近期记忆块收紧为 `30` 笔记 + `40` 轮；`loadRecentMessages` 先跳过热会话已有消息 ID 再截窗口；`historyDelta` 等 `user/message` 落盘后再提交水位。
+  - 修复 `tests/wikiV2.test.ts` 中 `historyDelta` 用例的硬编码时间戳（改用 `new Date().toISOString()`，避免超出 `BACKFILL_SKEW_MS` 后失效）。
+
+### 渠道修复
+
+- **Telegram 并发回复保护隔离（PR #240，感谢 @K4nM1n9）**：按目标隔离并发轮次的回复保护令牌，避免重叠轮次互相清除/阻断回复与主动发送保护。
+- **QQ `qq_history` 首次查询游标校验（PR #237，感谢 @Wz0xx，#218）**：拒绝非法的 `"0"` 历史游标，避免首次查询误报空记录或提前清除未读状态。
+
+### 评测与性能验证
+
+- 新增 [2026-12-29-wiki-v2-benchmark.md](docs/test/2026-12-29-wiki-v2-benchmark.md)：
+  - **5 万行归档 SQL 基准**：单关键词 `274.45 → 1.89 ms`（145×）、多关键词 `193.15 → 2.69 ms`（72×）、罕见多关键词 `112.50 → 0.92 ms`（122×）；全量 `rebuildFts(5000)` 耗时 `1.18 s`。
+  - **LoCoMo 100 题分层抽样**（`deepseek-flash` 盲评）：`base` `53/100` → `r1` `66/100` → `r2` `71/100` → `r3` `73/100` → `r3-think` `75/100`（保守复核 `81/100`）→ `r3-think-v2` **`77/100`**（非对抗 `65/80 = 81.3%`，保守复核 **`82/100`**，`memory_find` `3.50 → 4.28`/题）。
+  - **原 `memlab` 63 题**：`wiki-v2-cold-fix` 盲评 `53/63`（`own+common 9/9`，空答案 `0/63`）；中文 Wiki `8/9`、`wrong: 0/9`。
+
+[对比 v0.9.8 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/v0.9.8...v0.9.9)
+
 ## 0.9.8 — 2026-12-28
 
 本次版本完成 **DSH 0.4.0-rc.1 适配与官方压缩引擎收敛**，上线 **VA-CfC 回顾后夜训与错夜补训、反思异常脱敏日志、心境轨迹点看内心 OS 与滚轮缩放**，修复 **微信 4.2.2.8 图片密钥提取、三渠道入站图片气泡割裂、黑夜模式背景变量、记忆图片占位符单位一致性与人设六层渲染截断**，新增 **`photos.enabled` 开关与只读 `/status` 接口**，收敛 **`plan_day` 为单轨 `plan_next` 闹钟**，合入 **Telegram 可选引用（PR #227）** 与 **记忆星图手机端适配（PR #236）**，并完成内核/渠道模块化契约重构。

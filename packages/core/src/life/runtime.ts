@@ -611,11 +611,11 @@ export function createLifeRuntime(deps: LifeDeps) {
     ...(deps.toolCatalog ? { catalog: deps.toolCatalog } : {}),
     inWorld: agent => !stopped && includes(agent.session),
     isHome: agent => agent.id === state.homeSessionId,
-    // Her wiki has a single writer at home.
+    // Keep `目录.md` within its configured size limit; any world session may write her wiki directly.
     guard: ({ name, arguments: args, agent }) => {
       const cwd = agent?.session.header.cwd ?? options.roomDir;
       return selfWriteRefusal(name, args, options.selfFile, cwd, selfMaxChars())
-        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, agent !== undefined && agent.id === state.homeSessionId, wikiCatalogMaxChars()) : undefined);
+        ?? (options.wikiDir ? wikiRefusal(name, args, options.wikiDir, cwd, wikiCatalogMaxChars()) : undefined);
     },
     tools: agent => [
       ...lifeTools({ planNext, checkAlarm, cancelAlarm, descriptions: alarmDescriptions(alarmMessages(), templateValues()) }),

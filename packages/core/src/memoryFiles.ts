@@ -36,6 +36,8 @@ function diaryIndex(content: string): AuthorDoc['diaryIndex'] {
 }
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024, MAX_FILES_PER_DIR = 2000;
+/** System bookkeeping files inside `认识/` that are not wiki pages. */
+export const WIKI_META_FILES: ReadonlySet<string> = new Set(['_log.md']);
 
 const sameFile = (a: { size: number; mtimeMs: number }, b: { size: number; mtimeMs: number }) => a.size === b.size && a.mtimeMs === b.mtimeMs;
 /** Windows compares paths without case. */
@@ -67,14 +69,14 @@ export async function readStable(path: string, between?: () => Promise<void>): P
 }
 type Listing = { kind: 'ok'; files: { path: string; id: string }[] } | { kind: 'missing' } | { kind: 'failed'; message: string };
 /** A folder's own markdown and text files, one level: real paths must stay inside it, so links cannot lead out, and nothing is followed from file contents. */
-async function listDirectory(root: string): Promise<Listing> {
+async function listDirectory(root: string, skip?: ReadonlySet<string>): Promise<Listing> {
   let realRoot: string;
   try { realRoot = await realpath(root); }
   catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'missing' } : { kind: 'failed', message: errorText(error) }; }
   const files: { path: string; id: string }[] = [];
   try {
     for (const entry of await readdir(root, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || !/\.(md|txt)$/i.test(entry.name)) continue;
+      if (entry.name.startsWith('.') || skip?.has(entry.name.toLowerCase()) || !/\.(md|txt)$/i.test(entry.name)) continue;
       const path = join(root, entry.name);
       let target;
       try { target = await realpath(path); } catch { continue; }
@@ -111,7 +113,7 @@ export function createAuthorFiles(sources: MemorySources, timeZone: string) {
     else cache.set(sourceId, { kind, path, stat: result.stat, mtimeMs: result.mtimeMs, content: result.content });
   }
   async function loadDirectory(kind: AuthorKind, root: string): Promise<void> {
-    const listing = await listDirectory(root);
+    const listing = await listDirectory(root, kind === 'wiki' ? WIKI_META_FILES : undefined);
     const key = `dir:${kind}`;
     if (listing.kind === 'failed') { failures.set(key, `${root}：${listing.message}`); return; }
     failures.delete(key);

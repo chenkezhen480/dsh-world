@@ -13,12 +13,12 @@ async function place(t: test.TestContext) {
   return join(dir, 'note.md');
 }
 
-test('note_add is described in English as a note to yourself, including thoughts and feelings', async t => {
+test('note_add is described in English as a fleeting short-term reminder pointing durable facts to wiki pages', async t => {
   const notes = createNotes({ file: await place(t), timeZone: 'UTC', retire() {} });
   const { name, description } = noteTools(notes, () => true)[0]!;
   assert.equal(name, 'note_add');
   assert.doesNotMatch(description, /\p{Script=Han}/u);
-  assert.match(description, /notes for yourself[^\n]*thoughts and feelings[^\n]*200 characters[^\n]*supersedes/i);
+  assert.match(description, /fleeting, short-term timestamped reminder[^\n]*200 characters[^\n]*supersedes[^\n]*wiki pages/i);
 });
 
 test('a block keeps 20 turns and gives her notes the rest; places her notes do not fill go to older turns', () => {

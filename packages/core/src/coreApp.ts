@@ -13,6 +13,7 @@ import { DEFAULT_REFLECTION_MAX_CALLS, MAX_REFLECTION_CALLS, privateMemoryReader
 import { roomDeliveryProof } from './cfc/roomProof.ts';
 import type { createWorldCfc } from './cfc/world.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
+import { registerWorldPreset, type AgentPresetRegistrar } from './worldPreset.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
 import { privateMemoryAccess, type MemoryAccess } from './console/memoryAccess.ts';
 import { consoleRoute, type ConsoleActions, type ExtraConsoleRoute } from './console/routes.ts';
@@ -31,6 +32,7 @@ import { createLifeRuntime, type LifeRuntime } from './life/runtime.ts';
 import { observationText } from './cfc/inlineScorer.ts';
 import type { LifeOptions, LifeState } from './life/types.ts';
 import { createMemory, type MemoryService } from './memory.ts';
+import { createWikiObservations, type WikiObservations } from './wikiObservations.ts';
 import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts';
 import { createNotes, NOTE_FILE, type Notes } from './notes.ts';
 import { readPackageManifest, type ProfileContext } from './packageInstall.ts';
@@ -317,6 +319,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
   const wikiDir = join(roomDir, WIKI_FOLDER);
   try { mkdirSync(wikiDir, { recursive: true }); faults.clear('wiki-dir'); }
   catch (error) { faults.set('wiki-dir', `认识页的文件夹建不出来：${errorText(error)}`); }
+  const wikiObservations: WikiObservations = createWikiObservations({ wikiDir });
   const noteFile = join(roomDir, NOTE_FILE);
   const notes = createNotes({ file: noteFile, timeZone: config.timeZone, retire: lines => store.retireNotes(lines) });
   const recallTriggers = createRecallTriggers(join(worldDir, 'memory-triggers.json'), () => invalidateConsole?.());
@@ -482,7 +485,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         ...(runtimeHooks.extraPrompt ? { extraPrompt: runtimeHooks.extraPrompt } : {}),
         ...(runtimeHooks.suppressStepMessage ? { suppressStepMessage: runtimeHooks.suppressStepMessage } : {}),
         ...(runtimeHooks.toolGuard ? { toolGuard: runtimeHooks.toolGuard } : {}),
-        memory: memoryService, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
+        memory: memoryService, wikiObservations, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
         partnerAccounts, channels, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
       }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
@@ -621,7 +624,14 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         const runtime = createLifeRuntime({
           ctx: lifeCtx, config: { ...config, companionName: names().companion }, options, store: lifeStore, host, cfc,
           dailyBudget: power.dailyBudget, onSpend: priced => telemetry.recordUsage(priced), selfMaxChars: power.selfMaxChars, wikiCatalogMaxChars: power.wikiCatalogMaxChars,
-          inWorkspace, ...(photosEnabled ? { photos } : {}), alarmContext, reviewContext: () => memoryService.wiki.gaps(),
+          inWorkspace, ...(photosEnabled ? { photos } : {}), alarmContext,
+          reviewContext: async () => {
+            const [lint, obsDigest] = await Promise.all([
+              memoryService.wiki.lint(),
+              Promise.resolve(wikiObservations.reviewDigest()),
+            ]);
+            return [lint, obsDigest].filter(Boolean).join('\n\n') || undefined;
+          },
           partner: { accounts: partnerAccounts, legacyFile: join(worldDir, 'life', 'partner.json'), archived: () => store.latestPartnerMessage(partnerAccounts(), new Date()), fault: error => { faults.set('partner-contact', `联系记录读不了：${errorText(error)}`); lifeCtx.logger.error(error); } },
           reviewHasConversations: memoryService.hasConversations,
           reviewConversations: (from, to, present, homeSessionId) => formatReviewConversations(memoryService.conversationsBetween(from, to), {
@@ -892,8 +902,41 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       };
     }, 'dsh-world world list');
 
+    let unregisterPreset: (() => Promise<void>) | undefined;
+    lifeCtx.effect(() => () => { void unregisterPreset?.(); unregisterPreset = undefined; }, 'dsh-world preset unregister');
+    const mountPreset = async () => {
+      const agentPresets = lifeCtx.get('agentPresets') as AgentPresetRegistrar | undefined;
+      if (!agentPresets || !configEditor) return;
+      try {
+        const stop = await registerWorldPreset({
+          presetId: packageName,
+          compactionName: `${packageName}/compaction`,
+          timeZone: config.timeZone,
+          agentPresets,
+          configEditor,
+          warn: message => lifeCtx.logger.warn(`${packageName}: ${message}`),
+        });
+        if (disposed || hostAbort.signal.aborted) { await stop?.(); return; }
+        unregisterPreset = stop;
+      } catch (error) {
+        lifeCtx.logger.warn(`${packageName}: 注册专属预设失败：${errorText(error)}`);
+      }
+    };
+    const scheduleFtsCatchUp = () => {
+      if (disposed || hostAbort.signal.aborted) return;
+      try {
+        if (store.memory.ftsStatus().state === 'ready') return;
+        const step = store.memory.syncFtsBatch(2000);
+        if (!step.done && !disposed && !hostAbort.signal.aborted) setImmediate(scheduleFtsCatchUp);
+      } catch (error) {
+        faults.set('memory-fts', `全文索引构建出错（检索暂走字面扫描）：${errorText(error)}`);
+        lifeCtx.logger.error(error);
+      }
+    };
     const ready = () => {
       if (disposed || hostAbort.signal.aborted) return;
+      void mountPreset();
+      setImmediate(scheduleFtsCatchUp);
       void editProfile(async () => { try { swap(); } finally { await repair(); } }).catch(error => lifeCtx.logger.error(error));
       if (power.running()) void changeWorld(async () => { if (power.running()) await startLife(false); }).catch(error => lifeCtx.logger.error(error));
     };

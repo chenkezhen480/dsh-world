@@ -101,7 +101,9 @@ test('one word reads as it always did: no missing, newest first, the excerpt whe
 test('what did not change: the turn under way is left out, a turn reads in the order it was said, sessions out of scope stay out', async t => {
   const s = await setup(t, id => id !== 'secret');
   await s.store.commitRecords([
-    record('e1', { content: '老周说', turnId: 't:1', sourceSeq: 1 }), record('e2', { content: '火锅好吃', turnId: 't:1', sourceSeq: 2 }), record('e3', { content: '老周和火锅', turnId: 't:1', sourceSeq: 3 }),
+    record('e1', { content: '老周说', turnId: 't:1', sourceSeq: 1, occurredAt: '2026-11-01T12:01:00.000Z' }),
+    record('e2', { content: '火锅好吃', turnId: 't:1', sourceSeq: 2, occurredAt: '2026-11-01T12:02:00.000Z' }),
+    record('e3', { content: '老周和火锅', turnId: 't:1', sourceSeq: 3, occurredAt: '2026-11-01T12:03:00.000Z' }),
     record('e4', { content: '老周 火锅 现在说的', turnId: 'now:1', sourceSeq: 4 }), record('e5', { content: '老周 火锅 秘密', sourceSessionId: 'secret', turnId: 'secret:1' }),
   ]);
   const turn = await s.memory.find({ query: '老周 火锅', turnId: 't:1', order: 'oldest' });

@@ -27,6 +27,8 @@ export interface WorldPromptSource {
   toolGuard?: import('@deepseek-ai/dsh-tools').ToolGuard;
   /** Long-term memory; its two tools are registered on world sessions. */
   memory?: import('./memory.ts').MemoryService;
+  /** Structured Stage-1 atomic observations ledger (`认识/_observations.jsonl`). */
+  wikiObservations?: import('./wikiObservations.ts').WikiObservations;
   /** Her own cues for first-step automatic memory lookup. */
   recallTriggers?: import('./memoryRecall.ts').RecallTriggers;
   /** Whether first-step automatic memory lookup runs; defaults to true when unset (#170). */
