@@ -112,31 +112,34 @@ export function excludeCheckpointRecentRecords(
   recentText: string | undefined,
 ): ConversationRecord[] {
   if (!recentText) return [...records];
-  const matchedIds = new Set<string>();
-  let oldestMs: number | undefined;
-  let newestMs: number | undefined;
   const isLongEnough = (norm: string) => norm.length >= 12 || (norm.length >= 8 && CJK_CHAR.test(norm));
-  for (const record of records) {
-    if (record.sourceSessionId !== sessionId) continue;
+  // Walk same-session records newest-first and stop at the first unmatched long message after entering
+  // the checkpoint tail so repeated boilerplate earlier in the window never wipes unrelated short replies.
+  const sameSession = records
+    .filter(record => record.sourceSessionId === sessionId)
+    .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || b.sourceSeq - a.sourceSeq);
+  const tailIds = new Set<string>();
+  const pendingShortIds: string[] = [];
+  let inTail = false;
+  for (const record of sameSession) {
     const norm = normalizeForDedup(record.content);
-    if (!isLongEnough(norm)) continue;
+    if (!isLongEnough(norm)) {
+      if (inTail) pendingShortIds.push(record.sourceMessageId);
+      continue;
+    }
     const probe = norm.length > 160 ? norm.slice(0, 160) : norm;
-    if (!recentText.includes(probe)) continue;
-    matchedIds.add(record.sourceMessageId);
-    const ms = Date.parse(record.occurredAt);
-    if (!Number.isFinite(ms)) continue;
-    if (oldestMs === undefined || ms < oldestMs) oldestMs = ms;
-    if (newestMs === undefined || ms > newestMs) newestMs = ms;
+    if (recentText.includes(probe)) {
+      inTail = true;
+      for (const id of pendingShortIds) tailIds.add(id);
+      pendingShortIds.length = 0;
+      tailIds.add(record.sourceMessageId);
+    } else if (inTail) {
+      break;
+    }
   }
-  if (!matchedIds.size) return [...records];
+  if (!tailIds.size) return [...records];
   return records.flatMap(record => {
-    if (record.sourceSessionId !== sessionId) return [record];
-    const norm = normalizeForDedup(record.content);
-    const ms = Date.parse(record.occurredAt);
-    const inMatchedSpan = !isLongEnough(norm)
-      && oldestMs !== undefined && newestMs !== undefined
-      && Number.isFinite(ms) && ms >= oldestMs && ms <= newestMs;
-    if (!matchedIds.has(record.sourceMessageId) && !inMatchedSpan) return [record];
+    if (record.sourceSessionId !== sessionId || !tailIds.has(record.sourceMessageId)) return [record];
     return deliveryOf(record) ? [{ ...record, content: '' }] : [];
   });
 }

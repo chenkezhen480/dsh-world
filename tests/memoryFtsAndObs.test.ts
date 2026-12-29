@@ -174,3 +174,49 @@ test('uncovered observations stay searchable via memory_find and readable via me
   const manyLines = Array.from({ length: 12 }, (_, i) => `- item ${i + 1} hobby`).join('\n');
   assert.equal(wikiMatchingLines(manyLines, ['hobby']).length, 10);
 });
+
+test('multi-term FTS5 pagination stays deterministic across pages, promotes cross-line turns, and falls back on symbol queries', async t => {
+  const s = await setupArchive(t);
+  // Regression: semantic symbols (`+`, `#`, `:`, `$`) must fall back to literal scan instead of stripping to bare `C` or `CS GO`.
+  for (const sym of ['C++', 'C#', 'CS:GO', '$100']) {
+    assert.equal(ftsTermQuery(sym), undefined, `${sym} should fall back to literal scan`);
+  }
+  await s.store.commitRecords([
+    record('plain-c', { content: 'Vitamin C is good for colds.', occurredAt: '2026-05-01T01:00:00Z' }),
+    record('cpp', { content: 'He writes C++ engines for fun.', occurredAt: '2026-05-01T02:00:00Z' }),
+    record('cs-space', { content: 'CS GO tournament later', occurredAt: '2026-05-01T03:00:00Z' }),
+    record('cs-colon', { content: 'CS:GO tournament later', occurredAt: '2026-05-01T04:00:00Z' }),
+  ]);
+  assert.deepEqual((await s.memory.findText({ query: 'C++' })).items.map(i => i.content), ['He writes C++ engines for fun.']);
+  assert.deepEqual((await s.memory.findText({ query: 'CS:GO' })).items.map(i => i.content), ['CS:GO tournament later']);
+
+  // Regression: multi-term FTS pagination must never duplicate/skip rows when BM25 differs from recency,
+  // and must rank an older cross-line turn matching both terms ahead of short newer single-term hits.
+  const rows = [
+    record('cross-a', { turnId: 'cross:1', sourceSeq: 1, content: 'alpha ' + 'filler '.repeat(40), occurredAt: '2026-05-02T01:00:00Z' }),
+    record('cross-b', { turnId: 'cross:1', sourceSeq: 2, content: 'beta ' + 'filler '.repeat(40), occurredAt: '2026-05-02T01:01:00Z' }),
+    ...Array.from({ length: 18 }, (_, i) => record(`single-${i}`, {
+      turnId: `single:${i}`,
+      sourceSeq: 1,
+      // Older single-term lines are very short (high BM25); newer ones are long (low BM25).
+      content: i < 9 ? 'alpha' : `alpha ${'longword '.repeat(25)}${i}`,
+      occurredAt: new Date(Date.UTC(2026, 4, 3, 0, i)).toISOString(),
+    })),
+  ];
+  await s.store.commitRecords(rows);
+
+  const seenRefs: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await s.memory.findText({ query: 'alpha beta', ...(cursor ? { cursor } : {}) });
+    assert.equal(page.search.method, 'fts');
+    seenRefs.push(...page.items.map(i => i.ref));
+    cursor = page.nextCursor;
+  } while (cursor);
+
+  assert.equal(seenRefs.length, 20, 'all 20 matching rows must be returned across pages');
+  assert.equal(new Set(seenRefs).size, 20, 'no row may repeat across pages');
+  const firstPage = await s.memory.findText({ query: 'alpha beta' });
+  assert.deepEqual(firstPage.items.slice(0, 2).map(i => i.turnId), ['cross:1', 'cross:1'], 'cross-line full-turn match ranks first');
+  assert.equal(firstPage.items[0]!.matchedInTurn, true);
+});

@@ -233,25 +233,30 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
         ).all(fts.or, ...values, take) as unknown as { body: string }[];
         return { records: rows.map(row => recordOf(row.body)), method: 'fts' };
       }
-      // Two-phase FTS5/BM25: exact all-terms rows first, then BM25-ranked partial/cross-line matches.
-      const strictRows = db.prepare(
-        `SELECT r.sequence, r.body FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} ORDER BY bm25(recordsFts) ASC, ${instantExpr} ${way}, r.recordId ${way} LIMIT ?`,
-      ).all(fts.and, ...values, take) as unknown as { sequence: number; body: string }[];
-      const seen = new Set(strictRows.map(row => row.sequence));
-      const collected = strictRows.map(row => recordOf(row.body));
-      if (collected.length < take) {
-        const extraLimit = take - collected.length + seen.size;
-        const looseRows = db.prepare(
-          `SELECT r.sequence, r.body FROM recordsFts f JOIN records r ON r.sequence = f.rowid WHERE recordsFts MATCH ? AND ${where} ORDER BY bm25(recordsFts) ASC, ${instantExpr} ${way}, r.recordId ${way} LIMIT ?`,
-        ).all(fts.or, ...values, extraLimit) as unknown as { sequence: number; body: string }[];
-        for (const row of looseRows) {
-          if (seen.has(row.sequence)) continue;
-          seen.add(row.sequence);
-          collected.push(recordOf(row.body));
-          if (collected.length >= take) break;
-        }
-      }
-      return { records: collected, method: 'fts' };
+      // Rank by exact turn_hits -> row_hits -> timestamp/recordId so pagination strictly matches `memory.ts`
+      // without BM25 page drift or starving cross-line turns. `MATERIALIZED` + `CROSS JOIN` keeps SQLite on
+      // rowid PK lookups instead of scanning `turnOrder` across the whole archive.
+      const unionBranches = fts.terms.map((_, i) => `SELECT rowid AS seq, ${i} AS termIdx FROM recordsFts WHERE recordsFts MATCH ?`).join(' UNION ALL ');
+      const sql = `
+        WITH termHits(seq, termIdx) AS MATERIALIZED (${unionBranches}),
+        enriched(seq, turnId, termIdx) AS MATERIALIZED (
+          SELECT r.sequence, r.turnId, th.termIdx
+          FROM termHits th
+          CROSS JOIN records r ON r.sequence = th.seq
+          WHERE ${NON_BLANK_CONTENT.replace(/\bbody\b/g, 'r.body')}
+        ),
+        rowHits(seq, hits) AS (SELECT seq, COUNT(DISTINCT termIdx) FROM enriched GROUP BY seq),
+        turnTermHits(turnId, hits) AS (SELECT turnId, COUNT(DISTINCT termIdx) FROM enriched GROUP BY turnId)
+        SELECT r.body
+        FROM rowHits rh
+        CROSS JOIN records r ON r.sequence = rh.seq
+        JOIN turnTermHits tth ON tth.turnId = r.turnId
+        WHERE ${where}
+        ORDER BY tth.hits DESC, rh.hits DESC, ${instantExpr} ${way}, r.recordId ${way}
+        LIMIT ?
+      `;
+      const rows = db.prepare(sql).all(...fts.terms, ...values, take) as unknown as { body: string }[];
+      return { records: rows.map(row => recordOf(row.body)), method: 'fts' };
     }
     // Literal fallback (single-char CJK, punctuation-only, turnId browsing, or while FTS5 finishes initial build).
     const ranked = terms.length > 1 && !params.turnId;
@@ -296,10 +301,10 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
     const out = new Map<string, string[]>();
     if (!turnIds.length || !terms.length) return out;
     const unique = [...new Set(turnIds)];
-    const rows = db.prepare(`SELECT sequence, turnId, json_extract(body, '$.content') AS content FROM records WHERE turnId IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT}`)
-      .all(JSON.stringify(unique)) as unknown as { sequence: number; turnId: string; content: string }[];
     const fts = ftsReady() ? ftsMatchExpression(terms) : undefined;
     if (!fts) {
+      const rows = db.prepare(`SELECT turnId, json_extract(body, '$.content') AS content FROM records WHERE turnId IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT}`)
+        .all(JSON.stringify(unique)) as unknown as { turnId: string; content: string }[];
       const joined = new Map<string, string[]>();
       for (const row of rows) {
         const list = joined.get(row.turnId);
@@ -311,6 +316,8 @@ export function createMemoryStore(db: DatabaseSync, deps: { timeZone: string }) 
       }
       return out;
     }
+    const rows = db.prepare(`SELECT sequence, turnId FROM records WHERE turnId IN (SELECT value FROM json_each(?)) AND ${NON_BLANK_CONTENT}`)
+      .all(JSON.stringify(unique)) as unknown as { sequence: number; turnId: string }[];
     const seqToTurn = new Map(rows.map(row => [row.sequence, row.turnId]));
     const hitSets = new Map<string, Set<string>>();
     for (const id of unique) hitSets.set(id, new Set());

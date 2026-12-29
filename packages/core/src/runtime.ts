@@ -755,9 +755,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         if (state?.pendingIds && event.type === 'user/message' && state.pendingIds.delete(event.data.id) && !state.pendingIds.size) {
           state.reload = false; state.pendingIds = undefined;
         }
-        if (state?.pendingDeltas && event.type === 'user/message') {
-          const commitDelta = state.pendingDeltas.get(event.data.id);
-          if (commitDelta) { state.pendingDeltas.delete(event.data.id); commitDelta(); }
+        if (state?.pendingDeltas) {
+          if (event.type === 'user/message') {
+            const commitDelta = state.pendingDeltas.get(event.data.id);
+            if (commitDelta) { state.pendingDeltas.delete(event.data.id); commitDelta(); }
+          } else if (event.type === 'turn/end') {
+            state.pendingDeltas.clear();
+          }
         }
         if (state && compacted) world?.elsewhere?.retell(session);
         // The host assembles the system prompt after turn/start, so a cold session's first request already has both.
