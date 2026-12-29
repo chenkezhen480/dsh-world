@@ -265,3 +265,52 @@ test('F3：重试仍失败 → 报第 2/2 条，已发 1 条保留，offset 不�
   assert.equal(fake.requestsFor('sendMessage').length, 3);
   assert.deepEqual(delays, [BUBBLE_DELAY_MIN_MS, BUBBLE_RETRY_DELAY_MS]);
 });
+
+test('F1：onReplyTarget 在 reply 抛错时释放一次，后续成功回复重新登记并释放', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-telegram-line-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = await startFakeBotApi();
+  t.after(() => fake.close());
+
+  const state = openTelegramState(join(dir, 'telegram.json'));
+  const api = createTelegramApi({ token: fake.token, apiBase: fake.url });
+  const events: string[] = [];
+  let releases = 0;
+  let fail = true;
+  const line = createTelegramTextLine({
+    api,
+    state,
+    config: { allowUsers: ['42'] },
+    reply: ({ text }) => {
+      events.push(`reply:${text}`);
+      if (fail) {
+        fail = false;
+        throw new Error('模拟回复失败');
+      }
+      return '收到';
+    },
+    onReplyTarget: target => {
+      events.push(`enter:${target}`);
+      return () => {
+        releases += 1;
+        events.push(`release:${target}`);
+      };
+    },
+    sleep: async () => {},
+    random: () => 0,
+  });
+  fake.pushUpdate(privateUpdate(100, 11, 'boom'));
+
+  const first = await line.pollOnce({ timeout: 0 });
+  assert.equal(first.handled, 0);
+  assert.match(first.errors[0] ?? '', /模拟回复失败/);
+  assert.equal(releases, 1);
+  assert.deepEqual(events, ['enter:private:42', 'reply:boom', 'release:private:42']);
+
+  events.length = 0;
+  const second = await line.pollOnce({ timeout: 0 });
+  assert.equal(second.handled, 1);
+  assert.equal(second.sent, 1);
+  assert.equal(releases, 2);
+  assert.deepEqual(events, ['enter:private:42', 'reply:boom', 'release:private:42']);
+});

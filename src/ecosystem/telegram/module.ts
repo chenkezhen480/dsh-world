@@ -133,8 +133,19 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const random = deps.random ?? Math.random;
   // 家会话不是渠道独立会话，store.channelKey 查不到；回话期间按正在处理的私聊/群登记目标。
-  // 只在 home.ask 返回前生效，模型结束调用工具后、最终回复返回前的 telegram_send 会被拦住。
-  let activeReply: string | undefined;
+  // 同一目标可能有多轮回复在排队/生成（合批），按登记令牌释放，避免互相覆盖或提前解除拦截。
+  const activeReplyTargets = new Map<string, Set<symbol>>();
+  function claimReplyTarget(target: string): () => void {
+    const token = Symbol(target);
+    const tokens = activeReplyTargets.get(target) ?? new Set<symbol>();
+    tokens.add(token);
+    activeReplyTargets.set(target, tokens);
+    return () => {
+      const current = activeReplyTargets.get(target);
+      if (!current || !current.delete(token)) return;
+      if (current.size === 0) activeReplyTargets.delete(target);
+    };
+  }
   let fault: string | undefined;
   function setFault(message: string | undefined): void {
     if (fault === message) return;
@@ -363,7 +374,10 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       },
       admins: chatAdmins,
       resolveFile: resolveIncomingFile,
-      activeReplyTarget: () => activeReply ?? replyTargetOf(agent),
+      isReplyTargetActive: (kind, id) => {
+        const target = `${kind}:${id}`;
+        return activeReplyTargets.has(target) || replyTargetOf(agent) === target;
+      },
     });
   }
 
@@ -438,7 +452,7 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
       roomDir: deps.roomDir,
       logger: deps.logger,
       onInbound,
-      onReplyTarget: target => { activeReply = target; },
+      onReplyTarget: claimReplyTarget,
       sleep: deps.sleep,
     });
     void line.getBot().then(user => { bot = user; }).catch(() => undefined);

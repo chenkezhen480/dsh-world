@@ -57,7 +57,8 @@ export interface TelegramToolsDeps {
   react(chatId: string, messageId: string, emoji: string): Promise<void>;
   admins?(groupId: string): Promise<TelegramChatAdmin[]>;
   resolveFile?(given: string): string;
-  activeReplyTarget?(): string | undefined;
+  /** 该 Telegram 目标是否正处于自动回复处理期；用于拦当前会话的重复主动发送。 */
+  isReplyTargetActive?(kind: 'group' | 'private', targetId: string): boolean;
 }
 
 /** Builds the scoped Telegram tools (`telegram_chats`, `telegram_history`, `telegram_send`, …). */
@@ -169,7 +170,7 @@ export function createTelegramTools(deps: TelegramToolsDeps) {
         if (typeof text !== 'string' || !text.trim()) throw new Error('发消息必须提供非空 text');
         const id = targetId.trim();
         assertAllowed(kind, id);
-        if (deps.activeReplyTarget?.() === `${kind}:${id}`) {
+        if (deps.isReplyTargetActive?.(kind, id)) {
           return '这一轮就是由当前 Telegram 会话叫醒的：请直接把要说的话写在最终回复里，系统会自动投递，不要再用 telegram_send 发往当前会话，以免重复发送两条。';
         }
         const outcome = await deps.send(kind, id, text);
