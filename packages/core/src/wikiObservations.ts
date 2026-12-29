@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { durableWrite } from './life/lifeStore.ts';
@@ -235,6 +236,227 @@ export function createWikiObservations(deps: { wikiDir: string; now?: () => Date
   return { file, addBatch, pending, all, ack, reviewDigest };
 }
 export type WikiObservations = ReturnType<typeof createWikiObservations>;
+
+export interface StoredObservation extends Omit<WikiObservation, 'type' | 'id' | 'recordedAt'> {
+  id: string;
+  recordedAt?: string;
+  acked: boolean;
+}
+
+const COVERAGE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'over', 'after', 'before',
+  'about', 'also', 'very', 'just', 'like', 'more', 'some', 'than', 'then', 'them', 'they',
+  'their', 'there', 'what', 'when', 'where', 'which', 'while', 'who', 'have', 'has', 'had',
+  'was', 'were', 'are', 'been', 'will', 'would', 'could', 'should', 'not', 'but', 'her',
+  'his', 'she', 'him', 'its', 'our', 'your', 'you', 'can', 'all', 'one', 'two', 'new', 'big',
+  'last', 'next', 'week', 'year', 'month', 'day', 'night', 'yesterday', 'today', 'tomorrow',
+  'weekend', 'summer', 'winter', 'spring', 'autumn', 'fall',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+  'played', 'plays', 'play', 'playing', 'likes', 'liked', 'loves', 'loved', 'said', 'went',
+  'got', 'made', 'does', 'did', 'held', 'tried', 'uses', 'used', 'with', 'only', 'both',
+]);
+
+const stripPossessive = (token: string) => token.replace(/(?:'s|’s|[.,;!?()"'“”]+)$/i, '').replace(/^[("'“”]+/, '');
+
+function observationIdFor(raw: { id?: unknown; date: string; subject: string; claim: string }): string {
+  if (typeof raw.id === 'string' && raw.id.trim()) return raw.id.trim();
+  return `obs-h-${createHash('sha256').update(obsDedupKey(raw)).digest('hex').slice(0, 12)}`;
+}
+
+/** Formats one observation as a concise line matching `reviewDigest()` style. */
+export function formatObservationLine(obs: Pick<WikiObservation, 'date' | 'subject' | 'kind' | 'claim' | 'previousValue' | 'ref'>): string {
+  const prev = obs.previousValue ? `（前值：${obs.previousValue}）` : '';
+  const cite = obs.ref ? ` [mem:${obs.ref}]` : '';
+  return `${obs.date} [${obs.subject}] (${obs.kind}) ${obs.claim}${prev}${cite}`;
+}
+
+/** Full searchable/readable representation of one observation (includes aliases and rawDate on line 2 when present). */
+export function formatObservationFull(obs: Pick<WikiObservation, 'date' | 'rawDate' | 'subject' | 'kind' | 'claim' | 'previousValue' | 'aliases' | 'ref'>): string {
+  const extra: string[] = [];
+  if (obs.rawDate) extra.push(`原时间词：${obs.rawDate}`);
+  if (obs.aliases?.length) extra.push(`关键词：${obs.aliases.join('、')}`);
+  return extra.length ? `${formatObservationLine(obs)}\n${extra.join('；')}` : formatObservationLine(obs);
+}
+
+/**
+ * Reads all unique observations from `<wikiDir>/_observations.jsonl`.
+ * Accepts both runtime `createWikiObservations` lines (`type: 'obs'`) and Dreaming lines without `type`/`id`.
+ */
+export function readObservationsFile(wikiDir: string): StoredObservation[] {
+  const file = join(resolve(wikiDir), WIKI_OBSERVATIONS_FILE);
+  const lines = readJsonLines<Record<string, unknown>>(file);
+  const ackedIds = new Set<string>();
+  for (const line of lines) {
+    if (line.type === 'ack' && Array.isArray(line.ids)) {
+      for (const id of line.ids) if (typeof id === 'string') ackedIds.add(id);
+    }
+  }
+  const seen = new Set<string>();
+  const out: StoredObservation[] = [];
+  for (const line of lines) {
+    if (line.type === 'ack') continue;
+    if (typeof line.date !== 'string' || typeof line.subject !== 'string' || typeof line.claim !== 'string') continue;
+    const date = line.date.trim();
+    const subject = cleanOneLine(line.subject);
+    const claim = cleanOneLine(line.claim);
+    if (!isIsoCalendarDate(date) || !subject || !claim) continue;
+    const key = obsDedupKey({ date, subject, claim });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const rawKind = typeof line.kind === 'string' && (OBSERVATION_KINDS as readonly string[]).includes(line.kind)
+      ? line.kind as ObservationKind
+      : 'fact';
+    const id = observationIdFor({ id: line.id, date, subject, claim });
+    const rawDate = typeof line.rawDate === 'string' ? cleanOneLine(line.rawDate) : '';
+    const previousValue = typeof line.previousValue === 'string' ? cleanOneLine(line.previousValue) : '';
+    const ref = typeof line.ref === 'string' && REF_PATTERN.test(line.ref.trim()) ? line.ref.trim() : undefined;
+    const aliases = Array.isArray(line.aliases)
+      ? [...new Set(line.aliases.filter((a): a is string => typeof a === 'string').map(cleanOneLine).filter(Boolean))].slice(0, MAX_ALIASES)
+      : [];
+    const source: ObservationSource = line.source === 'dream' ? 'dream' : 'review';
+    out.push({
+      id,
+      date,
+      ...(rawDate ? { rawDate } : {}),
+      subject,
+      kind: rawKind,
+      claim,
+      ...(previousValue ? { previousValue } : {}),
+      ...(aliases.length ? { aliases } : {}),
+      ...(ref ? { ref } : {}),
+      ...(typeof line.turnId === 'string' ? { turnId: line.turnId } : {}),
+      ...(typeof line.sessionId === 'string' ? { sessionId: line.sessionId } : {}),
+      source,
+      ...(typeof line.recordedAt === 'string' ? { recordedAt: line.recordedAt } : {}),
+      acked: ackedIds.has(id),
+    });
+  }
+  return out;
+}
+
+/** Per-instance stat-keyed cache over `<wikiDir>/_observations.jsonl` (no module-level mutable state). */
+export function createObservationCache(wikiDir: string) {
+  const file = join(resolve(wikiDir), WIKI_OBSERVATIONS_FILE);
+  let lastStat = '';
+  let cached: StoredObservation[] = [];
+  async function load(): Promise<{ items: StoredObservation[]; stat: string }> {
+    const info = await stat(file).catch(() => undefined);
+    if (!info?.isFile()) {
+      lastStat = 'none';
+      cached = [];
+      return { items: cached, stat: lastStat };
+    }
+    const curStat = `${info.size}:${info.mtimeMs}`;
+    if (curStat !== lastStat) {
+      cached = readObservationsFile(wikiDir);
+      lastStat = curStat;
+    }
+    return { items: cached, stat: lastStat };
+  }
+  return { file, load };
+}
+
+function entityAnchors(
+  obs: Pick<WikiObservation, 'subject' | 'claim' | 'aliases'>,
+  subjectTokens: ReadonlySet<string>,
+): string[] {
+  const anchors = new Set<string>();
+  const collect = (text: string, allowStartCap: boolean) => {
+    const matches = [...text.matchAll(/[A-Za-z0-9][A-Za-z0-9:+._'-]*/g)];
+    for (let i = 0; i < matches.length; i++) {
+      const m = matches[i]!;
+      const cleaned = stripPossessive(m[0]);
+      if (cleaned.length < 2) continue;
+      const lower = cleaned.toLowerCase();
+      if (COVERAGE_STOPWORDS.has(lower) || subjectTokens.has(lower)) continue;
+      const hasDigitOrCode = /:\w|\d{2,}/.test(cleaned);
+      const isCap = /^[A-Z][A-Za-z0-9:+._'-]*$/.test(cleaned);
+      const atSentenceStart = i === 0 || /[.!?]\s+$/.test(text.slice(0, m.index ?? 0));
+      if (hasDigitOrCode || (isCap && (allowStartCap || !atSentenceStart))) {
+        anchors.add(lower);
+      }
+    }
+  };
+  collect(obs.claim, false);
+  for (const alias of obs.aliases ?? []) collect(alias, true);
+  return [...anchors];
+}
+
+function claimContentTokens(obs: Pick<WikiObservation, 'subject' | 'claim'>, subjectTokens: ReadonlySet<string>): { ascii: string[]; cjk: string[] } {
+  const ascii = new Set<string>();
+  for (const m of obs.claim.matchAll(/[A-Za-z0-9][A-Za-z0-9:+._'-]*/g)) {
+    const lower = stripPossessive(m[0]).toLowerCase();
+    if (lower.length < 4 || COVERAGE_STOPWORDS.has(lower) || subjectTokens.has(lower)) continue;
+    ascii.add(lower);
+  }
+  const cjk = new Set<string>();
+  for (const m of obs.claim.matchAll(/\p{Script=Han}{2,}/gu)) {
+    const chars = Array.from(m[0]);
+    for (let i = 0; i < chars.length - 1; i++) cjk.add(chars[i]! + chars[i + 1]!);
+  }
+  return { ascii: [...ascii], cjk: [...cjk] };
+}
+
+/**
+ * Pure mechanical check: flags observations whose named entities/codes or core claim terms
+ * do not appear in any non-index wiki page (title + body). Does NOT trust shared `[mem:ref]`
+ * alone because one chat message often produces multiple distinct observations.
+ */
+export function uncoveredObservations<T extends Pick<WikiObservation, 'date' | 'subject' | 'claim' | 'aliases'>>(
+  observations: readonly T[],
+  wikiDocs: readonly { title: string; content: string }[],
+): T[] {
+  const wikiTextLower = wikiDocs
+    .filter(doc => doc.title.trim().toLowerCase() !== '目录')
+    .map(doc => `${doc.title}\n${doc.content}`)
+    .join('\n')
+    .normalize('NFKC')
+    .toLowerCase();
+  if (!wikiTextLower) return [...observations];
+  const wikiCjkCount = (wikiTextLower.match(/\p{Script=Han}/gu) ?? []).length;
+  const wikiAsciiCount = (wikiTextLower.match(/[a-z]{3,}/g) ?? []).length;
+  const wikiMostlyCjk = wikiCjkCount > wikiAsciiCount;
+  const missing: T[] = [];
+  for (const obs of observations) {
+    if (wikiTextLower.includes(normalizedKey(obs.claim))) continue;
+    const subjectTokens = new Set(
+      [...obs.subject.matchAll(/[A-Za-z0-9]+/g)].map(m => m[0].toLowerCase()),
+    );
+    const anchors = entityAnchors(obs, subjectTokens);
+    if (anchors.some(anchor => !wikiTextLower.includes(anchor))) {
+      missing.push(obs);
+      continue;
+    }
+    // Cross-lingual wiki (e.g. Chinese prose summarizing English observations): only enforce entity/code anchors.
+    const claimHasCjk = /\p{Script=Han}/u.test(obs.claim);
+    if (wikiMostlyCjk && !claimHasCjk) continue;
+    const { ascii, cjk } = claimContentTokens(obs, subjectTokens);
+    const total = ascii.length + cjk.length;
+    if (total === 0) continue;
+    let hit = 0;
+    for (const token of ascii) {
+      if (wikiTextLower.includes(token) || (token.length >= 6 && wikiTextLower.includes(token.slice(0, 5)))) hit++;
+    }
+    for (const bigram of cjk) {
+      if (wikiTextLower.includes(bigram)) hit++;
+    }
+    if (hit / total < 0.5) missing.push(obs);
+  }
+  return missing;
+}
+
+/** Short lint message listing uncovered observations without repeating everything. */
+export function formatUncoveredObservations(
+  uncovered: readonly Pick<WikiObservation, 'date' | 'subject' | 'claim'>[],
+  limit = 5,
+): string | undefined {
+  if (!uncovered.length) return undefined;
+  const shown = uncovered.slice(0, limit).map(o => `${o.date} [${o.subject}] ${o.claim}`).join('；');
+  const more = uncovered.length > limit ? ` 等 ${uncovered.length} 条` : '';
+  return `另有 ${uncovered.length} 条原子观测尚未写进认识页：${shown}${more}（可用 memory_find 查到，整理时补进对应页）。`;
+}
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 

@@ -69,7 +69,7 @@ export function matchingLines(content: string, unit: MatchUnit, terms: readonly 
 }
 
 /** Matching lines across an entire wiki page (with 1-based line numbers); falls back to the first non-empty line on a title-only hit. */
-export function wikiMatchingLines(content: string, terms: readonly string[], limit = 5): MemoryMatchLine[] {
+export function wikiMatchingLines(content: string, terms: readonly string[], limit = 10): MemoryMatchLine[] {
   const lines = content.split('\n');
   const results: MemoryMatchLine[] = [];
   for (let i = 0; i < lines.length && results.length < limit; i++) {

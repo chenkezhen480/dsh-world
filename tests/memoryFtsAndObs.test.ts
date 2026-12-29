@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { createMemory } from 'dsh-world-core/internal/memory';
 import { ftsMatchExpression, ftsTermQuery, tokenizeForFts } from 'dsh-world-core/internal/memoryFts';
-import { createWikiObservations, isIsoCalendarDate, validateObservation, wikiObservationTools } from 'dsh-world-core/internal/wikiObservations';
-import { queryTerms } from 'dsh-world-core/internal/memoryMatch';
+import {
+  createWikiObservations,
+  isIsoCalendarDate,
+  readObservationsFile,
+  uncoveredObservations,
+  validateObservation,
+  wikiObservationTools,
+} from 'dsh-world-core/internal/wikiObservations';
+import { queryTerms, wikiMatchingLines } from 'dsh-world-core/internal/memoryMatch';
 import { record } from './fixtures.ts';
 
 async function setupArchive(t: test.TestContext) {
@@ -111,4 +118,59 @@ test('wikiObservations enforces anchored YYYY-MM-DD dates, deduplicates, and exp
   const doneText = await obsTools[1]!.execute({ ids: [batch.added[0]!.id], summary: 'merged Joanna' }, {} as never);
   assert.match(String(doneText), /已标记合并观测 1 条，剩余待合并 1 条/);
   assert.equal(obs.pending().length, 1);
+});
+
+test('uncovered observations stay searchable via memory_find and readable via memory_read, and coverage ignores shared refs', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-world-obs-search-'));
+  const wikiDir = join(root, 'room', '认识');
+  await mkdir(wikiDir, { recursive: true });
+  const store = createArchiveStore({ root, worldId: 'w', timeZone: 'Asia/Shanghai', agentPreset: 'companion' });
+  const memory = createMemory({ store: store.memory, timeZone: 'Asia/Shanghai', sources: { wikiDir }, visible: () => true });
+  t.after(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
+
+  await store.commitRecords([
+    record('g1', { content: 'I play CS:GO, Fortnite, and Overwatch.', occurredAt: '2022-10-30T10:00:00Z' }),
+  ]);
+  const [chatHit] = (await memory.find({ query: 'CS:GO' })).items;
+  const sharedRef = chatHit!.ref;
+
+  // Simulate Dreaming JSONL lines without `type` / `id` alongside a covered CS:GO observation sharing the exact same ref.
+  await writeFile(join(wikiDir, 'John.md'), `# John\n- 2022-10-30: [John] plays CS:GO [mem:${sharedRef}]\n`);
+  await writeFile(join(wikiDir, '目录.md'), '- [[John]]｜games\n');
+  await writeFile(join(wikiDir, '_observations.jsonl'), [
+    JSON.stringify({ date: '2022-10-30', subject: 'John', kind: 'fact', claim: 'John plays CS:GO.', aliases: ['CS:GO'], ref: sharedRef, source: 'dream' }),
+    JSON.stringify({ date: '2022-10-30', subject: 'John', kind: 'event', claim: 'John held a tournament playing Fortnite and Overwatch.', aliases: ['Fortnite', 'Overwatch'], ref: sharedRef, source: 'dream' }),
+    JSON.stringify({ date: '2023-09-12', subject: 'Jolene', kind: 'event', claim: 'Jolene visited a meditation retreat in Phuket.', rawDate: 'last weekend', aliases: ['Phuket'], source: 'dream' }),
+  ].join('\n') + '\n');
+
+  const allObs = readObservationsFile(wikiDir);
+  assert.equal(allObs.length, 3);
+  const uncovered = uncoveredObservations(allObs, [{ title: 'John', content: `- 2022-10-30: [John] plays CS:GO [mem:${sharedRef}]` }]);
+  assert.deepEqual(uncovered.map(o => o.subject), ['John', 'Jolene']);
+  assert.match(uncovered[0]!.claim, /Fortnite/, 'shared [mem:ref] must not hide dropped Fortnite/Overwatch observations');
+
+  // Covered CS:GO obs does not duplicate John.md, while uncovered Fortnite obs IS found and readable.
+  const csgo = await memory.findText({ query: 'CS:GO', kinds: ['wiki'] });
+  assert.deepEqual(csgo.items.map(i => i.title), ['John']);
+
+  const fortnite = await memory.findText({ query: 'Fortnite', kinds: ['wiki'] });
+  assert.equal(fortnite.items.length, 1);
+  assert.equal(fortnite.items[0]!.title, '观测：John');
+  assert.match(fortnite.items[0]!.matches![0]!.text, new RegExp(`Fortnite and Overwatch.*\\[mem:${sharedRef.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]`));
+
+  const readObs = await memory.read({ ref: fortnite.items[0]!.ref });
+  assert.match(readObs.content, /Fortnite and Overwatch/);
+  assert.match(readObs.content, /关键词：Fortnite、Overwatch/);
+
+  // Lint flags dream-written observations missing from `.md` pages.
+  const lintText = await memory.wiki.lint();
+  assert.match(lintText!, /2 条原子观测尚未写进认识页/);
+
+  // Linked lookup resolves from the original chat ref to the citing observation.
+  const linked = await memory.find({ linkedTo: sharedRef, kinds: ['wiki'] });
+  assert.ok(linked.items.some(i => i.title === '观测：John'));
+
+  // wikiMatchingLines now returns up to 10 matching lines by default.
+  const manyLines = Array.from({ length: 12 }, (_, i) => `- item ${i + 1} hobby`).join('\n');
+  assert.equal(wikiMatchingLines(manyLines, ['hobby']).length, 10);
 });

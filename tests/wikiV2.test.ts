@@ -254,7 +254,7 @@ test('historyDelta does not commit watermark when a step is aborted before user/
   await world.flush();
 
   await store.commitRecords([
-    record('elsewhere-1', { sourceSessionId: 'wx-chat', turnId: 'wx-chat:1', sourceSeq: 1, content: 'DELTA_MUST_SURVIVE_ABORT', occurredAt: '2026-12-29T10:00:00Z' }),
+    record('elsewhere-1', { sourceSessionId: 'wx-chat', turnId: 'wx-chat:1', sourceSeq: 1, content: 'DELTA_MUST_SURVIVE_ABORT', occurredAt: new Date().toISOString() }),
   ]);
   // Abort before the message is written to the session log.
   const abortOnce = ctx.on('agent/pre-step', async (_payload, next) => {

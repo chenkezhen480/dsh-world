@@ -1,12 +1,13 @@
 import { createAuthorFiles, type AuthorDoc, type MemorySources } from './memoryFiles.ts';
 import {
-  MAX_QUERY_CHARS, MEMORY_KINDS, MemoryError, chatRef, decodeRef, excerptOf, sha,
+  MAX_QUERY_CHARS, MEMORY_KINDS, MemoryError, chatRef, decodeRef, excerptOf, fileRef, localDayStart, sha,
   type FindParams, type MemoryItem, type MemoryItemMeta, type MemoryKind, type MemoryStatus, type MemoryStore, type ReadResult,
 } from './memoryStore.ts';
 import type { ConversationRecord } from './types.ts';
 import { errorText } from './faults.ts';
 import { bestMatch, matchingLines, queryTerms, sections, wikiMatchingLines, type Match, type MatchUnit, type MemoryMatchLine } from './memoryMatch.ts';
 import { formatWikiLint, nearTitles, pageNamed, pageRelations, wikiBackrefs, wikiCatalog, wikiCurrentPicture, wikiGaps, wikiSection, wikiTriggerEntries, type PageRelations, type WikiTriggerEntry } from './wiki.ts';
+import { createObservationCache, formatObservationFull, formatUncoveredObservations, uncoveredObservations, type StoredObservation } from './wikiObservations.ts';
 import { recentDiaryCatalog } from './diaryMemory.ts';
 import { formatLocalTime } from './timeContext.ts';
 
@@ -199,13 +200,25 @@ function chatCandidate(
   return { item, content: record.content, ...(match ? { at: match.at } : {}), hits: effectiveHits, lineHits, ...(matchedInTurn ? { matchedInTurn: true } : {}), feelingHits: 0, timeMs: Date.parse(record.occurredAt) };
 }
 
+const OBS_MATCH_LINE_CHARS = 420;
+function observationMatchLines(content: string, terms: readonly string[]): MemoryMatchLine[] {
+  const lines = content.split('\n').map(line => line.replace(/\r$/, '')).filter(Boolean);
+  const hits: MemoryMatchLine[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (i === 0 || terms.some(term => line.includes(term))) {
+      hits.push({ line: i + 1, text: line.length > OBS_MATCH_LINE_CHARS ? excerptOf(line, Math.max(0, terms.map(term => line.indexOf(term)).find(at => at >= 0) ?? 0)) : line });
+    }
+  }
+  return hits;
+}
 function toolItem({ item, content, path, matchedSection, matchedInTurn }: Candidate, params: FindParams, allDocs: readonly AuthorDoc[]): MemoryTextItem {
   const backrefs = item.kind === 'conversation' ? wikiBackrefs(item.ref, allDocs) : [];
   const refsField = backrefs.length ? { wikiRefs: backrefs } : {};
   if (item.kind !== 'conversation') return {
     ...item, path,
     ...(matchedSection && params.terms
-      ? { matches: item.kind === 'wiki' ? wikiMatchingLines(content, params.terms) : matchingLines(content, matchedSection, params.terms) }
+      ? { matches: item.sourceId.startsWith('obs:') ? observationMatchLines(content, params.terms) : item.kind === 'wiki' ? wikiMatchingLines(content, params.terms) : matchingLines(content, matchedSection, params.terms) }
       : item.matchedFeeling ? { excerpt: excerptOf(content) } : {}),
   };
   const extra = { ...(matchedInTurn ? { matchedInTurn: true } : {}), ...refsField };
@@ -230,6 +243,7 @@ interface CursorState { hash: string; upTo: number; revisions: number; files: st
 export function createMemory(deps: MemoryDeps): MemoryService {
   const { store, timeZone } = deps;
   const authors = createAuthorFiles(deps.sources, timeZone);
+  const obsCache = deps.sources.wikiDir ? createObservationCache(deps.sources.wikiDir) : undefined;
   const now = deps.now ?? (() => new Date());
   let checkedAt = now().toISOString();
   const scopeFailures = new Map<string, string>();
@@ -239,6 +253,17 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   };
   const sessionsInScope = () => store.sessionIds().filter(canSee);
   const docs = async () => { const all = await authors.docs(); checkedAt = now().toISOString(); return all; };
+  function obsDocOf(obs: StoredObservation): AuthorDoc {
+    const sourceId = `obs:${obs.id}`;
+    const content = formatObservationFull(obs);
+    const day = localDayStart(obs.date, timeZone);
+    return {
+      sourceId, kind: 'wiki', path: obsCache!.file, title: `观测：${obs.subject}`, content, ref: fileRef(sourceId, content),
+      links: obs.ref ? [obs.ref] : [], pages: [],
+      timeMs: day?.ms ?? Date.parse(`${obs.date}T00:00:00Z`), time: day?.time ?? `${obs.date}T00:00:00Z`, timeBasis: 'fileObserved',
+    };
+  }
+  const loadObs = async () => obsCache ? await obsCache.load() : { items: [] as StoredObservation[], stat: 'none' };
 
   function status(): MemoryStatus {
     const failures = [...authors.failures(), ...[...scopeFailures].map(([sourceId, message]) => ({ sourceId, message }))];
@@ -257,21 +282,25 @@ export function createMemory(deps: MemoryDeps): MemoryService {
    * What a ref points at now: her file as it is, or a chat line she may see; `unseen` for a line out of her sight,
    * which is not hers to judge; nothing when it no longer finds the text it cited.
    */
-  function resolve(ref: string, all: readonly AuthorDoc[]): { file: AuthorDoc } | { record: NonNullable<ReturnType<MemoryStore['byRecordId']>> } | 'unseen' | undefined {
+  function resolve(ref: string, all: readonly AuthorDoc[], obsDocs: readonly AuthorDoc[] = []): { file: AuthorDoc } | { record: NonNullable<ReturnType<MemoryStore['byRecordId']>> } | 'unseen' | undefined {
     let decoded: ReturnType<typeof decodeRef>;
     try { decoded = decodeRef(ref); } catch { return undefined; }
-    if (decoded.kind === 'a') { const file = all.find(doc => doc.ref === ref); return file ? { file } : undefined; }
+    if (decoded.kind === 'a') {
+      const pool = decoded.sourceId.startsWith('obs:') ? obsDocs : all;
+      const file = pool.find(doc => doc.ref === ref);
+      return file ? { file } : undefined;
+    }
     const record = store.byRecordId(decoded.recordId);
     if (!record) return undefined;
     if (!canSee(record.sourceSessionId)) return 'unseen';
     return chatRef(record.recordId, record.content) === ref ? { record } : undefined;
   }
   /** What a link-following query looks at: the files that cite the ref and what the ref's own file cites, never a line she may not see. */
-  function linked(ref: string, all: readonly AuthorDoc[], params: FindParams): Candidate[] {
+  function linked(ref: string, all: readonly AuthorDoc[], params: FindParams, obsDocs: readonly AuthorDoc[] = []): Candidate[] {
     const found = new Map<string, Candidate>();
-    for (const doc of all) if (doc.links.includes(ref)) found.set(doc.ref, authorCandidate(doc, params));
-    for (const target of all.find(doc => doc.ref === ref)?.links ?? []) {
-      const now = resolve(target, all);
+    for (const doc of [...all, ...obsDocs]) if (doc.links.includes(ref)) found.set(doc.ref, authorCandidate(doc, params));
+    for (const target of [...all, ...obsDocs].find(doc => doc.ref === ref)?.links ?? []) {
+      const now = resolve(target, all, obsDocs);
       if (typeof now !== 'object') continue;
       if ('file' in now) found.set(now.file.ref, authorCandidate(now.file, params));
       else found.set(target, chatCandidate(store, now.record, params.terms));
@@ -304,8 +333,13 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     },
     async lint() {
       if (!deps.sources.wikiDir) return undefined;
-      const all = await docs();
-      return formatWikiLint(wikiPages(all), page => staleRefs(page, all), now().getTime());
+      const [all, obs] = await Promise.all([docs(), loadObs()]);
+      const pages = wikiPages(all);
+      const base = formatWikiLint(pages, page => staleRefs(page, all), now().getTime());
+      // Pending review items are already shown in full by `obsDigest`; flag Dreaming or acked items missing from `.md` pages.
+      const checkItems = obs.items.filter(item => item.source === 'dream' || item.acked);
+      const uncoveredHint = formatUncoveredObservations(uncoveredObservations(checkItems, pages));
+      return [base, uncoveredHint].filter(Boolean).join('\n') || undefined;
     },
     async picture() {
       if (!deps.sources.wikiDir) return undefined;
@@ -340,14 +374,19 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   ): Promise<MemoryPage<Item>> {
     const started = performance.now();
     const params = { ...normalizeFind(input, timeZone), ...(exceptTurnId ? { exceptTurnId } : {}) };
-    const all = await docs();
+    const [all, obs] = await Promise.all([docs(), loadObs()]);
     const sessions = sessionsInScope();
     if (params.linkedTo) {
       const session = store.refSession(params.linkedTo);
       if (session !== undefined && !canSee(session)) throw new MemoryError('outOfScope', 'linkedTo 指向的聊天不在当前可读范围内');
     }
+    const pages = wikiPages(all);
+    // Include uncovered atomic observations (plus exact obs: sourceId lookups) so items Stage 2 missed stay searchable.
+    const searchableObs = obs.items.length
+      ? (params.sourceId?.startsWith('obs:') || params.linkedTo ? obs.items : uncoveredObservations(obs.items, pages)).map(obsDocOf)
+      : [];
     const hash = sha(JSON.stringify([params.query ?? null, params.kinds ?? null, params.fromMs ?? null, params.toMs ?? null, params.sourceId ?? null, params.turnId ?? null, params.linkedTo ?? null, params.order, params.exceptTurnId ?? null, [...sessions].sort(), ...(params.role ? [params.role] : []), ...(params.feeling ? [{ feeling: params.feeling }] : [])]));
-    const files = sha(all.map(doc => doc.sourceId + doc.ref).sort().join('\n'));
+    const files = sha([...all.map(doc => doc.sourceId + doc.ref), ...(obs.stat !== 'none' ? [`_obs:${obs.stat}`] : [])].sort().join('\n'));
     const { head, revisions } = store.snapshot();
     const resumed = params.cursor ? readCursor(params.cursor, hash, files, revisions) : undefined;
     const upTo = resumed?.upTo ?? head, offset = resumed?.offset ?? 0;
@@ -357,7 +396,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     let remainingCapped = false;
     let chatMethod: 'browse' | 'fts' | 'scan' = params.query || params.feeling ? 'scan' : 'browse';
     if (params.linkedTo) {
-      candidates = linked(params.linkedTo, all, params).filter(candidate => accepts(candidate, params));
+      candidates = linked(params.linkedTo, all, params, searchableObs).filter(candidate => accepts(candidate, params));
       total = candidates.length;
     } else {
       const chatRes = asksForChat(params) ? store.findWithMethod(params, sessions, upTo, want) : { records: [], method: chatMethod };
@@ -370,7 +409,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
         ? store.turnHits(chatRecords.map(record => record.turnId), params.terms)
         : undefined;
       const chat = chatRecords.map(record => chatCandidate(store, record, params.terms, turnMap?.get(record.turnId), lineMap?.get(record.recordId)));
-      const written = params.turnId || params.role ? [] : all.map(doc => authorCandidate(doc, params)).filter(candidate => accepts(candidate, params));
+      const writtenPool = params.turnId || params.role ? [] : [...all, ...searchableObs];
+      const written = writtenPool.map(doc => authorCandidate(doc, params)).filter(candidate => accepts(candidate, params));
       candidates = [...chat, ...written];
       // Bound counting on large archives so common words never trigger a 50k-row recount just to format `remaining`.
       const COUNT_CAP = 200;
@@ -380,12 +420,13 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       total = chatTotal + written.length;
     }
     // Keep a turn in spoken order. Otherwise a requested feeling adds its hits before pagination.
-    // With no feeling query all feeling scores are zero, so the existing keyword/time ordering is unchanged.
+    // Canonical `.md` pages rank ahead of raw observations on exact ties.
     if (!params.turnId) {
       const way = params.order === 'newest' ? -1 : 1;
       candidates.sort((a, b) => (b.hits + b.feelingHits) - (a.hits + a.feelingHits)
         || b.feelingHits - a.feelingHits
         || (b.lineHits ?? b.hits) - (a.lineHits ?? a.hits)
+        || Number(a.item.sourceId.startsWith('obs:')) - Number(b.item.sourceId.startsWith('obs:'))
         || way * (a.timeMs - b.timeMs));
     }
     const page = candidates.slice(offset, offset + params.limit);
@@ -396,7 +437,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     let emptyMeta: { emptyReason?: EmptyFindReason; earliest?: string } = {};
     if (!page.length && !params.feeling && !params.linkedTo && !params.turnId && !params.cursor) {
       const chatEarliest = asksForChat(params) ? store.earliest(sessions) : undefined;
-      const docEarliest = all.reduce<number | undefined>((min, doc) => {
+      const allDocs = [...all, ...searchableObs];
+      const docEarliest = allDocs.reduce<number | undefined>((min, doc) => {
         if (params.kinds?.length && !params.kinds.includes(doc.kind)) return min;
         return min === undefined || doc.timeMs < min ? doc.timeMs : min;
       }, undefined);
@@ -409,7 +451,7 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       } else if (params.query) {
         const { query: _q, terms: _t, ...windowParams } = params;
         const anyChat = asksForChat(windowParams) && store.has(windowParams, sessions);
-        const anyDoc = !params.role && all.some(doc => accepts(authorCandidate(doc, windowParams), windowParams));
+        const anyDoc = !params.role && allDocs.some(doc => accepts(authorCandidate(doc, windowParams), windowParams));
         emptyMeta = anyChat || anyDoc ? { emptyReason: 'noMatch' } : { emptyReason: 'emptyWindow' };
       } else {
         emptyMeta = { emptyReason: 'emptyWindow' };
@@ -432,6 +474,12 @@ export function createMemory(deps: MemoryDeps): MemoryService {
     if (decoded.kind === 'c') {
       found = store.read(ref, canSee);
       if (found.origin?.sessionId && !canSee(found.origin.sessionId)) throw new MemoryError('scopeChanged', '读取期间可读范围变了，请重新读取');
+    } else if (decoded.sourceId.startsWith('obs:')) {
+      const obs = await loadObs();
+      const doc = obs.items.map(obsDocOf).find(candidate => candidate.sourceId === decoded.sourceId);
+      if (!doc) throw new MemoryError('notFound', '这条引用对应的观测记录不存在');
+      if (doc.ref !== ref) throw new MemoryError('sourceChanged', '这条观测在引用之后被改过，请重新用 memory_find 查找（sourceChanged）');
+      found = fileFound(doc);
     } else {
       const all = await docs(), doc = all.find(candidate => candidate.sourceId === decoded.sourceId);
       if (!doc) throw new MemoryError('notFound', '这条引用对应的文件不存在');
