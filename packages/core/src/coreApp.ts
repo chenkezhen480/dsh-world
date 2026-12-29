@@ -13,6 +13,7 @@ import { DEFAULT_REFLECTION_MAX_CALLS, MAX_REFLECTION_CALLS, privateMemoryReader
 import { roomDeliveryProof } from './cfc/roomProof.ts';
 import type { createWorldCfc } from './cfc/world.ts';
 import { compactionPresetOverride, hasAgentPresets, repairCopiedPresets, restoreCompactionPreset, swapCompactionOnce, type ConfigEditor } from './compactionSwap.ts';
+import { registerWorldPreset, type AgentPresetRegistrar } from './worldPreset.ts';
 import { compactionFor, createHomeApply } from './console/homeApply.ts';
 import { privateMemoryAccess, type MemoryAccess } from './console/memoryAccess.ts';
 import { consoleRoute, type ConsoleActions, type ExtraConsoleRoute } from './console/routes.ts';
@@ -892,8 +893,29 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       };
     }, 'dsh-world world list');
 
+    let unregisterPreset: (() => Promise<void>) | undefined;
+    lifeCtx.effect(() => () => { void unregisterPreset?.(); unregisterPreset = undefined; }, 'dsh-world preset unregister');
+    const mountPreset = async () => {
+      const agentPresets = lifeCtx.get('agentPresets') as AgentPresetRegistrar | undefined;
+      if (!agentPresets || !configEditor) return;
+      try {
+        const stop = await registerWorldPreset({
+          presetId: packageName,
+          compactionName: `${packageName}/compaction`,
+          timeZone: config.timeZone,
+          agentPresets,
+          configEditor,
+          warn: message => lifeCtx.logger.warn(`${packageName}: ${message}`),
+        });
+        if (disposed || hostAbort.signal.aborted) { await stop?.(); return; }
+        unregisterPreset = stop;
+      } catch (error) {
+        lifeCtx.logger.warn(`${packageName}: 注册专属预设失败：${errorText(error)}`);
+      }
+    };
     const ready = () => {
       if (disposed || hostAbort.signal.aborted) return;
+      void mountPreset();
       void editProfile(async () => { try { swap(); } finally { await repair(); } }).catch(error => lifeCtx.logger.error(error));
       if (power.running()) void changeWorld(async () => { if (power.running()) await startLife(false); }).catch(error => lifeCtx.logger.error(error));
     };
