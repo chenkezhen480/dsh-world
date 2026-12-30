@@ -417,7 +417,7 @@ test('a world with no room folder is an empty index, not an error, and no folder
   assert.deepEqual(listing(dir), []);
 });
 
-test('the shelf index is same-origin, host-checked and GET only, and it does not open the other shelf routes', async (t) => {
+test('the shelf index is same-origin, host-checked and GET only, and it does not open unknown shelf routes', async (t) => {
   const { worldRoom } = makeWorld(t);
   put(join(worldRoom, '笔记', 'keep.md'), 'x');
   const worldRoomFn = () => worldRoom;
@@ -437,7 +437,12 @@ test('the shelf index is same-origin, host-checked and GET only, and it does not
   const missingWorld = await request(`${ROOM}/shelf-index`, { worldRoom: worldRoomFn });
   assert.equal(missingWorld.status, 503, 'the index refuses to guess a world id or timezone');
 
-  for (const path of [`${ROOM}/shelf-text`, `${ROOM}/shelf-audio`, `${ROOM}/shelf-thumb`, `${ROOM}/shelf-index/`, `${ROOM}/shelf-index/extra`, `${ROOM}/shelf-indexx`]) {
+  // PR-2 opens shelf-text and shelf-audio as live content GETs; without their parameters they are 400, not 404.
+  for (const path of [`${ROOM}/shelf-text`, `${ROOM}/shelf-audio`]) {
+    assert.equal((await request(path, { worldRoom: worldRoomFn, shelf })).status, 400, path);
+  }
+  // Thumbnails stay out of scope: shelf-thumb is not a route in this repository.
+  for (const path of [`${ROOM}/shelf-thumb`, `${ROOM}/shelf-index/`, `${ROOM}/shelf-index/extra`, `${ROOM}/shelf-indexx`]) {
     assert.equal((await request(path, { worldRoom: worldRoomFn, shelf })).status, 404, path);
   }
   assert.equal((await request(`${worldPath('other')}/room/shelf-index`, { worldRoom: worldRoomFn, shelf })).status, 404, 'one world prefix does not answer for another world');
