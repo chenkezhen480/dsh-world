@@ -28,7 +28,7 @@ const worldBundle = [
   "    id: 'dsh-world',",
   '    createExtension: createEcosystemConsole,',
   '    applyExtraSlots: applyEcosystemSlots,',
-  '    extraTest: function () { return { sendCottagePrompt: sendCottagePrompt, cottageTranscript: cottageTranscript } },',
+  '    extraTest: function () { return { sendCottagePrompt: sendCottagePrompt, cottageTranscript: cottageTranscript, worldConsoleStatus: worldConsoleStatus } },',
   '  })',
   '})()',
   '',
