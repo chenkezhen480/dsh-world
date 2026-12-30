@@ -288,6 +288,13 @@ function buildNotice() {
   return notice;
 }
 
+/** Close the other full-room layers before opening this notice, so only one overlay owns the screen. */
+function closeOtherLayers() {
+  try { win.__dshPhoneBooth?.close?.('switch'); } catch { /* ignore */ }
+  try { win.__dshVault?.close?.('switch'); } catch { /* ignore */ }
+  try { win.dispatchEvent(new CustomEvent('dsh-handbook:close')); } catch { /* ignore */ }
+}
+
 /** 五斗柜：打开中性的「归档暂不可读」空态（幂等；无网络请求、无月份、无归档条目）。 */
 function openArchiveNotice() {
   const built = buildNotice();
@@ -296,6 +303,7 @@ function openArchiveNotice() {
     try { built.close?.focus({ preventScroll: true }); } catch { /* noop */ }
     return;
   }
+  closeOtherLayers();
   noticeOpen = true;
   built.lastFocus = win.document.activeElement || null;
   built.root.hidden = false;
@@ -327,6 +335,8 @@ function onCottageAction(event) {
     try { detail = event && typeof event === 'object' ? event.detail : null; } catch { detail = null; }
     if (!detail || typeof detail !== 'object') return;
     const kind = detail.kind;
+    // Any other room action takes the screen: the dresser notice must not stay underneath it.
+    if (kind !== 'dresser' && noticeOpen) closeArchiveNotice();
     if (kind === 'bed') {
       postToParent('dsh-world:open-world-settings');
       return;

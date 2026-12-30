@@ -39,6 +39,19 @@
 const REGISTRY_KEY = '__DSH_HANDBOOK_OVERLAY__';
 const STYLE_ID = 'dsh-handbook-bridge-style';
 
+// The top「小屋」dialog (in the console host) hides its bottom chat bar while any full-room overlay
+// is open. Phone, vault and the dresser notice already use this same class; the handbook layer must
+// do the same, otherwise the host chat bar stays visible underneath the iframe.
+const PARENT_RELIEF_CLASS = 'roomshelf-parent-open';
+const PARENT_RELIEF_STYLE_ID = 'handbook-parent-relief';
+const PARENT_RELIEF_CSS = `
+html.roomshelf-parent-open .dw-cottage .dw-cottage-top,
+html.roomshelf-parent-open .dw-cottage .dw-cottage-chat { display: none !important; }
+html.roomshelf-parent-open .dw-cottage .dw-cottage-frame::before { opacity: 0 !important; }
+`;
+let parentReliefLink = null;
+let parentReliefOwned = false;
+
 let current = null;
 
 function activeOverlay() {
@@ -233,6 +246,70 @@ function ensureStyle() {
   return { styleEl, created };
 }
 
+/* ---------------------------------------------------------- parent chat relief
+ * The room is framed inside the host's「小屋」dialog. While the handbook overlay is open, hide the
+ * host's bottom chat bar and top controls with the same class the phone/vault/dresser layers use.
+ * Only the top dialog embeds the room as .dw-cottage-scene; the console's 3:2 tab has no chat.
+ * Top-level room pages (window.parent === window) are left untouched.
+ */
+function connectParentRelief() {
+  if (parentReliefLink) return parentReliefLink;
+  try {
+    if (typeof window === 'undefined' || window.parent === window) return null;
+    const frameEl = window.frameElement;
+    if (!frameEl || typeof frameEl.closest !== 'function') return null;
+    const dialog = frameEl.closest('.dw-cottage');
+    if (!dialog || dialog.classList.contains('dw-memory') || !frameEl.closest('.dw-cottage-frame')) return null;
+    const pdoc = window.parent.document;
+    if (!pdoc || !pdoc.documentElement) return null;
+    let style = pdoc.getElementById(PARENT_RELIEF_STYLE_ID);
+    if (!style) {
+      style = pdoc.createElement('style');
+      style.id = PARENT_RELIEF_STYLE_ID;
+      style.textContent = PARENT_RELIEF_CSS;
+      (pdoc.head || pdoc.documentElement).appendChild(style);
+    }
+    parentReliefLink = { doc: pdoc, html: pdoc.documentElement, dialog };
+    return parentReliefLink;
+  } catch {
+    return null;
+  }
+}
+
+function setParentRelief(on) {
+  try {
+    if (on) {
+      const link = connectParentRelief();
+      if (link) {
+        parentReliefOwned = !link.html.classList.contains(PARENT_RELIEF_CLASS);
+        link.html.classList.add(PARENT_RELIEF_CLASS);
+      }
+    } else if (parentReliefLink && parentReliefOwned) {
+      parentReliefLink.html.classList.remove(PARENT_RELIEF_CLASS);
+      parentReliefOwned = false;
+    } else {
+      parentReliefOwned = false;
+    }
+  } catch { /* the parent may already be gone */ }
+}
+
+function releaseParentRelief() {
+  try {
+    if (parentReliefLink && parentReliefOwned) parentReliefLink.html.classList.remove(PARENT_RELIEF_CLASS);
+  } catch { /* gone */ }
+  parentReliefOwned = false;
+}
+
+try {
+  if (typeof window !== 'undefined' && window && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', releaseParentRelief);
+    window.addEventListener('beforeunload', releaseParentRelief);
+    window.addEventListener('pageshow', function () { if (activeOverlay()) setParentRelief(true); });
+    // Other room layers (the dresser notice, phone, vault) ask the handbook to step aside when they open.
+    window.addEventListener('dsh-handbook:close', function () { closeHandbook(); });
+  }
+} catch { /* ignore */ }
+
 function closeActive(active) {
   if (!active || active.closed) return;
   active.closed = true;
@@ -250,6 +327,7 @@ function closeActive(active) {
   }
   try { document.documentElement.style.overflow = active.htmlOverflow; } catch { /* 忽略 */ }
   try { if (active.bodyOverflow !== null) document.body.style.overflow = active.bodyOverflow; } catch { /* 忽略 */ }
+  setParentRelief(false);
   if (active.createdStyle && active.styleEl && active.styleEl.parentNode) active.styleEl.parentNode.removeChild(active.styleEl);
   if (window[REGISTRY_KEY] === active) {
     try { delete window[REGISTRY_KEY]; } catch { window[REGISTRY_KEY] = undefined; }
@@ -385,6 +463,7 @@ export function openHandbook(options = {}) {
   (document.body || document.documentElement).appendChild(overlay);
   current = active;
   window[REGISTRY_KEY] = active;
+  setParentRelief(true);
 
   // 先让键盘焦点落在关闭按钮上（Tab 下一站进入 iframe）；不抢用户的滚动位置。
   try { closeButton.focus({ preventScroll: true }); } catch { try { closeButton.focus(); } catch { /* 忽略 */ } }
