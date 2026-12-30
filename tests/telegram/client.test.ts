@@ -31,20 +31,21 @@ async function loadWorldClient() {
     fetch: () => Promise.reject(new Error('no fetch')),
     window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
   });
-  return { react, ui: loaded!.factory(() => react).__test('fish') as Record<string, unknown> };
+  return { react, source, ui: loaded!.factory(() => react).__test('fish') as Record<string, unknown> };
 }
 
-test('client：Telegram 标签页 + 「接入」模块行 + Telegram 卡', async () => {
-  const { react, ui } = await loadWorldClient();
+test('client：Telegram 二级页（连接组）+ 「接入」模块行 + Telegram 卡', async () => {
+  const { react, source, ui } = await loadWorldClient();
   const h = react.createElement;
   const render = (Component: unknown, props: unknown) => textOf(h(Component as never, props as never));
 
-  // tabs：View 里出现 Telegram 标签（用最小 snap，同 consoleClient 的 手机端 测试）
+  // 五组三级导航：Telegram 收在「连接」一级组下（用最小 snap，同 consoleClient 的 手机端 测试）。
   const view = textOf(h(ui.View as never, {
     snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-18T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
     error: null, tick: 0, refresh: () => {},
   }));
-  assert.match(view, /Telegram/);
+  assert.match(view, /连接/);
+  assert.match(source, /\['telegram', 'Telegram'\]/, '连接组必须保留 Telegram 二级页');
 
   const off = { available: false, enabled: false, running: false };
   const base = { wechat: off, qq: off };

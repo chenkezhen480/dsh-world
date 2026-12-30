@@ -2,7 +2,8 @@
 ;(function () {
 /**
  * dsh-world-core — 浏览器半侧核心源码（由 scripts/build-client.mjs 拼装为双包 client/index.js）。
- * 单源维护 7 个内核页签：概览、人设、世界提示词、记录、档案、相册、VA-CfC，并为外围渠道预留扩展插槽。
+ * 单源维护设置页内核页签：概览、人设、世界提示词、记录、VA-CfC，并为外围渠道预留扩展插槽。
+ * 档案（总归档查找）与相册（PhotoKeep 只读列表）的阅读入口已从设置收掉，组件与底层接口保留。
  */
 var worldsPath = '/dsh-world/worlds'
 
@@ -225,10 +226,307 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-tip-head i{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}',
       '.dw-va-tip-meta{color:var(--soft);font-size:10.5px}',
       '@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}',
+      // ── 手账风皮肤（只作用于世界控制台 .dw-page；全部功能、数据、按钮、JSX 原样保留） ──
+      `
+.dw-page{
+  color-scheme:light;
+  background-color:#fff5ef;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(191,107,124,.10) 1px, transparent 1.3px),
+    linear-gradient(180deg, rgba(255,255,255,.6), rgba(255,255,255,0) 260px),
+    radial-gradient(1000px 560px at 100% -8%, #ffe1e1, transparent 60%),
+    radial-gradient(820px 520px at -6% 108%, #ffe8d5, transparent 62%);
+  background-size:18px 18px, auto, auto, auto;
+  color:#4b2e36;
+}
+.dw-page .dw{
+  --ink:#4a2d35;
+  --soft:#956c75;
+  --gold:#a93a5b;
+  --line:rgba(161,73,97,.22);
+  --paper:#fffdfb;
+  --glow:rgba(255,199,209,.52);
+  --warn:#b64646;
+  --serif:"STKaiti","KaiTi","Kaiti SC","Noto Serif SC","Songti SC","STSong","SimSun",serif;
+  --dsw-alias-bg-base:#fffdfb;
+  --dsw-alias-bg-layer-2:#fff9f4;
+  max-width:980px;
+  gap:20px;
+}
+.dw-page .dw-head{
+  border:1px solid rgba(168,78,102,.25);
+  border-radius:20px;
+  padding:24px 24px 18px;
+  background:
+    radial-gradient(120% 150% at 100% 0%, rgba(255,203,213,.62), transparent 58%),
+    linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,247,243,.94));
+  box-shadow:0 4px 0 rgba(197,131,143,.16), 0 18px 34px -24px rgba(116,45,62,.5);
+  overflow:visible;
+}
+.dw-page .dw-head::before{
+  content:""; position:absolute; left:28px; top:-10px; width:104px; height:24px;
+  background:repeating-linear-gradient(135deg, rgba(255,255,255,.55) 0 5px, rgba(255,204,213,.78) 5px 10px);
+  border-left:1px solid rgba(255,255,255,.65); border-right:1px solid rgba(255,255,255,.65);
+  box-shadow:0 3px 8px rgba(124,65,80,.16);
+  transform:rotate(-3deg); pointer-events:none;
+}
+.dw-page .dw-head::after{
+  content:"世界手账"; position:absolute; left:auto; right:24px; top:12px; bottom:auto;
+  width:58px; height:58px; display:flex; align-items:center; justify-content:center;
+  border:1.5px solid rgba(168,58,91,.32); border-radius:50%;
+  color:rgba(168,58,91,.46); font:700 11px/1.25 var(--serif); letter-spacing:.08em; text-align:center;
+  transform:rotate(-9deg); pointer-events:none; opacity:.85;
+  background:radial-gradient(circle at 50% 50%, transparent 0 23px, rgba(168,58,91,.05) 24px 100%);
+}
+.dw-page .dw-title small{color:#b37786;letter-spacing:.2em;font-weight:600}
+.dw-page .dw-title h2{
+  font-family:var(--serif); font-weight:700; font-size:28px; letter-spacing:.08em;
+  color:#8c304d; text-shadow:0 1px 0 rgba(255,255,255,.85);
+}
+.dw-page .dw-state{color:#966b76}
+.dw-page .dw-dot{background:#c18291}
+.dw-page .dw-on .dw-dot{background:#a93a5b}
+.dw-page .dw-power{
+  background:linear-gradient(180deg,#b84a6b,#993354);
+  border-color:#993354; color:#fffaf7; letter-spacing:.16em;
+  box-shadow:0 4px 0 rgba(122,35,61,.22), 0 10px 20px -10px rgba(137,43,72,.7);
+}
+.dw-page .dw-power:hover{
+  background:linear-gradient(180deg,#c25575,#a53c5d);
+  box-shadow:0 5px 0 rgba(122,35,61,.22), 0 12px 22px -10px rgba(137,43,72,.7);
+}
+.dw-page .dw-power.stop{background:#fffaf7;color:#8c304d;border-color:rgba(168,58,91,.35);box-shadow:none}
+.dw-page .dw-power.stop:hover{border-color:#b64646;color:#b64646}
+.dw-page .dw-ghost{border-radius:999px;border-color:rgba(168,58,91,.26);background:#fffaf7;color:#8c5867}
+.dw-page .dw-ghost:hover,.dw-page .dw-ghost.on{border-color:#a93a5b;color:#8c304d;background:#fff0f1}
+.dw-page .dw-tabs{
+  border-bottom:1px dashed rgba(168,58,91,.32); gap:6px; padding:2px 8px 0; align-items:flex-end;
+}
+.dw-page .dw-tab{
+  border:1px solid rgba(168,58,91,.2); border-bottom:0; border-radius:12px 12px 0 0;
+  padding:8px 14px 9px; letter-spacing:.1em; color:#976c78;
+  background:linear-gradient(180deg,#fffaf7,#ffefed);
+  transition:background .2s,color .2s,transform .15s;
+}
+.dw-page .dw-tab:hover{color:#8c304d;background:#fff0f2;transform:translateY(-1px)}
+.dw-page .dw-tab.on{
+  color:#fffaf7; background:linear-gradient(180deg,#b64a6b,#9b3455);
+  border-color:#9b3455; box-shadow:inset 0 -2px 0 rgba(255,255,255,.16);
+}
+.dw-page .dw-tab.on:after{display:none}
+.dw-page .dw-card{
+  position:relative; border:1px solid rgba(168,78,102,.2); border-radius:18px;
+  padding:16px 18px 16px 24px;
+  background-color:#fffaf7;
+  background-image:
+    radial-gradient(circle at 9px 16px, #f1ced2 0 2.4px, transparent 3px),
+    linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,246,242,.92));
+  background-size:100% 24px, auto;
+  box-shadow:0 3px 0 rgba(190,124,137,.14), 0 14px 28px -24px rgba(110,45,60,.55);
+}
+.dw-page .dw-card::before{
+  content:""; position:absolute; left:26px; top:-8px; width:58px; height:17px;
+  background:repeating-linear-gradient(135deg, rgba(255,255,255,.58) 0 4px, rgba(255,212,219,.85) 4px 8px);
+  box-shadow:0 2px 5px rgba(120,70,80,.13);
+  transform:rotate(-2.5deg); pointer-events:none; opacity:.9;
+}
+.dw-page .dw-card h4{
+  color:#8c304d; font-size:14px; letter-spacing:.1em; font-weight:700;
+}
+.dw-page .dw-card h4:before{width:16px;height:2px;border-radius:2px;background:#b24b6b}
+.dw-page .dw-newworld{border-top-color:rgba(168,58,91,.28)}
+.dw-page .dw-turn{border-top-color:rgba(168,58,91,.16)}
+.dw-page .dw-layer{border-bottom-color:rgba(168,58,91,.22)}
+.dw-page .dw-layer label{color:#7e3d51}
+.dw-page .dw-quote{border-left-color:#b24b6b;color:#5a3a43}
+.dw-page .dw-steps li:before{color:#a93a5b;border-color:#b24b6b}
+.dw-page .dw-welcome h3{color:#8c304d;letter-spacing:.08em}
+.dw-page .dw-room{border-radius:14px;border-color:rgba(168,58,91,.24)}
+.dw-page .dw-btn{
+  border-radius:10px; border-color:rgba(168,58,91,.28); background:#fffaf7; color:#7a3b4d;
+}
+.dw-page .dw-btn:hover{border-color:#a93a5b;background:#fff1f3}
+.dw-page .dw-btn.primary{
+  background:linear-gradient(180deg,#b64a6b,#9b3455); border-color:#9b3455; color:#fffaf7;
+  box-shadow:0 3px 0 rgba(122,35,61,.18);
+}
+.dw-page .dw-btn.primary:hover{background:linear-gradient(180deg,#c25575,#a53c5d)}
+.dw-page .dw-seg{border-color:rgba(168,58,91,.26);border-radius:10px}
+.dw-page .dw-seg button{border-left-color:rgba(168,58,91,.22);color:#7a3b4d}
+.dw-page .dw-seg button:hover{background:#fff0f2}
+.dw-page .dw-seg button.on{background:linear-gradient(180deg,#b64a6b,#9b3455);color:#fffaf7}
+.dw-page .dw-seg button{background:#fffdfb}
+.dw-page .dw textarea,.dw-page .dw input[type=text],.dw-page .dw input[type=number],.dw-page .dw input:not([type]){
+  background:#fffdfb; border-color:rgba(168,58,91,.22); border-radius:10px; color:#4a2d35;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
+}
+.dw-page .dw textarea:focus,.dw-page .dw input[type=text]:focus,.dw-page .dw input[type=number]:focus{
+  border-color:#a93a5b; box-shadow:0 0 0 3px rgba(255,198,210,.68);
+}
+.dw-page .dw input.dw-name{color:#8c304d}
+.dw-page .dw select.dw-world-select{
+  background:#fffaf7; border-color:rgba(168,58,91,.26); color:#6f3a49; border-radius:12px;
+}
+.dw-page .dw select.dw-world-select:hover,.dw-page .dw select.dw-world-select:open{background:#fff1f3;border-color:#a93a5b}
+.dw-page .dw select.dw-world-select::picker(select){background:#fffaf7;border-color:rgba(168,58,91,.28);color:#4a2d35;border-radius:14px}
+.dw-page .dw select.dw-world-select option{background:#fffaf7;color:#4a2d35}
+.dw-page .dw select.dw-world-select option:hover,.dw-page .dw select.dw-world-select option:focus-visible{background:#ffe6ea}
+.dw-page .dw select.dw-world-select option:checked{background:#fbdde2;color:#8c304d}
+.dw-page .dw select{background:#fffaf7;border-color:rgba(168,58,91,.22);border-radius:8px;color:#4a2d35}
+.dw-page .dw select option{background:#fffaf7;color:#4a2d35}
+.dw-page .dw-bar{background:linear-gradient(transparent,#fff8f2 40%)}
+.dw-page .dw-preview{
+  background:#fffaf7; border:1px dashed rgba(168,58,91,.26); border-radius:12px; padding:10px 12px;
+}
+.dw-page .dw-code{background:#fffaf7;border:1px solid rgba(168,58,91,.2);border-radius:12px;padding:10px 12px}
+.dw-page .dw-chip{border-color:rgba(168,58,91,.28);color:#8c5867;background:#fffaf7}
+.dw-page .dw-va-voice-box{background:rgba(255,230,235,.55);border-color:rgba(168,58,91,.22)}
+.dw-page .dw-va-subhead,.dw-page .dw-va-hint,.dw-page .dw-va-legend{color:#956c75}
+.dw-page .dw-va-plot .dw-va-frame{fill:rgba(255,230,235,.5);stroke:rgba(168,58,91,.22)}
+.dw-page .dw-va-zero{stroke:#a93a5b;stroke-opacity:.4}
+.dw-page .dw-va-series,.dw-page .dw-va-path{stroke:#a93a5b}
+.dw-page .dw-va-event{stroke:#fffaf7}
+.dw-page .dw-va-now-ring,.dw-page .dw-va-line-now-ring{stroke:#a93a5b}
+.dw-page .dw-va-line-now-label,.dw-page .dw-va-now-label{stroke:#fffdfb;fill:#8c304d}
+.dw-page .dw-va-event:hover,.dw-page .dw-va-event:focus-visible{stroke:#8c304d}
+.dw-page .dw-va-mini-btn{background:#fffaf7;border-color:rgba(168,58,91,.26);color:#8c5867}
+.dw-page .dw-va-mini-btn:hover{color:#8c304d;border-color:#a93a5b}
+.dw-page ::selection{background:#ffd2dc;color:#5a2636}
+      `,
+      // ── 控制台全屏展示层（只加外壳/工具条；手账皮、标签页、功能、数据不动） ──
+      `
+.dw-page .dw-present-tools{
+  display:flex; flex-wrap:nowrap; justify-content:flex-end; align-items:center; gap:8px;
+  position:relative; z-index:4; min-height:34px; margin:-12px 0 2px;
+  max-width:calc(100vw - 20px); box-sizing:border-box;
+}
+.dw-page .dw-present-tools button{
+  flex:0 0 auto;
+  font:600 12px/1.2 var(--serif); letter-spacing:.08em; white-space:nowrap;
+  border:1px solid rgba(168,58,91,.28); background:#fffaf7; color:#7a3b4d;
+  border-radius:999px; padding:7px 14px; cursor:pointer;
+  box-shadow:0 2px 0 rgba(190,124,137,.14); transition:background .18s,border-color .18s,color .18s;
+}
+.dw-page .dw-present-tools button:hover{background:#fff0f2;border-color:#a93a5b;color:#8c304d}
+.dw-page .dw-present-tools button:focus-visible{outline:2px solid #a93a5b;outline-offset:2px}
+.dw-page .dw-present-tools button.dw-present-x{width:34px;height:34px;padding:0;font-size:20px;line-height:1;border-radius:50%}
+.dw-page.dw-present{
+  position:fixed!important; inset:0!important; z-index:2147483000!important;
+  width:100vw!important; height:100dvh!important; max-width:none!important;
+  margin:0!important; overflow:hidden!important; overscroll-behavior:contain;
+  display:flex; flex-direction:column;
+  padding:60px clamp(16px,4vw,48px) 48px!important;
+  padding-inline-start:clamp(16px,4vw,48px)!important;
+  border-radius:0!important; background-color:#fff5ef;
+}
+.dw-page.dw-present .dw-present-tools{
+  position:fixed; top:14px; right:16px; z-index:2147483002; margin:0;
+}
+.dw-page.dw-present .dw{max-width:1040px;margin:0 auto}
+@media(max-width:620px){
+  .dw-page .dw-present-tools{margin:-8px 0 2px}
+  .dw-page.dw-present{padding:56px 14px 36px!important;padding-inline-start:14px!important}
+  .dw-page.dw-present .dw-present-tools{top:10px;right:10px}
+}
+      `,
+      // ── 手账大标签 / 页内小切换 / 每页固定一屏、内容局部滚动 ──
+      `
+.dw-page{height:100%!important;overflow:hidden!important;display:flex;flex-direction:column}
+.dw-settings-root{flex:1;min-height:0;display:flex;flex-direction:column}
+.dw-page .dw{height:100%;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:12px;max-width:1080px;margin:0 auto;width:100%}
+.dw-page .dw-head,.dw-page .dw-bigtags,.dw-page .dw-subtabs{flex:0 0 auto}
+.dw-page .dw-content{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:6px 4px 24px 2px;scrollbar-gutter:stable;overscroll-behavior:contain}
+
+.dw-page nav.dw-bigtags{
+  display:flex;flex-wrap:nowrap;align-items:flex-end;gap:8px;
+  min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
+  padding:10px 8px 10px;border-bottom:1px dashed rgba(168,58,91,.34);
+  scrollbar-width:thin;scrollbar-color:rgba(168,58,91,.34) transparent;
+  -webkit-overflow-scrolling:touch;
+}
+.dw-page nav.dw-bigtags::-webkit-scrollbar{height:6px}
+.dw-page nav.dw-bigtags::-webkit-scrollbar-track{background:transparent}
+.dw-page nav.dw-bigtags::-webkit-scrollbar-thumb{background:rgba(168,58,91,.28);border-radius:99px}
+
+.dw-page button.dw-bigtag{
+  position:relative;flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;
+  font:inherit;color:#8c5867;white-space:nowrap;cursor:pointer;
+  padding:8px 13px 8px 9px;border-radius:15px 15px 11px 11px;
+  border:1px solid rgba(168,58,91,.24);
+  background:linear-gradient(180deg,#fffefc 0%,#fff4ee 62%,#ffeae4 100%);
+  box-shadow:0 3px 0 rgba(190,124,137,.16),0 10px 18px -13px rgba(110,45,60,.6),inset 0 1px 0 rgba(255,255,255,.95);
+  transition:transform .16s ease,box-shadow .18s ease,background .18s ease,color .18s ease,border-color .18s ease;
+}
+.dw-page button.dw-bigtag:hover{
+  transform:translateY(-2px);color:#8c304d;border-color:rgba(168,58,91,.42);
+  background:linear-gradient(180deg,#ffffff 0%,#fff6f1 62%,#ffece7 100%);
+  box-shadow:0 5px 0 rgba(190,124,137,.14),0 15px 22px -13px rgba(110,45,60,.55),inset 0 1px 0 rgba(255,255,255,1);
+}
+.dw-page button.dw-bigtag:active{transform:translateY(0)}
+.dw-page button.dw-bigtag:focus-visible{outline:2px solid #a93a5b;outline-offset:2px}
+.dw-page button.dw-bigtag.on{
+  color:#fffaf7;border-color:#93304f;
+  background:linear-gradient(180deg,#c25876 0%,#a83e60 52%,#8d2c4b 100%);
+  box-shadow:0 4px 0 rgba(122,35,61,.26),0 13px 20px -10px rgba(120,35,60,.6),inset 0 1px 0 rgba(255,255,255,.32),inset 0 -2px 0 rgba(90,20,42,.2);
+  transform:translateY(-1px);
+}
+.dw-page button.dw-bigtag.on:hover{
+  color:#fffaf7;border-color:#93304f;
+  background:linear-gradient(180deg,#cd6583 0%,#b14566 52%,#973251 100%);
+  transform:translateY(-2px);
+}
+.dw-page .dw-bigtag-ic{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;width:25px;height:25px;border-radius:9px;
+  background:rgba(168,58,91,.08);color:#a93a5b;
+  transition:background .18s ease,color .18s ease;
+}
+.dw-page .dw-bigtag-ic svg{display:block;width:17px;height:17px}
+.dw-page button.dw-bigtag.on .dw-bigtag-ic{background:rgba(255,250,247,.2);color:#fffaf7}
+.dw-page button.dw-bigtag b{font:700 15px/1.15 var(--serif);letter-spacing:.1em}
+.dw-page button.dw-bigtag small{
+  font:600 10px/1.2 var(--serif);letter-spacing:.06em;color:#ad7684;
+  padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.66);border:1px solid rgba(168,58,91,.16);
+}
+.dw-page button.dw-bigtag.on small{color:#fff1f3;background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.3)}
+
+.dw-page nav.dw-subtabs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 4px;min-height:0}
+.dw-page button.dw-subtab{
+  position:relative;font:600 12.5px/1.2 var(--serif);letter-spacing:.1em;white-space:nowrap;cursor:pointer;
+  color:#8c5867;background:#fffaf7;border:1px solid rgba(168,58,91,.2);border-radius:999px;
+  padding:6px 14px 8px;transition:background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease;
+}
+.dw-page button.dw-subtab:hover{background:#fff0f2;border-color:rgba(168,58,91,.42);color:#8c304d}
+.dw-page button.dw-subtab:focus-visible{outline:2px solid #a93a5b;outline-offset:2px}
+.dw-page button.dw-subtab.on{
+  background:#ffe6ea;color:#8c304d;border-color:rgba(168,58,91,.42);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 0 rgba(190,124,137,.14);
+}
+.dw-page button.dw-subtab.on::after{
+  content:"";position:absolute;left:14px;right:14px;bottom:3px;height:2px;border-radius:2px;background:#b24b6b;opacity:.85;
+}
+@media(max-width:620px){
+  .dw-page button.dw-bigtag{padding:7px 10px 7px 8px;gap:5px}
+  .dw-page button.dw-bigtag b{font-size:14px}
+  .dw-page .dw-bigtag-ic{width:22px;height:22px}
+  .dw-page .dw-content{padding-right:2px}
+}
+      `,
+      "/* DW_PAGE_CSS_MERGED */\n/* ==== pages-a.css ==== */\n/* ==========================================================================\n   世界控制台 · 页内适配 A（概览 / 小屋 / 相册）\n   仅作用于 .dw-page 内的 .dw-content[data-dw-tab=\"overview|room|photos\"]。\n   不依赖新造类名，只使用现有的 .dw-pane/.dw-grid/.dw-card/.dw-setting/\n   .dw-turns/.dw-room 等结构；不改数据、按钮或交互。\n   ========================================================================== */\n\n/* ==========================================================================\n   一、概览（overview）\n   两列紧凑卡片网格；标题/表单/按钮收紧；外层 .dw-content 是唯一总滚动区，\n   只有「今日花费」的对话列表另设局部滚动，避免整页出现大量嵌套滚动条。\n   ========================================================================== */\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] {\n  min-width: 0;\n  min-height: 0;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-pane {\n  gap: 10px;\n  min-width: 0;\n  padding-top: 2px;\n  padding-bottom: 6px;\n}\n\n/* 两列紧凑网格：宽屏两列，窄屏（<=760px）单列；不会在三列时挤坏表单。 */\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 10px;\n  align-items: start;\n  min-width: 0;\n}\n\n/* 卡片：压紧内边距、字号和标题，保留手账纸胶带与点击区域。 */\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card {\n  min-width: 0;\n  padding: 12px 14px 12px 20px;\n  border-radius: 15px;\n  font-size: 12.5px;\n  line-height: 1.55;\n  overflow-wrap: break-word;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card h4 {\n  margin: 0 0 6px;\n  gap: 6px;\n  font-size: 12.5px;\n  line-height: 1.3;\n  letter-spacing: .08em;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card > :last-child {\n  margin-bottom: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-big {\n  font-size: 18px;\n  line-height: 1.2;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-muted {\n  font-size: 12px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-quote {\n  margin-top: 6px;\n  padding: 1px 0 1px 8px;\n  font-size: 12.5px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-kv {\n  gap: 2px 10px;\n  font-size: 12.5px;\n}\n\n/* 未入住时的欢迎卡 */\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-welcome {\n  padding: 14px 10px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-welcome h3 {\n  margin: 0 0 6px;\n  font-size: 18px;\n  line-height: 1.3;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-steps {\n  gap: 4px;\n  margin-top: 8px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-steps li {\n  gap: 7px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-steps li:before {\n  width: 18px;\n  height: 18px;\n  font-size: 11px;\n}\n\n/* 表单与工具条：紧凑但不低于 32px 点击高度。 */\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-setting {\n  gap: 6px 8px;\n  margin-top: 6px;\n  align-items: center;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card label.dw-setting {\n  cursor: pointer;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"time\"], select, textarea) {\n  padding: 5px 8px;\n  min-height: 32px;\n  font-size: 12.5px;\n  line-height: 1.45;\n  border-radius: 8px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card textarea {\n  min-height: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-btn {\n  min-height: 32px;\n  padding: 5px 11px;\n  font-size: 12.5px;\n  line-height: 1.35;\n  border-radius: 10px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-seg button {\n  min-height: 30px;\n  padding: 4px 10px;\n  font-size: 12px;\n  line-height: 1.3;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-setting input[type=\"checkbox\"] {\n  width: 16px;\n  height: 16px;\n  margin: 0;\n  accent-color: var(--gold);\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-block-limits {\n  gap: 6px 8px;\n  margin-top: 6px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-block-limits label {\n  gap: 3px;\n  font-size: 11.5px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-block-limits input {\n  padding: 4px 7px;\n  min-height: 30px;\n  font-size: 12px;\n}\n\n/* 今日花费：对话最多一页 3 条；万一内容仍长，只在列表内滚动并把翻页条吸底。 */\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turns {\n  margin-top: 8px;\n  max-height: clamp(170px, 34dvh, 300px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n  padding-right: 4px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turn {\n  padding: 4px 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turn-top {\n  gap: 2px 8px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turn-what {\n  margin-top: 1px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turns-head {\n  font-size: 11px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turn-tools {\n  font-size: 11px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turns > .dw-setting {\n  position: sticky;\n  bottom: 0;\n  z-index: 2;\n  margin-top: 6px;\n  padding: 6px 0 3px;\n  border-top: 1px dashed var(--line);\n  background: #fffaf7;\n}\n\n/* ==========================================================================\n   二、小屋（room）\n   主视角 iframe 随视口高度收缩，最小 300px；页面保持一屏，控件紧贴其下，\n   只有 .dw-content 在需要时局部滚动；全屏时解除高度限制。\n   ========================================================================== */\n\n.dw-page .dw-content[data-dw-tab=\"room\"] {\n  min-width: 0;\n  min-height: 0;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-pane {\n  gap: 8px;\n  min-width: 0;\n  padding-top: 2px;\n  padding-bottom: 6px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-room {\n  display: block;\n  flex: 0 0 auto;\n  width: 100%;\n  height: clamp(300px, calc(100dvh - 340px), 62dvh);\n  min-height: 300px;\n  max-height: calc(100dvh - 320px);\n  aspect-ratio: auto;\n  border-radius: 14px;\n  background: #F7EEE2;\n}\n\n/* 全屏必须铺满，不能被上面的高度限制框住。 */\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-room:fullscreen {\n  width: 100vw;\n  height: 100dvh;\n  min-height: 0;\n  max-height: none;\n  border: 0;\n  border-radius: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-pane > .dw-setting {\n  margin-top: 6px;\n  gap: 6px 8px;\n  align-items: center;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-room + .dw-setting {\n  margin-top: 2px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-btn {\n  min-height: 34px;\n  padding: 6px 13px;\n  font-size: 12.5px;\n  line-height: 1.35;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-muted {\n  font-size: 12.5px;\n  line-height: 1.55;\n}\n\n/* 卸载确认的长句换行占满一行，确认/取消按钮留在下一行可点。 */\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-setting > .dw-bad {\n  flex: 1 1 100%;\n  min-width: 0;\n  overflow-wrap: anywhere;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"room\"] .dw-setting > .dw-seg {\n  max-width: 100%;\n}\n\n/* ==========================================================================\n   三、相册（photos）\n   保留原有逐条「查看照片」结构：卡片/行距压紧，展开的图片按视口封顶，\n   翻页工具条留在正常文档流中；长列表由 .dw-content 统一局部滚动。\n   ========================================================================== */\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] {\n  min-width: 0;\n  min-height: 0;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-pane {\n  gap: 8px;\n  min-width: 0;\n  padding-top: 2px;\n  padding-bottom: 6px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card {\n  min-width: 0;\n  padding: 12px 16px 13px 20px;\n  border-radius: 16px;\n  font-size: 12.5px;\n  line-height: 1.55;\n  overflow-wrap: break-word;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card h4 {\n  margin: 0 0 6px;\n  gap: 6px;\n  font-size: 13.5px;\n  line-height: 1.3;\n  letter-spacing: .08em;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-muted {\n  font-size: 12px;\n  line-height: 1.55;\n}\n\n/* 每条收藏与底部分页都是 .dw-setting；以虚线分隔，保持按钮在流内不被遮挡。 */\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting {\n  margin-top: 0;\n  padding: 8px 0;\n  gap: 6px 10px;\n  align-items: center;\n  min-width: 0;\n  border-top: 1px dashed var(--line);\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting > span:first-child {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting:has(> img) {\n  align-items: flex-start;\n  padding-bottom: 11px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-btn {\n  min-height: 34px;\n  padding: 6px 13px;\n  font-size: 12.5px;\n  line-height: 1.35;\n  border-radius: 10px;\n}\n\n/* 展开的照片：宽度不铺满整张卡片；高度按视口封顶，压过组件内的 480px 内联值。 */\n.dw-page .dw-content[data-dw-tab=\"photos\"] img {\n  display: block;\n  width: auto;\n  max-width: min(100%, 760px);\n  height: auto;\n  max-height: min(480px, 58dvh) !important;\n  margin: 8px auto 2px;\n  object-fit: contain;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  background: #fffaf7;\n}\n\n/* 底部翻页条：与照片行区分开，按钮保留原来的 34px 点击高度。 */\n.dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting:last-child {\n  margin-top: 2px;\n  padding: 10px 0 2px;\n  gap: 8px;\n  font-size: 12px;\n}\n\n/* ==========================================================================\n   四、窄屏：保持单列和足够点击高度（嵌套页签/标题区由 host 外壳负责）。\n   ========================================================================== */\n\n@media (max-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-grid {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n\n@media (max-width: 680px) {\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-pane {\n    gap: 8px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-grid {\n    gap: 8px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card {\n    padding: 11px 11px 11px 16px;\n    border-radius: 14px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-btn {\n    min-height: 36px;\n    padding: 6px 12px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"time\"], select) {\n    min-height: 36px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-seg button {\n    min-height: 34px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"room\"] .dw-pane {\n    gap: 7px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"room\"] .dw-btn {\n    min-height: 36px;\n    padding: 6px 12px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card {\n    padding: 11px 11px 12px 16px;\n    border-radius: 14px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting {\n    gap: 6px 8px;\n    padding: 8px 0;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"photos\"] .dw-btn {\n    min-height: 36px;\n    padding: 6px 12px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"photos\"] .dw-card > .dw-setting:last-child {\n    padding: 10px 0 2px;\n  }\n}\n\n\n/* ==== pages-b.css ==== */\n/* ═══════════════════════════════════════════════════════════════════════════\n   ②-B 页内适配 · 人设（persona）/ 世界提示词（prompt）\n   作用域：全部规则以 .dw-page .dw-content[data-dw-tab=\"persona|prompt\"] 开头。\n   只写 CSS；不改 DOM / 数据 / 按钮逻辑。\n   ═══════════════════════════════════════════════════════════════════════════ */\n\n/* ── 0. 两页共同：内容区锁进固定一屏，交给内部自己滚 ───────────────────── */\n.dw-page .dw-content[data-dw-tab=\"persona\"],\n.dw-page .dw-content[data-dw-tab=\"prompt\"] {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  overflow: hidden;\n  padding-bottom: 0;\n  scrollbar-gutter: auto;\n  overscroll-behavior: contain;\n}\n\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane {\n  flex: 1 1 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  overflow: hidden;\n}\n\n/* ── 1. 两页顶部 HomeApply 卡：压成紧凑工具条，给正文让高度 ────────────── */\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card {\n  flex: 0 0 auto;\n  padding: 7px 12px 8px 20px;\n  border-radius: 13px;\n  box-shadow: 0 2px 0 rgba(190, 124, 137, .12);\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card > h4,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card > h4 {\n  margin-bottom: 2px;\n  font-size: 12.5px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card > .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card > .dw-muted {\n  font-size: 11px;\n  line-height: 1.4;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card > .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card > .dw-setting {\n  margin-top: 3px;\n  gap: 6px;\n  font-size: 11.5px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card > .dw-setting > .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card > .dw-setting > .dw-btn {\n  padding: 4px 10px;\n  font-size: 12px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] > .dw-pane > .dw-card > .dw-setting > span,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-card > .dw-setting > span {\n  min-width: 0;\n  line-height: 1.35;\n  font-size: 11px;\n}\n\n/* ── 2. 人设页：编辑列 / 预览列各占一列，列内滚动；保存条固定在底部 ──── */\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) {\n  flex: 1 1 0;\n  min-height: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);\n  grid-template-rows: minmax(0, 1fr) auto;\n  column-gap: 12px;\n  row-gap: 7px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n/* 编辑列（6 层表单）：整卡内部滚动，不撑破一屏 */\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:has(.dw-layer) {\n  grid-column: 1;\n  grid-row: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n  padding: 11px 13px 9px 19px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:has(.dw-layer) > h4 {\n  margin-bottom: 3px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:has(.dw-layer) > .dw-muted {\n  font-size: 11px;\n  line-height: 1.5;\n  margin-bottom: 3px;\n}\n\n/* 6 层：label / 控件 / 提示收紧；textarea 保留 rows 高度，自身可滚、可纵向拉大 */\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer {\n  grid-template-columns: 72px minmax(0, 1fr);\n  gap: 2px 10px;\n  padding: 7px 0;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer label {\n  font-size: 12.5px;\n  line-height: 1.4;\n  padding-top: 5px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer small {\n  font-size: 10.5px;\n  line-height: 1.45;\n  margin-top: 1px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer input.dw-name {\n  font-size: 15px;\n  padding: 5px 8px;\n  line-height: 1.4;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer textarea {\n  min-height: 40px;\n  padding: 5px 8px;\n  font-size: 12.5px;\n  line-height: 1.55;\n}\n\n/* 预览列：卡片高度跟随网格，pre 填满剩余并自己滚 */\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:not(:has(.dw-layer)) {\n  grid-column: 2;\n  grid-row: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  padding: 11px 13px 12px 19px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:not(:has(.dw-layer)) > h4 {\n  flex: 0 0 auto;\n  margin-bottom: 6px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:not(:has(.dw-layer)) > .dw-preview {\n  flex: 1 1 0;\n  min-height: 0;\n  max-height: none;\n  margin: 0;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 8px 10px;\n  font-size: 12.5px;\n  line-height: 1.6;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* 保存条：占网格末行，始终可见、可点 */\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-bar {\n  grid-column: 1 / -1;\n  grid-row: 2;\n  position: static;\n  margin: 0;\n  min-height: 0;\n  padding: 6px 2px 4px;\n  gap: 8px;\n  font-size: 12px;\n  border-top: 1px dashed rgba(168, 58, 91, .28);\n  background: linear-gradient(180deg, rgba(255, 248, 242, 0), #fff8f2 45%);\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-bar > .dw-btn {\n  padding: 5px 14px;\n}\n.dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-bar > span {\n  flex: 1 1 160px;\n  min-width: 0;\n  font-size: 11.5px;\n  line-height: 1.4;\n}\n\n/* ── 3. 世界提示词页：上限表单压紧，长预览（pre / textarea）自身滚动 ─── */\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane {\n  flex: 1 1 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  overflow: hidden;\n}\n\n/* PromptEditor 卡片：填满剩余高度；表单/说明始终可操作 */\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card {\n  flex: 1 1 0;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 11px 14px 12px 21px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > * {\n  flex: 0 0 auto;\n  min-width: 0;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > h4 {\n  margin-bottom: 4px;\n}\n\n/* 两行注入上限表单：更紧凑；label / input / 保存按钮原样保留 */\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-setting {\n  margin-top: 3px;\n  gap: 6px;\n  align-items: center;\n  font-size: 12px;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-setting > label {\n  flex: 0 0 auto;\n  font-size: 12px;\n  white-space: nowrap;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-setting > input[type=\"text\"] {\n  flex: 0 1 120px;\n  width: 112px;\n  max-width: 150px;\n  padding: 5px 8px;\n  font-size: 12px;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-setting > .dw-btn {\n  padding: 4px 10px;\n  font-size: 12px;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > [role=\"status\"] {\n  font-size: 11px;\n  line-height: 1.45;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > div:not(.dw-setting):not([role=\"status\"]) {\n  font-size: 11.5px;\n  line-height: 1.5;\n}\n\n/* 大段提示词：限制高度、自身滚动；若改成 textarea 同样生效 */\n.dw-page .dw-content[data-dw-tab=\"prompt\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] textarea {\n  max-height: calc(100dvh - 360px);\n  min-height: 220px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > textarea {\n  flex: 1 1 0;\n  min-height: 220px;\n  max-height: calc(100dvh - 360px);\n  width: 100%;\n  resize: vertical;\n  padding: 9px 11px;\n  font-size: 12.5px;\n  line-height: 1.6;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* 提示词页的状态条（有 msg 才出现）：固定在卡片下方，不盖住内容 */\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-bar {\n  flex: 0 0 auto;\n  position: static;\n  margin: 0;\n  min-height: 0;\n  padding: 5px 2px 3px;\n  gap: 8px;\n  font-size: 12px;\n  border-top: 1px dashed rgba(168, 58, 91, .28);\n  background: linear-gradient(180deg, rgba(255, 248, 242, 0), #fff8f2 45%);\n}\n.dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-bar > span {\n  min-width: 0;\n  font-size: 11.5px;\n  line-height: 1.4;\n}\n\n/* ── 4. 窄屏：人设编辑 / 预览改为上下两段，各自滚动；保存条仍留底部 ─── */\n@media (max-width: 860px) {\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) {\n    grid-template-columns: minmax(0, 1fr);\n    grid-template-rows: minmax(0, 1.15fr) minmax(0, .85fr) auto;\n  }\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:has(.dw-layer) {\n    grid-column: 1;\n    grid-row: 1;\n  }\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:not(:has(.dw-layer)) {\n    grid-column: 1;\n    grid-row: 2;\n  }\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-bar {\n    grid-column: 1;\n    grid-row: 3;\n  }\n}\n\n@media (max-width: 620px) {\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:has(.dw-layer),\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) > .dw-card:not(:has(.dw-layer)) {\n    padding-left: 16px;\n    padding-right: 10px;\n  }\n  .dw-page .dw-content[data-dw-tab=\"persona\"] .dw-pane:has(> .dw-bar) .dw-layer {\n    grid-template-columns: 64px minmax(0, 1fr);\n    gap: 2px 8px;\n  }\n  .dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card {\n    padding: 10px 10px 10px 16px;\n  }\n  .dw-page .dw-content[data-dw-tab=\"prompt\"] > .dw-pane > .dw-pane > .dw-card > .dw-setting > label {\n    white-space: normal;\n  }\n}\n\n\n/* ==== pages-c.css ==== */\n/* ==========================================================================\n   世界控制台 · 页内适配 ②-C：记录（records）/ 档案（archive）\n   作用域：全部规则以 .dw-page .dw-content[data-dw-tab=\"records|archive\"] 开头。\n   只写 CSS；DOM / 数据 / 按钮逻辑保持现状。\n\n   壳层约定（第①路定稿）：.dw-page 固定一屏 flex 列，.dw-content[data-dw-tab]\n   是 flex:1; min-height:0; overflow-y:auto 的唯一页面滚动区。本文件不改\n   .dw-content 的 overflow，只在其内部压紧空间，并给长列表 / 展开原文加\n   “限高 + 局部滚动”；窄屏下由 .dw-content 正常滚页。\n   ========================================================================== */\n\n/* ── 0. 两页共同：滚动链与细滚动条（不动 overflow） ─────────────────────── */\n.dw-page .dw-content[data-dw-tab=\"records\"],\n.dw-page .dw-content[data-dw-tab=\"archive\"] {\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* ══════════════════════════════════════════════════════════════════════════\n   一、记录（records）：活动记录 / 日记 / 压缩记录\n   DOM：.dw-content > .dw-pane > 三张 .dw-card（活动、日记、压缩）\n   ══════════════════════════════════════════════════════════════════════════ */\n\n/* 基础（窄屏 / 常规）：三张卡片纵向排列，外层 .dw-content 走页内滚动；\n   每张卡内的“长列表”各自限高滚动，翻页条留在列表外、始终够得着。 */\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane {\n  gap: 12px;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card {\n  min-width: 0;\n  min-height: 0;\n  padding: 14px 16px 14px 22px;\n  font-size: 12.5px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card > h4 {\n  margin: 0 0 8px;\n  gap: 6px;\n  font-size: 13px;\n  line-height: 1.35;\n  letter-spacing: .1em;\n}\n\n/* 记录页按钮略收一点，日期按钮一页能多排几个；仍保留足够点击高度。 */\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-btn {\n  padding: 5px 11px;\n  font-size: 12.5px;\n  line-height: 1.35;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-setting {\n  gap: 6px 8px;\n  margin-top: 8px;\n}\n\n/* ── 1.1 活动记录：筛选项（日期下拉 / 只看房间外）在表格外；表格自身滚动 ── */\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity {\n  display: block;\n  width: 100%;\n  max-height: 46dvh;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .3) transparent;\n}\n\n/* table 设为 block 后，表体恢复 table 布局，列宽按下方 td 规则生效。 */\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity > tbody {\n  display: table;\n  width: 100%;\n  table-layout: fixed;\n  border-collapse: collapse;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity > colgroup {\n  display: none;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity td {\n  padding: 4px 6px;\n  font-size: 12.5px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity td:nth-child(1) {\n  width: 56px;\n  white-space: nowrap;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity td:nth-child(2) {\n  width: 23%;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity td:nth-child(4) {\n  width: 42px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] .dw-activity td:nth-child(5) {\n  width: 76px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) select {\n  padding: 3px 6px;\n  font-size: 12.5px;\n  max-width: 100%;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) > label {\n  font-size: 12px;\n  line-height: 1.4;\n}\n\n/* ── 1.2 日记：日期按钮列表限高滚动；展开的原文只在 pre 内滚 ───────────── */\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) > div[style*=\"flex-wrap\"] {\n  max-height: 190px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-right: 2px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .3) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) > pre.dw-diary {\n  max-height: 42dvh;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  margin: 8px 0 0;\n  padding: 9px 11px;\n  background: #fffdfb;\n  border: 1px dashed rgba(168, 78, 102, .24);\n  border-radius: 10px;\n  font-size: 12.5px;\n  line-height: 1.7;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .3) transparent;\n}\n\n/* ── 1.3 压缩记录：可能很多行，整张表作为独立滚动区（标题留在表外） ────── */\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table {\n  display: block;\n  width: 100%;\n  max-height: 40dvh;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .3) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table > tbody {\n  display: table;\n  width: 100%;\n  table-layout: fixed;\n  border-collapse: collapse;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table td {\n  padding: 4px 6px;\n  font-size: 12.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table td:nth-child(1) {\n  width: 104px;\n  white-space: nowrap;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table td:nth-child(2) {\n  width: 52px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table td:nth-child(4) {\n  width: 104px;\n}\n\n/* 宽屏：记录页排成一屏（左：活动记录通高；右：日记；下：压缩记录）。\n   .dw-pane 用 100% 高度贴合 .dw-content 的可视高度，滚动全部发生在卡片内部，\n   外层 .dw-content 不产生整页长滚；视口太矮时网格保底高度并把滚动交回\n   .dw-content，仍可滚到所有内容（不改它的 overflow 声明）。 */\n@media (min-width: 1000px) {\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane {\n    height: 100%;\n    min-height: 0;\n    display: grid;\n    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);\n    grid-template-rows: minmax(190px, 1.32fr) minmax(104px, .68fr);\n    gap: 12px 14px;\n    align-items: stretch;\n    padding-bottom: 2px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card {\n    display: flex;\n    flex-direction: column;\n    min-height: 0;\n    overflow: visible;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) {\n    grid-column: 1;\n    grid-row: 1 / -1;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) {\n    grid-column: 2;\n    grid-row: 1;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) {\n    grid-column: 1 / -1;\n    grid-row: 2;\n  }\n\n  /* 活动记录：筛选在上、翻页在下且固定；中间表格吃掉剩余高度并自己滚。 */\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) {\n    flex: 1 1 auto;\n    min-height: 0;\n    display: flex;\n    flex-direction: column;\n    overflow-x: hidden;\n    overflow-y: auto;\n    overscroll-behavior: contain;\n    scrollbar-width: thin;\n    scrollbar-color: rgba(168, 58, 91, .3) transparent;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) > select {\n    align-self: flex-start;\n    max-width: 100%;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) > label {\n    align-self: flex-start;\n    margin-top: 2px;\n    font-size: 12px;\n    line-height: 1.4;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) > .dw-activity {\n    flex: 1 1 auto;\n    min-height: 0;\n    max-height: none;\n    margin-top: 4px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(1) > div:not(.dw-muted) > .dw-setting {\n    flex: 0 0 auto;\n    margin-top: 8px;\n  }\n\n  /* 日记：日期列表最多占约三分之一，翻页条不滚走；原文填剩余空间并自滚。 */\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) > div[style*=\"flex-wrap\"] {\n    flex: 0 1 auto;\n    max-height: 34%;\n    min-height: 0;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) > .dw-setting {\n    flex: 0 0 auto;\n    margin-top: 8px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(2) > pre.dw-diary {\n    flex: 1 1 0%;\n    min-height: 0;\n    max-height: none;\n    margin-bottom: 0;\n  }\n\n  /* 压缩记录：表体吃掉剩余高度并自己滚。 */\n  .dw-page .dw-content[data-dw-tab=\"records\"] > .dw-pane > .dw-card:nth-child(3) > table {\n    flex: 1 1 auto;\n    min-height: 0;\n    max-height: none;\n    margin-top: 0;\n  }\n}\n\n/* ══════════════════════════════════════════════════════════════════════════\n   二、档案（archive）：总归档查找（MemorySearch）\n   DOM：.dw-content > .dw-pane > 一张 .dw-card（标题 / 说明 / 筛选 / 结果 .dw-hit\n   / “更多”按钮都在同一张卡里）。外层 .dw-content 已是限高的唯一结果滚动区；\n   这里让筛选面板吸顶、结果宽屏两列、展开原文的 pre 单独限高滚动，不再套第二层\n   结果滚动，避免重复滚动条。\n   ══════════════════════════════════════════════════════════════════════════ */\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane {\n  gap: 0;\n  min-width: 0;\n}\n\n/* 用 flex-wrap 让“整行元素”和“两列结果”共存且保持 DOM 顺序；不新增包裹。 */\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  align-content: flex-start;\n  gap: 8px 14px;\n  min-width: 0;\n  padding: 14px 16px 18px 22px;\n  font-size: 12.5px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > h4 {\n  flex: 0 0 100%;\n  margin: 0;\n  gap: 6px;\n  font-size: 13px;\n  line-height: 1.35;\n  letter-spacing: .1em;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div {\n  flex: 0 0 100%;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-muted {\n  flex: 0 0 100%;\n  margin: 0;\n  font-size: 12px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-bad {\n  flex: 0 0 100%;\n  margin: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-setting {\n  flex: 0 0 100%;\n  margin: 0;\n  gap: 6px 8px;\n}\n\n/* 筛选面板（非 view 态）：吸在 .dw-content 顶部；卡片内部的两行筛选紧凑两列。 */\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) {\n  position: sticky;\n  top: 0;\n  z-index: 4;\n  flex: 0 0 100%;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px 10px;\n  min-width: 0;\n  margin: 0;\n  padding: 8px 10px 9px;\n  background: #fffaf7;\n  border: 1px solid rgba(168, 78, 102, .22);\n  border-radius: 12px;\n  box-shadow: 0 2px 0 rgba(190, 124, 137, .12), 0 10px 16px -14px rgba(110, 45, 60, .5);\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) > * {\n  margin-top: 0;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) > form.dw-setting {\n  grid-column: 1 / -1;\n  flex-wrap: nowrap;\n  gap: 8px;\n  margin: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) .dw-setting {\n  gap: 6px 8px;\n  margin-top: 0;\n  font-size: 12px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) select {\n  padding: 3px 6px;\n  font-size: 12px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) input[type=\"date\"] {\n  font: inherit;\n  font-size: 12px;\n  color: inherit;\n  background: #fffdfb;\n  border: 1px solid rgba(168, 58, 91, .22);\n  border-radius: 8px;\n  padding: 2px 6px;\n  max-width: 100%;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) label.dw-muted {\n  font-size: 12px;\n  line-height: 1.45;\n}\n\n/* view 态（同一轮 / 关联）：顶部信息条 + 「返回查找结果」也吸顶，随时可点。 */\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-setting:has(> span.dw-muted) {\n  position: sticky;\n  top: 0;\n  z-index: 4;\n  padding: 8px 10px;\n  margin: 0;\n  background: #fffaf7;\n  border: 1px solid rgba(168, 78, 102, .22);\n  border-radius: 12px;\n  box-shadow: 0 2px 0 rgba(190, 124, 137, .12), 0 10px 16px -14px rgba(110, 45, 60, .5);\n}\n\n/* ── 2.1 结果条目：淡纸片，按钮不裁切、可换行；宽屏两列（≥1080px） ────── */\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit {\n  flex: 1 1 100%;\n  margin: 0;\n  padding: 10px 12px;\n  min-width: 0;\n  border: 1px solid rgba(168, 78, 102, .18);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, .58);\n  overflow-wrap: anywhere;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit > .dw-muted {\n  font-size: 11.5px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit > div {\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit > .dw-setting {\n  margin-top: 8px;\n  padding-top: 7px;\n  gap: 6px;\n  border-top: 1px dashed rgba(168, 78, 102, .16);\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit .dw-btn {\n  padding: 4px 10px;\n  font-size: 12px;\n  line-height: 1.35;\n  border-radius: 9px;\n}\n\n/* 读原文：全文只在 pre 内滚动（不裁切内容、不遮按钮）；“继续读”紧跟在下方。 */\n.dw-page .dw-content[data-dw-tab=\"archive\"] .dw-hit pre.dw-diary {\n  max-height: clamp(140px, 32dvh, 300px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  margin: 8px 0 0;\n  padding: 9px 11px;\n  background: #fffdfb;\n  border: 1px dashed rgba(168, 78, 102, .24);\n  border-radius: 10px;\n  font-size: 12.5px;\n  line-height: 1.7;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .3) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"archive\"] .dw-hit pre.dw-diary + .dw-btn {\n  margin-top: 6px;\n}\n\n/* “更多”：单独一行居中，始终在结果末尾可点。 */\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > button.dw-btn {\n  flex: 0 0 auto;\n  align-self: center;\n  margin: 2px auto 0;\n  padding: 6px 26px;\n  min-width: 132px;\n}\n\n/* 筛选面板：≥760px 时“发言方/类型”和“日期/排序”并排两列，搜索框占整行。 */\n@media (min-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting) {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}\n\n/* 结果条目：≥1080px 时两列排布（间距 14px，各占 50% - 8px，留子像素余量）。 */\n@media (min-width: 1080px) {\n  .dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit {\n    flex: 1 1 calc(50% - 8px);\n  }\n}\n\n\n/* ==== pages-d.css ==== */\n/* ==========================================================================\n   世界控制台 · 页内适配 D（渠道六页 / VA-CfC / 外观）\n   作用域：所有规则都以 .dw-page .dw-content[data-dw-tab=\"...\"] 开头。\n   覆盖：qq / wechat / telegram / phone / computer / inbox / cfc / appearance。\n   只写 CSS，不改数据、按钮、事件或组件逻辑；不依赖新造 DOM 类名。\n   结构：.dw-content[data-dw-tab] > .dw-pane > .dw-card ...\n        外层 .dw-content 锁进固定一屏，.dw-pane 作为该页局部滚动区；\n        长名单/pre/内心 OS/图表另外限高并可局部滚动。\n   ========================================================================== */\n\n/* ── 0. 共同外框：一屏锁高，页内 .dw-pane 滚动 ─────────────────────────── */\n.dw-page .dw-content[data-dw-tab=\"qq\"],\n.dw-page .dw-content[data-dw-tab=\"wechat\"],\n.dw-page .dw-content[data-dw-tab=\"telegram\"],\n.dw-page .dw-content[data-dw-tab=\"phone\"],\n.dw-page .dw-content[data-dw-tab=\"computer\"],\n.dw-page .dw-content[data-dw-tab=\"inbox\"],\n.dw-page .dw-content[data-dw-tab=\"cfc\"],\n.dw-page .dw-content[data-dw-tab=\"appearance\"] {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  overflow: hidden;\n  padding-bottom: 0;\n  scrollbar-gutter: auto;\n  overscroll-behavior: contain;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"phone\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"computer\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] > .dw-pane {\n  flex: 1 1 0;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 9px 6px 8px 2px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* ── 1. 共同：紧凑手账卡片、表单、按钮 ─────────────────────────────────── */\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card {\n  min-width: 0;\n  padding: 11px 14px 12px 20px;\n  border-radius: 16px;\n  font-size: 12.5px;\n  line-height: 1.55;\n  overflow-wrap: break-word;\n}\n\n/* 卡片内各块统一留 6px 呼吸；.dw-setting 的 5px 在下面覆盖。 */\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card > * + *,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card > * + * {\n  margin-top: 6px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card h4,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card h4 {\n  margin: 0 0 6px;\n  gap: 6px;\n  font-size: 13px;\n  line-height: 1.3;\n  letter-spacing: .08em;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-muted,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-muted {\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-big,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-big {\n  font-size: 16px;\n  line-height: 1.3;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-kv,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-kv {\n  margin: 6px 0 0;\n  gap: 2px 10px;\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-kv dt,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-kv dt {\n  font-size: 11.5px;\n  line-height: 1.55;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-setting,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-setting {\n  margin-top: 5px;\n  gap: 5px 8px;\n  align-items: center;\n  flex-wrap: wrap;\n  min-width: 0;\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-setting > *,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-setting > * {\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-btn,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-btn {\n  min-height: 30px;\n  padding: 4px 10px;\n  font-size: 12px;\n  line-height: 1.35;\n  border-radius: 9px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-seg button,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-seg button {\n  min-height: 30px;\n  padding: 4px 10px;\n  font-size: 12px;\n  line-height: 1.3;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select) {\n  min-height: 30px;\n  max-width: 100%;\n  padding: 4px 8px;\n  font-size: 12px;\n  line-height: 1.4;\n  border-radius: 8px;\n  border: 1px solid rgba(168, 58, 91, .22);\n  background-color: #fffdfb;\n  color: #4a2d35;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select):focus {\n  outline: none;\n  border-color: #a93a5b;\n  box-shadow: 0 0 0 3px rgba(255, 198, 210, .68);\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card input[type=\"checkbox\"],\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card input[type=\"checkbox\"] {\n  width: 15px;\n  height: 15px;\n  margin: 1px 0 0;\n  flex: 0 0 auto;\n  accent-color: #a93a5b;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card input[type=\"file\"],\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card input[type=\"file\"] {\n  max-width: 100%;\n  font: inherit;\n  font-size: 11.5px;\n  color: inherit;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card summary,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card summary {\n  padding: 3px 0;\n  font-size: 12px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-bar,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-bar {\n  padding: 6px 0 2px;\n  gap: 8px;\n  font-size: 12px;\n}\n\n/* ── 1b. 共同：pre / textarea / 日志 / iframe 各自限高、局部滚动 ────────── */\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-preview,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-preview {\n  max-height: clamp(100px, 18dvh, 160px);\n  margin: 6px 0 0;\n  padding: 8px 10px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  font-size: 11.5px;\n  line-height: 1.55;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"wechat\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"telegram\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"phone\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"computer\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"inbox\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"cfc\"] pre:not(.dw-preview),\n.dw-page .dw-content[data-dw-tab=\"appearance\"] pre:not(.dw-preview) {\n  max-height: min(28dvh, 220px);\n  margin: 6px 0 0;\n  padding: 8px 10px;\n  overflow: auto;\n  overscroll-behavior: contain;\n  font-size: 11.5px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-code,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-code {\n  max-height: min(28dvh, 220px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"phone\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"computer\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] textarea,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] textarea {\n  max-height: min(30dvh, 240px);\n  padding: 6px 8px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  font-size: 12px;\n  line-height: 1.5;\n  border-radius: 8px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"wechat\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"telegram\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"phone\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"computer\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"inbox\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"cfc\"] iframe,\n.dw-page .dw-content[data-dw-tab=\"appearance\"] iframe {\n  max-width: 100%;\n  max-height: min(60dvh, 520px);\n  border-radius: 12px;\n}\n\n/* ── 2. QQ：长设置卡在一屏内滚动，标题吸顶；白名单/群规则另设局部滚动 ── */\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card {\n  flex: 0 0 auto;\n}\n\n/* 吸顶标题：负边距铺满卡片，盖住滚动内容；纸胶带仍在最上层。 */\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card > h4 {\n  position: sticky;\n  top: 0;\n  z-index: 3;\n  margin: -11px -14px 6px -20px;\n  padding: 11px 14px 6px 20px;\n  background: #fffaf7;\n  border-radius: 15px 15px 0 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card::before {\n  z-index: 4;\n}\n\n.dw-page .dw-content[data-dw-tab=\"qq\"] details > summary {\n  padding: 3px 0;\n}\n\n/* 白名单 / 每个群的接话规则：行数多了只滚这一块，不把整页撑成长卷。 */\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card > .dw-setting:has(> .dw-setting select) {\n  max-height: min(36dvh, 300px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-right: 4px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* ── 3. 微信：状态 + 设置压紧；宽屏 KV 两对一行 ─────────────────────────── */\n@media (min-width: 900px) {\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-kv {\n    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);\n    column-gap: 12px;\n  }\n}\n\n.dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-bar {\n  margin-top: 4px;\n}\n\n/* ── 4. Telegram：14 行 KV 拆成两对一行的紧凑表；宽屏 7 行 ─────────────── */\n@media (min-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-kv {\n    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);\n    column-gap: 12px;\n  }\n}\n\n/* ── 5. 她的浏览器：KV 两对一行；每类操作 / 最近动作各自限高可滚 ───────── */\n@media (min-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-kv {\n    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);\n    column-gap: 12px;\n  }\n}\n\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card > div:not([class]) {\n  max-height: min(26dvh, 190px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-right: 4px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card > .dw-btn {\n  align-self: flex-start;\n}\n\n/* ── 6. 信箱：程序名单/最近报过 集群限高；模式切换、输入框、按钮都在流内 ── */\n.dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card > .dw-setting:has(.dw-seg) {\n  max-height: min(40dvh, 340px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-right: 4px;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* ── 7. 手机端：步骤三列、YAML 预览限高；按钮和复制都在 ───────────────── */\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-steps {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));\n  gap: 5px 12px;\n  width: 100%;\n  margin: 6px 0 0;\n  padding: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-steps li {\n  min-width: 0;\n  gap: 7px;\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-steps li:before {\n  width: 18px;\n  height: 18px;\n  font-size: 11px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card code {\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n.dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-preview {\n  max-height: clamp(96px, 18dvh, 158px);\n  padding: 7px 9px;\n  font-size: 11.5px;\n  line-height: 1.5;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* ── 8. VA-CfC：宽屏紧凑网格 + 图表随容器缩放；长说明/内心 OS 局部滚动 ── */\n.dw-page .dw-content[data-dw-tab=\"cfc\"] {\n  container-type: inline-size;\n  container-name: dw-cfc;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  align-content: start;\n  align-items: stretch;\n  gap: 10px;\n}\n\n/* 总开关、心境轨迹、带长文本/表格的卡片占满整行。 */\n@container dw-cfc (min-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane > .dw-card:has(> label),\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane > .dw-card:has(.dw-va-container),\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane > .dw-card:has(pre, textarea, .dw-preview, table, iframe) {\n    grid-column: 1 / -1;\n  }\n}\n\n@container dw-cfc (min-width: 1000px) {\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card > label {\n  gap: 7px;\n  align-items: flex-start;\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-meter {\n  margin: 5px 0 2px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-block-limits {\n  margin-top: 6px;\n  gap: 6px 10px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-block-limits label {\n  gap: 3px;\n  font-size: 11.5px;\n  line-height: 1.4;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-block-limits input {\n  min-height: 30px;\n  padding: 4px 8px;\n  font-size: 12px;\n  line-height: 1.4;\n  border-radius: 8px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 3px 10px;\n  font-size: 12px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-row .dw-k {\n  color: var(--soft);\n  white-space: nowrap;\n}\n\n/* 心境轨迹卡：voice 提示、图表、图例都收紧；页面滚动交给外层。 */\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-container {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-hint {\n  margin: 0;\n  font-size: 11.5px;\n  line-height: 1.5;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-voice-box {\n  margin: 0;\n  padding: 7px 10px;\n  border-radius: 10px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-voice-head {\n  gap: 6px;\n  font-size: 11.5px;\n  line-height: 1.45;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-voice-text {\n  max-height: min(16dvh, 140px);\n  margin: 4px 0 0;\n  padding-right: 3px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  font-size: 12px;\n  line-height: 1.55;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-charts {\n  align-items: start;\n  gap: 12px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-subhead-row {\n  margin: 0 0 4px;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-subhead {\n  font-size: 11.5px;\n  line-height: 1.4;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-zoom {\n  font-size: 10.5px;\n}\n\n/* V-A 散点：宽度随容器，封顶跟视口高度走；保持 208/228 比例。 */\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-wrap {\n  display: flex;\n  justify-content: center;\n  width: 100%;\n  max-width: none;\n  margin: 0 auto;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-plot {\n  width: 100%;\n  max-width: min(280px, 34dvh);\n  height: auto;\n  max-height: none;\n  margin: 0 auto;\n}\n\n/* V+A 折线：SVG 宽度跟列宽，高度按 viewBox 比例；小容器也不会撑出横向滚动。 */\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-line-wrap {\n  width: 100%;\n  margin-block: 0;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-line-svg {\n  display: block;\n  width: 100%;\n  max-width: min(100%, 440px, 54dvh);\n  height: auto;\n  margin: 0 auto;\n}\n\n.dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-va-legend {\n  margin-top: 5px;\n  gap: 2px 9px;\n  font-size: 10.5px;\n  line-height: 1.4;\n}\n\n/* ── 9. 外观：两行开关紧凑排，按钮仍可点、状态仍显示 ───────────────────── */\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card > .dw-setting {\n  margin-top: 6px;\n  padding: 6px 10px;\n  border: 1px dashed rgba(168, 58, 91, .2);\n  border-radius: 10px;\n  background: rgba(255, 255, 255, .46);\n}\n\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card > .dw-setting > .dw-btn {\n  margin-left: auto;\n}\n\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card > .dw-muted {\n  margin-top: 8px;\n}\n\n/* ── 10. 窄屏：触控目标回到 34px；卡片内边距压紧 ───────────────────────── */\n@media (max-width: 760px) {\n  .dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"phone\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"computer\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"inbox\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] > .dw-pane,\n  .dw-page .dw-content[data-dw-tab=\"appearance\"] > .dw-pane {\n    padding: 8px 4px 6px 1px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card,\n  .dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card {\n    padding: 10px 10px 11px 16px;\n    border-radius: 15px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-btn,\n  .dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-btn {\n    min-height: 34px;\n    padding: 5px 11px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select),\n  .dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], select) {\n    min-height: 34px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"qq\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"wechat\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"telegram\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"computer\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"inbox\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"cfc\"] .dw-card .dw-seg button,\n  .dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card .dw-seg button {\n    min-height: 32px;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card > h4 {\n    margin: -10px -10px 6px -16px;\n    padding: 10px 10px 6px 16px;\n    border-radius: 14px 14px 0 0;\n  }\n\n  .dw-page .dw-content[data-dw-tab=\"phone\"] .dw-card .dw-steps {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n",
     ].join('')
+    var PINK_SETTINGS_CSS = "/* ==========================================================================\n   dsh-world · 粉色手账版 World 控制台/设置 · 「三级导航」CSS 草稿\n   --------------------------------------------------------------------------\n   匹配结构（由 lead 的 JSX 生成）：\n     .dw\n       > .dw-head\n       > nav.dw-bigtags                  一级：横排手账大标签（宽屏均分铺满；窄屏横滚）\n       > .dw-settings-columns            剩余高度：左二级 + 右三级\n           > aside.dw-subnav             二级：竖排当前分组页签（约 168px）\n           > section.dw-main > .dw-content   三级：原卡片内容，独立纵向滚动\n\n   约定：只作用 .dw-page 内；不改色系、不做毛玻璃、不动数据/内容；\n   纸白/玫红/墨色与 var(--serif) 全部取自原粉色手账基线；圆角 11–16px，轻阴影。\n   ========================================================================== */\n\n/* 本补丁引用的原粉色手账基线（不引用蓝/玻璃 token；--serif 来自 .dw 原基线） ── */\n.dw-page .dw nav.dw-bigtags,\n.dw-page .dw-settings-columns {\n  --pink3-paper: #fffaf7;\n  --pink3-paper-edge: #ecd7d1;\n  --pink3-line: rgba(168, 58, 91, .22);\n  --pink3-line-strong: rgba(168, 58, 91, .34);\n  --pink3-rose: #a93a5b;\n  --pink3-rose-deep: #8c304d;\n  --pink3-rose-border: #93304f;\n  --pink3-rose-soft: #8c5867;\n  --pink3-mark: #ad7684;\n  --pink3-ink: #5b3a43;\n  --pink3-ink-soft: #7a4b58;\n  --pink3-hover: #fff0f2;\n  --pink3-hover-deep: #fbe7e3;\n  --pink3-grad: linear-gradient(180deg, #c25876 0%, #a83e60 52%, #8d2c4b 100%);\n  --pink3-grad-hover: linear-gradient(180deg, #cd6583 0%, #b14566 52%, #973251 100%);\n  --pink3-tag-paper: linear-gradient(180deg, #fffefc 0%, #fff4ee 62%, #ffeae4 100%);\n  --pink3-tag-paper-hover: linear-gradient(180deg, #ffffff 0%, #fff6f1 62%, #ffece7 100%);\n  --pink3-serif: var(--serif, \"Noto Serif SC\", \"Source Han Serif SC\", \"Songti SC\", \"STSong\", \"SimSun\", serif);\n}\n\n/* ==========================================================================\n   ① 三级外壳：标题栏与一级大标签保持原高度（宽屏均分铺满，窄屏退为横滚）；\n      下方 .dw-settings-columns 占满 .dw 的剩余高度，仅由右侧内容滚。\n   ========================================================================== */\n.dw-page .dw > .dw-head,\n.dw-page .dw > .dw-bigtags {\n  flex: 0 0 auto;\n}\n\n.dw-page .dw-settings-columns {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  display: flex;\n  align-items: stretch;\n  gap: 13px;\n}\n\n/* ==========================================================================\n   ② 一级：粉色手账大标签 —— 横排置顶、不换行；宽屏等分铺满，内容放不下时横向滚\n      恢复原纸签：奶白渐变、玫红选中、图标底、计数/状态小签、轻阴影。\n   ========================================================================== */\n.dw-page .dw nav.dw-bigtags {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: nowrap;\n  align-items: flex-end;\n  gap: 8px;\n  box-sizing: border-box;\n  width: 100%;\n  min-width: 0;\n  max-width: 100%;\n  margin: 0;\n  padding: 10px 8px;\n  overflow-x: auto;\n  overflow-y: hidden;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  border: 0 !important;\n  border-bottom: 1px dashed var(--pink3-line-strong) !important;\n  border-radius: 14px !important;\n  background: transparent !important;\n  box-shadow: none !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n  scrollbar-width: thin !important;\n  scrollbar-color: rgba(168, 58, 91, .34) transparent !important;\n}\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar { width: 6px; height: 6px; }\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-thumb {\n  background: rgba(168, 58, 91, .28) !important;\n  border-radius: 99px !important;\n}\n\n.dw-page .dw nav.dw-bigtags button.dw-bigtag {\n  position: relative;\n  /* 一级项等分整条菜单栏：宽屏铺满；内容比份额宽时以 max-content 兜底，交给横滚。 */\n  flex: 1 1 0;\n  min-width: max-content;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n  box-sizing: border-box;\n  margin: 0;\n  padding: 8px 13px 8px 9px;\n  color: var(--pink3-rose-soft) !important;\n  font-family: var(--pink3-serif);\n  font-size: 15px;\n  line-height: 1.15;\n  font-weight: 700;\n  letter-spacing: .1em;\n  white-space: nowrap;\n  cursor: pointer;\n  -webkit-appearance: none;\n  appearance: none;\n  text-decoration: none;\n  -webkit-tap-highlight-color: transparent;\n  border: 1px solid var(--pink3-line) !important;\n  border-radius: 15px 15px 11px 11px !important;\n  background: var(--pink3-tag-paper) !important;\n  box-shadow: 0 3px 0 rgba(190, 124, 137, .16), 0 10px 18px -13px rgba(110, 45, 60, .6), inset 0 1px 0 rgba(255, 255, 255, .95) !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n  transition: transform .16s ease, box-shadow .18s ease, background .18s ease, color .18s ease, border-color .18s ease;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover {\n  transform: translateY(-2px);\n  color: var(--pink3-rose-deep) !important;\n  border-color: rgba(168, 58, 91, .42) !important;\n  background: var(--pink3-tag-paper-hover) !important;\n  box-shadow: 0 5px 0 rgba(190, 124, 137, .14), 0 15px 22px -13px rgba(110, 45, 60, .55), inset 0 1px 0 rgba(255, 255, 255, 1) !important;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:active { transform: translateY(0); }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:focus-visible {\n  outline: 2px solid var(--pink3-rose);\n  outline-offset: 2px;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] {\n  color: var(--pink3-paper) !important;\n  border-color: var(--pink3-rose-border) !important;\n  background: var(--pink3-grad) !important;\n  box-shadow: 0 4px 0 rgba(122, 35, 61, .26), 0 13px 20px -10px rgba(120, 35, 60, .6), inset 0 1px 0 rgba(255, 255, 255, .32), inset 0 -2px 0 rgba(90, 20, 42, .2) !important;\n  transform: translateY(-1px);\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:hover,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]:hover {\n  color: var(--pink3-paper) !important;\n  border-color: var(--pink3-rose-border) !important;\n  background: var(--pink3-grad-hover) !important;\n  transform: translateY(-2px);\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:active,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]:active {\n  transform: translateY(0);\n}\n\n/* 图标底：沿用原 .dw-bigtag-ic，同时兼容 .dw-bigtag-icon */\n.dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags .dw-bigtag-icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 25px;\n  height: 25px;\n  border-radius: 9px !important;\n  background: rgba(168, 58, 91, .08) !important;\n  color: var(--pink3-rose) !important;\n  transition: background .18s ease, color .18s ease;\n}\n.dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,\n.dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { display: block; width: 17px; height: 17px; }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-icon,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-icon {\n  background: rgba(255, 250, 247, .2) !important;\n  color: var(--pink3-paper) !important;\n}\n\n/* 主标签：原版 <b>，并兼容 .dw-bigtag-label；恢复 15px/700 手账标题字阶 */\n.dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {\n  font-family: var(--pink3-serif) !important;\n  font-size: 15px !important;\n  line-height: 1.15 !important;\n  font-weight: 700 !important;\n  letter-spacing: .1em;\n}\n\n/* 计数 / 状态小签 */\n.dw-page .dw nav.dw-bigtags button.dw-bigtag small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count {\n  flex: none;\n  padding: 2px 6px;\n  border: 1px solid rgba(168, 58, 91, .16) !important;\n  border-radius: 999px !important;\n  background: rgba(255, 255, 255, .66) !important;\n  color: var(--pink3-mark) !important;\n  font-family: var(--pink3-serif) !important;\n  font-size: 10px !important;\n  line-height: 1.2 !important;\n  font-weight: 600 !important;\n  letter-spacing: .06em;\n  white-space: nowrap;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-count,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-count {\n  color: #fff1f3 !important;\n  background: rgba(255, 255, 255, .18) !important;\n  border-color: rgba(255, 255, 255, .3) !important;\n}\n\n/* ==========================================================================\n   ③ 二级：左侧竖排页签（手账目录纸；宽 168px，范围 150–176px）\n      选中玫红实底；hover 变亮轻抬；focus-visible 玫红描边。\n   ========================================================================== */\n.dw-page .dw-settings-columns .dw-subnav {\n  flex: 0 0 168px;\n  width: 168px;\n  min-width: 150px;\n  max-width: 176px;\n  min-height: 0;\n  max-height: 100%;\n  box-sizing: border-box;\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 6px;\n  padding: 11px 9px 13px 15px;\n  overflow-x: hidden;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  border: 1px solid var(--pink3-line);\n  border-radius: 16px;\n  background-color: var(--pink3-paper);\n  background-image:\n    radial-gradient(circle at 8px 16px, #f1ced2 0 2px, transparent 2.6px),\n    linear-gradient(180deg, rgba(255, 255, 255, .72), rgba(255, 246, 242, .92));\n  background-size: 100% 26px, 100% 100%;\n  background-repeat: repeat-y, no-repeat;\n  background-position: 0 0, 0 0;\n  box-shadow: 0 3px 0 rgba(190, 124, 137, .14), 0 14px 28px -24px rgba(110, 45, 60, .55);\n  scrollbar-width: thin !important;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent !important;\n}\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar { width: 6px; height: 6px; }\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-thumb {\n  background: rgba(168, 58, 91, .28) !important;\n  border-radius: 99px !important;\n}\n\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n  position: relative;\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  box-sizing: border-box;\n  width: 100%;\n  min-width: 0;\n  min-height: 40px;\n  margin: 0;\n  padding: 8px 8px 8px 9px;\n  color: var(--pink3-ink-soft);\n  font-family: var(--pink3-serif);\n  font-size: 13px;\n  line-height: 1.35;\n  font-weight: 600;\n  letter-spacing: .06em;\n  text-align: left;\n  white-space: nowrap;\n  cursor: pointer;\n  -webkit-appearance: none;\n  appearance: none;\n  text-decoration: none;\n  -webkit-tap-highlight-color: transparent;\n  border: 1px solid rgba(168, 58, 91, .18);\n  border-radius: 12px;\n  background: linear-gradient(180deg, #fffefc 0%, #fff6f1 100%);\n  box-shadow: 0 2px 0 rgba(190, 124, 137, .12), inset 0 1px 0 rgba(255, 255, 255, .85);\n  transition: transform .16s ease, box-shadow .16s ease, background .16s ease, border-color .16s ease, color .16s ease;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {\n  transform: translateY(-1px);\n  color: var(--pink3-rose-deep);\n  border-color: rgba(168, 58, 91, .36);\n  background: linear-gradient(180deg, #fffaf7 0%, var(--pink3-hover-deep) 100%);\n  box-shadow: 0 4px 0 rgba(190, 124, 137, .14), 0 9px 14px -12px rgba(110, 45, 60, .45), inset 0 1px 0 rgba(255, 255, 255, .95);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:active {\n  transform: translateY(0) scale(.985);\n  box-shadow: 0 1px 0 rgba(190, 124, 137, .14), inset 0 1px 0 rgba(255, 255, 255, .85);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:focus-visible {\n  outline: 2px solid var(--pink3-rose);\n  outline-offset: 2px;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"],\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] {\n  color: var(--pink3-paper);\n  border-color: var(--pink3-rose-border);\n  background: var(--pink3-grad);\n  box-shadow: 0 3px 0 rgba(122, 35, 61, .22), 0 10px 18px -12px rgba(120, 35, 60, .58), inset 0 1px 0 rgba(255, 255, 255, .3);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:hover,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"]:hover,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"]:hover {\n  color: var(--pink3-paper);\n  border-color: var(--pink3-rose-border);\n  background: var(--pink3-grad-hover);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:active,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"]:active,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"]:active {\n  transform: translateY(0);\n}\n\n/* 页签图标 */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 24px;\n  height: 24px;\n  border-radius: 9px;\n  background: rgba(168, 58, 91, .08);\n  color: var(--pink3-rose);\n  transition: background .16s ease, color .16s ease;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg { display: block; width: 15px; height: 15px; }\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-ic { color: var(--pink3-rose-deep); }\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-ic,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-ic,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-ic {\n  background: rgba(255, 250, 247, .2);\n  color: var(--pink3-paper);\n}\n\n/* 页签文字（可省略号，不撑破 168px 栏） */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-label {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* 页签右侧小标记（计数 / 状态） */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {\n  flex: none;\n  margin-left: auto;\n  padding: 2px 5px;\n  border-radius: 999px;\n  background: rgba(255, 255, 255, .66);\n  border: 1px solid rgba(168, 58, 91, .16);\n  color: var(--pink3-mark);\n  font-family: var(--pink3-serif);\n  font-size: 9.5px;\n  line-height: 1.2;\n  font-weight: 600;\n  letter-spacing: .04em;\n  white-space: nowrap;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-mark {\n  color: #fff1f3;\n  background: rgba(255, 255, 255, .18);\n  border-color: rgba(255, 255, 255, .3);\n}\n\n/* ==========================================================================\n   ④ 三级：右侧主区 flex:1，min-width/min-height:0；.dw-content 独立纵向滚动\n      仅收口尺寸，不覆盖各页原有 padding / 卡片边距 / 局部滚动。\n   ========================================================================== */\n.dw-page .dw-settings-columns .dw-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n}\n.dw-page .dw-settings-columns .dw-main > .dw-content {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 0;\n  box-sizing: border-box;\n}\n/* 基础滚动兜底：低特异性（:where），让 persona/prompt 等页面自己的\n   overflow / padding 规则照旧覆盖；其余页得到独立纵向滚动。 */\n:where(.dw-page .dw-settings-columns) .dw-main > .dw-content {\n  overflow-y: auto;\n  overflow-x: hidden;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: rgba(168, 58, 91, .32) transparent;\n}\n\n/* ==========================================================================\n   ⑤ 窄屏 <=600px：二级折到上方一行横向滚；一级大标签仍横排（均分铺满，放不下则横滚）；右侧不被挤坏\n   ========================================================================== */\n@media (max-width: 600px) {\n  .dw-page .dw-settings-columns {\n    flex-direction: column;\n    gap: 12px;\n  }\n\n  .dw-page .dw-settings-columns .dw-subnav {\n    flex: 0 0 auto;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    max-height: none;\n    flex-direction: row;\n    flex-wrap: nowrap;\n    align-items: center;\n    gap: 6px;\n    padding: 8px 9px 8px 10px;\n    overflow-x: auto;\n    overflow-y: hidden;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    border-radius: 14px;\n    background: linear-gradient(180deg, rgba(255, 255, 255, .72), rgba(255, 246, 242, .92)) var(--pink3-paper);\n    box-shadow: 0 3px 0 rgba(190, 124, 137, .12), 0 10px 20px -22px rgba(110, 45, 60, .5);\n  }\n\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    flex: 0 0 auto;\n    width: auto;\n    min-height: 34px;\n    padding: 6px 10px;\n    gap: 6px;\n    border-radius: 11px;\n  }\n\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    width: 22px;\n    height: 22px;\n    border-radius: 8px;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg { width: 14px; height: 14px; }\n\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-label {\n    flex: 0 0 auto;\n    max-width: 42vw;\n  }\n\n  .dw-page .dw-settings-columns .dw-main {\n    flex: 1 1 auto;\n    width: 100%;\n    min-height: 0;\n  }\n}\n\n/* 手机宽度：大标签沿用原版紧凑尺寸（仍横排、不换行、可横滚） */\n@media (max-width: 620px) {\n  .dw-page .dw nav.dw-bigtags {\n    padding: 8px 6px;\n    gap: 6px;\n  }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag {\n    padding: 7px 10px 7px 8px;\n    gap: 5px;\n    font-size: 14px;\n  }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {\n    font-size: 14px !important;\n  }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon {\n    width: 22px;\n    height: 22px;\n  }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg {\n    width: 15px;\n    height: 15px;\n  }\n}\n\n/* 动效遵循系统减少动态偏好 */\n@media (prefers-reduced-motion: reduce) {\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    transition: none !important;\n  }\n}\n\n/* ==========================================================================\n   三级导航补丁（lead）：二级菜单圆点图标 + present 的「返回小屋」按钮样式\n   （主体布局/纸签样式取自 agents/console/pink-settings-3level.css）\n   ========================================================================== */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic .dw-subnav-dot {\n  display: block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: rgba(168, 58, 91, .42);\n  box-shadow: 0 0 0 2px rgba(168, 58, 91, .07);\n  transition: background .16s ease, box-shadow .16s ease, transform .16s ease;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-dot {\n  background: #b24b6b;\n  transform: scale(1.12);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-dot,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-dot {\n  background: #fffaf7;\n  box-shadow: 0 0 0 2px rgba(255, 250, 247, .22);\n}\n\n/* Present 右上角（小屋来源）只显示这一个粉色手账按钮 */\n.dw-page .dw-present-tools button.dw-present-return {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 8px 16px;\n  font: 700 12.5px/1.2 var(--serif);\n  letter-spacing: .1em;\n}\n.dw-page .dw-present-tools button.dw-present-return::before {\n  content: \"\";\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: #b24b6b;\n  box-shadow: 0 0 0 2px rgba(178, 75, 107, .14);\n}\n.dw-page .dw-present-tools button.dw-present-return:hover::before {\n  background: #8c304d;\n  box-shadow: 0 0 0 2px rgba(140, 48, 77, .16);\n}\n"
     function ensureStyle() {
       if (document.getElementById('dsh-world-console-style')) return
       var tag = document.createElement('style'); tag.id = 'dsh-world-console-style'; tag.textContent = CSS; document.head.appendChild(tag)
+      // 2026-12-30 pink baseline: settings three-level navigation (top groups → left subnav → right content). Only this console page.
+      try {
+        if (!document.getElementById('dsh-world-pink-columns-style')) {
+          var extra = document.createElement('style'); extra.id = 'dsh-world-pink-columns-style'; extra.textContent = PINK_SETTINGS_CSS; document.head.appendChild(extra);
+          // F agent (2026-12-30): 手账米纸 skin，追加在粉版三级 CSS 之后；只作用 .dw-page。
+          try { if (!document.getElementById('dsh-world-settings-skin')) { var skinTag = document.createElement('style'); skinTag.id = 'dsh-world-settings-skin'; skinTag.textContent = "/* ==========================================================================\n   dsh-world · World 控制台/设置 ·「世界手账」暖米纸皮肤（2026-12-30）\n   --------------------------------------------------------------------------\n   作用域：只写 .dw-page 及其内部（不含 #shelf-layer / 房间 / 全局 html,body）。\n   合并方式：整份追加在 PINK_SETTINGS_CSS 之后（见 patch.md §3）；建议独立\n   <style id=\"dsh-world-settings-skin\">，或原样拼到 PINK_SETTINGS_CSS 末尾。\n   只覆盖外观：不写 display/flex/overflow 等骨架属性（除为纸签胶带留出\n   padding、给 .dw-content 顶部留 10px 纸胶带空间，以及 600px 以下移动端\n   对二级横排原骨架的配色适配）。所有数值来自 dsh-world-room/js/shelf.js\n   内嵌 #shelf-layer CSS 的真实 token（见 patch.md §2）。\n   ========================================================================== */\n\n/* --------------------------------------------------------------------------\n   0. 调色板：逐项取自 shelf.js 的 #shelf-layer\n   --paper #fcf7ed / --paper-hi #fffaf2 / --line #e3d0c4 / --ink #43333a /\n   --ink-soft #765f65 / --ink-faint #a08d8e / --plum #3f2933 /\n   --berry #984d62 / --berry-deep #7c394f / --berry-soft #b56b7c /\n   --rose #d596a0 / --coral #cb816d / --sage #849a88\n   -------------------------------------------------------------------------- */\n.dw-page {\n  --sk-paper: #fcf7ed;\n  --sk-paper-hi: #fffaf2;\n  --sk-paper-deep: #f6ece1;\n  --sk-line: #e3d0c4;\n  --sk-line-soft: #eddfd3;\n  --sk-line-ink: rgba(121, 74, 78, .17);\n  --sk-ink: #43333a;\n  --sk-ink-soft: #765f65;\n  --sk-ink-faint: #a08d8e;\n  --sk-plum: #3f2933;\n  --sk-berry: #984d62;\n  --sk-berry-deep: #7c394f;\n  --sk-berry-soft: #b56b7c;\n  --sk-rose: #d596a0;\n  --sk-coral: #cb816d;\n  --sk-sage: #849a88;\n  --sk-title: #5a2e3d;\n  --sk-title-soft: #6d3348;\n  --sk-link: #96552a;\n  --sk-warn: #9f4b38;\n  --sk-serif: \"Noto Serif SC\", \"Source Han Serif SC\", \"Songti SC\", \"STSong\", \"SimSun\", serif;\n  --sk-kai: \"KaiTi\", \"STKaiti\", \"Kaiti SC\", \"Noto Serif SC\", serif;\n  --sk-sans: \"Microsoft YaHei\", \"Noto Sans SC\", \"PingFang SC\", sans-serif;\n  --serif: var(--sk-serif);\n  --sk-grain: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .46 0 0 0 0 .31 0 0 0 0 .25 0 0 0 .24 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\");\n\n  color-scheme: light;\n  /* 最外面大纸面：暖米黄旧纸的桌面，加纸纤维/细点；取代冷白粉渐变。 */\n  background-color: #ecdbcd;\n  background-image:\n    var(--sk-grain),\n    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),\n    radial-gradient(950px 560px at 94% -10%, rgba(255, 248, 234, .82), transparent 68%),\n    radial-gradient(640px 500px at -5% 106%, rgba(163, 187, 168, .22), transparent 72%),\n    linear-gradient(128deg, #f0e1d1 0%, #ebd8c9 48%, #e7d1c1 100%);\n  background-size: 180px 180px, 19px 19px, auto, auto, auto;\n  background-repeat: repeat, repeat, no-repeat, no-repeat, no-repeat;\n  background-attachment: scroll;\n  color: var(--sk-ink);\n}\n.dw-page.dw-present { background-color: #ecdbcd !important; }\n\n/* 原生组件 token（卡片里的 input/option/status 会读取） */\n.dw-page .dw {\n  --ink: var(--sk-ink);\n  --soft: var(--sk-ink-soft);\n  --gold: var(--sk-berry);\n  --line: rgba(143, 95, 84, .24);\n  --paper: var(--sk-paper-hi);\n  --glow: rgba(213, 150, 160, .26);\n  --warn: var(--sk-warn);\n  --serif: var(--sk-serif);\n  --dsw-alias-bg-base: #fffaf2;\n  --dsw-alias-bg-layer-2: #fcf7ed;\n  color: var(--sk-ink);\n}\n\n.dw-page ::selection { background: #e9c6c3; color: #3f2933; }\n\n/* --------------------------------------------------------------------------\n   1. 顶部世界标题卡：暖旧纸 + 纸纹 + 层叠纸边；左上和纸胶带、右上圆章\n   -------------------------------------------------------------------------- */\n.dw-page .dw-head {\n  position: relative;\n  padding: 18px 24px 15px 26px !important;\n  border: 1px solid #e0cabb !important;\n  border-radius: 15px 17px 14px 17px !important;\n  background-color: var(--sk-paper) !important;\n  background-image:\n    var(--sk-grain),\n    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .075) 1px, transparent 1.3px),\n    radial-gradient(850px 380px at 22% 0%, rgba(255, 253, 247, .92), transparent 70%),\n    linear-gradient(160deg, #fcf8ef 0%, #f9f2e7 55%, #f6ece1 100%) !important;\n  background-size: 180px 180px, 19px 19px, auto, auto !important;\n  background-repeat: repeat, repeat, no-repeat, no-repeat !important;\n  box-shadow:\n    0 20px 34px -22px rgba(89, 45, 48, .44),\n    0 5px 14px -10px rgba(89, 45, 48, .2),\n    inset 0 0 0 1px rgba(255, 255, 255, .58),\n    inset 0 0 0 2px rgba(150, 95, 87, .08) !important;\n  color: var(--sk-ink);\n  overflow: visible !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n}\n/* 左上：和纸胶带（取自 shelf .corner-tape / .print-tape 的斜纹与撕边） */\n.dw-page .dw-head::before {\n  content: \"\" !important;\n  position: absolute !important;\n  left: 30px !important;\n  top: -9px !important;\n  width: 104px !important;\n  height: 22px !important;\n  background:\n    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 5px, transparent 5px 10px),\n    linear-gradient(90deg, rgba(211, 154, 140, .88), rgba(236, 198, 172, .84)) !important;\n  border: 0 !important;\n  box-shadow: 0 3px 6px rgba(80, 45, 38, .16) !important;\n  clip-path: polygon(1% 12%, 6% 2%, 94% 0, 99% 12%, 98% 88%, 92% 100%, 5% 96%, 0 84%);\n  transform: rotate(-2.4deg) !important;\n  opacity: .96 !important;\n  pointer-events: none;\n}\n/* 右上：世界手账圆章（shelf .brand-seal / .entry-badge 的纸底印章） */\n.dw-page .dw-head::after {\n  content: \"世界手账\" !important;\n  position: absolute !important;\n  left: auto !important;\n  right: 26px !important;\n  top: 8px !important;\n  bottom: auto !important;\n  width: 50px !important;\n  height: 50px !important;\n  display: flex !important;\n  align-items: center !important;\n  justify-content: center !important;\n  border: 1.4px solid rgba(157, 78, 98, .44) !important;\n  border-radius: 50% !important;\n  background: radial-gradient(circle at 35% 28%, #fffaf0, #f2e2d2) !important;\n  color: rgba(157, 78, 98, .72) !important;\n  font: 700 10px/1.25 var(--sk-serif) !important;\n  letter-spacing: .06em !important;\n  text-align: center !important;\n  box-shadow:\n    0 5px 11px rgba(102, 53, 57, .16),\n    inset 0 0 0 3px rgba(255, 255, 255, .4),\n    inset 0 0 0 4px rgba(157, 78, 98, .14) !important;\n  transform: rotate(-8deg) !important;\n  opacity: .95 !important;\n  pointer-events: none;\n}\n\n.dw-page .dw-title small {\n  color: #9a5566 !important;\n  font-family: var(--sk-sans);\n  font-size: 9.5px;\n  font-weight: 600;\n  letter-spacing: .24em;\n}\n.dw-page .dw-title h2 {\n  display: block;                 /* 状态行另起一行，不挤在标题右侧 */\n  width: fit-content;\n  max-width: 100%;\n  margin-top: 2px;\n  padding: 0 .08em 4px;\n  color: var(--sk-title) !important;\n  font-family: var(--sk-serif) !important;\n  font-weight: 700 !important;\n  font-size: 30px !important;\n  line-height: 1.22 !important;\n  letter-spacing: .08em !important;\n  text-shadow: none !important;\n  background-image: linear-gradient(90deg, rgba(221, 161, 151, .58), rgba(239, 204, 171, .18));\n  background-repeat: no-repeat;\n  background-size: calc(100% - 6px) 5px;\n  background-position: 1px 100%;\n  border-radius: 2px;\n}\n.dw-page .dw-state { margin-top: 4px !important; color: var(--sk-ink-soft) !important; font-size: 12px; }\n.dw-page .dw-dot {\n  background: #c8a59f !important;\n  opacity: 1;\n  box-shadow: 0 0 0 2px rgba(152, 77, 98, .08);\n}\n.dw-page .dw-on .dw-dot {\n  background: var(--sk-berry) !important;\n  box-shadow: 0 0 0 2px rgba(152, 77, 98, .14);\n}\n.dw-page .dw-bad { color: var(--sk-warn) !important; }\n.dw-page .dw-ok { color: var(--sk-berry) !important; }\n\n/* 顶部按钮：shelf .action / .action.close 的胶囊纸钮、深玫红实底 */\n.dw-page .dw-ghost {\n  padding: 8px 15px !important;\n  border: 1px solid rgba(126, 68, 85, .25) !important;\n  border-radius: 999px !important;\n  background: rgba(255, 250, 241, .58) !important;\n  color: #774658 !important;\n  font: 600 12px/1.2 var(--sk-sans) !important;\n  letter-spacing: .05em !important;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;\n  transition: background .18s, border-color .18s, color .18s, transform .18s, box-shadow .18s;\n}\n.dw-page .dw-ghost:hover,\n.dw-page .dw-ghost.on {\n  background: #fffaf2 !important;\n  border-color: rgba(126, 68, 85, .48) !important;\n  color: #6f3349 !important;\n  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;\n  transform: translateY(-1px);\n}\n.dw-page .dw-power {\n  padding: 8px 20px 8px 22px !important;\n  border: 1px solid #7b374c !important;\n  border-radius: 999px !important;\n  background: linear-gradient(145deg, #a55569, #843d53) !important;\n  color: #fff8ee !important;\n  font: 600 12.5px/1.2 var(--sk-sans) !important;\n  letter-spacing: .1em !important;\n  box-shadow: 0 5px 12px rgba(97, 39, 52, .24), inset 0 1px 0 rgba(255, 255, 255, .17) !important;\n  transition: transform .16s, background .18s, box-shadow .18s, color .18s, border-color .18s;\n}\n.dw-page .dw-power:hover {\n  background: linear-gradient(145deg, #b46177, #934a60) !important;\n  color: #fffdf7 !important;\n  border-color: #7b374c !important;\n  box-shadow: 0 8px 16px rgba(97, 39, 52, .28), inset 0 1px 0 rgba(255, 255, 255, .18) !important;\n  transform: translateY(-1px);\n}\n.dw-page .dw-power.stop {\n  background: rgba(255, 250, 241, .62) !important;\n  border-color: rgba(126, 68, 85, .28) !important;\n  color: #774658 !important;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;\n}\n.dw-page .dw-power.stop:hover {\n  background: #fffaf2 !important;\n  border-color: rgba(126, 68, 85, .48) !important;\n  color: #6f3349 !important;\n  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;\n}\n.dw-page .dw-power:disabled { opacity: .55 !important; box-shadow: none !important; transform: none !important; }\n\n/* 世界切换 select（shelf .search / .art-info 的浅纸输入框） */\n.dw-page .dw select.dw-world-select {\n  border: 1px solid #e4d1c5 !important;\n  border-radius: 11px !important;\n  background: #fffaf3 !important;\n  color: #45343b !important;\n  font-family: var(--sk-sans) !important;\n  font-size: 12px !important;\n  box-shadow: inset 0 1px 2px rgba(89, 58, 49, .045), 0 1px 0 rgba(255, 255, 255, .65) !important;\n}\n.dw-page .dw select.dw-world-select:hover,\n.dw-page .dw select.dw-world-select:open {\n  background: #fffcf6 !important;\n  border-color: #d3b9ab !important;\n}\n.dw-page .dw select.dw-world-select:focus-visible {\n  outline: none !important;\n  border-color: #b56b7c !important;\n  box-shadow: 0 0 0 3px rgba(166, 95, 110, .2), inset 0 1px 2px rgba(89, 58, 49, .035) !important;\n}\n.dw-page .dw select.dw-world-select::picker(select) {\n  background: #fcf7ed !important;\n  border-color: var(--sk-line) !important;\n  border-radius: 12px !important;\n  color: var(--sk-ink) !important;\n  box-shadow: 0 14px 30px -12px rgba(60, 35, 35, .42) !important;\n}\n.dw-page .dw select.dw-world-select option {\n  background: #fcf7ed !important;\n  color: var(--sk-ink) !important;\n  border-radius: 7px;\n}\n.dw-page .dw select.dw-world-select option:hover,\n.dw-page .dw select.dw-world-select option:focus-visible { background: #f7e7dd !important; }\n.dw-page .dw select.dw-world-select option:checked { background: #f3ddd3 !important; color: var(--sk-berry-deep) !important; }\n\n/* 全屏展示工具条：shelf .action 纸钮 + berry focus ring；不改 present 逻辑/尺寸 */\n.dw-page .dw-present-tools button {\n  border: 1px solid rgba(126, 68, 85, .25) !important;\n  border-radius: 999px !important;\n  background: rgba(255, 250, 241, .62) !important;\n  color: #774658 !important;\n  font: 600 12px/1.2 var(--sk-sans) !important;\n  letter-spacing: .05em !important;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n}\n.dw-page .dw-present-tools button:hover {\n  background: #fffaf2 !important;\n  border-color: rgba(126, 68, 85, .48) !important;\n  color: #6f3349 !important;\n  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;\n}\n.dw-page .dw-present-tools button:focus-visible {\n  outline: 2px solid var(--sk-berry) !important;\n  outline-offset: 2px !important;\n}\n.dw-page .dw-present-tools button.dw-present-return {\n  color: #774658 !important;\n  font-family: var(--sk-sans) !important;\n  font-size: 12px !important;\n  letter-spacing: .08em !important;\n}\n.dw-page .dw-present-tools button.dw-present-return::before {\n  background: var(--sk-berry) !important;\n  box-shadow: 0 0 0 2px rgba(152, 77, 98, .14) !important;\n}\n\n/* --------------------------------------------------------------------------\n   2. 一级横向纸签：shelf .book-tabs / .book-tab / .is-active 逐项对齐\n      - 未选：暖米白纸（#fbf3ea→#f8ede3）、#e3cfc4 细边、轻纸影\n      - 选中：深酒红渐变 (#a9596e→#8e4359→#79374d)、#743447 边、暖白字\n      - 选中的「书签胶带」+.tab-icon 同款圆形纸图标\n   -------------------------------------------------------------------------- */\n.dw-page .dw nav.dw-bigtags {\n  flex: 0 0 auto;\n  gap: 10px !important;\n  align-items: stretch !important;\n  padding: 12px 0 12px !important;\n  border: 0 !important;\n  border-bottom: 1px dashed var(--sk-line-ink) !important;\n  border-radius: 0 !important;\n  background: transparent !important;\n  box-shadow: none !important;\n  scrollbar-width: thin !important;\n  scrollbar-color: #d8beb9 transparent !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n}\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar { width: 5px !important; height: 5px !important; }\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-thumb {\n  background: #d8beb9 !important;\n  border-radius: 99px !important;\n}\n\n.dw-page .dw nav.dw-bigtags button.dw-bigtag {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-start;\n  gap: 8px !important;\n  box-sizing: border-box;\n  min-height: 50px;\n  padding: 8px 11px !important;\n  border: 1px solid #e3cfc4 !important;\n  border-radius: 12px !important;\n  background: linear-gradient(180deg, #fbf3ea, #f8ede3) !important;\n  color: #48363d !important;\n  font-family: var(--sk-serif) !important;\n  font-size: 15px !important;\n  line-height: 1.2 !important;\n  font-weight: 700 !important;\n  letter-spacing: .1em !important;\n  text-align: left;\n  box-shadow: 0 2px 0 rgba(119, 72, 67, .05), 0 5px 12px rgba(105, 58, 54, .08) !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n  transform: translateY(0);\n  transition: transform .18s, background .18s, border-color .18s, box-shadow .18s, color .18s;\n}\n/* 未选纸签顶部的小色条（shelf .book-tab::after）；选中时让位给胶带 */\n.dw-page .dw nav.dw-bigtags button.dw-bigtag::after {\n  content: \"\";\n  position: absolute;\n  left: 13px;\n  top: 0;\n  width: 24px;\n  height: 2.5px;\n  border-radius: 0 0 3px 3px;\n  background: var(--sk-berry-soft);\n  opacity: .55;\n  pointer-events: none;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover {\n  z-index: 1;\n  background: #fffaf3 !important;\n  border-color: rgba(166, 99, 111, .38) !important;\n  color: #4a303a !important;\n  transform: translateY(-2px);\n  box-shadow: 0 8px 15px rgba(105, 58, 54, .11) !important;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:active { transform: translateY(0); }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:focus-visible {\n  outline: 2px solid var(--sk-berry) !important;\n  outline-offset: 2px !important;\n}\n/* 选中：shelf .book-tab.is-active（深酒红渐变、暖白字、下方投影、顶部和纸胶带） */\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] {\n  z-index: 2;\n  background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;\n  border-color: #743447 !important;\n  color: #fff9ef !important;\n  transform: translateY(-2px);\n  box-shadow: 0 11px 20px rgba(93, 41, 54, .28), inset 0 1px 0 rgba(255, 255, 255, .2) !important;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:hover,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]:hover {\n  background: linear-gradient(145deg, #b36479 0%, #984a61 54%, #834055 100%) !important;\n  border-color: #743447 !important;\n  color: #fffdf7 !important;\n  transform: translateY(-3px);\n  box-shadow: 0 12px 22px rgba(93, 41, 54, .3), inset 0 1px 0 rgba(255, 255, 255, .2) !important;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:active,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]:active { transform: translateY(-1px); }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on::after,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]::after { display: none; }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on::before,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"]::before {\n  content: \"\" !important;\n  position: absolute !important;\n  left: 50% !important;\n  top: -8px !important;\n  width: 48px !important;\n  height: 14px !important;\n  z-index: 3;\n  transform: translateX(-50%) rotate(-2deg) !important;\n  background:\n    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 4px, transparent 4px 8px),\n    linear-gradient(90deg, rgba(233, 195, 160, .95), rgba(245, 216, 185, .9)) !important;\n  box-shadow: 0 2px 4px rgba(82, 34, 40, .22) !important;\n  clip-path: polygon(2% 10%, 8% 0, 94% 4%, 100% 18%, 97% 90%, 90% 100%, 6% 95%, 0 82%);\n  pointer-events: none;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {\n  color: inherit !important;\n  font-family: var(--sk-serif) !important;\n  font-size: 15px !important;\n  line-height: 1.15 !important;\n  font-weight: 700 !important;\n  letter-spacing: .1em !important;\n}\n/* 图标：shelf .tab-icon 的 29px 圆纸底 + 深玫红描线 */\n.dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags .dw-bigtag-icon {\n  width: 29px !important;\n  height: 29px !important;\n  border: 1px solid rgba(126, 82, 77, .16) !important;\n  border-radius: 50% !important;\n  background: #fffaf2 !important;\n  color: #8a4056 !important;\n  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5) !important;\n}\n.dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,\n.dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 16px !important; height: 16px !important; }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover .dw-bigtag-icon { color: #7c394f !important; }\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-icon,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-ic,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-icon {\n  background: rgba(255, 246, 235, .16) !important;\n  border-color: rgba(255, 241, 223, .25) !important;\n  color: #ffe9d4 !important;\n}\n/* 状态/计数：shelf .tab-count 的「无胶囊、小号 sans 字」 */\n.dw-page .dw nav.dw-bigtags button.dw-bigtag small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count {\n  flex: none;\n  margin-left: auto;\n  padding: 0 !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background: transparent !important;\n  color: #9a8582 !important;\n  font-family: var(--sk-sans) !important;\n  font-size: 10px !important;\n  line-height: 1.2 !important;\n  font-weight: 600 !important;\n  letter-spacing: .03em !important;\n  white-space: nowrap;\n}\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-count,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] small,\n.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed=\"true\"] .dw-bigtag-count {\n  color: rgba(255, 238, 224, .74) !important;\n  background: transparent !important;\n  border-color: transparent !important;\n}\n\n/* --------------------------------------------------------------------------\n   3. 左二级目录：shelf .index-col / .toc / .toc-item(.is-active) 的目录纸\n      - 整栏是一张暖纸卡（600px 以下仍走原横向折行，配色单独适配）\n      - 条目：无胶囊底、serif 15px、透明 hover；选中 = 淡玫纸 + 左侧 3px 酒红书脊\n      - 可能很多项/超长：5px #d8beb9 滚动条（同 shelf .toc）\n   -------------------------------------------------------------------------- */\n.dw-page .dw-settings-columns .dw-subnav {\n  scrollbar-width: thin !important;\n  scrollbar-color: #d8beb9 transparent !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n}\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar { width: 5px !important; height: 5px !important; }\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-thumb {\n  background: #d8beb9 !important;\n  border-radius: 99px !important;\n}\n.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }\n\n@media (min-width: 601px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    padding: 13px 8px 12px 10px !important;\n    gap: 4px !important;\n    border: 1px solid var(--sk-line) !important;\n    border-radius: 13px !important;\n    background-color: var(--sk-paper) !important;\n    background-image:\n      var(--sk-grain),\n      radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),\n      radial-gradient(360px 260px at 100% 0%, rgba(255, 253, 247, .7), transparent 72%),\n      linear-gradient(165deg, #fffcf6 0%, #faf3e8 55%, #f6ede1 100%) !important;\n    background-size: 180px 180px, 19px 19px, auto, auto !important;\n    background-repeat: repeat, repeat, no-repeat, no-repeat !important;\n    box-shadow:\n      0 16px 28px -20px rgba(89, 45, 48, .42),\n      0 3px 0 rgba(119, 72, 67, .05),\n      inset 0 0 0 1px rgba(255, 255, 255, .52),\n      inset 0 0 0 2px rgba(150, 95, 87, .05) !important;\n  }\n}\n\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n  position: relative;\n  flex: 0 0 auto;\n  gap: 7px;\n  min-height: 36px;\n  padding: 7px 8px 7px 9px;\n  border: 1px solid transparent;\n  border-radius: 9px;\n  background: transparent !important;\n  color: #48343d !important;\n  font-family: var(--sk-serif) !important;\n  font-size: 13.5px !important;\n  font-weight: 700 !important;\n  line-height: 1.3 !important;\n  letter-spacing: .03em !important;\n  box-shadow: none !important;\n  transition: background .16s, border-color .16s, box-shadow .16s, color .16s;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {\n  background: rgba(255, 251, 244, .88) !important;\n  border-color: rgba(171, 114, 119, .16) !important;\n  color: #5b3547 !important;\n  transform: none !important;\n  box-shadow: none !important;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:active { transform: none !important; }\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:focus-visible {\n  outline: 2px solid var(--sk-berry) !important;\n  outline-offset: 2px !important;\n}\n/* 选中：shelf .toc-item.is-active（淡玫纸渐变 + inset 酒红书脊 + 玫红字） */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"],\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] {\n  background: linear-gradient(98deg, rgba(249, 229, 221, .96) 0%, rgba(253, 243, 234, .82) 60%, rgba(255, 250, 243, .48) 100%) !important;\n  border-color: rgba(161, 86, 103, .24) !important;\n  color: #6d3348 !important;\n  transform: none !important;\n  box-shadow: inset 3px 0 0 #9c4e62, 0 4px 10px rgba(100, 57, 52, .08) !important;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:hover,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"]:hover,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"]:hover {\n  background: linear-gradient(98deg, rgba(249, 229, 221, 1) 0%, rgba(253, 243, 234, .9) 60%, rgba(255, 250, 243, .58) 100%) !important;\n  border-color: rgba(161, 86, 103, .32) !important;\n  color: #6d3348 !important;\n  box-shadow: inset 3px 0 0 #9c4e62, 0 4px 10px rgba(100, 57, 52, .1) !important;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:active,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"]:active { transform: none !important; }\n\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 22px;\n  height: 22px;\n  border: 0;\n  border-radius: 50%;\n  background: transparent !important;\n  color: var(--sk-berry) !important;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg { display: block; width: 15px; height: 15px; }\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-ic { color: var(--sk-berry-deep) !important; }\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-ic,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-ic,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-ic {\n  background: rgba(255, 250, 242, .62) !important;\n  color: #9c4e62 !important;\n  box-shadow: inset 0 0 0 1px rgba(161, 86, 103, .18);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot {\n  display: block;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  background: var(--sk-berry-soft) !important;\n  box-shadow: 0 0 0 2px rgba(181, 107, 124, .13) !important;\n  transition: background .16s, box-shadow .16s, transform .16s;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-dot {\n  background: var(--sk-berry) !important;\n  transform: scale(1.12);\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-dot,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-dot,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-dot {\n  background: #9c4e62 !important;\n  box-shadow: 0 0 0 2px rgba(156, 78, 98, .16) !important;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-label {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n/* 「当前」小标：shelf 目录里的日期/小注那样用无底的小字，不做胶囊 */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {\n  flex: none;\n  margin-left: auto;\n  padding: 0 1px !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background: transparent !important;\n  color: #a08d8e !important;\n  font-family: var(--sk-sans) !important;\n  font-size: 8.5px !important;\n  line-height: 1.2 !important;\n  font-weight: 600 !important;\n  letter-spacing: .08em !important;\n  white-space: nowrap;\n}\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-mark {\n  color: #a24e62 !important;\n  background: transparent !important;\n  border-color: transparent !important;\n}\n\n/* --------------------------------------------------------------------------\n   4. 右三级正文：保持 .dw-main > .dw-content 独立滚动；仅修滚动条与纸面空间\n   -------------------------------------------------------------------------- */\n.dw-page .dw-settings-columns .dw-main > .dw-content {\n  padding-top: 10px !important; /* 给纸卡顶部和纸胶带留 1–2px，不改变滚动归属 */\n  scrollbar-width: thin !important;\n  scrollbar-color: #d8beb9 transparent !important;\n}\n.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar { width: 5px !important; height: 5px !important; }\n.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-thumb {\n  background: #d8beb9 !important;\n  border-radius: 99px !important;\n}\n.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }\n\n/* 所有页内局部滚动条（人设/记录/QQ/档案…）统一成 shelf .diary-body / .toc 的 5px #d8beb9；\n   排除 .dw-cottage（全屏小屋/气泡，归房间，本皮肤不碰） */\n.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *) { scrollbar-color: #d8beb9 transparent !important; }\n.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar { width: 5px !important; height: 5px !important; }\n.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-track { background: transparent !important; }\n.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-thumb { background: #d8beb9 !important; border-radius: 99px !important; }\n.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }\n\n/* 右侧正文卡：shelf .sheet / .print / .ov-card 的暖纸底 + 细棕边 + 纸影 */\n.dw-page .dw-card:not(.dw-cottage *) {\n  border: 1px solid rgba(143, 95, 84, .24) !important;\n  border-radius: 11px !important;\n  background-color: #fcf8f0 !important;\n  background-image:\n    var(--sk-grain),\n    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),\n    radial-gradient(600px 240px at 12% 0%, rgba(255, 253, 248, .9), transparent 72%),\n    linear-gradient(160deg, #fdf9f1 0%, #faf3e8 55%, #f7efe4 100%) !important;\n  background-size: 180px 180px, 19px 19px, auto, auto !important;\n  background-repeat: repeat, repeat, no-repeat, no-repeat !important;\n  color: var(--sk-ink);\n  box-shadow:\n    0 1px 0 rgba(255, 255, 255, .55) inset,\n    0 10px 22px -16px rgba(100, 55, 52, .34),\n    0 2px 0 rgba(119, 72, 67, .05) !important;\n}\n/* 每张卡左上角：和纸胶带（shelf .print-tape / .art-info::before） */\n.dw-page .dw-card:not(.dw-cottage *)::before {\n  content: \"\" !important;\n  position: absolute !important;\n  left: 24px !important;\n  top: -9px !important;\n  width: 62px !important;\n  height: 18px !important;\n  background:\n    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 5px, transparent 5px 10px),\n    linear-gradient(90deg, rgba(206, 145, 128, .9), rgba(232, 190, 162, .84)) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  box-shadow: 0 3px 5px rgba(80, 45, 39, .17) !important;\n  clip-path: polygon(2% 6%, 9% 0, 92% 3%, 100% 10%, 97% 92%, 89% 100%, 7% 96%, 0 86%);\n  transform: rotate(-2.5deg) !important;\n  opacity: .95 !important;\n  pointer-events: none;\n  z-index: 4;\n}\n/* 卡片标题：shelf .art-title / .entry-title 的衬线酒红墨字 + ❖ 小饰 */\n.dw-page .dw-card h4:not(.dw-cottage *) {\n  color: var(--sk-title-soft) !important;\n  font-family: var(--sk-serif) !important;\n  font-weight: 700 !important;\n  letter-spacing: .12em !important;\n}\n.dw-page .dw-card h4:not(.dw-cottage *)::before {\n  content: \"❖\" !important;\n  width: auto !important;\n  height: auto !important;\n  background: none !important;\n  border-radius: 0 !important;\n  color: #b6737c !important;\n  font-family: var(--sk-serif) !important;\n  font-size: 10px !important;\n  font-weight: 400 !important;\n  line-height: 1 !important;\n}\n.dw-page .dw-card .dw-big { color: var(--sk-plum) !important; font-family: var(--sk-serif) !important; }\n.dw-page .dw-card .dw-welcome h3 { color: var(--sk-title-soft) !important; letter-spacing: .08em !important; }\n.dw-page .dw-card .dw-quote { border-left: 2px solid #b6737c !important; color: #5b3d48 !important; }\n.dw-page .dw-card .dw-steps li:before { color: var(--sk-berry) !important; border-color: #b6737c !important; }\n.dw-page .dw-card .dw-kv dt { color: var(--sk-ink-soft) !important; }\n.dw-page .dw-card .dw-muted { color: var(--sk-ink-soft) !important; }\n.dw-page .dw-card .dw-hint { color: var(--sk-ink-soft) !important; }\n\n/* 链接：shelf .rs-md a（#96552a 棕墨 + 下划线） */\n.dw-page .dw-content a:not(.dw-btn):not(.dw-cottage *) {\n  color: var(--sk-link) !important;\n  text-decoration: underline !important;\n  text-decoration-color: rgba(150, 85, 42, .42) !important;\n  text-decoration-thickness: 1px !important;\n  text-underline-offset: .18em !important;\n}\n.dw-page .dw-content a:not(.dw-btn):not(.dw-cottage *):hover {\n  color: #6f3c1f !important;\n  text-decoration-color: #6f3c1f !important;\n}\n\n/* 正文卡里的按钮：shelf .action / .rs-retry 的纸钮或深玫红实底胶囊 */\n.dw-page .dw .dw-btn:not(.dw-cottage *) {\n  border: 1px solid rgba(126, 68, 85, .28) !important;\n  border-radius: 999px !important;\n  background: #fffaf3 !important;\n  color: #7a4157 !important;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;\n  transition: background .18s, border-color .18s, color .18s, box-shadow .18s, transform .18s;\n}\n.dw-page .dw .dw-btn:not(.dw-cottage *):hover {\n  background: #fffdf8 !important;\n  border-color: rgba(126, 68, 85, .48) !important;\n  color: #6f3349 !important;\n  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;\n  transform: translateY(-1px);\n}\n.dw-page .dw .dw-btn.primary:not(.dw-cottage *) {\n  background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;\n  border-color: #743447 !important;\n  color: #fff8ee !important;\n  box-shadow: 0 5px 12px rgba(97, 39, 52, .22), inset 0 1px 0 rgba(255, 255, 255, .17) !important;\n}\n.dw-page .dw .dw-btn.primary:not(.dw-cottage *):hover {\n  background: linear-gradient(145deg, #b46177, #934a60) !important;\n  border-color: #743447 !important;\n  color: #fffdf7 !important;\n}\n.dw-page .dw .dw-btn:disabled:not(.dw-cottage *) {\n  opacity: .55 !important;\n  cursor: default !important;\n  box-shadow: none !important;\n  transform: none !important;\n}\n.dw-page .dw .dw-btn:focus-visible:not(.dw-cottage *) {\n  outline: 2px solid var(--sk-berry) !important;\n  outline-offset: 2px !important;\n}\n\n/* 输入框 / 下拉 / 文本域：shelf .search / .art-info 的浅纸底、1px 暖棕边、10px 圆角 */\n.dw-page .dw :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], input[type=\"time\"], input[type=\"date\"], select, textarea):not(.dw-world-select):not(.dw-cottage *) {\n  border: 1px solid #e4d1c5 !important;\n  border-radius: 9px !important;\n  background-color: #fffaf3 !important;\n  color: #45343b !important;\n  box-shadow: inset 0 1px 2px rgba(89, 58, 49, .045), 0 1px 0 rgba(255, 255, 255, .65) !important;\n  caret-color: var(--sk-berry);\n}\n.dw-page .dw :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], input[type=\"time\"], input[type=\"date\"], select, textarea):not(.dw-world-select):not(.dw-cottage *):hover {\n  border-color: #d3b9ab !important;\n}\n.dw-page .dw :is(input[type=\"text\"], input[type=\"number\"], input[type=\"password\"], input[type=\"datetime-local\"], input[type=\"time\"], input[type=\"date\"], select, textarea):not(.dw-world-select):not(.dw-cottage *):focus {\n  outline: none !important;\n  border-color: #b56b7c !important;\n  background-color: #fffcf6 !important;\n  box-shadow: 0 0 0 3px rgba(166, 95, 110, .14), inset 0 1px 2px rgba(89, 58, 49, .035) !important;\n}\n.dw-page .dw input:not(.dw-cottage *)::placeholder,\n.dw-page .dw textarea:not(.dw-cottage *)::placeholder { color: #b09b95 !important; }\n.dw-page .dw select option:not(.dw-cottage *) { background: #fcf7ed !important; color: var(--sk-ink) !important; }\n.dw-page .dw-content input[type=\"checkbox\"]:not(.dw-cottage *),\n.dw-page .dw-content input[type=\"radio\"]:not(.dw-cottage *) { accent-color: var(--sk-berry) !important; }\n\n/* 分段开关：shelf 选中页签的迷你版（纸底 + 深玫红实底） */\n.dw-page .dw-seg {\n  border: 1px solid #e3d0c4 !important;\n  border-radius: 9px !important;\n  background: rgba(255, 250, 242, .6) !important;\n  overflow: hidden;\n}\n.dw-page .dw-seg button {\n  border-left-color: #e8d7cb !important;\n  background: #fffaf3 !important;\n  color: #7a4157 !important;\n  transition: background .16s, color .16s;\n}\n.dw-page .dw-seg button:hover { background: #fff0e8 !important; color: #6f3349 !important; }\n.dw-page .dw-seg button.on {\n  background: linear-gradient(145deg, #a9596e, #79374d) !important;\n  color: #fff8ee !important;\n}\n.dw-page .dw-seg button:disabled { opacity: .5 !important; cursor: default !important; }\n\n/* 小标签 / 引用 / 预览 / 代码 / 日记 / 局部纸面 */\n.dw-page .dw-chip {\n  border-color: rgba(152, 77, 98, .28) !important;\n  background: #fffaf2 !important;\n  color: #8a4b57 !important;\n}\n.dw-page .dw-preview,\n.dw-page .dw-code {\n  border-color: #e3d0c4 !important;\n  border-radius: 9px !important;\n  background: #fffaf3 !important;\n  color: #4a353d !important;\n}\n.dw-page .dw-content pre.dw-diary,\n.dw-page .dw-content .dw-hit pre.dw-diary {\n  background: #fffaf3 !important;\n  border-color: rgba(168, 104, 109, .3) !important;\n  border-radius: 9px !important;\n  color: #4a353d !important;\n}\n.dw-page .dw-content .dw-bar {\n  background: linear-gradient(180deg, rgba(252, 247, 237, 0), rgba(250, 243, 232, .97) 45%) !important;\n  border-top-color: rgba(121, 74, 78, .26) !important;\n}\n.dw-page .dw-content[data-dw-tab=\"overview\"] .dw-card .dw-turns > .dw-setting {\n  background: #fbf5ea !important;\n  border-top-color: rgba(121, 74, 78, .22) !important;\n}\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > div:has(> form.dw-setting),\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-setting:has(> span.dw-muted) {\n  background: linear-gradient(165deg, #fffcf6, #f9f2e8) !important;\n  border-color: var(--sk-line) !important;\n  border-radius: 10px !important;\n  box-shadow: 0 2px 0 rgba(119, 72, 67, .05), 0 10px 16px -14px rgba(100, 55, 52, .34) !important;\n}\n.dw-page .dw-content[data-dw-tab=\"archive\"] > .dw-pane > .dw-card > .dw-hit {\n  background: rgba(255, 250, 242, .62) !important;\n  border-color: rgba(143, 95, 84, .22) !important;\n  border-radius: 9px !important;\n}\n.dw-page .dw-content[data-dw-tab=\"qq\"] > .dw-pane > .dw-card > h4 {\n  background: linear-gradient(180deg, #fdf9f1, #fbf4ea) !important;\n  border-radius: 10px 10px 0 0 !important;\n}\n.dw-page .dw-content[data-dw-tab=\"appearance\"] .dw-card > .dw-setting {\n  background: rgba(255, 250, 242, .62) !important;\n  border-color: rgba(168, 104, 109, .24) !important;\n  border-radius: 9px !important;\n}\n.dw-page .dw-newworld { border-top-color: rgba(121, 74, 78, .22) !important; }\n.dw-page .dw-turn { border-top-color: rgba(121, 74, 78, .16) !important; }\n.dw-page .dw-layer { border-bottom-color: rgba(121, 74, 78, .2) !important; }\n.dw-page .dw-layer label { color: #6f3348 !important; }\n.dw-page .dw-meter { background: rgba(143, 95, 84, .16) !important; }\n.dw-page .dw-meter i { background: linear-gradient(90deg, #984d62, #d596a0) !important; }\n\n/* VA-CfC 小图表：沿用粉版结构，配色换成 shelf 的 berry / 玫红 / 暖纸 */\n.dw-page .dw-va-voice-box {\n  background: rgba(248, 229, 220, .55) !important;\n  border-color: rgba(168, 104, 109, .28) !important;\n  border-radius: 9px !important;\n}\n.dw-page .dw-va-subhead,\n.dw-page .dw-va-hint,\n.dw-page .dw-va-legend { color: var(--sk-ink-soft) !important; }\n.dw-page .dw-va-plot .dw-va-frame { fill: rgba(248, 229, 220, .5) !important; stroke: rgba(168, 104, 109, .22) !important; }\n.dw-page .dw-va-zero { stroke: #b56b7c !important; stroke-opacity: .4 !important; }\n.dw-page .dw-va-series,\n.dw-page .dw-va-path { stroke: #984d62 !important; }\n.dw-page .dw-va-event { stroke: #fcf7ed !important; }\n.dw-page .dw-va-now-ring,\n.dw-page .dw-va-line-now-ring { stroke: #984d62 !important; }\n.dw-page .dw-va-line-now-label,\n.dw-page .dw-va-now-label { stroke: #fcf7ed !important; fill: #6d3348 !important; }\n.dw-page .dw-va-event:hover,\n.dw-page .dw-va-event:focus-visible { stroke: #6d3348 !important; }\n.dw-page .dw-va-mini-btn {\n  background: #fffaf3 !important;\n  border-color: #e4d1c5 !important;\n  color: #7a4157 !important;\n}\n.dw-page .dw-va-mini-btn:hover,\n.dw-page .dw-va-mini-btn:focus-visible { color: #6f3349 !important; border-color: #b56b7c !important; }\n\n/* 通用 focus-visible：只针对页面里的导航/正文交互件；房间组件 .dw-cottage 除外 */\n.dw-page .dw nav.dw-bigtags button:focus-visible,\n.dw-page .dw-settings-columns .dw-subnav button:focus-visible,\n.dw-page .dw-present-tools button:focus-visible {\n  outline: 2px solid var(--sk-berry) !important;\n  outline-offset: 2px !important;\n}\n\n/* --------------------------------------------------------------------------\n   5. 响应式：不动 600px 以下原有的「二级折到上方横排」骨架，只换成暖纸配色；\n      导航/二级在窄屏下可横滚，滚动条保持 5px #d8beb9。\n   -------------------------------------------------------------------------- */\n@media (max-width: 620px) {\n  .dw-page .dw nav.dw-bigtags { gap: 6px !important; padding: 10px 0 11px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag {\n    min-height: 46px;\n    padding: 7px 9px !important;\n    gap: 5px !important;\n  }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {\n    font-size: 13.5px !important;\n    letter-spacing: .08em !important;\n  }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 24px !important; height: 24px !important; }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 14px !important; height: 14px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag small,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count { font-size: 9px !important; }\n}\n\n@media (max-width: 600px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    gap: 6px !important;\n    padding: 8px 9px !important;\n    border: 1px solid var(--sk-line) !important;\n    border-radius: 13px !important;\n    background-color: var(--sk-paper) !important;\n    background-image:\n      var(--sk-grain),\n      radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),\n      linear-gradient(165deg, #fffcf6 0%, #faf3e8 55%, #f6ede1 100%) !important;\n    background-size: 180px 180px, 19px 19px, auto !important;\n    background-repeat: repeat, repeat, no-repeat !important;\n    box-shadow: 0 10px 22px -18px rgba(89, 45, 48, .4), inset 0 0 0 1px rgba(255, 255, 255, .5) !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    flex: 0 0 auto;\n    width: auto;\n    min-height: 34px;\n    gap: 6px !important;\n    padding: 6px 10px !important;\n    border: 1px solid #e3cfc4 !important;\n    border-radius: 10px !important;\n    background: linear-gradient(180deg, #fbf3ea, #f8ede3) !important;\n    color: #48363d !important;\n    box-shadow: 0 2px 0 rgba(119, 72, 67, .05) !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {\n    background: #fffaf3 !important;\n    border-color: rgba(166, 99, 111, .38) !important;\n    color: #4a303a !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"],\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] {\n    background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;\n    border-color: #743447 !important;\n    color: #fff9ef !important;\n    box-shadow: 0 5px 11px rgba(93, 41, 54, .24), inset 0 1px 0 rgba(255, 255, 255, .18) !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    width: 22px;\n    height: 22px;\n    background: #fffaf2 !important;\n    color: #8a4056 !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-ic,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-ic {\n    background: rgba(255, 246, 235, .16) !important;\n    color: #ffe9d4 !important;\n    box-shadow: none;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot {\n    background: #b56b7c !important;\n    box-shadow: 0 0 0 2px rgba(181, 107, 124, .13) !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-dot,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-dot {\n    background: #ffe9d4 !important;\n    box-shadow: 0 0 0 2px rgba(255, 233, 212, .2) !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark { color: #a08d8e !important; }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-mark {\n    color: rgba(255, 238, 224, .74) !important;\n  }\n}\n\n/* 减少动态：保留原有媒体查询，并关掉本皮肤引入的位移/过渡 */\n@media (prefers-reduced-motion: reduce) {\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item,\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot,\n  .dw-page .dw .dw-btn,\n  .dw-page .dw-ghost,\n  .dw-page .dw-power,\n  .dw-page .dw-present-tools button {\n    transition: none !important;\n    animation: none !important;\n  }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag:hover,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag.on,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag.on:hover,\n  .dw-page .dw-power:hover,\n  .dw-page .dw-ghost:hover,\n  .dw-page .dw .dw-btn:hover {\n    transform: none !important;\n  }\n}\n\n/* ==========================================================================\n   [LEAD FIX 18:16] 选中项长标签完整显示 + 720 高左列不出现第二条滚动条\n   1) 选中项带「当前」小标时，168px 栏内 label 仅 73px，7 字标签被省略；\n      选中态仍由淡玫纸 + 酒红书脊 + 玫红字 + 圆点表达，故选中时隐藏小标，\n      label 得到 100px，13 项里最长的「回顾后自动压缩」(97px) 可完整显示。\n   2) 1280×720 左列高 403px，而 13 个概览分项 ×40px 会把目录撑到 525px，\n      出现左列自己的竖滚动条；<=760px 高时收紧行高/间距，使 13 行一次\n      全部可见（392px），只有右侧正文独立滚动，符合“滚动条只在正文右侧”。\n   ========================================================================== */\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current=\"page\"] .dw-subnav-mark,\n.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected=\"true\"] .dw-subnav-mark {\n  display: none !important;\n}\n@media (min-width: 601px) and (max-height: 760px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    gap: 1px !important;\n    padding: 8px 8px 7px 10px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    min-height: 26px;\n    padding: 2px 8px 2px 9px;\n    line-height: 1.25 !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    width: 16px;\n    height: 16px;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {\n    width: 12px;\n    height: 12px;\n  }\n}"; document.head.appendChild(skinTag) } } catch (e) {}
+          // 2026-12-30 19:47 (H3 layout): left subnav 168->240 + fixed right paper frame. CSS only, appended after skin.
+          try { if (!document.getElementById('dsh-world-settings-layout')) { var layoutTag = document.createElement('style'); layoutTag.id = 'dsh-world-settings-layout'; layoutTag.textContent = "/* ==========================================================================\n   H3 layout pass · 2026-12-30 19:47\n   Only host-client layout/CSS. No tab groups / labels / sub-items / functions.\n   1) Left subnav: 168px -> 240px, 14px labels / roomier rows on tall screens;\n      graceful degradation 200px at ~800 and 180px compact column at 601-760;\n      <=600 keeps the existing horizontal subnav.\n   2) Right body: .dw-main is one fixed warm-paper frame (same slot/size/edge/\n      grain/shadow for every tab); .dw-content is transparent and scrolls inside;\n      .dw-card becomes a light slip on the paper (tape + titles kept).\n   ========================================================================== */\n\n/* ---------- 1. left subnav: 240px on desktop, roomy 38px rows at tall screens (lead tweak 20:09) ---------- */\n@media (min-width: 601px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    flex: 0 0 240px !important;\n    width: 240px !important;\n    min-width: 228px !important;\n    max-width: 248px !important;\n    padding: 14px 10px 13px 13px !important;\n    gap: 4px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    min-height: 38px !important;\n    padding: 7px 11px 7px 12px !important;\n    gap: 9px !important;\n    font-size: 14px !important;\n    line-height: 1.4 !important;\n    letter-spacing: .02em !important;\n    border-radius: 10px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    width: 22px !important;\n    height: 22px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {\n    width: 15px !important;\n    height: 15px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {\n    font-size: 10px !important;\n    letter-spacing: .05em !important;\n  }\n}\n\n/* ~800px: give the main area more room back (200px) */\n@media (min-width: 601px) and (max-width: 900px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    flex-basis: 200px !important;\n    width: 200px !important;\n    min-width: 194px !important;\n    max-width: 206px !important;\n  }\n}\n\n/* 601-760px: compact column, still comfortably readable */\n@media (min-width: 601px) and (max-width: 760px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    flex-basis: 180px !important;\n    width: 180px !important;\n    min-width: 176px !important;\n    max-width: 184px !important;\n    padding: 10px 8px 10px 10px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    padding-left: 10px !important;\n    padding-right: 10px !important;\n    gap: 7px !important;\n  }\n}\n\n/* Low viewport (<=820px high): 28px rows + 1px gap so 13 overview items all fit\n   in 1280x720; the 14th (conditional telemetry notice) scrolls with a friendly\n   5px subnav scrollbar. Labels stay 14px. After o-nav-regroup every group has\n   <=8 items, so all items fit in 720 without any subnav scrolling. */\n@media (min-width: 601px) and (max-height: 820px) {\n  .dw-page .dw-settings-columns .dw-subnav {\n    gap: 1px !important;\n    padding: 8px 8px 7px 11px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {\n    min-height: 28px !important;\n    padding: 4px 10px 4px 11px !important;\n    line-height: 1.32 !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {\n    width: 18px !important;\n    height: 18px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {\n    width: 13px !important;\n    height: 13px !important;\n  }\n  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {\n    font-size: 9px !important;\n  }\n}\n\n/* ---------- 2. fixed paper frame for the right body ---------- */\n.dw-page .dw-settings-columns .dw-main {\n  position: relative;\n  overflow: hidden;\n  box-sizing: border-box;\n  border: 1px solid rgba(141, 96, 85, .26) !important;\n  border-radius: 14px !important;\n  background-color: #fcf8f0 !important;\n  background-image:\n    var(--sk-grain),\n    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .06) 1px, transparent 1.3px),\n    radial-gradient(620px 300px at 12% -6%, rgba(255, 253, 248, .9), transparent 72%),\n    linear-gradient(165deg, #fdf9f1 0%, #faf3e8 55%, #f6eee2 100%) !important;\n  background-size: 180px 180px, 19px 19px, auto, auto !important;\n  background-repeat: repeat, repeat, no-repeat, no-repeat !important;\n  background-position: 0 0, 0 0, 0 0, 0 0 !important;\n  box-shadow:\n    inset 0 1px 0 rgba(255, 255, 255, .62),\n    inset 0 0 0 2px rgba(150, 95, 87, .035),\n    0 16px 30px -24px rgba(89, 45, 48, .45),\n    0 3px 0 rgba(119, 72, 67, .05) !important;\n}\n\n.dw-page .dw-settings-columns .dw-main > .dw-content {\n  background-color: transparent !important;\n  background-image: none !important;\n  border: 0 !important;\n  box-shadow: none !important;\n  border-radius: 0 !important;\n  padding: 16px 8px 24px 18px !important;\n  scrollbar-gutter: stable !important;\n  scrollbar-width: thin !important;\n  scrollbar-color: #d8beb9 transparent !important;\n}\n\n/* ---------- 3. light cards on the fixed paper (no card-in-card texture) ---------- */\n.dw-page .dw-settings-columns .dw-main > .dw-content .dw-card:not(.dw-cottage *) {\n  background-color: rgba(255, 252, 246, .62) !important;\n  background-image: none !important;\n  border: 1px solid rgba(143, 95, 84, .17) !important;\n  box-shadow:\n    inset 0 1px 0 rgba(255, 255, 255, .62),\n    0 1px 2px rgba(119, 72, 67, .04) !important;\n}\n\n/* ---------- 4. narrower variants: trim frame/content padding, keep the box ---------- */\n@media (min-width: 601px) and (max-width: 900px) {\n  .dw-page .dw-settings-columns .dw-main > .dw-content {\n    padding: 14px 6px 22px 14px !important;\n  }\n}\n\n@media (max-width: 600px) {\n  .dw-page .dw-settings-columns .dw-main {\n    border-radius: 13px !important;\n  }\n  .dw-page .dw-settings-columns .dw-main > .dw-content {\n    padding: 12px 5px 18px 12px !important;\n  }\n}\n\n\n/* PROBE-ONLY candidate for the 19:52 longer top labels (not applied to any source).\n   Goal: keep the five big tags from clipping on 601-790px windows, including 620 & 760.\n   Appended after the skin/layout CSS, so same specificity + later order wins. */\n\n/* 601-790: reuse the existing <=620 compact header sizing so the five new longer\n   labels (概览/人设/记忆与对话/连接/系统) fit continuously instead of only at <=620. */\n@media (min-width: 601px) and (max-width: 790px) {\n  .dw-page .dw nav.dw-bigtags { gap: 6px !important; padding: 10px 0 11px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag { min-height: 46px; padding: 7px 9px !important; gap: 5px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label { font-size: 13.5px !important; letter-spacing: .08em !important; }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 24px !important; height: 24px !important; }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 14px !important; height: 14px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag small,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count { font-size: 9px !important; }\n}\n\n/* <=660: one more step so 601-635 (where compact widths 584 > nav width) still fit. */\n@media (max-width: 660px) {\n  .dw-page .dw nav.dw-bigtags { gap: 4px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag { padding: 7px 7px !important; gap: 4px !important; }\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,\n  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 21px !important; height: 21px !important; }\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,\n  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label { letter-spacing: .03em !important; }\n}\n"; document.head.appendChild(layoutTag) } } catch (e) {}
+        }
+      } catch (e) {}
     }
 
     function Card(props) {
@@ -1555,50 +1853,68 @@ function worldConsole(react, worldId, createExtension) {
         h('div', { className: 'dw-muted' }, '为了改善插件体验与优化费用，开启后仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费（今日 ¥' + Number(tel.dailyYuan || 0).toFixed(2) + ' / 本月 ¥' + Number(tel.monthlyYuan || 0).toFixed(2) + '）、日/月总 Token 与是否含未知价格模型。绝不上传任何私人聊天记录、日记、人设、账号或 API Key。'),
         h(Status, { msg: msg }))
     }
-    function Overview(props) {
-      var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
+    /** 概览现有的各个卡片，按原来的自上而下顺序；左侧分项和右侧单卡共用这一份，空项不列出。 */
+    function overviewSections(snap, props) {
+      props = props || {}
+      var zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
       var hasMemoryToggle = Boolean(mem && typeof mem.enabled === 'boolean')
       var hasContinuity = typeof snap.continuityCompaction === 'boolean'
-      var hasHomeCard = Boolean(life || hasMemoryToggle || snap.workspace || typeof snap.compactAfterReview === 'boolean' || hasContinuity)
-      return h('div', { className: 'dw-pane' },
-        h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
-        h(UpdateNotice, { update: snap.update }),
-        welcome ? h(Card, null, h('div', { className: 'dw-welcome' },
-          h('h3', null, '我还没有住进来'),
-          h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
-          h('ol', { className: 'dw-steps' },
-            h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
-            h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
-            h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
-        life || hasHomeCard ? h('div', { className: 'dw-grid' },
-          life ? h(Card, { title: '此刻', delay: 0 },
-            h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
-            alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
-            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null) : null,
-          hasHomeCard ? h(Card, { title: '家', delay: 60 },
-            life ? KV([
-              ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
-              ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-            ]) : null,
-            hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
-            snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
-            typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
-            hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null) : null) : null,
-        h('div', { className: 'dw-grid' },
-          h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
-          h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
-          h(Memory, { mem: mem, onSaved: props.refresh }),
-          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }),
-          snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
-          ext && ext.overviewCards ? ext.overviewCards(snap, props) : null,
-          snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null))
+      var items = []
+      function add(key, label, node) { if (node) items.push({ key: key, label: label, node: node }) }
+      var tel = snap.telemetry
+      if (tel && tel.enabled && !tel.noticeDismissed && !tel.disabledByEnv && !tel.disabledByConfig) {
+        add('ov:telemetry-notice', '匿名统计提示', h(TelemetryNotice, { telemetry: tel, refresh: props.refresh }))
+      }
+      var upd = snap.update
+      if (upd && (upd.newer || upd.error)) add('ov:update', '版本更新', h(UpdateNotice, { update: upd }))
+      if (welcome) add('ov:welcome', '开始入住', h(Card, null, h('div', { className: 'dw-welcome' },
+        h('h3', null, '我还没有住进来'),
+        h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
+        h('ol', { className: 'dw-steps' },
+          h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
+          h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
+          h('li', null, '按「开始」建好我的房间和家，再叫醒我')))))
+      if (life) {
+        add('ov:now', '此刻', h(Card, { title: '此刻', delay: 0 },
+          h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
+          alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
+          alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null))
+        add('ov:home', '家', h(Card, { title: '家', delay: 60 }, KV([
+          ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
+          ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
+        ])))
+      }
+      add('ov:health', '健康', h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }))
+      add('ov:budget', '今日花费', h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }))
+      add('ov:memory', '记忆', h(Memory, { mem: mem, onSaved: props.refresh }))
+      // 家卡整合里的开关各自成项，左侧分组才能单独跳到它们；嵌入模式仍由组件保留。
+      if (hasMemoryToggle) add('ov:memory-switch', '记忆系统', h(Card, null, h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: true })))
+      var presetVisible = typeof snap.turnPrompt === 'string' || Boolean(snap.compactionPreset) || Boolean(mem && typeof mem.autoRecall === 'boolean') || Boolean(mem && Array.isArray(mem.recallTriggers) && mem.recallTriggers.length)
+      if (presetVisible) add('ov:preset', '会话预设', h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }))
+      if (typeof snap.compactAfterReview === 'boolean') add('ov:compact-after-review', '回顾后自动压缩', h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }))
+      if (hasContinuity) add('ov:continuity-compaction', '连续性压缩', h(Card, null, h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: true })))
+      if (snap.workspace) add('ov:workspace', '工作区权限', h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }))
+      if (snap.schedule) add('ov:schedule', '作息', h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }))
+      if (ext && typeof ext.overviewCards === 'function') {
+        var extraCards = ext.overviewCards(snap, props)
+        if (Array.isArray(extraCards)) extraCards.forEach(function (node, i) {
+          if (!node) return
+          var nodeProps = node.props || {}
+          var label = Object.prototype.hasOwnProperty.call(nodeProps, 'modules') ? '接入' : Object.prototype.hasOwnProperty.call(nodeProps, 'balcony') ? '阳台' : nodeProps.title || '扩展'
+          add('ov:ext:' + i, label, node)
+        })
+      }
+      if (snap.telemetry) add('ov:telemetry', '匿名使用统计', h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }))
+      return items
+    }
+    function Overview(props) {
+      return h('div', { className: 'dw-pane' }, overviewSections(props.snap, props).map(function (item) { return item.node }))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
       return h('div', { className: 'dw-pane' },
         h(Activity, { days: list(snap.activityDays), zone: zone, tick: props.tick }),
-        h(Diary, { tick: props.tick }),
         h(Card, { title: '压缩' }, compactions.length ? h('table', null, h('tbody', null, compactions.map(function (c, i) {
           return h('tr', { key: i }, h('td', { className: 'dw-muted' }, local(c.time, zone)), h('td', null, life && c.sessionId === life.homeSessionId ? '家' : String(c.sessionId || '').slice(-8)), h('td', { className: c.ok ? 'dw-ok' : 'dw-bad' }, c.ok ? '成功' : '失败：' + (c.error || '')), h('td', { className: 'dw-muted' }, c.shadowedTokens ? '缩掉约 ' + c.shadowedTokens + ' token' : ''))
         }))) : h('div', { className: 'dw-muted' }, '还没有压缩记录')))
@@ -1731,7 +2047,29 @@ function worldConsole(react, worldId, createExtension) {
           result && result.nextCursor ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { run(view || form, result.nextCursor) } }, '更多') : null))
     }
 
-    var CORE_TABS = [['overview', '概览'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['cfc', 'VA-CfC']]
+    // 设置只留配置与机器状态：档案（总归档查找）是只读阅读入口，与归档速查/认识同属阅读面，不再挂进设置；
+    // 相册（PhotoKeep 只读列表）同理，收藏/画册改由书架手账与画册入口阅读。组件与后端接口原样保留。
+    var CORE_TABS = [['overview', '概览'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['cfc', '心境']]
+    // 19:52 五组重排：概览 / 人设 / 记忆与对话 / 连接 / 系统。
+    // 分组只决定左侧分项如何归属；概览分段（ov:*）仍由 overviewSections 提供，右正文仍按原 tab id 渲染。
+    // 记录/渠道/VA-CfC 等旧组不再存在；未知扩展 tab 兜底进「系统」，不再生成「其它」。
+    var TAB_GROUPS = [
+      { id: 'overview', label: '概览', icon: 'book' },
+      { id: 'persona', label: '人设', icon: 'quill' },
+      { id: 'memory', label: '记忆与对话', icon: 'spark' },
+      { id: 'connect', label: '连接', icon: 'link' },
+      { id: 'system', label: '系统', icon: 'clock' },
+    ]
+    var BIG_ICON_PATHS = {
+      book: 'M4 5.5C7 4 9.5 4 12 6c2.5-2 5-2 8-.5V19c-3-1.5-5.5-1.5-8 .5-2.5-2-5-2-8-.5Z M12 6v13',
+      home: 'M3 11l9-8 9 8M5.5 9.5V21h13V9.5M9.5 21v-6h5v6',
+      quill: 'M20.5 3.5c-6 1-10.5 4.5-13 10.5l-2 5.5 5-2.5c5.5-2.8 8.5-6.5 10-13.5ZM4.5 19.5c2.5-3.5 5.5-6 9-8',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2',
+      frame: 'M3 5h18v14H3ZM3 16l5.5-5 4 3.5 3.5-3L21 16M8 9.2a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6Z',
+      link: 'M9.5 14.5l5-5M8 12l-2.5 2.5a3.2 3.2 0 0 0 4.5 4.5L12.5 16.5M16 12l2.5-2.5a3.2 3.2 0 0 0-4.5-4.5L11.5 7.5',
+      spark: 'M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
+      dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    }
     var ext = typeof createExtension === 'function' ? createExtension({
       react: react, h: h, useState: useState, useEffect: useEffect, useRef: useRef,
       worldId: worldId, prefix: prefix, worldsPath: worldsPath,
@@ -1744,6 +2082,8 @@ function worldConsole(react, worldId, createExtension) {
     function View(props) {
       var snap = props.snap, error = props.error
       var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
+      // 左列二级当前选中的具体分项（概览卡片 key 或旧 tab id）；选概览分项时 tab 固定为 overview。
+      var subState = useState(''), sub = subState[0], setSub = subState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var failState = useState(null), fail = failState[0], setFail = failState[1]
       var running = snap.running === true
@@ -1778,9 +2118,129 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setFail(null)
         post(running ? 'stop' : 'start').then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
       }
-      var visibleTabs = TABS.filter(function (t) { return t[0] !== 'cfc' || Boolean(snap && snap.cfc) })
-      var activeTab = tab === 'cfc' && !(snap && snap.cfc) ? 'overview' : tab
-      useEffect(function () { if (tab === 'cfc' && !(snap && snap.cfc)) setTab('overview') }, [tab, Boolean(snap && snap.cfc)])
+      // 设置页不给「小屋」入口（床 → 设置已在小屋）；旧 tab=room 或 cfc 不可用时一律回落概览。
+      var visibleTabs = TABS.filter(function (t) { return t[0] !== 'room' && (t[0] !== 'cfc' || Boolean(snap && snap.cfc)) })
+      var activeTab = tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc)) ? 'overview' : tab
+      useEffect(function () { if (tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc))) setTab('overview') }, [tab, Boolean(snap && snap.cfc)])
+      // 手账大标签 + 页内小切换：一级组固定为 19:52 的五组；每个旧页签/概览分段只归一个组，
+      // 只改分组与跳转，不改各页组件、数据与功能。
+      var groupLast = useRef({})
+      var tabLabels = {}
+      visibleTabs.forEach(function (t) { tabLabels[t[0]] = t[1] })
+      var overviewItems = overviewSections(snap, props)
+      var overviewByKey = {}
+      overviewItems.forEach(function (item) { overviewByKey[item.key] = item })
+      var CHANNEL_TABS = ['qq', 'wechat', 'telegram', 'phone', 'computer', 'inbox']
+      var OVERVIEW_KEYS = ['ov:telemetry-notice', 'ov:update', 'ov:welcome', 'ov:now', 'ov:home', 'ov:health', 'ov:budget', 'ov:telemetry']
+      var MEMORY_KEYS = ['ov:memory', 'ov:memory-switch', 'ov:preset', 'ov:compact-after-review', 'ov:continuity-compaction']
+      var SYSTEM_KEYS = ['ov:schedule', 'ov:workspace']
+      function knownTab(key) {
+        return key === 'overview' || key === 'appearance' || key === 'persona' || key === 'prompt' || key === 'records' || key === 'cfc' || CHANNEL_TABS.indexOf(key) !== -1
+      }
+      // 概览分段沿用自己的 key（ov:*），节点原样复用 overviewSections 的 node；外观/心境/渠道/页签按原 tab id。
+      function ovItem(key) {
+        var item = overviewByKey[key]
+        if (!item) return null
+        return { key: item.key, label: item.label, node: item.node, tab: 'overview' }
+      }
+      function tabItem(key, label) {
+        if (!Object.prototype.hasOwnProperty.call(tabLabels, key)) return null
+        return { key: key, label: label || tabLabels[key], tab: key }
+      }
+      // 每组左侧分项严格按 19:52 分类与顺序；空/不可用项不生成（如无 cfc 就没有「心境」）。
+      function itemsForGroup(g) {
+        if (!g) return []
+        var out = []
+        function add(item) { if (item) out.push(item) }
+        if (g.id === 'overview') {
+          OVERVIEW_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('appearance')) // 外观从 VA-CfC 移来，固定在概览最后
+          return out
+        }
+        if (g.id === 'persona') {
+          add(tabItem('persona')); add(tabItem('prompt')); return out
+        }
+        if (g.id === 'memory') {
+          MEMORY_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('cfc', '心境')) // 原 VA-CfC 页，标签只用「心境」，不再拿 VA-CfC 当副标题
+          return out
+        }
+        if (g.id === 'connect') {
+          // 概览的扩展卡（接入、阳台）随 overviewSections 的动态顺序，再接六路渠道。
+          overviewItems.forEach(function (item) { if (item.key.indexOf('ov:ext:') === 0) add({ key: item.key, label: item.label, node: item.node, tab: 'overview' }) })
+          CHANNEL_TABS.forEach(function (k) { add(tabItem(k)) })
+          return out
+        }
+        if (g.id === 'system') {
+          SYSTEM_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('records'))
+          // 未识别的扩展页签仍留入口（并进系统组），绝不落到「其它」。
+          visibleTabs.forEach(function (t) { if (!knownTab(t[0])) out.push({ key: t[0], label: t[1], tab: t[0] }) })
+          return out
+        }
+        return out
+      }
+      var groups = TAB_GROUPS.map(function (g) {
+        return { id: g.id, label: g.label, icon: g.icon, items: itemsForGroup(g) }
+      }).filter(function (g) { return g.items.length })
+      function selectItem(g, key) {
+        if (!g || !key) return
+        var items = g.items || itemsForGroup(g), picked = null
+        for (var i = 0; i < items.length; i++) { if (items[i].key === key) { picked = items[i]; break } }
+        if (!picked) return
+        groupLast.current[g.id] = key
+        setSub(key)
+        var nextTab = picked.tab || 'overview'
+        if (tab !== nextTab) setTab(nextTab)
+      }
+      function goGroup(g) {
+        if (!g) return
+        var items = g.items || itemsForGroup(g)
+        if (!items.length) return
+        var last = groupLast.current[g.id], next = ''
+        for (var i = 0; i < items.length; i++) { if (items[i].key === last) { next = last; break } }
+        if (!next) next = items[0].key
+        selectItem(g, next)
+      }
+      var activeGroup = null, activeItems = [], activeSub = '', activeItem = null, activeSection = null
+      // 先按已选二级 key 找它所属的一级组；找不到（旧状态/快照变化）再从 tab 回落。
+      for (var gi = 0; gi < groups.length; gi++) {
+        var giItems = groups[gi].items
+        for (var si = 0; si < giItems.length; si++) {
+          if (giItems[si].key === sub) { activeGroup = groups[gi]; activeItems = giItems; activeSub = sub; activeItem = giItems[si]; break }
+        }
+        if (activeGroup) break
+      }
+      if (!activeGroup) {
+        // 旧 tab 值（overview / appearance / cfc / qq …）或分组收起后的回落：先按组 id，再按叶子页签。
+        for (var gj = 0; gj < groups.length; gj++) {
+          if (groups[gj].id === activeTab) { activeGroup = groups[gj]; activeItems = groups[gj].items; break }
+        }
+        if (!activeGroup) {
+          for (var gk = 0; gk < groups.length && !activeGroup; gk++) {
+            for (var sk = 0; sk < groups[gk].items.length; sk++) {
+              var cand = groups[gk].items[sk]
+              if (cand.key === activeTab || cand.tab === activeTab) { activeGroup = groups[gk]; activeItems = groups[gk].items; break }
+            }
+          }
+        }
+      }
+      if (!activeGroup) { activeGroup = groups[0] || null; activeItems = activeGroup ? activeGroup.items : [] }
+      if (activeGroup) {
+        if (!activeSub) {
+          var lastKey = groupLast.current[activeGroup.id]
+          for (var ai = 0; ai < activeItems.length; ai++) { if (activeItems[ai].key === lastKey) { activeSub = lastKey; break } }
+          if (!activeSub) activeSub = activeItems.length ? activeItems[0].key : ''
+        }
+        groupLast.current[activeGroup.id] = activeSub
+        for (var aj = 0; aj < activeItems.length; aj++) { if (activeItems[aj].key === activeSub) { activeItem = activeItems[aj]; activeSection = activeItems[aj].node || null; break } }
+      }
+      // 右正文的调度键：ov:* 仍走 overview 分段容器，其余仍用原 tab id（appearance/cfc/qq/records/persona…）。
+      var renderTab = activeItem ? (activeItem.tab || 'overview') : activeTab
+      function groupMark(g) {
+        if (g.id === 'overview') return running ? '运行中' : '已停止'
+        return g.items.length + ' 项'
+      }
       return h('div', { className: 'dw' },
         h('header', { className: 'dw-head' + (running ? ' dw-on' : '') },
           h('div', { className: 'dw-title' },
@@ -1816,18 +2276,59 @@ function worldConsole(react, worldId, createExtension) {
               : '将从 profile 配置中移除「' + snap.worldId + '」，重启 DSH 后生效。磁盘上的归档、日记、「我」和认识页都会保留。'),
             h('button', { type: 'button', className: 'dw-btn danger', disabled: delBusy || running, onClick: removeCurrent }, delBusy ? '移除中…' : '确认移除'),
             h('button', { type: 'button', className: 'dw-btn', onClick: function () { setDeleting(false); setDelMsg('') } }, '取消')) : null),
-        h('nav', { className: 'dw-tabs' }, visibleTabs.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (activeTab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
-        activeTab === 'persona' || activeTab === 'prompt' ? h('div', { className: 'dw-pane' },
-          h(HomeApply, { snap: snap, refresh: props.refresh }),
-          activeTab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
-        activeTab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh }) : null,
-        activeTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
-        activeTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
-        activeTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
-        activeTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
-        ext && typeof ext.renderTab === 'function' ? ext.renderTab(activeTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null)
+        // 一级菜单：顶部横排粉色手账大标签（全部 group：图标 + 名称 + 状态/计数）。
+        h('nav', { className: 'dw-bigtags', 'aria-label': '控制台分区' }, groups.map(function (g) {
+          var on = Boolean(activeGroup && activeGroup.id === g.id)
+          return h('button', {
+            key: g.id, type: 'button',
+            className: 'dw-bigtag' + (on ? ' on' : ''),
+            'aria-pressed': on ? 'true' : 'false',
+            onClick: function () { goGroup(g) },
+          },
+            h('span', { className: 'dw-bigtag-ic', 'aria-hidden': 'true' },
+              h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                h('path', { d: BIG_ICON_PATHS[g.icon] || BIG_ICON_PATHS.dots }))),
+            h('b', null, g.label),
+            h('small', null, groupMark(g)))
+        })),
+        // 一级下面：二级菜单竖排在左（只列当前一级组的页签/分支），三级内容在右、独立滚动。
+        h('div', { className: 'dw-settings-columns' },
+          h('aside', { className: 'dw-subnav', 'aria-label': activeGroup.label + ' · 当前分组页签' },
+            activeItems.map(function (item) {
+              var on = activeSub === item.key
+              var onlyOne = activeItems.length === 1
+              return h('button', {
+                key: item.key, type: 'button',
+                className: 'dw-subnav-item' + (on ? ' on' : ''),
+                'aria-current': on ? 'page' : undefined,
+                onClick: function () { selectItem(activeGroup, item.key) },
+              },
+                h('span', { className: 'dw-subnav-ic', 'aria-hidden': 'true' },
+                  onlyOne
+                    ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                        h('path', { d: BIG_ICON_PATHS[activeGroup.icon] || BIG_ICON_PATHS.dots }))
+                    : h('i', { className: 'dw-subnav-dot' })),
+                h('span', { className: 'dw-subnav-label' }, item.label),
+                on
+                  ? h('small', { className: 'dw-subnav-mark' }, '当前')
+                  : (onlyOne ? h('small', { className: 'dw-subnav-mark' }, groupMark(activeGroup)) : null))
+            })),
+          h('section', { className: 'dw-main', 'aria-label': activeGroup.label + ' · 当前页面' },
+            // 原内容条件块整体收进 .dw-content：组件、props、判断逻辑原样不动；
+            // 只把调度键换成当前叶子项的 renderTab（ov:* → overview，其余原 tab id）。
+            h('div', { className: 'dw-content', 'data-dw-tab': renderTab, 'data-dw-sub': activeSub },
+              renderTab === 'persona' || renderTab === 'prompt' ? h('div', { className: 'dw-pane' },
+                h(HomeApply, { snap: snap, refresh: props.refresh }),
+                renderTab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
+              renderTab === 'overview' ? h('div', { className: 'dw-pane dw-overview-section', 'data-dw-overview': activeSub }, activeSection || h(Overview, { snap: snap, refresh: props.refresh })) : null,
+              renderTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
+              renderTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
+              renderTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
+              renderTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
+              ext && typeof ext.renderTab === 'function' ? ext.renderTab(renderTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null))
+        )
+      )
     }
-
     function Console(props) {
       var snapState = useState(null), snap = snapState[0], setSnap = snapState[1]
       var errorState = useState(null), error = errorState[0], setError = errorState[1]
@@ -1869,7 +2370,7 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard }
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard, TAB_GROUPS: TAB_GROUPS, overviewSections: overviewSections }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
@@ -1962,12 +2463,314 @@ function worldConsole(react, worldId, createExtension) {
           if (error) return h('p', { role: 'alert' }, '读取世界列表失败：' + error)
           if (!ids) return h('p', null, '读取中…')
           if (!selected) return h('p', null, '没有已加载的世界')
-          return h('div', null, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
+          return h('div', { className: 'dw-settings-root' }, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
         }
 
         function WorldPanel() {
-          return h('div', {
-            className: 'dw-page',
+          // 初始 present：小屋点床时 requestConsolePresent() 留下的请求（只消费一次）。
+          var presentState = react.useState(function () { return consumeConsolePresentRequest() })
+          var present = presentState[0]
+          var setPresent = presentState[1]
+
+          // present 的同步镜像：事件 / fullscreenchange 回调里不等下一次渲染就要读到最新值。
+          var presentRef = react.useRef(present)
+          // 本轮 present 的来源：'cottage' = 小屋点床（初始请求/事件）；'manual' = 控制台自己的「全屏」；null = 未展示。
+          // 来源决定是否显示「返回小屋」以及退出后回小屋还是留在控制台。
+          var originState = react.useState(present ? 'cottage' : null)
+          var origin = originState[0]
+          var setOrigin = originState[1]
+          var originRef = react.useRef(origin)
+          // 是否曾观测到「当前文档处于原生全屏」（含进入本面板 present 之前的旧全屏，例如小屋）。
+          var seenActiveRef = react.useRef(false)
+          // 本轮 present 开始时是否已有别的原生全屏在生效（小屋的全屏还没退完）。
+          // 这样的旧全屏退出时产生的 fullscreenchange 不能当成「我们被 Esc 退出」，否则会误撤 fixed 层。
+          var preexistingFullscreenRef = react.useRef(false)
+          // 本轮 present 是否真的确认进入过原生全屏（收到我们的 entry fullscreenchange 或请求成功）。
+          var nativeEverRef = react.useRef(false)
+          // 原生全屏请求在途标记：避免 onClick / 事件 / effect 重复申请。
+          var requestingRef = react.useRef(false)
+          // 原生全屏请求被拒 / 退出旧全屏途中失败时的有限重试（静默）。
+          var retryTimerRef = react.useRef(0)
+          var retryCountRef = react.useRef(0)
+          var disposedRef = react.useRef(false)
+
+          function clearRetry() {
+            if (retryTimerRef.current) {
+              try { clearTimeout(retryTimerRef.current) } catch (e) {}
+              retryTimerRef.current = 0
+            }
+          }
+
+          /** 记下来源（ref 给事件回调同步读，state 给工具条渲染）。 */
+          function rememberOrigin(next) {
+            originRef.current = next
+            setOrigin(next)
+          }
+
+          // 回小屋：优先调本文件暴露的 __dshWorldCottage.returnToCottage（切回会话主面板 + 重开 dialog）；
+          // 没有就派发 dsh-world:return-cottage，由模块级监听者（同样调 returnToCottage）处理。
+          function requestCottageReturn() {
+            try {
+              var api = (typeof window !== 'undefined') ? window.__dshWorldCottage : null
+              if (api && typeof api.returnToCottage === 'function') { api.returnToCottage(); return }
+            } catch (e) {}
+            try { window.dispatchEvent(new CustomEvent('dsh-world:return-cottage')) } catch (e) {}
+          }
+
+          // 返回会话：调本文件暴露的 __dshWorldCottage.returnToSession（清 pending → selectPanel(null) → 校验重试）；
+          // 没有就派发 dsh-world:return-session，由模块级监听者处理。
+          function requestSessionReturn() {
+            try {
+              var api = (typeof window !== 'undefined') ? window.__dshWorldCottage : null
+              if (api && typeof api.returnToSession === 'function') { api.returnToSession(); return }
+            } catch (e) {}
+            try { window.dispatchEvent(new CustomEvent('dsh-world:return-session')) } catch (e) {}
+          }
+
+          // 同步更新 present（state + ref），并清理/初始化本轮 present 的附属状态。
+          function applyPresent(next) {
+            if (next) {
+              if (!presentRef.current) {
+                preexistingFullscreenRef.current = !!(typeof document !== 'undefined' && (document.fullscreenElement || seenActiveRef.current))
+                nativeEverRef.current = false
+                requestingRef.current = false
+                retryCountRef.current = 0
+                clearRetry()
+              }
+              presentRef.current = true
+              setPresent(true)
+            } else {
+              presentRef.current = false
+              nativeEverRef.current = false
+              preexistingFullscreenRef.current = false
+              requestingRef.current = false
+              retryCountRef.current = 0
+              clearRetry()
+              setPresent(false)
+            }
+          }
+
+          // 只退出当前原生全屏；没有原生全屏时什么都不做（fixed 降级时无副作用）。
+          function exitNativeFullscreen() {
+            try {
+              if (typeof document === 'undefined' || !document.fullscreenElement) return
+              if (typeof document.exitFullscreen !== 'function') return
+              var result = document.exitFullscreen()
+              if (result && typeof result.catch === 'function') result.catch(function () {})
+            } catch (e) {}
+          }
+
+          // 原生全屏申请被拒/退出旧全屏途中失败时，有限次重试；成功后不再重试。
+          function scheduleNativeRetry() {
+            if (disposedRef.current || !presentRef.current) return
+            if (document.fullscreenElement) return
+            if (retryTimerRef.current || retryCountRef.current >= 3) return
+            retryCountRef.current += 1
+            try {
+              retryTimerRef.current = setTimeout(function () {
+                retryTimerRef.current = 0
+                if (disposedRef.current || !presentRef.current) return
+                requestNativeFullscreen()
+              }, 180)
+            } catch (e) {}
+          }
+
+          // 申请原生整窗全屏（documentElement → Electron 原生标题栏三键一起隐藏）。
+          // 必须尽量在用户手势的同一调用栈里调用；被拒/不支持一律静默（Promise catch）。
+          function requestNativeFullscreen() {
+            if (disposedRef.current) return
+            try {
+              if (typeof document === 'undefined' || !document.documentElement) return
+              // 已经在原生全屏（如小屋的全屏还没退完）或在途：不叠加申请；
+              // 等 fullscreenchange 到达后再决定是否重试（旧全屏退出时 onFullscreenChange 会重试）。
+              if (document.fullscreenElement) return
+              if (requestingRef.current) return
+              var root = document.documentElement
+              if (typeof root.requestFullscreen !== 'function') return
+              requestingRef.current = true
+              var result = root.requestFullscreen()
+              if (result && typeof result.then === 'function') {
+                result.then(function () {
+                  requestingRef.current = false
+                  if (disposedRef.current || !presentRef.current) {
+                    // 请求还在路上时面板已退出/卸载：别把页面留在原生全屏里。
+                    if (document.fullscreenElement) exitNativeFullscreen()
+                    return
+                  }
+                  if (document.fullscreenElement) {
+                    nativeEverRef.current = true
+                    preexistingFullscreenRef.current = false
+                  }
+                }, function () {
+                  // 被拒（无手势/策略不允许）或退出旧全屏途中失败：静默，稍后有限重试。
+                  requestingRef.current = false
+                  scheduleNativeRetry()
+                })
+              } else {
+                requestingRef.current = false
+              }
+            } catch (e) {
+              requestingRef.current = false
+              scheduleNativeRetry()
+            }
+          }
+
+          // 系统/浏览器自己结束了本轮原生全屏（没经过我们的 exitPresent，如系统 Esc 直接退了全屏）：
+          // 撤 fixed 层；如果来源是小屋，也同样回到小屋。
+          function finishExitFromSystem() {
+            var from = originRef.current
+            originRef.current = null
+            setOrigin(null)
+            applyPresent(false)
+            if (from === 'cottage') requestCottageReturn()
+          }
+
+          // 等原生全屏真正退出后再执行收尾回调（避免旧 fullscreenchange 误伤后续切换）；
+          // 事件不来时用 500ms 兜底。
+          function waitNativeFullscreenGone(callback) {
+            var done = false
+            var timer = 0
+            function go() {
+              if (done) return
+              done = true
+              try { document.removeEventListener('fullscreenchange', go) } catch (e) {}
+              if (timer) { try { clearTimeout(timer) } catch (e) {} }
+              if (disposedRef.current) return
+              try { callback() } catch (e) {}
+            }
+            try { document.addEventListener('fullscreenchange', go) } catch (e) { go(); return }
+            try { timer = setTimeout(go, 500) } catch (e) {}
+          }
+
+          // 退出展示：先同步撤 fixed 层，再退原生全屏（没有原生全屏时只撤 fixed 层）。
+          // target='session'：退出后切回会话主面板（不重开小屋、不留 pending）；
+          // target='cottage'：等原生全屏真正退出后再切回会话主面板并重开小屋（避免旧 fullscreenchange 误关刚开的 dialog）；
+          // target='console'：控制台自己的「全屏」，照旧只退出展示/全屏，留在控制台。
+          function exitPresentTo(target) {
+            var from = originRef.current
+            originRef.current = null
+            setOrigin(null)
+            applyPresent(false)
+            var hadNative = false
+            try { hadNative = !!(typeof document !== 'undefined' && document.fullscreenElement) } catch (e) {}
+            exitNativeFullscreen()
+            if (target === 'session') {
+              if (!hadNative) { requestSessionReturn(); return }
+              waitNativeFullscreenGone(requestSessionReturn)
+              return
+            }
+            if (from !== 'cottage') return
+            if (!hadNative) { requestCottageReturn(); return }
+            waitNativeFullscreenGone(requestCottageReturn)
+          }
+
+          // 既有入口（「返回小屋」/ Esc / 手动全屏退出）：小屋来源回小屋，其余留在控制台。
+          function exitPresent() {
+            exitPresentTo(originRef.current === 'cottage' ? 'cottage' : 'console')
+          }
+
+          // 「返回会话」入口：只回会话，不重开小屋。
+          function exitPresentToSession() {
+            exitPresentTo('session')
+          }
+
+          // 挂载期：监听原生全屏变化 + 小屋点床的 present 事件；卸载时退出仍属于本面板的原生全屏。
+          react.useEffect(function () {
+            disposedRef.current = false
+            seenActiveRef.current = !!document.fullscreenElement
+            if (presentRef.current && seenActiveRef.current) preexistingFullscreenRef.current = true
+
+            function onFullscreenChange() {
+              if (disposedRef.current) return
+              var el = document.fullscreenElement
+              if (el) {
+                // 原生全屏真的生效了：如果这次是本面板申请的（或已确认是本轮的全屏），
+                // 就记为本轮 native，fixed 层继续保留。
+                seenActiveRef.current = true
+                var ours = requestingRef.current || nativeEverRef.current
+                requestingRef.current = false
+                if (presentRef.current && ours) {
+                  nativeEverRef.current = true
+                  preexistingFullscreenRef.current = false
+                }
+                return
+              }
+              // 现在不在原生全屏里：先记下之前是否确认进过、再清掉。
+              seenActiveRef.current = false
+              var wasNative = nativeEverRef.current
+              nativeEverRef.current = false
+              requestingRef.current = false
+              if (!presentRef.current) return
+              if (wasNative) {
+                // 本轮自己的原生全屏被 Esc / 系统退出 → 按来源收尾（小屋来源回小屋）。
+                finishExitFromSystem()
+                return
+              }
+              if (preexistingFullscreenRef.current) {
+                // present 开始时已有的原生全屏（刚离开小屋、它还没退完）现在退出了：
+                // 这不是本面板的原生全屏退出，不能误撤 fixed 层；转而再申请一次原生全屏
+                // （此刻通常还在点床的用户手势有效期内）。
+                preexistingFullscreenRef.current = false
+                requestNativeFullscreen()
+                return
+              }
+              // present 为 true 但既没确认过原生全屏、也不是旧全屏退出：外部结束了原生全屏
+              // （或错过了 entry 事件），按来源收尾。
+              finishExitFromSystem()
+            }
+
+            function onPresent() {
+              // 消费掉请求标记，避免之后重新 mount 时又展示一次。
+              consumeConsolePresentRequest()
+              if (disposedRef.current) return
+              // 小屋点床 → 来源记为 cottage（覆盖之前可能是 manual 的来源）。
+              originRef.current = 'cottage'
+              setOrigin('cottage')
+              applyPresent(true)
+              // 与派发事件同一调用栈：小屋点床后仍处在用户手势有效期里，原生全屏成功率最高。
+              requestNativeFullscreen()
+            }
+
+            document.addEventListener('fullscreenchange', onFullscreenChange)
+            window.addEventListener('dsh-world:console-present', onPresent)
+            return function () {
+              disposedRef.current = true
+              document.removeEventListener('fullscreenchange', onFullscreenChange)
+              window.removeEventListener('dsh-world:console-present', onPresent)
+              clearRetry()
+              // 卸载时若面板仍拥有原生全屏，退出，避免把宿主留在全屏。
+              if (document.fullscreenElement && (presentRef.current || nativeEverRef.current)) exitNativeFullscreen()
+            }
+          }, [])
+
+          // present=true 期间：锁 html/body overflow、捕获 Esc、并在还没进原生全屏时补申请一次
+          // （含初次 present=true 的 mount；此时可能已没有用户手势，被拒就静默保留 fixed 层）。
+          react.useEffect(function () {
+            if (!present) return
+            var root = document.documentElement
+            var body = document.body
+            var prevRoot = root && root.style ? root.style.overflow : ''
+            var prevBody = body && body.style ? body.style.overflow : ''
+            if (root && root.style) root.style.overflow = 'hidden'
+            if (body && body.style) body.style.overflow = 'hidden'
+            function onKey(event) {
+              if (!event || (event.key !== 'Escape' && event.key !== 'Esc')) return
+              event.preventDefault()
+              event.stopPropagation()
+              if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+              exitPresent()
+            }
+            window.addEventListener('keydown', onKey, true)
+            if (!document.fullscreenElement && !nativeEverRef.current) requestNativeFullscreen()
+            return function () {
+              window.removeEventListener('keydown', onKey, true)
+              if (root && root.style) root.style.overflow = prevRoot
+              if (body && body.style) body.style.overflow = prevBody
+            }
+          }, [present])
+
+          var page = h('div', {
+            className: 'dw-page' + (present ? ' dw-present' : ''),
             style: {
               height: '100%',
               overflowY: 'auto',
@@ -1975,7 +2778,37 @@ function worldConsole(react, worldId, createExtension) {
               padding: '28px clamp(20px, 4vw, 48px) 48px',
               paddingInlineStart: 'max(clamp(20px, 4vw, 48px), var(--dsh-frame-leading-clearance, 0px))',
             },
-          }, h(WorldSettings))
+          },
+            h('div', { className: 'dw-present-tools' },
+              present
+                ? (origin === 'cottage'
+                    // 从床进来：并排「返回小屋」「返回会话」；都退出展示/原生全屏，但去向不同。
+                    ? [
+                        h('button', { key: 'return', type: 'button', className: 'dw-present-return', onClick: exitPresent, 'aria-label': '返回小屋', title: '返回小屋（Esc）' }, '返回小屋'),
+                        h('button', { key: 'return-session', type: 'button', className: 'dw-present-session', onClick: exitPresentToSession, 'aria-label': '返回会话', title: '返回会话（退出全屏）' }, '返回会话'),
+                      ]
+                    // 控制台自己手动全屏：保持原来的退出全屏 / × 两个键，退出后留在控制台。
+                    : [
+                        h('button', { key: 'exit', type: 'button', onClick: exitPresent, 'aria-label': '退出全屏控制台', title: '退出全屏（Esc）' }, '退出全屏'),
+                        h('button', { key: 'close', type: 'button', className: 'dw-present-x', onClick: exitPresent, 'aria-label': '退出全屏控制台', title: '关闭全屏展示（Esc）' }, '×'),
+                      ])
+                : h('button', {
+                    type: 'button',
+                    // 必须在点击的同一调用栈里直接申请原生全屏，保住用户手势；随后再切 present。
+                    // 来源记为 manual：退出后留在控制台，不回小屋。
+                    onClick: function () { rememberOrigin('manual'); applyPresent(true); requestNativeFullscreen() },
+                    'aria-label': '全屏展示世界控制台',
+                    title: '全屏展示（Esc 退出）',
+                  }, '全屏')),
+            h(WorldSettings))
+          if (present) {
+            // 直接挂到 body，避免主内容区的 transform/contain 影响 fixed 定位；退出时回到原插槽。
+            try {
+              var rd = require('react-dom')
+              if (rd && typeof rd.createPortal === 'function') return rd.createPortal(page, document.body)
+            } catch (e) {}
+          }
+          return page
         }
         function WorldPanelIcon(props) {
           var size = (props && props.size) || 18
