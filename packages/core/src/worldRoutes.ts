@@ -15,11 +15,12 @@ export interface SelectedWorldStore {
   set(worldId: string): void;
 }
 
-/** The worlds this profile has loaded, plus adding another or remembering the active selection on request. */
+/** The worlds this profile has loaded, plus adding/removing another or remembering the active selection on request. */
 export function worldListRoute(
   worlds: ReadonlyMap<string, readonly string[]>,
   add?: (worldId: string, companionName: string) => Promise<void>,
   selected?: SelectedWorldStore,
+  remove?: (worldId: string) => Promise<void>,
 ) {
   async function readWriteBody(req: IncomingMessage): Promise<Record<string, unknown> | undefined> {
     const written = req.headers[WRITE_HEADER] === '1' && String(req.headers['content-type'] ?? '').startsWith('application/json');
@@ -43,6 +44,15 @@ export function worldListRoute(
     selected!.set(worldId);
     sendJson(res, { status: 200, body: { ok: true, worldId } });
   }
+  async function removeOne(req: IncomingMessage, res: ServerResponse, ids: readonly string[]): Promise<void> {
+    const body = await readWriteBody(req);
+    const worldId = typeof body?.worldId === 'string' ? body.worldId.trim() : '';
+    if (!worldId || !validWorldId(worldId)) { sendJson(res, { status: 400, body: { error: '请填有效的世界名字' } }); return; }
+    if (!ids.includes(worldId)) { sendJson(res, { status: 404, body: { error: '未找到这个世界' } }); return; }
+    try { await remove!(worldId); }
+    catch (error) { sendJson(res, { status: 409, body: { error: errorText(error) } }); return; }
+    sendJson(res, { status: 200, body: { ok: true, worldId, restartRequired: true, dataPreserved: true } });
+  }
   return {
     kind: 'exact' as const, path: WORLDS_PATH,
     async handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -52,8 +62,9 @@ export function worldListRoute(
       }
       if (req.method === 'POST' && add) return addOne(req, res);
       if (req.method === 'PUT' && selected) return selectOne(req, res, ids);
+      if (req.method === 'DELETE' && remove) return removeOne(req, res, ids);
       if (req.method !== 'GET') {
-        const allow = ['GET', ...(add ? ['POST'] : []), ...(selected ? ['PUT'] : [])].join(', ');
+        const allow = ['GET', ...(add ? ['POST'] : []), ...(selected ? ['PUT'] : []), ...(remove ? ['DELETE'] : [])].join(', ');
         sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow } }); return;
       }
       const { searchParams } = new URL(req.url ?? WORLDS_PATH, 'http://localhost');

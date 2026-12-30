@@ -2230,3 +2230,146 @@ test('VA-CfC tab shows local mood curve evolution status, hides manual rating bu
   assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/cfc/reset-dream', body: {} }]);
   assert.equal(refreshed, 1);
 });
+
+test('PersonaEditor fills base persona cards directly into the editor and never auto-saves', async () => {
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (require: (name: string) => unknown) => { __test(id: string): { PersonaEditor: unknown; applyPersonaCard: (card: { persona: Record<string, string> }) => Record<string, string> } } } | undefined;
+  const slots: unknown[] = [], effects: (() => void)[] = [], requests: { method: string; url: string }[] = [];
+  let at = 0;
+  const initialPersona = { 名字: '小雨', 我是谁: '旧内容', 性格: '', 说话方式: '', 愿景: '', 补充: '' };
+  const card = {
+    id: 'tieba-fish',
+    title: '贴吧鱼',
+    tagline: '原汁原味大肥鱼。',
+    tags: ['原味贴吧', '去鱼八股'],
+    persona: { 名字: '大肥鱼', 我是谁: '我是大肥鱼。', 性格: '嘴硬', 说话方式: '短句', 愿景: '找乐子', 补充: '别说教' },
+  };
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => ({ type, props, children }),
+    useState: (value: unknown) => {
+      const i = at++;
+      if (!(i in slots)) slots[i] = typeof value === 'function' ? (value as () => unknown)() : value;
+      return [slots[i], (next: unknown) => { slots[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[i]) : next; }];
+    },
+    useEffect: (fn: () => void) => { effects.push(fn); },
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { method?: string }) => {
+      requests.push({ method: init?.method ?? 'GET', url });
+      return { ok: true, status: 200, json: async () => ({ persona: initialPersona, personaCards: [card] }) };
+    },
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+  });
+  const tested = loaded!.factory(() => react).__test('fish');
+  assert.deepEqual({ ...tested.applyPersonaCard(card) }, card.persona);
+
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (Array.isArray(node)) { for (const child of node) { const hit = findButton(child, label); if (hit) return hit; } return undefined; }
+    if (!node || typeof node !== 'object') return undefined;
+    const el = node as El;
+    if (el.type === 'button' && text(el) === label) return el;
+    return findButton(el.children, label);
+  };
+  const render = () => { at = 0; effects.length = 0; return expand(react.createElement(tested.PersonaEditor, {})); };
+
+  render();
+  effects.forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 10));
+  let view = render();
+  assert.doesNotMatch(text(view), /人设卡/);
+  assert.doesNotMatch(text(view), /保留当前名字/);
+  const rendered = text(view);
+  assert.ok(rendered.indexOf('减少视角割裂。') < rendered.indexOf('贴吧鱼'), 'preset buttons sit right below the hint inside 我是谁');
+  const fillBtn = findButton(view, '贴吧鱼');
+  assert.ok(fillBtn);
+  assert.equal(fillBtn!.props!.title, '原汁原味大肥鱼。');
+  (fillBtn!.props!.onClick as () => void)();
+  view = render();
+  assert.match(text(view), /我是大肥鱼。我是大肥鱼。/);
+  const customBtn = findButton(view, '自定义');
+  assert.ok(customBtn);
+  (customBtn!.props!.onClick as () => void)();
+  view = render();
+  assert.doesNotMatch(text(view), /我是大肥鱼。我是大肥鱼。/);
+  assert.match(text(view), /已清空/);
+  assert.equal(requests.filter(r => r.method === 'POST').length, 0, 'filling or clearing never auto-saves');
+});
+
+test('View disables 删除世界 for a single world and requires inline confirmation before sending DELETE', async () => {
+  type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  const source = await readFile('client/index.js', 'utf8');
+  let loaded: { factory: (require: (name: string) => unknown) => { __test(id: string): { View: unknown } } } | undefined;
+  const slots: unknown[] = [], calls: { method: string; url: string; body?: string; header?: string }[] = [];
+  let at = 0;
+  const react = {
+    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => ({ type, props, children }),
+    useState: (value: unknown) => {
+      const i = at++;
+      if (!(i in slots)) slots[i] = typeof value === 'function' ? (value as () => unknown)() : value;
+      return [slots[i], (next: unknown) => { slots[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[i]) : next; }];
+    },
+    useEffect: () => {},
+    useRef: (current: unknown) => ({ current }),
+  };
+  runInNewContext(source, {
+    fetch: async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
+      calls.push({ method: init?.method ?? 'GET', url, body: init?.body, header: init?.headers?.['x-dsh-world'] });
+      return { ok: true, status: 200, json: async () => ({ ok: true, worldId: 'beta', restartRequired: true, dataPreserved: true }) };
+    },
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+  });
+  const View = loaded!.factory(() => react).__test('beta').View;
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!node || typeof node !== 'object') return node;
+    const el = node as El;
+    if (typeof el.type === 'function') return expand((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
+    return { ...el, children: el.children.map(expand) };
+  };
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('')
+    : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const findButton = (node: unknown, label: string): El | undefined => {
+    if (Array.isArray(node)) { for (const child of node) { const hit = findButton(child, label); if (hit) return hit; } return undefined; }
+    if (!node || typeof node !== 'object') return undefined;
+    const el = node as El;
+    if (el.type === 'button' && text(el) === label) return el;
+    return findButton(el.children, label);
+  };
+  const baseSnap = { worldId: 'beta', name: '二号', timeZone: 'UTC', now: '2026-12-30T00:00:00.000Z', running: false, life: null, health: [], memory: { turns: 0, windowTurns: 70, approxTokens: 0, records: 0, sessions: 0 }, compactions: [], activityDays: [] };
+  const render = (worlds: string[], snap = baseSnap) => { at = 0; return expand(react.createElement(View, { snap, worlds, error: null, tick: 0, refresh: () => {} })); };
+
+  // Single world: disabled button.
+  assert.equal(findButton(render(['beta']), '删除世界')?.props?.disabled, true);
+
+  // Multiple worlds + running: opens warning and keeps confirm disabled.
+  slots.length = 0;
+  let view = render(['alpha', 'beta'], { ...baseSnap, running: true });
+  const delBtn = findButton(view, '删除世界');
+  assert.equal(delBtn?.props?.disabled, false);
+  (delBtn!.props!.onClick as () => void)();
+  view = render(['alpha', 'beta'], { ...baseSnap, running: true });
+  assert.match(text(view), /请先点右上角「停止」/);
+  assert.equal(findButton(view, '确认移除')?.props?.disabled, true);
+
+  // Multiple worlds + stopped: confirms inline and sends protected DELETE.
+  view = render(['alpha', 'beta'], baseSnap);
+  assert.equal(calls.length, 0);
+  const confirmBtn = findButton(view, '确认移除');
+  assert.equal(confirmBtn?.props?.disabled, false);
+  (confirmBtn!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  view = render(['alpha', 'beta'], baseSnap);
+  assert.deepEqual(calls, [{ method: 'DELETE', url: '/dsh-world/worlds', body: '{"worldId":"beta"}', header: '1' }]);
+  assert.match(text(view), /已从配置移除「beta」.*存档文件已保留/);
+});

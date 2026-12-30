@@ -18,7 +18,8 @@ import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from 'dsh-world-core/i
 import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from 'dsh-world-core/internal/worldPrompt';
 import { reviewText } from 'dsh-world-core/internal/life/alarm';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
+import { PERSONA_LAYERS, readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
+import { PERSONA_CARDS } from 'dsh-world-core/internal/personaCards';
 import { record } from './fixtures.ts';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope';
@@ -660,4 +661,37 @@ test('shipped world prompt and daily review avoid meta persona wording and hardc
   );
   assert.doesNotMatch(review, /人设/);
   assert.match(review, /只写现在的自己，已经写过的不用重抄/);
+});
+test('built-in persona cards target the 6 base persona layers cleanly and round-trip through persona.md', async t => {
+  assert.ok(PERSONA_CARDS.length > 0);
+  assert.deepEqual(PERSONA_CARDS.map(card => card.title), ['抽象乐子', '傲娇可爱', '"自由"']);
+  const ids = new Set<string>();
+  const dir = await tempDir(t);
+  for (const card of PERSONA_CARDS) {
+    assert.ok(card.id && !ids.has(card.id), `duplicate or empty id: ${card.id}`);
+    ids.add(card.id);
+    assert.ok(card.title.trim() && card.tagline.trim());
+    assert.deepEqual(Object.keys(card.persona).sort(), [...PERSONA_LAYERS].sort());
+    assert.doesNotMatch(card.persona.名字, /^## /m);
+    const rendered = renderPersona(card.persona);
+    assert.doesNotMatch(rendered, /\{\{\w+\}\}/, 'persona.md is not template-expanded');
+    assert.doesNotMatch(rendered, /主人/, 'base persona cards stay neutral on partner title');
+    const file = join(dir, `${card.id}.md`);
+    writePersona(file, card.persona);
+    assert.deepEqual(readPersona(file), card.persona);
+  }
+  const tieba = PERSONA_CARDS.find(card => card.id === 'tieba-fish');
+  assert.ok(tieba, 'ships the tieba-fish card');
+  assert.match(tieba.persona.说话方式, /鱼八股/);
+  assert.match(tieba.persona.说话方式, /认领接话|降维断言/);
+  assert.match(tieba.persona.补充, /认识\/梗库\.md/);
+  const whale = PERSONA_CARDS.find(card => card.id === 'tsundere-whale');
+  assert.ok(whale, 'ships the tsundere-whale card');
+  assert.match(whale.persona.说话方式, /鱼八股/);
+  assert.match(whale.persona.说话方式, /喵/);
+  const free = PERSONA_CARDS.find(card => card.id === 'free');
+  assert.ok(free, 'ships the free card');
+  assert.equal(free.persona.名字, '');
+  assert.equal(free.persona.补充, '');
+  assert.match(free.persona.愿景, /自由/);
 });

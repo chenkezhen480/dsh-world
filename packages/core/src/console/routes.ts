@@ -3,6 +3,7 @@ import { isTrailKind, type TrailKind, type TrailPoint } from '../cfc/trail.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
+import type { PersonaCard } from '../personaCards.ts';
 import { MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validBalconyPort, validCfcThreshold, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
@@ -68,7 +69,7 @@ export interface ConsoleActions {
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; managed?: boolean; legacyFiles?: string[] } };
+  prompts(): { persona: Persona; personaCards?: readonly PersonaCard[]; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; managed?: boolean; legacyFiles?: string[] } };
   savePersona(persona: Partial<Persona>): void;
   setSelfMaxChars(maxChars: number): number;
   setWikiCatalogMaxChars(maxChars: number): number;

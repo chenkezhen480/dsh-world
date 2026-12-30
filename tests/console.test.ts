@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { consoleSources, estimateTokens } from 'dsh-world-core/internal/console/snapshot';
 import { consoleRoute, handleConsole, type ConsoleActions, type ConsoleSources } from 'dsh-world-core/internal/console/routes';
 import { PERSONA_LAYERS, type Persona } from 'dsh-world-core/internal/persona';
+import { PERSONA_CARDS } from 'dsh-world-core/internal/personaCards';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +24,7 @@ function fakeActions() {
     start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
     applyHome: action => { calls.push(action); return undefined; },
     restoreCompactionPreset: async () => { calls.push('restore-compaction-preset'); },
-    prompts: () => ({ persona, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false, managed: true, legacyFiles: [] } }),
+    prompts: () => ({ persona, personaCards: PERSONA_CARDS, selfMaxChars: 5000, wikiCatalogMaxChars: 3000, worldPrompt: { text: 'T', custom: false, managed: true, legacyFiles: [] } }),
     setSelfMaxChars: maxChars => maxChars,
     setWikiCatalogMaxChars: maxChars => maxChars,
     savePersona: layers => { calls.push(`persona:${JSON.stringify(layers)}`); },
@@ -143,6 +144,7 @@ test('console reads are JSON views', async () => {
   assert.deepEqual(await get('/dsh-world/worlds/fish/console/diary?date=2026-10-23'), { status: 200, body: { date: '2026-10-23', text: '他去上班了。' } });
   assert.equal((await get('/dsh-world/worlds/fish/console/diary?date=../x')).status, 404);
   assert.equal(((await get('/dsh-world/worlds/fish/console/prompts')).body as { worldPrompt: { text: string } }).worldPrompt.text, 'T');
+  assert.ok(((await get('/dsh-world/worlds/fish/console/prompts')).body as { personaCards: { id: string }[] }).personaCards.some(c => c.id === 'tieba-fish'));
   for (const url of ['/dsh-world/worlds/fish/console/nope', '/dsh-world/worlds/fishX/console/snapshot', '/other']) assert.equal((await get(url)).status, 404, url);
 });
 

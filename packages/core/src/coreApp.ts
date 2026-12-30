@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -37,6 +37,7 @@ import { createRecallTriggers, DEFAULT_RECALL_TRIGGERS } from './memoryRecall.ts
 import { createNotes, NOTE_FILE, type Notes } from './notes.ts';
 import { readPackageManifest, type ProfileContext } from './packageInstall.ts';
 import { readPersona, renderPersona, writePersona, type Persona } from './persona.ts';
+import { PERSONA_CARDS } from './personaCards.ts';
 import type { WorldPromptAssemblies } from './promptSection.ts';
 import { createWorldRuntime, guardWorldContext } from './runtime.ts';
 import { capOwn, DEFAULT_SELF_MAX_CHARS, readSelfText, selfFileIn } from './self.ts';
@@ -51,7 +52,7 @@ import { createToolCatalog, type ToolCatalog } from './toolCatalog.ts';
 import type { WorldConfig } from './types.ts';
 import { DEFAULT_WIKI_CATALOG_MAX_CHARS, WIKI_FOLDER } from './wiki.ts';
 import { createWorkspacePermissions } from './workspacePermissions.ts';
-import { addWorldEntry } from './worldAdd.ts';
+import { addWorldEntry, removeWorldEntry } from './worldAdd.ts';
 import { DEFAULT_PARTNER_NAME, DEFAULT_TEMPLATE_FILE, worldNames, type WorldNames } from './worldPrompt.ts';
 import { validWorldId, worldListRoute, worldPath, type SelectedWorldStore } from './worldRoutes.ts';
 import { createWorldSwitch } from './worldSwitch.ts';
@@ -160,6 +161,7 @@ interface ProfileWorlds {
   rooms: Map<string, { path: string; authorize(session: Session): symbol | false | undefined }>;
   promptAssemblies: WorldPromptAssemblies;
   consoles: Map<string, readonly string[]>;
+  running?: Map<string, () => boolean>;
   profileEdits: Promise<void>;
   unregisterList?: () => void;
   cfcInstallers?: Map<string, CfcInstaller>;
@@ -845,6 +847,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       }).finally(sources.invalidate),
       prompts: () => ({
         persona: readPersona(personaFile),
+        personaCards: PERSONA_CARDS,
         selfMaxChars: power.selfMaxChars(),
         wikiCatalogMaxChars: power.wikiCatalogMaxChars(),
         worldPrompt: {
@@ -894,10 +897,21 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         get: () => { try { return existsSync(selectedFile) ? readFileSync(selectedFile, 'utf8').trim() || undefined : undefined; } catch { return undefined; } },
         set: id => { mkdirSync(dirname(selectedFile), { recursive: true }); durableWrite(selectedFile, `${id}\n`); },
       };
-      worlds.unregisterList ??= webServer.register(worldListRoute(worlds.consoles, addWorld, selected));
+      const removeWorld = (id: string) => worlds.profileEdits = worlds.profileEdits.then(() => {}, () => {}).then(() => {
+        if (worlds.consoles.size <= 1) throw new Error('至少保留一个世界，不能移除最后一个');
+        if (worlds.running?.get(id)?.()) throw new Error(`请先停止「${id}」再移除`);
+        const patchFile = (root.get('profileContext') as { patchPath?: string } | undefined)?.patchPath;
+        if (!patchFile) throw new Error('宿主没有给出配置文件的位置，请手动移除');
+        removeWorldEntry(patchFile, id, packageName);
+        if (selected.get() === id) rmSync(selectedFile, { force: true });
+      });
+      worlds.running ??= new Map();
+      worlds.unregisterList ??= webServer.register(worldListRoute(worlds.consoles, addWorld, selected, removeWorld));
       worlds.consoles.set(worldId, config.allowedHosts);
+      worlds.running.set(worldId, () => power.running());
       return () => {
         worlds.consoles.delete(worldId);
+        worlds.running?.delete(worldId);
         if (!worlds.consoles.size) { worlds.unregisterList?.(); delete worlds.unregisterList; }
       };
     }, 'dsh-world world list');

@@ -68,6 +68,15 @@ function worldConsole(react, worldId, createExtension) {
       if (p['补充']) parts.push(/^#\s/.test(p['补充']) ? p['补充'] : '# 补充\n' + p['补充'])
       return parts.filter(Boolean).join('\n\n')
     }
+    function applyPersonaCard(card) {
+      var next = {}
+      var cardPersona = (card && card.persona) || {}
+      LAYERS.forEach(function (layer) {
+        var key = layer.key
+        next[key] = typeof cardPersona[key] === 'string' ? cardPersona[key] : ''
+      })
+      return next
+    }
 
     var CSS = [
       '.dw{--ink:var(--dsw-alias-label-primary,#2a2620);--soft:var(--dsw-alias-label-tertiary,#8b8475);--gold:#c49a52;',
@@ -96,6 +105,8 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}',
       '.dw-ghost{font:500 12px/1.2 var(--serif);letter-spacing:.14em;white-space:nowrap;padding:8px 16px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--soft);transition:border-color .2s,color .2s}',
       '.dw-ghost:hover,.dw-ghost.on{border-color:var(--gold);color:var(--ink)}',
+      '.dw-ghost.dw-danger:hover,.dw-ghost.dw-danger.on{border-color:var(--warn);color:var(--warn)}',
+      '.dw-ghost:disabled{opacity:.45;cursor:default}',
       '.dw select.dw-world-select{appearance:base-select;min-width:104px;max-width:188px;font:500 12px/1.2 var(--serif);letter-spacing:.08em;padding:8px 14px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:color-mix(in srgb,currentColor 4%,transparent);color:var(--ink);transition:border-color .2s,background .2s,box-shadow .2s}',
       '.dw select.dw-world-select:hover,.dw select.dw-world-select:open{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}',
       '.dw select.dw-world-select:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--glow)}',
@@ -132,13 +143,15 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-layer{display:grid;grid-template-columns:96px 1fr;gap:4px 16px;padding:14px 0;border-bottom:1px dashed var(--line)}',
       '.dw-layer:last-child{border-bottom:0}.dw-layer label{font:600 14px var(--serif);letter-spacing:.1em;padding-top:6px}',
       '.dw-layer small{grid-column:2;color:var(--soft);font-size:11.5px}',
+      '.dw-pcard-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+      '.dw-btn.dw-pcard-btn{padding:3px 10px;font-size:12px;border-radius:6px}',
       '.dw textarea,.dw input[type=text]{width:100%;font:inherit;color:inherit;background:color-mix(in srgb,currentColor 2%,transparent);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;transition:border-color .2s,box-shadow .2s}',
       '.dw textarea:focus,.dw input[type=text]:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--glow)}',
       '.dw input.dw-name{font:600 18px var(--serif);letter-spacing:.06em}',
       '.dw-code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12px;line-height:1.6;min-height:340px}',
       '.dw-bar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 0 2px;background:linear-gradient(transparent,var(--dsw-alias-bg-base,transparent) 40%)}',
       '.dw-btn{flex-shrink:0;white-space:nowrap;font:inherit;cursor:pointer;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:6px 14px;transition:border-color .2s,background .2s}',
-      '.dw-btn:hover{border-color:var(--gold)}.dw-btn.primary{background:var(--gold);border-color:var(--gold);color:#fffaf0}.dw-btn:disabled{opacity:.45;cursor:default}',
+      '.dw-btn:hover{border-color:var(--gold)}.dw-btn.primary{background:var(--gold);border-color:var(--gold);color:#fffaf0}.dw-btn.danger{background:var(--warn);border-color:var(--warn);color:#fffaf0}.dw-btn:disabled{opacity:.45;cursor:default}',
       '.dw-preview{white-space:pre-wrap;font-family:var(--serif);font-size:12.5px;margin:0;max-height:260px;overflow:auto}',
       '.dw-chip{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--soft)}',
       '.dw table{width:100%;border-collapse:collapse}.dw td{padding:3px 6px;vertical-align:top;border-bottom:1px solid color-mix(in srgb,currentColor 6%,transparent)}',
@@ -331,18 +344,27 @@ function worldConsole(react, worldId, createExtension) {
             h('span', { className: 'dw-muted' }, '共 ' + page.total + ' 张 · 第 ' + (Math.floor(offset / 12) + 1) + ' 页'),
             h('button', { className: 'dw-btn', disabled: !page.hasMore, onClick: function () { setOffset(offset + 12); setOpen(null) } }, '下一页'))))
     }
-    /** 分层人设：每层一张卡，右边是她实际读到的样子。 */
+    /** 分层人设：每层一张卡，右边是她实际读到的样子；人设卡只填入基础人设编辑框，保存前不改磁盘。 */
     function PersonaEditor(props) {
       var state = useState(null), persona = state[0], setPersona = state[1]
       var savedState = useState(null), saved = savedState[0], setSaved = savedState[1]
+      var cardsState = useState([]), cards = cardsState[0], setCards = cardsState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       useEffect(function () {
-        api('prompts').then(function (b) { setPersona(b.persona); setSaved(b.persona) }, function (e) { setMsg('读取失败：' + (e.message || e)) })
+        api('prompts').then(function (b) { setPersona(b.persona); setSaved(b.persona); setCards(list(b.personaCards)) }, function (e) { setMsg('读取失败：' + (e.message || e)) })
       }, [])
       if (!persona) return h('div', { className: 'dw-muted' }, msg || '读取中…')
       var dirty = JSON.stringify(persona) !== JSON.stringify(saved)
       function set(key, value) { var next = Object.assign({}, persona); next[key] = value; setPersona(next); setMsg('') }
+      function fillCard(card) {
+        setPersona(applyPersonaCard(card))
+        setMsg('已填入「' + card.title + '」，点「保存人设」写入 persona.md。')
+      }
+      function clearPersona() {
+        setPersona(applyPersonaCard(null))
+        setMsg('已清空，点「保存人设」写入（全部留空会移除 persona.md）。')
+      }
       function save() {
         setBusy(true)
         post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。当前会话默认在下次压缩、久未开口变冷或新开会话时生效；想让家会话下轮立即生效，可点击上方的「仅应用已保存设置」。'); if (props.onSaved) props.onSaved() },
@@ -350,7 +372,14 @@ function worldConsole(react, worldId, createExtension) {
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' },
+          h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'),
+          h('div', { className: 'dw-pcard-row', role: 'group', 'aria-label': '人设预设' },
+            cards.map(function (card) {
+              return h('button', { key: card.id, type: 'button', className: 'dw-btn dw-pcard-btn', title: card.tagline || '', onClick: function () { fillCard(card) } }, card.title)
+            }),
+            h('button', { key: 'custom', type: 'button', className: 'dw-btn dw-pcard-btn', title: '清空全部人设字段，从空白开始自己写。', onClick: clearPersona }, '自定义')),
+          LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
             h('label', { htmlFor: common.id }, layer.key),
@@ -1650,6 +1679,9 @@ function worldConsole(react, worldId, createExtension) {
       var newNameState = useState(''), newName = newNameState[0], setNewName = newNameState[1]
       var addMsgState = useState(''), addMsg = addMsgState[0], setAddMsg = addMsgState[1]
       var addBusyState = useState(false), addBusy = addBusyState[0], setAddBusy = addBusyState[1]
+      var deletingState = useState(false), deleting = deletingState[0], setDeleting = deletingState[1]
+      var delMsgState = useState(''), delMsg = delMsgState[0], setDelMsg = delMsgState[1]
+      var delBusyState = useState(false), delBusy = delBusyState[0], setDelBusy = delBusyState[1]
       var worldOptions = list(props.worlds).length ? props.worlds : (snap.worldId ? [snap.worldId] : [])
       /** 新增的世界写进 profile 配置；宿主启动时才读配置，所以要重启 DSH 后才出现。 */
       function add() {
@@ -1659,6 +1691,13 @@ function worldConsole(react, worldId, createExtension) {
           setAddBusy(false); setNewId(''); setNewName('')
           setAddMsg('已添加「' + added.worldId + '」。重启 DSH 后在「新增世界」旁选它，再按「开始」。')
         }, function (e) { setAddBusy(false); setAddMsg('添加失败：' + (e.message || e)) })
+      }
+      function removeCurrent() {
+        setDelBusy(true); setDelMsg('')
+        removeWorld(snap.worldId).then(function (removed) {
+          setDelBusy(false)
+          setDelMsg('已从配置移除「' + removed.worldId + '」。重启 DSH 后生效（磁盘上的存档文件已保留）。')
+        }, function (e) { setDelBusy(false); setDelMsg('删除失败：' + (e.message || e)) })
       }
       function power() {
         if (running && !window.confirm('停止后，我不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
@@ -1688,14 +1727,21 @@ function worldConsole(react, worldId, createExtension) {
                 if (typeof props.onSelectWorld === 'function' && next && next !== snap.worldId) props.onSelectWorld(next)
               },
             }, worldOptions.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
-            h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setAddMsg('') } }, '＋ 新增世界'),
+            h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setDeleting(false); setAddMsg('') } }, '＋ 新增世界'),
+            h('button', { type: 'button', className: 'dw-ghost dw-danger' + (deleting ? ' on' : ''), disabled: worldOptions.length <= 1, title: worldOptions.length <= 1 ? '至少保留一个世界' : '从配置移除当前世界（保留存档文件）', onClick: function () { setDeleting(!deleting); setAdding(false); setDelMsg('') } }, '删除世界'),
             h('button', { className: 'dw-power' + (running ? ' stop' : ''), disabled: busy, onClick: power }, busy ? '……' : running ? '停止' : '开始')),
           adding ? h('div', { className: 'dw-newworld' },
             h('input', { type: 'text', 'aria-label': '世界的名字', placeholder: '世界的名字：字母、数字、- _', value: newId, onChange: function (e) { setNewId(e.target.value) } }),
             h('input', { type: 'text', 'aria-label': '我叫什么', placeholder: '我叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
             h('button', { className: 'dw-btn primary', disabled: addBusy, onClick: add }, addBusy ? '添加中…' : '添加'),
             h('button', { className: 'dw-btn', onClick: function () { setAdding(false); setAddMsg('') } }, '取消'),
-            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null),
+            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null,
+          deleting ? h('div', { className: 'dw-newworld', role: 'region', 'aria-label': '移除世界确认' },
+            h('div', { className: 'dw-hint' }, delMsg ? h(Status, { msg: delMsg }) : running
+              ? '「' + snap.worldId + '」正在运行，请先点右上角「停止」再移除。'
+              : '将从 profile 配置中移除「' + snap.worldId + '」，重启 DSH 后生效。磁盘上的归档、日记、「我」和认识页都会保留。'),
+            h('button', { type: 'button', className: 'dw-btn danger', disabled: delBusy || running, onClick: removeCurrent }, delBusy ? '移除中…' : '确认移除'),
+            h('button', { type: 'button', className: 'dw-btn', onClick: function () { setDeleting(false); setDelMsg('') } }, '取消')) : null),
         h('nav', { className: 'dw-tabs' }, visibleTabs.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (activeTab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
         activeTab === 'persona' || activeTab === 'prompt' ? h('div', { className: 'dw-pane' },
           h(HomeApply, { snap: snap, refresh: props.refresh }),
@@ -1749,7 +1795,7 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
@@ -1798,6 +1844,13 @@ function worldConsole(react, worldId, createExtension) {
   /** 往 profile 的配置里加一个世界；宿主启动时才读配置，所以要重启后才出现。 */
   async function addWorld(worldId, companionName) {
     var response = await fetch(worldsPath, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId, companionName: companionName }) })
+    var body = await response.json().catch(function () { return {} })
+    if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
+    return body
+  }
+  /** 从 profile 配置中移除一个新增的世界（保留存档文件）；重启后生效。 */
+  async function removeWorld(worldId) {
+    var response = await fetch(worldsPath, { method: 'DELETE', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId }) })
     var body = await response.json().catch(function () { return {} })
     if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
     return body
