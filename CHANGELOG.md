@@ -6,7 +6,7 @@
 
 - **新版小屋（`dsh-world-room@^0.2.0`）**：换成新版 3D 房间与庭院，并补齐手账四本真界面（日记 / 画册 / 笔记 / 其他）、书桌手机（主屏 + 空信箱）、八处热区与天气牌；画框打开画册、书架/页眉打开手账、电脑打开通用「保险箱，还没打开」占位层。
 - **小屋路由 CSP 跟随自包含页面**：`roomRoute` 的响应头补上 `script-src ... blob:` 与 `media-src ... blob:`（以及 `worker-src` / `connect-src` / `frame-src`）——新版 `index.html` 的 3D 模块包与内嵌角色片段都以 `blob:` URL 在页面内加载，缺少这两项时会被响应头 CSP 拦下（页面 meta CSP 已允许，响应头也必须允许）。
-- **去掉私人内容与旧演示**：不再随包带 `thumbs/`、`art-reasons.js`、旧 `shelf*.js`、归档速查和演示天气/个人数据；手账运行时读取所在世界自己的 `room/`（`shelf-index` / `shelf-text` / `shelf-audio`）。天气不默认任何城市，未设置地点显示「暂无天气」。
+- **去掉私人内容与旧演示**：不再随包带私人画册理由、缩略图、旧手账演示、归档速查和演示天气/个人数据；手账运行时读取所在世界自己的 `room/`（`shelf-index` / `shelf-text` / `shelf-audio`）。天气不默认任何城市，未设置地点显示「暂无天气」。
 - **许可分列**：代码 MIT；角色美术与改编素材 CC BY-NC-SA 4.0（非商业、署名、相同方式共享）；基础房间与 Three.js MIT；天气数据 Open-Meteo CC BY 4.0。详见 `packages/dsh-world-room/ART-LICENSE.md`、`CREDITS.md` 与 `credits/`。
 - **旧 `cottage.json` 兼容**：土地 `GENERATOR` 升到 2；启动时旧 `generator: 1` 存档保留 seed、锅/晾衣/菜圃/天气等与布局无关的状态，位置与院子改动重置到新布局，不再直接抛错卡死；损坏文件与更新版本的文件仍按原样保留并报错。
 
