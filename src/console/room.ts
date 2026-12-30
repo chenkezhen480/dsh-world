@@ -7,6 +7,7 @@ import { errorText } from 'dsh-world-core/internal/faults';
 import { knownHost, sendJson } from 'dsh-world-core/internal/http';
 import { meetsRange, peerRange, readPackageManifest } from 'dsh-world-core/internal/packageInstall';
 import { insideDir } from 'dsh-world-core/internal/worldScope';
+import { readShelfIndex } from './shelfIndex.ts';
 
 /**
  * Her cottage: a static page the console shows in a frame, one copy under each world's prefix. It only reads that
@@ -70,8 +71,24 @@ export function roomFile(root: string, prefix: string, pathname: string): string
   }
 }
 
-/** `room()` is the folder the page is served from; undefined while it is not installed. */
-export function roomRoute(worldPrefix: string, allowedHosts: readonly string[] = [], room: () => string | undefined = () => installedRoom()?.dir) {
+/** What the shelf index takes from the world's own configuration, never from the folder name or the machine. */
+export interface RoomShelfWorld {
+  worldId: string;
+  timeZone: string;
+}
+
+/**
+ * `room()` is the folder the page is served from; undefined while it is not installed. `worldRoom()` is the world's
+ * own `room` folder, read by the read-only shelf index together with the sibling `diary` folder. The index needs no
+ * installed room package and is empty when that folder has nothing yet.
+ */
+export function roomRoute(
+  worldPrefix: string,
+  allowedHosts: readonly string[] = [],
+  room: () => string | undefined = () => installedRoom()?.dir,
+  worldRoom: () => string | undefined = () => undefined,
+  shelfWorld?: RoomShelfWorld,
+) {
   const prefix = worldPrefix + '/room';
   return {
     kind: 'prefix' as const, path: prefix,
@@ -81,6 +98,18 @@ export function roomRoute(worldPrefix: string, allowedHosts: readonly string[] =
       const { pathname } = new URL(req.url ?? '/', 'http://localhost');
       // The page's relative addresses only work from inside the folder.
       if (pathname === prefix) { res.writeHead(308, { location: prefix + '/' }); res.end(); return; }
+      // The world's read-only hand-account index: file metadata only, same-origin GET only (checked above), no-store
+      // from sendJson. Missing content is a normal empty index, and this works without the room package installed.
+      if (pathname === prefix + '/shelf-index') {
+        if (!shelfWorld) { sendJson(res, { status: 503, body: { error: '手账索引缺少世界配置' } }); return; }
+        try {
+          const body = readShelfIndex(worldRoom(), { worldId: shelfWorld.worldId, timeZone: shelfWorld.timeZone });
+          sendJson(res, { status: 200, body, headers: { 'x-content-type-options': 'nosniff' } });
+        } catch {
+          sendJson(res, { status: 500, body: { error: '手账目录暂时读不出来' } });
+        }
+        return;
+      }
       let root: string | undefined;
       try { root = room(); } catch (error) { sendJson(res, { status: 500, body: { error: `小屋读不出来：${errorText(error)}` } }); return; }
       if (!root) { sendJson(res, { status: 404, body: { error: '小屋还没安装，请在控制台的「小屋」标签里安装' } }); return; }
