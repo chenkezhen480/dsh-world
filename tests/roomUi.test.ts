@@ -29,6 +29,15 @@ test('the album bridge now opens the handbook, phone and vault instead of the re
   assert.match(read('js/vault.js'), /保险箱，还没打开/);
   assert.match(read('js/panels.js'), /归档暂不可读/);
   assert.doesNotMatch(read('js/panels.js'), /2026-11|MONTH_FALLBACK|archive-quick\.js|\.\/archive/);
+  // Full-room overlays share the host chat relief class and close one another when switching.
+  for (const file of ['handbook-bridge.js', 'js/phone-shell.js', 'js/vault.js', 'js/panels.js']) {
+    assert.match(read(file), /roomshelf-parent-open/, `${file} hides the host chat bar while open`);
+  }
+  assert.match(read('handbook-bridge.js'), /dsh-handbook:close/);
+  assert.match(read('handbook-bridge.js'), /setParentRelief\(true\)/);
+  assert.match(read('handbook-bridge.js'), /setParentRelief\(false\)/);
+  assert.match(read('js/panels.js'), /closeOtherLayers\(\)/);
+  assert.match(read('js/panels.js'), /dsh-handbook:close/);
 });
 
 test('vault and handbook bridge load safely in Node and expose their small public API', async () => {
