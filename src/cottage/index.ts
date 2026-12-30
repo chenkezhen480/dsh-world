@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
 import { durableWrite } from 'dsh-world-core/internal/life/lifeStore';
-import { act, changeWeather, describe, describePlace, goTo, newCottage, news, parseCottage, cottageView, ACTION_NAMES, type Layout, type CottageState, type Weather } from './life.ts';
+import { act, changeWeather, describe, describePlace, goTo, newCottage, news, readCottage, cottageView, ACTION_NAMES, type Layout, type CottageState, type Weather } from './life.ts';
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
@@ -33,8 +33,15 @@ function toolNote(partner: string): string {
  */
 export function createCottageModule(deps: { worldDir: string; layout: Layout; timeZone: string; partner(): string; isHome(sessionId: string): boolean; now?(): number }) {
   const file = join(deps.worldDir, 'cottage.json'), now = deps.now ?? Date.now;
-  let state: CottageState = existsSync(file) ? parseCottage(JSON.parse(readFileSync(file, 'utf8')), deps.layout) : save(newCottage(randomInt(1, 2 ** 31), deps.layout, now()));
-  if (state.generator !== deps.layout.GENERATOR) throw new Error(`她的院子是第 ${state.generator} 版的规则长出来的，装着的小屋包是第 ${deps.layout.GENERATOR} 版`);
+  let state: CottageState;
+  if (existsSync(file)) {
+    // A broken/current file is refused (and left as it was); a generator-1 file is migrated in place:
+    // seed and layout-independent life are kept, while the old place and yard changes are dropped.
+    const stored = readCottage(JSON.parse(readFileSync(file, 'utf8')), deps.layout, now());
+    state = stored.migrated ? save(stored.state) : stored.state;
+  } else {
+    state = save(newCottage(randomInt(1, 2 ** 31), deps.layout, now()));
+  }
 
   function save(next: CottageState): CottageState {
     durableWrite(file, `${JSON.stringify(next, null, 2)}\n`);

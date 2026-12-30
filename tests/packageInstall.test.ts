@@ -23,7 +23,7 @@ test('package availability needs no package operation, while a missing package i
   const [a, b] = await Promise.all([pkg.ensure(), pkg.ensure()]);
   assert.equal(a, true); assert.equal(b, true); assert.equal(calls, 2); assert.equal(pkg.needsRestart(), true);
   assert.deepEqual(args[0], ['--version']);
-  assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
+  assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.2.0']);
   assert.ok(args[1]!.includes('--ignore-scripts')); assert.ok(args[1]!.includes('--config.engine-strict=true'));
 });
 test('a retry waits for the pending install even if pnpm has already linked a ready-looking package', async t => {
@@ -95,10 +95,10 @@ for (const kind of ['new install', 'existing directory', 'existing link', 'missi
     runProfilePnpm: async (_profile, args) => {
       if (args[0] === '--version') return { exitCode: 0, output: '10' };
       attempts++;
-      await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '0.1.0' } }));
+      await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '^0.2.0' } }));
       await writeFile(lock, 'changed-lock');
       await mkdir(room, { recursive: true });
-      await writeFile(versionFile, '{"version":"0.1.0"}');
+      await writeFile(versionFile, '{"version":"0.2.0"}');
       if (attempts === 1 && kind === 'missing page after pnpm success') return { exitCode: 0, output: '' };
       await writeFile(page, 'new room');
       return attempts === 1 ? { exitCode: 1, output: 'pnpm failed after updating node_modules' } : { exitCode: 0, output: '' };
@@ -115,7 +115,7 @@ for (const kind of ['new install', 'existing directory', 'existing link', 'missi
   if (kind === 'existing link') assert.ok(await readlink(room));
   assert.equal(await installer().ensure(), true, 'a fresh installer retries after the failure');
   assert.equal(attempts, 2);
-  assert.equal(status().version, '0.1.0');
+  assert.equal(status().version, '0.2.0');
   assert.equal(await readFile(page, 'utf8'), 'new room');
   if (kind === 'existing link') assert.equal(await readFile(join(linked, 'index.html'), 'utf8'), 'original room', 'the link target is untouched');
 });
@@ -157,7 +157,7 @@ test('the room page installs the same way, at the version range dsh-world asks f
   const host: HostInstaller = { withFileLock: async (_path, work) => work(), writeFileAtomic: async () => {}, runProfilePnpm: async (_profile, values) => { args.push(values); if (values[0] === 'add') available = true; return { exitCode: 0, output: '' }; } };
   const room = createPackageInstaller({ ...PKG, available: () => available, profile: () => ({ dir: root, name: 'test', packageManager: { command: 'host-node' } }), loadHost: async () => host, signal: new AbortController().signal });
   assert.equal(await room.ensure(), true);
-  assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.1.0']);
+  assert.deepEqual(args[1]!.slice(0, 2), ['add', 'dsh-world-room@^0.2.0']);
   const missing = createPackageInstaller({ ...PKG, available: () => false, profile: () => undefined, loadHost: async () => host, signal: new AbortController().signal });
   await assert.rejects(missing.ensure(), /请手动安装小屋（dsh-world-room）/, 'no space before a Chinese label');
   assert.throws(() => createPackageInstaller({ name: 'left-pad', label: 'x', peers: worldPeers, available: () => true, profile: () => undefined, signal: new AbortController().signal }), /not a peer dependency/);
@@ -178,7 +178,7 @@ for (const kind of ['complete', 'wrong version', 'missing manifest', 'missing lo
   const original = '{"private":true}';
   await writeFile(file, original);
   await writeFile(lock, 'original-lock');
-  const version = kind === 'wrong version' ? '0.0.9' : '0.1.0';
+  const version = kind === 'wrong version' ? '0.0.9' : '0.2.0';
   const host: HostInstaller = {
     withFileLock: async (_path, work) => work(), writeFileAtomic: async (path, bytes) => { await writeFile(path, bytes); },
     runProfilePnpm: async (_profile, args) => {
@@ -186,8 +186,8 @@ for (const kind of ['complete', 'wrong version', 'missing manifest', 'missing lo
       await mkdir(room, { recursive: true });
       await writeFile(join(room, 'package.json'), JSON.stringify({ name: PKG.name, version }));
       if (kind !== 'missing feature') await writeFile(join(room, 'index.html'), 'room');
-      if (kind !== 'missing manifest') await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '^0.1.0' } }));
-      if (kind !== 'missing lock registration') await writeFile(lock, `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      ${PKG.name}:\n        specifier: ^0.1.0\n        version: ${version}\npackages:\n  ${PKG.name}@${version}: {}\n` + (kind === 'missing snapshot' ? '' : `snapshots:\n  ${PKG.name}@${version}: {}\n`));
+      if (kind !== 'missing manifest') await writeFile(file, JSON.stringify({ dependencies: { [PKG.name]: '^0.2.0' } }));
+      if (kind !== 'missing lock registration') await writeFile(lock, `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      ${PKG.name}:\n        specifier: ^0.2.0\n        version: ${version}\npackages:\n  ${PKG.name}@${version}: {}\n` + (kind === 'missing snapshot' ? '' : `snapshots:\n  ${PKG.name}@${version}: {}\n`));
       return { exitCode: 1, output: kind === 'other error' ? 'ERR_PNPM_FETCH' : 'ERR_PNPM_IGNORED_BUILDS', timedOut: kind === 'timeout', incompatible: kind === 'incompatible' ? ['node'] : [] };
     },
   };
@@ -210,11 +210,11 @@ test('uninstall removes an installed room package from profile via pnpm remove, 
   const root = await mkdtemp(join(tmpdir(), 'dsh-pkg-uninstall-')); t.after(() => rm(root, { recursive: true, force: true }));
   const file = join(root, 'package.json'), lock = join(root, 'pnpm-lock.yaml');
   const room = join(root, 'node_modules', PKG.name);
-  const original = JSON.stringify({ dependencies: { 'dsh-world': '0.8.11', [PKG.name]: '^0.1.0' } });
+  const original = JSON.stringify({ dependencies: { 'dsh-world': '0.8.11', [PKG.name]: '^0.2.0' } });
   await writeFile(file, original);
   await writeFile(lock, 'lock-with-room');
   await mkdir(room, { recursive: true });
-  await writeFile(join(room, 'package.json'), '{"version":"0.1.0"}');
+  await writeFile(join(room, 'package.json'), '{"version":"0.2.0"}');
   await writeFile(join(room, 'index.html'), 'room');
 
   let failRemove = true;
@@ -257,7 +257,7 @@ test('uninstall removes an installed room package from profile via pnpm remove, 
   // Manual node_modules entry without package.json dependency is removed cleanly without invoking pnpm remove.
   const callsBefore = args.length;
   await mkdir(room, { recursive: true });
-  await writeFile(join(room, 'package.json'), '{"version":"0.1.0"}');
+  await writeFile(join(room, 'package.json'), '{"version":"0.2.0"}');
   await writeFile(join(room, 'index.html'), 'room');
   assert.equal(await pkg.uninstall(), true);
   assert.equal(status().installed, false);

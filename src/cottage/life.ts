@@ -83,6 +83,46 @@ export function parseCottage(raw: unknown, layout: Layout): CottageState {
   return value as CottageState;
 }
 
+/** The layout generation this module refuses to read: only generator 1 has a defined migration. */
+const LEGACY_LAYOUT_GENERATOR = 1;
+
+/**
+ * A stored cottage.json read for the current layout.
+ *
+ * - Same generator: `parseCottage` stays strict; a broken or hand-edited file is refused and left alone.
+ * - The previous layout (generator 1): furniture and the yard bed moved, so its place and chunk changes
+ *   cannot be carried over. Keep the seed and everything that does not depend on the layout (a pot, the
+ *   laundry, the crop, the weather), put her back in the middle of the room at `now`, drop `changes`,
+ *   and start the same seed on the new layout. A generator this code does not know is an error, not
+ *   something to guess at.
+ */
+export function readCottage(raw: unknown, layout: Layout, now: number): { state: CottageState; migrated: boolean } {
+  const value = raw as Partial<CottageState> | null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('不是一个对象');
+  if (!Number.isSafeInteger(value.seed) || !Number.isSafeInteger(value.generator)) throw new Error('seed 和 generator 要是整数');
+  if (value.generator === layout.GENERATOR) return { state: parseCottage(raw, layout), migrated: false };
+  if (value.generator !== LEGACY_LAYOUT_GENERATOR) {
+    throw new Error(`她的院子是第 ${value.generator} 版的规则长出来的，装着的小屋包是第 ${layout.GENERATOR} 版；请更新小屋包或换回匹配的版本`);
+  }
+
+  const state = newCottage(value.seed as number, layout, now);
+  const time = (text: unknown): text is string => typeof text === 'string' && !Number.isNaN(at(text));
+  if (value.pot && typeof value.pot.dish === 'string' && time(value.pot.readyAt)) {
+    state.pot = { dish: value.pot.dish, readyAt: value.pot.readyAt };
+  }
+  if (value.laundry && typeof value.laundry === 'object' && (value.laundry.dryAt === undefined || time(value.laundry.dryAt))) {
+    state.laundry = value.laundry.dryAt === undefined ? {} : { dryAt: value.laundry.dryAt };
+  }
+  if (value.weather && isWeather(value.weather.kind) && time(value.weather.since)) {
+    state.weather = { kind: value.weather.kind, since: value.weather.since };
+  }
+  const crop = value.crop;
+  if (crop && typeof crop.name === 'string' && time(crop.sownAt) && time(crop.wateredUntil) && time(crop.countedAt) && typeof crop.growth === 'number' && Number.isFinite(crop.growth)) {
+    state.crop = { name: crop.name, sownAt: crop.sownAt, wateredUntil: crop.wateredUntil, growth: crop.growth, countedAt: crop.countedAt };
+  }
+  return { state, migrated: true };
+}
+
 const raining = (state: CottageState) => state.weather?.kind === 'rain';
 
 /**

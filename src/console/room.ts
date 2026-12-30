@@ -21,8 +21,13 @@ import { handleShelfAudio, handleShelfText } from './shelfContent.ts';
 const worldPackage = readPackageManifest(new URL('../../package.json', import.meta.url));
 export const ROOM_PACKAGE = 'dsh-world-room';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webm': 'video/webm' };
-/** Its own scripts, pictures and clips, and the snapshot only; framed by the console alone. The import map and the page styles are inline. */
-const POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'self'";
+/**
+ * Its own scripts, pictures and clips, and the snapshot only; framed by the console alone. The room page is one
+ * self-contained document: it builds its 3D module bundle and its embedded clips as blob: URLs at runtime (see the
+ * page's own meta CSP), so script-src and media-src must allow blob: here as well - a header CSP and the meta CSP
+ * both apply and the stricter one wins. The handbook iframe, weather and snapshots all stay same-origin.
+ */
+const POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'";
 
 /**
  * The installed room package, or undefined while there is none: in the profile, where the console's install puts it,

@@ -3,7 +3,8 @@
 // Coordinates as in kit.js: x east, y north (toward the back wall), z up; 1 unit = her height. The house floor is at 0.
 
 /** A world keeps the version it was made with: new rules must never move an old world's hills or trees. */
-export const GENERATOR = 1;
+// 2: the room was redrawn (new furniture layout, yard bed moved east); old cottage.json is migrated by dsh-world.
+export const GENERATOR = 2;
 export const CHUNK = 16;
 /** Level of the yard; the house stands on its plinth just above it. */
 export const GROUND = -0.3;
@@ -106,11 +107,10 @@ function stones() {
   return route.slice(1).flatMap((to, i) => along(route[i], to, 0.62)).map((at, i) => ({ kind: 'stone', at, rot: i * 1.7 }));
 }
 
-const WINDOW_ALONG = Math.atan2(0.633, 0.774);       // the window wall's own direction
 /** What she sees from her window and what stands round the house; ids name them, so a change can refer to them. */
 function yardThings() {
   const planned = [
-    { id: 'bed', kind: 'bed', at: [-2.5, 2.8], rot: WINDOW_ALONG },                   // right under the window
+    { id: 'bed', kind: 'bed', at: [3.12, -3.44], rot: 0 },                   // under the east front window
     { id: 'hydrangea-left', kind: 'bush', variant: 'hydrangea', at: [-3.5, 1.85], scale: 1.1 },
     { id: 'hydrangea-right', kind: 'bush', variant: 'hydrangea', at: [-1.3, 3.65], scale: 1.0 },
     { id: 'blossom', kind: 'tree', variant: 'blossom', at: [-5.3, 4.3], scale: 1.15 },  // framing the view out of the window
@@ -118,11 +118,11 @@ function yardThings() {
     { id: 'bush-back', kind: 'bush', variant: 'round', at: [2.1, 4.9], scale: 1.0 },
     { id: 'apple', kind: 'tree', variant: 'apple', at: [7.3, 5.6], scale: 1.0 },
     { id: 'clothesline', kind: 'clothesline', at: [5.4, 4.9], rot: -0.35 },
-    { id: 'bench', kind: 'bench', at: [-6.2, 0.6], rot: -Math.PI / 2 },
+    { id: 'bench', kind: 'bench', at: [-5.72, -3.25], rot: -Math.PI + 0.5 },
     { id: 'mailbox', kind: 'mailbox', at: [9.0, -0.55], rot: Math.PI / 2 },
     { id: 'flowers-front-left', kind: 'flowers', at: [-2.8, -4.0], scale: 1.2 },
-    { id: 'flowers-front', kind: 'flowers', at: [2.2, -4.4], scale: 1.0 },
-    { id: 'flowers-front-right', kind: 'flowers', at: [6.6, -3.5], scale: 1.1 },
+    { id: 'flowers-front', kind: 'flowers', at: [1.30, -4.56], scale: 1.0 },
+    { id: 'flowers-front-right', kind: 'flowers', at: [5.98, -4.12], scale: 1.1 },
   ];
   return [
     ...planned.map(({ id, ...thing }) => ({ id: `yard:${id}`, ...thing })),

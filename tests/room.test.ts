@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { byteRange, roomRoute, roomStatus, ROOM_PACKAGE } from '../src/console/room.ts';
@@ -41,7 +41,10 @@ test('the room route serves the page and its scripts from the room folder only',
   assert.equal(page.status, 200);
   assert.equal(page.headers!['content-type'], 'text/html; charset=utf-8');
   assert.equal(String(page.body), '<p>room</p>');
-  assert.match(String(page.headers!['content-security-policy']), /frame-ancestors 'self'/);
+  const csp = String(page.headers!['content-security-policy']);
+  assert.match(csp, /script-src [^;]*blob:/, 'the self-contained page imports its inline bundle as blob: modules');
+  assert.match(csp, /media-src [^;]*blob:/, 'the embedded role clips are blob: URLs');
+  assert.match(csp, /frame-ancestors 'self'/);
   assert.equal(page.headers!['x-content-type-options'], 'nosniff');
   const script = await get(`${ROOM}/js/main.js?v=1`, {}, 'GET', root);
   assert.equal(script.status, 200);
@@ -110,8 +113,8 @@ test('the room route refuses other sites, unknown hosts and writes', async () =>
 test('the console knows whether the room is installed and whether that version fits', () => {
   const wanted = JSON.parse(readFileSync('package.json', 'utf8')).peerDependencies[ROOM_PACKAGE];
   assert.deepEqual(roomStatus(() => undefined), { installed: false, wanted, current: false });
-  assert.deepEqual(roomStatus(() => ({ dir: PACKAGE_DIR, version: '0.1.3' })), { installed: true, version: '0.1.3', wanted, current: true });
-  assert.equal(roomStatus(() => ({ dir: PACKAGE_DIR, version: '0.0.9' })).current, false, 'an older room asks to be updated');
+  assert.deepEqual(roomStatus(() => ({ dir: PACKAGE_DIR, version: '0.2.0' })), { installed: true, version: '0.2.0', wanted, current: true });
+  assert.equal(roomStatus(() => ({ dir: PACKAGE_DIR, version: '0.1.3' })).current, false, 'an older room asks to be updated');
   const broken = roomStatus(() => { throw new Error('bad package.json'); });
   assert.equal(broken.current, false);
   assert.match(broken.error!, /小屋读不出来：bad package\.json/);
@@ -129,19 +132,79 @@ test('the room package is not in the plugin, and its version is the one the plug
 });
 
 test('the room page only loads what its package ships', async () => {
-  const shipped: string[] = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')).files;
+  const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
+  const shipped: string[] = manifest.files;
+  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.license, 'MIT');
+  assert.deepEqual(shipped, ['index.html', 'handbook.html', 'handbook.js', 'handbook-bridge.js', 'handbook-check.mjs', 'handbook-smoke.mjs', 'js', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']);
   const page = await get(`${ROOM}/`);
   assert.equal(page.status, 200);
   const html = String(page.body);
-  const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)![1]) as { imports: Record<string, string> };
-  for (const target of Object.values(map.imports)) assert.ok(target.startsWith('./vendor/'), target);
-  assert.ok(!/https?:\/\//.test(html), 'no outside addresses');
-  for (const file of ['js/main.js', 'js/kit.js', 'js/props.js', 'js/room.js', 'js/stage.js', 'js/state.js', 'js/sprite.js', 'js/routine.js', 'js/world.js', 'js/land.js', 'js/outdoor.js', 'js/places.js', 'js/weather.js', 'her/still.png', 'her/idle.webm', 'her/look.webm', 'her/hum.webm', 'her/cube.webm', 'her/code.webm', 'her/nap.webm', 'her/step.webm', 'her/run.webm', 'her/eat.webm', 'her/wipe.webm', 'her/noodle.webm', 'her/read.webm', 'her/mirror.webm', 'her/stretch.webm', 'her/cat.webm', 'vendor/three/build/three.module.js']) {
+
+  // The 3D bundle, the room CSS and the licence texts are inline; only the integration module is an
+  // external file. No fonts, icons, stylesheets or scripts come from outside the package or the net.
+  const scripts = [...html.matchAll(/<script[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)].map(m => m[1]!);
+  assert.deepEqual(scripts, ['./js/integration.js']);
+  const links = [...html.matchAll(/<link[^>]*\bhref=["']([^"']+)["'][^>]*>/gi)].map(m => m[1]!);
+  assert.ok(links.every(href => href.startsWith('data:')), 'no external stylesheet/font/icon');
+  assert.ok(!/(?:src|href)=["']https?:/i.test(html), 'no outside address is loaded');
+  assert.ok(!html.includes('./thumbs/'), 'no private thumbnail images');
+  assert.ok(!html.includes('art-reasons'), 'no private art-reason records');
+  assert.ok(html.includes('Weather data by Open-Meteo'), 'the page keeps the Open-Meteo attribution');
+
+  // Every JS module under js/ is served, and every relative import it names is served too (the
+  // handbook bridge reaches the root handbook files; handbook.html itself is an iframe document).
+  const modules = readdirSync(join(PACKAGE_DIR, 'js')).filter(name => name.endsWith('.js')).sort();
+  const visited = new Set<string>();
+  const visit = async (rel: string) => {
+    const norm = posix.normalize(rel);
+    if (visited.has(norm)) return;
+    visited.add(norm);
+    const res = await get(`${ROOM}/${norm}`);
+    assert.equal(res.status, 200, norm);
+    const src = String(res.body);
+    assert.ok(src.length > 0, norm);
+    const specs = [...src.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)].map(m => m[1]!);
+    for (const spec of specs) {
+      assert.ok(spec.startsWith('.'), `${norm}: unexpected bare import ${spec}`);
+      await visit(posix.join(posix.dirname(norm), spec));
+    }
+  };
+  await visit('js/integration.js');
+  for (const name of modules) await visit(`js/${name}`);
+  for (const file of ['handbook.html', 'handbook.js', 'handbook-bridge.js', 'js/handbook-bridge.js', 'js/vault.js', 'js/state.js', 'js/places.js', 'js/world.js']) {
     assert.equal((await get(`${ROOM}/${file}`)).status, 200, file);
     assert.ok(shipped.includes(file.split('/')[0]!), `${file} is in the package's files`);
   }
-  assert.ok(readFileSync(join(PACKAGE_DIR, 'vendor', 'three', 'LICENSE'), 'utf8').includes('MIT'));
-  assert.match(readFileSync(join(PACKAGE_DIR, 'her', 'NOTICE.md'), 'utf8'), /dsh-pet[\s\S]*MIT License/, 'the clips keep their source and licence');
+  for (const entry of ['index.html', 'handbook.html', 'handbook.js', 'handbook-bridge.js', 'handbook-check.mjs', 'handbook-smoke.mjs', 'js', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']) {
+    assert.ok(shipped.includes(entry), `${entry} is in the package's files`);
+  }
+  // Every actual file in the package is covered by the `files` whitelist (runtime, docs and the two handbook
+  // checks); package.json is always included by npm and is not listed there.
+  const covered = (rel: string) => rel === 'package.json' || shipped.some(entry => rel === entry || rel.startsWith(entry + '/'));
+  const actual = (dir: string, prefix = ''): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? actual(join(dir, e.name), prefix + e.name + '/') : [prefix + e.name]);
+  for (const rel of actual(PACKAGE_DIR)) assert.ok(covered(rel), `${rel} is listed by the package's files`);
+  for (const forbidden of ['her', 'vendor', 'thumbs']) {
+    assert.equal(existsSync(join(PACKAGE_DIR, forbidden)), false, `${forbidden}/ is not shipped any more`);
+    assert.ok(!shipped.includes(forbidden));
+  }
+  for (const gone of ['js/art-reasons.js', 'js/shelf.js', 'js/shelf-data.js', 'js/archive-quick.js']) {
+    assert.equal(existsSync(join(PACKAGE_DIR, gone)), false, `${gone} is not shipped any more`);
+  }
+
+  // Licences are kept side by side: code MIT, Three.js / base room MIT, character art CC BY-NC-SA 4.0,
+  // weather CC BY 4.0. Art must not be described as MIT and code must not be folded into the NC notice.
+  assert.match(readFileSync(join(PACKAGE_DIR, 'LICENSE'), 'utf8'), /MIT License[\s\S]*Copyright \(c\) 2026 ckz/);
+  assert.match(readFileSync(join(PACKAGE_DIR, 'credits', 'Three-MIT.txt'), 'utf8'), /MIT License[\s\S]*three\.js authors/);
+  assert.match(readFileSync(join(PACKAGE_DIR, 'credits', 'NOTICE.md'), 'utf8'), /dsh-pet[\s\S]*MIT License/, 'the clips keep their source and licence');
+  const art = readFileSync(join(PACKAGE_DIR, 'ART-LICENSE.md'), 'utf8');
+  assert.match(art, /CC BY-NC-SA 4\.0/);
+  assert.match(art, /CC BY 4\.0/);
+  assert.match(art, /代码[\s\S]*MIT/);
+  const credits = readFileSync(join(PACKAGE_DIR, 'CREDITS.md'), 'utf8');
+  for (const name of ['YunYueSama', '上善无形', 'ZipZipPipe', 'PC2005-cloud', 'Three.js', 'Open-Meteo']) assert.ok(credits.includes(name), name);
+  assert.match(credits, /CC BY-NC-SA 4\.0/);
+  assert.match(credits, /CC BY 4\.0/);
 });
 
 test('the room shows where she is from the console snapshot', () => {
@@ -171,7 +234,7 @@ test('the room tab frames this world\'s room once it is installed, and offers to
     fetch: async (url: string, init: { method?: string; headers?: Record<string, string> }) => { posts.push({ url, init }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; },
   });
   const Room = loaded!.factory(() => react).__test('fish').Room;
-  const wanted = '^0.1.0';
+  const wanted = '^0.2.0';
   const nodes = (value: unknown): El[] => {
     if (Array.isArray(value)) return value.flatMap(nodes);
     if (!value || typeof value !== 'object') return [];
@@ -180,12 +243,12 @@ test('the room tab frames this world\'s room once it is installed, and offers to
   };
   const text = (el: El) => nodes(el).flatMap(node => node.children.filter(child => typeof child === 'string')).join('');
 
-  const pane = Room({ name: '鲸鲸', room: { installed: true, version: '0.1.0', wanted, current: true }, refresh: () => {} });
+  const pane = Room({ name: '鲸鲸', room: { installed: true, version: '0.2.0', wanted, current: true }, refresh: () => {} });
   const frame = nodes(pane).find(node => node.type === 'iframe')!;
   assert.equal(frame.props!.src, `${ROOM}/`);
   assert.equal(frame.props!.title, '鲸鲸的小屋');
   assert.match(text(pane), /现在只供你观看。在概览的「接入」里打开「我住进小屋」/, 'before she lives there, the tab says where to turn it on');
-  const living = Room({ name: '鲸鲸', room: { installed: true, version: '0.1.0', wanted, current: true, life: { at: 'room', weather: { kind: 'sunny', since: null } } }, refresh: () => {} });
+  const living = Room({ name: '鲸鲸', room: { installed: true, version: '0.2.0', wanted, current: true, life: { at: 'room', weather: { kind: 'sunny', since: null } } }, refresh: () => {} });
   assert.match(text(living), /我是鲸鲸，住在这里/);
   assert.ok(!nodes(pane).some(node => typeof node.type === 'function' && node.type.name === 'Weather'), 'no weather to set before she lives there');
   const weather = nodes(living).find(node => typeof node.type === 'function' && node.type.name === 'Weather')!;
@@ -211,7 +274,7 @@ test('the room tab frames this world\'s room once it is installed, and offers to
 
   const outdated = Room({ name: '鲸鲸', room: { installed: true, version: '0.0.9', wanted, current: false }, refresh: () => {} });
   assert.equal(text(nodes(outdated).find(node => node.type === 'button')!), '更新小屋');
-  assert.match(text(outdated), /0\.0\.9.*\^0\.1\.0/);
+  assert.match(text(outdated), /0\.0\.9.*\^0\.2\.0/);
   assert.equal(text(nodes(Room({ name: '鲸鲸', room: null, refresh: () => {} })).find(node => node.type === 'button')!), '安装小屋', 'an older snapshot without the field counts as not installed');
   assert.match(readFileSync('client/index.js', 'utf8'), /\['room', '小屋'\]/);
 });

@@ -1,5 +1,5 @@
-// What the cottage shows for one console snapshot. Pure, so it can be tested without a browser.
-import { chunkKey, chunkOf, yardThing } from './world.js';
+﻿// What the cottage shows for one console snapshot. Pure, so it can be tested without a browser.
+import { chunkKey, chunkOf, yardThing } from "./world.js";
 
 /** Her home's status -> where she is in the room. */
 const SPOT_BY_STATUS = { running: 'work', idle: 'idle', cold: 'rest' };
@@ -40,17 +40,19 @@ export function yardChanges(life) {
     change.added.push(thing);
   };
   const bed = yardThing('bed'), line = yardThing('clothesline');
-  put({ ...bed, id: 'live:bed', variant: life.crop?.stage ?? 'empty', thirsty: life.crop?.thirsty === true }, bed.id);
+  const name = life.crop?.name ?? '';
+  const variety = /番茄|西红柿|圣女果|tomato/i.test(name) ? 'tomato' : /草莓|strawberr/i.test(name) ? 'berry' : 'greens';
+  put({ ...bed, id: 'live:bed', variant: life.crop?.stage ?? 'empty', thirsty: life.crop?.thirsty === true, variety }, bed.id);
   if (life.laundry) put({ ...line, id: 'live:laundry', kind: 'laundry', variant: life.laundry.dry ? 'dry' : 'wet' });
   return changes;
 }
 
 /** How the light looks at four moments of the day; the hours between blend from one to the next. */
 const LIGHTS = {
-  night: { fill: ['#8C9BD6', '#4A4F72', 1.25], key: ['#A9BDFF', 0.35], beam: ['#A9BDFF', 0.4], lamps: 1.8, sky: ['#1D2A55', '#46578E'], cloud: '#56679A', stars: 1, her: '#B4BCDC' },
+  night: { fill: ['#A2BBF8', '#90779A', 1.54], key: ['#769FFE', 0.45], beam: ['#A9BDFF', 0.32], lamps: 1.57, sky: ['#1D2A55', '#46578E'], cloud: '#56679A', stars: 1, her: '#D3D6EB' },
   dawn: { fill: ['#FFE4EC', '#EAD9D0', 2.0], key: ['#FFD0B8', 0.7], beam: ['#FFC0A0', 1.6], lamps: 0.8, sky: ['#9DB4E6', '#F8D6CF'], cloud: '#FFF1EC', stars: 0, her: '#F4EAEE' },
-  day: { fill: ['#FFFFFF', '#F1E6D8', 2.55], key: ['#FFF4E4', 1.1], beam: ['#FFD79A', 3], lamps: 0.5, sky: ['#86BDEB', '#E4F0F4'], cloud: '#FFFFFF', stars: 0, her: '#FFFFFF' },
-  dusk: { fill: ['#FFD9C2', '#E8C9B0', 1.9], key: ['#FFB07A', 0.8], beam: ['#FF9F5A', 2.0], lamps: 1.0, sky: ['#7F8FC8', '#F6C49B'], cloud: '#FFE0C8', stars: 0, her: '#FCE8DA' },
+  day: { fill: ['#F4F5FF', '#FCEADC', 2.25], key: ['#FFF1E2', 1.43], beam: ['#FFDE99', 3.6], lamps: 0.32, sky: ['#86BDEB', '#E4F0F4'], cloud: '#FFFFFF', stars: 0, her: '#FFFFFF' },
+  dusk: { fill: ['#FDE2DC', '#D8C5CF', 2.0], key: ['#FFC38B', 0.98], beam: ['#FF9F5A', 2.0], lamps: 1.0, sky: ['#7F8FC8', '#F6C49B'], cloud: '#FFE0C8', stars: 0, her: '#FCE8DA' },
 };
 const DAY = [[0, 'night'], [5, 'night'], [6.5, 'dawn'], [8, 'day'], [16.5, 'day'], [18, 'dusk'], [19.5, 'night'], [24, 'night']];
 
@@ -83,8 +85,9 @@ export function weathered(light, kind) {
   const k = OVERCAST[kind] ?? 0;
   if (!k) return { ...light, cover: 0 };
   return {
-    fill: [greyed(light.fill[0], k), greyed(light.fill[1], k), light.fill[2] * (1 - 0.25 * k)],
-    key: [greyed(light.key[0], k), light.key[1] * (1 - 0.7 * k)],
+    fill: [mixColor(greyed(light.fill[0], k), '#6C8ED5', light.stars * k),
+      mixColor(greyed(light.fill[1], k), '#816E92', light.stars * k), light.fill[2] * (1 - 0.25 * k)],
+    key: [greyed(light.key[0], k * (1 - light.stars)), light.key[1] * (1 - 0.7 * k)],
     beam: [light.beam[0], light.beam[1] * (1 - 0.9 * k)],
     lamps: light.lamps,
     sky: [greyed(light.sky[0], k), greyed(light.sky[1], k)],
