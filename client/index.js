@@ -2873,6 +2873,7 @@ function createEcosystemConsole(c) {
 
     var PHONE_REPO = 'https://github.com/lin12318nnn/dsh-an-shore'
     var PHONE_APK = 'https://www.npmjs.com/package/an-shore-apk'
+    var PHONE_BUNDLE = 'https://github.com/lin12318nnn/dsh-an-shore/releases/latest/download/an-shore-desktop-bundle.zip'
     function Phone(props) {
       var id = props.worldId || 'default'
       var copyState = useState(''), copyMsg = copyState[0], setCopyMsg = copyState[1]
@@ -2897,9 +2898,11 @@ function createEcosystemConsole(c) {
         h(Card, { title: '岸 · 潮生（独立手机端插件）' },
           h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机浏览器聊天、看小屋、写手账、查看世界状态与 108 景出游。'),
           h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
-            h('a', { className: 'dw-btn primary', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）'),
-            h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）')),
-          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '安装与接入步骤：'),
+            h('a', { className: 'dw-btn primary', href: PHONE_BUNDLE, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '一键下载电脑端依赖（Windows）'),
+            h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）'),
+            h('a', { className: 'dw-btn', href: PHONE_REPO, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '打开源码仓库（GitHub）')),
+          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '最省事：点「一键下载电脑端依赖（Windows）」，把 zip 解压后双击 install-windows.cmd（自动安装 dsh-an-shore 插件与内置 EasyTier、写入配置），然后完整退出并重新打开 DSH，再按脚本最后打印的地址打开配对二维码页。'),
+          h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '手动安装与接入步骤（Linux / macOS 或不想用安装脚本时）：'),
           h('ol', { className: 'dw-steps' },
             h('li', null, '克隆 ', h('code', null, PHONE_REPO), ' 并运行 ', h('code', null, 'npm pack'), '，把生成的 ', h('code', null, 'dsh-an-shore-*.tgz'), ' 装入当前 DSH profile。'),
             h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，并在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机口令）后完整重启 DSH。'),
