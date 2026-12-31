@@ -16,7 +16,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { hostFixture, mountCompaction, textResponse } from './hostFixture.ts';
 import { createWorldRuntime } from '../src/index.ts';
 import * as worldPlugin from '../src/index.ts';
-import { foregroundSupported, moduleLimits } from '../src/ecosystem/computer/index.ts';
+import { desktopSupported, foregroundSupported, moduleLimits } from '../src/ecosystem/computer/index.ts';
 import { DEFAULT_INBOX_IGNORE, DEFAULT_MEMORY_BLOCK } from 'dsh-world-core/internal/worldSwitch';
 import { createArchiveStore } from 'dsh-world-core/internal/store';
 import { extractConversationRecords } from 'dsh-world-core/internal/archive';
@@ -1628,7 +1628,7 @@ test('WeChat and QQ can be switched on without channel configuration', async t =
   // Her browser and her use of the computer need nothing in the config: only the console's switches, and what this machine has.
   const limits = moduleLimits(), row = (why: string | undefined) => ({ available: !why, ...(why ? { reason: why } : {}), enabled: false, running: false });
   const desktopRow = { ...row(limits.desktop), ...(!limits.desktop && !foregroundSupported() ? { foregroundAvailable: false } : {}) };
-  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, telegram: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
+  assert.deepEqual((await consoleGet(routes, '/dsh-world/worlds/fish/console/snapshot')).modules, { listen: { enabled: false, running: false, checking: false }, wechat: { available: true, enabled: true, running: false }, qq: { available: true, enabled: false, running: false }, telegram: { available: false, enabled: false, running: false }, computer: row(limits.computer), desktop: desktopRow, voice: row(undefined), inbox: { ...row(process.platform === 'win32' ? undefined : '信箱目前只支持 Windows。'), mode: 'blocklist', ignore: [...DEFAULT_INBOX_IGNORE], allow: [], custom: false, told: [] }, foreground: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } });
   assert.equal((await routeCall(routes, '/dsh-world/worlds/fish', '/dsh-world/worlds/fish/console/modules', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ qq: true }))).status, 200);
   const worldSettings = JSON.parse(await readFile(join(root, 'worlds/fish/world.json'), 'utf8'));
   assert.equal(worldSettings.wechatEnabled, true);
@@ -1702,15 +1702,15 @@ test('worldPlugin decouples desktop from browser, rolls back failed atomic foreg
   cuaEnabled = false;
   (ctx.reflect as unknown as { notify(keys: string[]): void }).notify(['cuaEnabled']);
   await providerFiber.dispose();
+  const builtinAvailable = desktopSupported();
+  const expectedBackend = builtinAvailable ? 'builtin' : undefined;
   await until(async () => {
-    const s = await consoleGet(routes, world + '/console/snapshot');
-    return s.modules.desktop.backend !== 'official';
+    const snapshot = await consoleGet(routes, world + '/console/snapshot');
+    return snapshot.modules.desktop.backend === expectedBackend;
   }, 'official fallback');
   const snapFallback = await consoleGet(routes, world + '/console/snapshot');
-  if (!moduleLimits().desktop) {
-    assert.equal(snapFallback.modules.desktop.backend, 'builtin', 'pure-official desktop falls back to built-in without ever enabling browser');
-    assert.equal(snapFallback.modules.desktop.running, true);
-  }
+  assert.equal(snapFallback.modules.desktop.running, builtinAvailable);
+  assert.equal(snapFallback.modules.computer.enabled, false);
   await consolePost(routes, world + '/console/modules', { desktop: false });
 });
 
