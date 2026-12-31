@@ -349,3 +349,37 @@ test('compaction forwards reasoningEffort only when summarizing on the routed mo
   assert.ok(await ctx.compaction.compactNow(rerouted.agent, new AbortController().signal));
   assert.equal(summaries.at(-1)?.reasoningEffort, undefined);
 });
+
+test('continuity compaction is off by default, and when enabled passes the latest prior checkpoint separately with 【持续中的状态】 (#250)', async t => {
+  const summaries: GenerateOptions[] = [];
+  const { ctx, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { summaries.push(request); yield* textResponse('【相处与情绪】还好。\n【持续中的状态】还在推进新项目。'); return; }
+    yield* textResponse('收到');
+  });
+  let worldContinuity = false;
+  ctx.provide('dshWorldProfile', {
+    rooms: new Map([['fish', { path: '/tmp/fish/room', authorize: () => Symbol('ok'), continuityCompaction: () => worldContinuity }]]),
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC', headroomTokens: 0, maxTokens: 256 }).await();
+  const handle = await ctx.agents.create({ sessionId: SessionId('continuity-test'), agentOptions: { provider: 'test', model: 'test' } });
+  handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮聊聊项目 ' + 'detail '.repeat(80) }] }));
+  await handle.agent.whenIdle();
+  assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
+  assert.equal(summaries.length, 1);
+  const offPrompt = summaries[0]!.messages.at(-1)!.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
+  assert.match(offPrompt, /不要合并、复述或续写此前的旧摘要/);
+  assert.doesNotMatch(offPrompt, /【持续中的状态】/);
+
+  worldContinuity = true;
+  handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮聊别的 ' + 'detail '.repeat(80) }] }));
+  await handle.agent.whenIdle();
+  assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
+  assert.equal(summaries.length, 2);
+  const onPrompt = summaries[1]!.messages.at(-1)!.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
+  assert.match(onPrompt, /【持续中的状态】/);
+  assert.match(onPrompt, /上一轮摘要[\s\S]*还在推进新项目/);
+  assert.doesNotMatch(onPrompt, /不要合并、复述或续写此前的旧摘要/);
+  assert.doesNotMatch(onPrompt, /固定使用下面 4 个小节标题/);
+  assert.deepEqual(errors, []);
+});

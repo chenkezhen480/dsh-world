@@ -284,11 +284,12 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   }>();
   const pendingMoodConsume = new WeakMap<Session, { id: MessageId; consume: () => void }>();
   const service = world?.memory;
+  const memoryOn = () => world?.memoryEnabled?.() !== false;
   const historySync = createHistorySync({ store, worldId: config.worldId, includes: archived, now });
   const inGroup = (session: Session) => store.channelType(session.id) === 'group';
   const notes = world?.notes;
   const tools = (service || world?.toolGuard) ? createWorldToolRegistry({
-    tools: (inside, agent) => [
+    tools: (inside, agent) => !memoryOn() ? [] : [
       ...(service ? memoryTools(service, inside, {
         worldId: config.worldId,
         images: () => ctx.get('attachments') as AttachmentStore | undefined,
@@ -306,7 +307,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
     ],
     ...((notes || world?.toolGuard) ? {
       guard: execution =>
-        (notes ? noteRefusal(execution.name, execution.arguments, notes.file, execution.agent?.session.header.cwd ?? dirname(notes.file)) : undefined)
+        (memoryOn() && notes ? noteRefusal(execution.name, execution.arguments, notes.file, execution.agent?.session.header.cwd ?? dirname(notes.file)) : undefined)
         ?? world?.toolGuard?.(execution),
     } : {}),
     inWorld: agent => !stopped && included(agent.session), faults, logger: ctx.logger,
@@ -357,8 +358,9 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   }
   function newMemoryState(session: Session): MemoryState {
     const inScope = included(session), lastRequestAt = lastStepAt(session);
+    const reload = memoryOn() ? !keepsBlock(session) : recallNodes(session, source => isRecall(source)).length > 0;
     return {
-      reload: !keepsBlock(session), cold: false, position: { turn: 1, step: 1 }, retiring: [], inScope, restart: !inScope && belongsToWorld(session, config),
+      reload, cold: false, position: { turn: 1, step: 1 }, retiring: [], inScope, restart: !inScope && belongsToWorld(session, config),
       ...(lastRequestAt === undefined ? {} : { lastRequestAt }),
     };
   }
@@ -367,6 +369,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
    * from the host's log, from the archive's last committed position, once a later replay succeeds.
    */
   async function archiveNow(sessionId: string): Promise<void> {
+    if (!memoryOn()) return;
     if (archived(sessionId)) await faults.track(`archive:${sessionId}`, `会话 ${sessionId} 归档登记失败`, () => store.commitRecords([], store.progress(sessionId))).catch(() => {});
     await archive.schedule(sessionId).catch(() => {});
   }
@@ -614,7 +617,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
   }
   /** Reads what the first catch-up had to leave, once the host can say which sessions belong to her. */
   async function retryCatchUp(): Promise<void> {
-    if (!undecided) return;
+    if (!undecided || !memoryOn()) return;
     undecided = false;
     await archive.catchUp(catchUpController.signal);
   }
@@ -768,7 +771,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const cold = !!state && event.type === 'turn/start' && state.lastRequestAt !== undefined && now() - state.lastRequestAt >= coldHours() * 60 * 60_000;
         if (cold) state.cold = true;
         if (compacted || cold) refreshContext(session);
-        if (!isOrdinarySession(session.header)) return;
+        if (!isOrdinarySession(session.header) || !memoryOn()) return;
         archive.observe(session.id, event);
         if (event.type === 'assistant/message' || event.type === 'turn/end' || event.type === 'turn/start' || event.type === 'compaction/end' || (event.type === 'user/message' && event.data.source.kind === 'user')) void archive.schedule(session.id).catch(() => {});
       }));
@@ -811,7 +814,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         const turnPrompt = startsChat && world?.turnPrompt?.();
         const head: UserMessage[] = [];
         let delta: { message?: UserMessage; commit(): void } | undefined;
-        if (step === 1 && !state.reload) {
+        if (step === 1 && !state.reload && memoryOn()) {
           await faults.track(`memory-delta:${agent.id}`, `会话 ${agent.id} 跨会话增量记忆读取失败`, async () => { delta = await historyDelta(agent.session); }).catch(() => {});
           signal.throwIfAborted();
           if (stopped || !included(agent.session)) return leave();
@@ -819,7 +822,7 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         let recall: UserMessage | undefined;
         if (step === 1 && service && (world?.recallTriggers || service.wiki.dir)) {
           // Leave prior recall previews in place so the prefix cache stays intact (#196).
-          if (world?.autoRecallEnabled?.() !== false) {
+          if (memoryOn() && world?.autoRecallEnabled?.() !== false) {
             const text = decision.messages.filter(message => message.source?.kind === 'user')
               .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
             try {
@@ -909,6 +912,13 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
           }
           return withRecall(decision);
         }
+        if (!memoryOn()) {
+          const hadRecall = recallNodes(agent.session, source => isRecall(source)).length > 0;
+          retireMemory(agent.session, state, true);
+          state.reload = false;
+          state.pendingIds = undefined;
+          return hadRecall ? { ...decision, startsRequestSeries: true as const } : decision;
+        }
         // Build before retiring anything. If loading fails the previous batch stays, and the next step retries.
         let built: { blocks: UserMessage[]; syncedSeq: number; syncedAt: number; messageIds: string[] } | undefined;
         await faults.track(`memory:${agent.id}`, `会话 ${agent.id} 记忆刷新失败`, async () => { built = await freshBlock(agent.session); }).catch(() => {});
@@ -988,12 +998,24 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
         syncTools(agent);
       }
       const { signal } = catchUpController;
-      await archive.catchUp(signal);
+      if (memoryOn()) await archive.catchUp(signal);
       for (const agent of ctx.agents.list()) {
         if (signal.aborted) return;
         await attach(agent);
       }
     } catch (error) { await stop(); throw error; }
+  }
+  function syncMemoryEnabled(): void {
+    if (stopped) return;
+    for (const agent of ctx.agents.list()) {
+      if (tools) {
+        tools.detach(agent);
+        syncTools(agent);
+      }
+      refreshContext(agent.session);
+      if (!memoryOn()) faults.clear(`auto-recall:${agent.id}`);
+    }
+    if (memoryOn()) void archive.catchUp(catchUpController.signal).catch(() => {});
   }
   function stop(): Promise<void> {
     return stopping ??= (async () => {
@@ -1004,5 +1026,5 @@ export function createWorldRuntime(ctx: Context, config: WorldConfig, store: Arc
       await archive.flush();
     })();
   }
-  return { scopeToken, start, retryCatchUp, cancelCatchUp, refreshContext, flush: archive.flush, stop, faults: () => [...faults.list(), ...archive.faults()] };
+  return { scopeToken, start, retryCatchUp, cancelCatchUp, refreshContext, syncMemoryEnabled, flush: archive.flush, stop, faults: () => [...faults.list(), ...archive.faults()] };
 }

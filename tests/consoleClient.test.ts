@@ -1310,8 +1310,12 @@ test('Overview Home card omits removed 今日生活安排 and 今日安排 rows 
 
   const baseSnap = {
     worldId: 'fish', timeZone: 'Asia/Shanghai', now: '2026-12-16T03:00:00Z', running: true,
-    health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 },
+    health: [], memory: { enabled: true, turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 },
     budget: { daily: null, today: 0 },
+    workspace: { defaultPermission: 'danger-full-access', options: [{ value: 'danger-full-access', name: '全部权限' }] },
+    compactAfterReview: true,
+    continuityCompaction: false,
+    homeCompaction: 'world',
     life: {
       homeSessionId: 'session-12345678', status: 'idle', alarm: null, review: null,
       recentWakes: [{ deliveredAt: '2026-12-16T01:00:00Z', source: 'alarm', lateMs: 0 }],
@@ -1325,7 +1329,99 @@ test('Overview Home card omits removed 今日生活安排 and 今日安排 rows 
   assert.ok(homeCard, 'Home card exists');
   const homeText = text(homeCard);
   assert.match(homeText, /下次回顾/);
+  assert.match(homeText, /记忆系统/);
+  assert.match(homeText, /工作区权限/);
+  assert.match(homeText, /回顾后自动压缩/);
+  assert.match(homeText, /连续性压缩/);
   assert.doesNotMatch(homeText, /今日安排|最近|alarm/);
+  assert.equal(cards.filter(c => text(c).startsWith('工作区权限')).length, 0, 'workspace permission is embedded inside 家 without a separate card heading');
+  assert.equal(cards.filter(c => text(c).startsWith('回顾后自动压缩')).length, 0, 'compact-after-review is embedded inside 家 without a separate card heading');
+  assert.equal(flatten(homeCard).filter(el => el.type === 'h4').length, 1, 'only 家 keeps a card heading');
+  // Without life, 家 still hosts the toggles so users can configure pure chat before starting.
+  const noLifeVdom = react.createElement(tested.Overview as never, { snap: { ...baseSnap, life: null }, refresh: () => {} });
+  const noLifeHome = flatten(noLifeVdom).filter(el => el.type === 'section').find(c => text(c).startsWith('家'));
+  assert.ok(noLifeHome, 'Home card remains visible without life');
+  assert.match(text(noLifeHome), /记忆系统.*工作区权限.*回顾后自动压缩.*连续性压缩/);
+});
+
+test('MemorySwitch posts memory.enabled changes and displays refusal errors', async () => {
+  type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: unknown[] = [];
+  let at = 0, refreshed = 0, error = '';
+  const requests: { url: string; options: any }[] = [];
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) { const index = at++; if (!(index in states)) states[index] = init; return [states[index], (value: unknown) => { states[index] = value; }]; },
+  };
+  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { MemorySwitch: (props: unknown) => unknown } } } | undefined;
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string, options: unknown) => { requests.push({ url, options }); return { ok: !error, status: error ? 400 : 200, json: async () => error ? { error } : { ok: true } }; },
+  });
+  const component = loaded!.factory(() => react).__test('fish').MemorySwitch;
+  const expand = (value: unknown): El[] => {
+    if (Array.isArray(value)) return value.flatMap(expand);
+    if (!value || typeof value !== 'object') return [];
+    const el = value as El;
+    return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
+  };
+  const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
+  let on = true, tree: El[] = [];
+  const render = () => { at = 0; tree = expand(component({ on, onSaved: () => { refreshed++; } })); };
+  const box = () => tree.find(el => el.type === 'input')!;
+  render();
+  assert.equal(box().props!.checked, true); assert.match(text(tree), /记忆系统.*已开启/); assert.match(text(tree), /关闭外部渠道即为纯聊天/);
+  box().props!.onChange({ target: { checked: false } }); render(); assert.equal(box().props!.disabled, true);
+  await new Promise(setImmediate); render();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/dsh-world/worlds/fish/console/memory');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { enabled: false });
+  assert.equal(refreshed, 1); assert.match(text(tree), /配合关闭外部渠道即为纯聊天/);
+  on = false; error = '保存失败';
+  box().props!.onChange({ target: { checked: true } }); await new Promise(setImmediate); render();
+  assert.match(text(tree), /保存失败/); assert.equal(refreshed, 1);
+});
+
+test('ContinuityCompaction saves on dsh-world compaction and disables cleanly on host compaction (#250)', async () => {
+  type El = { type: unknown; props: Record<string, any> | null; children: unknown[] };
+  const states: unknown[] = [];
+  let at = 0, refreshed = 0;
+  const requests: { url: string; options: any }[] = [];
+  const react = {
+    createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState(init: unknown) { const index = at++; if (!(index in states)) states[index] = init; return [states[index], (value: unknown) => { states[index] = value; }]; },
+  };
+  let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { ContinuityCompaction: (props: unknown) => unknown } } } | undefined;
+  runInNewContext(await readFile('client/index.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
+    fetch: async (url: string, options: unknown) => { requests.push({ url, options }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; },
+  });
+  const component = loaded!.factory(() => react).__test('fish').ContinuityCompaction;
+  const expand = (value: unknown): El[] => {
+    if (Array.isArray(value)) return value.flatMap(expand);
+    if (!value || typeof value !== 'object') return [];
+    const el = value as El;
+    return typeof el.type === 'function' ? expand(el.type({ ...el.props, children: el.children })) : [el, ...el.children.flatMap(expand)];
+  };
+  const text = (value: unknown): string => Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' ? text((value as El).children) : value == null || typeof value === 'boolean' ? '' : String(value);
+  let tree: El[] = [];
+  const render = (props: object) => { at = 0; tree = expand(component({ onSaved: () => { refreshed++; }, ...props })); };
+  const box = () => tree.find(el => el.type === 'input')!;
+
+  render({ on: true, homeCompaction: 'host' });
+  assert.equal(box().props!.disabled, true);
+  assert.equal(box().props!.checked, true, 'saved preference stays visible when host compaction is active');
+  assert.match(text(tree), /仅 dsh-world 压缩生效/);
+  assert.match(text(tree), /切换到 dsh-world 预设/);
+
+  render({ on: false, homeCompaction: 'world' });
+  assert.equal(box().props!.disabled, false);
+  box().props!.onChange({ target: { checked: true } });
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/dsh-world/worlds/fish/console/continuity-compaction');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { on: true });
+  assert.equal(refreshed, 1);
 });
 
 test('Health displays concrete VA-CfC live coordinates when cfc.state is present', async () => {
@@ -1553,6 +1649,9 @@ test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore
   assert.match(phoneText, /dsh-an-shore/);
   assert.match(phoneText, /https:\/\/github\.com\/lin12318nnn\/dsh-an-shore/);
   assert.match(phoneText, /worldId: whaledream/);
+  assert.match(phoneText, /shoreHost: true/);
+  assert.match(phoneText, /\/an\/<secret>\/pair/);
+  assert.match(phoneText, /an-shore-host\/easytier\//);
 });
 
 test('Room tab offers inline-confirmed 卸载小屋 button and posts to room/uninstall', async () => {
@@ -1674,6 +1773,10 @@ test('VA-CfC tab draws the mood trail as an accessible V-A plot', async () => {
 
 test('TrailPlot separates the now marker and TrailSumChart plots V+A over time with category colors and hover tooltip', async () => {
   const source = await readFile('client/index.js', 'utf8');
+  assert.match(source, /\.dw-va-now-ring\{[^}]*outline:none/, 'focusing the SVG current-point ring must suppress browser default outline in small viewBox coordinates');
+  assert.match(source, /\.dw-va-now-ring:hover,\.dw-va-now-ring:focus-visible\{[^}]*outline:none/);
+  assert.match(source, /\.dw-va-event\{[^}]*outline:none/, 'focusing event dots must suppress browser default outline');
+  assert.match(source, /\.dw-va-hit\{[^}]*outline:none/, 'focusing hit circles must suppress browser default outline');
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   const slots: unknown[] = [];
   let at = 0;

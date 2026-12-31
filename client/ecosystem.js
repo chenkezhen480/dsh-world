@@ -932,6 +932,7 @@ function createEcosystemConsole(c) {
         '    port: 8899',
         "    secret: '请换成至少16位随机口令'",
         '    allowRemoteManagement: false',
+        '    shoreHost: true',
       ].join('\n')
       function copyYaml() {
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
@@ -942,7 +943,7 @@ function createEcosystemConsole(c) {
       }
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '岸 · 潮生（独立手机端插件）' },
-          h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机浏览器聊天、看小屋、写手账、查看世界状态与 108 景出游。'),
+          h('div', null, '手机端通道已拆分为独立开源 DSH 插件 ', h('code', null, 'dsh-an-shore'), '（由社区维护），直接复用 dsh-world 已有桥接与控制台接口，不修改主包。支持手机聊天、看小屋、写手账、查看世界状态与 108 景出游；dsh-world 侧只需开启 ', h('code', null, 'bridge: true'), '，其余手机配置均写在 ', h('code', null, 'dsh-an-shore'), ' 配置段内。'),
           h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 10 } },
             h('a', { className: 'dw-btn primary', href: PHONE_BUNDLE, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, '一键下载电脑端依赖（Windows）'),
             h('a', { className: 'dw-btn', href: PHONE_APK, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Android 客户端（an-shore-apk）'),
@@ -950,9 +951,9 @@ function createEcosystemConsole(c) {
           h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '最省事：点「一键下载电脑端依赖（Windows）」，把 zip 解压后双击 install-windows.cmd（自动安装 dsh-an-shore 插件与内置 EasyTier、写入配置），然后完整退出并重新打开 DSH，再按脚本最后打印的地址打开配对二维码页。'),
           h('div', { className: 'dw-muted', style: { marginTop: 10 } }, '手动安装与接入步骤（Linux / macOS 或不想用安装脚本时）：'),
           h('ol', { className: 'dw-steps' },
-            h('li', null, '克隆 ', h('code', null, PHONE_REPO), ' 并运行 ', h('code', null, 'npm pack'), '，把生成的 ', h('code', null, 'dsh-an-shore-*.tgz'), ' 装入当前 DSH profile。'),
-            h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，并在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机口令）后完整重启 DSH。'),
-            h('li', null, '同一局域网下用手机浏览器打开 ', h('code', null, 'http://<电脑局域网IP>:8899/an/<secret>/chat'), '（含口令的地址等同凭证，勿公开或直接暴露公网）。')),
+            h('li', null, '在当前 DSH profile 安装 ', h('code', null, 'dsh-an-shore'), '（可从 npm 安装 / ', h('code', null, 'npm pack dsh-an-shore'), '，或克隆 ', h('code', null, PHONE_REPO), ' 自行打包），确认 ', h('code', null, 'dsh.profile.bundles'), ' 中仅保留一份。'),
+            h('li', null, '确认当前世界的 dsh-world 配置已开启 ', h('code', null, 'bridge: true'), '，在 profile 的 ', h('code', null, 'cordis.patch.yml'), ' 中加入下方配置（替换至少 16 位随机字母/数字/_/- 口令）。如需不走局域网的扫码连接（岸桥），再把 EasyTier v2.7.2 的 ', h('code', null, 'easytier-core'), ' 与 ', h('code', null, 'easytier-cli'), ' 放到 ', h('code', null, '$DSH_HOME/an-shore-host/easytier/'), '。'),
+            h('li', null, '完整重启 DSH：局域网用手机浏览器打开 ', h('code', null, 'http://<电脑局域网IP>:8899/an/<secret>/chat'), '；跨网扫码则在电脑打开 ', h('code', null, 'http://127.0.0.1:8899/an/<secret>/pair'), ' 用 Android 客户端（an-shore-apk）扫码（', h('code', null, 'host'), ' 需填 ', h('code', null, '0.0.0.0'), ' 或电脑局域网 IP；含口令的地址与二维码等同凭证，勿公开或外传）。')),
           h('pre', { className: 'dw-preview', style: { marginTop: 8 } }, yaml),
           h('div', { className: 'dw-setting' },
             h('button', { className: 'dw-btn', type: 'button', onClick: copyYaml }, '复制配置示例'),

@@ -40,7 +40,7 @@ const MODULE_KEYS = {
 type ModuleFlag = keyof typeof MODULE_KEYS;
 const MODULE_IDS = Object.keys(MODULE_KEYS) as ModuleFlag[];
 interface HeaderEntries { cottage: boolean; memory: boolean }
-interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; headerEntries?: Partial<HeaderEntries>; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; telegramEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
+interface WorldSettings { running: boolean; listenEnabled?: boolean; started?: true; resumeAt?: number; dailyBudget?: number; memoryEnabled?: boolean; memoryTurns?: number; memoryBlock?: MemoryBlockLimits; coldHours?: number; autoRecall?: boolean; headerEntries?: Partial<HeaderEntries>; selfMaxChars?: number; wikiCatalogMaxChars?: number; turnPrompt?: string; archiveScope?: MemoryArchiveScope; workspacePermission?: string; wechatContext?: number; wechatBufferSeconds?: number; wechatPartner?: string; wechatEnabled?: boolean; cottageEnabled?: boolean; qqEnabled?: boolean; telegramEnabled?: boolean; balconyPort?: number; computerEnabled?: boolean; desktopEnabled?: boolean; compactAfterReview?: boolean; continuityCompaction?: boolean; compactionSwapped?: boolean; consoleSwitchesOnly?: boolean; reviewTime?: string; wakeTime?: string; inboxEnabled?: boolean; inboxMode?: InboxMode; inboxIgnore?: string[]; inboxAllow?: string[]; cfc?: { enabled?: boolean; audited?: boolean; auditedRoutes?: string[]; recallThreshold?: number; expressionThreshold?: number } }
 export interface InboxSettingsPatch { mode?: InboxMode; ignore?: readonly string[] | null; allow?: readonly string[] }
 /** Places in the memory block when nothing else is set: tight reminders + hot cross-session bridge; durable knowledge lives in the wiki. */
 export const DEFAULT_MEMORY_BLOCK = Object.freeze({ notes: 30, turns: 40 });
@@ -79,6 +79,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     ...(stored?.started === true || running || hasLife ? { started: true } : {}),
     ...(typeof stored?.resumeAt === 'number' && Number.isSafeInteger(stored.resumeAt) && stored.resumeAt > 0 ? { resumeAt: stored.resumeAt } : {}),
     ...(typeof stored?.dailyBudget === 'number' ? { dailyBudget: stored.dailyBudget } : {}),
+    ...(stored?.memoryEnabled === false ? { memoryEnabled: false } : {}),
     ...(validTurns(stored?.memoryTurns) ? { memoryTurns: stored.memoryTurns } : {}),
     ...(validMemoryBlockLimits(stored?.memoryBlock) ? { memoryBlock: stored.memoryBlock } : {}),
     ...(validColdHours(stored?.coldHours) ? { coldHours: stored.coldHours } : {}),
@@ -98,6 +99,7 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     })) as Partial<WorldSettings>),
     ...(validBalconyPort(stored?.balconyPort) ? { balconyPort: stored.balconyPort } : {}),
     ...(stored?.compactAfterReview === false ? { compactAfterReview: false } : {}),
+    ...(stored?.continuityCompaction === true ? { continuityCompaction: true } : {}),
     ...(stored?.compactionSwapped === true ? { compactionSwapped: true } : {}),
     ...(stored?.consoleSwitchesOnly === true ? { consoleSwitchesOnly: true } : {}),
     ...(validClockTime(stored?.reviewTime) ? { reviewTime: stored.reviewTime } : {}),
@@ -174,6 +176,12 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
       const { compactAfterReview: _old, ...rest } = settings;
       save(on ? rest : { ...rest, compactAfterReview: false });
     },
+    /** Opt-in continuity compaction for dsh-world's tool-free summarizer (#250); off unless enabled. */
+    continuityCompaction: () => settings.continuityCompaction === true,
+    setContinuityCompaction(on: boolean): void {
+      const { continuityCompaction: _old, ...rest } = settings;
+      save(on ? { ...rest, continuityCompaction: true } : rest);
+    },
     /** Whether the profile has been switched to the tool-free compaction (by this plugin or by hand); asked once, so putting the stock one back sticks. */
     compactionSwapped: () => settings.compactionSwapped === true,
     markCompactionSwapped: () => save({ ...settings, compactionSwapped: true }),
@@ -191,6 +199,12 @@ export function createWorldSwitch(worldDir: string, configuredScope: MemoryArchi
     setDailyBudget(yuan: number | undefined): void {
       const { dailyBudget: _old, ...rest } = settings;
       save(yuan === undefined ? rest : { ...rest, dailyBudget: yuan });
+    },
+    /** Master toggle for memory blocks, memory tools, auto-recall and archiving; on unless turned off. */
+    memoryEnabled: () => settings.memoryEnabled !== false,
+    setMemoryEnabled(on: boolean): void {
+      const { memoryEnabled: _old, ...rest } = settings;
+      save(on ? rest : { ...rest, memoryEnabled: false });
     },
     /** The shared capacity used before a world saves separate limits. */
     memoryTurns,

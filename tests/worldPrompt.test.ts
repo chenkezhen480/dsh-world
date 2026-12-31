@@ -641,6 +641,16 @@ test('the memory section of the shipped template says what each place and tool i
   assert.doesNotMatch(noLife, /\*\*日记\*\*|回家回顾时/, 'her diary and the coming-home cue need the life line');
   assert.match(noLife, /- \*\*认识\*\*[^\n]*可以用 wiki_open/, 'her wiki is in her room, so it stays without the life line');
 });
+
+test('turning memoryTools explicitly false omits the memory section while keeping 我 and 房间', () => {
+  const off = renderWorldPrompt({ names, life, memoryTools: false }, shipped, { file: 'S.md' }, true);
+  assert.doesNotMatch(off, /## 我的记忆|memory_find|memory_read|wiki_open|note_add|\{\{|\}\}/);
+  assert.match(off, /# 我的世界/);
+  assert.match(off, /## 我\n/);
+  assert.match(off, /## 房间\n/);
+  const noSelf = renderWorldPrompt({ names, memoryTools: false }, shipped, undefined, false);
+  assert.doesNotMatch(noSelf, /## 我的记忆|## 我\n|\{\{|\}\}/);
+});
 test('a custom world prompt replaces the shipped one whole: nothing is added to it, and her sections are hers', () => {
   const custom = 'WORLD_INTRO {{self}}';
   assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO', 'unknown names stay as written, nothing is filled in for her');

@@ -31,6 +31,8 @@ export interface WorldPromptSource {
   wikiObservations?: import('./wikiObservations.ts').WikiObservations;
   /** Her own cues for first-step automatic memory lookup. */
   recallTriggers?: import('./memoryRecall.ts').RecallTriggers;
+  /** Whether the memory system (blocks, tools, auto-recall, archiving) is enabled; defaults to true. */
+  memoryEnabled?(): boolean;
   /** Whether first-step automatic memory lookup runs; defaults to true when unset (#170). */
   autoRecallEnabled?(): boolean;
   /** Her notes (`note.md`): the newest lead her memory block, and note_add is registered beside the memory tools. */
@@ -79,7 +81,9 @@ export function createPromptSections(config: WorldConfig, world: WorldPromptSour
   function render(agent: Agent, entry: Entry): string {
     if (!entry.sources || entry.reload) { entry.sources = readSources(); entry.reload = false; }
     const { persona, names, template, self } = entry.sources;
-    const body = renderWorldPrompt({ ...world.prompt, names }, template, self, world.isHome(agent.id));
+    const memoryOn = world.memoryEnabled?.() !== false;
+    const promptInput = memoryOn ? { ...world.prompt, names } : { ...world.prompt, names, conversationsDir: undefined, memoryTools: false, wikiDir: undefined, noteFile: undefined };
+    const body = renderWorldPrompt(promptInput, template, self, world.isHome(agent.id));
     // Her self-description leads, followed by the world prompt and the base persona.
     return [self?.text, body, persona, world.extraPrompt?.(agent)].filter(Boolean).join('\n\n');
   }

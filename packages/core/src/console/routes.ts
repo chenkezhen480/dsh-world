@@ -82,6 +82,8 @@ export interface ConsoleActions {
   setMemoryBlock(limits: MemoryBlockLimits | undefined): void;
   /** Hours of silence after which a session re-reads her memory and prompt; undefined goes back to the default. */
   setColdHours(hours: number | undefined): void;
+  /** Master toggle for memory blocks, memory tools, auto-recall and archiving (on unless turned off). */
+  setMemoryEnabled?(on: boolean): void;
   /** Whether automatic first-step memory lookup on trigger keywords runs (on unless turned off). */
   setAutoRecall?(on: boolean): void;
   /** Visibility toggles for the top conversation header entries (`小屋` / `记忆`). */
@@ -92,6 +94,8 @@ export interface ConsoleActions {
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
   setCompactAfterReview(on: boolean): void;
+  /** Opt-in continuity compaction for dsh-world's tool-free summarizer (#250). */
+  setContinuityCompaction?(on: boolean): void;
   /** Local HH:MM of the evening look back and the morning wake; a field left out stays, null goes back to its default. */
   setSchedule(schedule: { review?: string | null; wake?: string | null }): void;
   /** A field left out stays as it is; null goes back to its default. */
@@ -276,11 +280,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       actions.setDailyBudget(daily === null ? undefined : daily); return ok();
     }
     case '/console/memory': {
-      const turns = body?.turns, coldHours = body?.coldHours, autoRecall = body?.autoRecall;
+      const enabled = body?.enabled, turns = body?.turns, coldHours = body?.coldHours, autoRecall = body?.autoRecall;
+      if (enabled !== undefined && typeof enabled !== 'boolean') return bad('enabled must be true or false');
       if (turns !== undefined && turns !== null && !validTurns(turns)) return bad('turns must be a whole number of at least 1, or null');
       if (coldHours !== undefined && coldHours !== null && !validColdHours(coldHours)) return bad(`coldHours must be a whole number from 1 to ${MAX_COLD_HOURS}, or null`);
       if (autoRecall !== undefined && typeof autoRecall !== 'boolean') return bad('autoRecall must be true or false');
-      if (turns === undefined && coldHours === undefined && autoRecall === undefined) return bad('nothing to change');
+      if (enabled === undefined && turns === undefined && coldHours === undefined && autoRecall === undefined) return bad('nothing to change');
+      if (enabled !== undefined) actions.setMemoryEnabled?.(enabled);
       if (turns !== undefined) actions.setMemoryTurns(turns ?? undefined);
       if (coldHours !== undefined) actions.setColdHours(coldHours ?? undefined);
       if (autoRecall !== undefined) actions.setAutoRecall?.(autoRecall);
@@ -360,6 +366,10 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/compact-after-review': {
       if (typeof body?.on !== 'boolean') return bad('on must be true or false');
       actions.setCompactAfterReview(body.on); return ok();
+    }
+    case '/console/continuity-compaction': {
+      if (typeof body?.on !== 'boolean') return bad('on must be true or false');
+      actions.setContinuityCompaction?.(body.on); return ok();
     }
     case '/console/schedule': {
       const review = body?.review, wake = body?.wake;

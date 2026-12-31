@@ -33,9 +33,11 @@ function fakeActions() {
     setMemoryTurns: turns => { calls.push(`memory:${turns}`); },
     setMemoryBlock: limits => { calls.push(`memory-block:${JSON.stringify(limits)}`); },
     setColdHours: hours => { calls.push(`cold:${hours}`); },
+    setMemoryEnabled: on => { calls.push(`memory-enabled:${on}`); },
     setArchiveScope: scope => { calls.push(`scope:${scope}`); return scope === 'workspace'; },
     setWorkspacePermission: permission => { calls.push(`permission:${permission}`); },
     setCompactAfterReview: on => { calls.push(`compact-after-review:${on}`); },
+    setContinuityCompaction: on => { calls.push(`continuity-compaction:${on}`); },
     setSchedule: next => { calls.push(`schedule:${JSON.stringify(next)}`); },
     setModules: async modules => { calls.push(`modules:${JSON.stringify(modules)}`); return undefined; },
     setCottageWeather: weather => {
@@ -194,6 +196,42 @@ test('the compact-after-review switch is a boolean write that survives a restart
   power.setCompactAfterReview(true);
   assert.equal(createWorldSwitch(dir).compactAfterReview(), true);
   assert.ok(!('compactAfterReview' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))), 'on is the absence of the key');
+});
+
+test('the memoryEnabled master switch validates booleans, persists false in world.json, and defaults on', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-memory-enabled-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { actions, calls } = fakeActions();
+  const post = (enabled: unknown) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/memory', write: true, body: { enabled } });
+  assert.equal((await post(false)).status, 200);
+  assert.equal((await post(true)).status, 200);
+  for (const bad of ['false', 0, null]) assert.equal((await post(bad)).status, 400, String(bad));
+  assert.deepEqual(calls, ['memory-enabled:false', 'memory-enabled:true']);
+  const power = createWorldSwitch(dir);
+  assert.equal(power.memoryEnabled(), true, 'enabled by default');
+  power.setMemoryEnabled(false);
+  assert.equal(createWorldSwitch(dir).memoryEnabled(), false);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')).memoryEnabled, false);
+  power.setMemoryEnabled(true);
+  assert.equal(createWorldSwitch(dir).memoryEnabled(), true);
+  assert.ok(!('memoryEnabled' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))), 'on is the absence of the key');
+});
+
+test('the continuityCompaction switch validates booleans, defaults off, and persists true in world.json (#250)', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-continuity-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { actions, calls } = fakeActions();
+  const post = (on: unknown) => handleConsole('/dsh-world/worlds/fish', sources, actions, { method: 'POST', url: '/dsh-world/worlds/fish/console/continuity-compaction', write: true, body: { on } });
+  assert.equal((await post(true)).status, 200);
+  assert.equal((await post(false)).status, 200);
+  for (const bad of ['true', 1, null, undefined]) assert.equal((await post(bad)).status, 400, String(bad));
+  assert.deepEqual(calls, ['continuity-compaction:true', 'continuity-compaction:false']);
+  const power = createWorldSwitch(dir);
+  assert.equal(power.continuityCompaction(), false, 'off by default');
+  power.setContinuityCompaction(true);
+  assert.equal(createWorldSwitch(dir).continuityCompaction(), true);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')).continuityCompaction, true);
+  power.setContinuityCompaction(false);
+  assert.equal(createWorldSwitch(dir).continuityCompaction(), false);
+  assert.ok(!('continuityCompaction' in JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))), 'off is the absence of the key');
 });
 
 test('after the upgrade her browser and her use of the computer stay as they really were: a config line taken out still means no', async t => {

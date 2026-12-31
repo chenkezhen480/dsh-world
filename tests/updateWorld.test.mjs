@@ -673,3 +673,49 @@ test('runningProcesses detects DSH 0.3 bin.js and CLI dsh web while ignoring upd
   assert.ok(active.some(s => s.includes('101')));
   assert.ok(active.some(s => s.includes('102')));
 });
+
+test('pnpm deduplicating nested node_modules inside another plugin succeeds, while changing its own files rolls back (#247)', async t => {
+  const seed = async f => {
+    const pluginDir = join(f.profile, 'node_modules', '@deepseek-ai', 'dsh-dingtalk');
+    const nestedPeer = join(pluginDir, 'node_modules', '@deepseek-ai', 'schemastery');
+    await mkdir(nestedPeer, { recursive: true });
+    await writeFile(join(pluginDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-dingtalk', version: '0.4.0-rc.1' }));
+    await writeFile(join(pluginDir, 'index.js'), 'dingtalk plugin');
+    await writeFile(join(nestedPeer, 'index.js'), 'nested schemastery 3.21.0');
+    f.manifest.dependencies['@deepseek-ai/dsh-dingtalk'] = '0.4.0-rc.1';
+    await writeFile(join(f.profile, 'package.json'), JSON.stringify(f.manifest));
+    return { pluginDir, nestedPeer };
+  };
+
+  await t.test('nested node_modules removed by dedup passes', async t => {
+    const f = await fixture(t);
+    const { pluginDir, nestedPeer } = await seed(f);
+    const { updateWorld } = await import('../scripts/update-world.mjs');
+    const result = await updateWorld(f.options, {
+      processes: async () => [], log() {},
+      run: async (file, args, settings) => {
+        const res = await f.runner(file, args, settings);
+        if (args[0] === f.options.pnpm) await rm(join(pluginDir, 'node_modules'), { recursive: true, force: true });
+        return res;
+      },
+    });
+    assert.equal(result.version, '0.6.0');
+    assert.equal(await readFile(join(pluginDir, 'index.js'), 'utf8'), 'dingtalk plugin');
+    await assert.rejects(lstat(nestedPeer), { code: 'ENOENT' });
+  });
+
+  await t.test('changing the plugin\'s own file still rolls back', async t => {
+    const f = await fixture(t);
+    const { pluginDir } = await seed(f);
+    const { updateWorld } = await import('../scripts/update-world.mjs');
+    await assert.rejects(updateWorld(f.options, {
+      processes: async () => [], log() {},
+      run: async (file, args, settings) => {
+        const res = await f.runner(file, args, settings);
+        if (args[0] === f.options.pnpm) await writeFile(join(pluginDir, 'index.js'), 'tampered');
+        return res;
+      },
+    }), /Protected configuration or world files changed.*dsh-dingtalk.*restored/is);
+    assert.equal(await readFile(join(pluginDir, 'index.js'), 'utf8'), 'dingtalk plugin');
+  });
+});

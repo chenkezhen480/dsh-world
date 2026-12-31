@@ -158,7 +158,7 @@ export interface WebServer {
 }
 
 interface ProfileWorlds {
-  rooms: Map<string, { path: string; authorize(session: Session): symbol | false | undefined }>;
+  rooms: Map<string, { path: string; authorize(session: Session): symbol | false | undefined; continuityCompaction?(): boolean }>;
   promptAssemblies: WorldPromptAssemblies;
   consoles: Map<string, readonly string[]>;
   running?: Map<string, () => boolean>;
@@ -487,7 +487,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         ...(runtimeHooks.extraPrompt ? { extraPrompt: runtimeHooks.extraPrompt } : {}),
         ...(runtimeHooks.suppressStepMessage ? { suppressStepMessage: runtimeHooks.suppressStepMessage } : {}),
         ...(runtimeHooks.toolGuard ? { toolGuard: runtimeHooks.toolGuard } : {}),
-        memory: memoryService, wikiObservations, recallTriggers, autoRecallEnabled: power.autoRecall, notes, elsewhere,
+        memory: memoryService, wikiObservations, recallTriggers, memoryEnabled: power.memoryEnabled, autoRecallEnabled: power.autoRecall, notes, elsewhere,
         partnerAccounts, channels, ...(cfc ? { cfc, cfcHost, cfcHostActive: cfcController!.hostActive } : {}), turnPrompt: power.turnPrompt, selfMaxChars: power.selfMaxChars,
       }, power.memoryBlock, power.coldHours);
       await memory.start({ fresh: skipPausedHistory, resumeAt: power.resumeAt() }); faults.clear('memory');
@@ -504,6 +504,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
         if (!inWorldSession(session)) return undefined;
         return !disposed && power.running() && memory ? memory.scopeToken : false;
       },
+      continuityCompaction: power.continuityCompaction,
     });
     return () => {
       disposed = true;
@@ -754,9 +755,10 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       ctx: lifeCtx, config: memoryConfig, archive: store, longTerm: memoryService, names,
       ...(lifeStore ? { lifeStore } : {}), life: () => life, homeApply: homeApply.snapshot,
       compactAfterReview: power.compactAfterReview,
+      continuityCompaction: power.continuityCompaction,
       schedule: () => ({ review: power.reviewTime(), wake: power.wakeTime(), defaults: { review: DEFAULT_REVIEW_TIME, wake: config.fallbackWakeTime }, life: Boolean(config.life) }),
       photos, photosEnabled, diaryDir: options.diaryDir, running: power.running, dailyBudget: power.dailyBudget,
-      memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, autoRecall: power.autoRecall, headerEntries: power.headerEntries,
+      memoryBlock: power.memoryBlock, notes, coldHours: power.coldHours, memoryEnabled: power.memoryEnabled, autoRecall: power.autoRecall, headerEntries: power.headerEntries,
       recallTriggers: () => { try { return recallTriggers.all(); } catch { return [...DEFAULT_RECALL_TRIGGERS]; } },
       selectedArchiveScope: power.selectedArchiveScope, workspacePermissions: permissions.snapshot,
       archiveSession,
@@ -868,6 +870,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       setMemoryTurns: turns => { power.setMemoryTurns(turns); sources.invalidate(); },
       setMemoryBlock: limits => { power.setMemoryBlock(limits); sources.invalidate(); },
       setColdHours: hours => { power.setColdHours(hours); sources.invalidate(); },
+      setMemoryEnabled: on => { power.setMemoryEnabled(on); memory?.syncMemoryEnabled(); sources.invalidate(); },
       setAutoRecall: on => { power.setAutoRecall(on); sources.invalidate(); },
       setHeaderEntries: patch => { const next = power.setHeaderEntries(patch); sources.invalidate(); return next; },
       setTelemetry: patch => {
@@ -879,6 +882,7 @@ export function createWorldCore(ctx: Context, config: CoreConfig, extOptions: Wo
       },
       setWorkspacePermission: permission => { permissions.set(permission); sources.invalidate(); },
       setCompactAfterReview: on => { power.setCompactAfterReview(on); sources.invalidate(); },
+      setContinuityCompaction: on => { power.setContinuityCompaction(on); sources.invalidate(); },
       setSchedule: next => { power.setSchedule(next); life?.reschedule(); cfcController?.setSleepWindow(deriveSleepWindow()); sources.invalidate(); },
       setArchiveScope: scope => { power.setArchiveScope(scope); sources.invalidate(); return power.restartRequired(); },
       ...(ext.consoleActions ?? {}),

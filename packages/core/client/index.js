@@ -130,6 +130,8 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-pane{display:flex;flex-direction:column;gap:14px}',
       '.dw-room{width:100%;aspect-ratio:3/2;border:1px solid var(--line);border-radius:10px;background:#F7EEE2}',
       '.dw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}',
+      '.dw-home-item{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.dw-home-item.dw-first{margin-top:0;padding-top:0;border-top:0}',
+      '.dw-home-label{font-weight:600;font-size:12px;margin-bottom:2px}',
       '.dw-card{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--paper);animation:dw-rise .45s both}',
       '@keyframes dw-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
       '.dw-card h4{margin:0 0 10px;font:600 13px var(--serif);letter-spacing:.14em;display:flex;align-items:center;gap:8px}',
@@ -177,10 +179,11 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-guide{stroke:var(--ink);stroke-opacity:.32;stroke-width:.005;stroke-dasharray:.018 .018;pointer-events:none}',
       '.dw-va-quad{font:.065px var(--serif);fill:var(--soft);letter-spacing:.006px}',
       '.dw-va-path{stroke:var(--gold);stroke-width:.011;stroke-linecap:round;pointer-events:none}',
-      '.dw-va-event{stroke:#fffaf0;stroke-width:.006;cursor:pointer;transition:opacity .12s}',
+      '.dw-va-event{stroke:#fffaf0;stroke-width:.006;cursor:pointer;transition:opacity .12s;outline:none}',
       '.dw-va-event:hover,.dw-va-event:focus-visible{stroke:var(--ink);stroke-width:.012;outline:none}',
       '.dw-va-now-halo{fill:none;stroke:var(--ink);stroke-width:.009;stroke-opacity:.55;transform-box:fill-box;transform-origin:center;pointer-events:none}',
-      '.dw-va-now-ring{fill:var(--dsw-alias-bg-base,#fffaf0);stroke:var(--ink);stroke-width:.011;cursor:pointer}',
+      '.dw-va-now-ring{fill:var(--dsw-alias-bg-base,#fffaf0);stroke:var(--ink);stroke-width:.011;cursor:pointer;outline:none}',
+      '.dw-va-now-ring:hover,.dw-va-now-ring:focus-visible{stroke:var(--gold);outline:none}',
       '.dw-va-now-core{fill:var(--ink);pointer-events:none}',
       '.dw-va-now-label{font:.068px var(--serif);font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--dsw-alias-bg-base,#fffaf0);stroke-width:.022;stroke-linejoin:round;pointer-events:none}',
       '@media (prefers-reduced-motion:no-preference){.dw-va-now-halo{animation:dw-va-pulse 2.2s ease-out infinite}}',
@@ -676,13 +679,38 @@ function worldConsole(react, worldId, createExtension) {
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
-      return h(Card, { title: '工作区权限' },
-        h('div', { className: 'dw-muted' }, '仅用于此工作区新建的会话；已有会话保留各自的权限。'),
-        h('div', { className: 'dw-setting' },
-          h('select', { value: draft, disabled: busy, 'aria-label': '新建会话默认权限', onChange: function (e) { setSelection({ saved: selection.saved, draft: e.target.value }); setMsg('') } },
-            workspace.options.map(function (option) { return h('option', { key: option.value, value: option.value, title: option.description }, option.name) })),
-          h('button', { className: 'dw-btn', disabled: busy || draft === selection.saved || !selected, onClick: save }, busy ? '保存中…' : '保存')),
-        selected && selected.description ? h('div', { className: 'dw-muted' }, selected.description) : null,
+      function body() {
+        return [
+          props.embedded ? h('div', { key: 'l', className: 'dw-home-label' }, '工作区权限') : null,
+          h('div', { key: 'h', className: 'dw-muted' }, '仅用于此工作区新建的会话；已有会话保留各自的权限。'),
+          h('div', { key: 's', className: 'dw-setting' },
+            h('select', { value: draft, disabled: busy, 'aria-label': '新建会话默认权限', onChange: function (e) { setSelection({ saved: selection.saved, draft: e.target.value }); setMsg('') } },
+              workspace.options.map(function (option) { return h('option', { key: option.value, value: option.value, title: option.description }, option.name) })),
+            h('button', { className: 'dw-btn', disabled: busy || draft === selection.saved || !selected, onClick: save }, busy ? '保存中…' : '保存')),
+          selected && selected.description ? h('div', { key: 'd', className: 'dw-muted' }, selected.description) : null,
+          h(Status, { key: 'st', msg: msg }),
+        ]
+      }
+      return props.embedded
+        ? h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') }, body())
+        : h(Card, { title: '工作区权限' }, body())
+    }
+    /** 记忆系统总开关：关闭后不注入记忆块、不挂记忆工具、不自动联想也不新记归档，配合关闭外部渠道即为纯聊天。 */
+    function MemorySwitch(props) {
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function toggle(on) {
+        setBusy(true)
+        post('memory', { enabled: on }).then(function () {
+          setMsg(on ? '已开启。记忆块与工具会在下一轮恢复。' : '已关闭。已有记忆保留；配合关闭外部渠道即为纯聊天。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') },
+        h('label', { className: 'dw-setting' },
+          h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '记忆系统', onChange: function (e) { toggle(e.target.checked) } }),
+          ' ', h('b', null, '记忆系统'), h('span', { className: 'dw-muted' }, ' · ' + (props.on ? '已开启' : '已关闭'))),
+        h('div', { className: 'dw-muted' }, '关闭后不注入记忆块、不挂记忆工具，也不新记归档；已有记忆保留，配合关闭外部渠道即为纯聊天。'),
         h(Status, { msg: msg }))
     }
     /** 回顾之后是否自动应用她改过的「我」：开关即存，不需要再点保存。 */
@@ -696,11 +724,49 @@ function worldConsole(react, worldId, createExtension) {
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
-      return h(Card, { title: '回顾后自动压缩' },
-        h('div', { className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上我刚改写的「我」文件，再重读近期聊天。'),
+      function body() {
+        return [
+          h('label', { key: 'l', className: 'dw-setting' },
+            h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '回顾后自动压缩', onChange: function (e) { toggle(e.target.checked) } }),
+            ' ', props.embedded ? [h('b', { key: 't' }, '回顾后自动压缩'), h('span', { key: 's', className: 'dw-muted' }, ' · ' + (props.on ? '已开启' : '已关闭'))] : (props.on ? '已开启' : '已关闭')),
+          h('div', { key: 'h', className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上我刚改写的「我」文件，再重读近期聊天。'),
+          h(Status, { key: 'st', msg: msg }),
+        ]
+      }
+      return props.embedded
+        ? h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') }, body())
+        : h(Card, { title: '回顾后自动压缩' }, body())
+    }
+    /** 连续性压缩开关：仅在 dsh-world 压缩下生效；宿主自带压缩时置灰并保留已保存偏好。 */
+    function ContinuityCompaction(props) {
+      var engine = props.homeCompaction
+      var unsupported = engine === 'host' || engine === 'unavailable'
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function toggle(on) {
+        setBusy(true)
+        post('continuity-compaction', { on: on }).then(function () {
+          setMsg(on ? '已开启。下次用 dsh-world 压缩时将参考上一轮摘要保留持续中的状态。' : '已关闭。压缩将只整理本次对话，不合并旧摘要。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      var statusText = engine === 'host'
+        ? '仅 dsh-world 压缩生效'
+        : engine === 'unavailable'
+          ? '未加载压缩服务'
+          : (props.on ? '已开启' : '已关闭')
+      var hint = engine === 'host'
+        ? '当前使用的是宿主/预设自带的压缩（如 DSH 默认压缩），本开关不生效；切换到 dsh-world 预设（启用 dsh-world 压缩）后生效。'
+        : engine === 'unavailable'
+          ? '当前未加载压缩服务，暂无法生效。'
+          : engine === 'world'
+            ? '开启后压缩会参考上一轮摘要，只保留仍在持续的事项（最多 5 条、约 400 字内），已完结的自动淘汰；下次压缩生效。'
+            : '仅在使用 dsh-world 压缩时生效；宿主自带压缩不受影响。'
+      return h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') },
         h('label', { className: 'dw-setting' },
-          h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '回顾后自动压缩', onChange: function (e) { toggle(e.target.checked) } }),
-          ' ', props.on ? '已开启' : '已关闭'),
+          h('input', { type: 'checkbox', checked: Boolean(props.on), disabled: busy || unsupported, 'aria-label': '连续性压缩', onChange: function (e) { toggle(e.target.checked) } }),
+          ' ', h('b', null, '连续性压缩'), h('span', { className: 'dw-muted' }, ' · ' + statusText)),
+        h('div', { className: 'dw-muted' }, hint),
         h(Status, { msg: msg }))
     }
     /** 每日回顾和早上兜底的时间：留空恢复默认；保存后已排好的回顾和早上闹钟立刻改到新时间。 */
@@ -1492,6 +1558,9 @@ function worldConsole(react, worldId, createExtension) {
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
+      var hasMemoryToggle = Boolean(mem && typeof mem.enabled === 'boolean')
+      var hasContinuity = typeof snap.continuityCompaction === 'boolean'
+      var hasHomeCard = Boolean(life || hasMemoryToggle || snap.workspace || typeof snap.compactAfterReview === 'boolean' || hasContinuity)
       return h('div', { className: 'dw-pane' },
         h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
         h(UpdateNotice, { update: snap.update }),
@@ -1502,22 +1571,25 @@ function worldConsole(react, worldId, createExtension) {
             h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
             h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
             h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
-        life ? h('div', { className: 'dw-grid' },
-          h(Card, { title: '此刻', delay: 0 },
+        life || hasHomeCard ? h('div', { className: 'dw-grid' },
+          life ? h(Card, { title: '此刻', delay: 0 },
             h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
             alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
-            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null),
-          h(Card, { title: '家', delay: 60 }, KV([
-            ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
-            ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-          ]))) : null,
+            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null) : null,
+          hasHomeCard ? h(Card, { title: '家', delay: 60 },
+            life ? KV([
+              ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
+              ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
+            ]) : null,
+            hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
+            snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
+            typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
+            hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null) : null) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
           h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }),
-          snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
-          typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           ext && ext.overviewCards ? ext.overviewCards(snap, props) : null,
           snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null))
@@ -1797,7 +1869,7 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard }
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
