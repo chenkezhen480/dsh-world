@@ -1,0 +1,280 @@
+/* ==========================================================================
+   粉色手账版小屋 · 宿主 HomeChat 纸面（只改外观，不改逻辑）
+   作用域：仅 html .dw-cottage:not(.dw-memory) 内的 .dw-cottage-chat 子树。
+   不触碰 .dw-memory / .dw-memory-chat；不写 html / body 全局。
+   色板：纸白 #fffaf7 · 暖纸 #fff3ee · 线 #ecd7d1 · 玫红 #a93a5b
+         深玫红 #8c304d · 软玫红 #d9a4ad · hover #fbe7e3 · ink #5b3a43
+         ink-soft #7c5a63 · 轻阴影 0 8px 22px rgba(108,50,68,.16), 0 2px 0 rgba(117,58,74,.06)
+   说明：收起/展开共用同一张面板（同宽同中心同纸面）；收起只省掉标题/消息/发送并缩成一行；
+         只换纸面、边线、阴影、字色与聚焦态。状态配色由原逻辑的
+         .is-collapsed / [role="status"] / [role="alert"] / :disabled / label 文案承载。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1) 展开面板：暖纸白底 + 细玫红线 + 圆角 16 + 轻纸影
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat {
+  align-self: center !important;
+  width: min(620px, calc(100% - 24px)) !important;
+  max-width: calc(100% - 24px) !important;
+  box-sizing: border-box !important;
+  background: linear-gradient(180deg, #fffaf7 0%, #fff3ee 100%) !important;
+  border: 1px solid #ecd7d1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 8px 22px rgba(108,50,68,.16), 0 2px 0 rgba(117,58,74,.06) !important;
+  color: #5b3a43 !important;
+  font-family: "Microsoft YaHei UI", system-ui, sans-serif !important;
+  color-scheme: light !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease !important;
+}
+
+/* label：深玫红 600；running 时逻辑追加的「· 正在回复」沿用同一高对比玫红 */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat > label {
+  margin: 0 !important;
+  padding: 0 !important;
+  color: #8c304d !important;
+  font-family: "Microsoft YaHei UI", system-ui, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.45 !important;
+  letter-spacing: .02em !important;
+}
+
+/* --------------------------------------------------------------------------
+   2) 消息区：纸白/淡玫红气泡、12px 圆角、细线、暖褐字、玫红说话人
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat > .dw-cottage-transcript {
+  color: #5b3a43 !important;
+  scrollbar-color: #d9a4ad transparent !important;
+  scrollbar-width: thin !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-transcript > p {
+  width: fit-content !important;
+  max-width: 90% !important;
+  align-self: flex-start !important;
+  padding: 7px 11px !important;
+  color: #5b3a43 !important;
+  background: #fff7f3 !important;
+  border: 1px solid #ecd7d1 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 1px 0 rgba(117,58,74,.04) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+}
+
+/* 我（user）：淡玫红纸，靠右；仍是暖褐 ink 字 */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-transcript > p.user {
+  align-self: flex-end !important;
+  color: #5b3a43 !important;
+  background: #ffe9ec !important;
+  border-color: #e9c4cc !important;
+}
+
+/* 气泡里的「你： / 她的名字：」：玫红 700 */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-transcript b {
+  color: #a93a5b !important;
+  font-weight: 700 !important;
+}
+
+/* --------------------------------------------------------------------------
+   3) 空态 / 成功回执 / 错误与发送未确认
+   - .dw-cottage-empty 普通空态：#8a6570
+   - 成功回执（.dw-cottage-empty[role="status"]）：浅玫纸小回执 + ✓，深玫红字
+   - .dw-cottage-alert（含 [role="alert"] 与发送未确认的 [role="status"]）：淡红纸底 + 深玫红字
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-empty {
+  color: #8a6570 !important;
+  font-size: 12.5px !important;
+  line-height: 1.5 !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat > .dw-cottage-empty[role="status"] {
+  justify-self: start !important;
+  padding: 4px 9px !important;
+  color: #8c304d !important;
+  background: #fbe7e3 !important;
+  border: 1px solid #ecd7d1 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 0 rgba(117,58,74,.04) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.45 !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat > .dw-cottage-empty[role="status"]::before {
+  content: "✓" !important;
+  display: inline-block !important;
+  margin-right: 4px !important;
+  color: #a93a5b !important;
+  font-weight: 700 !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-alert {
+  padding: 6px 9px !important;
+  color: #8c304d !important;
+  background: #fdecea !important;
+  border: 1px solid #e9bcc3 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.55 !important;
+}
+
+/* --------------------------------------------------------------------------
+   4) 输入区：浅纸底 #fffdfb、深暖褐字、软玫红细边；focus 玫红边
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose textarea {
+  background: #fffdfb !important;
+  color: #5b3a43 !important;
+  border: 1px solid #d9a4ad !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  font: inherit !important;
+  line-height: 1.5 !important;
+  caret-color: #a93a5b !important;
+  color-scheme: light !important;
+  box-shadow: inset 0 1px 2px rgba(117,58,74,.05) !important;
+  transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose textarea::placeholder {
+  color: #8a6a72 !important;
+  opacity: 1 !important;
+  font-weight: 400 !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose textarea:focus {
+  background: #fffdfb !important;
+  border-color: #a93a5b !important;
+  box-shadow: 0 0 0 2px rgba(169,58,91,.14), inset 0 1px 2px rgba(117,58,74,.04) !important;
+  outline: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   5) 发送按钮：玫红底白字；hover 深玫红；active 轻按；disabled 纸底软玫字
+   -------------------------------------------------------------------------- */
+/* 只在展开时显式用 inline-flex 居中；收起态仍由 base 的 display:none 隐藏 */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat:not(.is-collapsed) .dw-cottage-compose button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button {
+  flex: 0 0 auto !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 16px !important;
+  background: #a93a5b !important;
+  color: #ffffff !important;
+  border: 1px solid #a93a5b !important;
+  border-radius: 10px !important;
+  box-shadow: 0 3px 10px rgba(140,48,77,.22) !important;
+  font-family: "Microsoft YaHei UI", system-ui, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  letter-spacing: .04em !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .1s ease !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button:not(:disabled) {
+  background: #a93a5b !important;
+  color: #ffffff !important;
+  border-color: #a93a5b !important;
+  box-shadow: 0 3px 10px rgba(140,48,77,.22) !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button:not(:disabled):hover {
+  background: #8c304d !important;
+  color: #ffffff !important;
+  border-color: #8c304d !important;
+  box-shadow: 0 4px 12px rgba(108,50,68,.26) !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button:not(:disabled):active {
+  background: #7a2942 !important;
+  color: #ffffff !important;
+  border-color: #7a2942 !important;
+  transform: translateY(1px) !important;
+  box-shadow: inset 0 1px 3px rgba(70,22,38,.28) !important;
+}
+
+/* 未填字 / 未就绪 / 发送中…：低饱和纸底 + 软玫红字，仍可辨（取消 base 的 opacity:.48） */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button:disabled {
+  background: #f6e9e6 !important;
+  color: #9d6b77 !important;
+  border-color: #ecd7d1 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+  cursor: default !important;
+}
+
+/* --------------------------------------------------------------------------
+   6) 收起态：同一张粉纸面板只露一行输入提示（与展开态同宽同皮）
+   - 与展开态同宽同居中：min(620px, calc(100% - 24px))；同纸底渐变/同 16px 圆角/同边同影同字色
+   - 只缩成一行高度（保留轻量 padding 6px 8px），点开后向上长高，不横向跳宽
+   - 不再有收起态专属 hover 换底色/换边；键盘聚焦时保留玫红柔边
+   - textarea 透明底、ink 字、软暖褐 placeholder，保持 34px 高与 20px 行高
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat.is-collapsed {
+  align-self: center !important;
+  width: min(620px, calc(100% - 24px)) !important;
+  max-width: calc(100% - 24px) !important;
+  box-sizing: border-box !important;
+  padding: 6px 8px !important;
+  background: linear-gradient(180deg, #fffaf7 0%, #fff3ee 100%) !important;
+  border: 1px solid #ecd7d1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 8px 22px rgba(108,50,68,.16), 0 2px 0 rgba(117,58,74,.06) !important;
+  color: #5b3a43 !important;
+}
+
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat.is-collapsed .dw-cottage-compose textarea {
+  height: 34px !important;
+  min-height: 34px !important;
+  line-height: 20px !important;
+  padding: 6px 14px !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #5b3a43 !important;
+  caret-color: #a93a5b !important;
+}
+
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat.is-collapsed .dw-cottage-compose textarea::placeholder {
+  color: #8a6a72 !important;
+  opacity: 1 !important;
+}
+
+/* --------------------------------------------------------------------------
+   7) 键盘 focus-visible：玫红描边（textarea + 发送按钮；收起纸条另有 :focus-within）
+   -------------------------------------------------------------------------- */
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose textarea:focus-visible,
+html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button:focus-visible {
+  outline: 2px solid #a93a5b !important;
+  outline-offset: 2px !important;
+}
+
+/* --------------------------------------------------------------------------
+   8) 减少动态：关掉纸面与按钮的过渡
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html .dw-cottage:not(.dw-memory) .dw-cottage-chat,
+  html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose textarea,
+  html .dw-cottage:not(.dw-memory) .dw-cottage-chat .dw-cottage-compose button {
+    transition: none !important;
+    animation: none !important;
+  }
+}

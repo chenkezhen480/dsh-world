@@ -66,7 +66,7 @@ test('packages/core/package.json stays lean with zero channel dependencies or he
   }
 });
 
-test('packages/core/client/index.js registers dsh-world-core with the five settings groups, no ecosystem slots, and keeps archive/photo/diary components', () => {
+test('packages/core/client/index.js registers dsh-world-core with the five settings groups, archive/photos entries, no ecosystem slots, and keeps archive/photo/diary components', () => {
   const clientFile = join(coreRoot, 'client', 'index.js');
   assert.ok(existsSync(clientFile), 'packages/core/client/index.js must be built');
   const source = readFileSync(clientFile, 'utf8');
@@ -103,7 +103,16 @@ test('packages/core/client/index.js registers dsh-world-core with the five setti
     if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
     return text(el.children);
   };
-  const tested = plugin.__test('solo') as { View: unknown; TAB_GROUPS: Array<{ id: string; label: string }>; overviewSections: (snap: unknown, props: unknown) => Array<{ key: string; label: string; node: unknown }>; MemorySearch: unknown; PhotoAlbum: unknown; Diary: unknown };
+  const tested = plugin.__test('solo') as {
+    View: unknown;
+    TAB_GROUPS: Array<{ id: string; label: string }>;
+    CORE_TABS: Array<[string, string]>;
+    overviewSections: (snap: unknown, props: unknown) => Array<{ key: string; label: string; node: unknown }>;
+    consoleGroups: (snap: unknown, props: unknown, tabs: unknown) => { groups: Array<{ id: string; label: string; items: Array<{ key: string; label: string; tab?: string }> }> };
+    MemorySearch: unknown;
+    PhotoAlbum: unknown;
+    Diary: unknown;
+  };
   const baseSnap = { worldId: 'solo', timeZone: 'UTC', now: '2026-12-18T00:00:00.000Z', running: false, name: '小核', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } };
   const allOverviewText = (snap: unknown) => text(tested.overviewSections(snap, { refresh: () => {} }).map(item => item.node));
   assert.deepEqual(Array.from(tested.TAB_GROUPS, g => g.id), ['overview', 'persona', 'memory', 'connect', 'system']);
@@ -118,11 +127,22 @@ test('packages/core/client/index.js registers dsh-world-core with the five setti
     assert.ok(defaultView.includes(group), `core console must include five-group tab: ${group}`);
   }
   assert.ok(!defaultView.includes('连接'), 'core-only bundle has no ecosystem channels, so 连接 stays empty');
-  assert.ok(!defaultView.includes('档案') && !defaultView.includes('相册'), '设置页不再挂档案/相册页签');
+  assert.deepEqual(Array.from(tested.CORE_TABS, tab => tab[0]), ['overview', 'persona', 'prompt', 'records', 'archive', 'photos', 'cfc'], 'CORE_TABS keeps the archive and album reading tabs');
+  const consoleIndex = tested.consoleGroups(baseSnap, { refresh: () => {} }, tested.CORE_TABS);
+  const memoryGroup = consoleIndex.groups.find(g => g.id === 'memory')!;
+  const memoryKeys = memoryGroup.items.map(item => item.key);
+  assert.ok(memoryKeys.includes('archive'), '档案入口在「记忆与对话」组可见');
+  assert.ok(memoryKeys.includes('photos'), '相册入口在「记忆与对话」组可见');
+  assert.equal(memoryGroup.items.find(item => item.key === 'archive')!.label, '档案');
+  assert.equal(memoryGroup.items.find(item => item.key === 'photos')!.label, '相册');
+  assert.equal(memoryGroup.items.find(item => item.key === 'archive')!.tab, 'archive', '档案分项调度回原 archive 页签');
+  assert.equal(memoryGroup.items.find(item => item.key === 'photos')!.tab, 'photos', '相册分项调度回原 photos 页签');
   assert.equal(typeof tested.MemorySearch, 'function', '档案组件保留');
   assert.equal(typeof tested.PhotoAlbum, 'function', '相册组件保留');
   assert.equal(typeof tested.Diary, 'function', '日记组件保留');
-  assert.match(source, /var CORE_TABS = \[\['overview', '概览'\], \['persona', '人设'\], \['prompt', '世界提示词'\], \['records', '记录'\], \['cfc', '心境'\]\]/);
+  assert.match(source, /renderTab === 'archive' \? h\(MemorySearch/);
+  assert.match(source, /renderTab === 'photos' \? h\(PhotoAlbum/);
+  assert.match(source, /var CORE_TABS = \[\['overview', '概览'\], \['persona', '人设'\], \['prompt', '世界提示词'\], \['records', '记录'\], \['archive', '档案'\], \['photos', '相册'\], \['cfc', '心境'\]\]/);
   const cfc = { experimental: true, enabled: false, running: false, audited: false, routeAudited: false, available: true, recallThreshold: 0.45, expressionThreshold: 0.45, env: { status: 'missing', sharedDir: '/tmp' } };
   const expText = allOverviewText({ ...baseSnap, running: true, cfc });
   assert.ok(expText.includes('VA-CfC'), 'casual cfc state still renders through Health');

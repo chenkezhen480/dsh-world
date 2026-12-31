@@ -1,0 +1,348 @@
+/* ==========================================================================
+   dsh-world 控制台 · 「跟随宿主」骨架
+   --------------------------------------------------------------------------
+   只在「界面外观 → 跟随宿主」时启用（手账纸面皮肤样式全部禁用）。
+   颜色只用宿主令牌（--dsw-alias-*）与 currentColor，深色/浅色主题都跟随 DSH；
+   这里只负责五组导航、全屏展示层与内容滚动，不写任何浅色纸面。
+   ========================================================================== */
+
+.dw-page {
+  height: 100% !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dw-page .dw-settings-root {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dw-page .dw {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dw-page .dw-head { flex: 0 0 auto; }
+
+/* ── 五组一级大标签 ─────────────────────────────────────────────────────── */
+.dw-page nav.dw-bigtags {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 0 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, var(--line, currentColor));
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dw-page nav.dw-bigtags button.dw-bigtag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--dsw-alias-border-l2, var(--line, currentColor));
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, var(--soft, inherit));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.dw-page nav.dw-bigtags button.dw-bigtag:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--dsw-alias-label-primary, var(--ink, inherit));
+}
+
+.dw-page nav.dw-bigtags button.dw-bigtag.on {
+  color: var(--dsw-alias-bg-base, Canvas);
+  background: var(--dsw-alias-label-primary, var(--ink, #2a2620));
+  border-color: var(--dsw-alias-label-primary, var(--ink, #2a2620));
+}
+
+.dw-page nav.dw-bigtags button.dw-bigtag:focus-visible {
+  outline: 2px solid var(--dsw-static-blue-500, currentColor);
+  outline-offset: 2px;
+}
+
+.dw-page nav.dw-bigtags button.dw-bigtag small {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: .72;
+}
+
+.dw-page nav.dw-bigtags .dw-bigtag-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.dw-page nav.dw-bigtags .dw-bigtag-ic svg { display: block; width: 16px; height: 16px; }
+
+/* ── 左二级 + 右三级 ────────────────────────────────────────────────────── */
+.dw-page .dw-settings-columns {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.dw-page .dw-settings-columns .dw-subnav {
+  flex: 0 0 190px;
+  width: 190px;
+  min-width: 150px;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--dsw-alias-border-l2, var(--line, currentColor));
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  scrollbar-width: thin;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, var(--soft, inherit));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--dsw-alias-label-primary, var(--ink, inherit));
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on {
+  background: var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 12%, transparent));
+  color: var(--dsw-alias-label-primary, var(--ink, inherit));
+  font-weight: 600;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:focus-visible {
+  outline: 2px solid var(--dsw-static-blue-500, currentColor);
+  outline-offset: -2px;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  opacity: .8;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .6;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: .65;
+}
+
+.dw-page .dw-settings-columns .dw-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dw-page .dw-settings-columns .dw-main > .dw-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 24px 0;
+  scrollbar-width: thin;
+}
+
+/* 页内各卡片仍走上游基础样式；这里只给它们留出与导航一致的间距。 */
+.dw-page .dw-settings-columns .dw-main > .dw-content > .dw-pane,
+.dw-page .dw-settings-columns .dw-main > .dw-content > .dw-pane.dw-overview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ── 全屏展示层 ─────────────────────────────────────────────────────────── */
+.dw-page .dw-present-tools {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 4;
+  min-height: 34px;
+  margin: -12px 0 2px;
+  max-width: calc(100vw - 20px);
+}
+
+.dw-page .dw-present-tools button {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--dsw-alias-border-l2, var(--line, currentColor));
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, var(--ink, inherit));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dw-page .dw-present-tools button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.dw-page .dw-present-tools button:focus-visible {
+  outline: 2px solid var(--dsw-static-blue-500, currentColor);
+  outline-offset: 2px;
+}
+
+.dw-page .dw-present-tools button.dw-present-x {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  border-radius: 50%;
+}
+
+.dw-page.dw-present {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483000 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: 60px clamp(16px, 4vw, 48px) 48px !important;
+  padding-inline-start: clamp(16px, 4vw, 48px) !important;
+  border-radius: 0 !important;
+  background-color: var(--dsw-alias-bg-base, Canvas);
+  color: var(--dsw-alias-label-primary, CanvasText);
+}
+
+.dw-page.dw-present .dw-present-tools {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 2147483002;
+  margin: 0;
+}
+
+.dw-page.dw-present .dw { max-width: 1040px; }
+
+/* ── 窄屏：左二级折成顶上一行横滚 ─────────────────────────────────────── */
+@media (max-width: 600px) {
+  .dw-page .dw-settings-columns { flex-direction: column; gap: 10px; }
+  .dw-page .dw-settings-columns .dw-subnav {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    max-height: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 32px;
+    padding: 5px 9px;
+    white-space: nowrap;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark { display: none; }
+  .dw-page .dw-settings-columns .dw-main { width: 100%; }
+  .dw-page .dw-present-tools { margin: -8px 0 2px; }
+  .dw-page.dw-present { padding: 56px 14px 36px !important; padding-inline-start: 14px !important; }
+  .dw-page.dw-present .dw-present-tools { top: 10px; right: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-page nav.dw-bigtags button.dw-bigtag { transition: none; }
+}

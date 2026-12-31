@@ -1297,7 +1297,7 @@ test('Health shows 运行中 for running legacy observeOnly world and VaCfc reje
   assert.match(lastStatus, /请填入/);
 });
 
-test('Overview exposes 家 settings as standalone sections, including memory switch, workspace, review compaction and continuity compaction', async () => {
+test('Overview keeps the combined 家 card and also exposes memory switch, workspace, review compaction and continuity as standalone items', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
   const react = {
@@ -1350,23 +1350,38 @@ test('Overview exposes 家 settings as standalone sections, including memory swi
   assert.ok(homeCard, 'Home card exists');
   const homeText = text(homeCard);
   assert.match(homeText, /下次回顾/);
+  assert.match(homeText, /记忆系统/);
+  assert.match(homeText, /工作区权限/);
+  assert.match(homeText, /回顾后自动压缩/);
+  assert.match(homeText, /连续性压缩/);
   assert.doesNotMatch(homeText, /今日安排|最近|alarm/);
+  assert.equal(flatten(homeCard).filter(el => el.type === 'h4').length, 1, 'only 家 keeps a card heading');
+  assert.equal(flatten(homeCard).filter(el => el.type === 'section').length, 1, 'embedded toggles stay inside 家 without extra cards');
+  // The same four toggles are also exposed as standalone items so the five-group sidebar can jump to them directly.
   assert.match(text(byKey.get('ov:memory-switch')!.node), /记忆系统.*已开启/);
   assert.match(text(byKey.get('ov:workspace')!.node), /工作区权限/);
   assert.match(text(byKey.get('ov:compact-after-review')!.node), /回顾后自动压缩/);
   assert.match(text(byKey.get('ov:continuity-compaction')!.node), /连续性压缩.*已关闭/);
-  assert.equal(flatten(homeCard).filter(el => el.type === 'h4').length, 1, 'only 家 keeps a card heading');
   assert.equal(flatten(byKey.get('ov:memory-switch')!.node).filter(el => el.type === 'h4').length, 0, '记忆系统 is a standalone section without a duplicate heading');
   assert.equal(flatten(byKey.get('ov:continuity-compaction')!.node).filter(el => el.type === 'h4').length, 0, '连续性压缩 is a standalone section without a duplicate heading');
   for (const [key, heading] of [['ov:workspace', '工作区权限'], ['ov:compact-after-review', '回顾后自动压缩']] as const) {
     const card = flatten(byKey.get(key)!.node).filter(el => el.type === 'section')[0]!;
     assert.ok(text(card).startsWith(heading), `${key} renders its own card heading`);
   }
-  // Without life, 家 disappears but every toggle stays reachable so pure chat can be configured before starting.
+  // Overview fallback keeps only the combined 家 card; the standalone duplicates are not rendered twice.
+  assert.equal((overviewText.match(/记忆系统/g) || []).length, 1, 'Overview renders the memory toggle once (inside 家)');
+  assert.equal((overviewText.match(/连续性压缩/g) || []).length, 1, 'Overview renders the continuity toggle once (inside 家)');
+  const overviewCards = flatten(vdom).filter(el => el.type === 'section');
+  assert.equal(overviewCards.filter(c => text(c).startsWith('工作区权限')).length, 0, 'workspace permission is embedded inside 家 in Overview');
+  assert.equal(overviewCards.filter(c => text(c).startsWith('回顾后自动压缩')).length, 0, 'compact-after-review is embedded inside 家 in Overview');
+  // Without life, 家 still hosts the toggles so pure chat can be configured before starting.
   const noLife = tested.overviewSections({ ...baseSnap, life: null }, { refresh: () => {} });
   const noLifeKeys = noLife.map(item => item.key);
-  assert.ok(!noLifeKeys.includes('ov:home'));
+  assert.ok(noLifeKeys.includes('ov:home'), 'Home card remains visible without life');
   for (const key of ['ov:memory-switch', 'ov:workspace', 'ov:compact-after-review', 'ov:continuity-compaction']) assert.ok(noLifeKeys.includes(key), `without life, ${key} remains reachable`);
+  const noLifeHome = flatten(noLife.find(item => item.key === 'ov:home')!.node).filter(el => el.type === 'section').find(c => text(c).startsWith('家'));
+  assert.ok(noLifeHome, 'Home card exists without life');
+  assert.match(text(noLifeHome), /记忆系统.*工作区权限.*回顾后自动压缩.*连续性压缩/);
   const noLifeText = text(noLife.map(item => item.node));
   assert.match(noLifeText, /记忆系统/);
   assert.match(noLifeText, /工作区权限/);
