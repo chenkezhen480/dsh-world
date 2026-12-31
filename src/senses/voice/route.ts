@@ -107,6 +107,11 @@ export function voiceRoute(worldPrefix: string, allowedHosts: readonly string[],
             sendJson(res, ok({ ok: true, env, status: voice.status() }));
             return;
           }
+          case '/microphones': {
+            const microphones = await voice.refreshMicrophones();
+            sendJson(res, ok({ ok: true, microphones, status: voice.status() }));
+            return;
+          }
           case '/pause': {
             const paused = await voice.pause();
             sendJson(res, paused ? ok({ ok: true, status: voice.status() }) : conflict('实时语音服务未运行'));

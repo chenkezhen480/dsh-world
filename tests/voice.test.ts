@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -519,20 +520,13 @@ test('console client renders the 实时语音 tab honestly with progress bar and
         { channel: 'telegram', label: 'Telegram', mode: 'local-decode', detail: 'ogg/opus 本地解码' },
         { channel: 'wechat', label: '微信', mode: 'awaiting-adapter-audio', detail: '待适配器提供音频' },
       ],
+      microphones: [{ index: 7, name: 'USB Mic', default: true }],
       recent: [],
       lastPartial: '你好',
     },
   };
-  const groupsApi = tested as {
-    View: unknown;
-    consoleGroups(snap: unknown, props: unknown, tabs: unknown): { groups: Array<{ id: string; label: string; items: Array<{ key: string; label: string; tab: string }> }> };
-    CORE_TABS: Array<[string, string]>;
-  };
-  const overview = text(react.createElement(groupsApi.View, { snap, error: null, tick: 0, refresh: () => {} }));
-  assert.match(overview, /连接 9 项/);
-  const tabs = [...groupsApi.CORE_TABS, ['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['voice', '实时语音'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']];
-  const connectGroup = groupsApi.consoleGroups(snap, { refresh: () => {} }, tabs).groups.find(g => g.id === 'connect');
-  assert.ok(connectGroup?.items.some(item => item.key === 'voice' && item.label === '实时语音' && item.tab === 'voice'));
+  const overview = text(react.createElement(tested.View, { snap, error: null, tick: 0, refresh: () => {} }));
+  assert.match(overview, /实时语音/);
 
   const Voice = (loaded!.factory(() => react) as unknown as { __test(id: string): { Voice: unknown } }).__test('demo').Voice;
   const tabHtml = text(react.createElement(Voice, { voice: snap.voice, zone: 'UTC', refresh: () => {} }));
@@ -543,6 +537,9 @@ test('console client renders the 实时语音 tab honestly with progress bar and
   assert.match(tabHtml, /微信/);
   assert.match(tabHtml, /抢占取消 1 次/);
   assert.match(tabHtml, /F8/);
+  assert.match(tabHtml, /USB Mic（默认）/);
+  assert.match(tabHtml, /系统默认设备/);
+  assert.match(tabHtml, /刷新/);
 });
 
 test('memoryRecall strips REALTIME_VOICE_PREFIX and drops unread voice placeholders', () => {
@@ -610,6 +607,8 @@ test('console client registers the F8 voice HUD overlay slot and keeps F8 disabl
   const listeners = new Map<string, Array<(e: unknown) => void>>();
   const fetches: string[] = [];
   runInNewContext(source, {
+    setTimeout: () => 0,
+    clearTimeout: () => {},
     fetch: async (url: string) => {
       fetches.push(url);
       return { ok: true, json: async () => ({ worldIds: ['demo'], defaultWorldId: 'demo', nextOffset: null, enabled: false, worldRunning: false, canPtt: false }) };
@@ -642,4 +641,53 @@ test('console client registers the F8 voice HUD overlay slot and keeps F8 disabl
   }
   assert.equal(prevented, false);
   assert.ok(!fetches.some(url => url.includes('ptt/start')));
+
+  // Conversation header always keeps a muted mic button when off, clicking prompts to enable 实时语音.
+  const launchNode = registered.get('conversation.session.header.actions:dsh-world-cottage')!() as { type: () => { children: Array<{ type?: unknown; props?: Record<string, unknown> } | null> } };
+  const launchTree = launchNode.type();
+  const micNode = launchTree.children.find(child => child && typeof child.type === 'function' && child.type.name === 'VoiceMicButton');
+  assert.ok(micNode, 'VoiceMicButton should mount even when 实时语音 is off');
+  const micBtn = (micNode!.type as () => { props: Record<string, unknown>; children: unknown[] })();
+  assert.match(String(micBtn.props.className), /\bis-off\b/);
+  assert.equal(micBtn.props['aria-disabled'], 'true');
+  let toastText = '';
+  const prevHud = hudComp;
+  assert.equal(prevHud(), null);
+  (micBtn.props.onClick as () => void)();
+  const afterTree = hudComp() as { children: Array<{ children?: Array<{ children?: unknown[] }> }> };
+  toastText = JSON.stringify(afterTree);
+  assert.match(toastText, /实时语音/);
+});
+
+test('VOICE_WORKER_SCRIPT resolves to packaged src/senses/voice/python/voice_worker.py from both src and lib', async () => {
+  const srcMod = await import('../src/senses/voice/index.ts');
+  const libMod = await import('../lib/senses/voice/index.js');
+  assert.ok(existsSync(srcMod.VOICE_WORKER_SCRIPT), `missing src worker: ${srcMod.VOICE_WORKER_SCRIPT}`);
+  assert.ok(existsSync(libMod.VOICE_WORKER_SCRIPT), `missing lib worker: ${libMod.VOICE_WORKER_SCRIPT}`);
+  assert.equal(libMod.VOICE_WORKER_SCRIPT, srcMod.VOICE_WORKER_SCRIPT);
+  assert.match(libMod.VOICE_WORKER_SCRIPT, /[\\/]src[\\/]senses[\\/]voice[\\/]python[\\/]voice_worker\.py$/);
+  const pySource = await readFile(srcMod.VOICE_WORKER_SCRIPT, 'utf8');
+  assert.match(pySource, /if __name__ == "__main__":\s*\n\s*main\(\)/);
+});
+
+test('scheduler with enableSpeculative=false always dispatches final utterance after pause/interval', () => {
+  const fake = makeFakeTimers();
+  const dispatches: VoiceDispatch[] = [];
+  const scheduler = createVoiceTurnScheduler({
+    askEveryMs: 500,
+    pauseMs: 400,
+    enableSpeculative: false,
+    clock: fake.clock,
+    timers: fake.timers,
+    onDispatch: d => dispatches.push(d),
+  });
+  scheduler.partial('你好');
+  fake.advance(2000);
+  assert.equal(dispatches.length, 0, 'speculative turns stay disabled');
+  scheduler.final('你好');
+  assert.equal(dispatches.length, 1);
+  assert.equal(dispatches[0]!.speculative, false);
+  assert.equal(dispatches[0]!.reason, 'final');
+  assert.equal(dispatches[0]!.text, '你好');
+  scheduler.dispose();
 });

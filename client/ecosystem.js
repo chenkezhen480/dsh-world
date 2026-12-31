@@ -1,6 +1,63 @@
 /**
  * dsh-world — 外围渠道与小屋控制台扩展（由 scripts/build-client.mjs 与 packages/core/client/core.js 拼装）。
  */
+function createHandbookSettingsWindow(react) {
+  var h = react.createElement, useState = react.useState, useEffect = react.useEffect, useRef = react.useRef
+  var DIALOG_CSS = '.dw-handbook-dialog{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;padding:0;border:0;background:transparent;overflow:hidden}.dw-handbook-dialog[open]{display:flex;flex-direction:column}.dw-handbook-dialog::backdrop{background:#171b28}'
+  function SelectedHandbookWorld(props) {
+    var components = useState(function () { return worldConsole(react, props.worldId, createEcosystemConsole) })[0]
+    return h(components.HandbookConsole, {
+      worlds: props.worlds,
+      onSelectWorld: props.onSelectWorld,
+      onReturnCottage: props.onReturnCottage,
+      onReturnSession: props.onReturnSession,
+    })
+  }
+  return function CottageSettingsWindow(props) {
+    var dialog = useRef(null)
+    var worldState = useState(function () { return props.worldId ? { ids: [props.worldId], id: props.worldId } : null }), selection = worldState[0], setWorld = worldState[1]
+    var errorState = useState(''), error = errorState[0], setError = errorState[1]
+    useEffect(function () {
+      var alive = true
+      if (dialog.current && !dialog.current.open) { try { dialog.current.showModal() } catch (e) {} }
+      loadWorldSelection().then(function (result) {
+        if (!alive) return
+        var id = props.worldId && result.ids.indexOf(props.worldId) !== -1 ? props.worldId : initialWorld(result)
+        setWorld({ ids: result.ids, id: id })
+      }, function (e) { if (alive) setError(String(e.message || e)) })
+      return function () { alive = false }
+    }, [])
+    function choose(nextId) {
+      if (!nextId || (selection && nextId === selection.id)) return
+      setWorld(function (prev) { return { ids: prev ? prev.ids : [nextId], id: nextId } })
+      void saveWorldSelection(nextId)
+    }
+    function returnCottage() {
+      if (props.onReturnCottage) props.onReturnCottage()
+      else if (props.close) props.close()
+    }
+    return h('dialog', {
+      className: 'dw-cottage dw-handbook-dialog',
+      ref: dialog,
+      'aria-label': '小屋手账设置',
+      onCancel: function (event) { event.preventDefault(); returnCottage() },
+    },
+      h('style', null, DIALOG_CSS),
+      selection && selection.id
+        ? h(SelectedHandbookWorld, {
+            key: selection.id,
+            worldId: selection.id,
+            worlds: selection.ids,
+            onSelectWorld: choose,
+            onReturnCottage: returnCottage,
+            onReturnSession: props.close,
+          })
+        : h('div', { className: 'dw-memory-status' },
+            h('p', { role: error ? 'alert' : 'status' }, error || (selection ? '没有已加载的世界' : '正在打开小屋设置…')),
+            h('button', { type: 'button', onClick: returnCottage }, '返回小屋')))
+  }
+}
+
 function createEcosystemConsole(c) {
     var h = c.h, useState = c.useState, useEffect = c.useEffect, useRef = c.useRef
     var prefix = c.prefix, getFrom = c.getFrom, postTo = c.postTo, api = c.api, post = c.post, failedTo = c.failedTo
@@ -75,7 +132,6 @@ function createEcosystemConsole(c) {
     /** QQ：她自己那条 OneBot 通道（原生）。 */
     function Qq(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       /** 改通道的开关：一次给的几项一起生效；`done` 拿到通道的新状态，说一句结果。 */
       function change(body, done) {
@@ -765,7 +821,6 @@ function createEcosystemConsole(c) {
     function Balcony(props) {
       var b = props.balcony, saved = props.port || 0
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var portState = useState(saved ? String(saved) : '3210'), port = portState[0], setPort = portState[1]
       var lastPort = useRef(saved ? String(saved) : '3210')
@@ -818,7 +873,6 @@ function createEcosystemConsole(c) {
      */
     function Weather(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
-      var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var now = props.now || 'sunny'
       function choose(next) {
@@ -844,7 +898,9 @@ function createEcosystemConsole(c) {
       var releaseFrame = useRef(null), presence = useRef({ client: null, lastAt: -Infinity, sequence: 0 })
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var confirmUninstallState = useState(false), confirmUninstall = confirmUninstallState[0], setConfirmUninstall = confirmUninstallState[1]
+      var settingsOpenState = useState(false), settingsOpen = settingsOpenState[0], setSettingsOpen = settingsOpenState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var CottageSettingsWindow = useState(function () { return createHandbookSettingsWindow(c.react) })[0]
       function activity(event) {
         if (!(event.nativeEvent || event).isTrusted || document.visibilityState !== 'visible') return
         var current = presence.current, now = Date.now()
@@ -878,13 +934,20 @@ function createEcosystemConsole(c) {
           postTo(prefix + '/console/', 'room/activity', { client: current.client, sequence: ++current.sequence, active: false }, true).catch(function () {})
         }
         function onVisibility() { if (document.visibilityState !== 'visible') leave() }
+        function onMessage(event) {
+          if (!frame.current || event.source !== frame.current.contentWindow) return
+          var message = event.data
+          if (message && message.type === 'dsh-world:open-world-settings') setSettingsOpen(true)
+        }
         document.addEventListener('visibilitychange', onVisibility)
         window.addEventListener('pagehide', leave)
+        window.addEventListener('message', onMessage)
         return function () {
           detachFrame()
           leave()
           document.removeEventListener('visibilitychange', onVisibility)
           window.removeEventListener('pagehide', leave)
+          window.removeEventListener('message', onMessage)
         }
       }, [])
       function full() { var el = frame.current; if (el && el.requestFullscreen) el.requestFullscreen() }
@@ -922,7 +985,12 @@ function createEcosystemConsole(c) {
         uninstallConfirm,
         h(Status, { msg: msg }),
         h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
-        room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, weathers: room.weathers, refresh: props.refresh }) : null)
+        room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, weathers: room.weathers, refresh: props.refresh }) : null,
+        settingsOpen ? h(CottageSettingsWindow, {
+          worldId: c.worldId,
+          close: function () { setSettingsOpen(false); returnToSessionNow() },
+          onReturnCottage: function () { setSettingsOpen(false) },
+        }) : null)
     }
 
     var PHONE_REPO = 'https://github.com/lin12318nnn/dsh-an-shore'
@@ -999,7 +1067,8 @@ function createEcosystemConsole(c) {
       return h('div', { className: 'dw-pane' },
         h(Card, { title: '会话顶部入口' },
           row('cottage', '小屋'),
-          h('div', { className: 'dw-muted' }, '只控制会话顶部『小屋』快捷按钮是否显示，不会停用小屋功能本身。'),
+          row('memory', '记忆'),
+          h('div', { className: 'dw-muted' }, '只控制会话顶部快捷按钮是否显示，不会停用小屋或记忆功能本身。'),
           h(Status, { msg: msg })))
     }
     function fmtMb(bytes) {
@@ -1014,7 +1083,9 @@ function createEcosystemConsole(c) {
       var sched = v.scheduler || {}
       var models = list(v.models)
       var channels = list(v.channels)
+      var microphones = list(v.microphones)
       var recent = list(v.recent)
+      var micAutoProbed = useRef(false)
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var formState = useState({
@@ -1038,6 +1109,13 @@ function createEcosystemConsole(c) {
           microphone: cfg.microphone || '',
         })
       }, [cfg.mode, cfg.modelId, cfg.denoise, cfg.voiceprint, cfg.askEveryMs, cfg.pauseMs, cfg.microphone])
+      useEffect(function () {
+        if (micAutoProbed.current || !env.pythonReady || microphones.length) return
+        micAutoProbed.current = true
+        postTo(prefix + '/console/voice/', 'microphones', {}).then(function () {
+          if (props.refresh) props.refresh()
+        }, function () {})
+      }, [env.pythonReady, microphones.length])
       function patchForm(patch) { setForm(function (cur) { return Object.assign({}, cur, patch) }) }
       function voicePost(path, body, okText) {
         setBusy(true); setMsg('')
@@ -1134,7 +1212,15 @@ function createEcosystemConsole(c) {
               h('span', { className: 'dw-muted' }, '默认 700（尾句停顿检查）')),
             h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
               h('span', { style: { minWidth: 110 } }, '麦克风筛选'),
-              h('input', { type: 'text', placeholder: '留空使用系统默认设备', value: form.microphone, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchForm({ microphone: e.target.value }) } })),
+              h('select', { value: form.microphone, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchForm({ microphone: e.target.value }) } },
+                h('option', { value: '' }, '系统默认设备'),
+                form.microphone && !microphones.some(function (m) { return m && m.name === form.microphone })
+                  ? h('option', { value: form.microphone }, form.microphone + '（当前保存 / 未检测到）')
+                  : null,
+                microphones.map(function (m) {
+                  return h('option', { key: String(m.index) + ':' + m.name, value: m.name }, m.name + (m.default ? '（默认）' : ''))
+                })),
+              h('button', { type: 'button', className: 'dw-btn', disabled: busy, onClick: function () { voicePost('microphones', {}, '已刷新麦克风列表。') } }, '刷新')),
             h('label', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
               h('input', { type: 'checkbox', checked: form.denoise, disabled: busy, onChange: function (e) { patchForm({ denoise: e.target.checked }) } }),
               '预下载 GTCRN 降噪模型（0.5 MB）'),
@@ -1161,8 +1247,7 @@ function createEcosystemConsole(c) {
         var base = Array.isArray(coreTabs) ? coreTabs : []
         var after = {
           overview: [['room', '小屋']],
-          // 渠道挂在记录之后；内核自带的档案/相册页签由五组结构归入「记忆与对话」。
-          records: [['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['voice', '实时语音'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']],
+          photos: [['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['voice', '实时语音'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']],
           cfc: [['appearance', '外观']],
         }
         return base.reduce(function (out, tab) {
@@ -1316,6 +1401,15 @@ function createEcosystemConsole(c) {
         return null
       })
     }
+    function notifyInactive() {
+      if (!state.worldRunning) {
+        showToast('请先启动世界，并在「实时语音」页开启实时语音。', false)
+        return
+      }
+      if (!state.enabled) {
+        showToast('请先在世界控制台 →「实时语音」页开启实时语音。', false)
+      }
+    }
     function startHold() {
       if (!state.enabled || !state.worldRunning || !state.worldId || state.holding || state.finishing) return
       if (!state.canPtt) {
@@ -1455,6 +1549,7 @@ function createEcosystemConsole(c) {
       start: startHold,
       stop: stopHold,
       cancel: cancelHold,
+      notifyInactive: notifyInactive,
       refresh: refresh,
     }
   }
@@ -1607,8 +1702,19 @@ function createEcosystemConsole(c) {
     }
     function VoiceMicButton(props) {
       var v = useVoicePtt()
-      if (!voiceCtrl || !v.enabled || !v.worldRunning) return null
+      if (!voiceCtrl) return null
       var compact = props && props.compact
+      var inactive = !v.enabled || !v.worldRunning
+      if (inactive) {
+        return h('button', {
+          type: 'button',
+          className: 'dw-voice-pill is-dim is-off' + (compact ? ' is-compact' : ''),
+          'aria-label': '实时语音未开启，点击提示开启位置',
+          'aria-disabled': 'true',
+          title: !v.worldRunning ? '世界未运行，启动后可在「实时语音」页开启' : '实时语音未开启，点击查看提示（开启后可按住 F8 说话）',
+          onClick: function () { if (voiceCtrl.notifyInactive) voiceCtrl.notifyInactive() },
+        }, h(MicIcon), h('span', null, '语音'))
+      }
       var holding = v.holding
       var label = holding ? '松开发送' : v.finishing ? '识别中…' : v.canPtt ? (compact ? 'F8' : '按住 F8') : (v.envStatus === 'installing' ? '下载中' : '语音未就绪')
       function down(e) {
@@ -1655,6 +1761,7 @@ function createEcosystemConsole(c) {
       '.dw-voice-pill{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;border:1px solid color-mix(in srgb,#8b7cf6 45%,var(--dsw-alias-border-l2,currentColor));border-radius:999px;background:color-mix(in srgb,#8b7cf6 12%,transparent);color:inherit;font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;touch-action:none;user-select:none;transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease}',
       '.dw-voice-pill.is-compact{min-height:32px;padding:0 10px}',
       '.dw-voice-pill.is-dim{opacity:.65}',
+      '.dw-voice-pill.is-off{background:var(--dsw-alias-border-l1,transparent);border-color:var(--dsw-alias-border-l2,currentColor);color:var(--dsw-alias-label-secondary,inherit);opacity:.62}',
       '.dw-voice-pill.is-holding{background:#e05666;border-color:#ff8fa0;color:#fff;box-shadow:0 0 0 4px #e0566638}',
       '.dw-voice-dot{width:6px;height:6px;border-radius:50%;background:#fff;animation:dw-voice-pulse 1s ease-in-out infinite}',
       '.dw-voice-hud{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:11px;min-width:220px;max-width:min(460px,calc(100vw - 32px));padding:10px 16px;border-radius:999px;background:#171828e8;border:1px solid #bbb1ff4a;color:#f5f2ff;box-shadow:0 10px 30px #0d0a2066;backdrop-filter:blur(12px);font:13px/1.35 system-ui,sans-serif;pointer-events:none}',
@@ -1672,6 +1779,7 @@ function createEcosystemConsole(c) {
       '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
       '@media(prefers-reduced-motion:reduce){.dw-cottage-launch>button{transition:none}}',
       '.dw-memory[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.dw-memory-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171924;border-bottom:1px solid #e7cef63b}',
+      '.dw-handbook-dialog{padding:0;border:0;background:transparent;overflow:hidden}.dw-handbook-dialog[open]{display:flex;flex-direction:column}',
       '.dw-memory-head strong{margin-right:auto}.dw-memory-head select{max-width:32vw;color-scheme:dark}.dw-memory iframe{width:100%;height:100%;min-height:0;border:0}.dw-memory-status{margin:1em}',
       '.dw-memory-chat{position:absolute;left:16px;bottom:84px;width:min(340px,calc(100% - 24px));color:#f0edff}',
       '.dw-memory-chat .dw-cottage-chat{width:100%;gap:6px;padding:9px 10px;background:#18182be3;border-color:#bbb1ff42;box-shadow:0 5px 20px #110b2540;backdrop-filter:blur(8px)}',
@@ -2035,11 +2143,15 @@ function createEcosystemConsole(c) {
         // 全屏顺序：Electron/Chromium 下若先 dialog.showModal() 再同一帧
         // requestFullscreen()，top-layer dialog 会停在 DOM 里却不绘制，看着像点了没反应。
         // 改为先申请整窗全屏，等 fullscreenchange / 成功后再 showModal；被拒或不支持时直接 showModal。
+        var showTimer = 0
         function showDialogOnce() {
+          if (showTimer) { try { clearTimeout(showTimer) } catch (e) {} showTimer = 0 }
           if (!alive || shown || !dialog) return
           shown = true
           if (!dialog.open) { try { dialog.showModal() } catch (e) {} }
         }
+        // 在无全屏权限或 requestFullscreen 挂起的宿主/WebView 里兜底弹出 dialog，避免点击「小屋」无反应。
+        try { showTimer = setTimeout(showDialogOnce, 180) } catch (e) {}
         // 进小屋 = 整窗全屏：Electron/Windows 原生标题栏三键在全屏时自动不显示。
         // requestFullscreen 需要用户手势，被拒或不支持时静默降级（小屋照常可用）。
         var wasFullscreen = false
@@ -2086,6 +2198,7 @@ function createEcosystemConsole(c) {
         })
         return function () {
           alive = false
+          if (showTimer) { try { clearTimeout(showTimer) } catch (e) {} showTimer = 0 }
           document.removeEventListener('fullscreenchange', onFullscreenChange)
           // 返回标准模式 / 关小屋 / 切去记忆星图 / 切去世界控制台，都从这里退出全屏。
           exitCottageFullscreen()
@@ -2160,13 +2273,14 @@ function createEcosystemConsole(c) {
         selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
     }
 
-    function CottageLaunch(slotProps) {
+    var CottageSettingsWindow = createHandbookSettingsWindow(react)
+
+    function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
       var draftState = useState(''), draft = draftState[0], setDraft = draftState[1]
-      var stateTuple = useState({ visible: true, entries: { cottage: true }, homeSessionId: null }), launch = stateTuple[0], setLaunch = stateTuple[1]
+      var settingsWorldState = useState(''), settingsWorldId = settingsWorldState[0], setSettingsWorldId = settingsWorldState[1]
+      var stateTuple = useState({ visible: true, entries: { cottage: true, memory: true }, homeSessionId: null }), launch = stateTuple[0], setLaunch = stateTuple[1]
       var v = useVoicePtt()
-      var sessionId = slotProps && slotProps.sessionId
-      var pendingWorldConsole = useRef(false)
       var launchRef = useRef(null)
       // 从控制台「返回小屋」：已挂载时由 returnToCottage 直接调 opener.open()；
       // 若随主面板切换被卸载、回来重新挂载，则看到 cottageReturn.pending 后自动 setOpen('cottage')。
@@ -2202,7 +2316,7 @@ function createEcosystemConsole(c) {
           selectedWorldHeader().then(function (next) {
             if (alive && id === seq) setLaunch(next)
           }, function () {
-            if (alive && id === seq) setLaunch({ visible: false, entries: { cottage: true }, homeSessionId: null })
+            if (alive && id === seq) setLaunch({ visible: false, entries: { cottage: true, memory: true }, homeSessionId: null })
           })
         }
         check()
@@ -2215,28 +2329,13 @@ function createEcosystemConsole(c) {
           if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('focus', onFocus)
         }
       }, [])
-      // 整张床 → 世界控制台：先把小屋 dialog 关掉（open=null，CottageWindow 卸载并退出全屏），
-      // 等这次提交/关闭落定后再切 main 面板；切换失败由 openWorldConsole 自己安静记录。
-      useEffect(function () {
-        if (open !== null || !pendingWorldConsole.current) return
-        var timer = setTimeout(function () {
-          if (!pendingWorldConsole.current) return
-          pendingWorldConsole.current = false
-          try { requestConsolePresent() } catch (e) {}
-          try {
-            var result = openWorldConsole(hostCtx)
-            if (result && typeof result.catch === 'function') result.catch(function (e) { worldConsoleFail(String(e && e.message || e)) })
-          } catch (e) { worldConsoleFail(String(e && e.message || e)) }
-        }, 0)
-        return function () { clearTimeout(timer) }
-      }, [open])
       function close() { setOpen(null) }
-      function openWorldSettings() { pendingWorldConsole.current = true; setOpen(null) }
-      // 顶部「记忆」快捷按钮已移除——任何会话、首帧、任意 entries.memory 值都不渲染它。
-      // 只保留主会话的「小屋」入口；其它会话不再挂载任何顶部快捷按钮。记忆星图仍由小屋里的镜子打开。
-      var showCottage = launch.visible && launch.entries && launch.entries.cottage !== false && launch.homeSessionId != null && launch.homeSessionId === sessionId
+      // 整张床 → 小屋专属手账设置 dialog（不跳转到外部扁平世界控制台）。
+      function openWorldSettings(worldId) { setSettingsWorldId(worldId || ''); setOpen('settings') }
+      var showCottage = launch.visible && launch.entries.cottage !== false
+      var showMemory = launch.visible && launch.entries.memory !== false
       var showVoice = !!(voiceCtrl && v.enabled && v.worldRunning)
-      if (!showCottage && !showVoice && !open) return null
+      if (!showCottage && !showMemory && !showVoice && !open) return null
       function entry(id, label, path) {
         return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
@@ -2244,17 +2343,25 @@ function createEcosystemConsole(c) {
       }
       return h('span', { className: 'dw-cottage-launch', ref: launchRef },
         showCottage ? entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4') : null,
-        showVoice ? h(VoiceMicButton) : null,
-        h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close, draft: draft, setDraft: setDraft, onOpenMemory: function () { setOpen('memory') }, onOpenWorldSettings: openWorldSettings }) : open === 'memory' ? h(MemoryWindow, { close: close, onReturnCottage: function () { setOpen('cottage') } }) : null)
+        showMemory ? entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4') : null,
+        voiceCtrl ? h(VoiceMicButton) : null,
+        h('style', null, CSS),
+        open === 'cottage'
+          ? h(CottageWindow, { close: close, draft: draft, setDraft: setDraft, onOpenMemory: function () { setOpen('memory') }, onOpenWorldSettings: openWorldSettings })
+          : open === 'memory'
+            ? h(MemoryWindow, { close: close, onReturnCottage: function () { setOpen('cottage') } })
+            : open === 'settings'
+              ? h(CottageSettingsWindow, { worldId: settingsWorldId, close: close, onReturnCottage: function () { setOpen('cottage') } })
+              : null)
     }
     return { CottageLaunch: CottageLaunch, VoiceHud: VoiceHud, CSS: CSS }
   }
   async function selectedWorldHeader() {
     var result = await loadWorldSelection()
     var worldId = initialWorld(result)
-    if (!worldId) return { visible: false, entries: { cottage: true }, homeSessionId: null }
+    if (!worldId) return { visible: false, entries: { cottage: true, memory: true }, homeSessionId: null }
     var response = await fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/cottage-view', { cache: 'no-store' })
-    if (!response.ok) return { visible: false, entries: { cottage: true }, homeSessionId: null }
+    if (!response.ok) return { visible: false, entries: { cottage: true, memory: true }, homeSessionId: null }
     var view = await response.json()
     var raw = view && view.headerEntries
     return {
@@ -2262,6 +2369,7 @@ function createEcosystemConsole(c) {
       homeSessionId: (view && view.homeSessionId) || null,
       entries: {
         cottage: !raw || raw.cottage !== false,
+        memory: !raw || raw.memory !== false,
       },
     }
   }

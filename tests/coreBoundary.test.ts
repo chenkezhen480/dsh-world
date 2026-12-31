@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const repoRoot = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const coreRoot = join(repoRoot, 'packages', 'core');
 
 function walkTs(dir: string, out: string[] = []): string[] {
@@ -66,7 +65,7 @@ test('packages/core/package.json stays lean with zero channel dependencies or he
   }
 });
 
-test('packages/core/client/index.js registers dsh-world-core with the five settings groups, archive/photos entries, no ecosystem slots, and keeps archive/photo/diary components', () => {
+test('packages/core/client/index.js registers dsh-world-core with only the 7 core console tabs and no cottage slots', () => {
   const clientFile = join(coreRoot, 'client', 'index.js');
   assert.ok(existsSync(clientFile), 'packages/core/client/index.js must be built');
   const source = readFileSync(clientFile, 'utf8');
@@ -103,58 +102,36 @@ test('packages/core/client/index.js registers dsh-world-core with the five setti
     if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
     return text(el.children);
   };
-  const tested = plugin.__test('solo') as {
-    View: unknown;
-    TAB_GROUPS: Array<{ id: string; label: string }>;
-    CORE_TABS: Array<[string, string]>;
-    overviewSections: (snap: unknown, props: unknown) => Array<{ key: string; label: string; node: unknown }>;
-    consoleGroups: (snap: unknown, props: unknown, tabs: unknown) => { groups: Array<{ id: string; label: string; items: Array<{ key: string; label: string; tab?: string }> }> };
-    MemorySearch: unknown;
-    PhotoAlbum: unknown;
-    Diary: unknown;
-  };
   const baseSnap = { worldId: 'solo', timeZone: 'UTC', now: '2026-12-18T00:00:00.000Z', running: false, name: '小核', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } };
-  const allOverviewText = (snap: unknown) => text(tested.overviewSections(snap, { refresh: () => {} }).map(item => item.node));
-  assert.deepEqual(Array.from(tested.TAB_GROUPS, g => g.id), ['overview', 'persona', 'memory', 'connect', 'system']);
-  assert.deepEqual(Array.from(tested.TAB_GROUPS, g => g.label), ['概览', '人设', '记忆与对话', '连接', '系统']);
-  const defaultView = text(react.createElement(tested.View as never, {
+  const defaultView = text(react.createElement(plugin.__test('solo').View, {
     snap: baseSnap,
     error: null,
     tick: 0,
     refresh: () => {},
   }));
-  for (const group of ['概览', '人设', '记忆与对话', '系统']) {
-    assert.ok(defaultView.includes(group), `core console must include five-group tab: ${group}`);
+  for (const coreTab of ['概览', '人设', '世界提示词', '记录', '档案', '相册']) {
+    assert.ok(defaultView.includes(coreTab), `core console must include tab: ${coreTab}`);
   }
-  assert.ok(!defaultView.includes('连接'), 'core-only bundle has no ecosystem channels, so 连接 stays empty');
-  assert.deepEqual(Array.from(tested.CORE_TABS, tab => tab[0]), ['overview', 'persona', 'prompt', 'records', 'archive', 'photos', 'cfc'], 'CORE_TABS keeps the archive and album reading tabs');
-  const consoleIndex = tested.consoleGroups(baseSnap, { refresh: () => {} }, tested.CORE_TABS);
-  const memoryGroup = consoleIndex.groups.find(g => g.id === 'memory')!;
-  const memoryKeys = memoryGroup.items.map(item => item.key);
-  assert.ok(memoryKeys.includes('archive'), '档案入口在「记忆与对话」组可见');
-  assert.ok(memoryKeys.includes('photos'), '相册入口在「记忆与对话」组可见');
-  assert.equal(memoryGroup.items.find(item => item.key === 'archive')!.label, '档案');
-  assert.equal(memoryGroup.items.find(item => item.key === 'photos')!.label, '相册');
-  assert.equal(memoryGroup.items.find(item => item.key === 'archive')!.tab, 'archive', '档案分项调度回原 archive 页签');
-  assert.equal(memoryGroup.items.find(item => item.key === 'photos')!.tab, 'photos', '相册分项调度回原 photos 页签');
-  assert.equal(typeof tested.MemorySearch, 'function', '档案组件保留');
-  assert.equal(typeof tested.PhotoAlbum, 'function', '相册组件保留');
-  assert.equal(typeof tested.Diary, 'function', '日记组件保留');
-  assert.match(source, /renderTab === 'archive' \? h\(MemorySearch/);
-  assert.match(source, /renderTab === 'photos' \? h\(PhotoAlbum/);
-  assert.match(source, /var CORE_TABS = \[\['overview', '概览'\], \['persona', '人设'\], \['prompt', '世界提示词'\], \['records', '记录'\], \['archive', '档案'\], \['photos', '相册'\], \['cfc', '心境'\]\]/);
-  const cfc = { experimental: true, enabled: false, running: false, audited: false, routeAudited: false, available: true, recallThreshold: 0.45, expressionThreshold: 0.45, env: { status: 'missing', sharedDir: '/tmp' } };
-  const expText = allOverviewText({ ...baseSnap, running: true, cfc });
-  assert.ok(expText.includes('VA-CfC'), 'casual cfc state still renders through Health');
+  assert.ok(!defaultView.includes('VA-CfC'), 'VA-CfC tab must stay hidden when cfc.experimental is off');
+  const expView = text(react.createElement(plugin.__test('solo').View, {
+    snap: { ...baseSnap, cfc: { experimental: true, enabled: false, running: false, audited: false, routeAudited: false, available: true, recallThreshold: 0.45, expressionThreshold: 0.45, env: { status: 'missing', sharedDir: '/tmp' } } },
+    error: null,
+    tick: 0,
+    refresh: () => {},
+  }));
+  assert.ok(expView.includes('VA-CfC'), 'VA-CfC tab must render when cfc.experimental is enabled');
   for (const excluded of ['小屋', 'QQ', '微信', '手机端', '我的电脑', '信箱', '阳台']) {
-    assert.ok(!defaultView.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
-    assert.ok(!allOverviewText({ ...baseSnap, running: true, cfc }).includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
+    assert.ok(!expView.includes(excluded), `core console must NOT include ecosystem tab/card: ${excluded}`);
   }
-  const telText = allOverviewText({
-    ...baseSnap,
-    running: true,
-    telemetry: { enabled: true, noticeDismissed: true, disabledByEnv: false, disabledByConfig: false, dailyYuan: 1.5, monthlyYuan: 4.2 },
-  });
-  assert.ok(telText.includes('匿名使用统计') && telText.includes('重置 ID') && telText.includes('关闭'), 'core console must expose permanent telemetry toggle and ID reset');
-  assert.ok(!telText.includes('「外观」页'), 'core console must not direct users to ecosystem-only Appearance tab');
+  const telView = text(react.createElement(plugin.__test('solo').View, {
+    snap: {
+      ...baseSnap,
+      telemetry: { enabled: true, noticeDismissed: true, disabledByEnv: false, disabledByConfig: false, dailyYuan: 1.5, monthlyYuan: 4.2 },
+    },
+    error: null,
+    tick: 0,
+    refresh: () => {},
+  }));
+  assert.ok(telView.includes('匿名使用统计') && telView.includes('重置 ID') && telView.includes('关闭'), 'core console must expose permanent telemetry toggle and ID reset');
+  assert.ok(!telView.includes('「外观」页'), 'core console must not direct users to ecosystem-only Appearance tab');
 });

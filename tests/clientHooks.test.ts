@@ -30,7 +30,7 @@ function runtime(values: readonly unknown[]): { run(name: string, props?: object
       return [index < values.length ? values[index] : init, () => {}];
     },
     useEffect: () => { hooks.push('useEffect') },
-    useRef: (current: unknown) => { hooks.push('useRef'); return { current: current ?? null } },
+    useRef: () => { hooks.push('useRef'); return { current: null } },
     useMemo: (fn: () => unknown) => { hooks.push('useMemo'); return fn() },
     Fragment: 'fragment',
   };

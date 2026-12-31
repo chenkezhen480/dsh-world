@@ -11,11 +11,28 @@ const ecoDir = join(root, 'client');
 // 生成后的 client/index.js 与 packages/core/client/index.js 仍自包含，不依赖散落的 CSS。
 // 占位写法：注释 @css:文件名 紧跟一个空字符串（见 core.js 里的 CONSOLE_*_CSS 声明）。
 // 找不到文件或残留占位符直接让构建失败。
+// 小屋设置的 5 套手账纸面样式与 1 套宿主骨架样式只作用于小屋设置容器，不污染外部扁平世界控制台。
+const HANDBOOK_PAPER_CSS = new Set([
+  'console-theme.css',
+  'console-pages.css',
+  'console-pink-columns.css',
+  'console-settings-skin.css',
+  'console-settings-layout.css',
+]);
+function scopeHandbookCss(file, css) {
+  if (file === 'console-host.css') {
+    return css.replace(/\.dw-page(?![A-Za-z0-9_-])/g, '.dw-page.dw-handbook-host');
+  }
+  if (HANDBOOK_PAPER_CSS.has(file)) {
+    return css.replace(/\.dw-page(?![A-Za-z0-9_-])/g, '.dw-page.dw-handbook-paper');
+  }
+  return css;
+}
 function inlineCss(source, dir, bundleLabel) {
   const out = source.replace(/\/\*@css:([A-Za-z0-9._-]+)\*\/''/g, (_match, file) => {
     const full = join(dir, file);
     if (!existsSync(full)) throw new Error(`${bundleLabel}: missing CSS file ${full}`);
-    const css = readFileSync(full, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const css = scopeHandbookCss(file, readFileSync(full, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'));
     return JSON.stringify(css);
   });
   const leftover = out.match(/\/\*@css:([A-Za-z0-9._-]+)\*\//);

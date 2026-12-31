@@ -153,6 +153,8 @@ export interface VoiceTurnSchedulerDeps {
   secondPauseOffsetMs?: number;
   /** Minimum trimmed character count before speculative dispatch triggers. */
   minSpeculativeChars?: number;
+  /** When false, disables speculative interval/pause dispatches so final() is never suppressed by an unused preview turn. */
+  enableSpeculative?: boolean;
   clock?: () => number;
   timers?: LifeTimers;
   onDispatch(dispatch: VoiceDispatch): void;
@@ -172,6 +174,7 @@ export function createVoiceTurnScheduler(deps: VoiceTurnSchedulerDeps) {
   let pauseMs = deps.pauseMs ?? 700;
   let secondPauseOffsetMs = deps.secondPauseOffsetMs ?? 800;
   const minSpeculativeChars = deps.minSpeculativeChars ?? 2;
+  const enableSpeculative = deps.enableSpeculative !== false;
   const clock = deps.clock ?? (() => Date.now());
   const timers = deps.timers ?? realTimers;
 
@@ -291,15 +294,17 @@ export function createVoiceTurnScheduler(deps: VoiceTurnSchedulerDeps) {
         deps.onCue?.(cue, text);
       }
 
-      if (askEveryMs > 0) {
-        const sinceLast = lastDispatchAt === undefined ? Infinity : clock() - lastDispatchAt;
-        if (sinceLast >= askEveryMs && text.length >= minSpeculativeChars) {
-          emitDispatch(text, true, 'interval');
-        } else {
-          scheduleIntervalLook();
+      if (enableSpeculative) {
+        if (askEveryMs > 0) {
+          const sinceLast = lastDispatchAt === undefined ? Infinity : clock() - lastDispatchAt;
+          if (sinceLast >= askEveryMs && text.length >= minSpeculativeChars) {
+            emitDispatch(text, true, 'interval');
+          } else {
+            scheduleIntervalLook();
+          }
         }
+        scheduleSilenceLooks();
       }
-      scheduleSilenceLooks();
     },
 
     final(rawText: string): void {

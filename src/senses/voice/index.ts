@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import type { Faults } from 'dsh-world-core/internal/faults';
 import { errorText } from 'dsh-world-core/internal/faults';
 import type {
@@ -16,10 +18,39 @@ import { decodeToWav16k } from './decode.ts';
 import { createVoiceInstaller, type VoiceEnvSnapshot, type VoiceInstallerDeps } from './installer.ts';
 import { resolveVoiceModel, VOICE_MODELS } from './manifest.ts';
 
-export const VOICE_WORKER_SCRIPT = fileURLToPath(new URL('./python/voice_worker.py', import.meta.url));
+export const VOICE_WORKER_SCRIPT = fileURLToPath(new URL('../../../src/senses/voice/python/voice_worker.py', import.meta.url));
 const MAX_RECENT = 20;
 const CALL_TIMEOUT_MS = 45_000;
 const WORKER_READY_TIMEOUT_MS = 12_000;
+const execFileAsync = promisify(execFile);
+
+export interface VoiceMicrophone {
+  index: number;
+  name: string;
+  default: boolean;
+}
+
+function normalizeMicrophones(raw: unknown): VoiceMicrophone[] {
+  if (!Array.isArray(raw)) return [];
+  const out: VoiceMicrophone[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawName = typeof rec.name === 'string' ? rec.name : '';
+    const name = rawName.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      index: typeof rec.index === 'number' && Number.isFinite(rec.index) ? rec.index : -1,
+      name,
+      default: rec.default === true,
+    });
+  }
+  return out;
+}
 
 export type VoiceRuntimeState = 'off' | 'installing' | 'starting' | 'listening' | 'ptt' | 'paused' | 'ready' | 'failed';
 
@@ -34,6 +65,7 @@ export interface VoiceSnapshot {
   env: VoiceEnvSnapshot;
   scheduler: ReturnType<ReturnType<typeof createVoiceTurnScheduler>['stats']>;
   channels: readonly VoiceChannelIntegration[];
+  microphones: readonly VoiceMicrophone[];
   recent: readonly VoiceRecentEvent[];
   lastPartial: string;
   lastError?: string;
@@ -49,6 +81,8 @@ export interface VoiceModuleDeps {
   worldActive?(): boolean;
   installer?: VoiceInstallerDeps;
   ffmpegBin?: string;
+  /** Keep false unless the consumer actually delivers speculative turns; otherwise final() would be suppressed as redundant. */
+  enableSpeculative?: boolean;
   onDispatch?(dispatch: VoiceDispatch): void;
   onCue?(cue: VoiceCueKind, text: string): void;
   onAbort?(turnId: number, reason: 'stop' | 'turn_around' | 'superseded'): void;
@@ -79,6 +113,8 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
   let enabled = false;
   let state: VoiceRuntimeState = 'off';
   let lastError: string | undefined;
+  let microphones: VoiceMicrophone[] = [];
+  let micProbeInFlight: Promise<VoiceMicrophone[]> | undefined;
   let child: ChildProcess | undefined;
   let workerReady = false;
   let nextId = 1;
@@ -92,6 +128,7 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
   const scheduler = createVoiceTurnScheduler({
     askEveryMs: deps.settings().askEveryMs,
     pauseMs: deps.settings().pauseMs,
+    enableSpeculative: deps.enableSpeculative ?? false,
     onDispatch: dispatch => {
       if (!dispatch.speculative) dispatchSeq++;
       deps.onDispatch?.(dispatch);
@@ -204,6 +241,7 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
           state = cfg.mode === 'always' ? 'starting' : 'ready';
           deps.faults.clear('voice');
           settleReadyWaiters();
+          void refreshMicrophones();
           deps.onChange?.();
         } else if (msg.event === 'listening') {
           state = msg.mode === 'ptt' ? 'ptt' : 'listening';
@@ -244,6 +282,33 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
       else entry.resolve(msg.data ?? {});
     });
     return true;
+  }
+
+  function refreshMicrophones(): Promise<VoiceMicrophone[]> {
+    if (micProbeInFlight) return micProbeInFlight;
+    const task = (async () => {
+      try {
+        if (child && workerReady) {
+          const data = await callWorker('list_mics');
+          microphones = normalizeMicrophones(data.microphones);
+        } else if (existsSync(installer.paths.venvPython)) {
+          const { stdout } = await execFileAsync(installer.paths.venvPython, ['-u', VOICE_WORKER_SCRIPT, '--probe'], {
+            timeout: 5_000,
+            windowsHide: true,
+          });
+          const parsed = JSON.parse(stdout.trim() || '{}') as { microphones?: unknown };
+          microphones = normalizeMicrophones(parsed.microphones);
+        }
+      } catch {
+        // Keep last known device list on transient probe failure.
+      } finally {
+        micProbeInFlight = undefined;
+        deps.onChange?.();
+      }
+      return [...microphones];
+    })();
+    micProbeInFlight = task;
+    return task;
   }
 
   function callWorker(op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
@@ -448,10 +513,13 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
         return snap;
       });
     },
-    recheck: () => {
+    recheck: async () => {
       const cfg = deps.settings();
-      return installer.probe(cfg.modelId, { denoise: cfg.denoise, voiceprint: cfg.voiceprint });
+      const env = await installer.probe(cfg.modelId, { denoise: cfg.denoise, voiceprint: cfg.voiceprint });
+      void refreshMicrophones();
+      return env;
     },
+    refreshMicrophones,
     async pause(): Promise<boolean> {
       if (!child) return false;
       await callWorker('pause');
@@ -544,6 +612,7 @@ export function createVoiceModule(deps: VoiceModuleDeps) {
         env,
         scheduler: stats,
         channels: channels(),
+        microphones: [...microphones],
         recent: [...recent],
         lastPartial: stats.lastPartial,
         ...(lastError ? { lastError } : {}),
