@@ -53,8 +53,9 @@ test('the client registers the world console settings section under the bundle i
     return text(el.children);
   };
   assert.match(text(active.get('main:world-console')!.render()), /读取中/);
-  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string } }).__test;
+  const forWorld = (plugin as unknown as { __test: (worldId: string) => { Activity: unknown; Qq: unknown; View: unknown; loadSnapshot: () => Promise<unknown>; renderPersona: (p: Record<string, string>) => string; overviewSections: (snap: unknown, props: unknown) => Array<{ key: string; label: string; node: unknown }> } }).__test;
   const tested = forWorld('fish');
+  const overviewText = (snap: unknown) => text(tested.overviewSections(snap, { refresh: () => {} }).map(item => item.node));
   assert.doesNotThrow(() => text(react.createElement(tested.Activity, { days: ['2026-10-23'], zone: 'Asia/Tokyo', tick: 1 })));
   assert.match(text(react.createElement(tested.Activity, { days: [], zone: 'UTC', tick: 0 })), /还没有活动记录/);
   const respond = (status: number, json: () => Promise<unknown>) => { reply = async () => ({ ok: status >= 200 && status < 300, status, json }); };
@@ -68,19 +69,21 @@ test('the client registers the world console settings section under the bundle i
   respond(200, async () => degraded); assert.equal(((await load()) as { life: unknown }).life, null);
   await forWorld('tata').loadSnapshot();
   assert.deepEqual(fetched.slice(-2), ['/dsh-world/worlds/fish/console/snapshot', '/dsh-world/worlds/tata/console/snapshot']);
-  const shown = text(react.createElement(tested.View, { snap: degraded, error: null, tick: 0, refresh: () => {} }));
+  // 五组三级导航：概览分段由 overviewSections 统一构造，右侧只渲染当前选中的一项。
+  // 全量文本用来断言每个原有卡片与字段都还在；View 本身只验页面壳与默认项。
+  const shown = overviewText(degraded);
   assert.match(shown, /生活线没能启动：life\.json is not valid JSON/); assert.match(shown, /1 条/); assert.doesNotMatch(shown, /生活线未开启/);
   assert.doesNotMatch(shown, /工作区权限/, 'old snapshots omit the workspace permission card');
-  const preset = text(react.createElement(tested.View, { snap: { ...degraded, compactionPreset: null, turnPrompt: '' }, error: null, tick: 0, refresh: () => {} }));
+  const preset = overviewText({ ...degraded, compactionPreset: null, turnPrompt: '' });
   assert.match(preset, /会话预设.*每轮开头提示/, 'the editor is available without a compaction override');
-  const permissions = text(react.createElement(tested.View, { snap: { ...degraded, workspace: { defaultPermission: 'custom-read-only', options: [{ value: 'custom-read-only', name: '我的只读权限' }] } }, error: null, tick: 0, refresh: () => {} }));
+  const permissions = overviewText({ ...degraded, workspace: { defaultPermission: 'custom-read-only', options: [{ value: 'custom-read-only', name: '我的只读权限' }] } });
   assert.match(permissions, /工作区权限/); assert.match(permissions, /我的只读权限/);
   assert.doesNotThrow(() => text(react.createElement(tested.View, { snap: { worldId: 'fish', timeZone: 'UTC', life: null }, error: null, tick: 0, refresh: () => {} })), 'missing sections never crash the view');
   const fresh = text(react.createElement(tested.View, { snap: { ...degraded, health: [], running: false, name: 'TA' }, error: null, tick: 0, refresh: () => {} }));
   assert.match(fresh, /我的世界/); assert.match(fresh, /我还没有住进来/); assert.match(fresh, /开始/);
   const running = text(react.createElement(tested.View, { snap: { ...degraded, health: [], running: true, name: '小鱼', life: { homeSessionId: 'session-abcdef12', status: 'idle', alarm: { at: '2026-10-23T01:00:00.000Z', source: 'plan', note: '看书' }, recentWakes: [] } }, error: null, tick: 0, refresh: () => {} }));
   assert.match(running, /小鱼的世界/); assert.match(running, /运行中/); assert.match(running, /停止/); assert.match(running, /看书/); assert.doesNotMatch(running, /还没有住进来/);
-  const pendingScope = text(react.createElement(tested.View, { snap: { ...degraded, memory: { ...degraded.memory, archiveScope: 'home', selectedArchiveScope: 'workspace', restartRequired: true } }, error: null, tick: 0, refresh: () => {} }));
+  const pendingScope = overviewText({ ...degraded, memory: { ...degraded.memory, archiveScope: 'home', selectedArchiveScope: 'workspace', restartRequired: true } });
   assert.match(pendingScope, /当前归档：仅家会话/);
   assert.match(pendingScope, /家所在工作区/);
   assert.match(pendingScope, /请重启 DSH/);
@@ -294,7 +297,7 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
       if (!(index in states)) states[index] = init;
       return [states[index], (value: unknown) => { states[index] = value; }];
     },
-    useEffect() {}, useRef: () => ({ current: null }),
+    useEffect() {}, useRef: (current: unknown) => ({ current }),
   };
   let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => Record<string, any> } } | undefined;
   runInNewContext(await readFile('client/index.js', 'utf8'), { window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } } });
@@ -309,8 +312,16 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   const snap = { running: true, worldId: 'test', timeZone: 'UTC', now: '2026-10-29T00:00:00Z', life: null, memory: {}, health: [], wechat: { accountId: 'bot' }, native: { connected: true } };
   const refresh = () => {};
   const render = () => { at = 0; return nodes(ui.View({ snap, refresh })); };
+  // 三级导航：渠道页签收在「连接」一级组里，先点大标签再点二级项。
   const open = (label: string) => {
-    const button = render().find(node => node.type === 'button' && text(node) === label);
+    let page = render();
+    if (!page.some(node => node.type === 'button' && text(node) === label)) {
+      const group = page.find(node => node.type === 'button' && String(node.props?.className ?? '').includes('dw-bigtag') && text(node).includes('连接'));
+      assert.ok(group, 'missing 连接 group');
+      group.props!.onClick();
+      page = render();
+    }
+    const button = page.find(node => node.type === 'button' && text(node) === label);
     assert.ok(button, `missing ${label} page`);
     button.props!.onClick();
     return render();
@@ -332,20 +343,20 @@ test('WeChat and QQ controls open on separate pages and stay out of the overview
   assert.equal('Panel' in ui, false);
   const stopped = { ...snap, running: false, wechat: null, native: null };
   at = 0;
-  states[0] = 'wechat';
+  states[0] = 'wechat'; states[1] = 'wechat';
   assert.match(text(ui.View({ snap: stopped, refresh })), /微信.*未开启/);
   at = 0;
-  states[0] = 'qq';
+  states[0] = 'qq'; states[1] = 'qq';
   assert.match(text(ui.View({ snap: stopped, refresh })), /QQ.*未开启/);
   const inbox = { available: true, enabled: false, running: false, mode: 'blocklist', ignore: ['conhost'], allow: [], custom: false, told: [] };
   const modules = { wechat: nothing, qq: nothing, computer: nothing, desktop: nothing, inbox, cottage: nothing, foreground: nothing };
   at = 0;
-  states[0] = 'computer';
+  states[0] = 'computer'; states[1] = 'computer';
   const page = nodes(ui.View({ snap: { ...stopped, modules }, refresh }));
-  assert.ok(page.some(node => node.type === 'button' && text(node) === '我的电脑'), 'the tab is named for the whole computer');
+  assert.ok(page.some(node => node.type === 'button' && text(node).includes('我的电脑')), 'the tab is named for the whole computer');
   assert.ok(!page.some(node => node.type === ui.Inbox), 'the computer page does not render the inbox');
   at = 0;
-  states[0] = 'inbox';
+  states[0] = 'inbox'; states[1] = 'inbox';
   const card = nodes(ui.View({ snap: { ...stopped, modules }, refresh })).find(node => node.type === ui.Inbox);
   assert.ok(card, 'the inbox settings have their own page even when the desktop is unavailable');
   assert.deepEqual([card.props!.inbox, card.props!.onSaved], [inbox, refresh]);
@@ -1009,8 +1020,8 @@ test('the world switcher stays visible beside add-world inside the header and re
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    window: { localStorage, __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
-    document: { visibilityState: 'visible', getElementById: () => ({}), createElement: () => ({}), head: { appendChild: () => {} }, addEventListener: () => {}, removeEventListener: () => {} },
+    window: { localStorage, __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } }, addEventListener: () => {}, removeEventListener: () => {} },
+    document: { visibilityState: 'visible', fullscreenElement: null, documentElement: { style: { overflow: '' } }, body: { style: { overflow: '' } }, getElementById: () => ({}), createElement: () => ({}), head: { appendChild: () => {} }, addEventListener: () => {}, removeEventListener: () => {} },
     setInterval: () => 0,
     clearInterval: () => {},
   });
@@ -1112,28 +1123,33 @@ test('cottage and memory use native mode-adjacent slots and send only to a match
     requests.push(url);
     return { ok: true, json: async () => ({ running: true, homeSessionId: currentHome }) };
   }, window: { __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } } } });
-  const registered: Record<string, { meta: Record<string, unknown>; render: () => Element }> = {};
-  plugin.apply({ slots: { inject: (_: string, load: () => void) => load(), register: (meta: Record<string, unknown>, render: () => Element) => { registered[String(meta.name)] = { meta, render }; return () => {}; } } });
+  const registered: Record<string, { meta: Record<string, unknown>; render: (props?: unknown) => Element }> = {};
+  plugin.apply({ slots: { inject: (_: string, load: () => void) => load(), register: (meta: Record<string, unknown>, render: (props?: unknown) => Element) => { registered[String(meta.name)] = { meta, render }; return () => {}; } } });
+  const HOME_SESSION = 'home-b';
   for (const slot of ['conversation.hero.options', 'conversation.session.header.actions']) {
     assert.ok(registered[slot], `slot ${slot} must be registered`);
-    const node = registered[slot].render();
-    const buttons = (node.type as (props: unknown) => Element)(node.props).children.filter(Boolean) as Element[];
+    const node = registered[slot].render({ sessionId: HOME_SESSION });
+    const launch = render(node, null, '', { visible: true, entries: { cottage: true, memory: true }, homeSessionId: HOME_SESSION });
+    const buttons = launch.children.filter((child): child is Element => Boolean(child) && (child as Element).type === 'button');
+    assert.equal(buttons.length, 1, 'the removed 记忆 shortcut is gone; only 小屋 remains');
     assert.equal(buttons[0].children.at(-1), '小屋');
-    assert.equal(buttons[1].children.at(-1), '记忆');
-    for (const button of buttons.slice(0, 2)) {
-      const icon = button.children[0] as Element;
-      assert.equal(icon.type, 'svg');
-      assert.equal(icon.props?.['aria-hidden'], 'true');
-      assert.equal(icon.props?.focusable, 'false');
-    }
-    assert.equal(buttons[1].props?.disabled, undefined);
-    assert.equal(buttons[1].props?.['aria-haspopup'], 'dialog');
+    const icon = buttons[0].children[0] as Element;
+    assert.equal(icon.type, 'svg');
+    assert.equal(icon.props?.['aria-hidden'], 'true');
+    assert.equal(icon.props?.focusable, 'false');
+    assert.equal(buttons[0].props?.['aria-haspopup'], 'dialog');
+    // 只在「这个会话就是当前世界家会话」时显示；旧 entries.memory 不再制造入口。
+    const other = registered[slot].render({ sessionId: 'other-session' });
+    assert.equal(render(other, null, '', { visible: true, entries: { cottage: true, memory: true }, homeSessionId: HOME_SESSION }), null);
   }
   assert.equal(registered['shell.overlay']?.meta.id, 'dsh-world-cottage-unbound');
-  const header = registered['conversation.session.header.actions'].render();
-  const memory = render(header, 'memory').children.at(-1) as Element;
+  // 记忆星图仍由房间镜子触发（CottageLaunch 的 onOpenMemory -> MemoryWindow），组件与「返回小屋」保留。
+  const header = registered['conversation.session.header.actions'].render({ sessionId: HOME_SESSION });
+  const memoryLaunch = render(header, 'memory', '', { visible: true, entries: { cottage: true }, homeSessionId: HOME_SESSION });
+  const memory = memoryLaunch.children.at(-1) as Element;
+  assert.equal((memory.type as { name?: string }).name, 'MemoryWindow');
   const selected = { id: 'world-b', ids: ['world-a', 'world-b'] };
-  const memoryPage = render(memory, selected);
+  const memoryPage = render(memory, selected, '');
   assert.match(String((memoryPage.children[1] as Element).props?.src), /\/world-b\/memory-starmap\/$/);
   const memoryFooter = memoryPage.children.at(-1) as Element;
   assert.equal(memoryFooter.props?.key, 'chat-world-b', 'world switches reset the previous chat and draft');
@@ -1210,9 +1226,10 @@ test('Health shows only VA-CfC status under 感官与表达 and VA-CfC tab owns 
   assert.doesNotMatch(healthText, /追问阈值|回忆阈值|安装环境/);
 
   const viewText = text(react.createElement(tested.View as never, {
-    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-16T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 }, cfc: cfcInstalling },
+    snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-16T00:00:00Z', running: true, life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 }, cfc: cfcInstalling },
     error: null, tick: 0, refresh: () => {},
   }));
+  assert.match(viewText, /记忆与对话/);
   assert.match(viewText, /VA-CfC/);
 
   const tabText = text(react.createElement(tested.VaCfc as never, {
@@ -1280,7 +1297,7 @@ test('Health shows 运行中 for running legacy observeOnly world and VaCfc reje
   assert.match(lastStatus, /请填入/);
 });
 
-test('Overview Home card omits removed 今日生活安排 and 今日安排 rows as well as 最近', async () => {
+test('Overview keeps the combined 家 card and also exposes memory switch, workspace, review compaction and continuity as standalone items', async () => {
   const source = await readFile('client/index.js', 'utf8');
   let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
   const react = {
@@ -1290,7 +1307,7 @@ test('Overview Home card omits removed 今日生活安排 and 今日安排 rows 
     useRef: (current: unknown) => ({ current }),
   };
   runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
-  const tested = loaded!.factory(() => react).__test('fish') as { Overview: unknown };
+  const tested = loaded!.factory(() => react).__test('fish') as { Overview: unknown; overviewSections: (snap: unknown, props: unknown) => Array<{ key: string; label: string; node: unknown }> };
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   const flatten = (node: unknown): El[] => {
     if (node == null || typeof node === 'boolean' || typeof node !== 'object') return [];
@@ -1324,8 +1341,12 @@ test('Overview Home card omits removed 今日生活安排 and 今日安排 rows 
   const vdom = react.createElement(tested.Overview as never, { snap: baseSnap, refresh: () => {} });
   const overviewText = text(vdom);
   assert.doesNotMatch(overviewText, /今日生活安排|今日安排/);
-  const cards = flatten(vdom).filter(el => el.type === 'section');
-  const homeCard = cards.find(c => text(c).startsWith('家'));
+  const sections = tested.overviewSections(baseSnap, { refresh: () => {} });
+  const byKey = new Map(sections.map(item => [item.key, item]));
+  for (const key of ['ov:home', 'ov:memory-switch', 'ov:workspace', 'ov:compact-after-review', 'ov:continuity-compaction']) {
+    assert.ok(byKey.has(key), `overview keeps ${key}`);
+  }
+  const homeCard = flatten(byKey.get('ov:home')!.node).filter(el => el.type === 'section').find(c => text(c).startsWith('家'));
   assert.ok(homeCard, 'Home card exists');
   const homeText = text(homeCard);
   assert.match(homeText, /下次回顾/);
@@ -1334,14 +1355,38 @@ test('Overview Home card omits removed 今日生活安排 and 今日安排 rows 
   assert.match(homeText, /回顾后自动压缩/);
   assert.match(homeText, /连续性压缩/);
   assert.doesNotMatch(homeText, /今日安排|最近|alarm/);
-  assert.equal(cards.filter(c => text(c).startsWith('工作区权限')).length, 0, 'workspace permission is embedded inside 家 without a separate card heading');
-  assert.equal(cards.filter(c => text(c).startsWith('回顾后自动压缩')).length, 0, 'compact-after-review is embedded inside 家 without a separate card heading');
   assert.equal(flatten(homeCard).filter(el => el.type === 'h4').length, 1, 'only 家 keeps a card heading');
-  // Without life, 家 still hosts the toggles so users can configure pure chat before starting.
-  const noLifeVdom = react.createElement(tested.Overview as never, { snap: { ...baseSnap, life: null }, refresh: () => {} });
-  const noLifeHome = flatten(noLifeVdom).filter(el => el.type === 'section').find(c => text(c).startsWith('家'));
-  assert.ok(noLifeHome, 'Home card remains visible without life');
+  assert.equal(flatten(homeCard).filter(el => el.type === 'section').length, 1, 'embedded toggles stay inside 家 without extra cards');
+  // The same four toggles are also exposed as standalone items so the five-group sidebar can jump to them directly.
+  assert.match(text(byKey.get('ov:memory-switch')!.node), /记忆系统.*已开启/);
+  assert.match(text(byKey.get('ov:workspace')!.node), /工作区权限/);
+  assert.match(text(byKey.get('ov:compact-after-review')!.node), /回顾后自动压缩/);
+  assert.match(text(byKey.get('ov:continuity-compaction')!.node), /连续性压缩.*已关闭/);
+  assert.equal(flatten(byKey.get('ov:memory-switch')!.node).filter(el => el.type === 'h4').length, 0, '记忆系统 is a standalone section without a duplicate heading');
+  assert.equal(flatten(byKey.get('ov:continuity-compaction')!.node).filter(el => el.type === 'h4').length, 0, '连续性压缩 is a standalone section without a duplicate heading');
+  for (const [key, heading] of [['ov:workspace', '工作区权限'], ['ov:compact-after-review', '回顾后自动压缩']] as const) {
+    const card = flatten(byKey.get(key)!.node).filter(el => el.type === 'section')[0]!;
+    assert.ok(text(card).startsWith(heading), `${key} renders its own card heading`);
+  }
+  // Overview fallback keeps only the combined 家 card; the standalone duplicates are not rendered twice.
+  assert.equal((overviewText.match(/记忆系统/g) || []).length, 1, 'Overview renders the memory toggle once (inside 家)');
+  assert.equal((overviewText.match(/连续性压缩/g) || []).length, 1, 'Overview renders the continuity toggle once (inside 家)');
+  const overviewCards = flatten(vdom).filter(el => el.type === 'section');
+  assert.equal(overviewCards.filter(c => text(c).startsWith('工作区权限')).length, 0, 'workspace permission is embedded inside 家 in Overview');
+  assert.equal(overviewCards.filter(c => text(c).startsWith('回顾后自动压缩')).length, 0, 'compact-after-review is embedded inside 家 in Overview');
+  // Without life, 家 still hosts the toggles so pure chat can be configured before starting.
+  const noLife = tested.overviewSections({ ...baseSnap, life: null }, { refresh: () => {} });
+  const noLifeKeys = noLife.map(item => item.key);
+  assert.ok(noLifeKeys.includes('ov:home'), 'Home card remains visible without life');
+  for (const key of ['ov:memory-switch', 'ov:workspace', 'ov:compact-after-review', 'ov:continuity-compaction']) assert.ok(noLifeKeys.includes(key), `without life, ${key} remains reachable`);
+  const noLifeHome = flatten(noLife.find(item => item.key === 'ov:home')!.node).filter(el => el.type === 'section').find(c => text(c).startsWith('家'));
+  assert.ok(noLifeHome, 'Home card exists without life');
   assert.match(text(noLifeHome), /记忆系统.*工作区权限.*回顾后自动压缩.*连续性压缩/);
+  const noLifeText = text(noLife.map(item => item.node));
+  assert.match(noLifeText, /记忆系统/);
+  assert.match(noLifeText, /工作区权限/);
+  assert.match(noLifeText, /回顾后自动压缩/);
+  assert.match(noLifeText, /连续性压缩/);
 });
 
 test('MemorySwitch posts memory.enabled changes and displays refusal errors', async () => {
@@ -1468,12 +1513,12 @@ test('Health displays concrete VA-CfC live coordinates when cfc.state is present
   assert.match(shownWithExpect, /VA-CfC · 平静 · V \+0\.12 · A -0\.05 · 思考 0\.345 · 表达 0\.678 · 期待 0\.642/);
 });
 
-test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused and reappears when switched to a running world', async () => {
+test('CottageLaunch shows 小屋 only for its home session, hides it when paused, and never restores the removed 记忆 shortcut', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type Element = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   let stateVals: unknown[] = [];
   let hookIdx = 0;
-  let effectFn: (() => void | (() => void)) | undefined;
+  const effects: Array<() => void | (() => void)> = [];
   const react = {
     createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Element => ({ type, props, children }),
     useState: (initial: unknown) => {
@@ -1481,11 +1526,12 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
       if (!(i in stateVals)) stateVals[i] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
       return [stateVals[i], (next: unknown) => { stateVals[i] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateVals[i]) : next; }];
     },
-    useEffect: (fn: () => void | (() => void)) => { effectFn = fn; },
+    useEffect: (fn: () => void | (() => void)) => { effects.push(fn); },
     useRef: (current: unknown) => ({ current }),
   };
   let defaultWorldId = 'world-a';
   const runningByWorld: Record<string, boolean> = { 'world-a': false, 'world-b': true };
+  const HOME_SESSION = 'session-home';
   const focusHandlers: Array<() => void> = [];
   let plugin!: { apply(ctx: unknown): void };
   runInNewContext(source, {
@@ -1496,7 +1542,7 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
       const match = /^\/dsh-world\/worlds\/([^/]+)\/console\/cottage-view$/.exec(url);
       if (match) {
         const id = decodeURIComponent(match[1]!);
-        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]) }) };
+        return { ok: true, json: async () => ({ running: Boolean(runningByWorld[id]), homeSessionId: HOME_SESSION }) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     },
@@ -1506,44 +1552,45 @@ test('CottageLaunch hides 小屋 and 记忆 when the selected world is paused an
       __ModuleLoader__: { load(entry: { factory(resolve: () => unknown): typeof plugin }) { plugin = entry.factory(() => react); } },
     },
   });
-  let headerRender!: () => Element;
+  let headerRender!: (props?: unknown) => Element;
   plugin.apply({
     slots: {
       inject: (_: string, load: () => void) => load(),
-      register: (meta: Record<string, unknown>, render: () => Element) => {
+      register: (meta: Record<string, unknown>, render: (props?: unknown) => Element) => {
         if (meta.name === 'conversation.session.header.actions') headerRender = render;
         return () => {};
       },
     },
   });
-  const renderLaunch = () => {
+  const renderLaunch = (sessionId: string | null = HOME_SESSION) => {
     hookIdx = 0;
-    const node = headerRender();
+    const node = headerRender({ sessionId });
     return (node.type as (props: unknown) => Element | null)(node.props);
   };
-  const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
+  const flush = async () => { for (const fn of effects.splice(0)) fn(); await new Promise<void>(resolve => setTimeout(resolve, 10)); };
 
-  // Initial render registers the effect; world-a is paused so buttons disappear once checked.
-  assert.ok(renderLaunch());
-  const cleanup = effectFn?.();
+  // Initial render registers the effects; world-a is paused so the entry disappears once checked.
+  assert.equal(renderLaunch(), null, 'paused selected world hides the 小屋 entry');
   await flush();
-  assert.equal(renderLaunch(), null, 'paused selected world hides 小屋 and 记忆');
+  assert.equal(renderLaunch(), null, 'paused selected world hides the 小屋 entry');
 
-  // Switching to a running world (or window focus after switch) restores both buttons.
+  // Switching to a running world (or window focus after switch) restores only 小屋.
   defaultWorldId = 'world-b';
   focusHandlers.forEach(fn => fn());
   await flush();
   const shown = renderLaunch();
-  assert.ok(shown, 'running selected world shows 小屋 and 记忆');
-  const labels = shown.children.filter(Boolean).slice(0, 2).map(child => (child as Element).children.at(-1));
-  assert.deepEqual(labels, ['小屋', '记忆']);
+  assert.ok(shown, 'running selected world shows 小屋');
+  const labels = shown.children.filter(Boolean).filter(child => (child as Element).type === 'button').map(child => (child as Element).children.at(-1));
+  assert.deepEqual(labels, ['小屋'], 'the removed 记忆 shortcut never comes back');
 
-  // Pausing world-b hides them again.
+  // A non-home session gets no shortcut even when the world is running.
+  assert.equal(renderLaunch('another-session'), null, 'another session must not show the home-only 小屋 entry');
+
+  // Pausing world-b hides it again.
   runningByWorld['world-b'] = false;
   focusHandlers.forEach(fn => fn());
   await flush();
-  assert.equal(renderLaunch(), null, 'pausing the active world hides 小屋 and 记忆 again');
-  if (typeof cleanup === 'function') cleanup();
+  assert.equal(renderLaunch(), null, 'pausing the active world hides 小屋 again');
 });
 
 test('SessionPreset displays autoRecall toggle and paginates recall trigger keywords (#170)', async () => {
@@ -1620,31 +1667,49 @@ test('SessionPreset displays autoRecall toggle and paginates recall trigger keyw
   assert.match(emptyText, /memory_trigger_add/);
 });
 
-test('Console top tabs include 手机端 pointing to the standalone dsh-an-shore repository', async () => {
+test('Console five-group tabs include 手机端 under 连接 pointing to the standalone dsh-an-shore repository', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
+  let states: unknown[] = [], at = 0;
   const react = {
     createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): El => ({ type, props, children }),
-    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}],
+    useState: (v: unknown) => {
+      const i = at++;
+      if (!(i in states)) states[i] = typeof v === 'function' ? (v as () => unknown)() : v;
+      return [states[i], (next: unknown) => { states[i] = next; }];
+    },
     useEffect: () => {},
     useRef: (current: unknown) => ({ current }),
   };
   let loaded: { factory: (req: (n: string) => unknown) => { __test: (id: string) => Record<string, unknown> } } | undefined;
   runInNewContext(source, { fetch: async () => ({ ok: true, json: async () => ({}) }), window: { __ModuleLoader__: { load: (e: typeof loaded) => { loaded = e; } } } });
-  const tested = loaded!.factory(() => react).__test('fish') as { View: unknown; Phone: (p: Record<string, unknown>) => El };
-  const text = (node: unknown): string => {
-    if (node == null || typeof node === 'boolean') return '';
-    if (Array.isArray(node)) return node.map(text).join('');
-    if (typeof node !== 'object') return String(node);
+  const tested = loaded!.factory(() => react).__test('fish') as { View: (p: unknown) => El; Phone: (p: Record<string, unknown>) => El };
+  const nodes = (node: unknown): El[] => {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== 'object') return [];
     const el = node as El;
-    if (typeof el.type === 'function') return text((el.type as (p: unknown) => unknown)({ ...el.props, children: el.children }));
-    return text(el.children);
+    return [el, ...el.children.flatMap(nodes)];
   };
-  const viewText = text(react.createElement(tested.View as never, {
+  const text = (node: unknown): string => Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' ? text((node as El).children) : node == null || typeof node === 'boolean' ? '' : String(node);
+  const viewProps = {
     snap: { worldId: 'fish', timeZone: 'UTC', now: '2026-12-18T00:00:00Z', life: null, health: [], memory: { turns: 0, windowTurns: 100, approxTokens: 0, records: 0, sessions: 0 } },
     error: null, tick: 0, refresh: () => {},
-  }));
-  assert.match(viewText, /手机端/);
+  };
+  const render = () => { at = 0; return nodes(tested.View(viewProps)); };
+  let tree = render();
+  const viewText = text(tree);
+  for (const label of ['概览', '人设', '记忆与对话', '连接', '系统']) assert.match(viewText, new RegExp(label));
+  assert.doesNotMatch(viewText, /手机端/, '渠道不再平铺在一级标签里');
+  const connect = tree.find(el => el.type === 'button' && String(el.props?.className ?? '').includes('dw-bigtag') && text(el).includes('连接'));
+  assert.ok(connect, 'five-group nav must expose 连接');
+  (connect.props!.onClick as () => void)();
+  tree = render();
+  assert.match(text(tree), /手机端/);
+  const phoneTab = tree.find(el => el.type === 'button' && text(el) === '手机端');
+  assert.ok(phoneTab, '连接 group exposes 手机端');
+  (phoneTab.props!.onClick as () => void)();
+  tree = render();
+  assert.ok(tree.some(el => el.type === tested.Phone), 'clicking 手机端 opens its page');
   const phoneText = text(tested.Phone({ worldId: 'whaledream' }));
   assert.match(phoneText, /dsh-an-shore/);
   assert.match(phoneText, /https:\/\/github\.com\/lin12318nnn\/dsh-an-shore/);
@@ -2059,7 +2124,7 @@ test('MoodTrail clears stale points and errors on stop and ignores non-finite st
   assert.doesNotMatch(JSON.stringify(restarted), /NaN/);
 });
 
-test('Appearance tab toggles 小屋 and 记忆 header entries and CottageLaunch respects them independently (#191)', async () => {
+test('Appearance tab toggles only the 小屋 header entry; the removed 记忆 shortcut never renders even if legacy config says so', async () => {
   const source = await readFile('client/index.js', 'utf8');
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   const slots: unknown[] = [];
@@ -2091,7 +2156,7 @@ test('Appearance tab toggles 小屋 and 记忆 header entries and CottageLaunch 
         return { ok: true, json: async () => ({ worldIds: ['fish'], nextOffset: null, defaultWorldId: 'fish' }) };
       }
       if (url.endsWith('/console/cottage-view')) {
-        return { ok: true, json: async () => ({ running: true, roomReady: true, headerEntries }) };
+        return { ok: true, json: async () => ({ running: true, roomReady: true, headerEntries, homeSessionId: 'session-fish' }) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     },
@@ -2125,26 +2190,28 @@ test('Appearance tab toggles 小屋 and 记忆 header entries and CottageLaunch 
   slots.length = 0; hookIdx = 0;
   const card = tested.Appearance!({ entries: { cottage: true, memory: true }, refresh: () => { refreshed++; } });
   assert.match(text(card), /小屋/);
-  assert.match(text(card), /记忆/);
+  assert.doesNotMatch(text(card), /记忆/, 'the 记忆 shortcut is no longer a configurable header entry');
   const hideBtns = buttons(card).filter(b => text(b) === '隐藏');
-  assert.equal(hideBtns.length, 2);
-  (hideBtns[1]!.props!.onClick as () => void)();
+  assert.equal(hideBtns.length, 1);
+  (hideBtns[0]!.props!.onClick as () => void)();
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/appearance', body: { memory: false } }]);
+  assert.deepEqual(posts, [{ url: '/dsh-world/worlds/fish/console/appearance', body: { cottage: false } }]);
   assert.equal(refreshed, 1);
 
-  let headerRender!: () => El;
+  let headerRender!: (props?: unknown) => El;
   plugin.apply({
     slots: {
       inject: (_: string, load: () => void) => load(),
-      register: (meta: Record<string, unknown>, render: () => El) => {
+      register: (meta: Record<string, unknown>, render: (props?: unknown) => El) => {
         if (meta.name === 'conversation.session.header.actions') headerRender = render;
         return () => {};
       },
     },
   });
+  const HOME_SESSION = 'session-fish';
+  headerEntries = { cottage: true, memory: true };
   slots.length = 0; effects.length = 0;
-  const renderLaunch = () => { hookIdx = 0; const n = headerRender(); return (n.type as (p: unknown) => El | null)(n.props); };
+  const renderLaunch = () => { hookIdx = 0; const n = headerRender({ sessionId: HOME_SESSION }); return (n.type as (p: unknown) => El | null)(n.props); };
   renderLaunch();
   for (const fn of effects.splice(0)) fn();
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -2158,10 +2225,7 @@ test('Appearance tab toggles 小屋 and 记忆 header entries and CottageLaunch 
   renderLaunch();
   for (const fn of effects.splice(0)) fn();
   await new Promise(resolve => setTimeout(resolve, 10));
-  const onlyMemory = renderLaunch();
-  assert.ok(onlyMemory);
-  assert.doesNotMatch(text(onlyMemory), /小屋/);
-  assert.match(text(onlyMemory), /记忆/);
+  assert.equal(renderLaunch(), null, 'legacy memory:true must not bring the removed 记忆 shortcut back');
 
   headerEntries = { cottage: false, memory: false };
   slots.length = 0; effects.length = 0;

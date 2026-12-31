@@ -1,0 +1,99 @@
+/* ============================================================================================
+   dsh-world host-injected: 手账纸签统一（悬停标签 + 3D 场景位置气泡）
+   目标：让下面五个元素是同一套手账小纸签——
+     悬停/位置提示：#dsh-hot-label（hover-labels.js 注入的悬停纸签；7 个 kind 共用这一个元素）
+     场景位置气泡：#alarm、#lock、#where、#crop-tag（index.html 里的 .bubble，由 main.js 的 createBubbles() 钉在 3D 点上）
+   只改外观：颜色 / 纸底 / 细边 / 圆角 / 纸影 / 字体字号字重 / 内边距 / 小玫红点 / 纸胶带。
+   不改：position / left / top / transform / z-index / opacity / visibility / display 的显隐语义 / JS。
+   规则用 !important 压过两处来源：
+     1) index.html 内联 base 的 .bubble / #crop-tag / #where.recent；
+     2) hover-labels.js 运行时注入的 #dsh-hot-label-style（它晚于宿主样式插入 head）。
+   ⚠ 故意不给 display 加 !important：保留 [hidden]{display:none!important} 与
+     .covered #alarm,.covered #lock,.covered #where.indoors{display:none} 的隐藏逻辑；
+     #dsh-hot-label 的显隐由 .is-on 控制，这里也不碰。
+   ============================================================================================ */
+
+/* 1) 五个纸签共用同一套纸面 / 字体 / 内边距 / 纸影。
+      值取自 hover-labels.js 现有纸签；字色从 #8e3a56 统一到小屋深玫红 #8c304d（两者都写在这一条里，
+      所以 #dsh-hot-label 与气泡的 computed style 完全一致）。 */
+html body #dsh-hot-label,
+html body #alarm,
+html body #lock,
+html body #where,
+html body #crop-tag {
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 5px 11px 5px 9px !important;
+  border: 1px solid rgba(177, 98, 120, .52) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(180deg, #fffdf8 0%, #fff5ec 100%) !important;
+  color: #8c304d !important;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "FangSong", "Songti SC", "SimSun", serif !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  font-style: normal !important;
+  line-height: 1.2 !important;
+  letter-spacing: .04em !important;
+  white-space: nowrap !important;
+  text-align: left !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .7) !important;
+  box-shadow: 0 5px 12px rgba(91, 44, 57, .2), 0 1px 2px rgba(91, 44, 57, .14), inset 0 1px 0 rgba(255, 255, 255, .92) !important;
+}
+
+/* 2) 四个位置气泡排成一行（dot + 文字）；hover-label 已是 inline-flex/gap:6px，不用改。
+      这里不加 !important：display 仍受 [hidden] 与 .covered 的隐藏规则支配。 */
+html body #alarm,
+html body #lock,
+html body #where,
+html body #crop-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 3) 小玫红点：与 hover-label 的 ::before 完全同款，五个纸签都带。
+      #crop-tag 原来的 ::before 是朝上的菱形小尖角（position:absolute; top:-4px; rotate(45deg)），
+      这里整个换成 flex 里的小圆点；原来的叶子 svg 在下一段隐藏。 */
+html body #dsh-hot-label::before,
+html body #alarm::before,
+html body #lock::before,
+html body #where::before,
+html body #crop-tag::before {
+  content: "" !important;
+  flex: none !important;
+  position: static !important;
+  inset: auto !important;
+  width: 4px !important;
+  height: 4px !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: #c47a8c !important;
+  box-shadow: 0 0 0 1.5px rgba(196, 122, 140, .16) !important;
+  transform: none !important;
+  pointer-events: none !important;
+}
+
+/* #crop-tag 原有的小叶子 svg（15px 绿色）不再显示，避免和统一的玫红点并列成两种图标。 */
+html body #crop-tag > svg {
+  display: none !important;
+}
+
+/* 4) 纸胶带：hover-label 的 ::after 已有；四个位置气泡补上同款，顶边居中、微微斜一点。
+      只给四个气泡加，不动 hover-label 的胶带。 */
+html body #alarm::after,
+html body #lock::after,
+html body #where::after,
+html body #crop-tag::after {
+  content: "" !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: -4px !important;
+  width: 22px !important;
+  height: 6px !important;
+  border: 0 !important;
+  border-radius: 1px !important;
+  background: linear-gradient(90deg, rgba(223, 171, 165, .62), rgba(243, 213, 190, .7)) !important;
+  box-shadow: 0 1px 1px rgba(91, 44, 57, .08) !important;
+  transform: translateX(-50%) rotate(-1.5deg) !important;
+  pointer-events: none !important;
+}
