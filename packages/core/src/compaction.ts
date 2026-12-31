@@ -39,9 +39,11 @@ const continuityBaseInstruction = [
 ].join('\n');
 const continuityInstruction = [
   '【持续中的状态】从本次对话和下面提供的「上一轮摘要」中，筛选出跨越多个周期、目前仍在持续或仍在影响当下的事项（如未解决的矛盾或情绪、断断续续推进的事、几天后仍有效的约定、正在变化中的看法）。',
-  '只保留确实未完结、仍然相关的条目（最多 5 条，总字数控制在 400 字以内）；已经结束、过期、完成或不再影响当下的内容直接淘汰删除。不要原样照抄上一轮摘要，也不要写成永久待办清单；保持第一人称「我」，没有持续中的事项时省略本节。',
+  '本次对话没有再次提及、但也没有明确完成、取消、过期或被新决定替代的事项，不要仅因几轮没有新进展就误判为已结束，仍可继续保留并保留准确的日期、对象和目标；已有新进展或更正时更新为最新状态；明确结束、过期或不再影响当下的内容直接淘汰删除。',
+  '最多保留 5 条，总字数控制在 400 字以内；不要整段照抄上一轮摘要，也不要写成永久待办清单；保持第一人称「我」，没有持续中的事项时省略本节。',
 ].join('\n');
 const MAX_PRIOR_CHECKPOINT_CHARS = 4000;
+const ONGOING_SECTION = '【持续中的状态】';
 // The model tends to echo the checkpoint lead it saw on earlier summaries; the frame adds it once.
 const leadEcho = /^以下是此前交流的摘要[^：:]{0,40}[：:]\s*/;
 const checkpointLead = '以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：\n';
@@ -58,6 +60,32 @@ export function normalizeSummaryText(rawOutput: readonly ContentBlock[]): string
     .trim()
     .replace(leadEcho, '')
     .trim();
+}
+
+/**
+ * Extracts the latest prior compaction checkpoint for opt-in continuity mode.
+ * Strips the frame lead and trailing tool list, and preserves `【持续中的状态】`
+ * even when an oversized prior summary must be truncated.
+ */
+export function extractPriorCheckpoint(messages: readonly Message[], maxChars = MAX_PRIOR_CHECKPOINT_CHARS): string {
+  const raw = messages.findLast(message => message.role === 'user' && isCompactCheckpointSource(message.source))
+    ?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() ?? '';
+  if (!raw) return '';
+  const body = raw.replace(/\r\n?/g, '\n').replace(leadEcho, '').trim();
+  const toolTail = body.search(new RegExp(`\\n{1,2}${TOOLS_LEAD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  const clean = (toolTail >= 0 ? body.slice(0, toolTail) : body).trim();
+  if (!clean) return '';
+  if (Array.from(clean).length <= maxChars) return clean;
+  const start = clean.indexOf(ONGOING_SECTION);
+  if (start < 0) return Array.from(clean).slice(0, maxChars).join('');
+  const endMatch = clean.indexOf('\n【', start + ONGOING_SECTION.length);
+  const ongoing = (endMatch >= 0 ? clean.slice(start, endMatch) : clean.slice(start)).trim();
+  const keptOngoing = Array.from(ongoing).slice(0, maxChars).join('');
+  const budget = maxChars - Array.from(keptOngoing).length - 2;
+  if (budget <= 0) return keptOngoing;
+  const rest = [clean.slice(0, start).trim(), endMatch >= 0 ? clean.slice(endMatch + 1).trim() : ''].filter(Boolean).join('\n\n');
+  const head = Array.from(rest).slice(0, budget).join('').trimEnd();
+  return head ? `${head}\n\n${keptOngoing}` : keptOngoing;
 }
 // Re-injected after every successful compaction by the memory runtime (her mood snapshots, gone since 0.8.4, only linger in
 // older sessions); replayed only as cacheable prefix.
@@ -465,10 +493,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     if (!provider || !model) throw new Error('dsh-world: no provider/model configured for compaction');
     const continuityOn = this.continuityEnabled(agent.session);
     // Keep the latest prior checkpoint outside `replayed` so fragment splits stay pure and opt-in continuity never snowballs.
-    const previousCheckpointText = continuityOn
-      ? [...(messages.findLast(message => message.role === 'user' && isCompactCheckpointSource(message.source))
-        ?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim().replace(leadEcho, '').trim() ?? '')].slice(0, MAX_PRIOR_CHECKPOINT_CHARS).join('')
-      : '';
+    const previousCheckpointText = continuityOn ? extractPriorCheckpoint(messages) : '';
     // Only summarize messages since the last checkpoint; older history stays in archive.sqlite and diaries.
     const replayed = toolFreeMessages(
       foldQuietWakes(messages, name => this.isSendTool(name))

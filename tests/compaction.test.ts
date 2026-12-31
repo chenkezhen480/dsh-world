@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import TokenMeter from '@deepseek-ai/dsh-token-meter';
 import { hostFixture, textResponse } from './hostFixture.ts';
-import ToolFreeCompaction, { compactionThreshold, foldQuietWakes, hasConversation, normalizeSummaryText, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
+import ToolFreeCompaction, { compactionThreshold, extractPriorCheckpoint, foldQuietWakes, hasConversation, normalizeSummaryText, toolFreeMessages, TOOLS_LEAD, toolsUsed } from '../src/compaction.ts';
 
 test('compaction replays the conversation prefix minus tool calls and results, then commits one paragraph with no tool tail', async t => {
   const summaries: GenerateOptions[] = []; const conversation: GenerateOptions[] = []; let conversationCalls = 0;
@@ -381,5 +381,59 @@ test('continuity compaction is off by default, and when enabled passes the lates
   assert.match(onPrompt, /上一轮摘要[\s\S]*还在推进新项目/);
   assert.doesNotMatch(onPrompt, /不要合并、复述或续写此前的旧摘要/);
   assert.doesNotMatch(onPrompt, /固定使用下面 4 个小节标题/);
+  assert.deepEqual(errors, []);
+});
+
+test('continuity compaction carries unmentioned commitments across 4 consecutive compactions and preserves 【持续中的状态】 on truncation (#250)', async t => {
+  const summaries: GenerateOptions[] = [];
+  const rounds = [
+    '【未完与约定】周六下午一起看展。\n【持续中的状态】\n- 周六下午和伙伴一起看展。',
+    '【最近话头】聊了晚饭。\n【持续中的状态】\n- 周六下午和伙伴一起看展。',
+    '【最近话头】聊了天气。\n【持续中的状态】\n- 周六下午和伙伴一起看展。',
+    '【最近话头】聊了音乐。\n【持续中的状态】\n- 周六下午和伙伴一起看展。',
+  ];
+  let idx = 0;
+  const { ctx, errors } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') {
+      summaries.push(request);
+      yield* textResponse(rounds[Math.min(idx++, rounds.length - 1)]!);
+      return;
+    }
+    yield* textResponse('收到');
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, continuity: true, timeZone: 'UTC', headroomTokens: 0, maxTokens: 256 }).await();
+  const handle = await ctx.agents.create({ sessionId: SessionId('continuity-multi'), agentOptions: { provider: 'test', model: 'test' } });
+
+  const topics = ['第1天约定周六下午一起看展 ', '第2天只聊了晚饭 ', '第3天只聊了天气 ', '第4天只聊了音乐 '];
+  for (let i = 0; i < topics.length; i++) {
+    handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: topics[i]! + 'detail '.repeat(60) }] }));
+    await handle.agent.whenIdle();
+    assert.ok(await ctx.compaction.compactNow(handle.agent, new AbortController().signal));
+  }
+  assert.equal(summaries.length, 4);
+  for (let i = 1; i < 4; i++) {
+    const prompt = summaries[i]!.messages.at(-1)!.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
+    assert.match(prompt, /没有再次提及[\s\S]*不要仅因几轮没有新进展就误判为已结束/);
+    assert.match(prompt, /上一轮摘要[\s\S]*周六下午和伙伴一起看展/);
+    assert.doesNotMatch(prompt, /【压缩前用过的工具】/);
+    // Ensure old checkpoints are not duplicated inside the replayed conversation span.
+    const priorInSpan = summaries[i]!.messages.slice(0, -1).filter(m => m.source?.kind === 'compact-checkpoint');
+    assert.equal(priorInSpan.length, 0);
+  }
+
+  const oversized = [
+    createUserMessage({
+      source: { kind: 'compact-checkpoint' as never },
+      content: [{
+        type: 'text',
+        text: `以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：\n【已定与已做】${'旧'.repeat(4500)}\n\n【持续中的状态】\n- 周六下午和伙伴一起看展。\n\n【压缩前用过的工具】memory_find`,
+      }],
+    }),
+  ];
+  const kept = extractPriorCheckpoint(oversized, 4000);
+  assert.ok(Array.from(kept).length <= 4000);
+  assert.match(kept, /【持续中的状态】\n- 周六下午和伙伴一起看展。/);
+  assert.doesNotMatch(kept, /【压缩前用过的工具】/);
   assert.deepEqual(errors, []);
 });
