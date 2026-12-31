@@ -50,6 +50,8 @@ export interface SnapshotDeps {
   notes?: Notes;
   /** Hours of silence after which a session re-reads her memory block and prompt. */
   coldHours?(): number;
+  /** Whether the memory system (blocks, tools, auto-recall, archiving) is enabled. */
+  memoryEnabled?(): boolean;
   /** Whether first-step automatic memory lookup on trigger keywords is enabled. */
   autoRecall?(): boolean;
   /** Visibility of the top conversation header shortcuts (`小屋` / `记忆`). */
@@ -58,9 +60,13 @@ export interface SnapshotDeps {
   recallTriggers?(): readonly string[];
   selectedArchiveScope?(): MemoryArchiveScope;
   compactAfterReview?(): boolean;
+  /** Opt-in continuity compaction for dsh-world's tool-free summarizer (#250). */
+  continuityCompaction?(): boolean;
   /** The evening look back and the morning wake, with what an empty field goes back to; absent without the life line. */
   schedule?(): DailySchedule & { defaults: DailySchedule };
   workspacePermissions?(): { defaultPermission: string; options: { value: string; name: string; description?: string }[] };
+  /** Local real-time streaming ASR runtime and unified channel voice status. */
+  voice?(): unknown;
   /** The WeChat module's state; undefined while it is off or her world is stopped. */
   wechat?(): unknown;
   /** The Telegram module's state; undefined while it is off or her world is stopped. */
@@ -122,6 +128,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       budget: { daily: deps.dailyBudget() ?? null, today: life?.spend ?? null },
       workspace: deps.workspacePermissions?.() ?? null,
       compactAfterReview: deps.compactAfterReview?.() ?? null,
+      continuityCompaction: deps.continuityCompaction?.() ?? null,
       schedule: deps.schedule?.() ?? null,
       life: life ? { homeSessionId: life.homeSessionId, status: home ? home.status : 'cold', alarm: life.alarm, review: life.review, recentWakes: lifeStore?.wakes().slice(-5).reverse() ?? [] } : null,
       homeApply: deps.homeApply?.() ?? null,
@@ -129,11 +136,12 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
       compactionPreset: deps.compactionPreset?.() ?? null,
       turnPrompt: deps.turnPrompt?.() ?? '',
       health: [...(life?.faults ?? []), ...deps.faults()],
-      memory: { index: deps.longTerm?.status() ?? null, turns: recent.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
+      memory: { enabled: deps.memoryEnabled?.() ?? true, index: deps.longTerm?.status() ?? null, turns: recent.length, windowTurns, block: { limits, maxNotes: NOTE_LINES, custom }, coldHours: deps.coldHours?.() ?? null, autoRecall: deps.autoRecall?.() ?? null, recallTriggers: deps.recallTriggers ? [...deps.recallTriggers()] : null, archiveScope, selectedArchiveScope, restartRequired: archiveScope !== selectedArchiveScope, notes: deps.notes ? { file: deps.notes.file, inBlock: shown.length, ...(noteFailure ? { failure: noteFailure } : {}) } : null,
         chatChars: chatText.length, catalogChars: catalogText.length, notesChars: notesText.length,
         approxTokens: estimateTokens(notesText + catalogText + chatText), oldest: recent.at(-1)?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       telegram: deps.telegram?.() ?? null,
+      voice: deps.voice?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
       native,

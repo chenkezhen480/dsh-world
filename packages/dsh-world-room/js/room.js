@@ -1,22 +1,30 @@
-// The cottage layout: shell, four zones, bathroom alcove, entry. Coordinates and frames as in kit.js.
-import { Vector3 } from 'three';
+import {counter as TOP, potCenter as FRONT, kettleCenter as KETTLE, cooktop as PLATE} from "cottage/js/cookTracks.js";
+// Three spaces on one floor. Furniture keeps its own click targets inside each space.
+import { Matrix4, Vector3 } from "cottage/vendor/three/build/three.module.js";
 import {
-  arch, ellipse, gBox, gCyl, gFrame, gPrism, gWall, offsetPolygon, rect, roundedTop, tiltX, tiltY, wallFrame,
-} from './kit.js';
-import * as props from './props.js';
+  arch, ellipse, gBox, gCyl, gFrame, gPrism, gWall, offsetPolygon, roundedTop, tiltX, tiltY, wallFrame,
+} from "cottage/js/kit.js";
+import * as props from "cottage/js/props.js";
+import { BED, PLACES, STOPS } from "cottage/js/places.js";
 
 // floor plan, counter-clockwise
 const F0 = [-3.6, -2.2], F1 = [4.6, -2.2];
 const P5 = [5.3, -1.2], P4 = [4.1, 2.2], P3 = [2.35, 2.2], P2 = [-1.1, 2.2], P1 = [-2.2, 1.3], P0 = [-4.1, -0.7];      // the kitchen wall is splayed wide so its shelves face the viewer
 /** The floor's outline, which the ceiling covers too: the house, for anything that must stay out of it. */
 export const FOOTPRINT = [F0, F1, P5, P4, P2, P1, P0];
-const B1 = [3.747, 3.2], B0 = [2.35, 3.2];        // bathroom alcove behind the back wall; B1 lies on the line P5->P4
-const DOOR_WALL_END = [2.95, 2.2];                // the bathroom door wall runs P3..here, the rest of that edge is cut away
-const H = 2.2, H_KITCHEN_FRONT = 1.15, H_DOOR_FRONT = 1.78, H_BATH = 1.9;
+const H = 2.2, H_KITCHEN_FRONT = 1.15, H_DOOR_FRONT = 1.78;
+const ENTRY = { x: 0.55, width: 0.74, height: 1.62 };
 const T = 0.14;             // wall thickness
-const PL = 0.15;            // bed platform height
+const PL = BED.floor;            // bed platform height
 const PLAT_FRONT = 0.36;    // front edge of the bed platform
-const BED_AT = [-0.5, 1.32, PL];
+const scale = (x, y = x, z = x) => new Matrix4().makeScale(x, y, z);
+const DIVIDER = 1.12;
+/** Z-up targets, like the furniture. The table and stove share one dining view. */
+export const ROOM_FOCUS = Object.freeze({
+  bedroom: { target: [-0.4, 1.24, 1.05], zoom: 1.95 },
+  dining: { target: [-1.48, -0.4, 1.0], zoom: 1.54 },
+  living: { target: [3.02, 0.25, 1.06], zoom: 1.42 },
+});
 // Arched hole in the window wall, in that wall's frame. The sill is below her eyes (she is 1 tall), so she sees the garden.
 const WINDOW = { width: 0.86, z0: 0.5, height: 1.1 };
 
@@ -32,10 +40,10 @@ export function sunThroughWindow() {
  */
 export const HER_PLAN = {
   places: {
-    work: { at: [2.78, -0.72, 0], clips: ['code'] },                                       // beside the desk, laptop in hand
-    rest: { at: [BED_AT[0], BED_AT[1] - 0.15, BED_AT[2] + 0.48], clips: ['nap'] },         // on the quilt
+    work: { at: PLACES.desk.seat, clips: ['code'] },
+    rest: { at: PLACES.bed.seat, clips: ['nap'] },                 // tucked behind the quilt
   },
-  lane: [[-2.55, -0.65], [-1.0, -0.6], [0.6, -0.3], [1.32, -0.22], [1.36, 0.95]],
+  lane: [STOPS.kitchen, STOPS.center, STOPS.table, STOPS.sofa, STOPS.mirror],
   start: 1,
   things: { stool: { home: [-1.3, 0.02, 0], stand: [-1.3, -0.22], stop: 1, top: 0.33 } },      // the little stool she carries about
   pastimes: [
@@ -46,28 +54,39 @@ export const HER_PLAN = {
     { stop: 1, at: [-1.0, -0.6], clips: ['cube'] },
     { stop: 1, at: [-0.7, -0.75], clips: ['cat'] },
     { stop: 1, at: [-1.0, -0.6], clips: ['stretch'] },
-    { stop: 2, at: [0.6, -0.3], clips: ['noodle'] },                                        // at the table, which hides her feet
-    { stop: 3, at: [1.32, -0.22], clips: ['read'] },
+    { stop: 2, at: STOPS.table, clips: ['noodle'] },                                        // at the table, which hides her feet
+    { stop: 3, at: PLACES.sofa.at, seat: PLACES.sofa.seat, clips: ['read'] },
     { stop: 4, at: [1.75, 1.25], clips: ['mirror'] },                                       // on the mirror's rug
-    { stop: 3, at: [1.62, -0.66], seat: [2.15, -0.34, 0.37], clips: ['nap'] },             // curled up in the armchair
+    { stop: 3, at: PLACES.sofa.at, seat: PLACES.sofa.seat, clips: ['nap'] },             // curled up in the armchair
     { stop: 0, at: [-2.26, 0.0], carry: 'stool', clips: ['wipe'] },                        // on the stool at the stove
   ],
 };
-export const ANCHORS = { alarm: [3.25, 0.18, 1.25], mirror: [2.27, 2.0, 1.2] };
+export const ANCHORS = { alarm: [PLACES.desk.seat[0], PLACES.desk.seat[1] + 0.75, 1.21], mirror: [2.27, 2.0, 1.2] };
 
 // ---------------------------------------------------------------- shell
 
 function wall(set, a, b, hB, hA, mat = 'wall', base = 'wood_dark', group = 'shell') {
   const hx = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
   const w = set.zone(group).in(wallFrame(a, b));
-  w.put(gWall(-hx, hx, 0, T, 0, hB, 0, hA), mat);
+  if (group === 'entryWall') {
+    // Cut the opening through the sloping wall, including the skirting below the arch.
+    const { x, width, height } = ENTRY;
+    const rim = [[-hx,0],[hx,0],[hx,hA],[-hx,hB]];
+    const opening = arch(width, height - 0.02, 0.02).map(([u,v]) => [x+u,v]);
+    w.put(gFrame(rim, opening, T), mat, [0,T,0]);
+    for (const [lo,hi] of [[-hx,x-width/2],[x+width/2,hx]]) {
+      w.put(gWall(lo, hi, -0.025, 0, 0, 0.1, 0, 0.1), base);
+    }
+  } else {
+    w.put(gWall(-hx, hx, 0, T, 0, hB, 0, hA), mat);
+    if (base) w.put(gWall(-hx, hx, -0.025, 0, 0, 0.1, 0, 0.1), base);
+  }
   w.put(gWall(-hx, hx, -0.035, T + 0.035, hB, hB + 0.12, hA, hA + 0.12), 'beam');
-  if (base) w.put(gWall(-hx, hx, -0.025, 0, 0, 0.1, 0, 0.1), base);
 }
 
 function windowWall(set) {
   const hx = Math.hypot(P1[0] - P2[0], P1[1] - P2[1]) / 2, { width, z0, height } = WINDOW;
-  const w = set.zone('shell').in(wallFrame(P2, P1));
+  const w = set.zone('windowWall').in(wallFrame(P2, P1));
   w.put(gFrame([[-hx, 0], [hx, 0], [hx, H], [-hx, H]], arch(width, height, z0), T), 'wall', [0, T, 0]);
   w.put(gWall(-hx, hx, -0.035, T + 0.035, H, H + 0.12, H, H + 0.12), 'beam');
   w.put(gWall(-hx, hx, -0.025, 0, 0, 0.1, 0, 0.1), 'wood_dark');
@@ -83,25 +102,22 @@ function brace(z, loc, reach, side = 1) {
 function buildShell(set) {
   const z = set.zone('shell');
   z.put(gPrism(FOOTPRINT, 0.12), 'floor', [0, 0, -0.12]);
-  z.put(gPrism([P3, P4, B1, B0], 0.12), 'tiles_floor', [0, 0, -0.12]);
-  const outline = [F0, F1, P5, B1, B0, P3, P2, P1, P0];
-  z.put(gPrism(offsetPolygon(outline, 0.24), 0.24), 'beam', [0, 0, -0.36]);
-  z.put(gPrism(offsetPolygon(outline, 0.17), 0.03), 'wood_dark', [0, 0, -0.125]);
+  z.put(gPrism(offsetPolygon(FOOTPRINT, 0.24), 0.24), 'beam', [0, 0, -0.36]);
+  z.put(gPrism(offsetPolygon(FOOTPRINT, 0.17), 0.03), 'wood_dark', [0, 0, -0.125]);
 
-  wall(set, P1, P0, H_KITCHEN_FRONT, H);
+  wall(set, P1, P0, H_KITCHEN_FRONT, H, 'wall', 'wood_dark', 'windowWall');
+  for (const [p, h] of [[P0, H_KITCHEN_FRONT], [P1, H]]) {
+    set.zone('windowWall').box([0.22, 0.22, h + 0.18], [...p, 0], 'beam');
+  }
   windowWall(set);
-  wall(set, P3, P2, H, H);
-  wall(set, DOOR_WALL_END, P3, H_BATH, H_BATH);
-  wall(set, P5, P4, H, H_DOOR_FRONT);
-  wall(set, P4, B1, H_BATH, H_BATH, 'tiles_bath', null);
-  wall(set, B1, B0, H_BATH, H_BATH, 'tiles_bath', null);
-  wall(set, B0, [P3[0], P3[1] + T + 0.01], H_BATH, H_BATH, 'tiles_bath', null);     // stops short of the back wall's face
-  z.box([P4[0] - DOOR_WALL_END[0], 0.1, 0.07], [(P4[0] + DOOR_WALL_END[0]) / 2, 2.25, 0], 'wood_dark');   // cut-away sill
+  wall(set, P4, P2, H, H);
+  // The entry wall and its fittings cut away together from an east-facing camera.
+  wall(set, P5, P4, H, H_DOOR_FRONT, 'wall', 'wood_dark', 'entryWall');
+  set.zone('entryWall').box([0.22, 0.22, H_DOOR_FRONT + 0.18], [...P5, 0], 'beam');
 
-  for (const [[x, y], h] of [[P0, H_KITCHEN_FRONT], [P1, H], [P2, H], [P3, H], [P4, H], [P5, H_DOOR_FRONT], [B1, H_BATH], [B0, H_BATH]]) {
+  for (const [[x, y], h] of [[P2, H], [P3, H], [P4, H]]) {
     z.box([0.22, 0.22, h + 0.18], [x, y, 0], 'beam');
   }
-  z.box([0.14, 0.2, H_BATH + 0.12], [DOOR_WALL_END[0], 2.24, 0], 'beam');
   z.box([0.16, 0.1, H], [1.2, 2.16, 0], 'beam');                          // pillar between bed nook and mirror
   brace(z, [P2[0] + 0.1, 2.2, H], 0.5);
   brace(z, [1.12, 2.2, H], 0.5, -1);
@@ -123,21 +139,43 @@ function bed(b) {
     d.box([0.62, 0.02, 0.17], [0, -0.01, 0], 'wood_light');
     for (const x of [-0.15, 0.15]) d.ball(0.018, [x, -0.028, 0.085], 'gold', [1, 1, 1], { detail: 1 });
   }
-  b.box([1.06, 0.06, 0.4], [0, -0.79, 0], 'wood');                        // footboard
-  b.box([0.8, 0.012, 0.18], [0, -0.826, 0.13], 'wood_light');
-  b.box([1.1, 0.085, 0.04], [0, -0.79, 0.4], 'wood_dark');
-  b.slab(roundedTop(1.1, 1.08, 0.3), 0.07, [0, 0.82, 0], 'wood');         // headboard
-  b.slab(roundedTop(0.86, 0.94, 0.24), 0.012, [0, 0.75, 0.08], 'wood_light');
-  props.stars(b, [[0, 0.738, 0.84]], 0.06, { upright: true });
+  // A carved footboard and brass-capped posts repeat the arch of the window.
+  b.box([1.06, 0.068, 0.408], [0, -0.79, 0], 'wood');
+  b.box([0.935, 0.018, 0.226], [0, -0.826, 0.095], 'walnut');
+  b.box([0.886, 0.015, 0.184], [0, -0.84, 0.116], 'wood_light');
+  b.box([1.1, 0.089, 0.043], [0, -0.79, 0.398], 'walnut', { soft: true, bevel: 0.017 });
+  b.box([1.045, 0.018, 0.016], [0, -0.827, 0.381], 'honey');
+  for (const x of [-0.302, 0.302]) b.box([0.2, 0.015, 0.013], [x, -0.847, 0.204], 'tan');
+  b.slab(ellipse(0.159, 0.083), 0.015, [0, -0.85, 0.206], 'gold');
+  b.slab(ellipse(0.137, 0.068), 0.009, [0, -0.864, 0.206], 'navy_light');
+  props.stars(b, [[0, -0.873, 0.211]], 0.051, { upright: true, mat: 'honey' });
+  b.slab(roundedTop(1.14, 1.197, 0.31), 0.07, [0, 0.82, 0], 'walnut');
+  b.slab(roundedTop(1.072, 1.152, 0.28), 0.032, [0, 0.752, 0], 'wood_light');
+  b.slab(roundedTop(0.966, 1.082, 0.242), 0.021, [0, 0.722, 0], 'gold');
+  b.slab(roundedTop(0.913, 1.054, 0.232), 0.021, [0, 0.702, 0], 'navy_light');
+  // Join the two arcs to form the crescent inlay.
+  const crescent = [];
+  for (let i = 0; i <= 18; ++i) {
+    const angle = Math.PI * (1 + (i / 9 - 1) * 0.70);
+    crescent.push([0.093 * Math.cos(angle), 0.093 * Math.sin(angle)]);
+  }
+  for (let i = 1; i < 13; ++i) {
+    const angle = Math.PI * (1.5 - i / 13);
+    crescent.push([0.055 + 0.075 * Math.cos(angle), 0.075 * Math.sin(angle)]);
+  }
+  b.slab(crescent, 0.012, [0, 0.682, 0.886], 'honey');
+  props.stars(b, [[0.079, 0.681, 0.901], [-0.248, 0.681, 0.815], [0.248, 0.681, 0.815]], 0.042, { upright: true, mat: 'honey' });
   for (const sx of [-1, 1]) {
-    b.box([0.09, 0.09, 0.92], [sx * 0.57, 0.79, 0], 'wood_dark');
-    b.ball(0.06, [sx * 0.57, 0.79, 0.97], 'wood_dark');
-    b.box([0.09, 0.09, 0.46], [sx * 0.53, -0.79, 0], 'wood_dark');
-    b.ball(0.055, [sx * 0.53, -0.79, 0.5], 'wood_dark');
+    for (const [x, y, h] of [[0.567, 0.786, 0.955], [0.53, -0.79, 0.458]]) {
+      b.box([0.094, 0.09, h], [sx * x, y, 0], 'wood_dark');
+      b.cyl(0.067, 0.029, [sx * x, y, h - 0.033], 'gold', { segs: 12 });
+      b.ball(0.061, [sx * x, y, h + 0.042], 'walnut');
+      b.ball(0.022, [sx * x, y, h + 0.108], 'honey');
+    }
     props.scallops(b, [sx * 0.515, -0.74, 0.25], [sx * 0.515, 0.3, 0.25], 0.04, { th: 0.02 });   // lace under the quilt
   }
   b.box([0.96, 1.48, 0.15], [0, 0, 0.26], 'cream', { bevel: 0.04, soft: true });            // mattress
-  b.box([1.04, 1.06, 0.09], [0, -0.25, 0.385], 'navy', { bevel: 0.035, soft: true });        // quilt
+  b.box([1.04, 1.06, 0.09], [0, -0.25, 0.385], 'quilt', { bevel: 0.035, soft: true });        // quilt
   b.box([1.05, 0.16, 0.093], [0, 0.26, 0.384], 'cream', { bevel: 0.03, soft: true });        // turned-down sheet
   props.scallops(b, [-0.49, 0.35, 0.47], [0.49, 0.35, 0.47], 0.035);
   b.box([1.045, 0.016, 0.006], [0, 0.16, 0.4755], 'gold');
@@ -160,6 +198,23 @@ function partition(z, length) {
   for (let i = 0; i < n; i++) z.box([length / n - 0.1, 0.012, 0.24], [-length / 2 + length / n * (i + 0.5), -0.048, 0.1], 'wall_low');
 }
 
+/** Low open battens on a timber plinth leave the paths and the sight line over her shoulder clear. */
+function screen(z, length, height) {
+  z.box([length, 0.1, 0.12], [0, 0, 0], 'wood_dark');
+  const n = Math.ceil(length / 0.17);
+  for (let i = 0; i <= n; i++) {
+    const x = (i / n - 0.5) * (length - 0.08);
+    z.box([0.055, 0.075, height - 0.12], [x, 0, 0.12], 'wood_light');
+  }
+  z.box([length + 0.04, 0.15, 0.055], [0, 0, height], 'walnut');
+  z.box([length, 0.062, 0.01], [0, 0, height + 0.055], 'wood_light');
+  for (const end of [-1, 1]) {
+    const peg = end * (length / 2 - 0.048);
+    z.cyl(0.066, 0.027, [peg, 0, height + 0.063], 'gold', { segs: 10 });
+    z.ball(0.057, [peg, 0, height + 0.124], 'wood_dark');
+  }
+}
+
 function post(z, h) {
   z.box([0.13, 0.13, h], [0, 0, 0], 'wood_dark');
   z.ball(0.07, [0, 0, h + 0.03], 'wood_dark');
@@ -173,11 +228,15 @@ function windowDressing(w) {
   w.box([width + 0.34, 0.2, 0.045], [0, -0.08, z0 - 0.1], 'wood_dark');                   // sill
   w.box([1.36, 0.028, 0.028], [0, -0.12, 2.0], 'gold');                                   // curtain rod
   for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      w.ring(0.034, 0.007, [sx * (0.44 + i * 0.113), -0.12, 2.002], 'gold', 0, 2 * Math.PI, Math.PI / 2);
+    }
     w.ball(0.035, [sx * 0.7, -0.12, 2.014], 'gold', [1, 1, 1], { detail: 1 });
     const drape = [[-0.13, 0], [0.19, 0], [0.15, 0.32], [0.05, 0.52], [0.13, 0.7], [0.14, 1.22], [-0.13, 1.22], [-0.13, 0.7], [-0.1, 0.52], [-0.15, 0.32]]
       .map(([x, y]) => [sx * x, y]);                                      // tied back, flaring away from the glass
-    w.slab(drape, 0.08, [sx * 0.57, -0.08, 0.78], 'indigo');
+    w.slab(drape, 0.08, [sx * 0.57, -0.08, 0.78], 'drape');
     w.box([0.21, 0.1, 0.055], [sx * 0.55, -0.12, 1.27], 'cream', { bevel: 0.02, soft: true });
+    props.bow(w.at([sx * 0.55, -0.185, 1.302]), 0.154, 'gold');
     props.scallops(w, [sx * 0.43, -0.165, 0.79], [sx * 0.75, -0.165, 0.79], 0.032, { upright: true });
   }
   props.flowers(w.at([0.18, -0.09, z0 - 0.055]), 0.85);
@@ -186,16 +245,17 @@ function windowDressing(w) {
 
 function buildBed(set) {
   const z = set.zone('zone_bed'), front = PLAT_FRONT;
-  z.put(gPrism([[-1.7, front], [1.12, front], [1.12, 2.2], [-1.1, 2.2], [-1.7, 1.71]], PL), 'floor');
+  set.zone('shell').put(gPrism([[-1.7, front], [DIVIDER, front], [DIVIDER, 2.2], [-1.1, 2.2], [-1.7, 1.71]], PL), 'floor');
   z.box([2.86, 0.03, 0.03], [-0.29, front - 0.01, PL - 0.03], 'wood_dark');              // nosing on the step edge
   partition(z.at([-1.42, front + 0.045, PL]), 0.5);                                       // left of the bed, toward the kitchen
   post(z.at([-1.13, front + 0.045, PL]), 0.5);
   post(z.at([-1.72, front + 0.045, PL]), 0.5);
-  partition(z.at([1.12, front + 0.42, PL], Math.PI / 2), 0.7);
-  post(z.at([1.12, front, PL]), 0.5);
+  screen(z.at([DIVIDER, 1.22, PL], Math.PI / 2), 1.56, 0.85);
+  post(z.at([DIVIDER, front, PL]), 0.91);
   z.box([0.86, 0.24, 0.075], [0.5, front - 0.12, 0], 'wood_light');
+  z.box([0.86, 0.035, 0.01], [0.5, front - 0.2, 0.075], 'gold');
 
-  bed(z.at(BED_AT));
+  bed(z.at([BED.x, BED.y, PL]).in(scale(BED.scale)));
 
   const n = z.at([0.2, 1.98, PL]);                                                        // nightstand
   props.cabinet(n, 0.4, 0.36, 0.44, [[0.24, 1, 'side'], [0.16, 1, 'knob']]);
@@ -213,18 +273,19 @@ function buildBed(set) {
 
   const back = z.at([0, 2.2, 0]);                                                         // on the back wall
   back.box([0.68, 0.035, 0.48], [0.4, -0.018, 1.36], 'wood_dark');
-  back.box([0.58, 0.04, 0.38], [0.4, -0.02, 1.41], 'blue');
-  back.box([0.58, 0.043, 0.11], [0.4, -0.02, 1.41], 'indigo');
-  props.whale(back, 0.36, 'cream', [0.4, -0.063, 1.62], { upright: true });
-  props.stars(back, [[0.6, -0.063, 1.72]], 0.025, { upright: true });
-  back.box([0.8, 0.008, 0.008], [-0.62, -0.006, 1.845], 'wood_dark');
-  for (let i = 0; i < 6; i++) {
-    const sag = 0.04 * Math.sin(Math.PI * i / 5);
-    back.slab([[-0.055, 0], [0.055, 0], [0, -0.13]], 0.012, [-0.97 + i * 0.14, 0, 1.84 - sag], ['indigo', 'cream'][i % 2]);
+  back.box([0.62, 0.018, 0.42], [0.4, -0.04, 1.39], 'gold');
+  back.box([0.58, 0.014, 0.38], [0.4, -0.054, 1.41], 'print_moon');
+  // Suspend the stars just below the window beam.
+  for (const [x, drop, r] of [[-0.879, 0.237, 0.061], [-0.64, 0.37, 0.094], [-0.393, 0.164, 0.05], [-0.202, 0.29, 0.069]]) {
+    back.ball(0.022, [x, -0.085, 2.087], 'gold');
+    back.box([0.009, 0.012, drop], [x, -0.083, 2.08 - drop], 'brown');
+    const point = 2.08 - drop;
+    back.disc(r * 0.29, 0.018, [x, -0.08, point], 'gold', 10);
+    props.stars(back, [[x, -0.079, point - r * 1.04]], r, { upright: true, mat: 'gold', th: 0.016 });
+    props.stars(back, [[x, -0.094, point - r * 1.04]], r * 0.62, { upright: true, mat: 'honey' });
   }
-  props.stars(back, [[-0.62, -0.012, 1.62]], 0.045, { upright: true });
 
-  windowDressing(set.zone('zone_bed').in(wallFrame(P2, P1)));
+  windowDressing(set.zone('windowWall').in(wallFrame(P2, P1)));
 
   const k = z.at([-0.45, PLAT_FRONT - 0.2, 0]);                                           // basket of towels
   props.basket(k, 0.46, 0.3, 0.22);
@@ -252,7 +313,7 @@ function teapot(z) {
   z.ball(0.016, [0, 0, 0.125], 'gold', [1, 1, 1], { detail: 1 });
   z.put(gCyl(0.016, 0.08, 0.01), 'cream', [-0.08, 0, 0.06], 0, tiltY(-0.9));
   z.ring(0.035, 0.008, [0.1, 0, 0.065], 'indigo', -Math.PI / 2, Math.PI / 2);
-  z.ball(0.012, [-0.045, -0.062, 0.07], 'navy', [1, 1, 1], { detail: 1 });
+  props.whale(z, 0.085, 'navy', [0, -0.074, 0.066], { upright: true });
 }
 
 /** Where the stove's free burner is, in the kitchen's frame. */
@@ -260,21 +321,104 @@ const kitchenFrame = (set, name) => set.zone(name).in(wallFrame(P1, P0)).at([0.1
 const BURNER = [0.41, -0.3, 0.744];
 
 /** Her pot on the free burner, and the steam over it once it is done: shown only while she is cooking. */
-function pot(set) {
-  const p = kitchenFrame(set, 'thing_pot').at(BURNER);
+function pot(set, burner) {
+  const p = kitchenFrame(set, 'thing_pot').at(burner);
   p.lathe([[0, 0], [0.085, 0], [0.095, 0.012], [0.095, 0.1], [0.1, 0.105], [0, 0.105]], [0, 0, 0], 'cream');
   p.cyl(0.098, 0.012, [0, 0, 0.1], 'navy');
   p.lathe([[0, 0], [0.09, 0], [0.05, 0.03], [0, 0.035]], [0, 0, 0.112], 'navy');
-  p.ball(0.016, [0, 0, 0.152], 'gold', [1, 1, 1], { detail: 1 });
+  if (burner === FRONT) {
+    p.cyl(.01,.032,[0,-.041,.128],'gold');
+    p.ball(.017,[0,-.041,.158],'gold');
+  } else p.ball(0.016, [0, 0, 0.152], 'gold', [1, 1, 1], { detail: 1 });
   for (const side of [-1, 1]) p.box([0.05, 0.022, 0.016], [side * 0.112, 0, 0.085], 'navy');
-  const steam = kitchenFrame(set, 'thing_steam').at(BURNER).fused();
+  const steam = kitchenFrame(set, 'thing_steam').at(burner).fused();
   for (const [x, z, r] of [[0.01, 0.22, 0.035], [-0.03, 0.3, 0.045], [0.02, 0.4, 0.055]]) steam.ball(r, [x, 0, z], 'lace', [1, 1, 0.9], { detail: 1 });
 }
 
+// T88, Z up. One shallow drawer row, with the sink and hobs indexed
+// from the same top face. The original kitchen remains available in classic.
+function lowKitchen(set) {
+  const k=kitchenFrame(set,'zone_kitchen'), w=kitchenFrame(set,'windowWall');
+  const c=k.at([0,0,TOP]), h=TOP-.041;
+  props.cabinet(k.at([-.3,-.284,0]),2.3,.55,h,[[h-.036,5,'bar']],
+    {body:'navy',frame:'velvet',inset:'welting'});
+  k.box([2.32,.025,.012],[-.3,-.568,h-.014],'gold');
+  k.box([2.33,.04,.02],[-.3,-.557,0],'walnut');
+  k.box([2.38,.63,.041],[-.3,-.3,h],'cream',{bevel:.014,soft:true});
+  c.box([2.38,.02,.858-TOP],[-.3,-.01,0],'tiles_wall');
+  c.box([2.37,.025,.034],[-.3,-.0325,0],'velvet');
+  c.box([.44,.32,.011],[-1,-.34,0],'steel');
+  c.box([.38,.266,.003],[-1,-.34,.011],'metal');
+  c.cyl(.019,.14,[-1,-.108,0],'gold');
+  c.at([-1,-.176,.14],Math.PI/2).ring(.068,.014,[0,0,0],'gold',0,Math.PI);
+  for(const x of [-1.09,-.91])c.ball(.022,[x,-.108,.022],'gold',[1,1,1],{detail:1});
+  props.plant(c.at([-1.354,-.347,0]),.74);
+  // The towel hangs off a rail between pulls, above the plinth.
+  k.box([.174,.016,.014],[-.984,-.62,.229],'gold');
+  for(const x of [-1.06,-.908])k.box([.012,.063,.014],[x,-.59,.229],'gold');
+  props.towel(k.at([-.984,-.629,.24]),.135,.174);
+
+  // Stand the boards on independent feet, with their top edges toward the tiles.
+  for(const [x,width,height,color] of [[-.367,.146,.218,'wood'],[-.167,.204,.31,'wood_light']]){
+    c.put(gBox(width,.02,height),color,[x,-.118,.002],0,tiltX(-.177));
+  }
+  c.lathe([[0,0],[.05,0],[.105,.05],[.095,.055],[0,.02]],[-.495,-.349,0],'wood_light');
+  for(const [dx,dy] of [[.039,.022],[-.039,.022],[0,-.043]])
+    c.ball(.036,[-.495+dx,-.349+dy,.071],'yellow');
+
+  // Pan on the left, kettle on the right, spout pointing away from the cook.
+  c.box([PLATE.width,PLATE.depth,.02],[...PLATE.center,0],'metal',{soft:true,bevel:.006});
+  for(const [x,y] of [FRONT,KETTLE]){
+    c.cyl(.075,.012,[x,y,.02],'steel');
+    c.cyl(.045,.014,[x,y,.02],'metal');
+  }
+  kettle(k.at(KETTLE,.43));
+
+  // Keep jars out of the hanging pans and carry trailing vines past the shelf lip.
+  const shelf=w.at([0,0,-.192]);
+  shelf.box([.644,.028,.018],[-.62,-.053,1.474],'gold');
+  for(const [x,r] of [[-.75,.086],[-.509,.057]]){
+    const z=1.345;
+    shelf.disc(.023,.039,[x,-.04,1.474],'walnut',10);
+    shelf.box([.026,.021,.143],[x,-.08,z],'walnut');
+    shelf.disc(r,.046,[x,-.064,z],'gold');
+    shelf.disc(.8*r,.012,[x,-.109,z],'wood_dark');
+    shelf.disc(.64*r,.008,[x,-.122,z],'tan');
+  }
+  for(const [x,z,length] of [[-.24,1.05,1.97],[.27,1.42,1.13]]){
+    shelf.box([length,.218,.035],[x,-.116,z],'wood');
+    shelf.box([length,.012,.011],[x,-.231,z],'gold');
+    for(const sx of [-1,1])shelf.box([.035,.16,.1],[x+sx*(length/2-.12),-.108,z-.1],'wood_dark');
+  }
+  shelf.box([1.05,.04,.025],[-.23,-.148,1.024],'shade');
+  set.lamps.push({at:shelf.world([-.23,-.66,1.22]),gain:1.05});
+  props.ivyPot(shelf.at([-1.108,-.119,1.085]),.46,{s:.81,spread:.057,overhang:.169});
+  for(const [x,color] of [[-.861,'tan'],[-.715,'linen']])props.jar(shelf.at([x,-.117,1.085]),color);
+  for(const x of [-.56,-.425,-.29,-.155])props.cup(shelf.at([x,-.112,1.085]));
+  props.jar(shelf.at([.05,-.117,1.085]),'brown','gold');
+  shelf.disc(.085,.012,[.3,-.03,1.17],'cream');
+  shelf.disc(.06,.014,[.3,-.044,1.17],'indigo');
+  shelf.disc(.045,.016,[.3,-.06,1.17],'cream');
+  shelf.box([.315,.014,.012],[.4,-.235,.995],'gold');
+  for(const x of [.26,.54])shelf.box([.012,.072,.05],[x,-.196,.995],'walnut');
+  props.towel(shelf.at([.4,-.243,1.006]),.148,.19);
+  for(const [x,color] of [[-.192,'linen'],[-.049,'tan'],[.094,'brown']])props.jar(shelf.at([x,-.118,1.455]),color);
+  for(const x of [.245,.385])props.cup(shelf.at([x,-.114,1.455]));
+  props.ivyPot(shelf.at([.702,-.119,1.455]),.55,{s:.79,spread:.055,overhang:.17});
+  k.box([1,.47,.01],[-.4,-1,0],'cream');
+  k.box([.9,.37,.014],[-.4,-1,0],'stripes');
+  buildPartition(set);
+}
+
+export const cooker = set => kitchenFrame(set,'zone_kitchen').at(FRONT);
+
 function buildKitchen(set) {
   const k = kitchenFrame(set, 'zone_kitchen');
-  k.box([2.38, 0.02, 0.34], [-0.3, -0.01, 0.71], 'tiles_wall');
-  props.cabinet(k.at([-0.3, -0.29, 0]), 2.3, 0.55, 0.66, [[0.44, 4, 'side'], [0.18, 4, 'bar']]);
+  props.cabinet(k.at([-0.3, -0.29, 0]), 2.3, 0.55, 0.66, [[0.44, 4, 'side'], [0.18, 4, 'bar']],
+    { body: 'navy', frame: 'velvet', inset: 'welting' });
+  k.box([2.32, 0.034, 0.027], [-0.3, -0.568, 0.632], 'gold');
+  k.box([2.33, 0.06, 0.045], [-0.3, -0.557, 0], 'walnut');
+  k.box([2.37, 0.03, 0.048], [-0.3, -0.03, 0.714], 'velvet');
   k.box([2.38, 0.63, 0.05], [-0.3, -0.3, 0.66], 'cream', { bevel: 0.018, soft: true });
 
   k.box([0.46, 0.34, 0.014], [-1.0, -0.32, 0.706], 'steel');                              // sink
@@ -298,10 +442,32 @@ function buildKitchen(set) {
   props.plant(k.at([-1.34, -0.33, 0.71]), 0.9);
   props.towel(k.at([-0.95, -0.578, 0.6]), 0.18, 0.3);
 
+  buildShelves(kitchenFrame(set, 'windowWall'));
+  k.box([1.0, 0.47, 0.01], [-0.4, -1.0, 0], 'cream');                                     // floor mat
+  k.box([0.9, 0.37, 0.014], [-0.4, -1.0, 0], 'stripes');
+  buildPartition(set);
+}
+
+function buildShelves(k) {
+  k.box([2.38, 0.02, 0.34], [-0.3, -0.01, 0.71], 'tiles_wall');
+  // Copper utensils hang above the washing area.
+  k.box([0.64, 0.028, 0.018], [-0.62, -0.053, 1.442], 'gold');
+  for (const [x, radius] of [[-0.75, 0.096], [-0.509, 0.053]]) {
+    const h = 1.291;
+    k.disc(0.023, 0.039, [x, -0.04, 1.441], 'walnut', 10);
+    k.box([0.026, 0.021, 0.16], [x, -0.08, h], 'walnut');
+    k.disc(radius, 0.046, [x, -0.064, h], 'gold');
+    k.disc(radius * 0.8, 0.012, [x, -0.109, h], 'wood_dark');
+    k.disc(radius * 0.64, 0.008, [x, -0.12, h], 'tan');
+  }
   for (const [x, zh, length] of [[-0.2, 1.05, 2.0], [0.4, 1.42, 1.3]]) {                  // shelves
     k.box([length, 0.2, 0.035], [x, -0.1, zh], 'wood');
+    k.box([length, 0.012, 0.011], [x, -0.201, zh], 'gold');
     for (const sx of [-1, 1]) k.box([0.035, 0.16, 0.1], [x + sx * (length / 2 - 0.12), -0.08, zh - 0.1], 'wood_dark');
   }
+  // Light tucked beneath the shelf, on the same circuit as the other warm lamps.
+  k.box([1.05, 0.04, 0.025], [-0.23, -0.13, 1.024], 'shade');
+  k.set.lamps.push({ at: k.world([-0.23, -0.66, 1.22]), gain: 1.05 });
   props.ivyPot(k.at([-1.08, -0.1, 1.085]), 0.5);
   for (const [x, content] of [[-0.86, 'tan'], [-0.73, 'linen']]) props.jar(k.at([x, -0.1, 1.085]), content);
   for (const x of [-0.52, -0.4, -0.28, -0.16]) props.cup(k.at([x, -0.1, 1.085]));
@@ -315,23 +481,88 @@ function buildKitchen(set) {
   props.cup(k.at([0.5, -0.1, 1.455]));
   props.cup(k.at([0.62, -0.1, 1.455]));
   props.ivyPot(k.at([0.92, -0.1, 1.455]), 0.6);
+}
 
-  k.box([1.0, 0.47, 0.01], [-0.4, -1.0, 0], 'cream');                                     // floor mat
-  k.box([0.9, 0.37, 0.014], [-0.4, -1.0, 0], 'stripes');
+function buildPartition(set) {
+  const dining = set.zone('zone_kitchen');
+  // The threshold faces the table. Its opening continues the walking lane to the armchair.
+  screen(dining.at([DIVIDER, -1.56, 0], Math.PI / 2), 1.12, 0.46);
+  dining.box([0.13, 1.36, 0.01], [DIVIDER, -0.32, 0], 'wood_dark');
+  dining.box([0.07, 1.36, 0.014], [DIVIDER, -0.32, 0], 'wood_light');
+  const d = dining.at([STOPS.table[0], STOPS.table[1] - 0.7, 0]);
+  for (const sx of [-1, 1]) props.scallops(d, [sx * 1.37, -0.76, 0], [sx * 1.37, 0.76, 0], 0.045);
+  d.box([2.7, 1.6, 0.012], [0, 0, 0], 'indigo');
+  d.box([2.46, 1.36, 0.016], [0, 0, 0], 'navy');
+  d.box([2.3, 1.2, 0.018], [0, 0, 0], 'gold');
+  d.box([2.25, 1.15, 0.02], [0, 0, 0], 'dining');
+  props.stars(d, [-1, 1].flatMap(sx => [-1, 1].map(sy => [sx * 1.0, sy * 0.45, 0.02])), 0.05);
+  props.whale(d, 0.5, 'cream', [0.8, -0.42, 0.02], { flip: true });
+  props.stars(d, [[-0.85, 0.05, 0.02], [0.45, -0.5, 0.02], [-0.6, -0.48, 0.02]], 0.028, { mat: 'cream' });
 
-  const d = set.zone('zone_kitchen').at([0.6, -1.0, 0]);                                  // dining set
-  const rug = d.at([0.05, -0.15, 0]);
-  for (const sx of [-1, 1]) props.scallops(rug, [sx * 1.37, -0.76, 0], [sx * 1.37, 0.76, 0], 0.045);
-  rug.box([2.7, 1.6, 0.012], [0, 0, 0], 'indigo');
-  rug.box([2.46, 1.36, 0.016], [0, 0, 0], 'navy');
-  rug.box([2.3, 1.2, 0.018], [0, 0, 0], 'gold');
-  rug.box([2.25, 1.15, 0.02], [0, 0, 0], 'navy');
-  props.stars(rug, [-1, 1].flatMap(sx => [-1, 1].map(sy => [sx * 1.0, sy * 0.45, 0.02])), 0.05);
-  props.whale(rug, 0.5, 'cream', [0.8, -0.42, 0.02], { flip: true });
-  props.stars(rug, [[-0.85, 0.05, 0.02], [0.45, -0.5, 0.02], [-0.6, -0.48, 0.02]], 0.028, { mat: 'cream' });
+}
 
-  d.lathe([[0, 0], [0.2, 0], [0.2, 0.03], [0.07, 0.08], [0.05, 0.3], [0.09, 0.5], [0, 0.5]], [0, 0, 0], 'wood');
-  d.lathe([[0, 0], [0.4, 0], [0.42, 0.015], [0.42, 0.035], [0.4, 0.05], [0, 0.05]], [0, 0, 0.5], 'wood', { segs: 32 });
+// Keep the carpet, divider, appliances, lights and walking lane independent of furniture changes.
+export function buildTable(set, preset = 'round', art = 'whale') {
+  const d = set.zone('zone_table').at([STOPS.table[0], STOPS.table[1] - 0.7, 0]);
+  for (const side of [-1, 1]) props.chair(d.at([side * 0.74, -0.16, 0], -side * (Math.PI / 2 + 0.22)));
+  if (preset === 'round') {
+    d.lathe([[0, 0], [0.2, 0], [0.2, 0.03], [0.08, 0.08], [0.095, 0.115], [0.06, 0.16], [0.052, 0.29], [0.085, 0.34], [0.073, 0.38], [0.09, 0.5], [0, 0.5]], [0, 0, 0], 'wood');
+    d.cyl(0.19, 0.018, [0, 0, 0.032], 'gold');
+    d.cyl(0.09, 0.016, [0, 0, 0.337], 'gold');
+    d.cyl(0.37, 0.034, [0, 0, 0.465], 'walnut', { segs: 32 });
+    d.cyl(0.386, 0.015, [0, 0, 0.489], 'honey', { segs: 32 });
+    d.lathe([[0, 0], [0.4, 0], [0.42, 0.015], [0.42, 0.035], [0.4, 0.05], [0, 0.05]], [0, 0, 0.5], 'wood', { segs: 32 });
+  } else {
+    for (const x of [-0.39, 0.39]) for (const y of [-0.24, 0.24]) props.leg(d, x, y, 0.49, 0.036);
+    d.box([0.88, 0.55, 0.072], [0, 0, 0.428], 'wood');
+    d.box([0.92, 0.615, 0.015], [0, 0, 0.48], 'gold');
+    for (const x of [-0.215, 0.215]) {
+      d.box([0.39, 0.02, 0.068], [x, -0.277, 0.421], 'walnut');
+      d.disc(0.017, 0.018, [x, -0.288, 0.457], 'gold', 10);
+    }
+    d.box([0.98, 0.68, 0.05], [0, 0, 0.5], 'wood_light', { soft: true, bevel: 0.02 });
+    if (preset === 'studio') {
+      // Leave the centre clear for her face, with the palette within reach to the right.
+      const easel = d.at([-0.17, -0.065, 0.55]);
+      for (const side of [-1, 1]) {
+        easel.put(gBox(0.032, 0.052, 0.455), 'walnut', [side * 0.201, 0.024, 0], 0, tiltY(-side * 0.145));
+        easel.disc(0.014, 0.012, [side * 0.222, -0.094, 0.053], 'gold', 8);
+      }
+      easel.box([0.108, 0.056, 0.038], [0, 0, 0.445], 'wood');
+      easel.box([0.116, 0.058, 0.023], [0, -0.031, 0.458], 'gold');
+      easel.box([0.592, 0.03, 0.43], [0, -0.02, 0.046], 'wood_dark');
+      easel.box([0.56, 0.008, 0.39], [0, -0.035, 0.066], 'cream');
+      easel.box([0.523, 0.012, 0.348], [0, -0.044, 0.087], 'print_' + art);
+      easel.box([0.616, 0.108, 0.035], [0, -0.035, 0.036], 'wood_dark');
+      d.cyl(0.066, 0.14, [0.37, -0.02, 0.55], 'navy');
+      props.whale(d, 0.094, 'cream', [0.37, -0.089, 0.622], { upright: true });
+      for (const i of [-1, 0, 1]) d.put(gBox(0.016, 0.016, 0.21), 'gold', [0.37 + i * 0.024, -0.02, 0.6], 0, tiltY(i * 0.18));
+      d.cyl(0.068, 0.015, [0.37, -0.02, 0.68], 'gold');
+      const tray = d.at([0.246, -0.211, 0.55], 0.15);
+      tray.plate(ellipse(0.197, 0.10), 0.018, [0, 0, 0], 'cream');
+      tray.cyl(0.023, 0.002, [-0.126, -0.012, 0.018], 'wood_dark', { segs: 10 });
+      for (const [c, x, y] of [['blue', -0.064, 0.031], ['green', 0.018, 0.047], ['yellow', 0.10, 0.025], ['pink', 0.076, -0.04], ['navy', -0.01, -0.035]]) {
+        tray.ball(0.032, [x, y, 0.018], c, [1, 0.88, 0.34]);
+      }
+      const sketch = d.at([-0.24, -0.253, 0.55], -0.08);
+      sketch.box([0.287, 0.136, 0.02], [0, 0, 0], 'navy');
+      sketch.box([0.275, 0.13, 0.008], [0, 0, 0.02], 'cream');
+      sketch.box([0.214, 0.016, 0.017], [0.012, 0.002, 0.028], 'gold', { rot: 0.216 });
+      return;
+    }
+    d.box([0.32, 0.69, 0.012], [0, 0, 0.55], 'plaid');
+    d.box([0.32, 0.02, 0.21], [0, -0.345, 0.35], 'plaid');
+    for (const x of [-0.29, 0.29]) {
+      d.cyl(0.124, 0.014, [x, 0, 0.55], 'navy');
+      d.cyl(0.107, 0.003, [x, 0, 0.564], 'gold');
+      d.cyl(0.096, 0.005, [x, 0, 0.567], 'cream');
+    }
+    for (const x of [-0.3, 0.3]) props.cup(d.at([x, 0.202, 0.55]));
+    const runner = d.at([0, 0, 0.562]);
+    props.flowers(runner, 0.74);
+    props.scallops(d, [-0.14, -0.355, 0.354], [0.14, -0.355, 0.354], 0.02, { upright: true });
+    return;
+  }
   d.cyl(0.25, 0.006, [0, 0, 0.55], 'lace', { segs: 32 });
   props.scallopRing(d, 0.25, 0.03, { zc: 0.55, th: 0.004 });
   teapot(d.at([-0.06, -0.03, 0.556]));
@@ -340,24 +571,44 @@ function buildKitchen(set) {
     props.cup(d.at([x, y, 0.562]));
   }
   props.flowers(d.at([0.12, 0.14, 0.556]), 0.75);
-  props.chair(d.at([-0.74, 0, 0], Math.PI / 2));
-  props.chair(d.at([0.74, 0, 0], -Math.PI / 2));
 }
 
 // ---------------------------------------------------------------- zone: desk
 
 /** Faces -Y. */
 function armchair(a) {
-  a.box([0.72, 0.64, 0.3], [0, 0, 0], 'linen', { bevel: 0.06, soft: true });
-  a.box([0.72, 0.18, 0.48], [0, 0.25, 0.26], 'linen', { bevel: 0.07, soft: true });
-  for (const sx of [-1, 1]) a.box([0.17, 0.52, 0.21], [sx * 0.285, -0.04, 0.27], 'linen', { bevel: 0.06, soft: true });
-  a.box([0.4, 0.44, 0.09], [0, -0.07, 0.29], 'cream', { bevel: 0.035, soft: true });
-  a.box([0.28, 0.1, 0.24], [0, 0.11, 0.37], 'navy', { bevel: 0.04, soft: true });         // whale cushion
-  props.whale(a, 0.2, 'cream', [0, 0.058, 0.49], { upright: true });
-  a.box([0.2, 0.42, 0.035], [0.285, -0.04, 0.475], 'plaid', { bevel: 0.014, soft: true }); // throw over the arm
-  a.box([0.03, 0.42, 0.34], [0.385, -0.04, 0.16], 'plaid', { soft: true });
-  a.box([0.2, 0.03, 0.2], [0.285, -0.262, 0.29], 'plaid', { soft: true });
-  props.scallops(a, [0.19, -0.28, 0.29], [0.38, -0.28, 0.29], 0.025, { upright: true });
+  for (const x of [-0.34, 0.34]) for (const y of [-0.23, 0.23]) props.leg(a, x, y, 0.145, 0.046);
+  a.box([0.88, 0.67, 0.2], [0, 0, 0.108], 'velvet', { bevel: 0.07, soft: true });
+  a.box([0.84, 0.64, 0.034], [0, 0, 0.122], 'welting', { soft: true });
+  // Curved crest, a contrasting welt and a deep padded back, visible around her silhouette.
+  a.slab(roundedTop(0.88, 0.87, 0.235), 0.185, [0, 0.336, 0.18], 'navy');
+  a.slab(roundedTop(0.84, 0.838, 0.22), 0.025, [0, 0.152, 0.18], 'honey');
+  a.slab(roundedTop(0.807, 0.818, 0.215), 0.044, [0, 0.13, 0.18], 'velvet');
+  for (const x of [-0.23, 0, 0.23]) {
+    a.disc(0.018, 0.011, [x, 0.088, x ? 0.818 : 0.87], 'honey', 10);
+  }
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.382;
+    a.box([0.145, 0.335, 0.55], [x, 0.14, 0.285], 'velvet', { bevel: 0.07, soft: true });
+    a.box([0.17, 0.56, 0.24], [x, -0.068, 0.261], 'velvet', { bevel: 0.07, soft: true });
+    a.cyl(0.093, 0.55, [x, 0.20, 0.493], 'welting', { tilt: tiltX(Math.PI / 2), segs: 14 });
+    a.disc(0.074, 0.012, [x, -0.35, 0.493], 'velvet', 14);
+    a.disc(0.023, 0.014, [x, -0.36, 0.493], 'honey', 10);
+  }
+  a.box([0.604, 0.505, 0.12], [0, -0.088, 0.277], 'cream', { bevel: 0.05, soft: true });
+  a.box([0.54, 0.015, 0.012], [0, -0.337, 0.331], 'tan');
+  const cushion = a.at([-0.035, 0.006, 0.391], 0.09);
+  cushion.box([0.42, 0.146, 0.32], [0, 0, 0], 'linen', { bevel: 0.068, soft: true });
+  props.whale(cushion, 0.296, 'navy', [0, -0.074, 0.151], { upright: true });
+  props.stars(cushion, [[-0.116, -0.074, 0.226], [0.064, -0.074, 0.219]], 0.024, { upright: true });
+  // A single plaid throw wraps the round bolster and drops outside the arm. Stop short of the upright.
+  const arc = r => Array.from({ length: 13 }, (_, i) => {
+    const angle = i * Math.PI / 12;
+    return [r * Math.cos(angle), r * Math.sin(angle)];
+  });
+  const hem = [[0.099, -0.32], [0.115, -0.32], ...arc(0.115), ...arc(0.099).reverse()];
+  a.slab(hem, 0.226, [0.382, -0.055, 0.493], 'plaid');
+  a.box([0.018, 0.226, 0.018], [0.489, -0.168, 0.178], 'linen');
 }
 
 function monitor(m) {
@@ -371,55 +622,94 @@ function monitor(m) {
   m.box([0.16, 0.005, 0.045], [-0.13, -0.019, 0.125], 'lace');
 }
 
-function buildDesk(set) {
+function buildDesk(set, shift) {
   const z = set.zone('zone_desk');
-  const s = z.at([3.45, 0.52, 0]);                                                        // bookshelf
+  // Bookcase and artwork share the bay between the mirror post and the sloping entry wall.
+  const [dx, dy] = PLACES.desk.seat, [sx, sy] = PLACES.sofa.seat;
+  const deskY = dy + 0.67, shelfX = dx + 0.07;
+  seascape(z.at([shelfX, 2.2, 1.565]).in(scale(0.68)));
+  const mat = z.at([2.61, -0.72, 0]);
+  mat.box([2.49, 1.92, 0.009], [0, 0, 0], 'tan');
+  mat.box([2.41, 1.84, 0.012], [0, 0, 0], 'living');
+  for (const side of [-1, 1]) {
+    mat.box([2.41, 0.036, 0.014], [0, side * 0.84, 0], 'velvet');
+    mat.box([2.41, 0.016, 0.015], [0, side * 0.798, 0], 'gold');
+  }
+  const s = z.at([shelfX, deskY + 0.455, 0]).in(scale(0.9));                                                        // bookshelf
   s.box([1.5, 0.03, 1.25], [0, 0.135, 0], 'wood_dark');
   for (const sx of [-1, 1]) s.box([0.04, 0.3, 1.25], [sx * 0.73, 0, 0], 'wood');
   for (const zh of [0.0, 0.58, 0.9]) s.box([1.42, 0.28, 0.03], [0, 0, zh], 'wood');
-  s.box([1.58, 0.34, 0.05], [0, 0, 1.25], 'wood');
+  s.box([1.58, 0.34, 0.046], [0, 0, 1.25], 'wood_dark');
+  s.box([1.62, 0.36, 0.025], [0, 0, 1.296], 'wood_light');
+  s.box([1.54, 0.012, 0.014], [0, -0.173, 1.258], 'gold');
+  for (const x of [-0.73, 0.73]) {
+    s.box([0.068, 0.035, 1.25], [x, -0.16, 0], 'wood_dark');
+    s.box([0.028, 0.012, 0.629], [x, -0.182, 0.59], 'wood_light');
+  }
+  for (const [x, z0] of [[0.145, 0.93], [-0.25, 0.61]]) s.box([0.025, 0.26, 0.315], [x, 0, z0], 'wood');
+  s.slab(roundedTop(1.48, 0.205, 0.16), 0.042, [0, 0.142, 1.305], 'wood_dark');
+  s.slab(roundedTop(1.36, 0.167, 0.137), 0.012, [0, 0.101, 1.31], 'wood_light');
   props.books(s.at([0, -0.03, 0.93]), -0.68, 0.12);
   props.whale(s, 0.32, 'blue', [0.42, 0.0, 1.005], { upright: true, th: 0.07 });
   props.books(s.at([0, -0.03, 0.61]), -0.1, 0.68);
   props.flowers(s.at([-0.42, -0.03, 0.61]), 0.8);
-  props.ivyPot(s.at([-0.56, -0.02, 1.3]), 0.8, { s: 1.1, spread: 0.08 });
-  props.books(s.at([0.3, 0, 1.3]), 0.0, 0.3);
-  props.bookStack(s.at([-0.05, 0, 1.3]));
+  props.ivyPot(s.at([-0.58, -0.075, 1.321]), 0.67, { s: 1.05, spread: 0.064, overhang: 0.16 });
+  props.books(s.at([0.3, 0, 1.321]), 0.0, 0.3);
+  props.bookStack(s.at([-0.05, 0, 1.321]));
 
-  const d = z.at([3.35, 0.05, 0]);                                                        // desk
+  // Center the equipment and chair on the knee space between the left legs and the drawer unit.
+  const d = z.at([dx + 0.15, deskY, 0]);                                                        // desk
   d.box([1.1, 0.54, 0.045], [0, 0, 0.5], 'wood', { bevel: 0.015, soft: true });
   props.cabinet(d.at([0.33, 0, 0]), 0.4, 0.46, 0.5, [[0.16, 1, 'bar'], [0.15, 1, 'bar'], [0.15, 1, 'bar']]);
   for (const sy of [-1, 1]) d.lathe([[0, 0], [0.02, 0], [0.03, 0.5], [0, 0.5]], [-0.47, sy * 0.2, 0], 'wood', { segs: 8 });
   d.box([0.62, 0.02, 0.26], [-0.19, 0.23, 0.22], 'wood');
-  monitor(d.at([-0.1, 0.13, 0.545]));
-  d.box([0.36, 0.12, 0.015], [-0.1, -0.1, 0.545], 'cream');
-  d.box([0.32, 0.085, 0.006], [-0.1, -0.1, 0.56], 'linen');
-  d.ball(0.026, [0.15, -0.1, 0.553], 'cream', [0.8, 1.2, 0.5], { detail: 1 });
-  d.box([0.11, 0.08, 0.03], [0.38, 0.1, 0.545], 'navy');                                  // phone on its dock
-  d.box([0.09, 0.014, 0.17], [0.38, 0.105, 0.57], 'metal');
-  d.box([0.075, 0.004, 0.14], [0.38, 0.096, 0.585], 'screen');
-  d.box([0.05, 0.003, 0.025], [0.38, 0.093, 0.67], 'lace');
-  props.flowers(d.at([-0.44, 0.15, 0.545]), 0.6);
-  d.cyl(0.032, 0.07, [0.24, 0.17, 0.545], 'indigo', { segs: 12 });                        // pen cup
-  ['gold', 'blue', 'cream'].forEach((mat, i) => d.put(gBox(0.008, 0.008, 0.1), mat, [0.23 + 0.012 * i, 0.17, 0.57], 0, tiltY(0.2 * (i - 1))));
-  props.chair(z.at([3.25, -0.43, 0], Math.PI));
-
-  armchair(z.at([2.15, -0.25, 0]));
-
-  const o = z.at([2.15, -0.98, 0]);                                                       // ottoman
+  const work = z.at([dx, deskY, 0.545]);
+  monitor(work.at([0, 0.155, 0]));
+  work.box([0.39, 0.135, 0.018], [0, -0.088, 0], 'cream');
+  for (let row = 0; row < 3; row++) {
+    work.box([0.335, 0.022, 0.006], [0, -0.06 - row * 0.033, 0.018], row === 2 ? 'welting' : 'steel');
+  }
+  const mouse = base => base.ball(0.029, [0.253, -0.095, 0.012], 'cream', [0.8, 1.2, 0.5], { detail: 1 });
+  if (shift == null) mouse(work);
+  const phone = d.at([0.242, 0.079, 0.545], 0.16);
+  phone.box([0.11, 0.08, 0.03], [0, 0, 0], 'navy');
+  phone.box([0.09, 0.014, 0.17], [0, 0, 0.025], 'metal');
+  phone.box([0.075, 0.004, 0.14], [0, -0.008, 0.04], 'screen');
+  phone.box([0.05, 0.003, 0.025], [0, -0.011, 0.125], 'lace');
+  props.flowers(d.at([0.433, 0.146, 0.545]), 0.65);
+  const f = z.at([4.145, 1.105, 0]);                                                      // flowers beside the desk
+  props.stool(f);
+  f.cyl(0.11, 0.006, [0, 0, 0.33], 'lace', { segs: 16 });
+  props.flowers(f.at([0, 0, 0.336]));
+  const pens = d.at([-0.487, 0.012, 0.545]);
+  pens.cyl(0.032, 0.07, [0, 0, 0], 'indigo', { segs: 12 });
+  ['gold', 'blue', 'cream'].forEach((mat, i) => pens.put(gBox(0.008, 0.008, 0.1), mat, [0.012 * (i - 1), 0, 0.025], 0, tiltY(0.2 * (i - 1))));
+  props.chair(z.at([dx, dy + (shift ?? 0), 0], Math.PI), 'plaid', true);
+  armchair(z.at([sx, sy + 0.157, 0]));
+  const o = z.at([sx - 0.22, -1.37, 0]);
   o.lathe([[0, 0.035], [0.2, 0.035], [0.245, 0.08], [0.245, 0.2], [0.2, 0.24], [0, 0.24]], [0, 0, 0], 'plaid');
-  o.cyl(0.248, 0.02, [0, 0, 0.075], 'indigo');
+  o.cyl(0.248, 0.023, [0, 0, 0.075], 'indigo');
+  o.cyl(0.248, 0.012, [0, 0, 0.189], 'honey');
+  o.cyl(0.025, 0.011, [0, 0, 0.24], 'navy', { segs: 12 });
   for (let i = 0; i < 4; i++) {
     const ang = Math.PI / 4 + i * Math.PI / 2;
     o.cyl(0.025, 0.045, [0.15 * Math.cos(ang), 0.15 * Math.sin(ang), 0], 'wood_dark', { segs: 8 });
   }
 
-  const t = z.at([1.62, 0.3, 0]);                                                         // side table + lamp
+  const t = z.at([2.84, -0.18, 0]);                                                        // side table + lamp
   t.cyl(0.1, 0.02, [0, 0, 0], 'wood');
   t.lathe([[0, 0], [0.03, 0], [0.02, 0.2], [0.035, 0.4], [0, 0.4]], [0, 0, 0], 'wood', { segs: 10 });
   t.lathe([[0, 0], [0.18, 0], [0.19, 0.015], [0.18, 0.03], [0, 0.03]], [0, 0, 0.4], 'wood');
-  props.lamp(t.at([0.03, 0.03, 0.43]), 1.25);
-  props.bookStack(t.at([-0.05, -0.09, 0.43]), 2);
+  props.lamp(t.at([-0.02, 0.066, 0.43], -0.86), 1.05, true);
+  props.bookStack(t.at([0.04, -0.09, 0.43]), 2);
+  if (shift != null) {
+    const keys = z.at([dx,deskY,.569]);
+    for (let r=0;r<3;r++) for (let i=0;i<11;i++) {
+      keys.box([.025,.017,.002],[(i-5)*.03,-.06-.033*r,0],i===10?'gold':r===2?'navy_light':'velvet');
+    }
+    mouse(work);
+    mouse(set.zone('mouse').at([dx,deskY,0.545]));
+  }
 }
 
 // ---------------------------------------------------------------- zone: mirror
@@ -434,9 +724,6 @@ function buildMirror(set) {
   m.put(gFrame(oval(0.37, 0.77), oval(0.32, 0.72), 0.014), 'gold', [0, -0.13, base]);
   m.put(gFrame(oval(0.49, 0.9), oval(0.455, 0.865), 0.05), 'indigo', [0, -0.04, base]);
   m.slab(oval(0.33, 0.73), 0.03, [0, -0.07, base], 'glass');
-  for (const [dx, w] of [[0, 0.07], [0.11, 0.03]]) {                                      // the toon highlight across the glass
-    m.slab([[-0.2 + dx, 0.8], [-0.2 + dx + w, 0.8], [0.0 + dx + w, 1.25], [0.0 + dx, 1.25]], 0.004, [0, -0.1, base], 'glass_hi');
-  }
   for (const [x, zc] of [[-0.33, 0.33], [0.33, 0.33], [-0.33, 1.57], [0.33, 1.57]]) m.ball(0.06, [x, -0.1, base + zc], 'indigo', [1, 0.6, 1]);
   props.mirrorCrown(m.at([0, -0.075, base + 1.8]), 0.4);
   for (const sx of [-1, 1]) {
@@ -448,69 +735,48 @@ function buildMirror(set) {
   m.ring(0.03, 0.008, [0.42, -0.17, 0.98], 'gold');
 
   props.roundRug(z.at([1.75, 1.6, 0]), 0.5);
-  const f = z.at([1.27, 1.88, 0]);                                                        // flowers on a stool, in front of the pillar
-  props.stool(f);
-  f.cyl(0.11, 0.006, [0, 0, 0.33], 'lace', { segs: 16 });
-  props.flowers(f.at([0, 0, 0.336]));
   props.sconce(z.at([1.2, 2.11, 1.45]));
   props.ivyPot(z.at([1.2, 2.06, 2.2]), 0.75, { s: 1.1, spread: 0.12 });                   // trailing down from the top beam
 }
 
-// ---------------------------------------------------------------- extra: bathroom, front door
+/** A print shares the same padded atlas and lighting as its wooden frame. */
+function seascape(z) {
+  z.box([1.28, 0.05, 0.88], [0, -0.025, 0], 'wood_dark');
+  z.box([1.2, 0.015, 0.8], [0, -0.055, 0.04], 'gold');
+  z.box([1.165, 0.01, 0.77], [0, -0.065, 0.055], 'linen');
+  z.box([1.1, 0.014, 0.7], [0, -0.075, 0.09], 'print_whale');
+}
 
-function buildBathroom(set) {
-  const z = set.zone('extra');
-  props.archedDoor(z.at([2.65, 2.2, 0]), 0.46, 1.5, 'wood', 'wood_light');
-
-  z.box([0.5, 0.5, 0.05], [3.22, 2.93, 0], 'cream');                                      // shower tray
-  for (const [x, y] of [[2.98, 2.69], [3.46, 2.69], [3.46, 3.17]]) z.box([0.02, 0.02, 1.45], [x, y, 0.05], 'gold');
-  z.box([0.5, 0.02, 0.02], [3.22, 2.69, 1.48], 'gold');
-  z.box([0.02, 0.5, 0.02], [3.46, 2.93, 1.48], 'gold');
-  z.box([0.02, 0.02, 0.5], [3.22, 3.17, 1.1], 'gold');
-  z.box([0.02, 0.16, 0.02], [3.22, 3.1, 1.6], 'gold');
-  z.cyl(0.07, 0.02, [3.22, 3.02, 1.56], 'gold', { segs: 14 });
-
-  const t = z.at([3.68, 3.0, 0]);                                                         // toilet
-  t.box([0.28, 0.13, 0.32], [0, 0.11, 0.22], 'cream', { bevel: 0.03, soft: true });
-  t.lathe([[0, 0], [0.09, 0], [0.07, 0.12], [0.14, 0.26], [0.13, 0.3], [0, 0.3]], [0, -0.06, 0], 'cream');
-  t.lathe([[0, 0], [0.14, 0], [0.13, 0.025], [0, 0.03]], [0, -0.06, 0.3], 'lace');
-  t.box([0.05, 0.03, 0.02], [0.08, 0.05, 0.54], 'gold');
-  z.box([0.34, 0.1, 0.025], [3.68, 3.14, 1.05], 'wood');                                  // shelf over it
-  for (const [x, mat] of [[3.58, 'indigo'], [3.67, 'cream'], [3.76, 'blue']]) {
-    z.cyl(0.03, 0.1, [x, 3.14, 1.075], mat, { segs: 10 });
-    z.cyl(0.015, 0.03, [x, 3.14, 1.175], 'gold', { segs: 8 });
-  }
-
-  const v = set.zone('extra').in(wallFrame(P4, B1));                                      // on the right-hand wall
-  props.cabinet(v.at([0.05, -0.16, 0]), 0.46, 0.3, 0.46, [[0.42, 2, 'side']]);
-  v.box([0.5, 0.34, 0.04], [0.05, -0.17, 0.46], 'cream', { soft: true });
-  v.lathe([[0, 0], [0.05, 0], [0.12, 0.06], [0.11, 0.065], [0, 0.02]], [0.05, -0.17, 0.5], 'lace');
-  v.cyl(0.015, 0.1, [0.05, -0.04, 0.5], 'gold', { segs: 8 });
-  v.box([0.02, 0.09, 0.02], [0.05, -0.08, 0.6], 'gold');
-  v.disc(0.19, 0.02, [0.05, 0, 1.2], 'gold');
-  v.disc(0.16, 0.024, [0.05, 0, 1.2], 'glass');
-  props.sconce(v.at([0.05, 0, 1.6]));
-  v.box([0.3, 0.012, 0.012], [-0.36, -0.04, 1.0], 'gold');
-  props.towel(v.at([-0.36, -0.047, 1.0]), 0.2, 0.3);
-
-  const mat = z.at([3.4, 2.5, 0]);
-  props.roundRug(mat, 0.22);
-  props.whale(mat, 0.2, 'cream', [0, 0, 0.02]);
-  const b = z.at([3.85, 2.42, 0]);
-  props.basket(b, 0.24, 0.2, 0.2);
-  b.cyl(0.05, 0.18, [0, 0.09, 0.2], 'cream', { tilt: tiltX(Math.PI / 2) });
+// Angle follows the same foot position as the walk. No independent clock or idle frames.
+const entryFrame = wallFrame(P5, P4);
+const entryCenter = new Vector3(ENTRY.x, 0, 0).applyMatrix4(entryFrame);
+export const hinge = new Vector3(ENTRY.x - ENTRY.width / 2, -0.07, 0).applyMatrix4(entryFrame);
+export const OPEN_ANGLE = -110 * Math.PI / 180;
+export function doorAngle(at, crossing, reduced) {
+  if (!crossing) return 0;
+  const dx = at.x - entryCenter.x, dy = at.y - entryCenter.y;
+  const inside = dx * (P4[1]-P5[1]) < dy * (P4[0]-P5[0]);
+  // Leave the inward swing and her feet clear in both directions.
+  const distance = Math.hypot(dx,dy);
+  const progress = inside ? (1.46 - distance) / 0.42 : (1.08 - distance) / 0.62;
+  const t = Math.min(1, Math.max(0, progress));
+  return t ? OPEN_ANGLE * (reduced ? 1 : t*t*(3-2*t)) : 0;
 }
 
 function buildEntry(set) {
-  const r = set.zone('extra').in(wallFrame(P5, P4));                                      // +x = toward the front
-  const door = r.at([0.55, 0, 0]);
-  props.archedDoor(door, 0.74, 1.62, 'navy', 'navy_light');
+  const base = set.zone('shell').in(wallFrame(P5, P4));
+  const r = set.zone('entryWall').in(wallFrame(P5, P4));                                      // +x = toward the front
+  const { x, width, height } = ENTRY;
+  r.put(gFrame(arch(width + 0.16, height + 0.08), arch(width, height), 0.07), 'wood_dark', [x,0,0]);
+  const door = set.zone('entryDoor').in(wallFrame(P5, P4)).at([x,0,0]);
+  props.archedDoor(door.at([0,0,0.047]), width - 0.012, height - 0.053, 'navy', 'navy_light');
   const fan = Array.from({ length: 13 }, (_, i) => [0.25 * Math.cos(Math.PI * i / 12), 0.25 * Math.sin(Math.PI * i / 12)]);
-  door.slab(fan, 0.058, [0, 0, 1.3], 'cream');
-  door.slab(fan.map(([x, y]) => [x * 0.86, y * 0.86]), 0.06, [0, 0, 1.3], 'sky');
-  for (let i = 1; i < 4; i++) door.put(gBox(0.02, 0.064, 0.22), 'cream', [0, -0.032, 1.3], 0, tiltY(Math.PI * i / 4 - Math.PI / 2));
-  door.box([0.9, 0.2, 0.04], [0, -0.1, 0], 'wood_dark');                                  // threshold
-  const mat = door.at([0, -0.45, 0]);
+  door.slab(fan, 0.076, [0, 0.018, 1.3], 'cream');
+  door.slab(fan.map(([x, y]) => [x * 0.86, y * 0.86]), 0.08, [0, 0.02, 1.3], 'glass');
+  for (let i = 1; i < 4; i++) door.put(gBox(0.02, 0.088, 0.22), 'cream', [0, -0.02, 1.3], 0, tiltY(Math.PI * i / 4 - Math.PI / 2));
+  const threshold = base.at([x, 0, 0]);
+  threshold.box([0.9, 0.2, 0.04], [0, -0.1, 0], 'wood_dark');                                  // threshold
+  const mat = threshold.at([0, -0.45, 0]);
   for (const sx of [-1, 1]) props.scallops(mat, [sx * 0.36, -0.2, 0], [sx * 0.36, 0.2, 0], 0.035);
   mat.box([0.7, 0.44, 0.012], [0, 0, 0], 'cream');
   mat.box([0.6, 0.34, 0.016], [0, 0, 0], 'indigo');
@@ -527,7 +793,7 @@ function buildEntry(set) {
   r.lathe([[0, 0], [0.035, 0.08], [0.05, 0.55], [0, 0.6]], [1.57, -0.09, 0.62], 'indigo', { segs: 10 });
   r.ring(0.03, 0.008, [1.57, -0.09, 0.6], 'wood_dark', Math.PI, 2 * Math.PI);
 
-  const s = r.at([1.45, -0.17, 0]);                                                       // shoe rack
+  const s = base.at([1.45, -0.17, 0]);                                                       // shoe rack
   for (const sx of [-1, 1]) s.box([0.03, 0.3, 0.36], [sx * 0.29, 0, 0], 'wood');
   for (const zh of [0.04, 0.2, 0.36]) s.box([0.6, 0.3, 0.025], [0, 0, zh], 'wood');
   for (const [x, zh, m] of [[-0.16, 0.065, 'navy'], [0.02, 0.065, 'navy'], [-0.12, 0.225, 'cream'], [0.06, 0.225, 'cream'], [0.2, 0.065, 'tan']]) {
@@ -536,25 +802,23 @@ function buildEntry(set) {
   }
   props.basket(s.at([0.05, 0, 0.385]), 0.3, 0.22, 0.14);
 
-  const p = set.zone('extra').at([4.25, -1.75, 0]);                                       // plant stand, front right
+  const p = set.zone('shell').at([4.25, -1.75, 0]);                                       // plant stand, front right
   p.box([0.3, 0.3, 0.42], [0, 0, 0], 'wood');
   p.box([0.26, 0.012, 0.3], [0, -0.152, 0.06], 'wood_light');
   p.box([0.35, 0.35, 0.035], [0, 0, 0.42], 'wood_dark');
   props.plant(p.at([0, 0, 0.455]), 1.5);
 }
 
-/** Adds every part of the cottage to the set, grouped as shell, zone_bed, zone_kitchen, zone_desk, zone_mirror, extra, and one group per movable thing. */
 /**
  * What your cut-away view leaves open, so that from inside she is in a closed room: the front walls, the sloping wall
- * tops made up to full height, the open side of the bathroom, and a ceiling. All of it is the group `enclosure`, which
+ * tops made up to full height and a ceiling. All of it is the group `enclosure`, which
  * the page puts on the stage's inside layer: only her eyes see it.
  */
 function buildEnclosure(set) {
   const group = 'enclosure', top = H + 0.12;
   for (const [a, b] of [[F0, F1], [F1, P5], [P0, F0]]) wall(set, a, b, H, H, 'wall', 'wood_dark', group);
-  wall(set, P4, DOOR_WALL_END, H, H, 'wall', 'wood_dark', group);                  // the bathroom's open side, from the room
   // Above the low and sloping walls, up to the ceiling.
-  for (const [a, b, hB, hA] of [[P1, P0, H_KITCHEN_FRONT, H], [P5, P4, H, H_DOOR_FRONT], [DOOR_WALL_END, P3, H_BATH, H_BATH]]) {
+  for (const [a, b, hB, hA] of [[P1, P0, H_KITCHEN_FRONT, H], [P5, P4, H, H_DOOR_FRONT]]) {
     const hx = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
     set.zone(group).in(wallFrame(a, b)).put(gWall(-hx, hx, 0, T, hB + 0.12, top, hA + 0.12, top), 'wall');
   }
@@ -567,15 +831,15 @@ function buildEnclosure(set) {
   for (const x of [-1.0, 1.2, 3.4]) z.box([0.16, 4.4, 0.12], [x, 0.0, top - 0.12], 'beam');   // ceiling beams, front to back
 }
 
-export function buildRoom(set) {
+export function buildRoom(set, shift, cooking = false) {
   props.stool(set.zone('thing_stool'), 0.15, 0.3);            // built at the origin: the routine moves it about
-  pot(set);
+  pot(set, cooking ? FRONT : BURNER);
   buildShell(set);
   buildBed(set);
-  buildKitchen(set);
-  buildDesk(set);
+  if (cooking) lowKitchen(set); else buildKitchen(set);
+  buildTable(set);
+  buildDesk(set, shift);
   buildMirror(set);
-  buildBathroom(set);
   buildEntry(set);
   buildEnclosure(set);
 }

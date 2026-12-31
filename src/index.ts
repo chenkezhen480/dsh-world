@@ -9,6 +9,7 @@ import 'ws';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import { coreConfigFields, createWorldCore, type WorldCoreHandle, type WorldCoreLifeEnv, type WorldCoreLifeExtension, type WorldCoreRuntimeHooks } from 'dsh-world-core';
@@ -44,6 +45,9 @@ import type { TelegramModule } from './ecosystem/telegram/module.ts';
 import { telegramRoute } from './ecosystem/telegram/route.ts';
 import { WORLD_CHANNELS } from './channels.ts';
 import { createSenses } from './senses/index.ts';
+import { createVoiceModule } from './senses/voice/index.ts';
+import { voiceRoute } from './senses/voice/route.ts';
+import { REALTIME_VOICE_PREFIX } from 'dsh-world-core/internal/voice';
 import { sharedChannelConfigFields } from './ecosystem/shared/routing.ts';
 
 const ownPackage = readPackageManifest(new URL('../package.json', import.meta.url));
@@ -169,6 +173,33 @@ export function apply(ctx: Context, config: Config): void {
       const { worldId, worldDir, prefix, store, power, faults, elsewhere, options, names, inWorldSession, archiveSession } = core;
 
       const senses = createSenses({ worldDir, roomDir: options.roomDir, config: config.listen, enabled: power.listenEnabled, faults });
+      const voice = createVoiceModule({
+        faults,
+        settings: power.voiceSettings,
+        updateSettings: power.setVoiceSettings,
+        switchEnabled: power.voiceEnabled,
+        worldActive: () => Boolean(core.life() && power.running() && !core.isDisposed()),
+        onChange: () => core.invalidateConsole(),
+        onDispatch: dispatch => {
+          if (dispatch.speculative) return;
+          const text = dispatch.text.trim();
+          const current = core.life();
+          if (!text || !current || !voice.isEnabled() || !power.running() || core.isDisposed()) return;
+          void current.home().then(agent => {
+            if (!voice.isEnabled() || !inWorldSession(agent.session) || !power.running() || core.isDisposed()) return;
+            agent.followup(createUserMessage({
+              source: { kind: 'user' },
+              content: [{ type: 'text', text: `${REALTIME_VOICE_PREFIX}${text}` }],
+            }));
+          }).catch(error => {
+            lifeCtx.logger.warn(`dsh-world: 实时语音投递到家会话失败：${errorText(error)}`);
+          }).finally(() => {
+            voice.scheduler.markTailDone(dispatch.turnId);
+          });
+        },
+      });
+      const unregisterVoice = webServer.register(voiceRoute(prefix, config.allowedHosts, () => voice));
+      lifeCtx.effect(() => () => { unregisterVoice(); voice.stop(); }, 'dsh-world voice route');
       const unregisterQq = webServer.register(
         qqRoute(prefix, config.allowedHosts, () => qqNative?.status() ?? null, patch => qqNative?.update(patch) ?? null, rawPath => qqNative?.launchClient(rawPath) ?? { error: '原生通道没有接上' }),
       );
@@ -178,7 +209,7 @@ export function apply(ctx: Context, config: Config): void {
       const roomPackage = createPackageInstaller({ name: ROOM_PACKAGE, label: '小屋', peers: ownPackage.peerDependencies, available: () => roomStatus(findRoom).current, profile, signal: hostAbort.signal });
       const readyRoom = () => roomPackage.installing() ? undefined : findRoom();
       const room = () => roomStatus(readyRoom);
-      lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
+      lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir, () => join(worldDir, 'room'), { worldId, timeZone: config.timeZone })), 'dsh-world room route');
 
       let bridge: Bridge | undefined;
       let balcony: Balcony | undefined;
@@ -274,6 +305,7 @@ export function apply(ctx: Context, config: Config): void {
           midTurn: agent => current.isHome(agent.id), origin: () => host.origin(), file: join(worldDir, 'wechat.json'),
           incomingDir: join(worldDir, 'wechat-incoming'), allowedHosts: config.allowedHosts,
           settings: () => ({ contextMessages: power.wechatContext(), bufferSeconds: power.wechatBufferSeconds() }),
+          voice: voice.pipeline,
           ...recorder,
           queuedMessage(id, chatId, text) {
             if (core.life() !== current || chatId !== power.wechatPartner()) return;
@@ -324,6 +356,7 @@ export function apply(ctx: Context, config: Config): void {
               return current.tell('QQ 空间有新互动，详见「别处的动静」。这是只读通知，无需对外回复。');
             },
             home: identity => usesQqHome(identity, q.bindHomeSession ?? 'owner', qqOwner()) ? current.home() : groupSessions.open(identity),
+            voice: voice.pipeline,
             logger: lifeCtx.logger, stateFile: join(options.roomDir, '..', 'qq-native.json'),
             config: () => ({
               enabled: power.qqEnabled(), wsUrl: q.wsUrl ?? 'ws://127.0.0.1:3003', accessToken: q.accessToken ?? '',
@@ -366,6 +399,7 @@ export function apply(ctx: Context, config: Config): void {
             consoleEnabled: () => power.telegramEnabled(),
             stateFile: join(worldDir, 'telegram.json'),
             toolCatalog,
+            voice: voice.pipeline,
             isHome: id => current.isHome(id),
             onFault: message => { if (message === undefined) faults.clear('telegram'); else faults.set('telegram', message); },
           });
@@ -538,9 +572,11 @@ export function apply(ctx: Context, config: Config): void {
           native: () => qqNative?.status() ?? null,
           balcony: () => balcony?.status() ?? null,
           balconyPort: savedBalconyPort,
+          voice: () => voice.status(),
           modules: () => ({
             ...localModuleRows(moduleLimits(undefined, undefined, { officialCua: officialCua.state() })),
             listen: config.life ? senses.status() : undefined,
+            voice: { available: true, enabled: power.voiceEnabled(), running: voice.status().running },
             wechat: { available: true, enabled: power.wechatEnabled(), running: wechat !== undefined },
             qq: { available: true, enabled: power.qqEnabled(), running: qqNative !== undefined },
             telegram: { available: config.telegram?.enabled === true && (config.telegram?.botToken ?? '').trim() !== '', enabled: power.telegramEnabled(), running: telegram?.isRunning() ?? false },
@@ -616,6 +652,14 @@ export function apply(ctx: Context, config: Config): void {
             const listenErr = await toggleOne(patch.listen, 'listen-song', '听歌模块', () => senses.start(), () => senses.stop(), () => senses.status().running, '听歌依赖未就绪，请查看健康状态');
             if (patch.listen === true && life) core.invalidateConsole();
             if (listenErr) return listenErr;
+            if (patch.voice !== undefined) {
+              if (patch.voice) {
+                if (life) void voice.enable();
+              } else {
+                voice.disable();
+              }
+              core.invalidateConsole();
+            }
             try {
               const err = await toggleOne(patch.inbox, 'inbox-module', '信箱模块', () => reconcileInbox(), () => reconcileInbox(), () => inbox !== undefined, '信箱没能启动，请查看健康状态')
                 ?? await toggleOne(patch.wechat, 'wechat', '微信模块', startWechat, stopWechat, () => wechat !== undefined, undefined, true);
@@ -624,7 +668,13 @@ export function apply(ctx: Context, config: Config): void {
                 activeFault = { slot: 'computer-module', label: '电脑模块' };
                 reconcileComputer();
                 if (patch.computer === true && life && !computer?.browserOn()) return '我的浏览器模块没能启动，请查看健康状态';
-                if (patch.desktop === true && life && !computer?.desktopOn()) return '我用电脑没能打开，请查看健康状态';
+                if (patch.desktop === true && patch.foreground !== true && life && !computer?.desktopOn()) {
+                  if (foregroundSupported()) {
+                    if (!previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); }
+                    return 'Windows 老后台模式已移除，请先在 DSH 设置中开启官方「电脑使用」，或直接切换到前台模式';
+                  }
+                  return '我用电脑没能打开，请查看健康状态';
+                }
               }
               const cottageErr = await toggleOne(patch.cottage, 'cottage-module', '小屋模块', () => startCottage(), stopCottage, () => cottage !== undefined, '我的小屋没能打开，请查看健康状态');
               if (cottageErr) return cottageErr;
@@ -696,6 +746,7 @@ export function apply(ctx: Context, config: Config): void {
           reconcileInbox();
           await startCottage();
           void senses.start().finally(() => core.invalidateConsole());
+          if (power.voiceEnabled()) void voice.enable();
         },
         async onLifeStop() {
           stopWorldInbox();
@@ -709,6 +760,7 @@ export function apply(ctx: Context, config: Config): void {
           if (!hadComputer && power.desktopEnabled() && officialCua.ready()) void releaseHomeOfficialCua();
           stopCottage();
           senses.stop();
+          voice.suspend();
           bridge = undefined;
           await Promise.all([closingWechat, closingBalcony]);
         },

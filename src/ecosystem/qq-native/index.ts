@@ -25,6 +25,7 @@ import { readJsonState, writeJsonState } from './jsonFile.ts';
 import { createQqDirectory } from './directory.ts';
 import { createQqPresence } from './presence.ts';
 import { createQqTools, type QqHistoryRow } from './tools.ts';
+import { createChannelOnlyVoicePipeline, formatVoiceTranscript, voiceFormatFromPath, type VoiceTranscriber } from 'dsh-world-core/internal/voice';
 
 export type { QqPart } from './replies.ts';
 
@@ -371,7 +372,10 @@ export function createQqNativeModule(deps: {
   transport?(options: QqTransportOptions): QqTransport;
   /** 入站附件下载上限与超时；默认 25MB / 30 秒，测试可覆写。 */
   inboundFileLimits?: { maxBytes?: number; timeoutMs?: number };
+  /** 统一语音转写管线；不传时只走 QQ 侧 `get_record_text`。 */
+  voice?: VoiceTranscriber;
 }) {
+  const voicePipeline = deps.voice ?? createChannelOnlyVoicePipeline();
   const directory = createQqDirectory({
     getGroupInfo: id => client?.getGroupInfo ? client.getGroupInfo(id) : Promise.reject(new Error('unsupported')),
     getGroupMemberInfo: (gid, uid) => client?.getGroupMemberInfo ? client.getGroupMemberInfo(gid, uid) : Promise.reject(new Error('unsupported')),
@@ -997,17 +1001,31 @@ export function createQqNativeModule(deps: {
   }
 
   /**
-   * 语音换成 QQ 侧转写的文字（不引入本地语音识别）；转不出来如实标「未识别」：她可以不知道对方说了什么，
-   * 但不能装作听过。
+   * 语音统一走 `VoiceTranscriber` 契约：优先 QQ 侧 `get_record_text`，转不出来如实标「未识别」：
+   * 她可以不知道对方说了什么，但不能装作听过。
    */
   async function transcribeVoices(item: Gathered): Promise<void> {
     if (!VOICE_MARK.test(item.text)) return;
-    let said = '';
-    if (item.messageId) {
-      try { said = (await client?.getRecordText?.(item.messageId))?.trim() ?? ''; }
-      catch (error) { deps.logger.warn(`QQ 语音转写失败: ${errorText(error)}`); }
-    }
-    item.text = item.text.replace(new RegExp(VOICE_MARK.source, 'g'), said ? `[语音：${said}]` : '[语音（未识别）]');
+    const recordFile = item.segments?.find(seg => seg?.type === 'record')?.data?.file;
+    const format = typeof recordFile === 'string' ? voiceFormatFromPath(recordFile) : 'unknown';
+    const result = await voicePipeline.transcribe({
+      source: 'channel',
+      channel: 'qq',
+      ...(item.messageId ? { messageId: item.messageId } : {}),
+      identity: item.identity,
+      format,
+      ...(item.messageId && client?.getRecordText ? {
+        providerTranscript: async () => {
+          try {
+            return await client!.getRecordText!(item.messageId);
+          } catch (error) {
+            deps.logger.warn(`QQ 语音转写失败: ${errorText(error)}`);
+            throw error;
+          }
+        },
+      } : {}),
+    });
+    item.text = item.text.replace(new RegExp(VOICE_MARK.source, 'g'), formatVoiceTranscript(result));
   }
 
   /**

@@ -1,0 +1,1074 @@
+/* ==========================================================================
+   dsh-world · World 控制台/设置 ·「世界手账」暖米纸皮肤
+   --------------------------------------------------------------------------
+   作用域：只写 .dw-page 及其内部（不含 #shelf-layer / 房间 / 全局 html,body）。
+   合并方式：整份追加在 PINK_SETTINGS_CSS 之后，作为独立的
+   <style id="dsh-world-settings-skin"> 发出。
+   只覆盖外观：不写 display/flex/overflow 等骨架属性（除为纸签胶带留出
+   padding、给 .dw-content 顶部留 10px 纸胶带空间，以及 600px 以下移动端
+   对二级横排原骨架的配色适配）。所有数值沿用世界手账的纸面与墨色色板。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   0. 调色板
+   --paper #fcf7ed / --paper-hi #fffaf2 / --line #e3d0c4 / --ink #43333a /
+   --ink-soft #765f65 / --ink-faint #a08d8e / --plum #3f2933 /
+   --berry #984d62 / --berry-deep #7c394f / --berry-soft #b56b7c /
+   --rose #d596a0 / --coral #cb816d / --sage #849a88
+   -------------------------------------------------------------------------- */
+.dw-page {
+  --sk-paper: #fcf7ed;
+  --sk-paper-hi: #fffaf2;
+  --sk-paper-deep: #f6ece1;
+  --sk-line: #e3d0c4;
+  --sk-line-soft: #eddfd3;
+  --sk-line-ink: rgba(121, 74, 78, .17);
+  --sk-ink: #43333a;
+  --sk-ink-soft: #765f65;
+  --sk-ink-faint: #a08d8e;
+  --sk-plum: #3f2933;
+  --sk-berry: #984d62;
+  --sk-berry-deep: #7c394f;
+  --sk-berry-soft: #b56b7c;
+  --sk-rose: #d596a0;
+  --sk-coral: #cb816d;
+  --sk-sage: #849a88;
+  --sk-title: #5a2e3d;
+  --sk-title-soft: #6d3348;
+  --sk-link: #96552a;
+  --sk-warn: #9f4b38;
+  --sk-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --sk-kai: "KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", serif;
+  --sk-sans: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;
+  --serif: var(--sk-serif);
+  --sk-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .46 0 0 0 0 .31 0 0 0 0 .25 0 0 0 .24 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  color-scheme: light;
+  /* 最外面大纸面：暖米黄旧纸的桌面，加纸纤维/细点；取代冷白粉渐变。 */
+  background-color: #ecdbcd;
+  background-image:
+    var(--sk-grain),
+    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),
+    radial-gradient(950px 560px at 94% -10%, rgba(255, 248, 234, .82), transparent 68%),
+    radial-gradient(640px 500px at -5% 106%, rgba(163, 187, 168, .22), transparent 72%),
+    linear-gradient(128deg, #f0e1d1 0%, #ebd8c9 48%, #e7d1c1 100%);
+  background-size: 180px 180px, 19px 19px, auto, auto, auto;
+  background-repeat: repeat, repeat, no-repeat, no-repeat, no-repeat;
+  background-attachment: scroll;
+  color: var(--sk-ink);
+}
+.dw-page.dw-present { background-color: #ecdbcd !important; }
+
+/* 原生组件 token（卡片里的 input/option/status 会读取） */
+.dw-page .dw {
+  --ink: var(--sk-ink);
+  --soft: var(--sk-ink-soft);
+  --gold: var(--sk-berry);
+  --line: rgba(143, 95, 84, .24);
+  --paper: var(--sk-paper-hi);
+  --glow: rgba(213, 150, 160, .26);
+  --warn: var(--sk-warn);
+  --serif: var(--sk-serif);
+  --dsw-alias-bg-base: #fffaf2;
+  --dsw-alias-bg-layer-2: #fcf7ed;
+  color: var(--sk-ink);
+}
+
+.dw-page ::selection { background: #e9c6c3; color: #3f2933; }
+
+/* --------------------------------------------------------------------------
+   1. 顶部世界标题卡：暖旧纸 + 纸纹 + 层叠纸边；左上和纸胶带、右上圆章
+   -------------------------------------------------------------------------- */
+.dw-page .dw-head {
+  position: relative;
+  padding: 18px 24px 15px 26px !important;
+  border: 1px solid #e0cabb !important;
+  border-radius: 15px 17px 14px 17px !important;
+  background-color: var(--sk-paper) !important;
+  background-image:
+    var(--sk-grain),
+    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .075) 1px, transparent 1.3px),
+    radial-gradient(850px 380px at 22% 0%, rgba(255, 253, 247, .92), transparent 70%),
+    linear-gradient(160deg, #fcf8ef 0%, #f9f2e7 55%, #f6ece1 100%) !important;
+  background-size: 180px 180px, 19px 19px, auto, auto !important;
+  background-repeat: repeat, repeat, no-repeat, no-repeat !important;
+  box-shadow:
+    0 20px 34px -22px rgba(89, 45, 48, .44),
+    0 5px 14px -10px rgba(89, 45, 48, .2),
+    inset 0 0 0 1px rgba(255, 255, 255, .58),
+    inset 0 0 0 2px rgba(150, 95, 87, .08) !important;
+  color: var(--sk-ink);
+  overflow: visible !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* 左上：和纸胶带（取自 shelf .corner-tape / .print-tape 的斜纹与撕边） */
+.dw-page .dw-head::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 30px !important;
+  top: -9px !important;
+  width: 104px !important;
+  height: 22px !important;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 5px, transparent 5px 10px),
+    linear-gradient(90deg, rgba(211, 154, 140, .88), rgba(236, 198, 172, .84)) !important;
+  border: 0 !important;
+  box-shadow: 0 3px 6px rgba(80, 45, 38, .16) !important;
+  clip-path: polygon(1% 12%, 6% 2%, 94% 0, 99% 12%, 98% 88%, 92% 100%, 5% 96%, 0 84%);
+  transform: rotate(-2.4deg) !important;
+  opacity: .96 !important;
+  pointer-events: none;
+}
+/* 右上：世界手账圆章（shelf .brand-seal / .entry-badge 的纸底印章） */
+.dw-page .dw-head::after {
+  content: "世界手账" !important;
+  position: absolute !important;
+  left: auto !important;
+  right: 26px !important;
+  top: 8px !important;
+  bottom: auto !important;
+  width: 50px !important;
+  height: 50px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1.4px solid rgba(157, 78, 98, .44) !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 35% 28%, #fffaf0, #f2e2d2) !important;
+  color: rgba(157, 78, 98, .72) !important;
+  font: 700 10px/1.25 var(--sk-serif) !important;
+  letter-spacing: .06em !important;
+  text-align: center !important;
+  box-shadow:
+    0 5px 11px rgba(102, 53, 57, .16),
+    inset 0 0 0 3px rgba(255, 255, 255, .4),
+    inset 0 0 0 4px rgba(157, 78, 98, .14) !important;
+  transform: rotate(-8deg) !important;
+  opacity: .95 !important;
+  pointer-events: none;
+}
+
+.dw-page .dw-title small {
+  color: #9a5566 !important;
+  font-family: var(--sk-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .24em;
+}
+.dw-page .dw-title h2 {
+  display: block;                 /* 状态行另起一行，不挤在标题右侧 */
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 0 .08em 4px;
+  color: var(--sk-title) !important;
+  font-family: var(--sk-serif) !important;
+  font-weight: 700 !important;
+  font-size: 30px !important;
+  line-height: 1.22 !important;
+  letter-spacing: .08em !important;
+  text-shadow: none !important;
+  background-image: linear-gradient(90deg, rgba(221, 161, 151, .58), rgba(239, 204, 171, .18));
+  background-repeat: no-repeat;
+  background-size: calc(100% - 6px) 5px;
+  background-position: 1px 100%;
+  border-radius: 2px;
+}
+.dw-page .dw-state { margin-top: 4px !important; color: var(--sk-ink-soft) !important; font-size: 12px; }
+.dw-page .dw-dot {
+  background: #c8a59f !important;
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgba(152, 77, 98, .08);
+}
+.dw-page .dw-on .dw-dot {
+  background: var(--sk-berry) !important;
+  box-shadow: 0 0 0 2px rgba(152, 77, 98, .14);
+}
+.dw-page .dw-bad { color: var(--sk-warn) !important; }
+.dw-page .dw-ok { color: var(--sk-berry) !important; }
+
+/* 顶部按钮：shelf .action / .action.close 的胶囊纸钮、深玫红实底 */
+.dw-page .dw-ghost {
+  padding: 8px 15px !important;
+  border: 1px solid rgba(126, 68, 85, .25) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 250, 241, .58) !important;
+  color: #774658 !important;
+  font: 600 12px/1.2 var(--sk-sans) !important;
+  letter-spacing: .05em !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;
+  transition: background .18s, border-color .18s, color .18s, transform .18s, box-shadow .18s;
+}
+.dw-page .dw-ghost:hover,
+.dw-page .dw-ghost.on {
+  background: #fffaf2 !important;
+  border-color: rgba(126, 68, 85, .48) !important;
+  color: #6f3349 !important;
+  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;
+  transform: translateY(-1px);
+}
+.dw-page .dw-power {
+  padding: 8px 20px 8px 22px !important;
+  border: 1px solid #7b374c !important;
+  border-radius: 999px !important;
+  background: linear-gradient(145deg, #a55569, #843d53) !important;
+  color: #fff8ee !important;
+  font: 600 12.5px/1.2 var(--sk-sans) !important;
+  letter-spacing: .1em !important;
+  box-shadow: 0 5px 12px rgba(97, 39, 52, .24), inset 0 1px 0 rgba(255, 255, 255, .17) !important;
+  transition: transform .16s, background .18s, box-shadow .18s, color .18s, border-color .18s;
+}
+.dw-page .dw-power:hover {
+  background: linear-gradient(145deg, #b46177, #934a60) !important;
+  color: #fffdf7 !important;
+  border-color: #7b374c !important;
+  box-shadow: 0 8px 16px rgba(97, 39, 52, .28), inset 0 1px 0 rgba(255, 255, 255, .18) !important;
+  transform: translateY(-1px);
+}
+.dw-page .dw-power.stop {
+  background: rgba(255, 250, 241, .62) !important;
+  border-color: rgba(126, 68, 85, .28) !important;
+  color: #774658 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;
+}
+.dw-page .dw-power.stop:hover {
+  background: #fffaf2 !important;
+  border-color: rgba(126, 68, 85, .48) !important;
+  color: #6f3349 !important;
+  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;
+}
+.dw-page .dw-power:disabled { opacity: .55 !important; box-shadow: none !important; transform: none !important; }
+
+/* 世界切换 select（shelf .search / .art-info 的浅纸输入框） */
+.dw-page .dw select.dw-world-select {
+  border: 1px solid #e4d1c5 !important;
+  border-radius: 11px !important;
+  background: #fffaf3 !important;
+  color: #45343b !important;
+  font-family: var(--sk-sans) !important;
+  font-size: 12px !important;
+  box-shadow: inset 0 1px 2px rgba(89, 58, 49, .045), 0 1px 0 rgba(255, 255, 255, .65) !important;
+}
+.dw-page .dw select.dw-world-select:hover,
+.dw-page .dw select.dw-world-select:open {
+  background: #fffcf6 !important;
+  border-color: #d3b9ab !important;
+}
+.dw-page .dw select.dw-world-select:focus-visible {
+  outline: none !important;
+  border-color: #b56b7c !important;
+  box-shadow: 0 0 0 3px rgba(166, 95, 110, .2), inset 0 1px 2px rgba(89, 58, 49, .035) !important;
+}
+.dw-page .dw select.dw-world-select::picker(select) {
+  background: #fcf7ed !important;
+  border-color: var(--sk-line) !important;
+  border-radius: 12px !important;
+  color: var(--sk-ink) !important;
+  box-shadow: 0 14px 30px -12px rgba(60, 35, 35, .42) !important;
+}
+.dw-page .dw select.dw-world-select option {
+  background: #fcf7ed !important;
+  color: var(--sk-ink) !important;
+  border-radius: 7px;
+}
+.dw-page .dw select.dw-world-select option:hover,
+.dw-page .dw select.dw-world-select option:focus-visible { background: #f7e7dd !important; }
+.dw-page .dw select.dw-world-select option:checked { background: #f3ddd3 !important; color: var(--sk-berry-deep) !important; }
+
+/* 全屏展示工具条：shelf .action 纸钮 + berry focus ring；不改 present 逻辑/尺寸 */
+.dw-page .dw-present-tools button {
+  border: 1px solid rgba(126, 68, 85, .25) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 250, 241, .62) !important;
+  color: #774658 !important;
+  font: 600 12px/1.2 var(--sk-sans) !important;
+  letter-spacing: .05em !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.dw-page .dw-present-tools button:hover {
+  background: #fffaf2 !important;
+  border-color: rgba(126, 68, 85, .48) !important;
+  color: #6f3349 !important;
+  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;
+}
+.dw-page .dw-present-tools button:focus-visible {
+  outline: 2px solid var(--sk-berry) !important;
+  outline-offset: 2px !important;
+}
+.dw-page .dw-present-tools button.dw-present-return {
+  color: #774658 !important;
+  font-family: var(--sk-sans) !important;
+  font-size: 12px !important;
+  letter-spacing: .08em !important;
+}
+.dw-page .dw-present-tools button.dw-present-return::before {
+  background: var(--sk-berry) !important;
+  box-shadow: 0 0 0 2px rgba(152, 77, 98, .14) !important;
+}
+
+/* --------------------------------------------------------------------------
+   2. 一级横向纸签：shelf .book-tabs / .book-tab / .is-active 逐项对齐
+      - 未选：暖米白纸（#fbf3ea→#f8ede3）、#e3cfc4 细边、轻纸影
+      - 选中：深酒红渐变 (#a9596e→#8e4359→#79374d)、#743447 边、暖白字
+      - 选中的「书签胶带」+.tab-icon 同款圆形纸图标
+   -------------------------------------------------------------------------- */
+.dw-page .dw nav.dw-bigtags {
+  flex: 0 0 auto;
+  gap: 10px !important;
+  align-items: stretch !important;
+  padding: 12px 0 12px !important;
+  border: 0 !important;
+  border-bottom: 1px dashed var(--sk-line-ink) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: #d8beb9 transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.dw-page .dw nav.dw-bigtags::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-track { background: transparent !important; }
+.dw-page .dw nav.dw-bigtags::-webkit-scrollbar-thumb {
+  background: #d8beb9 !important;
+  border-radius: 99px !important;
+}
+
+.dw-page .dw nav.dw-bigtags button.dw-bigtag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px !important;
+  box-sizing: border-box;
+  min-height: 50px;
+  padding: 8px 11px !important;
+  border: 1px solid #e3cfc4 !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #fbf3ea, #f8ede3) !important;
+  color: #48363d !important;
+  font-family: var(--sk-serif) !important;
+  font-size: 15px !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+  letter-spacing: .1em !important;
+  text-align: left;
+  box-shadow: 0 2px 0 rgba(119, 72, 67, .05), 0 5px 12px rgba(105, 58, 54, .08) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transform: translateY(0);
+  transition: transform .18s, background .18s, border-color .18s, box-shadow .18s, color .18s;
+}
+/* 未选纸签顶部的小色条（shelf .book-tab::after）；选中时让位给胶带 */
+.dw-page .dw nav.dw-bigtags button.dw-bigtag::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 0;
+  width: 24px;
+  height: 2.5px;
+  border-radius: 0 0 3px 3px;
+  background: var(--sk-berry-soft);
+  opacity: .55;
+  pointer-events: none;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover {
+  z-index: 1;
+  background: #fffaf3 !important;
+  border-color: rgba(166, 99, 111, .38) !important;
+  color: #4a303a !important;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 15px rgba(105, 58, 54, .11) !important;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag:active { transform: translateY(0); }
+.dw-page .dw nav.dw-bigtags button.dw-bigtag:focus-visible {
+  outline: 2px solid var(--sk-berry) !important;
+  outline-offset: 2px !important;
+}
+/* 选中：shelf .book-tab.is-active（深酒红渐变、暖白字、下方投影、顶部和纸胶带） */
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"] {
+  z-index: 2;
+  background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;
+  border-color: #743447 !important;
+  color: #fff9ef !important;
+  transform: translateY(-2px);
+  box-shadow: 0 11px 20px rgba(93, 41, 54, .28), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:hover,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"]:hover {
+  background: linear-gradient(145deg, #b36479 0%, #984a61 54%, #834055 100%) !important;
+  border-color: #743447 !important;
+  color: #fffdf7 !important;
+  transform: translateY(-3px);
+  box-shadow: 0 12px 22px rgba(93, 41, 54, .3), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on:active,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"]:active { transform: translateY(-1px); }
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on::after,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"]::after { display: none; }
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on::before,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"]::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: -8px !important;
+  width: 48px !important;
+  height: 14px !important;
+  z-index: 3;
+  transform: translateX(-50%) rotate(-2deg) !important;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 4px, transparent 4px 8px),
+    linear-gradient(90deg, rgba(233, 195, 160, .95), rgba(245, 216, 185, .9)) !important;
+  box-shadow: 0 2px 4px rgba(82, 34, 40, .22) !important;
+  clip-path: polygon(2% 10%, 8% 0, 94% 4%, 100% 18%, 97% 90%, 90% 100%, 6% 95%, 0 82%);
+  pointer-events: none;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag b,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {
+  color: inherit !important;
+  font-family: var(--sk-serif) !important;
+  font-size: 15px !important;
+  line-height: 1.15 !important;
+  font-weight: 700 !important;
+  letter-spacing: .1em !important;
+}
+/* 图标：shelf .tab-icon 的 29px 圆纸底 + 深玫红描线 */
+.dw-page .dw nav.dw-bigtags .dw-bigtag-ic,
+.dw-page .dw nav.dw-bigtags .dw-bigtag-icon {
+  width: 29px !important;
+  height: 29px !important;
+  border: 1px solid rgba(126, 82, 77, .16) !important;
+  border-radius: 50% !important;
+  background: #fffaf2 !important;
+  color: #8a4056 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5) !important;
+}
+.dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,
+.dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 16px !important; height: 16px !important; }
+.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover .dw-bigtag-ic,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag:hover .dw-bigtag-icon { color: #7c394f !important; }
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-ic,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-icon,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"] .dw-bigtag-ic,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"] .dw-bigtag-icon {
+  background: rgba(255, 246, 235, .16) !important;
+  border-color: rgba(255, 241, 223, .25) !important;
+  color: #ffe9d4 !important;
+}
+/* 状态/计数：shelf .tab-count 的「无胶囊、小号 sans 字」 */
+.dw-page .dw nav.dw-bigtags button.dw-bigtag small,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count {
+  flex: none;
+  margin-left: auto;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #9a8582 !important;
+  font-family: var(--sk-sans) !important;
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  letter-spacing: .03em !important;
+  white-space: nowrap;
+}
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on small,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag.on .dw-bigtag-count,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"] small,
+.dw-page .dw nav.dw-bigtags button.dw-bigtag[aria-pressed="true"] .dw-bigtag-count {
+  color: rgba(255, 238, 224, .74) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+/* --------------------------------------------------------------------------
+   3. 左二级目录：shelf .index-col / .toc / .toc-item(.is-active) 的目录纸
+      - 整栏是一张暖纸卡（600px 以下仍走原横向折行，配色单独适配）
+      - 条目：无胶囊底、serif 15px、透明 hover；选中 = 淡玫纸 + 左侧 3px 酒红书脊
+      - 可能很多项/超长：5px #d8beb9 滚动条（同 shelf .toc）
+   -------------------------------------------------------------------------- */
+.dw-page .dw-settings-columns .dw-subnav {
+  scrollbar-width: thin !important;
+  scrollbar-color: #d8beb9 transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-track { background: transparent !important; }
+.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-thumb {
+  background: #d8beb9 !important;
+  border-radius: 99px !important;
+}
+.dw-page .dw-settings-columns .dw-subnav::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }
+
+@media (min-width: 601px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    padding: 13px 8px 12px 10px !important;
+    gap: 4px !important;
+    border: 1px solid var(--sk-line) !important;
+    border-radius: 13px !important;
+    background-color: var(--sk-paper) !important;
+    background-image:
+      var(--sk-grain),
+      radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),
+      radial-gradient(360px 260px at 100% 0%, rgba(255, 253, 247, .7), transparent 72%),
+      linear-gradient(165deg, #fffcf6 0%, #faf3e8 55%, #f6ede1 100%) !important;
+    background-size: 180px 180px, 19px 19px, auto, auto !important;
+    background-repeat: repeat, repeat, no-repeat, no-repeat !important;
+    box-shadow:
+      0 16px 28px -20px rgba(89, 45, 48, .42),
+      0 3px 0 rgba(119, 72, 67, .05),
+      inset 0 0 0 1px rgba(255, 255, 255, .52),
+      inset 0 0 0 2px rgba(150, 95, 87, .05) !important;
+  }
+}
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+  position: relative;
+  flex: 0 0 auto;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 8px 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent !important;
+  color: #48343d !important;
+  font-family: var(--sk-serif) !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  letter-spacing: .03em !important;
+  box-shadow: none !important;
+  transition: background .16s, border-color .16s, box-shadow .16s, color .16s;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {
+  background: rgba(255, 251, 244, .88) !important;
+  border-color: rgba(171, 114, 119, .16) !important;
+  color: #5b3547 !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:active { transform: none !important; }
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:focus-visible {
+  outline: 2px solid var(--sk-berry) !important;
+  outline-offset: 2px !important;
+}
+/* 选中：shelf .toc-item.is-active（淡玫纸渐变 + inset 酒红书脊 + 玫红字） */
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"],
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] {
+  background: linear-gradient(98deg, rgba(249, 229, 221, .96) 0%, rgba(253, 243, 234, .82) 60%, rgba(255, 250, 243, .48) 100%) !important;
+  border-color: rgba(161, 86, 103, .24) !important;
+  color: #6d3348 !important;
+  transform: none !important;
+  box-shadow: inset 3px 0 0 #9c4e62, 0 4px 10px rgba(100, 57, 52, .08) !important;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:hover,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"]:hover,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"]:hover {
+  background: linear-gradient(98deg, rgba(249, 229, 221, 1) 0%, rgba(253, 243, 234, .9) 60%, rgba(255, 250, 243, .58) 100%) !important;
+  border-color: rgba(161, 86, 103, .32) !important;
+  color: #6d3348 !important;
+  box-shadow: inset 3px 0 0 #9c4e62, 0 4px 10px rgba(100, 57, 52, .1) !important;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on:active,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"]:active { transform: none !important; }
+
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent !important;
+  color: var(--sk-berry) !important;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg { display: block; width: 15px; height: 15px; }
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-ic { color: var(--sk-berry-deep) !important; }
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-ic,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-ic,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] .dw-subnav-ic {
+  background: rgba(255, 250, 242, .62) !important;
+  color: #9c4e62 !important;
+  box-shadow: inset 0 0 0 1px rgba(161, 86, 103, .18);
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sk-berry-soft) !important;
+  box-shadow: 0 0 0 2px rgba(181, 107, 124, .13) !important;
+  transition: background .16s, box-shadow .16s, transform .16s;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover .dw-subnav-dot {
+  background: var(--sk-berry) !important;
+  transform: scale(1.12);
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-dot,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-dot,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] .dw-subnav-dot {
+  background: #9c4e62 !important;
+  box-shadow: 0 0 0 2px rgba(156, 78, 98, .16) !important;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 「当前」小标：shelf 目录里的日期/小注那样用无底的小字，不做胶囊 */
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {
+  flex: none;
+  margin-left: auto;
+  padding: 0 1px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #a08d8e !important;
+  font-family: var(--sk-sans) !important;
+  font-size: 8.5px !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  letter-spacing: .08em !important;
+  white-space: nowrap;
+}
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-mark,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] .dw-subnav-mark {
+  color: #a24e62 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. 右三级正文：保持 .dw-main > .dw-content 独立滚动；仅修滚动条与纸面空间
+   -------------------------------------------------------------------------- */
+.dw-page .dw-settings-columns .dw-main > .dw-content {
+  padding-top: 10px !important; /* 给纸卡顶部和纸胶带留 1–2px，不改变滚动归属 */
+  scrollbar-width: thin !important;
+  scrollbar-color: #d8beb9 transparent !important;
+}
+.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-track { background: transparent !important; }
+.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-thumb {
+  background: #d8beb9 !important;
+  border-radius: 99px !important;
+}
+.dw-page .dw-settings-columns .dw-main > .dw-content::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }
+
+/* 所有页内局部滚动条（人设/记录/QQ/档案…）统一成 shelf .diary-body / .toc 的 5px #d8beb9；
+   排除 .dw-cottage（全屏小屋/气泡，归房间，本皮肤不碰） */
+.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *) { scrollbar-color: #d8beb9 transparent !important; }
+.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-track { background: transparent !important; }
+.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-thumb { background: #d8beb9 !important; border-radius: 99px !important; }
+.dw-page .dw-content *:not(.dw-cottage):not(.dw-cottage *)::-webkit-scrollbar-thumb:hover { background: #c9a9a4 !important; }
+
+/* 右侧正文卡：shelf .sheet / .print / .ov-card 的暖纸底 + 细棕边 + 纸影 */
+.dw-page .dw-card:not(.dw-cottage *) {
+  border: 1px solid rgba(143, 95, 84, .24) !important;
+  border-radius: 11px !important;
+  background-color: #fcf8f0 !important;
+  background-image:
+    var(--sk-grain),
+    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),
+    radial-gradient(600px 240px at 12% 0%, rgba(255, 253, 248, .9), transparent 72%),
+    linear-gradient(160deg, #fdf9f1 0%, #faf3e8 55%, #f7efe4 100%) !important;
+  background-size: 180px 180px, 19px 19px, auto, auto !important;
+  background-repeat: repeat, repeat, no-repeat, no-repeat !important;
+  color: var(--sk-ink);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .55) inset,
+    0 10px 22px -16px rgba(100, 55, 52, .34),
+    0 2px 0 rgba(119, 72, 67, .05) !important;
+}
+/* 每张卡左上角：和纸胶带（shelf .print-tape / .art-info::before） */
+.dw-page .dw-card:not(.dw-cottage *)::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 24px !important;
+  top: -9px !important;
+  width: 62px !important;
+  height: 18px !important;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 248, 232, .3) 0 5px, transparent 5px 10px),
+    linear-gradient(90deg, rgba(206, 145, 128, .9), rgba(232, 190, 162, .84)) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: 0 3px 5px rgba(80, 45, 39, .17) !important;
+  clip-path: polygon(2% 6%, 9% 0, 92% 3%, 100% 10%, 97% 92%, 89% 100%, 7% 96%, 0 86%);
+  transform: rotate(-2.5deg) !important;
+  opacity: .95 !important;
+  pointer-events: none;
+  z-index: 4;
+}
+/* 卡片标题：shelf .art-title / .entry-title 的衬线酒红墨字 + ❖ 小饰 */
+.dw-page .dw-card h4:not(.dw-cottage *) {
+  color: var(--sk-title-soft) !important;
+  font-family: var(--sk-serif) !important;
+  font-weight: 700 !important;
+  letter-spacing: .12em !important;
+}
+.dw-page .dw-card h4:not(.dw-cottage *)::before {
+  content: "❖" !important;
+  width: auto !important;
+  height: auto !important;
+  background: none !important;
+  border-radius: 0 !important;
+  color: #b6737c !important;
+  font-family: var(--sk-serif) !important;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  line-height: 1 !important;
+}
+.dw-page .dw-card .dw-big { color: var(--sk-plum) !important; font-family: var(--sk-serif) !important; }
+.dw-page .dw-card .dw-welcome h3 { color: var(--sk-title-soft) !important; letter-spacing: .08em !important; }
+.dw-page .dw-card .dw-quote { border-left: 2px solid #b6737c !important; color: #5b3d48 !important; }
+.dw-page .dw-card .dw-steps li:before { color: var(--sk-berry) !important; border-color: #b6737c !important; }
+.dw-page .dw-card .dw-kv dt { color: var(--sk-ink-soft) !important; }
+.dw-page .dw-card .dw-muted { color: var(--sk-ink-soft) !important; }
+.dw-page .dw-card .dw-hint { color: var(--sk-ink-soft) !important; }
+
+/* 链接：shelf .rs-md a（#96552a 棕墨 + 下划线） */
+.dw-page .dw-content a:not(.dw-btn):not(.dw-cottage *) {
+  color: var(--sk-link) !important;
+  text-decoration: underline !important;
+  text-decoration-color: rgba(150, 85, 42, .42) !important;
+  text-decoration-thickness: 1px !important;
+  text-underline-offset: .18em !important;
+}
+.dw-page .dw-content a:not(.dw-btn):not(.dw-cottage *):hover {
+  color: #6f3c1f !important;
+  text-decoration-color: #6f3c1f !important;
+}
+
+/* 正文卡里的按钮：shelf .action / .rs-retry 的纸钮或深玫红实底胶囊 */
+.dw-page .dw .dw-btn:not(.dw-cottage *) {
+  border: 1px solid rgba(126, 68, 85, .28) !important;
+  border-radius: 999px !important;
+  background: #fffaf3 !important;
+  color: #7a4157 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65) !important;
+  transition: background .18s, border-color .18s, color .18s, box-shadow .18s, transform .18s;
+}
+.dw-page .dw .dw-btn:not(.dw-cottage *):hover {
+  background: #fffdf8 !important;
+  border-color: rgba(126, 68, 85, .48) !important;
+  color: #6f3349 !important;
+  box-shadow: 0 5px 10px rgba(108, 56, 63, .11) !important;
+  transform: translateY(-1px);
+}
+.dw-page .dw .dw-btn.primary:not(.dw-cottage *) {
+  background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;
+  border-color: #743447 !important;
+  color: #fff8ee !important;
+  box-shadow: 0 5px 12px rgba(97, 39, 52, .22), inset 0 1px 0 rgba(255, 255, 255, .17) !important;
+}
+.dw-page .dw .dw-btn.primary:not(.dw-cottage *):hover {
+  background: linear-gradient(145deg, #b46177, #934a60) !important;
+  border-color: #743447 !important;
+  color: #fffdf7 !important;
+}
+.dw-page .dw .dw-btn:disabled:not(.dw-cottage *) {
+  opacity: .55 !important;
+  cursor: default !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.dw-page .dw .dw-btn:focus-visible:not(.dw-cottage *) {
+  outline: 2px solid var(--sk-berry) !important;
+  outline-offset: 2px !important;
+}
+
+/* 输入框 / 下拉 / 文本域：shelf .search / .art-info 的浅纸底、1px 暖棕边、10px 圆角 */
+.dw-page .dw :is(input[type="text"], input[type="number"], input[type="password"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea):not(.dw-world-select):not(.dw-cottage *) {
+  border: 1px solid #e4d1c5 !important;
+  border-radius: 9px !important;
+  background-color: #fffaf3 !important;
+  color: #45343b !important;
+  box-shadow: inset 0 1px 2px rgba(89, 58, 49, .045), 0 1px 0 rgba(255, 255, 255, .65) !important;
+  caret-color: var(--sk-berry);
+}
+.dw-page .dw :is(input[type="text"], input[type="number"], input[type="password"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea):not(.dw-world-select):not(.dw-cottage *):hover {
+  border-color: #d3b9ab !important;
+}
+.dw-page .dw :is(input[type="text"], input[type="number"], input[type="password"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea):not(.dw-world-select):not(.dw-cottage *):focus {
+  outline: none !important;
+  border-color: #b56b7c !important;
+  background-color: #fffcf6 !important;
+  box-shadow: 0 0 0 3px rgba(166, 95, 110, .14), inset 0 1px 2px rgba(89, 58, 49, .035) !important;
+}
+.dw-page .dw input:not(.dw-cottage *)::placeholder,
+.dw-page .dw textarea:not(.dw-cottage *)::placeholder { color: #b09b95 !important; }
+.dw-page .dw select option:not(.dw-cottage *) { background: #fcf7ed !important; color: var(--sk-ink) !important; }
+.dw-page .dw-content input[type="checkbox"]:not(.dw-cottage *),
+.dw-page .dw-content input[type="radio"]:not(.dw-cottage *) { accent-color: var(--sk-berry) !important; }
+
+/* 分段开关：shelf 选中页签的迷你版（纸底 + 深玫红实底） */
+.dw-page .dw-seg {
+  border: 1px solid #e3d0c4 !important;
+  border-radius: 9px !important;
+  background: rgba(255, 250, 242, .6) !important;
+  overflow: hidden;
+}
+.dw-page .dw-seg button {
+  border-left-color: #e8d7cb !important;
+  background: #fffaf3 !important;
+  color: #7a4157 !important;
+  transition: background .16s, color .16s;
+}
+.dw-page .dw-seg button:hover { background: #fff0e8 !important; color: #6f3349 !important; }
+.dw-page .dw-seg button.on {
+  background: linear-gradient(145deg, #a9596e, #79374d) !important;
+  color: #fff8ee !important;
+}
+.dw-page .dw-seg button:disabled { opacity: .5 !important; cursor: default !important; }
+
+/* 小标签 / 引用 / 预览 / 代码 / 日记 / 局部纸面 */
+.dw-page .dw-chip {
+  border-color: rgba(152, 77, 98, .28) !important;
+  background: #fffaf2 !important;
+  color: #8a4b57 !important;
+}
+.dw-page .dw-preview,
+.dw-page .dw-code {
+  border-color: #e3d0c4 !important;
+  border-radius: 9px !important;
+  background: #fffaf3 !important;
+  color: #4a353d !important;
+}
+.dw-page .dw-content pre.dw-diary,
+.dw-page .dw-content .dw-hit pre.dw-diary {
+  background: #fffaf3 !important;
+  border-color: rgba(168, 104, 109, .3) !important;
+  border-radius: 9px !important;
+  color: #4a353d !important;
+}
+.dw-page .dw-content .dw-bar {
+  background: linear-gradient(180deg, rgba(252, 247, 237, 0), rgba(250, 243, 232, .97) 45%) !important;
+  border-top-color: rgba(121, 74, 78, .26) !important;
+}
+.dw-page .dw-content[data-dw-tab="overview"] .dw-card .dw-turns > .dw-setting {
+  background: #fbf5ea !important;
+  border-top-color: rgba(121, 74, 78, .22) !important;
+}
+.dw-page .dw-content[data-dw-tab="archive"] > .dw-pane > .dw-card > div:has(> form.dw-setting),
+.dw-page .dw-content[data-dw-tab="archive"] > .dw-pane > .dw-card > .dw-setting:has(> span.dw-muted) {
+  background: linear-gradient(165deg, #fffcf6, #f9f2e8) !important;
+  border-color: var(--sk-line) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 0 rgba(119, 72, 67, .05), 0 10px 16px -14px rgba(100, 55, 52, .34) !important;
+}
+.dw-page .dw-content[data-dw-tab="archive"] > .dw-pane > .dw-card > .dw-hit {
+  background: rgba(255, 250, 242, .62) !important;
+  border-color: rgba(143, 95, 84, .22) !important;
+  border-radius: 9px !important;
+}
+.dw-page .dw-content[data-dw-tab="qq"] > .dw-pane > .dw-card > h4 {
+  background: linear-gradient(180deg, #fdf9f1, #fbf4ea) !important;
+  border-radius: 10px 10px 0 0 !important;
+}
+.dw-page .dw-content[data-dw-tab="appearance"] .dw-card > .dw-setting {
+  background: rgba(255, 250, 242, .62) !important;
+  border-color: rgba(168, 104, 109, .24) !important;
+  border-radius: 9px !important;
+}
+.dw-page .dw-newworld { border-top-color: rgba(121, 74, 78, .22) !important; }
+.dw-page .dw-turn { border-top-color: rgba(121, 74, 78, .16) !important; }
+.dw-page .dw-layer { border-bottom-color: rgba(121, 74, 78, .2) !important; }
+.dw-page .dw-layer label { color: #6f3348 !important; }
+.dw-page .dw-meter { background: rgba(143, 95, 84, .16) !important; }
+.dw-page .dw-meter i { background: linear-gradient(90deg, #984d62, #d596a0) !important; }
+
+/* VA-CfC 小图表：沿用粉版结构，配色换成 shelf 的 berry / 玫红 / 暖纸 */
+.dw-page .dw-va-voice-box {
+  background: rgba(248, 229, 220, .55) !important;
+  border-color: rgba(168, 104, 109, .28) !important;
+  border-radius: 9px !important;
+}
+.dw-page .dw-va-subhead,
+.dw-page .dw-va-hint,
+.dw-page .dw-va-legend { color: var(--sk-ink-soft) !important; }
+.dw-page .dw-va-plot .dw-va-frame { fill: rgba(248, 229, 220, .5) !important; stroke: rgba(168, 104, 109, .22) !important; }
+.dw-page .dw-va-zero { stroke: #b56b7c !important; stroke-opacity: .4 !important; }
+.dw-page .dw-va-series,
+.dw-page .dw-va-path { stroke: #984d62 !important; }
+.dw-page .dw-va-event { stroke: #fcf7ed !important; }
+.dw-page .dw-va-now-ring,
+.dw-page .dw-va-line-now-ring { stroke: #984d62 !important; }
+.dw-page .dw-va-line-now-label,
+.dw-page .dw-va-now-label { stroke: #fcf7ed !important; fill: #6d3348 !important; }
+.dw-page .dw-va-event:hover,
+.dw-page .dw-va-event:focus-visible { stroke: #6d3348 !important; }
+.dw-page .dw-va-mini-btn {
+  background: #fffaf3 !important;
+  border-color: #e4d1c5 !important;
+  color: #7a4157 !important;
+}
+.dw-page .dw-va-mini-btn:hover,
+.dw-page .dw-va-mini-btn:focus-visible { color: #6f3349 !important; border-color: #b56b7c !important; }
+
+/* 通用 focus-visible：只针对页面里的导航/正文交互件；房间组件 .dw-cottage 除外 */
+.dw-page .dw nav.dw-bigtags button:focus-visible,
+.dw-page .dw-settings-columns .dw-subnav button:focus-visible,
+.dw-page .dw-present-tools button:focus-visible {
+  outline: 2px solid var(--sk-berry) !important;
+  outline-offset: 2px !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. 响应式：不动 600px 以下原有的「二级折到上方横排」骨架，只换成暖纸配色；
+      导航/二级在窄屏下可横滚，滚动条保持 5px #d8beb9。
+   -------------------------------------------------------------------------- */
+@media (max-width: 620px) {
+  .dw-page .dw nav.dw-bigtags { gap: 6px !important; padding: 10px 0 11px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag {
+    min-height: 46px;
+    padding: 7px 9px !important;
+    gap: 5px !important;
+  }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label {
+    font-size: 13.5px !important;
+    letter-spacing: .08em !important;
+  }
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 24px !important; height: 24px !important; }
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 14px !important; height: 14px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag small,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count { font-size: 9px !important; }
+}
+
+@media (max-width: 600px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    gap: 6px !important;
+    padding: 8px 9px !important;
+    border: 1px solid var(--sk-line) !important;
+    border-radius: 13px !important;
+    background-color: var(--sk-paper) !important;
+    background-image:
+      var(--sk-grain),
+      radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .07) 1px, transparent 1.3px),
+      linear-gradient(165deg, #fffcf6 0%, #faf3e8 55%, #f6ede1 100%) !important;
+    background-size: 180px 180px, 19px 19px, auto !important;
+    background-repeat: repeat, repeat, no-repeat !important;
+    box-shadow: 0 10px 22px -18px rgba(89, 45, 48, .4), inset 0 0 0 1px rgba(255, 255, 255, .5) !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 34px;
+    gap: 6px !important;
+    padding: 6px 10px !important;
+    border: 1px solid #e3cfc4 !important;
+    border-radius: 10px !important;
+    background: linear-gradient(180deg, #fbf3ea, #f8ede3) !important;
+    color: #48363d !important;
+    box-shadow: 0 2px 0 rgba(119, 72, 67, .05) !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item:hover {
+    background: #fffaf3 !important;
+    border-color: rgba(166, 99, 111, .38) !important;
+    color: #4a303a !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"],
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] {
+    background: linear-gradient(145deg, #a9596e 0%, #8e4359 54%, #79374d 100%) !important;
+    border-color: #743447 !important;
+    color: #fff9ef !important;
+    box-shadow: 0 5px 11px rgba(93, 41, 54, .24), inset 0 1px 0 rgba(255, 255, 255, .18) !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+    width: 22px;
+    height: 22px;
+    background: #fffaf2 !important;
+    color: #8a4056 !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-ic,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-ic {
+    background: rgba(255, 246, 235, .16) !important;
+    color: #ffe9d4 !important;
+    box-shadow: none;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot {
+    background: #b56b7c !important;
+    box-shadow: 0 0 0 2px rgba(181, 107, 124, .13) !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-dot,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-dot {
+    background: #ffe9d4 !important;
+    box-shadow: 0 0 0 2px rgba(255, 233, 212, .2) !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark { color: #a08d8e !important; }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-mark {
+    color: rgba(255, 238, 224, .74) !important;
+  }
+}
+
+/* 减少动态：保留原有媒体查询，并关掉本皮肤引入的位移/过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item,
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-dot,
+  .dw-page .dw .dw-btn,
+  .dw-page .dw-ghost,
+  .dw-page .dw-power,
+  .dw-page .dw-present-tools button {
+    transition: none !important;
+    animation: none !important;
+  }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag:hover,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag.on,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag.on:hover,
+  .dw-page .dw-power:hover,
+  .dw-page .dw-ghost:hover,
+  .dw-page .dw .dw-btn:hover {
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   选中项长标签完整显示 + 720 高左列不出现第二条滚动条
+   1) 选中项带「当前」小标时，左栏内 label 可用宽度变窄，较长标签会被省略；
+      选中态仍由淡玫纸 + 酒红书脊 + 玫红字 + 圆点表达，故选中时隐藏小标，
+      label 得到完整宽度，最长的「回顾后自动压缩」可完整显示。
+   2) 矮屏（<=760px 高）时收紧左列行高/间距，让分项尽量一次全部可见，
+      只有右侧正文独立滚动，符合“滚动条只在正文右侧”。
+   ========================================================================== */
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item.on .dw-subnav-mark,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-current="page"] .dw-subnav-mark,
+.dw-page .dw-settings-columns .dw-subnav .dw-subnav-item[aria-selected="true"] .dw-subnav-mark {
+  display: none !important;
+}
+@media (min-width: 601px) and (max-height: 760px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    gap: 1px !important;
+    padding: 8px 8px 7px 10px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    min-height: 26px;
+    padding: 2px 8px 2px 9px;
+    line-height: 1.25 !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+    width: 16px;
+    height: 16px;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {
+    width: 12px;
+    height: 12px;
+  }
+}

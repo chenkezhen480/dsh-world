@@ -1,6 +1,6 @@
 // Rain over the land round the view: short streaks falling past wherever you or she are looking, never inside the house.
-import * as THREE from 'three';
-import { inkless } from './stage.js';
+import * as THREE from "cottage/vendor/three/build/three.module.js";
+import { inkless } from "cottage/js/stage.js";
 
 const DROPS = 1400;
 const FALL = 9;                   // units a second
@@ -9,8 +9,17 @@ const TOP = 7, BOTTOM = -1.5;
 /** However far the view reaches, rain is only drawn this close to its middle. */
 const NEAR = 16;
 
+/** Keep both ends of a streak below the cutaway, including the narrow strip in front of
+ * the threshold. Side and front slopes use the shallowest elevation and widest orbit.
+ * Behind the back wall the normal depth test handles the occlusion. */
+export function rainCeiling(x, y) {
+  if (y > 2.4) return Infinity;
+  const front = -2.44 - y, side = Math.max(x - 5.54, -4.34 - x);
+  return Math.max(front * 0.44, side * 0.96) - 0.36 - STREAK[2] - 0.06;
+}
+
 /** Whether (x, y) is inside the polygon. */
-function inside([x, y], polygon) {
+export function inside([x, y], polygon) {
   let hit = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
@@ -29,7 +38,7 @@ export function createRain(parent, house, ceiling = () => Infinity) {
   const position = new Float32Array(DROPS * 6), drops = new Float32Array(DROPS * 3);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#D7E1EE', transparent: true, opacity: 0.6, depthWrite: false }));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#C6E1FF', transparent: true, opacity: 0.43, depthWrite: false }));
   lines.frustumCulled = false;
   lines.visible = false;
   lines.userData.surface = inkless();
@@ -63,8 +72,9 @@ export function createRain(parent, house, ceiling = () => Infinity) {
         const k = i * 3;
         drops[k + 2] -= FALL * Math.min(seconds, 0.1);
         if (drops[k + 2] < BOTTOM) spawn(i, false);
-        const [x, y, z] = [drops[k], drops[k + 1], drops[k + 2]];
-        position.set([x, y, z, x + STREAK[0], y + STREAK[1], z + STREAK[2]], i * 6);
+        const j = i * 6;
+        position[j] = drops[k]; position[j + 1] = drops[k + 1]; position[j + 2] = drops[k + 2];
+        position[j + 3] = drops[k] + STREAK[0]; position[j + 4] = drops[k + 1] + STREAK[1]; position[j + 5] = drops[k + 2] + STREAK[2];
       }
       geometry.attributes.position.needsUpdate = true;
     },

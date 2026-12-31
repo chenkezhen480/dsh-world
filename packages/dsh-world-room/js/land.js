@@ -1,13 +1,13 @@
 // The land drawn round the house: chunks from world.js built near where the view is, dropped when it moves away.
-import * as THREE from 'three';
-import { createSet } from './kit.js';
-import { drawThing } from './outdoor.js';
-import { inkless } from './stage.js';
-import { CHUNK, chunkKey, chunkOf } from './world.js';
+import * as THREE from "cottage/vendor/three/build/three.module.js";
+import { createSet } from "cottage/js/kit.js";
+import { buildSwing, drawThing } from "cottage/js/outdoor.js";
+import { inkless } from "cottage/js/stage.js";
+import { CHUNK, HOUSE, yardThing, chunkKey, chunkOf } from "cottage/js/world.js";
 
 /** All the ground is one part to the outline pass, so no ink line runs along the chunk borders. */
 const GROUND_ID = 253 / 255;
-const GROUND_COLORS = { lawn: '#A9D27A', grass: '#97C569', meadow: '#8ABB5F', dirt: '#CDB088' };
+const GROUND_COLORS = { lawn: '#C5E4B2', grass: '#A1C9A4', meadow: '#96BCA4', dirt: '#CDB088' };
 const SKY = { zenith: '#86BDEB', horizon: '#E4F0F4' };
 /** Only her eyes see it: the stage's inside layer. */
 export const SKY_LAYER = 1;
@@ -16,17 +16,31 @@ export const SKY_LAYER = 1;
 function groundGeometry(world, cx, cy) {
   const n = CHUNK, side = n + 1, x0 = cx * n, y0 = cy * n, e = 0.25;
   const position = new Float32Array(side * side * 3), normal = new Float32Array(side * side * 3), color = new Float32Array(side * side * 3);
+  const uv = new Float32Array(side * side * 2);
+  const { x0: west, x1: east, y0: south, y1: north } = HOUSE.yard;
+  const [bx, by] = yardThing('blossom').at, [ax, ay] = yardThing('apple').at;
+  const sand = new THREE.Color('#ebcf92'), shade = new THREE.Color('#629985');
   const tint = new THREE.Color(), colors = Object.fromEntries(Object.entries(GROUND_COLORS).map(([k, v]) => [k, new THREE.Color(v)]));
   for (let j = 0; j < side; j++) {
     for (let i = 0; i < side; i++) {
       const x = x0 + i, y = y0 + j, k = (j * side + i) * 3;
       position.set([x, y, world.height(x, y)], k);
+      uv.set([x / 5, y / 5], (j * side + i) * 2);
       const nx = world.height(x - e, y) - world.height(x + e, y), ny = world.height(x, y - e) - world.height(x, y + e);
       const len = Math.hypot(nx, ny, 2 * e);
       normal.set([nx / len, ny / len, 2 * e / len], k);
       // A faint, fixed unevenness, so the grass is not one flat colour.
-      const wobble = 0.97 + 0.06 * (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 100) / 100;
-      tint.copy(colors[world.ground(x, y)]).multiplyScalar(wobble).toArray(color, k);
+      const wobble = 0.931 + 0.142 * (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 100) / 100;
+      const kind = world.ground(x, y);
+      tint.copy(colors[kind]).multiplyScalar(wobble);
+      if (kind === 'lawn') {
+        // World coordinates keep shade and the worn path continuous across chunk boundaries.
+        const edge = Math.min(x - west, east - x, y - south, north - y);
+        const d = Math.min(Math.hypot(x-bx, y-by), Math.hypot(x-ax, y-ay));
+        tint.lerp(shade, Math.max(0,0.49-edge*0.398,0.72-d*0.292));
+        if (x>=5) tint.lerp(sand,Math.max(0,0.88-Math.abs(y-(x-5)*0.14)));
+      }
+      tint.toArray(color, k);
     }
   }
   const index = [];
@@ -37,6 +51,7 @@ function groundGeometry(world, cx, cy) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geo.setAttribute('pid', new THREE.BufferAttribute(new Float32Array(side * side).fill(GROUND_ID), 1));
   geo.setIndex(index);
@@ -87,19 +102,23 @@ function createSky() {
  */
 export function createLand({ world, materials, parent, changed, fault }) {
   const shown = new Map(), unknown = new Set();
-  let changes = {};
-  let queue = [], frame = 0;
+  let changes = {}, swing;
+  let queue = [], frame = 0, previous;
   const sky = createSky();
   parent.add(sky);
 
   function build(cx, cy) {
     const group = new THREE.Group();
     group.name = 'land';
-    const ground = new THREE.Mesh(groundGeometry(world, cx, cy), materials('toon'));
+    const ground = new THREE.Mesh(groundGeometry(world, cx, cy), materials('meadow'));
     ground.receiveShadow = true;
     group.add(ground);
     const set = createSet(), zone = set.zone('land');
     for (const thing of world.chunk(cx, cy, changes[chunkKey(cx, cy)]).objects) {
+      if (thing.id === 'yard:blossom') {
+        swing = buildSwing(materials);
+        group.add(swing);
+      }
       drawThing(zone, thing, (kind) => {
         if (unknown.has(kind)) return;
         unknown.add(kind);
@@ -112,9 +131,11 @@ export function createLand({ world, materials, parent, changed, fault }) {
   }
   function drop(key) {
     const group = shown.get(key);
+    if (swing?.parent === group) swing = undefined;
     group.traverse(o => o.geometry?.dispose());
     parent.remove(group);
     shown.delete(key);
+    changed();
   }
   function buildNext() {
     const next = queue.shift();
@@ -140,8 +161,11 @@ export function createLand({ world, materials, parent, changed, fault }) {
 
   return {
     sky,
+    get swing() { return swing; },
     /** The sky for a time of day and its weather: { sky: [zenith, horizon], cloud, stars, cover } from state.js. */
-    light(values) {
+    light(values, night) {
+      // Moonlight remains blue outdoors, even when rain desaturates the sky.
+      materials('meadow').color.set('#ffffff').lerp(new THREE.Color('#7096cb'), night);
       const u = sky.material.uniforms;
       u.zenith.value.set(values.sky[0]); u.horizon.value.set(values.sky[1]); u.cloud.value.set(values.cloud); u.stars.value = values.stars; u.cover.value = values.cover ?? 0;
     },
@@ -155,6 +179,8 @@ export function createLand({ world, materials, parent, changed, fault }) {
     },
     /** `now`: build what is missing right away (the first frame should not show the house on nothing). */
     follow(x, y, reach, now = false) {
+      if (!now && previous?.x === x && previous.y === y && previous.reach === reach) return;
+      previous = { x, y, reach };
       const [cx0, cy0] = chunkOf(x - reach, y - reach), [cx1, cy1] = chunkOf(x + reach, y + reach);
       const want = [];
       for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {

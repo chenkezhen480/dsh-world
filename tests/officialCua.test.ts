@@ -292,32 +292,32 @@ test('computer module hot-swaps smoothly between built-in fallback, official CUA
     notice: text => notices.push(text),
   });
 
-  // 1. Start in built-in fallback mode (official CUA off).
+  // 1. Official CUA off on Windows: stays off (no old background mode).
   module.setDesktop(true);
-  assert.equal(module.desktopBackend(), 'builtin');
-  assert.ok(module.tools(agent).some(tool => tool.name === 'desktop'));
-  const revBuiltin = module.revision();
+  assert.equal(module.desktopBackend(), 'off');
+  assert.equal(module.tools(agent).some(tool => tool.name === 'desktop'), false);
+  const revIdle = module.revision();
 
-  // Save a legacy desktop procedure AND a web procedure to verify both are preserved across switches.
-  const save = module.tools(agent).find(tool => tool.name === 'procedure_save')!;
-  await save.execute({ json: JSON.stringify({ name: '点一点', category: 'demo', description: '旧坐标流程', where: 'desktop', params: {}, steps: [{ open: '记事本' }, { click: { x: 10, y: 10 } }] }) } as never, { signal: new AbortController().signal } as never);
-  await save.execute({ json: JSON.stringify({ name: '开网页', category: 'demo', description: '网页流程', params: {}, steps: [{ open: 'https://example.com/' }] }) } as never, { signal: new AbortController().signal } as never);
-
-  // 2. Live switch ON DSH official CUA -> stops built-in driver, removes duplicate desktop tool, keeps procedures & catalog.
+  // 2. Live switch ON DSH official CUA -> exposes official CUA catalog & keeps web/procedure catalog.
   officialState = 'ready';
   module.syncOfficialCua('ready');
-  assert.equal(builtinStops, 1, 'built-in background driver is stopped to prevent dual-driver conflicts');
+  assert.equal(builtinStops, 0, 'Windows never instantiates old background driver');
   assert.equal(module.desktopBackend(), 'official');
-  assert.notEqual(module.revision(), revBuiltin);
+  assert.notEqual(module.revision(), revIdle);
   const officialTools = module.tools(agent);
   assert.equal(officialTools.some(tool => tool.name === 'desktop'), false, 'built-in desktop tool hidden under official CUA');
   assert.ok(officialTools.some(tool => tool.name === 'procedure_run'), 'procedure catalog stays available');
+
+  // Save a legacy desktop procedure AND a web procedure to verify both are preserved across switches.
+  const save = officialTools.find(tool => tool.name === 'procedure_save')!;
+  await save.execute({ json: JSON.stringify({ name: '点一点', category: 'demo', description: '旧坐标流程', where: 'desktop', params: {}, steps: [{ open: '记事本' }, { click: { x: 10, y: 10 } }] }) } as never, { signal: new AbortController().signal } as never);
+  await save.execute({ json: JSON.stringify({ name: '开网页', category: 'demo', description: '网页流程', params: {}, steps: [{ open: 'https://example.com/' }] }) } as never, { signal: new AbortController().signal } as never);
+
   const useText = await officialTools.find(tool => tool.name === 'computer_use')!.execute({} as never, { signal: new AbortController().signal } as never);
   assert.match(String(useText), /cua_run_code（DSH 官方电脑控制/);
   assert.equal(module.status().desktop?.backend, 'official');
   assert.equal(module.status().desktop?.recent[0]?.app, '记事本');
-  assert.equal(notices.length, 1);
-  assert.match(notices[0]!, /官方电脑控制接管/);
+  assert.equal(notices.length, 0);
 
   // Web procedures still run; legacy desktop coordinate procedures stay intact and guide model to cua_run_code.
   const runProc = officialTools.find(tool => tool.name === 'procedure_run')!;
@@ -333,8 +333,8 @@ test('computer module hot-swaps smoothly between built-in fallback, official CUA
   assert.equal(officialReleases, 1, 'official CUA released before foreground takeover');
   assert.equal(fgStarts, 1);
   assert.equal(module.foregroundOn(), true);
-  assert.equal(module.desktopBackend(), 'builtin');
-  assert.equal(module.status().desktop?.running, true, 'foreground mode reports running=true even before lazy background driver starts');
+  assert.equal(module.desktopBackend(), 'foreground');
+  assert.equal(module.status().desktop?.running, true);
   assert.ok(module.tools(agent).some(tool => tool.name === 'desktop'));
 
   assert.equal(await module.setForeground(false), undefined);
@@ -343,15 +343,15 @@ test('computer module hot-swaps smoothly between built-in fallback, official CUA
   assert.equal(module.desktopBackend(), 'official', 'hands back smoothly to official CUA');
   assert.equal(module.tools(agent).some(tool => tool.name === 'desktop'), false);
 
-  // 4. Live switch OFF DSH official CUA -> serialized release barrier completes before built-in desktop driver activates.
+  // 4. Live switch OFF DSH official CUA -> serialized release barrier completes and stays off on Windows (no old background mode).
   officialState = 'off';
   module.syncOfficialCua('off');
   await module.whenSettled();
   assert.equal(officialReleases, 2);
-  assert.equal(module.desktopBackend(), 'builtin');
-  assert.ok(module.tools(agent).some(tool => tool.name === 'desktop'));
-  assert.equal(notices.length, 2);
-  assert.match(notices[1]!, /自动回退到内置电脑控制.*open_tool_group/);
+  assert.equal(module.desktopBackend(), 'off');
+  assert.equal(module.tools(agent).some(tool => tool.name === 'desktop'), false);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]!, /Windows 老后台模式已移除/);
 
   // 5. Turning desktop switch off while official is ready triggers release.
   officialState = 'ready';
@@ -381,8 +381,9 @@ test('desktop works completely independently without browser and falls back clea
     attachments: () => undefined,
     browserEnabled: false,
     browser: { ...fakeBrowser(), stop: () => { browserStops++; } } as never,
-    platform: 'win32',
-    env: {},
+    platform: 'linux',
+    arch: 'x64',
+    env: { XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' },
     desktopDriver: () => { driverCreated++; return { call: async () => ({}), running: () => true, stop() {} }; },
     officialCua: { state: () => officialState, recent: () => [], release: async () => undefined },
   });
@@ -469,16 +470,15 @@ test('official->builtin handoff waits for release barrier, surfaces release erro
   assert.equal(module.status().desktop?.running, true, 'foreground driver running reports desktop.running=true even when lazy background driver is still idle');
   await module.setForeground(false);
 
-  // 3. Official -> built-in fallback holds at 'starting' until release() finishes, and surfaces release failure in faults.
+  // 3. Official -> off holds at 'starting' until release() finishes, and surfaces release failure in faults.
   gate = deferred<string | undefined>();
   officialState = 'off';
   module.syncOfficialCua('off');
-  assert.equal(module.desktopBackend(), 'starting', 'built-in desktop waits behind release barrier');
+  assert.equal(module.desktopBackend(), 'starting', 'transition waits behind release barrier');
   assert.equal(module.tools(agent).some(tool => tool.name === 'desktop'), false);
   gate.resolve('释放官方电脑控制状态失败：boom');
   await module.whenSettled();
-  assert.equal(module.desktopBackend(), 'builtin');
-  assert.ok(module.tools(agent).some(tool => tool.name === 'desktop'));
+  assert.equal(module.desktopBackend(), 'off');
   assert.ok(faults.list().some(f => f.includes('释放官方电脑控制状态失败：boom')));
 
   // 4. Rapid toggling official on/off 5 cycles ends in a clean single-backend state.
@@ -491,7 +491,7 @@ test('official->builtin handoff waits for release barrier, surfaces release erro
     gate.resolve(undefined);
   }
   await module.whenSettled();
-  assert.equal(module.desktopBackend(), 'builtin');
+  assert.equal(module.desktopBackend(), 'off');
   assert.deepEqual(faults.list(), []);
 });
 
@@ -687,7 +687,9 @@ test('browser can be turned off and back on repeatedly while desktop stays activ
     archived: () => true,
     attachments: () => undefined,
     browser: makeRealBrowser,
-    platform: 'win32',
+    platform: 'linux',
+    arch: 'x64',
+    env: { XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland' },
     desktopDriver: () => ({ call: async () => ({}), running: () => true, stop() {} }),
   });
   const catalog = createToolCatalog(ctx);
@@ -827,8 +829,8 @@ test('back-to-back official CUA releases keep barrier held until LAST release se
   assert.equal(module.tools(dynamicAgent).some(tool => tool.name === 'desktop'), false);
   releaseGates[1]!.resolve(undefined);
   await module.whenSettled();
-  assert.equal(module.desktopBackend(), 'builtin', 'builtin desktop activates only after LAST queued release settles');
-  assert.ok(module.tools(dynamicAgent).some(tool => tool.name === 'desktop'));
+  assert.equal(module.desktopBackend(), 'off', 'Windows stays off after LAST queued release settles (no old background mode)');
+  assert.equal(module.tools(dynamicAgent).some(tool => tool.name === 'desktop'), false);
 
   // P1-C #1: Original UAC / foreground start error MUST NOT be overwritten with "前台模式已经取消" under official ready.
   officialState = 'ready';
@@ -1139,7 +1141,7 @@ test('console UI renders official CUA enhancement, KDE focus mode, atomic foregr
 
   const official = text(renderDesktopNode({ available: true, enabled: true, running: true, official: 'ready', backend: 'official' }));
   assert.match(official, /我用电脑 · 官方电脑使用（增强）关闭官方前台/);
-  assert.match(official, /关闭官方「电脑使用」后会自动回退到内置模式/);
+  assert.match(official, /当前由 DSH 官方「电脑使用」接管/);
 
   const linuxKdeNode = renderDesktopNode({ available: true, enabled: true, running: true, backend: 'builtin', foregroundAvailable: false });
   const linuxKde = text(linuxKdeNode);

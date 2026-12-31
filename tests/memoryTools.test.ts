@@ -30,7 +30,7 @@ async function* call(name: string, args: object, id = `${name}-call`): AsyncIter
 }
 const lastToolResult = (request: GenerateOptions) => request.messages.filter(message => message.role === 'tool').at(-1)?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') ?? '';
 
-async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; autoRecall?: boolean; autoRecallEnabled?: () => boolean; wiki?: boolean } = {}) {
+async function setup(t: test.TestContext, script: (request: GenerateOptions, index: number) => AsyncIterable<StreamChunk>, options: { inWorkspace?: (id: string) => boolean; memory?: (real: MemoryService) => MemoryService; partnerAccounts?: ReadonlySet<string>; memoryEnabled?: () => boolean; autoRecall?: boolean; autoRecallEnabled?: () => boolean; wiki?: boolean } = {}) {
   const requests: GenerateOptions[] = [];
   const { ctx, root, cleanup, errors } = await hostFixture(t, request => { requests.push(request); return script(request, requests.length - 1); });
   const store = createArchiveStore({ ...config, root });
@@ -39,7 +39,7 @@ async function setup(t: test.TestContext, script: (request: GenerateOptions, ind
   if (options.wiki) await mkdir(wikiDir, { recursive: true });
   const real = createMemory({ store: store.memory, timeZone: config.timeZone, sources: { diaryDir: join(room, '日记'), ...(options.wiki ? { wikiDir } : {}) }, visible: () => true });
   const service = options.memory?.(real) ?? real;
-  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, channels: WORLD_CHANNEL_REGISTRY, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
+  const world = createWorldRuntime(ctx, config, store, { prompt: { names }, channels: WORLD_CHANNEL_REGISTRY, isHome: () => false, ...(options.inWorkspace ? { inWorkspace: options.inWorkspace } : {}), memory: service, ...(options.memoryEnabled ? { memoryEnabled: options.memoryEnabled } : {}), ...(options.autoRecall ? { recallTriggers: createRecallTriggers(join(root, 'memory-triggers.json')), ...(options.autoRecallEnabled ? { autoRecallEnabled: options.autoRecallEnabled } : {}) } : {}), ...(options.partnerAccounts ? { partnerAccounts: () => options.partnerAccounts! } : {}) });
   await world.start(); cleanup.push(() => world.stop().finally(() => store.close()));
   return { ctx, store, world, requests, errors, room, memory: real };
 }
@@ -412,6 +412,43 @@ test('autoRecall can be turned off per world at runtime without restarting (#170
   enabled = true;
   agent.followup(user('潮汐那本书叫啥')); await agent.whenIdle();
   assert.equal(searches.length, 1, 're-enabling autoRecall takes effect on the next turn');
+  assert.equal(s.errors.length, 0);
+});
+
+test('memoryEnabled master switch disables tools, history blocks, auto-recall and archiving at runtime and restores them cleanly', async t => {
+  let enabled = false;
+  const searches: unknown[] = [];
+  const s = await setup(t, () => textResponse('好'), {
+    autoRecall: true,
+    memoryEnabled: () => enabled,
+    memory: real => ({ ...real, find: (input, except) => { searches.push(input); return real.find(input, except); } }),
+  });
+  await s.store.commitRecords([
+    record('old-1', { role: 'user', speakerName: '老周', occurredAt: '2026-11-26T12:00:00Z', content: '潮汐是以前聊过的词', sourceSessionId: 'earlier', turnId: 'earlier:1' }),
+    record('old-2', { role: 'assistant', occurredAt: '2026-11-26T12:00:05Z', content: '我记得潮汐', sourceSessionId: 'earlier', turnId: 'earlier:1' }),
+  ]);
+  const agent = await create(s.ctx, 'mem-master');
+  agent.followup(user('潮汐纯聊天测试')); await agent.whenIdle();
+  assert.deepEqual(memoryToolNames(s.requests[0]!), [], 'memory tools stay hidden while memory is off');
+  assert.ok(!s.requests[0]!.messages.some(m => m.source?.kind === 'dsh-world-history'), 'history block is not injected while memory is off');
+  assert.equal(searches.length, 0, 'autoRecall does not run while memory is off');
+  assert.equal(s.store.stats().records, 2, 'pure-chat turn is not archived while memory is off');
+  const latestSystemOf = (request: GenerateOptions) => request.messages.filter(m => m.role === 'system').at(-1)?.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n') ?? '';
+  assert.doesNotMatch(latestSystemOf(s.requests[0]!), /## 我的记忆|\{\{|\}\}/);
+
+  enabled = true;
+  s.world.syncMemoryEnabled();
+  agent.followup(user('现在开记忆了')); await agent.whenIdle();
+  assert.deepEqual(memoryToolNames(s.requests[1]!), ['memory_find', 'memory_image', 'memory_read', 'memory_trigger_add']);
+  assert.ok(s.requests[1]!.messages.some(m => m.source?.kind === 'dsh-world-history'), 'history block reloads when memory turns back on');
+  assert.match(latestSystemOf(s.requests[1]!), /## 我的记忆/);
+
+  enabled = false;
+  s.world.syncMemoryEnabled();
+  agent.followup(user('又关掉了')); await agent.whenIdle();
+  assert.deepEqual(memoryToolNames(s.requests[2]!), [], 'memory tools are detached again');
+  assert.ok(!s.requests[2]!.messages.some(m => m.source?.kind === 'dsh-world-history'), 'existing history block is retired when memory turns off');
+  assert.doesNotMatch(latestSystemOf(s.requests[2]!), /## 我的记忆|\{\{|\}\}/);
   assert.equal(s.errors.length, 0);
 });
 

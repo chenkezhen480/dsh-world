@@ -83,8 +83,8 @@ jobs:
           rm -rf package-lock.json node_modules
           npm install --ignore-scripts --no-audit --no-fund
 
-      - name: Build core workspace
-        run: npm run build:core
+      - name: Build workspaces and plugin
+        run: npm run build
 
       - name: Typecheck
         run: npm run typecheck

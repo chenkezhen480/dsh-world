@@ -207,7 +207,15 @@ function observationMatchLines(content: string, terms: readonly string[]): Memor
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (i === 0 || terms.some(term => line.includes(term))) {
-      hits.push({ line: i + 1, text: line.length > OBS_MATCH_LINE_CHARS ? excerptOf(line, Math.max(0, terms.map(term => line.indexOf(term)).find(at => at >= 0) ?? 0)) : line });
+      const chars = Array.from(line);
+      if (chars.length <= OBS_MATCH_LINE_CHARS) {
+        hits.push({ line: i + 1, text: line });
+      } else {
+        const matchAt = terms.map(term => line.indexOf(term)).find(at => at >= 0) ?? 0;
+        const lead = Array.from(line.slice(0, matchAt)).length;
+        const start = Math.max(0, Math.min(chars.length - OBS_MATCH_LINE_CHARS, lead - 80));
+        hits.push({ line: i + 1, text: chars.slice(start, start + OBS_MATCH_LINE_CHARS).join('') });
+      }
     }
   }
   return hits;
@@ -374,7 +382,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
   ): Promise<MemoryPage<Item>> {
     const started = performance.now();
     const params = { ...normalizeFind(input, timeZone), ...(exceptTurnId ? { exceptTurnId } : {}) };
-    const [all, obs] = await Promise.all([docs(), loadObs()]);
+    const wantsWikiOrObs = !params.kinds || params.kinds.includes('wiki') || Boolean(params.linkedTo);
+    const [all, obs] = await Promise.all([docs(), wantsWikiOrObs ? loadObs() : Promise.resolve({ items: [] as StoredObservation[], stat: 'none' })]);
     const sessions = sessionsInScope();
     if (params.linkedTo) {
       const session = store.refSession(params.linkedTo);
@@ -476,7 +485,8 @@ export function createMemory(deps: MemoryDeps): MemoryService {
       if (found.origin?.sessionId && !canSee(found.origin.sessionId)) throw new MemoryError('scopeChanged', '读取期间可读范围变了，请重新读取');
     } else if (decoded.sourceId.startsWith('obs:')) {
       const obs = await loadObs();
-      const doc = obs.items.map(obsDocOf).find(candidate => candidate.sourceId === decoded.sourceId);
+      const matched = obs.items.find(item => `obs:${item.id}` === decoded.sourceId);
+      const doc = matched ? obsDocOf(matched) : undefined;
       if (!doc) throw new MemoryError('notFound', '这条引用对应的观测记录不存在');
       if (doc.ref !== ref) throw new MemoryError('sourceChanged', '这条观测在引用之后被改过，请重新用 memory_find 查找（sourceChanged）');
       found = fileFound(doc);

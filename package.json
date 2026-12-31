@@ -1,6 +1,6 @@
 {
   "name": "dsh-world",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "description": "Cross-session memory, persona and life routines for DSH, with a world console, tool-free compaction, native QQ and Windows WeChat messaging, group history and quoted replies",
   "license": "MIT",
   "publishConfig": {
@@ -34,6 +34,7 @@
     "client/index.js",
     "src/ecosystem/wechat/windows",
     "src/senses/listen_song/python",
+    "src/senses/voice/python",
     "src/ecosystem/README.md",
     "src/ecosystem/telegram/README.md",
     "src/ecosystem/computer/README.md",
@@ -91,18 +92,19 @@
         "0.3.0-rc.3": "compatible",
         "0.3.0-rc.4": "compatible",
         "0.3.0-rc.5": "compatible",
-        "0.4.0-rc.1": "compatible"
+        "0.4.0-rc.1": "compatible",
+        "0.4.0-rc.2": "compatible"
       }
     }
   },
   "dependencies": {
     "date-holidays": "^3.40.0",
-    "dsh-world-core": "0.9.9",
+    "dsh-world-core": "0.9.10",
     "js-yaml": "5.5.0",
     "ws": "^8.18.0"
   },
   "peerDependencies": {
-    "dsh-world-room": "^0.1.0",
+    "dsh-world-room": "^0.2.0",
     "@deepseek-ai/dsh-plugin-manager": ">=0.2.1-rc.3 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0",
     "@deepseek-ai/dsh-atomic-write": ">=0.2.1-rc.3 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0",
     "@deepseek-ai/cordis": "~4.0.5 || ~4.1.0 || ~4.2.0 || ~4.3.0",

@@ -372,18 +372,26 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     if (process.platform === 'win32') await verifyPackageLinks(linksBefore, profile, join(backup, 'profile'));
     log('Backed up the profile');
     const protectedFiles = new Map();
-    protectedFiles.set(profile, await fingerprint(profile, ['node_modules', 'package.json', 'pnpm-lock.yaml']));
     const worldsRoot = join(home, 'worlds');
+    const sessionsRoot = join(home, 'sessions');
+    // pnpm deduplicates or removes nested peer dependencies (e.g. schemastery) inside other plugins during `pnpm add`;
+    // only a protected plugin's own files must stay identical.
+    const protectedExcluded = root => (
+      root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml']
+        : root === worldsRoot ? isSkippedWorldData
+          : root === sessionsRoot ? []
+            : ['node_modules']
+    );
+    protectedFiles.set(profile, await fingerprint(profile, protectedExcluded(profile)));
     for (const name of ['worlds', 'sessions']) {
       const root = join(home, name);
-      const excluded = root === worldsRoot ? isSkippedWorldData : [];
-      protectedFiles.set(root, await fingerprint(root, excluded));
+      protectedFiles.set(root, await fingerprint(root, protectedExcluded(root)));
       if (await exists(root)) { await copyDirectory(root, join(backup, name), root === worldsRoot ? isSkippedWorldData : undefined); log(`Backed up ${name}`); }
     }
     for (const name of Object.keys(original.dependencies ?? {}).filter(name => name !== 'dsh-world' && name !== 'dsh-world-core')) {
       if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`Invalid dependency name: ${name}`);
       const root = join(profile, 'node_modules', name);
-      if (await exists(root)) protectedFiles.set(root, await fingerprint(root));
+      if (await exists(root)) protectedFiles.set(root, await fingerprint(root, protectedExcluded(root)));
     }
     const packages = join(backup, 'packages');
     await mkdir(packages);
@@ -436,8 +444,7 @@ export async function updateWorld({ profile: profilePath, archive: archivePath, 
     if (typeof specifier !== 'string' || !specifier.startsWith('file:') || resolve(profile, specifier.slice(5)) !== savedArchive) throw new Error('Installed package is not bound to the preserved archive');
     if (!isDeepStrictEqual(updated, expected)) throw new Error('Other profile configuration or dependency registrations changed');
     for (const [root, before] of protectedFiles) {
-      const excluded = root === profile ? ['node_modules', 'package.json', 'pnpm-lock.yaml'] : root === worldsRoot ? isSkippedWorldData : [];
-      const after = await fingerprint(root, excluded);
+      const after = await fingerprint(root, protectedExcluded(root));
       if (!isDeepStrictEqual(before, after)) throw new Error(`Protected configuration or world files changed: ${root}`);
     }
     const result = { version: installed.version, profile, backup, archive: savedArchive, archiveSha256 };

@@ -144,7 +144,7 @@ test('stopping cannot dispatch a swipe queued before or during its focus check',
 
 test('Windows input visits short waypoints, releases on stop and types only into the activated target', { skip: process.platform !== 'win32' }, () => {
   const helper = readFileSync(new URL('../src/ecosystem/computer/desktop/win32.ps1', import.meta.url), 'utf8');
-  const travel = helper.slice(helper.indexOf('  const int StrokeStepMs'), helper.indexOf('  public static void Stroke('));
+  const travel = helper.slice(helper.indexOf('  const int StrokeStepMs'), helper.indexOf('  /** A minimized window back'));
   const input = helper.slice(helper.indexOf('  static readonly ManualResetEventSlim inputStopped'), helper.indexOf('  public static void RealScroll'));
   assert.ok(travel.includes('static void TravelStroke') && input.includes('static void RealStroke') && input.includes('static void RealType'));
   // Compile the native input logic with stubs for the mouse, keyboard and display.
@@ -246,22 +246,24 @@ test('the module turns foreground mode on only once the administrator helper is 
   const description = () => module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')?.description ?? '';
   assert.equal(await module.setForeground(true), '先打开「我用电脑」');
   module.setDesktop(true);
-  const background = module.revision();
-  assert.equal(description(), 'Inspect the current window screenshot and interact by pixel coordinates. Always inspect the screen before acting.');
+  const idle = module.revision();
+  assert.equal(description(), '', 'Windows has no old background desktop tool when official CUA is off');
   assert.equal(await module.setForeground(true), '前台模式没有打开：伙伴没有同意管理员权限');
   assert.equal(module.foregroundOn(), false);
   refuse = undefined;
   assert.equal(await module.setForeground(true), undefined);
   assert.equal(module.foregroundOn(), true);
-  assert.notEqual(module.revision(), background, 'her tools are registered again');
+  assert.equal(module.desktopBackend(), 'foreground');
+  assert.notEqual(module.revision(), idle, 'her tools are registered again');
   assert.equal(description(), 'Inspect the full screen and control the real mouse and keyboard; double-pressing Esc or clicking Stop halts access. Always inspect the screen before acting.');
   const catalog = () => Promise.resolve(module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'computer_use')!.execute({} as never, {} as never)) as Promise<string>;
   assert.match(await catalog(), /^现在能用：page_\*（你自己的浏览器）、desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）、procedure_\*/);
   await module.setForeground(false);
-  assert.match(await catalog(), /desktop（伙伴的电脑，后台模式：一个窗口，不动伙伴的鼠标）/);
+  assert.equal(module.desktopBackend(), 'off', 'stopping foreground without official CUA does not resurrect old background mode');
+  assert.match(await catalog(), /暂无可用电脑能力|page_\*/);
   await module.setForeground(true);
   await module.setForeground(false);
-  assert.deepEqual([module.foregroundOn(), stoppedForeground, module.revision()], [false, 3, background], 'off ends the administrator helper');
+  assert.deepEqual([module.foregroundOn(), stoppedForeground], [false, 3], 'off ends the administrator helper');
   await module.setForeground(true);
   module.setDesktop(false);
   assert.deepEqual([module.foregroundOn(), stoppedForeground], [false, 4], 'turning her use of the computer off ends foreground mode too');

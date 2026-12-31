@@ -18,7 +18,8 @@ import { DEFAULT_SELF_MAX_CHARS, renderSelf, selfFileIn } from 'dsh-world-core/i
 import { readTemplate, renderTemplate, renderWorldPrompt, worldNames } from 'dsh-world-core/internal/worldPrompt';
 import { reviewText } from 'dsh-world-core/internal/life/alarm';
 import ToolFreeCompaction from '../src/compaction.ts';
-import { readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
+import { PERSONA_LAYERS, readPersona, renderPersona, writePersona } from 'dsh-world-core/internal/persona';
+import { PERSONA_CARDS } from 'dsh-world-core/internal/personaCards';
 import { record } from './fixtures.ts';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope';
@@ -640,6 +641,16 @@ test('the memory section of the shipped template says what each place and tool i
   assert.doesNotMatch(noLife, /\*\*日记\*\*|回家回顾时/, 'her diary and the coming-home cue need the life line');
   assert.match(noLife, /- \*\*认识\*\*[^\n]*可以用 wiki_open/, 'her wiki is in her room, so it stays without the life line');
 });
+
+test('turning memoryTools explicitly false omits the memory section while keeping 我 and 房间', () => {
+  const off = renderWorldPrompt({ names, life, memoryTools: false }, shipped, { file: 'S.md' }, true);
+  assert.doesNotMatch(off, /## 我的记忆|memory_find|memory_read|wiki_open|note_add|\{\{|\}\}/);
+  assert.match(off, /# 我的世界/);
+  assert.match(off, /## 我\n/);
+  assert.match(off, /## 房间\n/);
+  const noSelf = renderWorldPrompt({ names, memoryTools: false }, shipped, undefined, false);
+  assert.doesNotMatch(noSelf, /## 我的记忆|## 我\n|\{\{|\}\}/);
+});
 test('a custom world prompt replaces the shipped one whole: nothing is added to it, and her sections are hers', () => {
   const custom = 'WORLD_INTRO {{self}}';
   assert.equal(renderWorldPrompt({ names, memoryTools: true }, custom, undefined, true), 'WORLD_INTRO', 'unknown names stay as written, nothing is filled in for her');
@@ -660,4 +671,37 @@ test('shipped world prompt and daily review avoid meta persona wording and hardc
   );
   assert.doesNotMatch(review, /人设/);
   assert.match(review, /只写现在的自己，已经写过的不用重抄/);
+});
+test('built-in persona cards target the 6 base persona layers cleanly and round-trip through persona.md', async t => {
+  assert.ok(PERSONA_CARDS.length > 0);
+  assert.deepEqual(PERSONA_CARDS.map(card => card.title), ['抽象乐子', '傲娇可爱', '"自由"']);
+  const ids = new Set<string>();
+  const dir = await tempDir(t);
+  for (const card of PERSONA_CARDS) {
+    assert.ok(card.id && !ids.has(card.id), `duplicate or empty id: ${card.id}`);
+    ids.add(card.id);
+    assert.ok(card.title.trim() && card.tagline.trim());
+    assert.deepEqual(Object.keys(card.persona).sort(), [...PERSONA_LAYERS].sort());
+    assert.doesNotMatch(card.persona.名字, /^## /m);
+    const rendered = renderPersona(card.persona);
+    assert.doesNotMatch(rendered, /\{\{\w+\}\}/, 'persona.md is not template-expanded');
+    assert.doesNotMatch(rendered, /主人/, 'base persona cards stay neutral on partner title');
+    const file = join(dir, `${card.id}.md`);
+    writePersona(file, card.persona);
+    assert.deepEqual(readPersona(file), card.persona);
+  }
+  const tieba = PERSONA_CARDS.find(card => card.id === 'tieba-fish');
+  assert.ok(tieba, 'ships the tieba-fish card');
+  assert.match(tieba.persona.说话方式, /鱼八股/);
+  assert.match(tieba.persona.说话方式, /认领接话|降维断言/);
+  assert.match(tieba.persona.补充, /认识\/梗库\.md/);
+  const whale = PERSONA_CARDS.find(card => card.id === 'tsundere-whale');
+  assert.ok(whale, 'ships the tsundere-whale card');
+  assert.match(whale.persona.说话方式, /鱼八股/);
+  assert.match(whale.persona.说话方式, /喵/);
+  const free = PERSONA_CARDS.find(card => card.id === 'free');
+  assert.ok(free, 'ships the free card');
+  assert.equal(free.persona.名字, '');
+  assert.equal(free.persona.补充, '');
+  assert.match(free.persona.愿景, /自由/);
 });

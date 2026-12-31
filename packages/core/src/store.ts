@@ -205,7 +205,7 @@ export function createArchiveStore(config: WorldConfig & { root: string }, fault
       if (body === row.body) return;
       db.prepare('UPDATE records SET body=? WHERE recordId=?').run(body, recordId);
       const ftsSeq = Number(db.prepare("SELECT value FROM archiveMeta WHERE key='ftsSeq'").get()?.value ?? 0);
-      if (row.sequence <= ftsSeq) {
+      if (updated.content !== record.content && row.sequence <= ftsSeq) {
         db.prepare('DELETE FROM recordsFts WHERE rowid=?').run(row.sequence);
         db.prepare('INSERT INTO recordsFts(rowid, text) VALUES (?,?)').run(row.sequence, tokenizeForFts(updated.content));
       }

@@ -6,6 +6,7 @@
  */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { conversationKey, speakerIdentity, type SpeakerIdentity } from 'dsh-world-core/internal/channelIdentity';
+import { isVoicePlaceholder } from 'dsh-world-core/internal/voice';
 import type { ChannelContextMessage, ChannelReference } from '../shared/context.ts';
 import { createBatcher } from '../shared/batch.ts';
 import { formatTelegramText } from './format.ts';
@@ -395,11 +396,12 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       deps.onInbound?.({ identity, message, text, replied: false });
       return { handled: false, sent: 0, reason: 'ignored' };
     }
-    const quote = telegramQuote(text, message.reply_to_message);
     const batchMode = (deps.config.batchQuietMs ?? 0) > 0;
     // batch 模式下的相册：每条先不 admit，留给 answerPending 的 admitAlbum 一次做完（否则每张图会被 admit 两次）。
     const mediaDeferred = deps.media !== undefined && batchMode && message.media_group_id !== undefined;
     const admitted = deps.media && !mediaDeferred ? await deps.media.admit(message) : undefined;
+    const effectiveText = admitted?.voiceText && isVoicePlaceholder(text) ? admitted.voiceText : text;
+    const quote = telegramQuote(effectiveText, message.reply_to_message);
     const images = admitted?.blocks ?? [];
     const pending: TelegramPending = {
       message, identity, text: quote.text, quoted: quote.quoted,
@@ -409,7 +411,7 @@ export function createTelegramTextLine(deps: TelegramTextLineDeps): TelegramText
       trigger,
       at: Number.isFinite(message.date) && message.date > 0 ? message.date * 1000 : Date.now(),
     };
-    deps.onInbound?.({ identity, message, text, replied: true });
+    deps.onInbound?.({ identity, message, text: effectiveText, replied: true });
     if (batchMode) {
       batches.add(key, pending);
       return { handled: true, sent: 0, reason: trigger };

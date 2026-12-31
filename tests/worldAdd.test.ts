@@ -9,7 +9,7 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { load } from 'js-yaml';
-import { addWorldEntry } from 'dsh-world-core/internal/worldAdd';
+import { addWorldEntry, removeWorldEntry } from 'dsh-world-core/internal/worldAdd';
 import { worldListRoute } from 'dsh-world-core/internal/worldRoutes';
 
 const PATCH = `# my patch layer\n- id: ui-chat\n  name: "@deepseek-ai/dsh-client-ui-chat"\n  config:\n    transcriptView: standard\n\n# dsh-world: 鲸鲸\n- id: dsh-world\n  name: dsh-world\n  config:\n    worldId: jingjing\n    companionName: 鲸鲸\n`;
@@ -140,4 +140,50 @@ test('the world list remembers the last selected world across openings and drops
   assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['alpha', 'beta'], nextOffset: null, defaultWorldId: 'beta' });
   saved = 'removed';
   assert.deepEqual((await ask(route, 'GET', {})).body, { worldIds: ['alpha', 'beta'], nextOffset: null }, 'stale saved world falls back on client');
+});
+
+test('removeWorldEntry deletes only the targeted insert block and keeps comments, siblings, and line endings', t => {
+  const file = patchFile(t, PATCH);
+  addWorldEntry(file, 'tata', '塔塔');
+  const withComment = `${readFileSync(file, 'utf8')}\n# 保留这条注释\n${ROW('third')}`;
+  writeFileSync(file, withComment);
+  removeWorldEntry(file, 'tata');
+  assert.equal(readFileSync(file, 'utf8'), `${PATCH}\n# 保留这条注释\n${ROW('third')}`);
+  removeWorldEntry(file, 'third');
+  assert.equal(readFileSync(file, 'utf8'), `${PATCH}\n# 保留这条注释\n`);
+  writeFileSync(file, PATCH);
+
+  // Hand-merged primary row and non-insert blocks are refused instead of guessed away.
+  assert.throws(() => removeWorldEntry(file, 'jingjing'), /没有找到可从控制台移除/);
+  assert.equal(readFileSync(file, 'utf8'), PATCH);
+
+  // Multi-item insert block is also left untouched.
+  const multi = `${PATCH}\n- insert:\n    - id: dsh-world-a\n      name: dsh-world\n      config:\n        worldId: a\n    - id: dsh-world-b\n      name: dsh-world\n      config:\n        worldId: b\n`;
+  const multiFile = patchFile(t, multi);
+  assert.throws(() => removeWorldEntry(multiFile, 'a'), /没有找到可从控制台移除/);
+  assert.equal(readFileSync(multiFile, 'utf8'), multi);
+
+  // CRLF line endings stay intact.
+  const crlf = patchFile(t, PATCH.replace(/\n/g, '\r\n'));
+  addWorldEntry(crlf, 'tata', '');
+  writeFileSync(crlf, readFileSync(crlf, 'utf8').replace(/\r?\n/g, '\r\n'));
+  removeWorldEntry(crlf, 'tata');
+  assert.equal(readFileSync(crlf, 'utf8'), PATCH.replace(/\n/g, '\r\n'));
+});
+
+test('the world endpoint removes a world only via protected local DELETE and reports restartRequired', async () => {
+  const removed: string[] = [];
+  const route = worldListRoute(
+    new Map([['alpha', []], ['beta', []]]),
+    undefined,
+    undefined,
+    async id => { if (id === 'alpha') throw new Error('请先停止「alpha」再移除'); removed.push(id); },
+  );
+  assert.equal((await ask(route, 'DELETE', { 'content-type': 'application/json' }, { worldId: 'beta' })).status, 400, 'requires write header');
+  assert.equal((await ask(route, 'DELETE', { ...WRITE, 'sec-fetch-site': 'cross-site' }, { worldId: 'beta' })).status, 403);
+  assert.equal((await ask(route, 'DELETE', WRITE, { worldId: 'missing' })).status, 404);
+  assert.deepEqual(await ask(route, 'DELETE', WRITE, { worldId: 'alpha' }), { status: 409, body: { error: '请先停止「alpha」再移除' } });
+  assert.deepEqual(await ask(route, 'DELETE', WRITE, { worldId: ' beta ' }), { status: 200, body: { ok: true, worldId: 'beta', restartRequired: true, dataPreserved: true } });
+  assert.deepEqual(removed, ['beta']);
+  assert.equal((await ask(worldListRoute(new Map([['alpha', []]])), 'DELETE', WRITE, { worldId: 'alpha' })).status, 405);
 });

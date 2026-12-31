@@ -10,7 +10,7 @@ import { createComputerModule, moduleLimits } from '../src/ecosystem/computer/in
 test('the module offers her tools, keeps its tool list as she learns, and reports its state', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'computer-module-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: 'msedge.exe' }), stop() {} };
-  const module = createComputerModule({ worldDir, worldId: 'w', faults: new Faults(), store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform: 'win32', desktopDriver: () => ({ call: async () => { throw new Error('desktop is not used'); }, running: () => false, stop() {} }) });
+  const module = createComputerModule({ worldDir, worldId: 'w', faults: new Faults(), store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform: 'win32', officialCua: { state: () => 'ready', recent: () => [], release: async () => undefined } });
   const agent = { id: 'home-1' } as unknown as Agent;
   assert.ok(module.tools(agent).some(tool => tool.name === 'computer_use'));
   assert.ok(!module.tools(agent).some(tool => tool.name.startsWith('procedure_')));
@@ -60,10 +60,10 @@ test('what this machine cannot run is said once, for the console row and its ref
   });
   assert.deepEqual(moduleLimits('darwin', () => 'chrome', { officialCua: 'ready', env: emptyEnv }), {});
   assert.deepEqual(moduleLimits('linux', () => 'chrome', { env: kdeEnv }), {});
-  assert.match(moduleLimits('linux', () => 'chrome', { env: emptyEnv }).desktop ?? '', /Windows 和 Linux \(KDE Wayland\)/);
+  assert.match(moduleLimits('linux', () => 'chrome', { env: emptyEnv }).desktop ?? '', /Windows 前台模式和 Linux \(KDE Wayland\)/);
 });
 
-test('her desktop switch adds and removes the desktop tool; on an unsupported system without official CUA it is a fault, not a tool', async t => {
+test('Linux KDE focus mode adds and removes the desktop tool; Windows without official CUA stays off until foreground; unsupported system records a fault', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'computer-module-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: null }), stop() {} };
   let stopped = 0;
@@ -71,21 +71,30 @@ test('her desktop switch adds and removes the desktop tool; on an unsupported sy
   const faults = new Faults();
   const make = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}) => createComputerModule({ worldDir, worldId: 'w', faults, store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform, env, desktopDriver: () => driver });
   const agent = { id: 'home-1' } as unknown as Agent;
-  const module = make('win32');
-  const before = module.revision();
-  assert.equal(module.tools(agent).some(tool => tool.name === 'desktop'), false, 'off by default');
-  module.setDesktop(true);
-  assert.notEqual(module.revision(), before, 'the tool list changes, so the registry re-registers');
-  assert.equal(module.tools(agent).filter(tool => tool.name === 'desktop').length, 1);
-  assert.deepEqual(module.status().desktop, { running: false, foreground: false, recent: [] });
-  module.setDesktop(false);
+
+  const win = make('win32');
+  win.setDesktop(true);
+  assert.equal(win.desktopBackend(), 'off', 'Windows has no old background fallback when official CUA is off');
+  assert.equal(win.tools(agent).some(tool => tool.name === 'desktop'), false);
+  win.setDesktop(false);
+  win.stop();
+
+  const kde = make('linux', { XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland' });
+  const before = kde.revision();
+  assert.equal(kde.tools(agent).some(tool => tool.name === 'desktop'), false, 'off by default');
+  kde.setDesktop(true);
+  assert.notEqual(kde.revision(), before, 'the tool list changes, so the registry re-registers');
+  assert.equal(kde.tools(agent).filter(tool => tool.name === 'desktop').length, 1);
+  assert.deepEqual(kde.status().desktop, { running: false, foreground: false, recent: [] });
+  kde.setDesktop(false);
   assert.equal(stopped, 1);
-  assert.equal(module.revision(), before);
-  assert.equal(module.status().desktop, null);
+  assert.equal(kde.revision(), before);
+  assert.equal(kde.status().desktop, null);
+
   const elsewhere = make('linux', {});
   elsewhere.setDesktop(true);
   assert.equal(elsewhere.tools(agent).some(tool => tool.name === 'desktop'), false);
-  assert.match(faults.list().join('\n'), /Windows 和 Linux \(KDE Wayland\)/);
+  assert.match(faults.list().join('\n'), /Windows 前台模式和 Linux \(KDE Wayland\)/);
   elsewhere.stop();
   assert.deepEqual(faults.list(), []);
 });

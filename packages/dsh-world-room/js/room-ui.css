@@ -1,0 +1,836 @@
+/* ============================================================================================
+   她的小屋 · 手账风左侧控制栏 / 圆角矩形按钮总覆盖
+   文件：agents/hotspots/room-ui.css（assemble 后注入为 ./js/room-ui.css）
+   范围：
+     A. 不收 DOM：header（#day + 小屋手记/全屏/手账/画册）、nav、#orbit、#garden-tools、#home
+        全部收进左侧一列；右侧留给 canvas。
+     B. 顶部/左栏、面板（#shelf-layer / #weather-forecast / #archive-quick）里的
+        button / summary / select / 搜索输入统一为 10–12px 轻度圆角 + 奶粉纸白/玫红手账配色。
+   不改：canvas、灯箱大图（.rs-lb-frame / .rs-lb-img）、卡片内容（.ov-card、.toc-item、.aq-item 只动圆角/悬浮色）、
+         #fault 警示条、3D 场景气泡（.bubble / #crop-tag / #where 是场景定位，不是按钮）。
+   说明：只对「按钮类」半径与面板配色用 !important，抵消页面自带 CSS 与运行时注入样式。
+   ============================================================================================ */
+
+:root {
+  --ru-paper: #fffaf7;
+  --ru-paper-2: #fff3ee;
+  --ru-hover: #fbe7e3;
+  --ru-rose: #a93a5b;
+  --ru-rose-deep: #8c304d;
+  --ru-rose-soft: #d9a4ad;
+  --ru-line: #ecd7d1;
+  --ru-ink: #5b3a43;
+  --ru-ink-soft: #7c5a63;
+  --ru-shadow: 0 8px 22px rgba(108, 50, 68, .16), 0 2px 0 rgba(117, 58, 74, .06);
+
+  --ru-col-w: 176px;
+  --ru-bottom: max(var(--edge), env(safe-area-inset-bottom, 0px));
+  --ru-gap: 6px;
+  --ru-mid: 10px;
+  --ru-day-h: 56px;
+  --ru-btn-h: 38px;
+  --ru-orbit-h: 44px;
+  --ru-tools-h: 84px;
+  --ru-nav-h: 218px;
+}
+
+/* ============================================================================================
+   1) 左侧栏容器（只匹配 body 的直属子元素，绝不污染 #shelf-layer 里同名的 header / nav）
+   ============================================================================================ */
+
+body > header {
+  position: fixed !important;
+  top: var(--edge) !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: var(--ru-col-w) !important;
+  max-width: calc(100vw - var(--edge) * 2) !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: var(--ru-gap) !important;
+  pointer-events: none !important;
+  z-index: 30 !important;
+}
+body > header:not([hidden]) { display: flex !important; }
+body > header > * { pointer-events: auto !important; }
+
+/* ---- 时间 / 状态卡 ---- */
+body > header > #day {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: var(--ru-day-h) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 7px 11px !important;
+  gap: 9px !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 12px !important;
+  background: var(--ru-paper) !important;
+  box-shadow: var(--ru-shadow) !important;
+  color: var(--ru-ink) !important;
+}
+body > header > #day > div { flex: 1 1 auto !important; min-width: 0 !important; }
+body > header > #day #whale {
+  display: block !important;
+  flex: none !important;
+  width: 38px !important;
+  height: 34px !important;
+  stroke: #7a4f5c !important;
+}
+body > header > #day #time {
+  font-size: 20px !important;
+  line-height: 1.1 !important;
+  letter-spacing: .03em !important;
+  color: var(--ru-ink) !important;
+}
+body > header > #day #sky {
+  margin-left: 5px !important;
+  font-size: 12px !important;
+  color: var(--ru-rose) !important;
+  vertical-align: 1px !important;
+}
+body > header > #day #activity {
+  margin-top: 1px !important;
+  font-size: 11px !important;
+  line-height: 15px !important;
+  color: var(--ru-ink-soft) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* ---- 顶部四个入口：小屋手记 / 全屏 / 手账 / 画册 ---- */
+body > header > details {
+  position: relative !important;
+  display: block !important;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 45 !important;
+}
+body > header > details > summary,
+body > header > button {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: var(--ru-btn-h) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 11px !important;
+  gap: 7px !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 11px !important;
+  background: var(--ru-paper) !important;
+  color: var(--ru-ink) !important;
+  box-shadow: var(--ru-shadow) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  list-style: none !important;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease !important;
+}
+body > header > details > summary svg,
+body > header > button svg {
+  display: block !important;
+  flex: none !important;
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--ru-rose) !important;
+}
+/* 窄/矮窗口的原页面规则会把 summary 里的文字藏掉；这里始终保留文字。 */
+body > header > details > summary > span { display: inline !important; }
+body > header > details > summary:hover,
+body > header > button:hover {
+  background: var(--ru-hover) !important;
+  border-color: var(--ru-rose-soft) !important;
+  color: var(--ru-rose-deep) !important;
+}
+body > header > details[open] > summary {
+  background: linear-gradient(145deg, var(--ru-rose), var(--ru-rose-deep)) !important;
+  border-color: var(--ru-rose-deep) !important;
+  color: #fffaf7 !important;
+}
+body > header > details[open] > summary svg { color: #ffe3d6 !important; }
+
+/* ---- 小屋手记：在左侧展开（不再 right:0） ---- */
+body > header #notes > .sheet {
+  position: absolute !important;
+  top: calc(100% + 8px) !important;
+  left: 0 !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: min(308px, calc(100vw - var(--edge) * 2)) !important;
+  max-height: calc(100dvh - var(--edge) * 2 - var(--ru-day-h) - var(--ru-btn-h) - var(--ru-gap) - 8px) !important;
+  margin: 0 !important;
+  padding: 16px 18px 15px !important;
+  overflow: auto !important;
+  pointer-events: auto !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 12px !important;
+  background: var(--ru-paper) !important;
+  color: var(--ru-ink) !important;
+  box-shadow: 0 18px 40px rgba(108, 50, 68, .24), 0 2px 0 rgba(117, 58, 74, .06) !important;
+  z-index: 45 !important;
+}
+body > header #notes .sheet h2 {
+  margin: 0 0 8px !important;
+  color: var(--ru-rose-deep) !important;
+  font-size: 18px !important;
+  line-height: 1.35 !important;
+  letter-spacing: .06em !important;
+}
+body > header #notes .sheet p { color: var(--ru-ink-soft) !important; font-size: 12px !important; }
+body > header #notes .sheet .entry { border-top-color: var(--ru-line) !important; padding: 10px 0 !important; }
+body > header #notes .sheet .entry b { color: var(--ru-rose) !important; }
+body > header #notes .sheet .entry span { color: var(--ru-ink) !important; }
+body > header #notes .sheet #eco { accent-color: var(--ru-rose) !important; }
+
+/* 小屋手记打开时：它自己的 sheet 占据左列，其余左列控件和顶部其他按钮让位（保留 #day 的占位，不重排）。 */
+body:has(#notes[open]) > header > :not(#notes) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+body:has(#notes[open]) > :is(#home, #orbit, #garden-tools, nav) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* ============================================================================================
+   2) 视图切换：全屋 / 卧室 / 餐厅 / 客厅 / 庭院 —— 左侧竖列，固定在左下
+   ============================================================================================ */
+body > nav {
+  position: fixed !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: var(--ru-bottom) !important;
+  width: var(--ru-col-w) !important;
+  max-width: calc(100vw - var(--edge) * 2) !important;
+  height: var(--ru-nav-h) !important;
+  margin: 0 !important;
+  padding: 5px !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  transform: none !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 14px !important;
+  background: var(--ru-paper) !important;
+  box-shadow: var(--ru-shadow) !important;
+  pointer-events: auto !important;
+  z-index: 30 !important;
+}
+body > nav:not([hidden]) { display: flex !important; }
+body > nav button {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  gap: 8px !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--ru-ink) !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  transition: background .16s ease, color .16s ease, border-color .16s ease !important;
+}
+body > nav button svg {
+  display: block !important;
+  flex: none !important;
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--ru-rose) !important;
+}
+body > nav button:hover {
+  background: var(--ru-hover) !important;
+  border-color: transparent !important;
+  color: var(--ru-rose-deep) !important;
+}
+body > nav button[aria-pressed="true"] {
+  background: linear-gradient(145deg, var(--ru-rose), var(--ru-rose-deep)) !important;
+  border-color: var(--ru-rose-deep) !important;
+  color: #fffaf7 !important;
+  box-shadow: 0 4px 10px rgba(140, 48, 77, .22) !important;
+}
+body > nav button[aria-pressed="true"] svg { color: #ffe3d6 !important; }
+
+/* ============================================================================================
+   3) 镜头组 #orbit（左转 / 回正 / 右转）—— 左侧一组，紧贴 nav 上方
+   ============================================================================================ */
+body > #orbit {
+  position: fixed !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: calc(var(--ru-bottom) + var(--ru-nav-h) + var(--ru-mid) + var(--ru-btn-h) + var(--ru-mid)) !important;
+  width: var(--ru-col-w) !important;
+  max-width: calc(100vw - var(--edge) * 2) !important;
+  height: var(--ru-orbit-h) !important;
+  margin: 0 !important;
+  padding: 4px !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  transform: none !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 14px !important;
+  background: var(--ru-paper) !important;
+  box-shadow: var(--ru-shadow) !important;
+  pointer-events: auto !important;
+  z-index: 30 !important;
+}
+body > #orbit:not([hidden]) { display: flex !important; }
+body > #orbit button {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 4px !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  background: var(--ru-paper-2) !important;
+  color: var(--ru-rose) !important;
+  box-shadow: none !important;
+  transition: background .16s ease, border-color .16s ease, color .16s ease !important;
+}
+body > #orbit button svg { width: 20px !important; height: 20px !important; }
+body > #orbit button:hover:enabled {
+  background: var(--ru-hover) !important;
+  border-color: var(--ru-rose-soft) !important;
+  color: var(--ru-rose-deep) !important;
+}
+body > #orbit #recenter {
+  flex: 1.45 1 0 !important;
+  background: linear-gradient(145deg, var(--ru-rose), var(--ru-rose-deep)) !important;
+  border-color: var(--ru-rose-deep) !important;
+  color: #fffaf7 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+body > #orbit #recenter:hover:enabled {
+  background: linear-gradient(145deg, #b8496a, var(--ru-rose-deep)) !important;
+  border-color: var(--ru-rose-deep) !important;
+  color: #fffaf7 !important;
+}
+body > #orbit button:disabled { opacity: .42 !important; cursor: default !important; }
+
+/* ============================================================================================
+   4) 庭院工具 #garden-tools（视角 select + 收起屋顶）—— 左侧一组，紧贴 nav 上方（与 #orbit 同位）
+   ============================================================================================ */
+body > #garden-tools {
+  position: fixed !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: calc(var(--ru-bottom) + var(--ru-nav-h) + var(--ru-mid) + var(--ru-btn-h) + var(--ru-mid)) !important;
+  width: var(--ru-col-w) !important;
+  max-width: calc(100vw - var(--edge) * 2) !important;
+  height: var(--ru-tools-h) !important;
+  margin: 0 !important;
+  padding: 5px !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  transform: none !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 14px !important;
+  background: var(--ru-paper) !important;
+  box-shadow: var(--ru-shadow) !important;
+  font-size: 12.5px !important;
+  pointer-events: auto !important;
+  z-index: 30 !important;
+}
+body > #garden-tools:not([hidden]) { display: flex !important; }
+body > #garden-tools > #garden-view,
+body > #garden-tools > #roof {
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 9px !important;
+  border-radius: 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+}
+body > #garden-tools > #garden-view {
+  background: var(--ru-paper) !important;
+  border: 1px solid var(--ru-line) !important;
+  color: var(--ru-ink) !important;
+  padding-right: 4px !important;
+}
+body > #garden-tools > #garden-view:hover {
+  background: var(--ru-hover) !important;
+  border-color: var(--ru-rose-soft) !important;
+  color: var(--ru-rose-deep) !important;
+}
+body > #garden-tools > #roof {
+  background: linear-gradient(145deg, var(--ru-rose), var(--ru-rose-deep)) !important;
+  border: 1px solid var(--ru-rose-deep) !important;
+  color: #fffaf7 !important;
+}
+body > #garden-tools > #roof:hover { filter: brightness(1.07) !important; }
+
+/* ============================================================================================
+   5) 回到小屋 #home —— 左列，位于镜头/庭院组与 nav 之间
+   ============================================================================================ */
+body > #home {
+  position: fixed !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: calc(var(--ru-bottom) + var(--ru-nav-h) + var(--ru-mid)) !important;
+  width: var(--ru-col-w) !important;
+  max-width: calc(100vw - var(--edge) * 2) !important;
+  height: var(--ru-btn-h) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 11px !important;
+  justify-content: center !important;
+  border: 1px solid var(--ru-line) !important;
+  border-radius: 11px !important;
+  background: var(--ru-paper) !important;
+  color: var(--ru-rose-deep) !important;
+  box-shadow: var(--ru-shadow) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  pointer-events: auto !important;
+  z-index: 30 !important;
+}
+body > #home:hover {
+  background: var(--ru-hover) !important;
+  border-color: var(--ru-rose-soft) !important;
+  color: var(--ru-rose) !important;
+}
+
+/* 键盘焦点统一玫红；不动 canvas / 面板内其它焦点样式 */
+body > header :focus-visible,
+body > #orbit button:focus-visible,
+body > #garden-tools :focus-visible,
+body > #home:focus-visible {
+  outline: 2px solid var(--ru-rose) !important;
+  outline-offset: 2px !important;
+}
+
+/* ============================================================================================
+   6) 面板打开时左侧栏让位（只匹配 body 直属的屋子控件；完全不碰面板内部）
+      - 手账/画册（#shelf-layer）、归档速查（#archive-quick）：全屏面板
+      - 七日天气笺（#weather-forecast）：非模态但会锚在画面中，隐藏左栏以免重叠；关闭即恢复
+   ============================================================================================ */
+body:has(#shelf-layer.is-open) > :is(header, nav, #orbit, #garden-tools, #home),
+body:has(#archive-quick:not([hidden])) > :is(header, nav, #orbit, #garden-tools, #home),
+body:has(#weather-forecast.is-open) > :is(header, nav, #orbit, #garden-tools, #home) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* ============================================================================================
+   7) 自适应：高度（1440×900 走默认值；矮窗按 720 / 540 / 500 / 440 逐级收紧）
+   ============================================================================================ */
+@media (max-height: 720px) {
+  :root {
+    --ru-gap: 4px;
+    --ru-mid: 6px;
+    --ru-day-h: 46px;
+    --ru-btn-h: 32px;
+    --ru-orbit-h: 38px;
+    --ru-tools-h: 76px;
+    --ru-nav-h: 184px;
+  }
+  body > header > #day { padding: 5px 9px !important; gap: 7px !important; }
+  body > header > #day #whale { width: 30px !important; height: 28px !important; }
+  body > header > #day #time { font-size: 18px !important; }
+  body > header > #day #sky { font-size: 11px !important; }
+  body > header > #day #activity { font-size: 10.5px !important; line-height: 13px !important; }
+  body > header > details > summary,
+  body > header > button { padding: 0 10px !important; gap: 6px !important; font-size: 12px !important; }
+  body > header > details > summary svg,
+  body > header > button svg { width: 16px !important; height: 16px !important; }
+  body > nav { padding: 5px !important; gap: 3px !important; }
+  body > nav button { padding: 0 9px !important; gap: 6px !important; font-size: 12px !important; }
+  body > nav button svg { width: 16px !important; height: 16px !important; }
+  body > #orbit { padding: 3px !important; gap: 3px !important; }
+  body > #orbit #recenter { font-size: 11.5px !important; }
+  body > #garden-tools { padding: 4px !important; gap: 3px !important; font-size: 12px !important; }
+  body > #garden-tools > #garden-view,
+  body > #garden-tools > #roof { padding: 0 8px !important; font-size: 12px !important; }
+  body > #home { padding: 0 10px !important; font-size: 12px !important; }
+}
+
+@media (max-height: 580px) {
+  :root {
+    --ru-gap: 3px;
+    --ru-mid: 4px;
+    --ru-day-h: 40px;
+    --ru-btn-h: 28px;
+    --ru-orbit-h: 36px;
+    --ru-tools-h: 68px;
+    --ru-nav-h: 158px;
+  }
+  body > header > #day { padding: 4px 8px !important; gap: 6px !important; }
+  body > header > #day #whale { width: 24px !important; height: 22px !important; }
+  body > header > #day #time { font-size: 16px !important; }
+  body > header > #day #sky { margin-left: 4px !important; font-size: 10px !important; }
+  body > header > #day #activity { font-size: 10px !important; line-height: 11.5px !important; }
+  body > header > details > summary,
+  body > header > button { padding: 0 9px !important; gap: 5px !important; }
+  body > header > details > summary svg,
+  body > header > button svg { width: 14px !important; height: 14px !important; }
+  body > nav { padding: 4px !important; gap: 2px !important; }
+  body > nav button { padding: 0 8px !important; gap: 5px !important; }
+  body > nav button svg { width: 14px !important; height: 14px !important; }
+  body > #orbit { padding: 3px !important; gap: 2px !important; }
+  body > #orbit button svg { width: 17px !important; height: 17px !important; }
+  body > #orbit #recenter { font-size: 11px !important; }
+  body > #garden-tools { padding: 3px !important; gap: 3px !important; }
+  body > #garden-tools > #garden-view,
+  body > #garden-tools > #roof { padding: 0 6px !important; font-size: 11.5px !important; }
+  body > #home { padding: 0 9px !important; }
+}
+
+@media (max-height: 500px) {
+  :root {
+    --ru-gap: 2px;
+    --ru-mid: 3px;
+    --ru-day-h: 36px;
+    --ru-btn-h: 25px;
+    --ru-orbit-h: 32px;
+    --ru-tools-h: 62px;
+    --ru-nav-h: 132px;
+  }
+  body > header > #day { padding: 3px 7px !important; gap: 5px !important; }
+  body > header > #day #whale { width: 22px !important; height: 18px !important; }
+  body > header > #day #time { font-size: 15px !important; }
+  body > header > #day #sky { font-size: 9.5px !important; }
+  body > header > #day #activity { font-size: 9.5px !important; line-height: 11px !important; }
+  body > header > details > summary,
+  body > header > button { padding: 0 8px !important; gap: 4px !important; font-size: 12px !important; }
+  body > header > details > summary svg,
+  body > header > button svg { width: 13px !important; height: 13px !important; }
+  body > nav { padding: 3px !important; gap: 1px !important; }
+  body > nav button { padding: 0 8px !important; gap: 4px !important; font-size: 12px !important; }
+  body > nav button svg { width: 13px !important; height: 13px !important; }
+  body > #orbit { padding: 2px !important; gap: 2px !important; }
+  body > #orbit button svg { width: 15px !important; height: 15px !important; }
+  body > #orbit #recenter { font-size: 10.5px !important; }
+  body > #garden-tools { padding: 2px !important; gap: 2px !important; font-size: 11px !important; }
+  body > #garden-tools > #garden-view,
+  body > #garden-tools > #roof { padding: 0 5px !important; font-size: 11px !important; }
+  body > #home { padding: 0 8px !important; font-size: 11.5px !important; }
+}
+
+@media (max-height: 440px) {
+  :root {
+    --edge: 10px;
+    --ru-gap: 2px;
+    --ru-mid: 2px;
+    --ru-day-h: 32px;
+    --ru-btn-h: 22px;
+    --ru-orbit-h: 30px;
+    --ru-tools-h: 52px;
+    --ru-nav-h: 116px;
+  }
+  body > header > #day { padding: 2px 6px !important; gap: 5px !important; border-radius: 10px !important; }
+  body > header > #day #whale { width: 18px !important; height: 14px !important; }
+  body > header > #day #time { font-size: 14px !important; }
+  body > header > #day #sky { margin-left: 3px !important; font-size: 9px !important; }
+  body > header > #day #activity { margin-top: 0 !important; font-size: 9px !important; line-height: 10px !important; }
+  body > header > details > summary,
+  body > header > button { padding: 0 7px !important; gap: 4px !important; font-size: 11px !important; border-radius: 9px !important; }
+  body > header > details > summary svg,
+  body > header > button svg { width: 12px !important; height: 12px !important; }
+  body > nav { padding: 3px !important; gap: 1px !important; }
+  body > nav button { padding: 0 7px !important; gap: 4px !important; font-size: 11px !important; }
+  body > nav button svg { width: 12px !important; height: 12px !important; }
+  body > #orbit { padding: 2px !important; gap: 2px !important; }
+  body > #orbit button svg { width: 14px !important; height: 14px !important; }
+  body > #orbit #recenter { font-size: 10px !important; }
+  body > #garden-tools { padding: 2px !important; gap: 2px !important; font-size: 10.5px !important; }
+  body > #garden-tools > #garden-view,
+  body > #garden-tools > #roof { padding: 0 4px !important; font-size: 10.5px !important; }
+  body > #home { padding: 0 7px !important; font-size: 11px !important; }
+}
+
+/* ---- 宽度：左列收窄，但始终保住按钮文字；极窄时省掉鲸鱼图案 ---- */
+@media (max-width: 900px) {
+  :root { --ru-col-w: 164px; }
+}
+@media (max-width: 720px) {
+  :root { --ru-col-w: 152px; }
+  body > header > #day { padding-left: 8px !important; }
+}
+@media (max-width: 540px) {
+  :root { --ru-col-w: 140px; }
+  body > header > #day #whale { display: none !important; }
+  body > header > #day { padding-left: 9px !important; padding-right: 9px !important; }
+  body > header > details > summary,
+  body > header > button { padding: 0 9px !important; gap: 5px !important; }
+  body > nav button { padding: 0 9px !important; gap: 6px !important; }
+}
+
+/* ============================================================================================
+   8) 手账 / 画册（#shelf-layer）内的按钮：统一 10–12px 圆角矩形 + 奶粉/玫红手账色
+      #shelf-layer 的样式在运行时才注入，故这里用 !important 压过其 999px / 50% / 13px 等旧值。
+      只改按钮、表单小控件与它们的悬浮/选中色；卡片内容、灯箱画框与图片不动。
+   ============================================================================================ */
+#shelf-layer button,
+#shelf-layer summary,
+#shelf-layer select { border-radius: 11px !important; }
+#shelf-layer input,
+#shelf-layer textarea { border-radius: 10px !important; }
+
+/* 顶部工具条：返回手账桌 / 刷新 / 全屏 / 关闭 */
+#shelf-layer .top-actions .action {
+  border-radius: 11px !important;
+  background: #fffaf7 !important;
+  border-color: #ecd3d3 !important;
+  color: #7a364b !important;
+  box-shadow: 0 2px 0 rgba(117, 58, 74, .06) !important;
+  font-size: 12px !important;
+}
+#shelf-layer .top-actions .action:hover {
+  background: #fbe7e3 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+#shelf-layer .top-actions .action.close {
+  background: linear-gradient(145deg, #a93a5b, #8c304d) !important;
+  border-color: #8c304d !important;
+  color: #fffaf7 !important;
+  box-shadow: 0 5px 12px rgba(97, 39, 52, .22), inset 0 1px 0 rgba(255, 255, 255, .18) !important;
+}
+#shelf-layer .top-actions .action.close:hover {
+  background: linear-gradient(145deg, #b8496a, #983651) !important;
+  border-color: #8c304d !important;
+  color: #fffaf7 !important;
+}
+#shelf-layer .top-actions .action[aria-pressed="true"] {
+  background: #fff3ee !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+
+/* 六本分类 tab */
+#shelf-layer .book-tab { border-radius: 11px !important; }
+#shelf-layer .book-tab.is-active {
+  background: linear-gradient(145deg, #a93a5b 0%, #963a56 55%, #84304b 100%) !important;
+  border-color: #8c304d !important;
+}
+#shelf-layer .book-tab:not(.is-active):hover {
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+}
+
+/* 目录项 */
+#shelf-layer .toc-item { border-radius: 11px !important; }
+#shelf-layer .toc-item:hover {
+  background: #fff3ee !important;
+  border-color: #ecd3d3 !important;
+}
+#shelf-layer .toc-item.is-active {
+  background: linear-gradient(98deg, #fbe8e4 0%, #fff3ee 60%, #fffaf7 100%) !important;
+  border-color: #e2b2bc !important;
+  box-shadow: inset 3px 0 0 #a93a5b, 0 4px 10px rgba(100, 57, 52, .07) !important;
+}
+
+/* 再翻一次 / 重试 */
+#shelf-layer .rs-retry {
+  border-radius: 10px !important;
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+#shelf-layer .rs-retry:hover {
+  background: #fbe7e3 !important;
+  border-color: #a93a5b !important;
+  color: #8c304d !important;
+}
+
+/* 灯箱：左右箭头 + 关闭（原来是 50% 圆） → 11px 圆角方形；纸白底在深色灯箱上更醒目 */
+#shelf-layer .rs-lb-close,
+#shelf-layer .rs-lb-nav {
+  border-radius: 11px !important;
+  background: #fffaf7 !important;
+  border: 1px solid #ecd3d3 !important;
+  color: #7a364b !important;
+  box-shadow: 0 6px 18px rgba(30, 14, 18, .32) !important;
+}
+#shelf-layer .rs-lb-close:hover,
+#shelf-layer .rs-lb-nav:hover {
+  background: #fbe7e3 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+
+/* 手账桌总览：关闭 + 卡片按钮圆角 */
+#shelf-layer .ov-close {
+  border-radius: 10px !important;
+  background: #fffaf7 !important;
+  border-color: #ecd3d3 !important;
+  color: #7a364b !important;
+}
+#shelf-layer .ov-close:hover {
+  background: #fbe7e3 !important;
+  border-color: #a93a5b !important;
+  color: #8c304d !important;
+}
+#shelf-layer .ov-card { border-radius: 11px !important; }
+
+/* 电脑 · 用户资料黑箱：合上按钮 */
+#shelf-layer .rs-vault-close {
+  border-radius: 11px !important;
+  background: linear-gradient(145deg, #a93a5b, #8c304d) !important;
+  border-color: #8c304d !important;
+  color: #fffaf7 !important;
+}
+#shelf-layer .rs-vault-close:hover { filter: brightness(1.06) !important; }
+
+/* ============================================================================================
+   9) 七日天气笺（#weather-forecast）：关闭 / 再看一次 圆角矩形 + 手账色
+      （不改木框/纸笺卡片与 3D 热键 #weather-forecast-hotkey）
+   ============================================================================================ */
+#weather-forecast button { border-radius: 10px !important; }
+#weather-forecast .wf-close {
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+  box-shadow: 0 2px 5px rgba(108, 50, 68, .16) !important;
+}
+#weather-forecast .wf-close:hover,
+#weather-forecast .wf-close:focus-visible {
+  background: #fbe7e3 !important;
+  border-color: #a93a5b !important;
+  color: #8c304d !important;
+}
+#weather-forecast .wf-retry {
+  border-radius: 10px !important;
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+#weather-forecast .wf-retry:hover,
+#weather-forecast .wf-retry:focus-visible {
+  background: #fbe7e3 !important;
+  border-color: #a93a5b !important;
+  color: #8c304d !important;
+}
+
+/* ============================================================================================
+   10) 归档速查（#archive-quick）：关闭 / 清空 / 返回 / 空态按钮 / 搜索框 圆角矩形 + 手账色
+       （条目的正文与标题色保持原暖棕纸感；只统一可点控件）
+   ============================================================================================ */
+#archive-quick button { border-radius: 11px !important; }
+#archive-quick input { border-radius: 10px !important; }
+#archive-quick .aq-close,
+#archive-quick .aq-clear,
+#archive-quick .aq-empty-btn,
+#archive-quick .aq-back { border-radius: 10px !important; }
+
+#archive-quick .aq-close {
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+  box-shadow: 0 2px 5px rgba(108, 50, 68, .14) !important;
+}
+#archive-quick .aq-close:hover {
+  background: linear-gradient(145deg, #a93a5b, #8c304d) !important;
+  border-color: #8c304d !important;
+  color: #fffaf7 !important;
+}
+#archive-quick .aq-clear {
+  background: #fff3ee !important;
+  color: #8c304d !important;
+}
+#archive-quick .aq-clear:hover {
+  background: #fbe7e3 !important;
+  color: #8c304d !important;
+}
+#archive-quick .aq-empty-btn,
+#archive-quick .aq-back {
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  color: #8c304d !important;
+}
+#archive-quick .aq-empty-btn:hover,
+#archive-quick .aq-back:hover {
+  background: linear-gradient(145deg, #a93a5b, #8c304d) !important;
+  border-color: #8c304d !important;
+  color: #fffaf7 !important;
+}
+
+/* 搜索框（label 外框 + input） */
+#archive-quick .aq-searchbox {
+  border-radius: 12px !important;
+  background: #fffaf7 !important;
+  border-color: #e5c9c9 !important;
+  box-shadow: inset 0 1px 3px rgba(96, 62, 30, .06) !important;
+}
+#archive-quick .aq-searchbox:focus-within {
+  border-color: #a93a5b !important;
+  box-shadow: 0 0 0 3px rgba(169, 58, 91, .14), inset 0 1px 3px rgba(96, 62, 30, .05) !important;
+}
+#archive-quick #aq-search {
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: #5b3a43 !important;
+}
+#archive-quick #aq-search::placeholder { color: #b09093 !important; }
+
+/* 结果条目：只把悬浮态从旧金棕换成浅粉，圆角 13 → 11 */
+#archive-quick .aq-item { border-radius: 11px !important; }
+#archive-quick .aq-item:hover {
+  background: #fffaf7 !important;
+  border-color: #d9a4ad !important;
+  box-shadow: 0 6px 16px rgba(120, 64, 78, .13) !important;
+}
+#archive-quick button:focus-visible,
+#archive-quick #aq-search:focus-visible { outline-color: #a93a5b !important; }

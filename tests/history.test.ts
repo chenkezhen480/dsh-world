@@ -260,3 +260,19 @@ test('DSH 0.4 <recent-messages> checkpoint tail deduplicates same-session record
   assert.equal(kept.find(item => item.sourceMessageId === 'm3')!.content, '', 'delivery status stays without duplicating text');
   assert.equal(kept.find(item => item.sourceMessageId === 'q1')!.content, '记得带一件厚外套，海边晚上风挺大的', 'cross-session copy stays');
 });
+
+test('excludeCheckpointRecentRecords stops at the first unmatched long message so repeated boilerplate never wipes earlier short replies', () => {
+  const recentText = extractCheckpointRecentText([
+    '<recent-messages>\nuser: 好的没问题谢谢你啊\nassistant: 嗯\nassistant: 明天下午三点我们开会讨论方案\n</recent-messages>',
+  ]);
+  const records = [
+    record('old-boiler', { sourceSessionId: 'home', sourceMessageId: 'b0', occurredAt: '2026-12-20T01:00:00Z', content: '好的没问题谢谢你啊' }),
+    record('old-short', { sourceSessionId: 'home', sourceMessageId: 's0', occurredAt: '2026-12-25T01:00:00Z', content: '好' }),
+    record('unmatched-long', { sourceSessionId: 'home', sourceMessageId: 'u0', occurredAt: '2026-12-29T01:00:00Z', content: '另一段完全不在尾巴里的长对话内容' }),
+    record('tail-a', { sourceSessionId: 'home', sourceMessageId: 't1', occurredAt: '2026-12-29T02:00:00Z', content: '明天下午三点我们开会讨论方案' }),
+    record('tail-short', { sourceSessionId: 'home', sourceMessageId: 't2', occurredAt: '2026-12-29T02:01:00Z', content: '嗯' }),
+    record('tail-b', { sourceSessionId: 'home', sourceMessageId: 't3', occurredAt: '2026-12-29T02:02:00Z', content: '好的没问题谢谢你啊' }),
+  ];
+  const kept = excludeCheckpointRecentRecords(records, 'home', recentText);
+  assert.deepEqual(kept.map(item => item.sourceMessageId), ['b0', 's0', 'u0']);
+});

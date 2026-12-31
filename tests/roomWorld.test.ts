@@ -63,12 +63,13 @@ test('every thing belongs to one chunk, stands on the ground, and has an id of i
 
 test('a chunk keeps what was changed in it: things taken away stay away, things put there stand on the ground', () => {
   const world = createWorld({ seed: SEED });
-  const before = world.chunk(-1, 0).objects as Thing[];
+  // Since generator 2 the garden bed stands in the east front yard: chunk (0, -1).
+  const before = world.chunk(0, -1).objects as Thing[];
   assert.ok(before.some(t => t.id === 'yard:bed'));
-  const change = { removed: ['yard:bed'], added: [{ id: 'her:flowers-1', kind: 'flowers', at: [-3.1, 3.4] }] };
-  const after = world.chunk(-1, 0, change).objects as Thing[];
+  const change = { removed: ['yard:bed'], added: [{ id: 'her:flowers-1', kind: 'flowers', at: [3.2, -3.0] }] };
+  const after = world.chunk(0, -1, change).objects as Thing[];
   assert.ok(!after.some(t => t.id === 'yard:bed'));
-  assert.deepEqual(after.find(t => t.id === 'her:flowers-1')!.at, [-3.1, 3.4, GROUND]);
+  assert.deepEqual(after.find(t => t.id === 'her:flowers-1')!.at, [3.2, -3.0, GROUND]);
   assert.equal(after.length, before.length);
   assert.deepEqual(applyChanges(before, undefined), before);
 });

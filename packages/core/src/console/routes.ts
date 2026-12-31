@@ -3,6 +3,7 @@ import { isTrailKind, type TrailKind, type TrailPoint } from '../cfc/trail.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { jsonObject, knownHost, readBody, sendJson, type JsonResult } from '../http.ts';
 import { LEGACY_PERSONA_IDENTITY, PERSONA_LAYERS, type Persona } from '../persona.ts';
+import type { PersonaCard } from '../personaCards.ts';
 import { MAX_CFC_THRESHOLD, MIN_CFC_THRESHOLD, validBalconyPort, validCfcThreshold, validColdHours, validTurns, validWechatBuffer, validWechatPartner, MAX_COLD_HOURS, validWechatContext, validWorkspacePermission, MAX_WECHAT_BUFFER_SECONDS, MAX_WECHAT_CONTEXT, validInboxMode, validInboxNames, MAX_INBOX_NAMES, MAX_INBOX_NAME, type InboxSettingsPatch } from '../worldSwitch.ts';
 import { validArchiveScope, type MemoryArchiveScope } from '../archiveSelection.ts';
 import { NOTE_LINES, validMemoryBlockLimits, type MemoryBlockLimits } from '../notes.ts';
@@ -68,7 +69,7 @@ export interface ConsoleActions {
   /** Run one action after the home goes idle, or return a refusal. */
   applyHome(action: HomeAction): string | undefined;
   restoreCompactionPreset(): Promise<void>;
-  prompts(): { persona: Persona; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; managed?: boolean; legacyFiles?: string[] } };
+  prompts(): { persona: Persona; personaCards?: readonly PersonaCard[]; selfMaxChars: number; wikiCatalogMaxChars: number; worldPrompt: { text: string; custom: boolean; managed?: boolean; legacyFiles?: string[] } };
   savePersona(persona: Partial<Persona>): void;
   setSelfMaxChars(maxChars: number): number;
   setWikiCatalogMaxChars(maxChars: number): number;
@@ -81,6 +82,8 @@ export interface ConsoleActions {
   setMemoryBlock(limits: MemoryBlockLimits | undefined): void;
   /** Hours of silence after which a session re-reads her memory and prompt; undefined goes back to the default. */
   setColdHours(hours: number | undefined): void;
+  /** Master toggle for memory blocks, memory tools, auto-recall and archiving (on unless turned off). */
+  setMemoryEnabled?(on: boolean): void;
   /** Whether automatic first-step memory lookup on trigger keywords runs (on unless turned off). */
   setAutoRecall?(on: boolean): void;
   /** Visibility toggles for the top conversation header entries (`小屋` / `记忆`). */
@@ -91,6 +94,8 @@ export interface ConsoleActions {
   setWorkspacePermission(permission: string): void;
   /** Whether the evening look back is followed by applying and compacting her home (on unless turned off). */
   setCompactAfterReview(on: boolean): void;
+  /** Opt-in continuity compaction for dsh-world's tool-free summarizer (#250). */
+  setContinuityCompaction?(on: boolean): void;
   /** Local HH:MM of the evening look back and the morning wake; a field left out stays, null goes back to its default. */
   setSchedule(schedule: { review?: string | null; wake?: string | null }): void;
   /** A field left out stays as it is; null goes back to its default. */
@@ -98,7 +103,7 @@ export interface ConsoleActions {
    * Turns the WeChat, QQ, Telegram, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules?(modules: { listen?: boolean; wechat?: boolean; qq?: boolean; telegram?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules?(modules: { listen?: boolean; voice?: boolean; wechat?: boolean; qq?: boolean; telegram?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer?(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -115,7 +120,7 @@ export interface ConsoleActions {
   bridgeLine?(): string;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
-const MODULE_FLAGS = ['listen', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
+const MODULE_FLAGS = ['listen', 'voice', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
 const pickBooleanPatch = <K extends string>(body: Record<string, unknown> | undefined, keys: readonly K[], badMsg: { keys: string; type: string }): { patch?: Partial<Record<K, boolean>>; error?: JsonResult } => {
   const entries = Object.entries(body ?? {});
   if (!entries.length || entries.some(([key]) => !keys.includes(key as K))) return { error: bad(badMsg.keys) };
@@ -275,11 +280,13 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
       actions.setDailyBudget(daily === null ? undefined : daily); return ok();
     }
     case '/console/memory': {
-      const turns = body?.turns, coldHours = body?.coldHours, autoRecall = body?.autoRecall;
+      const enabled = body?.enabled, turns = body?.turns, coldHours = body?.coldHours, autoRecall = body?.autoRecall;
+      if (enabled !== undefined && typeof enabled !== 'boolean') return bad('enabled must be true or false');
       if (turns !== undefined && turns !== null && !validTurns(turns)) return bad('turns must be a whole number of at least 1, or null');
       if (coldHours !== undefined && coldHours !== null && !validColdHours(coldHours)) return bad(`coldHours must be a whole number from 1 to ${MAX_COLD_HOURS}, or null`);
       if (autoRecall !== undefined && typeof autoRecall !== 'boolean') return bad('autoRecall must be true or false');
-      if (turns === undefined && coldHours === undefined && autoRecall === undefined) return bad('nothing to change');
+      if (enabled === undefined && turns === undefined && coldHours === undefined && autoRecall === undefined) return bad('nothing to change');
+      if (enabled !== undefined) actions.setMemoryEnabled?.(enabled);
       if (turns !== undefined) actions.setMemoryTurns(turns ?? undefined);
       if (coldHours !== undefined) actions.setColdHours(coldHours ?? undefined);
       if (autoRecall !== undefined) actions.setAutoRecall?.(autoRecall);
@@ -359,6 +366,10 @@ async function write(actions: ConsoleActions, path: string, body: Record<string,
     case '/console/compact-after-review': {
       if (typeof body?.on !== 'boolean') return bad('on must be true or false');
       actions.setCompactAfterReview(body.on); return ok();
+    }
+    case '/console/continuity-compaction': {
+      if (typeof body?.on !== 'boolean') return bad('on must be true or false');
+      actions.setContinuityCompaction?.(body.on); return ok();
     }
     case '/console/schedule': {
       const review = body?.review, wake = body?.wake;

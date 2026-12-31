@@ -11,10 +11,10 @@ import { assertNoActiveCompaction, compactSurfaceRegion, selectWholeRange, type 
 import { formatTimeContext, isTimeContextSource } from './timeContext.ts';
 import { appendPluginRecord } from './hostContract.ts';
 
-const summaryInstruction = [
+const summaryIntroLines = [
   '现在暂停对话，改为执行上下文压缩：把上面这段会话中双方的交流整理成一份精炼、结构化的中文摘要，供你之后接着对话使用。',
-  '只整理这次压缩范围内的对话，从头到尾覆盖，不要合并、复述或续写此前的旧摘要。保留用户的意图、情绪与关系进展、明确要求、重要事实、已作决定、未完成事项和最近进展；最后一条用户发言尽量按原意完整保留。',
-  '固定使用下面 4 个小节标题，每节用简短一两句或要点写清；某一节确实没有内容时直接省略该节，不要为了凑齐编造：',
+];
+const summaryTailLines = [
   '【相处与情绪】这阵子对方的状态、我们之间的氛围或关系进展。',
   '【已定与已做】已经明确说定或已完成的事（保留准确的姓名、日期、数字和标识；有后续更正时只保留最新状态）。',
   '【未完与约定】明确还没做的事、答应回头做的事，以及【我的时间】里的自己安排。',
@@ -22,8 +22,28 @@ const summaryInstruction = [
   '按原文保留行动的状态。已经完成的事写为已完成，明确还没做的事才写为未完成。',
   '以【我的时间】（较早的是【你的时间】）开头的消息是你自己定的闹钟和留给自己的话，不是用户说的话；把它们当作你自己的安排来记，不要算作用户发言。',
   '开头写着“这是我最近的聊天记录”（较早的写着“这是我们最近的聊天记录”、“最近的聊天记忆”或“最近的相处记忆”）的记忆资料、以【别处的近期记录】开头的跨会话同步记录和以【我记着的事】开头的笔记、系统提示里的自述和世界提示词、以【别处的动静】开头的未读计数、以“Time sampled”开头或含“我的时间没有限制”的时间块，以及以【每轮提示】、【我的闹钟】、“对话里的关键词不清楚的话”（旧版留下的提醒）或“笔记中没有的”开头的提醒，都不要写进摘要。以【我的心情值】开头的是已经不用的旧心情快照，也不要写进摘要。工具调用过程已从会话中删除，不要提及工具。',
+  '分清每件事是谁说的、谁做的。以第一人称「我」来写我自己说过的话、做过的事、想法和感受，不要用「她」「他」或我自己的名字以第三人称旁白指代自己；对方用对方名字或「对方」，不要把交流写成替角色排台词的旁观记录。除了上面的小节标题外不要加额外大标题、开头语或寒暄，不要补写原文没有的事实，不要调用任何工具，直接输出摘要正文。',
+];
+const summaryInstruction = [
+  ...summaryIntroLines,
+  '只整理这次压缩范围内的对话，从头到尾覆盖，不要合并、复述或续写此前的旧摘要。保留用户的意图、情绪与关系进展、明确要求、重要事实、已作决定、未完成事项和最近进展；最后一条用户发言尽量按原意完整保留。',
+  '固定使用下面 4 个小节标题，每节用简短一两句或要点写清；某一节确实没有内容时直接省略该节，不要为了凑齐编造：',
+  ...summaryTailLines.slice(0, -1),
   '分清每件事是谁说的、谁做的。以第一人称「我」来写我自己说过的话、做过的事、想法和感受，不要用「她」「他」或我自己的名字以第三人称旁白指代自己；对方用对方名字或「对方」，不要把交流写成替角色排台词的旁观记录。除了上面的 4 个小节标题外不要加额外大标题、开头语或寒暄，不要补写原文没有的事实，不要调用任何工具，直接输出摘要正文。',
 ].join('\n');
+const continuityBaseInstruction = [
+  ...summaryIntroLines,
+  '以本次压缩范围内的对话为主，从头到尾覆盖；保留用户的意图、情绪与关系进展、明确要求、重要事实、已作决定、未完成事项和最近进展；最后一条用户发言尽量按原意完整保留。',
+  '先按下面 4 个小节整理本次对话，再按文末要求补充第 5 节【持续中的状态】；某一节确实没有内容时直接省略该节，不要为了凑齐编造：',
+  ...summaryTailLines,
+].join('\n');
+const continuityInstruction = [
+  '【持续中的状态】从本次对话和下面提供的「上一轮摘要」中，筛选出跨越多个周期、目前仍在持续或仍在影响当下的事项（如未解决的矛盾或情绪、断断续续推进的事、几天后仍有效的约定、正在变化中的看法）。',
+  '本次对话没有再次提及、但也没有明确完成、取消、过期或被新决定替代的事项，不要仅因几轮没有新进展就误判为已结束，仍可继续保留并保留准确的日期、对象和目标；已有新进展或更正时更新为最新状态；明确结束、过期或不再影响当下的内容直接淘汰删除。',
+  '最多保留 5 条，总字数控制在 400 字以内；不要整段照抄上一轮摘要，也不要写成永久待办清单；保持第一人称「我」，没有持续中的事项时省略本节。',
+].join('\n');
+const MAX_PRIOR_CHECKPOINT_CHARS = 4000;
+const ONGOING_SECTION = '【持续中的状态】';
 // The model tends to echo the checkpoint lead it saw on earlier summaries; the frame adds it once.
 const leadEcho = /^以下是此前交流的摘要[^：:]{0,40}[：:]\s*/;
 const checkpointLead = '以下是此前交流的摘要，工具调用过程已省略；请把它当作已知背景，直接接着当前对话继续：\n';
@@ -40,6 +60,32 @@ export function normalizeSummaryText(rawOutput: readonly ContentBlock[]): string
     .trim()
     .replace(leadEcho, '')
     .trim();
+}
+
+/**
+ * Extracts the latest prior compaction checkpoint for opt-in continuity mode.
+ * Strips the frame lead and trailing tool list, and preserves `【持续中的状态】`
+ * even when an oversized prior summary must be truncated.
+ */
+export function extractPriorCheckpoint(messages: readonly Message[], maxChars = MAX_PRIOR_CHECKPOINT_CHARS): string {
+  const raw = messages.findLast(message => message.role === 'user' && isCompactCheckpointSource(message.source))
+    ?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() ?? '';
+  if (!raw) return '';
+  const body = raw.replace(/\r\n?/g, '\n').replace(leadEcho, '').trim();
+  const toolTail = body.search(new RegExp(`\\n{1,2}${TOOLS_LEAD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  const clean = (toolTail >= 0 ? body.slice(0, toolTail) : body).trim();
+  if (!clean) return '';
+  if (Array.from(clean).length <= maxChars) return clean;
+  const start = clean.indexOf(ONGOING_SECTION);
+  if (start < 0) return Array.from(clean).slice(0, maxChars).join('');
+  const endMatch = clean.indexOf('\n【', start + ONGOING_SECTION.length);
+  const ongoing = (endMatch >= 0 ? clean.slice(start, endMatch) : clean.slice(start)).trim();
+  const keptOngoing = Array.from(ongoing).slice(0, maxChars).join('');
+  const budget = maxChars - Array.from(keptOngoing).length - 2;
+  if (budget <= 0) return keptOngoing;
+  const rest = [clean.slice(0, start).trim(), endMatch >= 0 ? clean.slice(endMatch + 1).trim() : ''].filter(Boolean).join('\n\n');
+  const head = Array.from(rest).slice(0, budget).join('').trimEnd();
+  return head ? `${head}\n\n${keptOngoing}` : keptOngoing;
 }
 // Re-injected after every successful compaction by the memory runtime (her mood snapshots, gone since 0.8.4, only linger in
 // older sessions); replayed only as cacheable prefix.
@@ -68,7 +114,7 @@ declare module '@deepseek-ai/dsh-session/types' {
  * `maxTokens` is unset.
  */
 interface Policy { thresholdRatio: number; defaultContextWindow: number; headroomTokens: number; summarizationProvider: string; summarizationModel: string; maxTokens: number; maxOverflowRetries: number }
-export interface ToolFreeCompactionConfig extends Partial<Policy> { timeZone?: string; auto?: boolean; modelPolicies?: (Partial<Policy> & { provider: string; model: string })[] }
+export interface ToolFreeCompactionConfig extends Partial<Policy> { timeZone?: string; auto?: boolean; continuity?: boolean; modelPolicies?: (Partial<Policy> & { provider: string; model: string })[] }
 interface Target { provider: string; model: string }
 
 /** Fold quiet runs in the summary request only. The session keeps every original message. */
@@ -254,7 +300,7 @@ export const compactsWhole = (engine: unknown): engine is Pick<ToolFreeCompactio
 export default class ToolFreeCompaction extends CompactionEngine {
   static inject = ['llm', 'tokenMeter', 'sessions'];
   static Config = z.object({
-    timeZone: z.string(), auto: z.boolean(),
+    timeZone: z.string(), auto: z.boolean(), continuity: z.boolean(),
     thresholdRatio: z.number(), defaultContextWindow: z.natural(), headroomTokens: z.natural(), summarizationProvider: z.string(), summarizationModel: z.string(),
     maxTokens: z.natural(), maxOverflowRetries: z.natural(),
     modelPolicies: z.array(z.object({ provider: z.string().required(), model: z.string().required(), thresholdRatio: z.number(), defaultContextWindow: z.natural(), headroomTokens: z.natural(), summarizationProvider: z.string(), summarizationModel: z.string(), maxTokens: z.natural(), maxOverflowRetries: z.natural() })),
@@ -262,6 +308,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
   private readonly policy: Policy;
   private readonly overrides: (Policy & Target)[];
   private readonly timeZone: string;
+  private readonly continuity: boolean;
   private readonly warnedTargets = new Set<string>();
   private readonly assumedWindows = new Set<string>();
   private readonly overflowRetries = new WeakMap<object, number>();
@@ -271,6 +318,7 @@ export default class ToolFreeCompaction extends CompactionEngine {
     super(ctx);
     const source = Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined)) as ToolFreeCompactionConfig;
     this.timeZone = source.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.continuity = source.continuity === true;
     this.policy = resolvePolicy(source);
     this.overrides = (source.modelPolicies ?? []).map(override => {
       const entry = Object.fromEntries(Object.entries(override).filter(([, value]) => value !== undefined)) as typeof override;
@@ -422,6 +470,19 @@ export default class ToolFreeCompaction extends CompactionEngine {
     return false;
   }
 
+  private continuityEnabled(session: Session): boolean {
+    const root = (Reflect.get(this.ctx, Symbol.for('cordis.root')) as Context | undefined) ?? (this.ctx as Context & { root?: Context }).root ?? this.ctx;
+    const profile = (root.get as (key: string) => unknown)('dshWorldProfile') as {
+      rooms?: Map<string, { authorize(session: Session): symbol | false | undefined; continuityCompaction?(): boolean }>;
+    } | undefined;
+    if (profile?.rooms) {
+      for (const room of profile.rooms.values()) {
+        if (room.authorize(session) !== undefined) return Boolean(room.continuityCompaction?.());
+      }
+    }
+    return this.continuity;
+  }
+
   protected async summarize(messages: Message[], agent: RegionAgent, signal?: AbortSignal): Promise<SummaryResult> {
     signal?.throwIfAborted();
     const routed = routedTarget(agent.session) ?? (agent.options.provider && agent.options.model ? { provider: agent.options.provider, model: agent.options.model } : undefined);
@@ -430,6 +491,9 @@ export default class ToolFreeCompaction extends CompactionEngine {
     const model = policy.summarizationModel || routed?.model;
     const { maxTokens } = policy;
     if (!provider || !model) throw new Error('dsh-world: no provider/model configured for compaction');
+    const continuityOn = this.continuityEnabled(agent.session);
+    // Keep the latest prior checkpoint outside `replayed` so fragment splits stay pure and opt-in continuity never snowballs.
+    const previousCheckpointText = continuityOn ? extractPriorCheckpoint(messages) : '';
     // Only summarize messages since the last checkpoint; older history stays in archive.sqlite and diaries.
     const replayed = toolFreeMessages(
       foldQuietWakes(messages, name => this.isSendTool(name))
@@ -452,10 +516,22 @@ export default class ToolFreeCompaction extends CompactionEngine {
     const requestSummary = async (span: Message[], stage?: SummaryStage, note?: string): Promise<SummaryText> => {
       signal?.throwIfAborted();
       if (++requests > MAX_SUMMARY_REQUESTS) throw new Error('dsh-world: compaction exceeded its summary request limit');
-      const extra = stage === 'merge'
-        ? '这是同一段过长对话拆开后的较早和较晚两份摘要（不是此前的旧检查点）。请按【相处与情绪】【已定与已做】【未完与约定】【最近话头】四节合并：较早摘要里的重要事实、人物、决定与未完成事项必须保留，不要丢弃或整段跳过；若有重复或后续更正，保留最新状态；继续用第一人称「我」指代自己，不要退回第三人称「她」或名字旁白。'
-        : note;
-      const instruction = extra ? `${summaryInstruction}\n${extra}` : summaryInstruction;
+      const continuityNote = continuityOn && stage !== 'fragment'
+        ? previousCheckpointText
+          ? `${continuityInstruction}\n上一轮摘要（仅用于筛选仍在持续的事项，不要整段复述或照搬）：\n${previousCheckpointText}`
+          : continuityInstruction
+        : undefined;
+      const mergeSections = continuityOn
+        ? '【相处与情绪】【已定与已做】【未完与约定】【最近话头】【持续中的状态】'
+        : '【相处与情绪】【已定与已做】【未完与约定】【最近话头】';
+      const extra = [
+        stage === 'merge'
+          ? `这是同一段过长对话拆开后的较早和较晚两份摘要（不是此前的旧检查点）。请按${mergeSections}合并：较早摘要里的重要事实、人物、决定与未完成事项必须保留，不要丢弃或整段跳过；若有重复或后续更正，保留最新状态；继续用第一人称「我」指代自己，不要退回第三人称「她」或名字旁白。`
+          : note,
+        continuityNote,
+      ].filter(Boolean).join('\n');
+      const baseInstruction = continuityNote ? continuityBaseInstruction : summaryInstruction;
+      const instruction = extra ? `${baseInstruction}\n${extra}` : baseInstruction;
       appendPluginRecord(session, 'plugin:dsh-world/compaction-request', { policyVersion: 2, provider, model, maxTokens, instruction, timeContext,
         replayedMessageIds: stage === 'merge' ? [] : span.map(message => message.id), ...(stage === undefined ? {} : { stage }) });
       await this.ctx.sessions.flush(session);

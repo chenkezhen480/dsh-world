@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -19,6 +20,8 @@ import { createStickerTools } from './stickerTools.ts';
 import { createWechatPresence } from './presence.ts';
 import type { ElsewhereSource } from 'dsh-world-core/internal/elsewhere';
 import { reassembleOnChange, type InWorld } from 'dsh-world-core/internal/worldScope';
+import { insideDir } from 'dsh-world-core/internal/worldScope';
+import { createChannelOnlyVoicePipeline, formatVoiceTranscript, isVoicePlaceholder, voiceFormatFromMime, voiceFormatFromPath, type VoiceInput, type VoiceTranscriber } from 'dsh-world-core/internal/voice';
 import { offerToolGroup, type ToolCatalog } from 'dsh-world-core/internal/toolCatalog';
 
 import { worldPath } from 'dsh-world-core/internal/worldRoutes';
@@ -55,7 +58,8 @@ function readPendingInbound(value: unknown): PendingInboundReport {
   return { items, total: report.total };
 }
 
-export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void> }) {
+export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatalog; home(identity: SpeakerIdentity): Promise<Agent>; midTurn?(agent: Agent): boolean; file: string; worldId?: string; timeZone?: string; inWorld?: InWorld; incomingDir?: string; origin(): string; allowedHosts: readonly string[]; partnerMessage?(identity: SpeakerIdentity, text: string, sentAt?: string): void; queuedMessage?: Parameters<typeof createWechatSending>[0]['queuedMessage']; settings?(): { contextMessages: number; bufferSeconds: number }; record?(reply: PreparedReply): Promise<string>; receipt?(receipt: WechatReceipt): Promise<void>; voice?: VoiceTranscriber }) {
+  const voicePipeline = deps.voice ?? createChannelOnlyVoicePipeline();
   const worldId = deps.worldId ?? 'default';
   const path = worldPath(worldId) + '/wechat/ask';
   const token = randomBytes(32).toString('hex');
@@ -159,13 +163,51 @@ export function createWechatModule(deps: { ctx: Context; toolCatalog?: ToolCatal
     if (deliveryId !== undefined && (typeof deliveryId !== 'string' || !/^[a-f0-9]{32}$/.test(deliveryId))) return { status: 400, body: { error: 'bad delivery id' } };
     let identity: SpeakerIdentity; let context: ChannelContextMessage[]; let media: ChannelContextMessage[]; let reference: ChannelReference | undefined;
     try { identity = speakerIdentity(body?.identity); context = channelContext(body?.context, identity, settings().contextMessages); media = channelMedia(body?.media, identity); reference = channelReference(body?.reference, identity); } catch { return { status: 400, body: { error: 'bad identity or context' } }; }
-    if ((!text && !media.length && !reference) || [...text].length > 2000) return { status: 400, body: { error: 'bad request' } };
+    let inboundVoice: Partial<VoiceInput> | undefined;
+    if (body?.voice !== undefined) {
+      const rawVoice = body.voice as Record<string, unknown> | null;
+      if (!rawVoice || typeof rawVoice !== 'object' || Array.isArray(rawVoice)) return { status: 400, body: { error: 'bad voice' } };
+      let audioPath: string | undefined;
+      if (rawVoice.audioPath !== undefined) {
+        if (typeof rawVoice.audioPath !== 'string' || !rawVoice.audioPath.trim() || !deps.incomingDir) return { status: 400, body: { error: 'bad voice path' } };
+        try {
+          const root = realpathSync(deps.incomingDir);
+          const candidate = realpathSync(isAbsolute(rawVoice.audioPath) ? resolve(rawVoice.audioPath) : resolve(root, rawVoice.audioPath));
+          if (!insideDir(root, candidate) || !statSync(candidate).isFile()) return { status: 400, body: { error: 'bad voice path' } };
+          audioPath = candidate;
+        } catch { return { status: 400, body: { error: 'bad voice path' } }; }
+      }
+      const durationSeconds = typeof rawVoice.durationSeconds === 'number' && Number.isFinite(rawVoice.durationSeconds) && rawVoice.durationSeconds >= 0 && rawVoice.durationSeconds <= 600 ? rawVoice.durationSeconds : undefined;
+      const messageId = typeof rawVoice.messageId === 'string' && rawVoice.messageId.trim() ? rawVoice.messageId.trim().slice(0, 128) : undefined;
+      const mimeType = typeof rawVoice.mimeType === 'string' && rawVoice.mimeType.trim() ? rawVoice.mimeType.trim().slice(0, 80) : undefined;
+      const format = mimeType ? voiceFormatFromMime(mimeType) : voiceFormatFromPath(audioPath);
+      inboundVoice = {
+        ...(audioPath ? { audioPath } : {}),
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        ...(messageId ? { messageId } : {}),
+        ...(mimeType ? { mimeType } : {}),
+        format: format === 'unknown' ? voiceFormatFromPath(audioPath) : format,
+      };
+    }
+    let resolvedText = text;
+    if (inboundVoice && (!text || isVoicePlaceholder(text))) {
+      const result = await voicePipeline.transcribe({
+        source: 'channel',
+        channel: 'wechat',
+        identity,
+        ...inboundVoice,
+      });
+      if (result.status === 'ok' || inboundVoice.audioPath) {
+        resolvedText = formatVoiceTranscript(result, { ...(inboundVoice.durationSeconds !== undefined ? { durationSeconds: inboundVoice.durationSeconds } : {}) });
+      }
+    }
+    if ((!resolvedText && !media.length && !reference) || [...resolvedText].length > 2000) return { status: 400, body: { error: 'bad request' } };
     if (identity.channel !== 'wechat') return { status: 400, body: { error: 'bad channel' } };
     if ((identity.conversationType === 'group') !== identity.conversationId.endsWith('@chatroom')) return { status: 400, body: { error: 'bad conversation type' } };
     try {
       // When the adapter says when it was sent: an older one leaves it out, and the message is then taken as just sent.
       const sentAt = typeof body?.sentAt === 'string' && Number.isFinite(Date.parse(body.sentAt)) ? body.sentAt : undefined;
-      const answer = await home.ask(text, identity, context, media, reference, sentAt, deliveryId);
+      const answer = await home.ask(resolvedText, identity, context, media, reference, sentAt, deliveryId);
       return { status: 200, body: { accepted: true, ...answer } };
     } catch (error) {
       if (error instanceof WechatHomeBusy) return { status: 409, body: { error: 'home busy; message not taken in, ask again later' } };

@@ -68,6 +68,15 @@ function worldConsole(react, worldId, createExtension) {
       if (p['补充']) parts.push(/^#\s/.test(p['补充']) ? p['补充'] : '# 补充\n' + p['补充'])
       return parts.filter(Boolean).join('\n\n')
     }
+    function applyPersonaCard(card) {
+      var next = {}
+      var cardPersona = (card && card.persona) || {}
+      LAYERS.forEach(function (layer) {
+        var key = layer.key
+        next[key] = typeof cardPersona[key] === 'string' ? cardPersona[key] : ''
+      })
+      return next
+    }
 
     var CSS = [
       '.dw{--ink:var(--dsw-alias-label-primary,#2a2620);--soft:var(--dsw-alias-label-tertiary,#8b8475);--gold:#c49a52;',
@@ -96,6 +105,8 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}',
       '.dw-ghost{font:500 12px/1.2 var(--serif);letter-spacing:.14em;white-space:nowrap;padding:8px 16px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--soft);transition:border-color .2s,color .2s}',
       '.dw-ghost:hover,.dw-ghost.on{border-color:var(--gold);color:var(--ink)}',
+      '.dw-ghost.dw-danger:hover,.dw-ghost.dw-danger.on{border-color:var(--warn);color:var(--warn)}',
+      '.dw-ghost:disabled{opacity:.45;cursor:default}',
       '.dw select.dw-world-select{appearance:base-select;min-width:104px;max-width:188px;font:500 12px/1.2 var(--serif);letter-spacing:.08em;padding:8px 14px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:color-mix(in srgb,currentColor 4%,transparent);color:var(--ink);transition:border-color .2s,background .2s,box-shadow .2s}',
       '.dw select.dw-world-select:hover,.dw select.dw-world-select:open{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}',
       '.dw select.dw-world-select:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--glow)}',
@@ -117,6 +128,8 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-pane{display:flex;flex-direction:column;gap:14px}',
       '.dw-room{width:100%;aspect-ratio:3/2;border:1px solid var(--line);border-radius:10px;background:#F7EEE2}',
       '.dw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}',
+      '.dw-home-item{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.dw-home-item.dw-first{margin-top:0;padding-top:0;border-top:0}',
+      '.dw-home-label{font-weight:600;font-size:12px;margin-bottom:2px}',
       '.dw-card{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--paper);animation:dw-rise .45s both}',
       '@keyframes dw-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
       '.dw-card h4{margin:0 0 10px;font:600 13px var(--serif);letter-spacing:.14em;display:flex;align-items:center;gap:8px}',
@@ -132,13 +145,15 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-layer{display:grid;grid-template-columns:96px 1fr;gap:4px 16px;padding:14px 0;border-bottom:1px dashed var(--line)}',
       '.dw-layer:last-child{border-bottom:0}.dw-layer label{font:600 14px var(--serif);letter-spacing:.1em;padding-top:6px}',
       '.dw-layer small{grid-column:2;color:var(--soft);font-size:11.5px}',
+      '.dw-pcard-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+      '.dw-btn.dw-pcard-btn{padding:3px 10px;font-size:12px;border-radius:6px}',
       '.dw textarea,.dw input[type=text]{width:100%;font:inherit;color:inherit;background:color-mix(in srgb,currentColor 2%,transparent);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;transition:border-color .2s,box-shadow .2s}',
       '.dw textarea:focus,.dw input[type=text]:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--glow)}',
       '.dw input.dw-name{font:600 18px var(--serif);letter-spacing:.06em}',
       '.dw-code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12px;line-height:1.6;min-height:340px}',
       '.dw-bar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 0 2px;background:linear-gradient(transparent,var(--dsw-alias-bg-base,transparent) 40%)}',
       '.dw-btn{flex-shrink:0;white-space:nowrap;font:inherit;cursor:pointer;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:6px 14px;transition:border-color .2s,background .2s}',
-      '.dw-btn:hover{border-color:var(--gold)}.dw-btn.primary{background:var(--gold);border-color:var(--gold);color:#fffaf0}.dw-btn:disabled{opacity:.45;cursor:default}',
+      '.dw-btn:hover{border-color:var(--gold)}.dw-btn.primary{background:var(--gold);border-color:var(--gold);color:#fffaf0}.dw-btn.danger{background:var(--warn);border-color:var(--warn);color:#fffaf0}.dw-btn:disabled{opacity:.45;cursor:default}',
       '.dw-preview{white-space:pre-wrap;font-family:var(--serif);font-size:12.5px;margin:0;max-height:260px;overflow:auto}',
       '.dw-chip{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--soft)}',
       '.dw table{width:100%;border-collapse:collapse}.dw td{padding:3px 6px;vertical-align:top;border-bottom:1px solid color-mix(in srgb,currentColor 6%,transparent)}',
@@ -162,10 +177,11 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-guide{stroke:var(--ink);stroke-opacity:.32;stroke-width:.005;stroke-dasharray:.018 .018;pointer-events:none}',
       '.dw-va-quad{font:.065px var(--serif);fill:var(--soft);letter-spacing:.006px}',
       '.dw-va-path{stroke:var(--gold);stroke-width:.011;stroke-linecap:round;pointer-events:none}',
-      '.dw-va-event{stroke:#fffaf0;stroke-width:.006;cursor:pointer;transition:opacity .12s}',
+      '.dw-va-event{stroke:#fffaf0;stroke-width:.006;cursor:pointer;transition:opacity .12s;outline:none}',
       '.dw-va-event:hover,.dw-va-event:focus-visible{stroke:var(--ink);stroke-width:.012;outline:none}',
       '.dw-va-now-halo{fill:none;stroke:var(--ink);stroke-width:.009;stroke-opacity:.55;transform-box:fill-box;transform-origin:center;pointer-events:none}',
-      '.dw-va-now-ring{fill:var(--dsw-alias-bg-base,#fffaf0);stroke:var(--ink);stroke-width:.011;cursor:pointer}',
+      '.dw-va-now-ring{fill:var(--dsw-alias-bg-base,#fffaf0);stroke:var(--ink);stroke-width:.011;cursor:pointer;outline:none}',
+      '.dw-va-now-ring:hover,.dw-va-now-ring:focus-visible{stroke:var(--gold);outline:none}',
       '.dw-va-now-core{fill:var(--ink);pointer-events:none}',
       '.dw-va-now-label{font:.068px var(--serif);font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--dsw-alias-bg-base,#fffaf0);stroke-width:.022;stroke-linejoin:round;pointer-events:none}',
       '@media (prefers-reduced-motion:no-preference){.dw-va-now-halo{animation:dw-va-pulse 2.2s ease-out infinite}}',
@@ -211,6 +227,77 @@ function worldConsole(react, worldId, createExtension) {
     function ensureStyle() {
       if (document.getElementById('dsh-world-console-style')) return
       var tag = document.createElement('style'); tag.id = 'dsh-world-console-style'; tag.textContent = CSS; document.head.appendChild(tag)
+    }
+
+    // 小屋设置专属样式（手账纸面 5 份 + 跟随宿主骨架 1 份），构建时由 scripts/build-client.mjs
+    // 自动限定到 .dw-page.dw-handbook-paper / .dw-page.dw-handbook-host，绝不影响外部扁平控制台。
+    var CONSOLE_THEME_CSS = /*@css:console-theme.css*/''
+    var DW_PAGE_CSS_MERGED = /*@css:console-pages.css*/''
+    var PINK_SETTINGS_CSS = /*@css:console-pink-columns.css*/''
+    var CONSOLE_SETTINGS_SKIN_CSS = /*@css:console-settings-skin.css*/''
+    var CONSOLE_SETTINGS_LAYOUT_CSS = /*@css:console-settings-layout.css*/''
+    var CONSOLE_HOST_CSS = /*@css:console-host.css*/''
+
+    var APPEARANCE_KEY = 'dsh-world.console-appearance'
+    var APPEARANCE_PAPER = 'paper'
+    var APPEARANCE_HOST = 'host'
+    var HANDBOOK_STYLE_TAGS = [
+      ['dsh-world-handbook-theme-style', CONSOLE_THEME_CSS],
+      ['dsh-world-handbook-pages-style', DW_PAGE_CSS_MERGED],
+      ['dsh-world-handbook-pink-columns-style', PINK_SETTINGS_CSS],
+      ['dsh-world-handbook-settings-skin', CONSOLE_SETTINGS_SKIN_CSS],
+      ['dsh-world-handbook-settings-layout', CONSOLE_SETTINGS_LAYOUT_CSS],
+      ['dsh-world-handbook-host-style', CONSOLE_HOST_CSS],
+    ]
+    function hostThemeIsDark() {
+      try {
+        if (typeof document !== 'undefined') {
+          var nodes = [document.documentElement, document.body]
+          for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i]
+            if (!node) continue
+            var marker = ''
+            if (typeof node.getAttribute === 'function') {
+              marker = node.getAttribute('data-theme') || node.getAttribute('data-color-scheme') || node.getAttribute('data-mode') || node.getAttribute('data-appearance') || ''
+            }
+            if (/dark/i.test(marker)) return true
+            if (/light/i.test(marker)) return false
+            var cls = String(node.className || '')
+            if (/\b(dark|theme-dark|dark-theme)\b/i.test(cls)) return true
+            if (/\b(light|theme-light|light-theme)\b/i.test(cls)) return false
+          }
+        }
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          return window.matchMedia('(prefers-color-scheme: dark)').matches === true
+        }
+      } catch (e) {}
+      return false
+    }
+    function savedConsoleAppearance() {
+      try {
+        var value = window.localStorage && window.localStorage.getItem(APPEARANCE_KEY)
+        return value === APPEARANCE_PAPER || value === APPEARANCE_HOST ? value : ''
+      } catch (e) { return '' }
+    }
+    function resolveConsoleAppearance(saved, hostDark) {
+      if (saved === APPEARANCE_PAPER || saved === APPEARANCE_HOST) return saved
+      return hostDark ? APPEARANCE_HOST : APPEARANCE_PAPER
+    }
+    function readConsoleAppearance() { return resolveConsoleAppearance(savedConsoleAppearance(), hostThemeIsDark()) }
+    function writeConsoleAppearance(mode) {
+      if (mode !== APPEARANCE_PAPER && mode !== APPEARANCE_HOST) return
+      try { if (window.localStorage) window.localStorage.setItem(APPEARANCE_KEY, mode) } catch (e) {}
+    }
+    function ensureHandbookStyle() {
+      if (typeof document === 'undefined' || !document.head) return
+      for (var i = 0; i < HANDBOOK_STYLE_TAGS.length; i++) {
+        var id = HANDBOOK_STYLE_TAGS[i][0], css = HANDBOOK_STYLE_TAGS[i][1]
+        if (document.getElementById(id)) continue
+        var tag = document.createElement('style')
+        tag.id = id
+        tag.textContent = css
+        document.head.appendChild(tag)
+      }
     }
 
     function Card(props) {
@@ -331,18 +418,27 @@ function worldConsole(react, worldId, createExtension) {
             h('span', { className: 'dw-muted' }, '共 ' + page.total + ' 张 · 第 ' + (Math.floor(offset / 12) + 1) + ' 页'),
             h('button', { className: 'dw-btn', disabled: !page.hasMore, onClick: function () { setOffset(offset + 12); setOpen(null) } }, '下一页'))))
     }
-    /** 分层人设：每层一张卡，右边是她实际读到的样子。 */
+    /** 分层人设：每层一张卡，右边是她实际读到的样子；人设卡只填入基础人设编辑框，保存前不改磁盘。 */
     function PersonaEditor(props) {
       var state = useState(null), persona = state[0], setPersona = state[1]
       var savedState = useState(null), saved = savedState[0], setSaved = savedState[1]
+      var cardsState = useState([]), cards = cardsState[0], setCards = cardsState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       useEffect(function () {
-        api('prompts').then(function (b) { setPersona(b.persona); setSaved(b.persona) }, function (e) { setMsg('读取失败：' + (e.message || e)) })
+        api('prompts').then(function (b) { setPersona(b.persona); setSaved(b.persona); setCards(list(b.personaCards)) }, function (e) { setMsg('读取失败：' + (e.message || e)) })
       }, [])
       if (!persona) return h('div', { className: 'dw-muted' }, msg || '读取中…')
       var dirty = JSON.stringify(persona) !== JSON.stringify(saved)
       function set(key, value) { var next = Object.assign({}, persona); next[key] = value; setPersona(next); setMsg('') }
+      function fillCard(card) {
+        setPersona(applyPersonaCard(card))
+        setMsg('已填入「' + card.title + '」，点「保存人设」写入 persona.md。')
+      }
+      function clearPersona() {
+        setPersona(applyPersonaCard(null))
+        setMsg('已清空，点「保存人设」写入（全部留空会移除 persona.md）。')
+      }
       function save() {
         setBusy(true)
         post('persona', persona).then(function () { setSaved(persona); setMsg('已保存。当前会话默认在下次压缩、久未开口变冷或新开会话时生效；想让家会话下轮立即生效，可点击上方的「仅应用已保存设置」。'); if (props.onSaved) props.onSaved() },
@@ -350,7 +446,14 @@ function worldConsole(react, worldId, createExtension) {
       }
       var preview = renderPersona(persona)
       return h('div', { className: 'dw-pane' },
-        h(Card, { title: '我是谁' }, h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'), LAYERS.map(function (layer) {
+        h(Card, { title: '我是谁' },
+          h('div', { className: 'dw-muted' }, '在这个世界的会话中，系统提示词按「我」→ 世界提示词 → 这里的人设 的顺序组装。DSH 里的系统人设不会自动带入，需要保留的内容可以复制到这里。建议尽量用第一人称（「我…」）来写，减少视角割裂。'),
+          h('div', { className: 'dw-pcard-row', role: 'group', 'aria-label': '人设预设' },
+            cards.map(function (card) {
+              return h('button', { key: card.id, type: 'button', className: 'dw-btn dw-pcard-btn', title: card.tagline || '', onClick: function () { fillCard(card) } }, card.title)
+            }),
+            h('button', { key: 'custom', type: 'button', className: 'dw-btn dw-pcard-btn', title: '清空全部人设字段，从空白开始自己写。', onClick: clearPersona }, '自定义')),
+          LAYERS.map(function (layer) {
           var common = { id: 'dw-' + layer.key, value: persona[layer.key] || '', onChange: function (e) { set(layer.key, e.target.value) } }
           return h('div', { className: 'dw-layer', key: layer.key },
             h('label', { htmlFor: common.id }, layer.key),
@@ -645,13 +748,38 @@ function worldConsole(react, worldId, createExtension) {
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
-      return h(Card, { title: '工作区权限' },
-        h('div', { className: 'dw-muted' }, '仅用于此工作区新建的会话；已有会话保留各自的权限。'),
-        h('div', { className: 'dw-setting' },
-          h('select', { value: draft, disabled: busy, 'aria-label': '新建会话默认权限', onChange: function (e) { setSelection({ saved: selection.saved, draft: e.target.value }); setMsg('') } },
-            workspace.options.map(function (option) { return h('option', { key: option.value, value: option.value, title: option.description }, option.name) })),
-          h('button', { className: 'dw-btn', disabled: busy || draft === selection.saved || !selected, onClick: save }, busy ? '保存中…' : '保存')),
-        selected && selected.description ? h('div', { className: 'dw-muted' }, selected.description) : null,
+      function body() {
+        return [
+          props.embedded ? h('div', { key: 'l', className: 'dw-home-label' }, '工作区权限') : null,
+          h('div', { key: 'h', className: 'dw-muted' }, '仅用于此工作区新建的会话；已有会话保留各自的权限。'),
+          h('div', { key: 's', className: 'dw-setting' },
+            h('select', { value: draft, disabled: busy, 'aria-label': '新建会话默认权限', onChange: function (e) { setSelection({ saved: selection.saved, draft: e.target.value }); setMsg('') } },
+              workspace.options.map(function (option) { return h('option', { key: option.value, value: option.value, title: option.description }, option.name) })),
+            h('button', { className: 'dw-btn', disabled: busy || draft === selection.saved || !selected, onClick: save }, busy ? '保存中…' : '保存')),
+          selected && selected.description ? h('div', { key: 'd', className: 'dw-muted' }, selected.description) : null,
+          h(Status, { key: 'st', msg: msg }),
+        ]
+      }
+      return props.embedded
+        ? h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') }, body())
+        : h(Card, { title: '工作区权限' }, body())
+    }
+    /** 记忆系统总开关：关闭后不注入记忆块、不挂记忆工具、不自动联想也不新记归档，配合关闭外部渠道即为纯聊天。 */
+    function MemorySwitch(props) {
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function toggle(on) {
+        setBusy(true)
+        post('memory', { enabled: on }).then(function () {
+          setMsg(on ? '已开启。记忆块与工具会在下一轮恢复。' : '已关闭。已有记忆保留；配合关闭外部渠道即为纯聊天。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      return h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') },
+        h('label', { className: 'dw-setting' },
+          h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '记忆系统', onChange: function (e) { toggle(e.target.checked) } }),
+          ' ', h('b', null, '记忆系统'), h('span', { className: 'dw-muted' }, ' · ' + (props.on ? '已开启' : '已关闭'))),
+        h('div', { className: 'dw-muted' }, '关闭后不注入记忆块、不挂记忆工具，也不新记归档；已有记忆保留，配合关闭外部渠道即为纯聊天。'),
         h(Status, { msg: msg }))
     }
     /** 回顾之后是否自动应用她改过的「我」：开关即存，不需要再点保存。 */
@@ -665,11 +793,49 @@ function worldConsole(react, worldId, createExtension) {
           if (props.onSaved) props.onSaved()
         }, failedTo(setMsg)).then(function () { setBusy(false) })
       }
-      return h(Card, { title: '回顾后自动压缩' },
-        h('div', { className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上我刚改写的「我」文件，再重读近期聊天。'),
+      function body() {
+        return [
+          h('label', { key: 'l', className: 'dw-setting' },
+            h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '回顾后自动压缩', onChange: function (e) { toggle(e.target.checked) } }),
+            ' ', props.embedded ? [h('b', { key: 't' }, '回顾后自动压缩'), h('span', { key: 's', className: 'dw-muted' }, ' · ' + (props.on ? '已开启' : '已关闭'))] : (props.on ? '已开启' : '已关闭')),
+          h('div', { key: 'h', className: 'dw-muted' }, '每晚回顾结束、家空闲后，自动压缩一次家会话，换上我刚改写的「我」文件，再重读近期聊天。'),
+          h(Status, { key: 'st', msg: msg }),
+        ]
+      }
+      return props.embedded
+        ? h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') }, body())
+        : h(Card, { title: '回顾后自动压缩' }, body())
+    }
+    /** 连续性压缩开关：仅在 dsh-world 压缩下生效；宿主自带压缩时置灰并保留已保存偏好。 */
+    function ContinuityCompaction(props) {
+      var engine = props.homeCompaction
+      var unsupported = engine === 'host' || engine === 'unavailable'
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      function toggle(on) {
+        setBusy(true)
+        post('continuity-compaction', { on: on }).then(function () {
+          setMsg(on ? '已开启。下次用 dsh-world 压缩时将参考上一轮摘要保留持续中的状态。' : '已关闭。压缩将只整理本次对话，不合并旧摘要。')
+          if (props.onSaved) props.onSaved()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      var statusText = engine === 'host'
+        ? '仅 dsh-world 压缩生效'
+        : engine === 'unavailable'
+          ? '未加载压缩服务'
+          : (props.on ? '已开启' : '已关闭')
+      var hint = engine === 'host'
+        ? '当前使用的是宿主/预设自带的压缩（如 DSH 默认压缩），本开关不生效；切换到 dsh-world 预设（启用 dsh-world 压缩）后生效。'
+        : engine === 'unavailable'
+          ? '当前未加载压缩服务，暂无法生效。'
+          : engine === 'world'
+            ? '开启后压缩会参考上一轮摘要，只保留仍在持续的事项（最多 5 条、约 400 字内），已完结的自动淘汰；下次压缩生效。'
+            : '仅在使用 dsh-world 压缩时生效；宿主自带压缩不受影响。'
+      return h('div', { className: 'dw-home-item' + (props.first ? ' dw-first' : '') },
         h('label', { className: 'dw-setting' },
-          h('input', { type: 'checkbox', checked: props.on, disabled: busy, 'aria-label': '回顾后自动压缩', onChange: function (e) { toggle(e.target.checked) } }),
-          ' ', props.on ? '已开启' : '已关闭'),
+          h('input', { type: 'checkbox', checked: Boolean(props.on), disabled: busy || unsupported, 'aria-label': '连续性压缩', onChange: function (e) { toggle(e.target.checked) } }),
+          ' ', h('b', null, '连续性压缩'), h('span', { className: 'dw-muted' }, ' · ' + statusText)),
+        h('div', { className: 'dw-muted' }, hint),
         h(Status, { msg: msg }))
     }
     /** 每日回顾和早上兜底的时间：留空恢复默认；保存后已排好的回顾和早上闹钟立刻改到新时间。 */
@@ -1461,6 +1627,9 @@ function worldConsole(react, worldId, createExtension) {
     function Overview(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
+      var hasMemoryToggle = Boolean(mem && typeof mem.enabled === 'boolean')
+      var hasContinuity = typeof snap.continuityCompaction === 'boolean'
+      var hasHomeCard = Boolean(life || hasMemoryToggle || snap.workspace || typeof snap.compactAfterReview === 'boolean' || hasContinuity)
       return h('div', { className: 'dw-pane' },
         h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
         h(UpdateNotice, { update: snap.update }),
@@ -1471,22 +1640,25 @@ function worldConsole(react, worldId, createExtension) {
             h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
             h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
             h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
-        life ? h('div', { className: 'dw-grid' },
-          h(Card, { title: '此刻', delay: 0 },
+        life || hasHomeCard ? h('div', { className: 'dw-grid' },
+          life ? h(Card, { title: '此刻', delay: 0 },
             h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
             alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
-            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null),
-          h(Card, { title: '家', delay: 60 }, KV([
-            ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
-            ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-          ]))) : null,
+            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null) : null,
+          hasHomeCard ? h(Card, { title: '家', delay: 60 },
+            life ? KV([
+              ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
+              ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
+            ]) : null,
+            hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
+            snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
+            typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
+            hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null) : null) : null,
         h('div', { className: 'dw-grid' },
           h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
           h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
           h(Memory, { mem: mem, onSaved: props.refresh }),
           h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }),
-          snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }) : null,
-          typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }) : null,
           snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
           ext && ext.overviewCards ? ext.overviewCards(snap, props) : null,
           snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null))
@@ -1650,6 +1822,9 @@ function worldConsole(react, worldId, createExtension) {
       var newNameState = useState(''), newName = newNameState[0], setNewName = newNameState[1]
       var addMsgState = useState(''), addMsg = addMsgState[0], setAddMsg = addMsgState[1]
       var addBusyState = useState(false), addBusy = addBusyState[0], setAddBusy = addBusyState[1]
+      var deletingState = useState(false), deleting = deletingState[0], setDeleting = deletingState[1]
+      var delMsgState = useState(''), delMsg = delMsgState[0], setDelMsg = delMsgState[1]
+      var delBusyState = useState(false), delBusy = delBusyState[0], setDelBusy = delBusyState[1]
       var worldOptions = list(props.worlds).length ? props.worlds : (snap.worldId ? [snap.worldId] : [])
       /** 新增的世界写进 profile 配置；宿主启动时才读配置，所以要重启 DSH 后才出现。 */
       function add() {
@@ -1659,6 +1834,13 @@ function worldConsole(react, worldId, createExtension) {
           setAddBusy(false); setNewId(''); setNewName('')
           setAddMsg('已添加「' + added.worldId + '」。重启 DSH 后在「新增世界」旁选它，再按「开始」。')
         }, function (e) { setAddBusy(false); setAddMsg('添加失败：' + (e.message || e)) })
+      }
+      function removeCurrent() {
+        setDelBusy(true); setDelMsg('')
+        removeWorld(snap.worldId).then(function (removed) {
+          setDelBusy(false)
+          setDelMsg('已从配置移除「' + removed.worldId + '」。重启 DSH 后生效（磁盘上的存档文件已保留）。')
+        }, function (e) { setDelBusy(false); setDelMsg('删除失败：' + (e.message || e)) })
       }
       function power() {
         if (running && !window.confirm('停止后，我不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
@@ -1688,14 +1870,21 @@ function worldConsole(react, worldId, createExtension) {
                 if (typeof props.onSelectWorld === 'function' && next && next !== snap.worldId) props.onSelectWorld(next)
               },
             }, worldOptions.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
-            h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setAddMsg('') } }, '＋ 新增世界'),
+            h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setDeleting(false); setAddMsg('') } }, '＋ 新增世界'),
+            h('button', { type: 'button', className: 'dw-ghost dw-danger' + (deleting ? ' on' : ''), disabled: worldOptions.length <= 1, title: worldOptions.length <= 1 ? '至少保留一个世界' : '从配置移除当前世界（保留存档文件）', onClick: function () { setDeleting(!deleting); setAdding(false); setDelMsg('') } }, '删除世界'),
             h('button', { className: 'dw-power' + (running ? ' stop' : ''), disabled: busy, onClick: power }, busy ? '……' : running ? '停止' : '开始')),
           adding ? h('div', { className: 'dw-newworld' },
             h('input', { type: 'text', 'aria-label': '世界的名字', placeholder: '世界的名字：字母、数字、- _', value: newId, onChange: function (e) { setNewId(e.target.value) } }),
             h('input', { type: 'text', 'aria-label': '我叫什么', placeholder: '我叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
             h('button', { className: 'dw-btn primary', disabled: addBusy, onClick: add }, addBusy ? '添加中…' : '添加'),
             h('button', { className: 'dw-btn', onClick: function () { setAdding(false); setAddMsg('') } }, '取消'),
-            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null),
+            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null,
+          deleting ? h('div', { className: 'dw-newworld', role: 'region', 'aria-label': '移除世界确认' },
+            h('div', { className: 'dw-hint' }, delMsg ? h(Status, { msg: delMsg }) : running
+              ? '「' + snap.worldId + '」正在运行，请先点右上角「停止」再移除。'
+              : '将从 profile 配置中移除「' + snap.worldId + '」，重启 DSH 后生效。磁盘上的归档、日记、「我」和认识页都会保留。'),
+            h('button', { type: 'button', className: 'dw-btn danger', disabled: delBusy || running, onClick: removeCurrent }, delBusy ? '移除中…' : '确认移除'),
+            h('button', { type: 'button', className: 'dw-btn', onClick: function () { setDeleting(false); setDelMsg('') } }, '取消')) : null),
         h('nav', { className: 'dw-tabs' }, visibleTabs.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (activeTab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
         activeTab === 'persona' || activeTab === 'prompt' ? h('div', { className: 'dw-pane' },
           h(HomeApply, { snap: snap, refresh: props.refresh }),
@@ -1708,7 +1897,357 @@ function worldConsole(react, worldId, createExtension) {
         ext && typeof ext.renderTab === 'function' ? ext.renderTab(activeTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null)
     }
 
-    function Console(props) {
+    var TAB_GROUPS = [
+      { id: 'overview', label: '概览', icon: 'book' },
+      { id: 'persona', label: '人设', icon: 'quill' },
+      { id: 'memory', label: '记忆与对话', icon: 'spark' },
+      { id: 'connect', label: '连接', icon: 'link' },
+      { id: 'system', label: '系统', icon: 'clock' },
+    ]
+    var BIG_ICON_PATHS = {
+      book: 'M4 5.5C7 4 9.5 4 12 6c2.5-2 5-2 8-.5V19c-3-1.5-5.5-1.5-8 .5-2.5-2-5-2-8-.5Z M12 6v13',
+      home: 'M3 11l9-8 9 8M5.5 9.5V21h13V9.5M9.5 21v-6h5v6',
+      quill: 'M20.5 3.5c-6 1-10.5 4.5-13 10.5l-2 5.5 5-2.5c5.5-2.8 8.5-6.5 10-13.5ZM4.5 19.5c2.5-3.5 5.5-6 9-8',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2',
+      frame: 'M3 5h18v14H3ZM3 16l5.5-5 4 3.5 3.5-3L21 16M8 9.2a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6Z',
+      link: 'M9.5 14.5l5-5M8 12l-2.5 2.5a3.2 3.2 0 0 0 4.5 4.5L12.5 16.5M16 12l2.5-2.5a3.2 3.2 0 0 0-4.5-4.5L11.5 7.5',
+      spark: 'M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
+      dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    }
+    var CHANNEL_TABS = ext && Array.isArray(ext.channelTabs) ? ext.channelTabs : []
+    var OVERVIEW_KEYS = ['ov:telemetry-notice', 'ov:update', 'ov:welcome', 'ov:now', 'ov:home', 'ov:health', 'ov:budget', 'ov:telemetry']
+    var MEMORY_KEYS = ['ov:memory', 'ov:memory-switch', 'ov:preset', 'ov:compact-after-review', 'ov:continuity-compaction']
+    var SYSTEM_KEYS = ['ov:schedule', 'ov:workspace', 'ov:appearance']
+    function isKnownConsoleTab(key) {
+      return key === 'overview' || key === 'appearance' || key === 'persona' || key === 'prompt' || key === 'records' || key === 'archive' || key === 'photos' || key === 'cfc' || CHANNEL_TABS.indexOf(key) !== -1
+    }
+    /** 小屋设置的界面外观开关（仅切换小屋设置容器的 dw-handbook-paper / dw-handbook-host）。 */
+    function ConsoleAppearance(props) {
+      var modeState = useState(function () { return props && props.mode ? props.mode : readConsoleAppearance() })
+      var mode = modeState[0], setMode = modeState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      useEffect(function () { if (props && props.mode) setMode(props.mode) }, [props && props.mode])
+      function choose(next) {
+        if (next === mode) return
+        writeConsoleAppearance(next)
+        setMode(next)
+        setMsg(next === APPEARANCE_HOST ? '已切换到「跟随宿主」：小屋设置将沿用 DSH 当前的深浅色主题。' : '已切换到「手账纸面」：小屋设置使用浅色手账皮肤。')
+        if (props && typeof props.onChange === 'function') props.onChange(next)
+      }
+      function option(value, label) {
+        var on = mode === value
+        return h('button', {
+          key: value, type: 'button',
+          className: 'dw-btn' + (on ? ' primary' : ''),
+          'aria-pressed': on ? 'true' : 'false',
+          onClick: function () { choose(value) },
+        }, label)
+      }
+      return h(Card, { title: '界面外观' },
+        h('div', { className: 'dw-setting', role: 'group', 'aria-label': '界面外观' },
+          option(APPEARANCE_PAPER, '手账纸面'),
+          option(APPEARANCE_HOST, '跟随宿主')),
+        h('div', { className: 'dw-muted' }, '只影响小屋打开的手账设置界面，不会改变外部世界控制台。'),
+        h('div', { className: 'dw-muted' }, '没有手动选择时按环境自动取舍：浅色环境保留手账纸面，宿主或系统为深色时自动跟随宿主。选择只保存在这台电脑的浏览器里。'),
+        h(Status, { msg: msg }))
+    }
+    function overviewSections(snap, props) {
+      props = props || {}
+      var zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
+      var welcome = !snap.running && !life
+      var hasMemoryToggle = Boolean(mem && typeof mem.enabled === 'boolean')
+      var hasContinuity = typeof snap.continuityCompaction === 'boolean'
+      var hasHomeCard = Boolean(life || hasMemoryToggle || snap.workspace || typeof snap.compactAfterReview === 'boolean' || hasContinuity)
+      var items = []
+      function add(key, label, node) { if (node) items.push({ key: key, label: label, node: node }) }
+      var tel = snap.telemetry
+      if (tel && tel.enabled && !tel.noticeDismissed && !tel.disabledByEnv && !tel.disabledByConfig) {
+        add('ov:telemetry-notice', '匿名统计提示', h(TelemetryNotice, { telemetry: tel, refresh: props.refresh }))
+      }
+      var upd = snap.update
+      if (upd && (upd.newer || upd.error)) add('ov:update', '版本更新', h(UpdateNotice, { update: upd }))
+      if (welcome) add('ov:welcome', '开始入住', h(Card, null, h('div', { className: 'dw-welcome' },
+        h('h3', null, '我还没有住进来'),
+        h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
+        h('ol', { className: 'dw-steps' },
+          h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
+          h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
+          h('li', null, '按「开始」建好我的房间和家，再叫醒我')))))
+      if (life) {
+        add('ov:now', '此刻', h(Card, { title: '此刻', delay: 0 },
+          h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
+          alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
+          alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null))
+      }
+      if (hasHomeCard) add('ov:home', '家', h(Card, { title: '家', delay: 60 },
+        life ? KV([
+          ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
+          ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
+        ]) : null,
+        hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
+        snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
+        typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
+        hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null))
+      add('ov:health', '健康', h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }))
+      add('ov:budget', '今日花费', h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }))
+      add('ov:memory', '记忆', h(Memory, { mem: mem, onSaved: props.refresh }))
+      if (hasMemoryToggle) add('ov:memory-switch', '记忆系统', h(Card, null, h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: true })))
+      var presetVisible = typeof snap.turnPrompt === 'string' || Boolean(snap.compactionPreset) || Boolean(mem && typeof mem.autoRecall === 'boolean') || Boolean(mem && Array.isArray(mem.recallTriggers) && mem.recallTriggers.length)
+      if (presetVisible) add('ov:preset', '会话预设', h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }))
+      if (typeof snap.compactAfterReview === 'boolean') add('ov:compact-after-review', '回顾后自动压缩', h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }))
+      if (hasContinuity) add('ov:continuity-compaction', '连续性压缩', h(Card, null, h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: true })))
+      if (snap.workspace) add('ov:workspace', '工作区权限', h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }))
+      if (snap.schedule) add('ov:schedule', '作息', h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }))
+      add('ov:appearance', '界面外观', h(ConsoleAppearance, { mode: props.appearance, onChange: props.onAppearanceChange }))
+      if (ext && typeof ext.overviewCards === 'function') {
+        var extraCards = ext.overviewCards(snap, props)
+        if (Array.isArray(extraCards)) extraCards.forEach(function (node, i) {
+          if (!node) return
+          var nodeProps = node.props || {}
+          var label = Object.prototype.hasOwnProperty.call(nodeProps, 'modules') ? '接入' : Object.prototype.hasOwnProperty.call(nodeProps, 'balcony') ? '阳台' : nodeProps.title || '扩展'
+          add('ov:ext:' + i, label, node)
+        })
+      }
+      if (snap.telemetry) add('ov:telemetry', '匿名使用统计', h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }))
+      return items
+    }
+    function consoleGroups(snap, props, tabs) {
+      var allTabs = Array.isArray(tabs) ? tabs : CORE_TABS
+      var visibleTabs = allTabs.filter(function (t) { return t[0] !== 'room' && (t[0] !== 'cfc' || Boolean(snap && snap.cfc)) })
+      var tabLabels = {}
+      visibleTabs.forEach(function (t) { tabLabels[t[0]] = t[1] })
+      var overviewItems = overviewSections(snap, props)
+      var overviewByKey = {}
+      overviewItems.forEach(function (item) { overviewByKey[item.key] = item })
+      function ovItem(key) {
+        var item = overviewByKey[key]
+        if (!item) return null
+        return { key: item.key, label: item.label, node: item.node, tab: 'overview' }
+      }
+      function tabItem(key, label) {
+        if (!Object.prototype.hasOwnProperty.call(tabLabels, key)) return null
+        return { key: key, label: label || tabLabels[key], tab: key }
+      }
+      function itemsForGroup(g) {
+        if (!g) return []
+        var out = []
+        function add(item) { if (item) out.push(item) }
+        if (g.id === 'overview') {
+          OVERVIEW_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('appearance'))
+          return out
+        }
+        if (g.id === 'persona') {
+          add(tabItem('persona')); add(tabItem('prompt')); return out
+        }
+        if (g.id === 'memory') {
+          MEMORY_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('archive')); add(tabItem('photos'))
+          add(tabItem('cfc', '心境'))
+          return out
+        }
+        if (g.id === 'connect') {
+          overviewItems.forEach(function (item) { if (item.key.indexOf('ov:ext:') === 0) add({ key: item.key, label: item.label, node: item.node, tab: 'overview' }) })
+          CHANNEL_TABS.forEach(function (k) { add(tabItem(k)) })
+          return out
+        }
+        if (g.id === 'system') {
+          SYSTEM_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('records'))
+          visibleTabs.forEach(function (t) { if (!isKnownConsoleTab(t[0])) out.push({ key: t[0], label: t[1], tab: t[0] }) })
+          return out
+        }
+        return out
+      }
+      var groups = TAB_GROUPS.map(function (g) {
+        return { id: g.id, label: g.label, icon: g.icon, items: itemsForGroup(g) }
+      }).filter(function (g) { return g.items.length })
+      return { visibleTabs: visibleTabs, tabLabels: tabLabels, groups: groups }
+    }
+    /** 小屋专属手账版五组两栏设置视图（复用全部卡片与接口，不影响外部扁平控制台）。 */
+    function HandbookView(props) {
+      var snap = props.snap, error = props.error
+      var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
+      var subState = useState(''), sub = subState[0], setSub = subState[1]
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var failState = useState(null), fail = failState[0], setFail = failState[1]
+      var running = snap.running === true
+      var name = snap.name && snap.name !== 'TA' ? snap.name : ''
+      var addingState = useState(false), adding = addingState[0], setAdding = addingState[1]
+      var newIdState = useState(''), newId = newIdState[0], setNewId = newIdState[1]
+      var newNameState = useState(''), newName = newNameState[0], setNewName = newNameState[1]
+      var addMsgState = useState(''), addMsg = addMsgState[0], setAddMsg = addMsgState[1]
+      var addBusyState = useState(false), addBusy = addBusyState[0], setAddBusy = addBusyState[1]
+      var deletingState = useState(false), deleting = deletingState[0], setDeleting = deletingState[1]
+      var delMsgState = useState(''), delMsg = delMsgState[0], setDelMsg = delMsgState[1]
+      var delBusyState = useState(false), delBusy = delBusyState[0], setDelBusy = delBusyState[1]
+      var worldOptions = list(props.worlds).length ? props.worlds : (snap.worldId ? [snap.worldId] : [])
+      function add() {
+        if (!newId.trim()) { setAddMsg('请填世界的名字'); return }
+        setAddBusy(true); setAddMsg('')
+        addWorld(newId.trim(), newName.trim()).then(function (added) {
+          setAddBusy(false); setNewId(''); setNewName('')
+          setAddMsg('已添加「' + added.worldId + '」。重启 DSH 后在「新增世界」旁选它，再按「开始」。')
+        }, function (e) { setAddBusy(false); setAddMsg('添加失败：' + (e.message || e)) })
+      }
+      function removeCurrent() {
+        setDelBusy(true); setDelMsg('')
+        removeWorld(snap.worldId).then(function (removed) {
+          setDelBusy(false)
+          setDelMsg('已从配置移除「' + removed.worldId + '」。重启 DSH 后生效（磁盘上的存档文件已保留）。')
+        }, function (e) { setDelBusy(false); setDelMsg('删除失败：' + (e.message || e)) })
+      }
+      function power() {
+        if (running && !window.confirm('停止后，我不会再被叫醒，记忆块、人设和世界提示词都会撤下，这段时间的对话也不记。要停止吗？')) return
+        setBusy(true); setFail(null)
+        post(running ? 'stop' : 'start').then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
+      }
+      var consoleIndex = consoleGroups(snap, props, TABS)
+      var groups = consoleIndex.groups
+      var activeTab = tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc)) ? 'overview' : tab
+      useEffect(function () { if (tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc))) setTab('overview') }, [tab, Boolean(snap && snap.cfc)])
+      var groupLast = useRef({})
+      function selectItem(g, key) {
+        if (!g || !key) return
+        var items = g.items || [], picked = null
+        for (var i = 0; i < items.length; i++) { if (items[i].key === key) { picked = items[i]; break } }
+        if (!picked) return
+        groupLast.current[g.id] = key
+        setSub(key)
+        var nextTab = picked.tab || 'overview'
+        if (tab !== nextTab) setTab(nextTab)
+      }
+      function goGroup(g) {
+        if (!g) return
+        var items = g.items || []
+        if (!items.length) return
+        var last = groupLast.current[g.id], next = ''
+        for (var i = 0; i < items.length; i++) { if (items[i].key === last) { next = last; break } }
+        if (!next) next = items[0].key
+        selectItem(g, next)
+      }
+      var activeGroup = null, activeItems = [], activeSub = '', activeItem = null, activeSection = null
+      for (var gi = 0; gi < groups.length; gi++) {
+        var giItems = groups[gi].items
+        for (var si = 0; si < giItems.length; si++) {
+          if (giItems[si].key === sub) { activeGroup = groups[gi]; activeItems = giItems; activeSub = sub; activeItem = giItems[si]; break }
+        }
+        if (activeGroup) break
+      }
+      if (!activeGroup) {
+        for (var gj = 0; gj < groups.length; gj++) {
+          if (groups[gj].id === activeTab) { activeGroup = groups[gj]; activeItems = groups[gj].items; break }
+        }
+        if (!activeGroup) {
+          for (var gk = 0; gk < groups.length && !activeGroup; gk++) {
+            for (var sk = 0; sk < groups[gk].items.length; sk++) {
+              var cand = groups[gk].items[sk]
+              if (cand.key === activeTab || cand.tab === activeTab) { activeGroup = groups[gk]; activeItems = groups[gk].items; break }
+            }
+          }
+        }
+      }
+      if (!activeGroup) { activeGroup = groups[0] || null; activeItems = activeGroup ? activeGroup.items : [] }
+      if (activeGroup) {
+        if (!activeSub) {
+          var lastKey = groupLast.current[activeGroup.id]
+          for (var ai = 0; ai < activeItems.length; ai++) { if (activeItems[ai].key === lastKey) { activeSub = lastKey; break } }
+          if (!activeSub) activeSub = activeItems.length ? activeItems[0].key : ''
+        }
+        groupLast.current[activeGroup.id] = activeSub
+        for (var aj = 0; aj < activeItems.length; aj++) { if (activeItems[aj].key === activeSub) { activeItem = activeItems[aj]; activeSection = activeItems[aj].node || null; break } }
+      }
+      var renderTab = activeItem ? (activeItem.tab || 'overview') : activeTab
+      function groupMark(g) {
+        if (g.id === 'overview') return running ? '运行中' : '已停止'
+        return g.items.length + ' 项'
+      }
+      return h('div', { className: 'dw' },
+        h('header', { className: 'dw-head' + (running ? ' dw-on' : '') },
+          h('div', { className: 'dw-title' },
+            h('small', null, 'world · ' + snap.worldId),
+            h('h2', null, (name || '我') + '的世界'),
+            h('div', { className: 'dw-state' }, h('i', { className: 'dw-dot' }), running ? '运行中' : '已停止', ' · ', local(snap.now, snap.timeZone),
+              error ? h('span', { className: 'dw-bad' }, ' · 刷新失败：' + error) : null,
+              fail ? h('span', { className: 'dw-bad' }, ' · ' + fail) : null)),
+          h('div', { className: 'dw-acts' },
+            worldOptions.length ? h('select', {
+              className: 'dw-world-select',
+              name: 'world',
+              'aria-label': '切换世界',
+              title: '切换世界',
+              value: snap.worldId || worldOptions[0],
+              onChange: function (e) {
+                var next = e.target.value
+                if (typeof props.onSelectWorld === 'function' && next && next !== snap.worldId) props.onSelectWorld(next)
+              },
+            }, worldOptions.map(function (id) { return h('option', { key: id, value: id }, id) })) : null,
+            h('button', { className: 'dw-ghost' + (adding ? ' on' : ''), onClick: function () { setAdding(!adding); setDeleting(false); setAddMsg('') } }, '＋ 新增世界'),
+            h('button', { type: 'button', className: 'dw-ghost dw-danger' + (deleting ? ' on' : ''), disabled: worldOptions.length <= 1, title: worldOptions.length <= 1 ? '至少保留一个世界' : '从配置移除当前世界（保留存档文件）', onClick: function () { setDeleting(!deleting); setAdding(false); setDelMsg('') } }, '删除世界'),
+            h('button', { className: 'dw-power' + (running ? ' stop' : ''), disabled: busy, onClick: power }, busy ? '……' : running ? '停止' : '开始')),
+          adding ? h('div', { className: 'dw-newworld' },
+            h('input', { type: 'text', 'aria-label': '世界的名字', placeholder: '世界的名字：字母、数字、- _', value: newId, onChange: function (e) { setNewId(e.target.value) } }),
+            h('input', { type: 'text', 'aria-label': '我叫什么', placeholder: '我叫什么（可以以后再填）', value: newName, onChange: function (e) { setNewName(e.target.value) } }),
+            h('button', { className: 'dw-btn primary', disabled: addBusy, onClick: add }, addBusy ? '添加中…' : '添加'),
+            h('button', { className: 'dw-btn', onClick: function () { setAdding(false); setAddMsg('') } }, '取消'),
+            h('div', { className: 'dw-hint' }, addMsg ? h(Status, { msg: addMsg }) : '每个世界有自己的家、记忆和人设。添加后重启 DSH，在「新增世界」旁选它，再按「开始」。')) : null,
+          deleting ? h('div', { className: 'dw-newworld', role: 'region', 'aria-label': '移除世界确认' },
+            h('div', { className: 'dw-hint' }, delMsg ? h(Status, { msg: delMsg }) : running
+              ? '「' + snap.worldId + '」正在运行，请先点右上角「停止」再移除。'
+              : '将从 profile 配置中移除「' + snap.worldId + '」，重启 DSH 后生效。磁盘上的归档、日记、「我」和认识页都会保留。'),
+            h('button', { type: 'button', className: 'dw-btn danger', disabled: delBusy || running, onClick: removeCurrent }, delBusy ? '移除中…' : '确认移除'),
+            h('button', { type: 'button', className: 'dw-btn', onClick: function () { setDeleting(false); setDelMsg('') } }, '取消')) : null),
+        h('nav', { className: 'dw-bigtags', 'aria-label': '控制台分区' }, groups.map(function (g) {
+          var on = Boolean(activeGroup && activeGroup.id === g.id)
+          return h('button', {
+            key: g.id, type: 'button',
+            className: 'dw-bigtag' + (on ? ' on' : ''),
+            'aria-pressed': on ? 'true' : 'false',
+            onClick: function () { goGroup(g) },
+          },
+            h('span', { className: 'dw-bigtag-ic', 'aria-hidden': 'true' },
+              h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                h('path', { d: BIG_ICON_PATHS[g.icon] || BIG_ICON_PATHS.dots }))),
+            h('b', null, g.label),
+            h('small', null, groupMark(g)))
+        })),
+        h('div', { className: 'dw-settings-columns' },
+          h('aside', { className: 'dw-subnav', 'aria-label': activeGroup.label + ' · 当前分组页签' },
+            activeItems.map(function (item) {
+              var on = activeSub === item.key
+              var onlyOne = activeItems.length === 1
+              return h('button', {
+                key: item.key, type: 'button',
+                className: 'dw-subnav-item' + (on ? ' on' : ''),
+                'aria-current': on ? 'page' : undefined,
+                onClick: function () { selectItem(activeGroup, item.key) },
+              },
+                h('span', { className: 'dw-subnav-ic', 'aria-hidden': 'true' },
+                  onlyOne
+                    ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                        h('path', { d: BIG_ICON_PATHS[activeGroup.icon] || BIG_ICON_PATHS.dots }))
+                    : h('i', { className: 'dw-subnav-dot' })),
+                h('span', { className: 'dw-subnav-label' }, item.label),
+                on
+                  ? h('small', { className: 'dw-subnav-mark' }, '当前')
+                  : (onlyOne ? h('small', { className: 'dw-subnav-mark' }, groupMark(activeGroup)) : null))
+            })),
+          h('section', { className: 'dw-main', 'aria-label': activeGroup.label + ' · 当前页面' },
+            h('div', { className: 'dw-content', 'data-dw-tab': renderTab, 'data-dw-sub': activeSub },
+              renderTab === 'persona' || renderTab === 'prompt' ? h('div', { className: 'dw-pane' },
+                h(HomeApply, { snap: snap, refresh: props.refresh }),
+                renderTab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
+              renderTab === 'overview' ? h('div', { className: 'dw-pane dw-overview-section', 'data-dw-overview': activeSub }, activeSection || h(Overview, { snap: snap, refresh: props.refresh })) : null,
+              renderTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
+              renderTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
+              renderTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
+              renderTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
+              ext && typeof ext.renderTab === 'function' ? ext.renderTab(renderTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null))
+        )
+      )
+    }
+
+    function useConsoleSnapshot(onMount) {
       var snapState = useState(null), snap = snapState[0], setSnap = snapState[1]
       var errorState = useState(null), error = errorState[0], setError = errorState[1]
       var offState = useState(false), off = offState[0], setOff = offState[1]
@@ -1716,6 +2255,7 @@ function worldConsole(react, worldId, createExtension) {
       var loadRef = useRef(null)
       useEffect(function () {
         ensureStyle()
+        if (typeof onMount === 'function') onMount()
         var alive = true, pending = false, timer = null
         function load() {
           if (!alive || pending) return
@@ -1737,20 +2277,58 @@ function worldConsole(react, worldId, createExtension) {
         document.addEventListener('visibilitychange', onVisible)
         return function () { alive = false; loadRef.current = null; if (timer) clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
       }, [])
-      var fastPoll = Boolean(snap && snap.modules && snap.modules.listen && snap.modules.listen.installing) || Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking'))
+      var fastPoll = Boolean(snap && snap.modules && snap.modules.listen && snap.modules.listen.installing) || Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking')) || Boolean(snap && snap.voice && snap.voice.env && (snap.voice.env.status === 'installing' || snap.voice.env.status === 'checking'))
       useEffect(function () {
         if (!fastPoll || off) return
         var id = setInterval(function () { if (document.visibilityState === 'visible' && loadRef.current) loadRef.current() }, 1500)
         return function () { clearInterval(id) }
       }, [fastPoll, off])
-      if (off) return h('div', { className: 'dw' }, h('div', { className: 'dw-muted' }, '世界控制台需要桌面版宿主'))
-      if (!snap) return h('div', { className: 'dw' }, error ? h('div', { className: 'dw-bad' }, '读取失败：' + error) : h('div', { className: 'dw-muted' }, '读取中…'))
-      return h(View, { snap: snap, error: error, tick: tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: function () { if (loadRef.current) loadRef.current() } })
+      return { snap: snap, error: error, off: off, tick: tick, refresh: function () { if (loadRef.current) loadRef.current() } }
     }
 
+    function Console(props) {
+      var st = useConsoleSnapshot()
+      if (st.off) return h('div', { className: 'dw' }, h('div', { className: 'dw-muted' }, '世界控制台需要桌面版宿主'))
+      if (!st.snap) return h('div', { className: 'dw' }, st.error ? h('div', { className: 'dw-bad' }, '读取失败：' + st.error) : h('div', { className: 'dw-muted' }, '读取中…'))
+      return h(View, { snap: st.snap, error: st.error, tick: st.tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: st.refresh })
+    }
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona }
-    return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
+    function HandbookConsole(props) {
+      var st = useConsoleSnapshot(ensureHandbookStyle)
+      var appearanceState = useState(readConsoleAppearance)
+      var appearance = appearanceState[0], setAppearance = appearanceState[1]
+      useEffect(function () {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        var mq = null
+        try { mq = window.matchMedia('(prefers-color-scheme: dark)') } catch (e) { mq = null }
+        if (!mq || typeof mq.addEventListener !== 'function') return
+        function onMedia() { if (!savedConsoleAppearance()) setAppearance(readConsoleAppearance()) }
+        mq.addEventListener('change', onMedia)
+        return function () { try { mq.removeEventListener('change', onMedia) } catch (e) {} }
+      }, [])
+      var body = st.off
+        ? h('div', { className: 'dw' }, h('div', { className: 'dw-muted' }, '世界控制台需要桌面版宿主'))
+        : !st.snap
+          ? h('div', { className: 'dw' }, st.error ? h('div', { className: 'dw-bad' }, '读取失败：' + st.error) : h('div', { className: 'dw-muted' }, '读取中…'))
+          : h(HandbookView, { snap: st.snap, error: st.error, tick: st.tick, worlds: props && props.worlds, onSelectWorld: props && props.onSelectWorld, refresh: st.refresh, appearance: appearance, onAppearanceChange: setAppearance })
+      return h('div', {
+        className: 'dw-page dw-present ' + (appearance === APPEARANCE_HOST ? 'dw-handbook-host' : 'dw-handbook-paper'),
+        style: {
+          height: '100%',
+          overflowY: 'auto',
+          boxSizing: 'border-box',
+          padding: '28px clamp(20px, 4vw, 48px) 48px',
+          paddingInlineStart: 'max(clamp(20px, 4vw, 48px), var(--dsh-frame-leading-clearance, 0px))',
+        },
+      },
+        h('div', { className: 'dw-present-tools' },
+          h('button', { type: 'button', className: 'dw-present-return', onClick: props && props.onReturnCottage, 'aria-label': '返回小屋', title: '返回小屋（Esc）' }, '返回小屋'),
+          h('button', { type: 'button', className: 'dw-present-session', onClick: props && props.onReturnSession, 'aria-label': '返回会话', title: '返回会话' }, '返回会话')),
+        h('div', { className: 'dw-settings-root' }, body))
+    }
+
+    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, HandbookView: HandbookView, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard, TAB_GROUPS: TAB_GROUPS, CORE_TABS: CORE_TABS, overviewSections: overviewSections, consoleGroups: consoleGroups, isKnownConsoleTab: isKnownConsoleTab, ConsoleAppearance: ConsoleAppearance, ensureHandbookStyle: ensureHandbookStyle, resolveConsoleAppearance: resolveConsoleAppearance, readConsoleAppearance: readConsoleAppearance }
+    return { Console: Console, HandbookConsole: HandbookConsole, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
   var SELECTED_WORLD_KEY = 'dsh-world.selected'
@@ -1798,6 +2376,13 @@ function worldConsole(react, worldId, createExtension) {
   /** 往 profile 的配置里加一个世界；宿主启动时才读配置，所以要重启后才出现。 */
   async function addWorld(worldId, companionName) {
     var response = await fetch(worldsPath, { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId, companionName: companionName }) })
+    var body = await response.json().catch(function () { return {} })
+    if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
+    return body
+  }
+  /** 从 profile 配置中移除一个新增的世界（保留存档文件）；重启后生效。 */
+  async function removeWorld(worldId) {
+    var response = await fetch(worldsPath, { method: 'DELETE', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-dsh-world': '1' }, body: JSON.stringify({ worldId: worldId }) })
     var body = await response.json().catch(function () { return {} })
     if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
     return body

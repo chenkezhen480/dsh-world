@@ -1,6 +1,41 @@
 # 更新日志
 
-## Unreleased
+## 0.9.10 — 2026-12-31
+
+本次版本升级 **新版小屋整包 `dsh-world-room@0.2.0`（PR #254，双署名 `jiaxusummer` / `GirandolA-YH`）** 并将其五组手账设置严格隔离进小屋床入口（外部世界控制台保持原样扁平 16 页签），上线 **本地 CPU 0 显存实时流式语音转写契约、`F8` 按住说话 UI 与三渠道统一语音管线**，移除 **Windows 旧版后台电脑模式**（收敛至官方 CUA），新增 **记忆系统总开关、连续性压缩开关（#250）、内置人设预设与移除世界入口、手机端一键下载依赖（PR #249）**，修复 **FTS5 多词翻页漂移、更新器路径（#247）、VA-CfC 焦点框与语音调度器终稿派发**，并声明兼容 **DSH `0.4.0-rc.2`**。
+
+完整版 `dsh-world@0.9.10` 依赖同版本的 `dsh-world-core@0.9.10`，配套按需安装 `dsh-world-room@^0.2.0`（发布顺序：**先发 `dsh-world-room@0.2.0`，再发 `dsh-world-core@0.9.10` 与 `dsh-world@0.9.10`**）。
+
+### 升级说明（面向三批用户）
+
+- **新用户**：归档从空开始，开箱支持 DSH `0.4.0-rc.2`、记忆系统总开关与连续性压缩（默认开启）；「实时语音」默认关闭，对话栏常驻灰掉的 `语音` 提示按钮（点击提示开启位置，`F8` 在开关关闭期间保持禁用），仅在开启后按需下载隔离模型至 `DSH_HOME/dsh-world/voice/`；新版小屋 `0.2.0` 仍按需安装。
+- **老用户**：`archive.sqlite`、`conversations/`、日记、自述与自定义 `world.json` 均不改写不删除；旧 `cottage.json`（`generator: 1`）启动时自动迁移到 `generator: 2`（保留 seed、锅/晾衣/菜圃/天气等与布局无关状态，重置位置与院子改动）；外部世界控制台保持原样扁平 16 页签，小屋内点床打开五组两栏手账设置；Windows 旧后台电脑模式已彻底移除，保留前台模式与官方 CUA。
+- **宿主已有会话但未用过插件的用户**：`catchUp` 补读与归档范围边界不变，范围外会话不进入归档或检索；`recordsFts` 仍按批后台重建，期间自动回退原表扫描。
+
+### 实时流式语音转写与统一语音管线
+
+- **统一契约与低延迟调度（内核）**：在 `dsh-world-core/internal/voice` 与 `dsh-world-core/internal/voiceLatency` 定义 `VoiceInput`、`VoiceTranscript`、`VoiceTranscriber`、`formatVoiceTranscript`、`createChannelOnlyVoicePipeline`、`isVoicePlaceholder` 与 `createVoiceTurnScheduler`（`stop` / `confirm` / `refusal` / `finished` / `turn_around` 判定排除反问句）；`memoryRecall.ts` 剥离 `REALTIME_VOICE_PREFIX` 并过滤未读语音占位。
+- **本地 CPU 流式 ASR Worker（按需下载、零新增 `package.json` 依赖）**：新增 `src/senses/voice/`（`manifest.ts` / `decode.ts` / `installer.ts` / `index.ts` / `route.ts` / `python/voice_worker.py`），隔离存放于 `DSH_HOME/dsh-world/voice/`；生命周期随「实时语音」总开关走（关闭或停止世界即终止子进程并释放内存，保留磁盘模型）。
+- **三渠道统一接入（只复用模型、不耦合麦克风模式）**：QQ（`provider-first`，优先 `get_record_text`）、Telegram（`.ogg/opus` 本地解码转写）、微信（TS 边界已接入 `realpathSync` + `insideDir` + `isFile()` 校验，适配器提取音频待后续）。
+- **对话栏 `F8` 与系统麦克风下拉框**：对话栏、小屋与记忆星图底部挂载 `VoiceMicButton`（关闭态显示灰色 `语音` 按钮，点击弹出开启提示，`F8` 禁用）；「实时语音」页支持系统麦克风下拉选择与刷新（Windows 优先 DirectSound 以兼容 16 kHz 单声道并保留完整设备名，过滤映射器与控制字符并标注默认设备）。
+- **语音启动与派发修复**：修复打包后 `VOICE_WORKER_SCRIPT` 相对 `lib/` 的路径错误（改为 `../../../src/senses/voice/python/voice_worker.py`）；补上 `voice_worker.py` 缺失的 `if __name__ == "__main__": main()` 入口与 UTF-8 编码配置；采集块降至 `1280`（80 ms）缩短短句首帧延迟；调度器新增 `enableSpeculative` 选项并在 `createVoiceModule` 默认设为 `false`，修复终稿被未投递的抢跑预览误判重复导致的「已识别但未发送」。
+
+### 小屋 0.2.0 与小屋专属手账设置（PR #254）
+
+- **新版小屋整包（`dsh-world-room@0.2.0`）**：升级 3D 房间与庭院、手账四本真界面（日记 / 画册 / 笔记 / 其他）、书桌手机、八处热区与天气牌；双署名致谢 `jiaxusummer`（PR #254）与 `GirandolA-YH`（历史反馈 #212 / #213）。
+- **静态拆分与严格 CSP**：`index.html` 从约 17.86 MB 拆分为约 60 KB 入口 + `js/` / `vendor/three/` / `her/` / `art/` / `poses/` / `actor.png` 静态文件，不再创建 blob URL；恢复严格 CSP，新增 `TYPES['.webp']` 与 `tests/handbook-check.mjs`。
+- **后端只读路由与存档迁移**：新增 `shelf-index`、`shelf-text`、`shelf-audio` 与天气代理路由（修正音频 `HEAD`），无默认城市；去掉私人演示内容；旧 `cottage.json` 支持 `GENERATOR 1 → 2` 迁移。
+- **混合许可**：代码 MIT；角色美术与改编素材 CC BY-NC-SA 4.0（见 `packages/dsh-world-room/ART-LICENSE.md`、`CREDITS.md` 与 `credits/`）。
+- **样式与入口隔离**：PR #254 的 6 份手账样式在 `scripts/build-client.mjs` 构建期自动限定到 `.dw-page.dw-handbook-paper` / `.dw-page.dw-handbook-host`；外部世界控制台保持原样扁平 16 页签（`概览 … 手机端 … VA-CfC / 外观`），小屋弹窗内与世界控制台「小屋」页签内的床热点统一打开全屏 `CottageSettingsWindow` 五组两栏手账设置（`返回小屋` / `返回会话`、`心境`、`界面外观`），并修复无全屏权限/WebView 下 `requestFullscreen()` 挂起导致小屋弹窗不打开的问题（180 ms 兜底）。
+
+### 电脑控制、记忆系统与控制台
+
+- **移除 Windows 旧版后台电脑模式**：清理旧后台耦合代码，前台模式与信箱解耦，后台操作收敛至官方 CUA。
+- **记忆系统总开关、连续性压缩开关与家卡整合（#247, #250）**：在「家」卡内整合记忆系统总开关、工作区权限、回顾后自动压缩与连续性压缩开关；修复多轮压缩时 ongoing 状态丢失问题（#250）；修复更新器与 #247 相关问题及 VA-CfC 当前点焦点橙色框问题。
+- **内置人设预设、移除世界与手机端指引（PR #249）**：人设编辑新增内置预设按钮与自定义清空；世界管理支持移除世界入口（保留磁盘存档）；「手机端」页签合入一键下载电脑端依赖（Windows）链接（感谢 @lin12318nnn）。
+- **FTS5 评审修复与 DSH `0.4.0-rc.2` 兼容**：修复多词 FTS5 翻页漂移、符号查询误命中与去重跨度问题；声明并验证兼容 DSH `0.4.0-rc.2`。
+
+[对比 v0.9.9 与本版改动](https://github.com/chenkezhen480/dsh-world/compare/107e5d4...HEAD)
 
 ## 0.9.9 — 2026-12-29
 

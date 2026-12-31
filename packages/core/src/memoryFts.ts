@@ -14,7 +14,7 @@ export const FTS_VERSION = 1;
 const CJK_CLASS = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}';
 const RUN_PATTERN = new RegExp(`([${CJK_CLASS}]+)|((?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])+)`, 'gu');
 const CJK_RUN_START = new RegExp(`^[${CJK_CLASS}]`, 'u');
-const LITERAL_ONLY_CHARS = /['"\\*%]/;
+const LITERAL_ONLY_CHARS = /['"\\*%+#:$]/;
 
 function cjkBigrams(run: string): string[] {
   const chars = Array.from(run);

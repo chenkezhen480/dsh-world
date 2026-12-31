@@ -7,6 +7,7 @@ import type { WikiTriggerEntry } from './wiki.ts';
 import { shortenArchivedImages } from './images.ts';
 import { GROUP_PRIVACY } from './history.ts';
 import { IDENTITY_HEADER_LINE } from './channelIdentity.ts';
+import { isVoicePlaceholder, REALTIME_VOICE_PREFIX } from './voice.ts';
 import { MAX_TERMS } from './memoryMatch.ts';
 import { MAX_QUERY_CHARS } from './memoryStore.ts';
 import { OutsideWorldError } from './worldScope.ts';
@@ -77,10 +78,11 @@ function stripChannelWrappers(text: string): string {
   const withoutQuotes = text.replace(QUOTED_BLOCK, '');
   const lines = withoutQuotes
     .split(/\r?\n/u)
-    .filter(line => {
+    .map(line => {
       const trimmed = line.trim();
-      return trimmed !== '' && !IDENTITY_HEADER_LINE.test(trimmed) && trimmed !== '【收到微信图片】';
-    });
+      return trimmed.startsWith(REALTIME_VOICE_PREFIX) ? trimmed.slice(REALTIME_VOICE_PREFIX.length).trim() : trimmed;
+    })
+    .filter(trimmed => trimmed !== '' && !IDENTITY_HEADER_LINE.test(trimmed) && trimmed !== '【收到微信图片】' && !isVoicePlaceholder(trimmed));
   return lines.join('\n').trim();
 }
 
