@@ -5,8 +5,8 @@
 ## 小屋和渲染
 
 - 基础小屋来自 [chenkezhen480/dsh-world](https://github.com/chenkezhen480/dsh-world) 的 dsh-world-room。Copyright (c) 2026 ckz。[随附 MIT 声明](credits/Room-MIT.txt)。
-- [Three.js](https://threejs.org/)，Copyright © 2010–2026 three.js authors。[随附 MIT 声明](credits/Three-MIT.txt)。
-- 原有角色静帧和视频来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。[文件对应关系及随附声明](credits/NOTICE.md)。这些素材现内嵌于 `index.html`，原 `her/` 目录不再单列。
+- [Three.js](https://threejs.org/)，Copyright © 2010–2026 three.js authors。[随附 MIT 声明](credits/Three-MIT.txt)；运行时文件在 `vendor/three/`，旁边也保留了 [`vendor/three/LICENSE`](vendor/three/LICENSE)。
+- 原有角色静帧和视频来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。[文件对应关系及随附声明](credits/NOTICE.md)（`her/NOTICE.md` 同步保留）。这些素材现在以静态文件放在 `her/`（`still.png` 与 15 个 `.webm`），不再内嵌于 `index.html`；`poses/`、`art/` 与 `actor.png` 同样是随包的公开静态美术。
 - 讨论原型调整了房间、庭院、渲染策略、天气和活动展示；本包把该原型的房间本体整理为 `dsh-world-room@0.2.0`：保留 3D 房间、庭院、角色姿态与动作图集、热区与天气牌；手账接入四本真界面（日记 / 画册 / 笔记 / 其他），手机接入主屏与空信箱；旧的离线演示脚本、演示数据、私人画册与画画理由不再带走。
 
 ## 角色与概念美术（CC BY-NC-SA 4.0）
@@ -34,4 +34,4 @@
 
 ## 代码许可
 
-本包的**代码**（含 `index.html` 内联脚本与样式、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html`，以及仓库根的 `tests/handbook-check.mjs`、`tests/handbook-smoke.mjs`）按 MIT 许可。完整文本见 [`LICENSE`](LICENSE)。`package.json` 的 `license` 字段因 npm 只支持单一值而写 `MIT`；这不是对角色美术的 MIT 授权，美术部分以 [`ART-LICENSE.md`](ART-LICENSE.md) 为准。
+本包的**代码**（含 `index.html` 的内联样式与启动脚本、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html`，以及仓库根的 `tests/handbook-check.mjs`、`tests/handbook-smoke.mjs`）按 MIT 许可。完整文本见 [`LICENSE`](LICENSE)。`package.json` 的 `license` 字段因 npm 只支持单一值而写 `MIT`；这不是对角色美术的 MIT 授权，美术部分以 [`ART-LICENSE.md`](ART-LICENSE.md) 为准。

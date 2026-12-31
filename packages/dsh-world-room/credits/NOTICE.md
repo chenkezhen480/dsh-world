@@ -1,6 +1,6 @@
 # Her animation clips
 
-The `.webm` clips embedded in `index.html` (the old separate `her/` folder is no longer shipped) come from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) (`assets/webm`), renamed:
+The `.webm` clips in the static `her/` folder come from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) (`assets/webm`), renamed:
 
 | here | in dsh-pet |
 |---|---|
@@ -20,7 +20,7 @@ The `.webm` clips embedded in `index.html` (the old separate `her/` folder is no
 | stretch.webm | 超大伸懒腰.webm |
 | cat.webm | 撸猫.webm |
 
-The embedded `still.png` is the front view cut out of the DSH-PET character sheet.
+The `still.png` in `her/` is the front view cut out of the DSH-PET character sheet.
 
 dsh-pet is distributed under the MIT License:
 
