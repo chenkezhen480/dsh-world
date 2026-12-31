@@ -248,7 +248,7 @@ export interface WorldCoreLifeExtension {
     revision?: (agent?: Agent) => string;
   };
   alarmFacts?(now: Date, since: number): Promise<{ groupSpoke?: boolean; facts?: string[]; fault?: boolean }>;
-  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'telegram' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
+  snapshotExtras?: Partial<Pick<SnapshotDeps, 'wechat' | 'telegram' | 'voice' | 'modules' | 'room' | 'computer' | 'native' | 'balcony' | 'balconyPort'>>;
   extraFaults?(): string[];
   consoleActions?: Partial<ConsoleActions>;
   extraConsoleRoute?: ExtraConsoleRoute;

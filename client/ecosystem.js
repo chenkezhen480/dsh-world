@@ -647,7 +647,7 @@ function createEcosystemConsole(c) {
         setBusy(name); setMsg('')
         var chain = Promise.resolve({})
         bodies.forEach(function (body) { chain = chain.then(function () { return post('modules', body) }) })
-        chain.then(function (result) { setBusy(''); if (result && result.message) setMsg(result.message); if (props.onSaved) props.onSaved() }, function (e) { setBusy(''); setMsg('切换失败：' + (e.message || e)); if (props.onSaved) props.onSaved() })
+        chain.then(function (result) { setBusy(''); if (result && result.message) setMsg(result.message); if (props.onSaved) props.onSaved(); if (typeof notifyLaunchChange === 'function') notifyLaunchChange() }, function (e) { setBusy(''); setMsg('切换失败：' + (e.message || e)); if (props.onSaved) props.onSaved(); if (typeof notifyLaunchChange === 'function') notifyLaunchChange() })
       }
       /**
        * 她用电脑：
@@ -717,6 +717,7 @@ function createEcosystemConsole(c) {
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, !info.available ? info.reason || setup : info.enabled ? onText : offText))
       }
       return h(Card, { title: '接入', delay: 270 },
+        m.voice ? row('voice', '实时语音', m.voice, '本地 CPU 实时语音转写已开启（0 显存），长按 F8 或对话栏麦克风即可说话，并为 QQ / Telegram / 微信提供统一语音管线。', '默认关闭，首次开启会按需下载模型到 DSH_HOME/dsh-world/voice（默认 ~/.dsh/dsh-world/voice/）。', '实时语音开关可用，参数在「实时语音」页。') : null,
         row('wechat', '微信', m.wechat, '可用 wechat_chats、wechat_history、wechat_image 和 wechat_send 看群聊和发消息。发不出去时会另行通知。关闭后会停掉微信适配器。', '工具未注册，适配器已停。开启后立即注册，无需重启。',
           '微信需要 Windows 适配器，见 README 的微信一节。'),
         row('qq', 'QQ', m.qq, '插件自己直连 OneBot：状态和设置在 QQ 页面。关闭就断开这条通道。', '开启后连接 OneBot，地址和 token 在 QQ 页设置。',
@@ -1002,12 +1003,166 @@ function createEcosystemConsole(c) {
           h('div', { className: 'dw-muted' }, '只控制会话顶部快捷按钮是否显示，不会停用小屋或记忆功能本身。'),
           h(Status, { msg: msg })))
     }
+    function fmtMb(bytes) {
+      if (typeof bytes !== 'number' || !isFinite(bytes) || bytes <= 0) return '0 MB'
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+    }
+    /** 实时语音：开关触发本地 Sherpa-ONNX 0 显存流式转写，同时展示 QQ / Telegram / 微信统一管线状态。 */
+    function Voice(props) {
+      var v = props.voice, zone = props.zone
+      var cfg = v.settings || {}
+      var env = v.env || {}
+      var sched = v.scheduler || {}
+      var models = list(v.models)
+      var channels = list(v.channels)
+      var recent = list(v.recent)
+      var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      var formState = useState({
+        mode: cfg.mode || 'always',
+        modelId: cfg.modelId || 'x-asr-160ms-punct-int8',
+        denoise: cfg.denoise !== false,
+        voiceprint: cfg.voiceprint === true,
+        askEveryMs: String(cfg.askEveryMs == null ? 1000 : cfg.askEveryMs),
+        pauseMs: String(cfg.pauseMs == null ? 700 : cfg.pauseMs),
+        microphone: cfg.microphone || '',
+      })
+      var form = formState[0], setForm = formState[1]
+      useEffect(function () {
+        setForm({
+          mode: cfg.mode || 'always',
+          modelId: cfg.modelId || 'x-asr-160ms-punct-int8',
+          denoise: cfg.denoise !== false,
+          voiceprint: cfg.voiceprint === true,
+          askEveryMs: String(cfg.askEveryMs == null ? 1000 : cfg.askEveryMs),
+          pauseMs: String(cfg.pauseMs == null ? 700 : cfg.pauseMs),
+          microphone: cfg.microphone || '',
+        })
+      }, [cfg.mode, cfg.modelId, cfg.denoise, cfg.voiceprint, cfg.askEveryMs, cfg.pauseMs, cfg.microphone])
+      function patchForm(patch) { setForm(function (cur) { return Object.assign({}, cur, patch) }) }
+      function voicePost(path, body, okText) {
+        setBusy(true); setMsg('')
+        postTo(prefix + '/console/voice/', path, body || {}).then(function () {
+          if (okText) setMsg(okText)
+          if (props.refresh) props.refresh()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      function toggleMaster() {
+        setBusy(true); setMsg('')
+        post('modules', { voice: !v.enabled }).then(function () {
+          setMsg(!v.enabled ? '已开启实时语音，首次开启将自动检查并下载本地模型。' : '已关闭实时语音。')
+          if (props.refresh) props.refresh()
+          if (typeof notifyLaunchChange === 'function') notifyLaunchChange()
+        }, failedTo(setMsg)).then(function () { setBusy(false) })
+      }
+      function saveSettings() {
+        var ask = Number(String(form.askEveryMs).trim())
+        var pause = Number(String(form.pauseMs).trim())
+        if (!Number.isInteger(ask) || ask < 0 || ask > 10000) { setMsg('抢跑间隔 askEveryMs 必须是 0 到 10000 的整数'); return }
+        if (!Number.isInteger(pause) || pause < 200 || pause > 10000) { setMsg('停顿判定 pauseMs 必须是 200 到 10000 的整数'); return }
+        voicePost('settings', {
+          mode: form.mode,
+          modelId: form.modelId,
+          denoise: form.denoise,
+          voiceprint: form.voiceprint,
+          askEveryMs: ask,
+          pauseMs: pause,
+          microphone: form.microphone.trim(),
+        }, '语音设置已保存。')
+      }
+      var stateLabels = {
+        off: '已关闭',
+        installing: '正在下载 / 准备环境',
+        starting: '正在启动',
+        listening: '正在实时聆听',
+        ptt: '按住说话收音中',
+        paused: '已暂停',
+        ready: '已就绪',
+        failed: '异常',
+      }
+      var envLabels = { missing: '未安装', checking: '检查中', installing: '下载 / 安装中', ready: '已就绪', failed: '安装失败' }
+      var modeLabels = { 'provider-first': '平台转写优先', 'local-decode': '本地解码转写', 'awaiting-adapter-audio': '边界已接通 · 待适配器音频' }
+      var pct = env.totalBytes > 0 ? Math.min(100, Math.round((env.downloadedBytes || 0) * 100 / env.totalBytes)) : 0
+      var activeState = stateLabels[v.state] || v.state || '未知'
+      var isOk = v.state === 'listening' || v.state === 'ready'
+      var isBad = v.state === 'failed' || env.status === 'failed'
+      return h('div', { className: 'dw-pane' },
+        h(Card, { title: '实时语音（流式语音转写）', delay: 60 },
+          h('div', { className: 'dw-setting' },
+            h('span', null, h('span', { className: 'dw-big ' + (isOk ? 'dw-ok' : isBad ? 'dw-bad' : 'dw-muted') }, '● ' + activeState)),
+            h('button', { className: 'dw-btn primary', disabled: busy, onClick: toggleMaster }, v.enabled ? '关闭实时语音' : '开启实时语音（首次自动下载模型）')),
+          h('div', { className: 'dw-muted' }, '本功能为本地 CPU 0 显存实时语音转写（speech-to-text，中英混说与自动标点），不是机器翻译。模型与 Python 依赖隔离存放在 ' + (env.sharedDir || '~/.dsh/dsh-world/voice') + '，不改动插件依赖清单。开启后，DSH 对话栏、小屋与记忆星图会出现专属麦克风按钮，在 DSH 窗口内长按 F8 或按钮即可语音输入（松开自动发往家会话，Esc 取消）。'),
+          env.status === 'installing' || env.status === 'checking' ? h('div', { style: { marginTop: 8 } },
+            h('div', { className: 'dw-muted' }, (env.stage || '正在准备本地语音环境') + (env.totalBytes > 0 ? ' · ' + fmtMb(env.downloadedBytes) + ' / ' + fmtMb(env.totalBytes) + ' (' + pct + '%)' : '')),
+            env.totalBytes > 0 ? h('div', { style: { height: 6, background: 'rgba(128,128,128,0.2)', borderRadius: 3, overflow: 'hidden', marginTop: 4 } },
+              h('div', { style: { height: '100%', width: pct + '%', background: 'currentColor', opacity: 0.7 } })) : null) : null,
+          KV([
+            ['环境状态', envLabels[env.status] || env.status || '—'],
+            ['模型文件', env.modelsReady ? '已就绪' : '未就绪'],
+            ['可选辅助模型', 'VAD ' + (env.vadReady ? '已下' : '未下') + ' · 降噪 ' + (env.denoiseReady ? '已下' : '未下') + ' · 声纹 ' + (env.speakerReady ? '已下' : '未下') + '（暂未接入推理，不阻塞启动）'],
+            ['隔离 Python', env.pythonReady ? '已就绪' : '未就绪'],
+            ['当前模型', cfg.modelId || '—'],
+            ['实时预览', v.lastPartial ? v.lastPartial : '—'],
+            ['调度统计', '派发 ' + String(sched.dispatches || 0) + ' 次 · 抢占取消 ' + String(sched.canceledSpeculative || 0) + ' 次 · 在途尾帧 ' + String(sched.inFlightTails || 0) + (typeof sched.lastDispatchLatencyMs === 'number' ? ' · 上次延迟 ' + sched.lastDispatchLatencyMs + ' ms' : '')],
+          ]),
+          v.lastError || env.error ? h('div', { className: 'dw-bad' }, '错误：' + (v.lastError || env.error)) : null,
+          h('div', { className: 'dw-bar' },
+            h('button', { className: 'dw-btn', disabled: busy || env.status === 'installing', onClick: function () { voicePost('install', {}, '已开始检查并下载语音模型。') } }, '下载 / 重检模型'),
+            h('button', { className: 'dw-btn', disabled: busy, onClick: function () { voicePost('recheck', {}, '已重新探测本地语音环境。') } }, '重新探测'),
+            v.state === 'listening' ? h('button', { className: 'dw-btn', disabled: busy || env.status === 'installing', onClick: function () { voicePost('pause', {}, '已暂停麦克风聆听。') } }, '暂停聆听') : null,
+            v.state === 'paused' ? h('button', { className: 'dw-btn', disabled: busy || env.status === 'installing', onClick: function () { voicePost('resume', {}, '已恢复麦克风聆听。') } }, '继续聆听') : null,
+            recent.length ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { voicePost('clear', {}, '已清空最近记录。') } }, '清空记录') : null),
+          h(Status, { msg: msg })),
+        h(Card, { title: '模型与低延迟参数', delay: 120 },
+          h('div', { className: 'dw-setting', style: { flexWrap: 'wrap', gap: 8 } },
+            h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', { style: { minWidth: 110 } }, '识别模型'),
+              h('select', { value: form.modelId, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchForm({ modelId: e.target.value }) } },
+                models.map(function (m) { return h('option', { key: m.id, value: m.id }, m.label + '（' + fmtMb(m.sizeBytes) + '）') }))),
+            h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', { style: { minWidth: 110 } }, '麦克风模式'),
+              h('select', { value: form.mode, disabled: busy, onChange: function (e) { patchForm({ mode: e.target.value }) } },
+                h('option', { value: 'always' }, '持续聆听（流式断点）'),
+                h('option', { value: 'ptt' }, '按住说话（仅 F8 / 按钮收音）'))),
+            h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, '以上模式只控制本地麦克风触发方式；QQ / Telegram / 微信的语音文件解析只复用本地模型，不依赖这两个模式。'),
+            h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', { style: { minWidth: 110 } }, '抢跑间隔 ms'),
+              h('input', { type: 'number', min: 0, max: 10000, value: form.askEveryMs, disabled: busy, style: { width: 120 }, onChange: function (e) { patchForm({ askEveryMs: e.target.value }) } }),
+              h('span', { className: 'dw-muted' }, '默认 1000（参考 SayHand 流式抢跑）')),
+            h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', { style: { minWidth: 110 } }, '停顿判定 ms'),
+              h('input', { type: 'number', min: 200, max: 10000, value: form.pauseMs, disabled: busy, style: { width: 120 }, onChange: function (e) { patchForm({ pauseMs: e.target.value }) } }),
+              h('span', { className: 'dw-muted' }, '默认 700（尾句停顿检查）')),
+            h('label', { style: { width: '100%', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', { style: { minWidth: 110 } }, '麦克风筛选'),
+              h('input', { type: 'text', placeholder: '留空使用系统默认设备', value: form.microphone, disabled: busy, style: { flex: 1 }, onChange: function (e) { patchForm({ microphone: e.target.value }) } })),
+            h('label', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+              h('input', { type: 'checkbox', checked: form.denoise, disabled: busy, onChange: function (e) { patchForm({ denoise: e.target.checked }) } }),
+              '预下载 GTCRN 降噪模型（0.5 MB）'),
+            h('label', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+              h('input', { type: 'checkbox', checked: form.voiceprint, disabled: busy, onChange: function (e) { patchForm({ voiceprint: e.target.checked }) } }),
+              '预下载 3D-Speaker 声纹模型（27.0 MB，预留）'),
+            h('div', { style: { flexBasis: '100%' } },
+              h('button', { className: 'dw-btn primary', disabled: busy, onClick: saveSettings }, '保存设置')))),
+        h(Card, { title: '渠道统一语音管线', delay: 180 },
+          channels.map(function (ch) {
+            return h('div', { key: ch.channel, className: 'dw-setting' },
+              h('span', null, h('b', null, ch.label), h('span', { className: 'dw-muted' }, ' · ' + (modeLabels[ch.mode] || ch.mode))),
+              h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, ch.detail))
+          })),
+        h(Card, { title: '最近转写记录（不存原始音频）', delay: 240 },
+          recent.length ? recent.map(function (item, idx) {
+            var label = item.source === 'mic' ? '麦克风' : (item.channel || '渠道')
+            return h('div', { key: idx, className: item.status === 'failed' ? 'dw-bad' : 'dw-muted' },
+              clock(item.at, zone) + ' · ' + label + ' · ' + item.status + ' · ' + item.engine + ' · ' + String(item.chars || 0) + ' 字' + (typeof item.latencyMs === 'number' ? ' · ' + item.latencyMs + ' ms' : '') + (item.error ? ' · ' + item.error : ''))
+          }) : h('div', { className: 'dw-muted' }, '暂无记录')))
+    }
     return {
       tabs: function (coreTabs) {
         var base = Array.isArray(coreTabs) ? coreTabs : []
         var after = {
           overview: [['room', '小屋']],
-          photos: [['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']],
+          photos: [['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['voice', '实时语音'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']],
           cfc: [['appearance', '外观']],
         }
         return base.reduce(function (out, tab) {
@@ -1029,13 +1184,14 @@ function createEcosystemConsole(c) {
         if (tab === 'qq') return h('div', { className: 'dw-pane' }, snap.native ? h(Qq, { native: snap.native, onSaved: ctx.refresh }) : h(Card, { title: 'QQ' }, h('div', { className: 'dw-muted' }, 'QQ 通道未开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'wechat') return h('div', { className: 'dw-pane' }, snap.wechat ? h(Wechat, { wechat: snap.wechat, zone: snap.timeZone, onSaved: ctx.refresh }) : h(Card, { title: '微信' }, h('div', { className: 'dw-muted' }, '微信通道未开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'telegram') return h('div', { className: 'dw-pane' }, snap.telegram ? h(Telegram, { telegram: snap.telegram, zone: snap.timeZone, onSaved: ctx.refresh }) : h(Card, { title: 'Telegram' }, h('div', { className: 'dw-muted' }, 'Telegram 通道未开启，请在概览的「接入」中检查配置和开关。')))
+        if (tab === 'voice') return snap.voice ? h(Voice, { voice: snap.voice, zone: snap.timeZone, refresh: ctx.refresh }) : h('div', { className: 'dw-pane' }, h(Card, { title: '实时语音' }, h('div', { className: 'dw-muted' }, '实时语音模块未就绪，请检查世界是否正在运行。')))
         if (tab === 'phone') return h(Phone, { worldId: snap.worldId })
         if (tab === 'computer') return h('div', { className: 'dw-pane' }, snap.computer ? h(Computer, { computer: snap.computer, zone: snap.timeZone }) : h(Card, { title: '我的浏览器' }, h('div', { className: 'dw-muted' }, '我的浏览器没有开启，请在概览的「接入」中检查配置和开关。')))
         if (tab === 'inbox' && inbox) return h('div', { className: 'dw-pane' }, h(Inbox, { inbox: inbox, onSaved: ctx.refresh }))
         if (tab === 'appearance') return h(Appearance, { entries: snap.headerEntries, refresh: ctx.refresh })
         return null
       },
-      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Telegram: Telegram, Balcony: Balcony, Appearance: Appearance },
+      test: { Inbox: Inbox, Room: Room, Phone: Phone, Modules: Modules, Computer: Computer, Wechat: Wechat, Qq: Qq, Telegram: Telegram, Voice: Voice, Balcony: Balcony, Appearance: Appearance },
     }
   }
 
@@ -1067,12 +1223,319 @@ function createEcosystemConsole(c) {
     return messages.reverse()
   }
 
-  function cottageUI(react, sessions) {
+  function createVoicePttController() {
+    var listeners = []
+    var pollTimer = null
+    var toastTimer = null
+    var holdTimer = null
+    var holdSeq = 0
+    var wantHold = false
+    var refCount = 0
+    var keyBound = false
+    var state = {
+      worldId: '',
+      enabled: false,
+      worldRunning: false,
+      canPtt: false,
+      envStatus: 'missing',
+      runtimeState: 'off',
+      holding: false,
+      finishing: false,
+      elapsedMs: 0,
+      partial: '',
+      toast: '',
+      toastError: false,
+      startedAt: 0,
+    }
+    function notify() {
+      var snap = Object.assign({}, state)
+      for (var i = 0; i < listeners.length; i++) listeners[i](snap)
+    }
+    function set(patch) {
+      state = Object.assign({}, state, patch)
+      notify()
+    }
+    function clearTimers() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+      if (holdTimer) { clearInterval(holdTimer); holdTimer = null }
+    }
+    function showToast(text, isError) {
+      if (toastTimer) clearTimeout(toastTimer)
+      set({ toast: text, toastError: !!isError })
+      toastTimer = setTimeout(function () {
+        toastTimer = null
+        set({ toast: '', toastError: false })
+      }, isError ? 3600 : 2600)
+    }
+    function voiceUrl(path) {
+      return worldsPath + '/' + encodeURIComponent(state.worldId) + '/console/voice/' + (path || '')
+    }
+    function postVoice(path) {
+      return fetch(voiceUrl(path), {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-dsh-world': '1' },
+        body: '{}',
+      }).then(function (response) {
+        return response.json().catch(function () { return {} }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
+          return body
+        })
+      })
+    }
+    function refresh() {
+      return loadWorldSelection().then(function (worlds) {
+        var worldId = initialWorld(worlds)
+        if (!worldId) {
+          clearTimers()
+          wantHold = false
+          set({ worldId: '', enabled: false, worldRunning: false, canPtt: false, holding: false, finishing: false, envStatus: 'missing', runtimeState: 'off', partial: '' })
+          return null
+        }
+        return fetch(worldsPath + '/' + encodeURIComponent(worldId) + '/console/voice/', { cache: 'no-store' }).then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          return res.json()
+        }).then(function (v) {
+          var enabled = v && v.enabled === true
+          var worldRunning = v && v.worldRunning === true
+          var canPtt = v && v.canPtt === true
+          var envStatus = (v && v.env && v.env.status) || 'missing'
+          var runtimeState = (v && v.state) || 'off'
+          var partial = (v && v.lastPartial) || ''
+          set({ worldId: worldId, enabled: enabled, worldRunning: worldRunning, canPtt: canPtt, envStatus: envStatus, runtimeState: runtimeState, partial: state.holding ? partial : state.partial })
+          if ((!enabled || !worldRunning) && state.holding) {
+            wantHold = false
+            clearTimers()
+            set({ holding: false, finishing: false, partial: '', elapsedMs: 0 })
+          }
+          return v
+        })
+      }).catch(function () {
+        set({ enabled: false, worldRunning: false, canPtt: false, holding: false, finishing: false })
+        return null
+      })
+    }
+    function startHold() {
+      if (!state.enabled || !state.worldRunning || !state.worldId || state.holding || state.finishing) return
+      if (!state.canPtt) {
+        showToast(state.envStatus === 'installing' ? '语音模型正在下载中，请稍候…' : '语音模型尚未就绪，请先到「实时语音」页下载模型', true)
+        return
+      }
+      wantHold = true
+      var seq = ++holdSeq
+      var startedAt = Date.now()
+      clearTimers()
+      set({ holding: true, finishing: false, partial: '', elapsedMs: 0, startedAt: startedAt, toast: '', toastError: false })
+      holdTimer = setInterval(function () {
+        if (!wantHold) return
+        set({ elapsedMs: Date.now() - startedAt })
+      }, 100)
+      var seenPtt = false
+      pollTimer = setInterval(function () {
+        if (!wantHold || !state.worldId) return
+        fetch(voiceUrl(''), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null }).then(function (v) {
+          if (!wantHold || seq !== holdSeq || !v) return
+          if (!v.enabled || !v.worldRunning) { cancelHold(); return }
+          if (v.state === 'ptt') seenPtt = true
+          if (v.state === 'failed' || (seenPtt && v.state !== 'ptt')) {
+            wantHold = false
+            holdSeq++
+            clearTimers()
+            set({ holding: false, finishing: false, partial: '', elapsedMs: 0, runtimeState: v.state || 'failed' })
+            showToast('语音中断：' + (v.lastError || '麦克风已停止'), true)
+            return
+          }
+          set({ partial: v.lastPartial || '', runtimeState: v.state || state.runtimeState })
+        }).catch(function () {})
+      }, 350)
+      postVoice('ptt/start').then(function () {
+        if (!wantHold && seq === holdSeq) {
+          void postVoice('ptt/cancel').catch(function () {})
+        }
+      }, function (e) {
+        if (seq !== holdSeq) return
+        wantHold = false
+        clearTimers()
+        set({ holding: false, finishing: false, partial: '', elapsedMs: 0 })
+        showToast('无法开启麦克风：' + ((e && e.message) || e), true)
+      })
+    }
+    function stopHold() {
+      if (!wantHold && !state.holding) return
+      wantHold = false
+      var seq = holdSeq
+      clearTimers()
+      set({ holding: false, finishing: true })
+      postVoice('ptt/stop').then(function (res) {
+        if (seq !== holdSeq) return
+        var text = (res && typeof res.text === 'string' && res.text.trim()) || ''
+        var dispatched = !!(res && res.dispatched === true)
+        set({ finishing: false, partial: '', elapsedMs: 0 })
+        if (text && dispatched) showToast('已发送：' + text, false)
+        else if (text) showToast('已识别但未发送：' + text, false)
+        else showToast('未检测到有效语音', false)
+      }, function (e) {
+        if (seq !== holdSeq) return
+        set({ finishing: false, partial: '', elapsedMs: 0 })
+        showToast('语音结束失败：' + ((e && e.message) || e), true)
+      })
+    }
+    function cancelHold() {
+      if (!wantHold && !state.holding) return
+      wantHold = false
+      holdSeq++
+      clearTimers()
+      set({ holding: false, finishing: false, partial: '', elapsedMs: 0 })
+      if (state.worldId) void postVoice('ptt/cancel').catch(function () {})
+      showToast('已取消本次语音输入', false)
+    }
+    function onKeyDown(e) {
+      if (e.key !== 'F8' && e.code !== 'F8') {
+        if (e.key === 'Escape' && (wantHold || state.holding)) { e.preventDefault(); cancelHold() }
+        return
+      }
+      if (!state.enabled || !state.worldRunning) return
+      if (e.repeat || e.isComposing) { e.preventDefault(); return }
+      e.preventDefault()
+      startHold()
+    }
+    function onKeyUp(e) {
+      if (e.key !== 'F8' && e.code !== 'F8') return
+      if (!wantHold && !state.holding) return
+      e.preventDefault()
+      stopHold()
+    }
+    function onSafetyRelease() {
+      if (wantHold || state.holding) cancelHold()
+    }
+    function onVisibility() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onSafetyRelease()
+      else refresh()
+    }
+    var unsubLaunch = null
+    function bindGlobal() {
+      if (keyBound || typeof window === 'undefined') return
+      keyBound = true
+      window.addEventListener('keydown', onKeyDown, true)
+      window.addEventListener('keyup', onKeyUp, true)
+      window.addEventListener('blur', onSafetyRelease)
+      window.addEventListener('focus', refresh)
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+      unsubLaunch = subscribeLaunchChange(refresh)
+      void refresh()
+    }
+    function unbindGlobal() {
+      if (!keyBound || typeof window === 'undefined') return
+      keyBound = false
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', onSafetyRelease)
+      window.removeEventListener('focus', refresh)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+      if (unsubLaunch) { unsubLaunch(); unsubLaunch = null }
+      if (wantHold || state.holding) cancelHold()
+      clearTimers()
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null }
+    }
+    return {
+      getState: function () { return state },
+      subscribe: function (fn) {
+        listeners.push(fn)
+        refCount++
+        if (refCount === 1) bindGlobal()
+        fn(Object.assign({}, state))
+        return function () {
+          var idx = listeners.indexOf(fn)
+          if (idx !== -1) listeners.splice(idx, 1)
+          refCount = Math.max(0, refCount - 1)
+          if (refCount === 0) unbindGlobal()
+        }
+      },
+      start: startHold,
+      stop: stopHold,
+      cancel: cancelHold,
+      refresh: refresh,
+    }
+  }
+
+  function cottageUI(react, sessions, voiceCtrl) {
     var h = react.createElement, useState = react.useState, useRef = react.useRef, useEffect = react.useEffect
+    function useVoicePtt() {
+      var st = useState(function () { return voiceCtrl ? voiceCtrl.getState() : { enabled: false, worldRunning: false, canPtt: false, holding: false, finishing: false, envStatus: 'missing', elapsedMs: 0, partial: '', toast: '', toastError: false } })
+      var voice = st[0], setVoice = st[1]
+      useEffect(function () {
+        if (!voiceCtrl) return
+        return voiceCtrl.subscribe(setVoice)
+      }, [])
+      return voice
+    }
+    function MicIcon() {
+      return h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
+        h('rect', { x: 5.5, y: 2, width: 5, height: 8, rx: 2.5 }),
+        h('path', { d: 'M3.2 7.8a4.8 4.8 0 0 0 9.6 0M8 12.6v1.9M5.8 14.5h4.4' }))
+    }
+    function VoiceMicButton(props) {
+      var v = useVoicePtt()
+      if (!voiceCtrl || !v.enabled || !v.worldRunning) return null
+      var compact = props && props.compact
+      var holding = v.holding
+      var label = holding ? '松开发送' : v.finishing ? '识别中…' : v.canPtt ? (compact ? 'F8' : '按住 F8') : (v.envStatus === 'installing' ? '下载中' : '语音未就绪')
+      function down(e) {
+        if (e.button !== undefined && e.button !== 0) return
+        e.preventDefault()
+        if (e.currentTarget && e.currentTarget.setPointerCapture && e.pointerId !== undefined) {
+          try { e.currentTarget.setPointerCapture(e.pointerId) } catch (err) {}
+        }
+        voiceCtrl.start()
+      }
+      function up(e) {
+        if (e && e.preventDefault) e.preventDefault()
+        voiceCtrl.stop()
+      }
+      function cancel() {
+        voiceCtrl.cancel()
+      }
+      return h('button', {
+        type: 'button',
+        className: 'dw-voice-pill' + (holding ? ' is-holding' : '') + (compact ? ' is-compact' : '') + (!v.canPtt ? ' is-dim' : ''),
+        'aria-label': '按住 F8 或长按按钮进行实时语音输入',
+        'aria-pressed': holding,
+        title: v.canPtt ? '在 DSH 窗口内长按 F8 或按住此按钮说话，松开自动发往家会话（Esc 取消）' : (v.envStatus === 'installing' ? '本地语音模型下载中…' : '请在「实时语音」页下载本地模型'),
+        onPointerDown: down,
+        onPointerUp: up,
+        onPointerCancel: cancel,
+        onLostPointerCapture: up,
+      }, h(MicIcon), h('span', null, label), holding ? h('i', { className: 'dw-voice-dot', 'aria-hidden': 'true' }) : null)
+    }
+    function VoiceHud() {
+      var v = useVoicePtt()
+      if (!voiceCtrl || (!v.holding && !v.finishing && !v.toast)) return null
+      var sec = (v.elapsedMs / 1000).toFixed(1)
+      return h('div', { className: 'dw-voice-hud' + (v.holding ? ' is-holding' : '') + (v.toastError ? ' is-error' : ''), role: 'status', 'aria-live': 'polite' },
+        h('span', { className: 'dw-voice-hud-ring', 'aria-hidden': 'true' }, h(MicIcon)),
+        h('div', { className: 'dw-voice-hud-body' },
+          h('strong', null, v.holding ? ('正在听写 · ' + sec + 's') : v.finishing ? '正在收尾并发送…' : v.toast),
+          v.holding ? h('span', { className: 'dw-voice-hud-sub' }, v.partial || '松开 F8 发送 · Esc 取消') : null))
+    }
     var CSS = [
       '.dw-cottage-launch{display:inline-flex;flex:none;gap:5px;align-items:center;white-space:nowrap}',
       '.dw-cottage-launch>button{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,currentColor);border-radius:999px;background:var(--dsw-alias-border-l1,transparent);color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;transition:background-color .15s ease,color .15s ease}',
-      '.dw-cottage-launch>button svg{width:13px;height:13px;flex:none}',
+      '.dw-cottage-launch>button svg,.dw-voice-pill svg{width:13px;height:13px;flex:none}',
+      '.dw-voice-pill{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;border:1px solid color-mix(in srgb,#8b7cf6 45%,var(--dsw-alias-border-l2,currentColor));border-radius:999px;background:color-mix(in srgb,#8b7cf6 12%,transparent);color:inherit;font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;touch-action:none;user-select:none;transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease}',
+      '.dw-voice-pill.is-compact{min-height:32px;padding:0 10px}',
+      '.dw-voice-pill.is-dim{opacity:.65}',
+      '.dw-voice-pill.is-holding{background:#e05666;border-color:#ff8fa0;color:#fff;box-shadow:0 0 0 4px #e0566638}',
+      '.dw-voice-dot{width:6px;height:6px;border-radius:50%;background:#fff;animation:dw-voice-pulse 1s ease-in-out infinite}',
+      '.dw-voice-hud{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:11px;min-width:220px;max-width:min(460px,calc(100vw - 32px));padding:10px 16px;border-radius:999px;background:#171828e8;border:1px solid #bbb1ff4a;color:#f5f2ff;box-shadow:0 10px 30px #0d0a2066;backdrop-filter:blur(12px);font:13px/1.35 system-ui,sans-serif;pointer-events:none}',
+      '.dw-voice-hud.is-holding{border-color:#ff8fa088;box-shadow:0 10px 32px #52132566}',
+      '.dw-voice-hud.is-error{border-color:#ff8a8a99;background:#2a171ce8}',
+      '.dw-voice-hud-ring{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border-radius:50%;background:#8b7cf630;color:#d6ceff}',
+      '.dw-voice-hud.is-holding .dw-voice-hud-ring{background:#e05666;color:#fff;animation:dw-voice-pulse 1s ease-in-out infinite}',
+      '.dw-voice-hud-ring svg{width:15px;height:15px}',
+      '.dw-voice-hud-body{display:grid;gap:2px;min-width:0}.dw-voice-hud-body strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.dw-voice-hud-sub{font-size:12px;color:#d7d0ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '@keyframes dw-voice-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.08);opacity:.78}}',
+      '@media(prefers-reduced-motion:reduce){.dw-voice-dot,.dw-voice-hud.is-holding .dw-voice-hud-ring{animation:none}.dw-voice-pill{transition:none}}',
       '@media(hover:hover){.dw-cottage-launch>button:hover{background:var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 8%,transparent));color:var(--dsw-alias-label-primary,inherit)}}',
       '.dw-cottage-launch>button:active{background:var(--dsw-alias-interactive-bg-active,color-mix(in srgb,currentColor 12%,transparent))}',
       '.dw-cottage-launch>button:focus-visible{outline:2px solid var(--dsw-static-blue-500,currentColor);outline-offset:2px}',
@@ -1156,6 +1619,7 @@ function createEcosystemConsole(c) {
         h('div', { className: 'dw-cottage-compose' },
           h('textarea', { id: 'dw-cottage-message', rows: props.compact ? 1 : 2, maxLength: 12000, value: draft, readOnly: busy, placeholder: '只发送到这个世界的「家」', onChange: function (e) { setDraft(e.target.value) },
             onKeyDown: function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !(e.nativeEvent || e).isComposing) send(e) } }),
+          h(VoiceMicButton, { compact: true }),
           h('button', { type: 'submit', disabled: !ready || !draft.trim() || busy }, busy ? '发送中…' : '发送')),
         current && current.error ? h('p', { className: 'dw-cottage-alert', role: 'alert' }, current.error) : null,
         sendStatus ? h('p', { role: 'status', className: sendStatus === '已送到家' ? 'dw-cottage-empty' : 'dw-cottage-alert' }, sendStatus) : null)
@@ -1259,9 +1723,10 @@ function createEcosystemConsole(c) {
         selection && selection.id ? h(MemoryChat, { key: 'chat-' + selection.id, worldId: selection.id }) : null)
     }
 
-    return function CottageLaunch() {
+    function CottageLaunch() {
       var opened = useState(null), open = opened[0], setOpen = opened[1]
       var stateTuple = useState({ visible: true, entries: { cottage: true, memory: true } }), launch = stateTuple[0], setLaunch = stateTuple[1]
+      var v = useVoicePtt()
       useEffect(function () {
         var alive = true, seq = 0
         function check() {
@@ -1283,9 +1748,10 @@ function createEcosystemConsole(c) {
         }
       }, [])
       function close() { setOpen(null) }
-      var showCottage = launch.entries.cottage !== false
-      var showMemory = launch.entries.memory !== false
-      if ((!launch.visible || (!showCottage && !showMemory)) && !open) return null
+      var showCottage = launch.visible && launch.entries.cottage !== false
+      var showMemory = launch.visible && launch.entries.memory !== false
+      var showVoice = !!(voiceCtrl && v.enabled && v.worldRunning)
+      if (!showCottage && !showMemory && !showVoice && !open) return null
       function entry(id, label, path) {
         return h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: function () { setOpen(id) } },
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false' },
@@ -1294,8 +1760,10 @@ function createEcosystemConsole(c) {
       return h('span', { className: 'dw-cottage-launch' },
         showCottage ? entry('cottage', '小屋', 'M2 7 8 2l6 5M3.5 6v7.5h9V6M6.5 13.5V9.5h3v4') : null,
         showMemory ? entry('memory', '记忆', 'M7 2.5 8.35 6.15 12 7.5 8.35 8.85 7 12.5 5.65 8.85 2 7.5l3.65-1.35L7 2.5ZM12.7 10.5v3.4m-1.7-1.7h3.4') : null,
+        showVoice ? h(VoiceMicButton) : null,
         h('style', null, CSS), open === 'cottage' ? h(CottageWindow, { close: close }) : open === 'memory' ? h(MemoryWindow, { close: close }) : null)
     }
+    return { CottageLaunch: CottageLaunch, VoiceHud: VoiceHud, CSS: CSS }
   }
   async function selectedWorldHeader() {
     var result = await loadWorldSelection()
@@ -1316,10 +1784,18 @@ function createEcosystemConsole(c) {
 
   function applyEcosystemSlots(ctx, react, require) {
     var h = react.createElement
-    var CottageLaunch = cottageUI(react, ctx.sessions)
+    var voiceCtrl = createVoicePttController()
+    var ui = cottageUI(react, ctx.sessions, voiceCtrl)
+    var CottageLaunch = ui.CottageLaunch
+    var VoiceHud = ui.VoiceHud
     ;['conversation.hero.options', 'conversation.session.header.actions'].forEach(function (name) {
       ctx.slots.inject(name, function () {
         return ctx.slots.register({ name: name, id: 'dsh-world-cottage', order: -9 }, function () { return h(CottageLaunch) })
+      })
+    })
+    ctx.slots.inject('shell.overlay', function () {
+      return ctx.slots.register({ name: 'shell.overlay', id: 'dsh-world-voice-hud' }, function () {
+        return h(react.Fragment || 'span', null, h('style', null, ui.CSS), h(VoiceHud))
       })
     })
     // On first launch the native hero options do not render until a workspace binds a Session.

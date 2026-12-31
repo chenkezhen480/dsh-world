@@ -34,6 +34,7 @@
     "client/index.js",
     "src/ecosystem/wechat/windows",
     "src/senses/listen_song/python",
+    "src/senses/voice/python",
     "src/ecosystem/README.md",
     "src/ecosystem/telegram/README.md",
     "src/ecosystem/computer/README.md",

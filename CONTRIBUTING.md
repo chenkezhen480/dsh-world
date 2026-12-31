@@ -39,6 +39,16 @@
 
 - 长期记忆（`memoryStore.ts`、`memory.ts`、`memoryTools.ts`）是聊天与日记的统一入口，直接扫描原表和文件，不存第二份数据、不建索引；读不到的来源只报告，不回滚、不删除已提交的聊天；查询必须参数绑定、分页、按调用者范围在排序前过滤聊天来源，身份和世界由宿主提供，工具参数不能指定它们。新的来源类型要说明它的时间含义（`timeBasis`）和范围规则，不另开一套检索。
 
+### 统一语音管线契约（新渠道接入语音必读）
+
+新渠道或本地麦克风接入语音时，一律复用内核契约（`dsh-world-core/internal/voice` 与 `dsh-world-core/internal/voiceLatency`），不要在各平台内另建转写协议或静默吞掉音频失败：
+
+1. **注入依赖**：模块入口接受可选 `voice?: VoiceTranscriber`（缺省回退 `createChannelOnlyVoicePipeline()`），由 `src/index.ts` 统一传入 `voice.pipeline`。渠道语音文件解析**只复用已下载的本地模型**，不依赖本地麦克风的 `always` / `ptt` 模式或开麦状态。
+2. **统一入参**：调用 `voice.transcribe({ source: 'channel', channel, messageId, identity, durationSeconds, format, mimeType, providerTranscript, audioPath })`。渠道有原生转写接口（如 QQ OneBot `get_record_text`）时优先通过 `providerTranscript` 提供；需要本地解码时，只传经过 `insideDir` 校验的本机音频路径。
+3. **统一输出与占位边界**：用 `formatVoiceTranscript(result, { durationSeconds })` 渲染 `[语音：...]` / `[语音（未识别）]`；未识别标记必须命中 `isVoicePlaceholder`，不得当作真人发言正文，也不得假装听过。原始音频文件不进 `archive.sqlite` 与控制台最近事件。
+4. **按需依赖（零新增 `package.json` 依赖）**：本地 CPU 流式 ASR（`sherpa-onnx` + Zipformer）默认关闭，仅在用户在控制台开启「实时语音」开关时按需下载到 `DSH_HOME/dsh-world/voice/`（默认 `~/.dsh/dsh-world/voice/`）的隔离环境。
+5. **三渠道当前状态与界面说明**：QQ 为平台转写优先，Telegram 为 `.ogg/opus` 落盘后本地解码转写，微信 TS 边界已接入（待 Windows 适配器提供音频后自动生效）。本地实时语音能力是语音转写（speech-to-text，中英混说 + 标点），界面文案不得误标为机器翻译。
+
 以上约定如需改变，应按下节说明内核影响，不能在某个平台内悄悄绕过。
 
 ## 世界的作用范围

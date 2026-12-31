@@ -1857,7 +1857,7 @@ function worldConsole(react, worldId, createExtension) {
         document.addEventListener('visibilitychange', onVisible)
         return function () { alive = false; loadRef.current = null; if (timer) clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
       }, [])
-      var fastPoll = Boolean(snap && snap.modules && snap.modules.listen && snap.modules.listen.installing) || Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking'))
+      var fastPoll = Boolean(snap && snap.modules && snap.modules.listen && snap.modules.listen.installing) || Boolean(snap && snap.cfc && snap.cfc.env && (snap.cfc.env.status === 'installing' || snap.cfc.env.status === 'checking')) || Boolean(snap && snap.voice && snap.voice.env && (snap.voice.env.status === 'installing' || snap.voice.env.status === 'checking'))
       useEffect(function () {
         if (!fastPoll || off) return
         var id = setInterval(function () { if (document.visibilityState === 'visible' && loadRef.current) loadRef.current() }, 1500)

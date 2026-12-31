@@ -15,6 +15,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import { keepImages, shownImage } from 'dsh-world-core/internal/images';
 import { insideDir } from 'dsh-world-core/internal/worldScope';
+import { formatVoiceTranscript, voiceFormatFromMime, voiceFormatFromPath, type VoiceTranscriber } from 'dsh-world-core/internal/voice';
 import { TelegramFileTooLargeError, type TelegramApi, type TelegramMessage, type TelegramPhotoSize } from './api.ts';
 
 const MB = 1024 * 1024;
@@ -152,12 +153,16 @@ export interface TelegramMediaOptions {
   roomDir?: string;
   logger?: { warn(...args: unknown[]): void };
   limits?: Partial<TelegramMediaLimits>;
+  /** 可选统一语音管线；传入时对已落盘的 ogg/opus 语音做转写，未传入保持原有保存提示。 */
+  voice?: VoiceTranscriber;
 }
 
 export interface TelegramIncomingMedia {
   /** 给 home.ask loadImages 的 content blocks：当前图在前、引用图在后（各自独立块），失败提示也在内。 */
   blocks: ContentBlock[];
   hasMedia: boolean;
+  /** 当语音通过统一管线成功转写时给出的显示文本（如 `[语音：...]`）。 */
+  voiceText?: string;
 }
 
 export interface TelegramMedia {
@@ -173,6 +178,8 @@ interface IncomingFileSpec {
   fileName: string;
   fileSize?: number;
   mimeType?: string;
+  messageId?: string;
+  durationSeconds?: number;
   /** 给人看的类型说明（如「语音」「语音（非 ogg/opus，按文件处理）」）。 */
   label: string;
 }
@@ -197,6 +204,8 @@ function incomingFileSpecs(message: TelegramMessage): IncomingFileSpec[] {
       fileName: oggOpus ? `voice-${id}.ogg` : `voice-${id}.dat`,
       ...(message.voice.file_size === undefined ? {} : { fileSize: message.voice.file_size }),
       ...(message.voice.mime_type === undefined ? {} : { mimeType: message.voice.mime_type }),
+      messageId: String(id),
+      ...(typeof message.voice.duration === 'number' ? { durationSeconds: message.voice.duration } : {}),
       label: oggOpus ? '语音' : '语音（非 ogg/opus，按文件处理）',
     });
   }
@@ -264,12 +273,12 @@ export function createTelegramMedia(deps: TelegramMediaOptions): TelegramMedia {
     }
   }
 
-  async function saveFile(spec: IncomingFileSpec): Promise<ContentBlock> {
+  async function saveFile(spec: IncomingFileSpec): Promise<{ block: ContentBlock; voiceText?: string }> {
     const meta = JSON.stringify({ file_id: spec.fileId, file_name: spec.fileName, ...(spec.mimeType ? { mime_type: spec.mimeType } : {}), ...(spec.fileSize === undefined ? {} : { file_size: spec.fileSize }) });
     if (spec.fileSize !== undefined && spec.fileSize > limits.inbound) {
-      return { type: 'text', text: `Telegram ${spec.label}未能读取（超过 20 MB 上限）：${meta}` };
+      return { block: { type: 'text', text: `Telegram ${spec.label}未能读取（超过 20 MB 上限）：${meta}` } };
     }
-    if (!deps.roomDir) return { type: 'text', text: `Telegram ${spec.label}未能读取（没有配置房间目录）：${meta}` };
+    if (!deps.roomDir) return { block: { type: 'text', text: `Telegram ${spec.label}未能读取（没有配置房间目录）：${meta}` } };
     try {
       const data = await downloadTelegramFile(deps.api, spec.fileId, limits.inbound);
       const room = resolve(deps.roomDir);
@@ -297,9 +306,26 @@ export function createTelegramMedia(deps: TelegramMediaOptions): TelegramMedia {
         }
       }
       if (saved === undefined) throw new Error('同名文件过多，未能分配文件名');
-      return { type: 'text', text: `Telegram ${spec.label}已保存到 ${saved}：${meta}` };
+      let voiceNote = '';
+      let voiceText: string | undefined;
+      if (deps.voice && spec.label === '语音') {
+        const format = spec.mimeType ? voiceFormatFromMime(spec.mimeType) : voiceFormatFromPath(saved);
+        const transcript = await deps.voice.transcribe({
+          source: 'channel',
+          channel: 'telegram',
+          ...(spec.messageId !== undefined ? { messageId: spec.messageId } : {}),
+          ...(spec.durationSeconds !== undefined ? { durationSeconds: spec.durationSeconds } : {}),
+          format: format === 'unknown' ? voiceFormatFromPath(saved) : format,
+          ...(spec.mimeType !== undefined ? { mimeType: spec.mimeType } : {}),
+          audioPath: saved,
+        });
+        const formatted = formatVoiceTranscript(transcript, { ...(spec.durationSeconds !== undefined ? { durationSeconds: spec.durationSeconds } : {}) });
+        voiceNote = `\n${formatted}`;
+        if (transcript.status === 'ok' && transcript.text.trim()) voiceText = formatted;
+      }
+      return { block: { type: 'text', text: `Telegram ${spec.label}已保存到 ${saved}：${meta}${voiceNote}` }, ...(voiceText ? { voiceText } : {}) };
     } catch (error) {
-      return { type: 'text', text: `Telegram ${spec.label}未能读取：${errorText(error)}；${meta}` };
+      return { block: { type: 'text', text: `Telegram ${spec.label}未能读取：${errorText(error)}；${meta}` } };
     }
   }
 
@@ -322,9 +348,12 @@ export function createTelegramMedia(deps: TelegramMediaOptions): TelegramMedia {
       else blocks.push({ type: 'text', text: '本次有 Telegram 贴纸未能读取，请勿假装看过。' });
     }
 
+    let voiceText: string | undefined;
     for (const spec of incomingFileSpecs(message)) {
       hasMedia = true;
-      blocks.push(await saveFile(spec));
+      const saved = await saveFile(spec);
+      blocks.push(saved.block);
+      if (saved.voiceText) voiceText = saved.voiceText;
     }
 
     // §10.4：引用图放在当前图之后（各自独立块）。
@@ -337,7 +366,7 @@ export function createTelegramMedia(deps: TelegramMediaOptions): TelegramMedia {
       }
     }
 
-    return { blocks, hasMedia };
+    return { blocks, hasMedia, ...(voiceText ? { voiceText } : {}) };
   }
 
   async function admitAlbum(messages: readonly TelegramMessage[]): Promise<TelegramIncomingMedia> {
@@ -353,7 +382,7 @@ export function createTelegramMedia(deps: TelegramMediaOptions): TelegramMedia {
     for (const message of album.messages) {
       for (const spec of incomingFileSpecs(message)) {
         hasMedia = true;
-        blocks.push(await saveFile(spec));
+        blocks.push((await saveFile(spec)).block);
       }
     }
     return { blocks, hasMedia };

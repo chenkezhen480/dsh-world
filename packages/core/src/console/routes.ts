@@ -103,7 +103,7 @@ export interface ConsoleActions {
    * Turns the WeChat, QQ, Telegram, computer, desktop, inbox and cottage modules on or off now,
    * and foreground mode, which is never kept: on asks the partner for administrator rights. Returns why it cannot, or nothing.
    */
-  setModules?(modules: { listen?: boolean; wechat?: boolean; qq?: boolean; telegram?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
+  setModules?(modules: { listen?: boolean; voice?: boolean; wechat?: boolean; qq?: boolean; telegram?: boolean; computer?: boolean; desktop?: boolean; foreground?: boolean; inbox?: boolean; cottage?: boolean }): Promise<string | { restartRequired: true; message: string } | undefined>;
   /** Brings her browser window forward (for scanning a login code); returns why it cannot, or nothing. */
   showComputer?(): Promise<string | undefined>;
   /** Installs her room page into the profile, or updates it to the version this plugin wants; returns why it could not, or nothing. */
@@ -120,7 +120,7 @@ export interface ConsoleActions {
   bridgeLine?(): string;
 }
 const inboxListHelp = `每份名单最多 ${MAX_INBOX_NAMES} 个程序，每个名字不超过 ${MAX_INBOX_NAME} 字`;
-const MODULE_FLAGS = ['listen', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
+const MODULE_FLAGS = ['listen', 'voice', 'wechat', 'qq', 'telegram', 'computer', 'desktop', 'foreground', 'inbox', 'cottage'] as const;
 const pickBooleanPatch = <K extends string>(body: Record<string, unknown> | undefined, keys: readonly K[], badMsg: { keys: string; type: string }): { patch?: Partial<Record<K, boolean>>; error?: JsonResult } => {
   const entries = Object.entries(body ?? {});
   if (!entries.length || entries.some(([key]) => !keys.includes(key as K))) return { error: bad(badMsg.keys) };

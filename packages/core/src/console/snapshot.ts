@@ -65,6 +65,8 @@ export interface SnapshotDeps {
   /** The evening look back and the morning wake, with what an empty field goes back to; absent without the life line. */
   schedule?(): DailySchedule & { defaults: DailySchedule };
   workspacePermissions?(): { defaultPermission: string; options: { value: string; name: string; description?: string }[] };
+  /** Local real-time streaming ASR runtime and unified channel voice status. */
+  voice?(): unknown;
   /** The WeChat module's state; undefined while it is off or her world is stopped. */
   wechat?(): unknown;
   /** The Telegram module's state; undefined while it is off or her world is stopped. */
@@ -139,6 +141,7 @@ export function consoleSources(deps: SnapshotDeps): ConsoleSources & { invalidat
         approxTokens: estimateTokens(notesText + catalogText + chatText), oldest: recent.at(-1)?.occurredAt, ...archive.stats() },
       wechat: deps.wechat?.() ?? null,
       telegram: deps.telegram?.() ?? null,
+      voice: deps.voice?.() ?? null,
       compactions: lifeStore?.compactions().slice(-5).reverse() ?? [],
       activityDays: lifeStore?.activityDays() ?? [],
       native,

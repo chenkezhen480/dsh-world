@@ -30,6 +30,7 @@ import { usesTelegramHome, type TelegramBindHomeSession, type TelegramConfig, ty
 import { createTelegramHome } from './home.ts';
 import { createTelegramTextLine, type TelegramInboundNotice, type TelegramPollSummary, type TelegramTextLine, type TelegramTextLineReplyInput } from './index.ts';
 import { createTelegramMedia, TELEGRAM_ROOM_FILES_DIR, type TelegramMedia } from './media.ts';
+import type { VoiceTranscriber } from 'dsh-world-core/internal/voice';
 import { createTelegramPresence, telegramElsewhereSource } from './presence.ts';
 import { bubbleDelayMs, extractReplyQuote, splitReplyBubbles } from './replies.ts';
 import { formatTelegramText } from './format.ts';
@@ -69,6 +70,8 @@ export interface TelegramModuleDeps {
   isHome?(sessionId: string): boolean;
   /** fault 变化（core faults 列表用）。 */
   onFault?(message: string | undefined): void;
+  /** 统一语音转写管线；传入时自动转写 ogg/opus 语音。 */
+  voice?: VoiceTranscriber;
   /** 测试注入：假的 Bot API、假的 sleep、假 apiBase。 */
   api?: TelegramApi;
   apiBase?: string;
@@ -437,7 +440,7 @@ export function createTelegramModule(deps: TelegramModuleDeps) {
   function build(): void {
     const config = deps.config();
     api = deps.api ?? createTelegramApi({ token: config.botToken, ...(deps.apiBase === undefined ? {} : { apiBase: deps.apiBase }) });
-    media = createTelegramMedia({ api, ctx: deps.ctx, roomDir: deps.roomDir, logger: deps.logger });
+    media = createTelegramMedia({ api, ctx: deps.ctx, roomDir: deps.roomDir, logger: deps.logger, ...(deps.voice ? { voice: deps.voice } : {}) });
     void media.cleanupTmp().catch(() => undefined);
     line = createTelegramTextLine({
       api, state,
