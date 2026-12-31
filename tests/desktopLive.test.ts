@@ -1,26 +1,27 @@
 // tests/desktopLive.test.ts
-// On the real desktop, with WeChat open: set DSH_WORLD_DESKTOP_TEST=1. Nothing is clicked or typed, and no screen
-// content is printed: only sizes and the plugin's own words.
+// On the real desktop: set DSH_WORLD_DESKTOP_TEST=1. Read-only check of the trimmed Windows helper (windows, cursor, screen).
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { Faults } from 'dsh-world-core/internal/faults';
-import { createDesktop } from '../src/ecosystem/computer/desktop/desktop.ts';
 import { createDesktopDriver } from '../src/ecosystem/computer/desktop/driver.ts';
 
 const live = { skip: !process.env.DSH_WORLD_DESKTOP_TEST || process.platform !== 'win32' };
 
-test('WeChat with a window is pictured at real pixels and a part of it zoomed, with the pointer left alone', live, async t => {
+test('Windows helper lists windows, reads cursor, and captures the screen without touching input', live, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-win-live-'));
   const faults = new Faults();
   const driver = createDesktopDriver({ faults });
-  t.after(() => driver.stop());
-  const desktop = createDesktop({ driver });
-  const pointer = (await driver.call('cursor')).cursor;
-  assert.match((await desktop.act({ action: 'open' })).text, /^开着的窗口：/);
-  const opened = await desktop.act({ action: 'open', app: '微信' });
-  console.log(opened.text.split('\n').join(' / '));
-  assert.match(opened.text, /微信 的截图附在下一条消息里（\d+×\d+）/);
-  assert.ok(opened.image && opened.image.data.length > 10_000, 'a real picture, not a black one');
-  assert.ok((await desktop.act({ action: 'zoom', x: 0, y: 0, x2: 200, y2: 120 })).image);
-  assert.deepEqual((await driver.call('cursor')).cursor, pointer);
+  t.after(() => { driver.stop(); rmSync(dir, { recursive: true, force: true }); });
+  const listed = await driver.call('windows');
+  assert.ok(Array.isArray(listed.windows));
+  const cursor = await driver.call('cursor');
+  assert.ok(Array.isArray(cursor.cursor) && cursor.cursor.length === 2);
+  const file = join(dir, 'screen.png');
+  const shot = await driver.call('screen', { file, edge: 1280, grow: 1, x: 0, y: 0, w: 0, h: 0, marks: [] });
+  assert.ok(Number(shot.width) > 0 && Number(shot.height) > 0);
+  assert.ok(readFileSync(file).length > 10_000);
   assert.deepEqual(faults.list(), []);
 });

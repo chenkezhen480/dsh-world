@@ -624,7 +624,13 @@ export function apply(ctx: Context, config: Config): void {
                 activeFault = { slot: 'computer-module', label: '电脑模块' };
                 reconcileComputer();
                 if (patch.computer === true && life && !computer?.browserOn()) return '我的浏览器模块没能启动，请查看健康状态';
-                if (patch.desktop === true && life && !computer?.desktopOn()) return '我用电脑没能打开，请查看健康状态';
+                if (patch.desktop === true && patch.foreground !== true && life && !computer?.desktopOn()) {
+                  if (foregroundSupported()) {
+                    if (!previousDesktop && desktopMutationSeq === myDesktopSeq) { power.setModules({ desktop: false }); reconcileComputer(); }
+                    return 'Windows 老后台模式已移除，请先在 DSH 设置中开启官方「电脑使用」，或直接切换到前台模式';
+                  }
+                  return '我用电脑没能打开，请查看健康状态';
+                }
               }
               const cottageErr = await toggleOne(patch.cottage, 'cottage-module', '小屋模块', () => startCottage(), stopCottage, () => cottage !== undefined, '我的小屋没能打开，请查看健康状态');
               if (cottageErr) return cottageErr;

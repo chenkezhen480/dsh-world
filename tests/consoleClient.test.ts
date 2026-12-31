@@ -726,11 +726,12 @@ test('the module switches say what is on and what is off', async () => {
   assert.match(noBrowser, /我的浏览器 · 这台电脑用不了开启这台电脑上找不到 Edge 或 Chrome，我的浏览器要用其中一个。/, 'no browser on this machine: said, not offered as a config line');
   assert.doesNotMatch(elsewhere, /关闭后台前台/);
   const desktop = (d: object, f: object = { available: false, enabled: false, running: false }) => render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, computer: { available: true, enabled: true, running: true }, desktop: d, foreground: f });
-  // One row for her use of the computer: off, background or foreground, and what the mode on means.
-  assert.match(desktop({ available: true, enabled: false, running: false }), /我用电脑 · 已关闭关闭后台前台我用不了你的电脑。$/);
-  assert.match(desktop({ available: true, enabled: true, running: true }), /我用电脑 · 后台模式关闭后台前台后台模式下，我每次只看一个窗口的截图[^]*连按两下 Esc/);
-  assert.match(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /我用电脑 · 前台模式[^]*前台模式下，我看整个屏幕[^]*确认一次管理员权限/);
-  assert.doesNotMatch(desktop({ available: true, enabled: true, running: true }, { available: true, enabled: true, running: true }), /前台模式 · /, 'no second row for it');
+  // One row for her use of the computer: Windows offers off / official / foreground (no old background mode).
+  assert.match(desktop({ available: true, enabled: false, running: false }), /我用电脑 · 已关闭关闭官方前台我用不了你的电脑。/);
+  assert.match(desktop({ available: true, enabled: true, running: false }), /我用电脑 · 等待官方「电脑使用」或切到前台关闭官方前台/);
+  assert.match(desktop({ available: true, enabled: true, running: true, official: 'ready', backend: 'official' }), /我用电脑 · 官方电脑使用（增强）关闭官方前台当前由 DSH 官方「电脑使用」接管/);
+  assert.match(desktop({ available: true, enabled: true, running: true, backend: 'foreground' }, { available: true, enabled: true, running: true }), /我用电脑 · 前台模式[^]*前台模式下，我看整个屏幕[^]*确认一次管理员权限/);
+  assert.doesNotMatch(desktop({ available: true, enabled: true, running: true, backend: 'foreground' }, { available: true, enabled: true, running: true }), /前台模式 · /, 'no second row for it');
   assert.match(on, /微信 · 运行中/); assert.match(on, /wechat_send/); assert.match(on, /QQ · 运行中/);
   assert.match(render({ wechat: { available: false, enabled: false, running: false }, qq: { available: false, enabled: false, running: false }, cottage: { available: false, enabled: false, running: false } }), /我住进小屋 · 未安装开启小屋还没装：先在顶部「小屋」标签里安装/, 'the cottage row is listed before the room is installed');
   const off = render({ wechat: { available: true, enabled: false, running: false }, qq: { available: true, enabled: false, running: false } });

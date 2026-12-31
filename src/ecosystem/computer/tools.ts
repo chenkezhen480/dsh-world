@@ -146,9 +146,7 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser?: 
     if (deps.browser) parts.push('page_*（你自己的浏览器）');
     if (deps.screen) parts.push('desktop（伙伴的电脑，前台模式：整个屏幕，真的鼠标键盘）');
     else if (deps.desktop) {
-      parts.push(deps.desktopMode === 'focus'
-        ? 'desktop（伙伴的电脑，KDE Wayland 窗口聚焦模式：截图与操作会把目标窗口提到前台并移动鼠标）'
-        : 'desktop（伙伴的电脑，后台模式：一个窗口，不动伙伴的鼠标）');
+      parts.push('desktop（伙伴的电脑，KDE Wayland 窗口聚焦模式：截图与操作会把目标窗口提到前台并移动鼠标）');
     } else if (officialReady) {
       parts.push(`${officialReady}（DSH 官方电脑控制，直接调用即可操作桌面应用）`);
     } else if (deps.officialCua?.state === 'starting') {
@@ -200,7 +198,10 @@ export function computerTools(deps: { agent: Agent; worldId?: string; browser?: 
     if (procedure.where !== undefined && !live && officialReady) {
       throw new Error(`${path} 是内置「我用电脑」模式保存的坐标操作（${procedure.where === 'screen' ? '前台' : '后台'}模式），当前已由 DSH 官方「电脑使用」接管。请改用 ${officialReady} 直接操作该应用（原操作文件已保留；若伙伴关闭 DSH 官方「电脑使用」回退到内置模式，它仍可直接回放）。`);
     }
-    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是在窗口上做的操作（后台模式），要请伙伴把「我用电脑」切到「后台」`);
+    if (procedure.where === 'desktop' && !live && deps.screen) {
+      throw new Error(`${path} 是旧后台模式保存的窗口坐标操作，Windows 老后台模式已移除；请改用 DSH 官方「电脑使用」操作，或在前台模式下重新走通并保存为 where:"screen"（原操作文件已保留）。`);
+    }
+    if (procedure.where === 'desktop' && !live) throw new Error(`${path} 是在窗口上做的操作（desktop 模式），当前没有可用的窗口模式`);
     if (procedure.where === 'screen' && !live) throw new Error(`${path} 是在整个屏幕上做的操作（前台模式），要请伙伴把「我用电脑」切到「前台」`);
     let outcome, last: DesktopResult['image'];
     // On the desktop every step answers with a picture; the last one is what she checks the run by.

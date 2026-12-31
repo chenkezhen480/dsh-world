@@ -1,9 +1,9 @@
 # src/ecosystem/computer/desktop/win32.ps1
-# Her hands on the partner's computer, from Windows itself: no driver to install. One request per stdin line,
-# {"id":1,"op":"windows","args":{}}, one reply per stdout line, {"id":1,"data":...} or {"id":1,"error":"..."}.
-# Input is posted to the window, never sent through the partner's mouse and keyboard, so the pointer and the
-# foreground stay theirs. Stdin closing is the only way this process ends.
-# With -Pipe it is foreground mode's helper instead: started as administrator, it talks over that pipe (see below).
+# Windows helper for dsh-world: one request per stdin line, {"id":1,"op":"windows","args":{}},
+# one reply per stdout line, {"id":1,"data":...} or {"id":1,"error":"..."}.
+# Ordinary mode provides window/Start-menu/tray inspection, recording contact sheets, and inbox notifications/flashes.
+# With -Pipe it is foreground mode's helper: started as administrator via UAC, it captures the full screen, sends
+# real input, and draws the stop capsule over the named pipe. Background PostMessageW/PrintWindow control is removed.
 param([string]$Pipe = '', [string]$Key = '')
 $ErrorActionPreference = 'Stop'
 
@@ -25,7 +25,6 @@ public class DeskShot { public int width { get; set; } public int height { get; 
 public static class Desk {
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
-  [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
@@ -38,21 +37,10 @@ public static class Desk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
-  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-  // The wide version: through PostMessageA a Chinese WM_CHAR is read as ANSI bytes and arrives garbled.
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
-  static bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l) { return PostMessageW(h, msg, w, l); }
-  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
-  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
-  [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint flags);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
-  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
-  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
-  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -64,7 +52,6 @@ public static class Desk {
   [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder id);
   [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
@@ -122,30 +109,6 @@ public static class Desk {
     return h;
   }
 
-  /**
-   * The client area as the window itself draws it, covered or not; a part of it when w > 0. The picture is shrunk to
-   * fit `edge` and enlarged at most `grow` times, so a small part can be looked at closely.
-   */
-  public static DeskShot Shot(long hwnd, string file, int edge, double grow, int x, int y, int w, int h, int[] marks) {
-    Aware();
-    var window = Live(hwnd);
-    RECT c;
-    GetClientRect(window, out c);
-    if (c.R <= 0 || c.B <= 0) throw new Exception("the window has no client area");
-    using (var full = new Bitmap(c.R, c.B, PixelFormat.Format32bppArgb)) {
-      using (var g = Graphics.FromImage(full)) {
-        var dc = g.GetHdc();
-        // PW_CLIENTONLY | PW_RENDERFULLCONTENT: without the second flag GPU-drawn windows come out black.
-        bool drawn;
-        try { drawn = PrintWindow(window, dc, 3); } finally { g.ReleaseHdc(dc); }
-        if (!drawn) {
-          uint pid; GetWindowThreadProcessId(window, out pid);
-          throw new Exception(Elevated(pid) ? "ELEVATED: the window belongs to a program running as administrator" : "PrintWindow failed");
-        }
-      }
-      return Render(full, file, edge, grow, x, y, w, h, marks, 0, 0);
-    }
-  }
   /** The whole screen (every monitor), as foreground mode sees it; positions on it are screen positions from left, top. */
   public static DeskShot Screen(string file, int edge, double grow, int x, int y, int w, int h, int[] marks) {
     Aware();
@@ -158,13 +121,6 @@ public static class Desk {
       shot.foreground = stable ? front : 0;
       return shot;
     }
-  }
-  /** A process the helper cannot read the token of runs above it: as administrator, or protected. */
-  static bool Elevated(uint pid) {
-    var process = OpenProcess(0x1000, false, pid);
-    if (process == IntPtr.Zero) return true;
-    try { IntPtr token; if (!OpenProcessToken(process, 0x8, out token)) return true; CloseHandle(token); return false; }
-    finally { CloseHandle(process); }
   }
   /**
    * A part of `full` (all of it when w is 0), fitted to `edge` and enlarged at most `grow` times, with her last input
@@ -246,61 +202,6 @@ public static class Desk {
     return new DeskShot { width = width, height = height, clientWidth = width, clientHeight = height };
   }
 
-  /** The innermost child window at a client point of `top`, with the point moved into its client coordinates. */
-  static IntPtr Under(IntPtr top, ref POINT point) {
-    var at = top;
-    for (int depth = 0; depth < 16; depth++) {
-      var child = ChildWindowFromPointEx(at, point, 1 | 2 | 4);
-      if (child == IntPtr.Zero || child == at) break;
-      ClientToScreen(at, ref point);
-      ScreenToClient(child, ref point);
-      at = child;
-    }
-    return at;
-  }
-  static IntPtr Pack(int low, int high) { return new IntPtr(((high & 0xFFFF) << 16) | (low & 0xFFFF)); }
-  static uint ThreadOf(IntPtr h) { uint pid; return GetWindowThreadProcessId(h, out pid); }
-
-  /**
-   * Posted messages do not change the input state a program reads with GetKeyState: Ctrl, Shift and Alt for a
-   * combination, the mouse button for a long press or a drag (WinForms reads the button that way). So the window's
-   * input state is shared for the while and those keys set down in it, then put back. The program reads the state when
-   * it takes the messages, a moment after they are posted. A program that reads the real mouse and keyboard
-   * (GetAsyncKeyState, raw input: most games) still sees nothing held; that takes foreground mode.
-   */
-  static void HoldingDown(uint thread, int[] keys, Action post) {
-    uint me = GetCurrentThreadId();
-    bool shared = keys.Length > 0 && thread != 0 && AttachThreadInput(me, thread, true);
-    var saved = new byte[256];
-    try {
-      if (shared) {
-        GetKeyboardState(saved);
-        var state = (byte[])saved.Clone();
-        foreach (var key in keys) state[key] |= 0x80;
-        SetKeyboardState(state);
-      }
-      post();
-      if (shared) Thread.Sleep(200);
-    } finally {
-      if (shared) { SetKeyboardState(saved); AttachThreadInput(me, thread, false); }
-    }
-  }
-  /** The virtual key of a mouse button, as GetKeyState knows it. */
-  static int ButtonKey(bool right) { return right ? 0x02 : 0x01; }
-
-  public static void Click(long hwnd, int x, int y, bool right, int count, int hold) {
-    Aware();
-    var point = new POINT { X = x, Y = y };
-    var target = Under(Live(hwnd), ref point);
-    var at = Pack(point.X, point.Y);
-    uint down = right ? 0x204u : 0x201u, up = right ? 0x205u : 0x202u, twice = right ? 0x206u : 0x203u;
-    var button = new IntPtr(right ? 2 : 1);
-    PostMessage(target, 0x200, IntPtr.Zero, at);
-    // A long press is one press, held: the button stays down until the time is up.
-    if (hold > 0) { HoldingDown(ThreadOf(target), new[] { ButtonKey(right) }, delegate { PostMessage(target, down, button, at); Thread.Sleep(hold); PostMessage(target, up, IntPtr.Zero, at); }); return; }
-    for (int i = 0; i < count; i++) { PostMessage(target, i == 1 ? twice : down, button, at); PostMessage(target, up, IntPtr.Zero, at); }
-  }
-
   /** How far apart in time the moves of a stroke are: often enough that programs see the pointer travel, not jump. */
   const int StrokeStepMs = 20;
   /** Each segment gets time in proportion to its length and always sends its endpoint. */
@@ -326,82 +227,6 @@ public static class Desk {
       }
       elapsed = end;
     }
-  }
-  /**
-   * Presses at the first point, waits `pause` there (a long press, for a drag that needs one), travels the path in
-   * `ms` and lets go at the last point; the button stays down throughout, as each move says. A drag is the path of its
-   * two ends. Points are in the window's own pixels.
-   */
-  public static void Stroke(long hwnd, int[] xs, int[] ys, bool right, int pause, int ms) {
-    Aware();
-    var start = new POINT { X = xs[0], Y = ys[0] };
-    var target = Under(Live(hwnd), ref start);
-    // The window under the first point takes the whole stroke, in its own pixels.
-    int ox = start.X - xs[0], oy = start.Y - ys[0];
-    uint down = right ? 0x204u : 0x201u, up = right ? 0x205u : 0x202u;
-    var button = new IntPtr(right ? 2 : 1);
-    PostMessage(target, 0x200, IntPtr.Zero, Pack(start.X, start.Y));
-    HoldingDown(ThreadOf(target), new[] { ButtonKey(right) }, delegate {
-      PostMessage(target, down, button, Pack(start.X, start.Y));
-      Thread.Sleep(pause);
-      TravelStroke(xs, ys, ms, (x, y) => PostMessage(target, 0x200, button, Pack(x + ox, y + oy)), Thread.Sleep);
-      PostMessage(target, up, IntPtr.Zero, Pack(xs[xs.Length - 1] + ox, ys[ys.Length - 1] + oy));
-    });
-  }
-
-  public static void Scroll(long hwnd, int x, int y, int notchesUp, int notchesRight) {
-    Aware();
-    var top = Live(hwnd);
-    var point = new POINT { X = x, Y = y };
-    var target = Under(top, ref point);
-    var screen = new POINT { X = x, Y = y };
-    ClientToScreen(top, ref screen);
-    var at = Pack(screen.X, screen.Y);
-    if (notchesUp != 0) PostMessage(target, 0x20A, Pack(0, notchesUp * 120), at);
-    if (notchesRight != 0) PostMessage(target, 0x20E, Pack(0, notchesRight * 120), at);
-  }
-
-  /** Where that window's own thread keeps the keyboard focus, which it keeps while in the background. */
-  static IntPtr Focused(IntPtr top, out uint thread) {
-    uint pid;
-    thread = GetWindowThreadProcessId(top, out pid);
-    var info = new GUITHREADINFO();
-    info.cbSize = Marshal.SizeOf(info);
-    return GetGUIThreadInfo(thread, ref info) && info.hwndFocus != IntPtr.Zero ? info.hwndFocus : top;
-  }
-
-  public static void Type(long hwnd, string text) {
-    uint thread;
-    var to = Focused(Live(hwnd), out thread);
-    foreach (char c in text) PostMessage(to, 0x102, new IntPtr(c), new IntPtr(1));
-  }
-
-  static int Left(int modifier) { return modifier == 0x11 ? 0xA2 : modifier == 0x10 ? 0xA0 : 0xA4; }
-  static bool Extended(int vk) { return (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E; }
-  static IntPtr KeyBits(int vk, bool up) {
-    long bits = 1 | ((long)MapVirtualKey((uint)vk, 0) << 16);
-    if (Extended(vk)) bits |= 1L << 24;
-    if (up) bits |= 0xC0000000L;
-    return new IntPtr(bits);
-  }
-
-  /** A key, with Ctrl, Shift and Alt held for a combination and the key itself held for `hold` milliseconds. */
-  public static void Key(long hwnd, int vk, int[] modifiers, int hold) {
-    uint thread;
-    var to = Focused(Live(hwnd), out thread);
-    bool alt = Array.IndexOf(modifiers, 0x12) >= 0;
-    uint down = alt ? 0x104u : 0x100u, up = alt ? 0x105u : 0x101u;
-    var held = new List<int>();
-    // Qt and others ask for the left key (VK_LCONTROL), not only the generic one.
-    foreach (var m in modifiers) { held.Add(m); held.Add(Left(m)); }
-    if (hold > 0) held.Add(vk);
-    HoldingDown(thread, held.ToArray(), delegate {
-      foreach (var m in modifiers) PostMessage(to, m == 0x12 ? 0x104u : 0x100u, new IntPtr(m), KeyBits(m, false));
-      PostMessage(to, down, new IntPtr(vk), KeyBits(vk, false));
-      if (hold > 0) Thread.Sleep(hold);
-      PostMessage(to, up, new IntPtr(vk), KeyBits(vk, true));
-      for (int i = modifiers.Length - 1; i >= 0; i--) PostMessage(to, modifiers[i] == 0x12 ? 0x105u : 0x101u, new IntPtr(modifiers[i]), KeyBits(modifiers[i], true));
-    });
   }
 
   /** A minimized window back to its place, without activating it: the partner keeps the focus. */
@@ -947,17 +772,11 @@ function Run($op, $a) {
     'windows' { return @{ windows = @([Desk]::Windows()); foreground = [Desk]::Foreground() } }
     'apps' { return @{ apps = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; appId = $_.AppID } }) } }
     'launch' { Start-Process "shell:AppsFolder\$($a.appId)"; return @{} }
-    'shot' { return [Desk]::Shot([long]$a.hwnd, [string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int[]]@($a.marks | Where-Object { $null -ne $_ })) }
-    'click' { [Desk]::Click([long]$a.hwnd, [int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold); return @{} }
-    'scroll' { [Desk]::Scroll([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.up, [int]$a.right); return @{} }
-    'type' { [Desk]::Type([long]$a.hwnd, [string]$a.text); return @{} }
-    'key' { [Desk]::Key([long]$a.hwnd, [int]$a.vk, [int[]]@($a.modifiers | Where-Object { $null -ne $_ }), [int]$a.hold); return @{} }
     'restore' { return @{ restored = [Desk]::Restore([long]$a.hwnd) } }
     'refocus' { return @{ refocused = [Desk]::Refocus([long]$a.hwnd) } }
     'tray' { return @{ result = [Desk]::Tray([string]$a.name); cursor = [Desk]::Cursor() } }
     'cursor' { return @{ cursor = [Desk]::Cursor() } }
     'screen' { return [Desk]::Screen([string]$a.file, [int]$a.edge, [double]$a.grow, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, [int[]]@($a.marks | Where-Object { $null -ne $_ })) }
-    'stroke' { [Desk]::Stroke([long]$a.hwnd, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
     'rstroke' { [Desk]::RealStroke([long]$a.foreground, [int[]]@($a.xs), [int[]]@($a.ys), [bool]$a.right, [int]$a.pause, [int]$a.ms); return @{} }
     'rclick' { [Desk]::RealClick([long]$a.foreground, [int]$a.x, [int]$a.y, [bool]$a.right, [int]$a.count, [int]$a.hold, 0); return @{} }
     'rtype' { [Desk]::RealType([long]$a.foreground, $a.x, $a.y, [string]$a.text, [bool]$a.submit); return @{} }

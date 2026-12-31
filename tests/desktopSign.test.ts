@@ -22,7 +22,8 @@ function helper(options: { signFails?: boolean } = {}) {
     if (op === 'sign' && options.signFails) throw new Error('the sign could not be drawn');
     if (op === 'click' && args.hold) await new Promise<void>(resolve => { release = resolve; });
     if (op === 'sheet') { writeFileSync(String(args.file), 'sheet'); return { width: 1, height: 1 }; }
-    if (op === 'shot') { writeFileSync(String(args.file), 'png'); picture += 9; return { width: 1280, height: 1024, clientWidth: 1600, clientHeight: 1280, print: (picture % 250).toString(16).padStart(2, '0').repeat(256) }; }
+    if (op === 'shot' || op === 'screen') { writeFileSync(String(args.file), 'png'); picture += 9; return { width: 1280, height: 1024, clientWidth: 1600, clientHeight: 1280, left: 0, top: 0, foreground: WECHAT.hwnd, print: (picture % 250).toString(16).padStart(2, '0').repeat(256) }; }
+    if (op === 'refocus') return { refocused: true };
     return {};
   };
   return { calls, call, signs: () => calls.filter(([op]) => op === 'sign').map(([, args]) => args), keys: () => calls.filter(([op]) => op === 'key').length, letGo: () => release?.() };
@@ -86,14 +87,17 @@ test('a recording the partner stops ends there, and nothing more is sent to the 
   assert.match((await s.desktop.act({ action: 'review' })).text, /录了 \d+s、\d+ 帧/);
 });
 
-test('the module tells her of a stop and only a fresh desktop instance can go on', async t => {
+test('the module tells her of a stop and only a fresh foreground instance can go on', async t => {
   const worldDir = mkdtempSync(join(tmpdir(), 'computer-sign-')); t.after(() => rmSync(worldDir, { recursive: true, force: true }));
   const browser = { run: async () => '', scratch: async () => '', show: async () => {}, status: () => ({ state: 'stopped' as const, binary: null }), stop() {} };
   const h = helper(), told: string[] = [];
   let events: ((name: string) => void) | undefined;
   const module = createComputerModule({ worldDir, worldId: 'w', faults: new Faults(), store: { commitRecords: async () => {}, hasRecord: () => false }, archived: () => true, attachments: () => undefined, browser: browser as never, platform: 'win32',
-    desktopDriver: listen => { events = listen; return { call: h.call, running: () => false, stop() {} }; }, companion: () => '鲸鲸', notice: text => told.push(text) });
+    desktopDriver: () => ({ call: h.call, running: () => false, stop() {} }),
+    foregroundDriver: listen => { events = listen; return { call: h.call, running: () => true, start: async () => {}, stop() {} }; },
+    companion: () => '鲸鲸', notice: text => told.push(text) });
   module.setDesktop(true);
+  assert.equal(await module.setForeground(true), undefined);
   const desktopTool = () => module.tools({ id: 'home-1' } as unknown as Agent).find(tool => tool.name === 'desktop')!;
   const desktop = desktopTool(), revision = module.revision();
   const act = (input: object, tool = desktop) => Promise.resolve(tool.execute(input as never, { signal: new AbortController().signal, deferContext: () => {} } as never));
@@ -101,8 +105,8 @@ test('the module tells her of a stop and only a fresh desktop instance can go on
   events!('stop');
   assert.deepEqual(told, ['（伙伴刚才按了停下。需要伙伴在本机控制台关闭再打开「我用电脑」才能恢复。）']);
   await assert.rejects(act({ action: 'shot' }), new Error(STOPPED));
-  module.setDesktop(false);
-  module.setDesktop(true);
+  await module.setForeground(false);
+  assert.equal(await module.setForeground(true), undefined);
   assert.notEqual(module.revision(), revision);
   await assert.rejects(act({ action: 'open', app: '微信' }), new Error(STOPPED));
   assert.match(String(await act({ action: 'open', app: '微信' }, desktopTool())), /截图/);

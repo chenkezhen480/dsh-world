@@ -650,8 +650,9 @@ function createEcosystemConsole(c) {
         chain.then(function (result) { setBusy(''); if (result && result.message) setMsg(result.message); if (props.onSaved) props.onSaved() }, function (e) { setBusy(''); setMsg('切换失败：' + (e.message || e)); if (props.onSaved) props.onSaved() })
       }
       /**
-       * 她用电脑：关闭、后台、前台三选一。后台是默认的那种（只看一个窗口、不动你的鼠标）；前台是把电脑交给她（看整个屏幕、
-       * 用真的鼠标键盘），每次开都要确认一次管理员权限，所以不记住。
+       * 她用电脑：
+       * - Windows：关闭 / 官方 / 前台（老后台模式已移除；后台统一走 DSH 官方「电脑使用」，前台是独立的管理员接管模式）。
+       * - Linux (KDE Wayland)：关闭 / 开启（窗口聚焦模式）或官方。
        */
       function desktopRow() {
         var d = m.desktop, f = m.foreground || {}
@@ -662,40 +663,44 @@ function createEcosystemConsole(c) {
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, d.reason))
         var officialReady = d.official === 'ready' || d.backend === 'official'
         var officialStarting = d.official === 'starting' || d.backend === 'starting'
+        var officialAvailable = officialReady || officialStarting
         var canFront = d.foregroundAvailable !== false
-        var mode = !d.enabled ? 'off' : f.enabled ? 'front' : 'back'
+        var mode = !d.enabled ? 'off' : f.enabled ? 'front' : officialAvailable ? 'official' : canFront ? 'waiting' : 'focus'
         function choose(next) {
           if (next === mode) return
           if (next === 'off') return steps('desktop', [{ desktop: false }])
-          if (next === 'back') return steps('desktop', mode === 'off' ? [{ desktop: true }] : [{ foreground: false }])
+          if (next === 'official' || next === 'focus') return steps('desktop', mode === 'off' ? [{ desktop: true }] : [{ foreground: false }])
           // Send `{ desktop: true, foreground: true }` atomically so a declined UAC prompt rolls back cleanly.
           steps('front', [mode === 'off' ? { desktop: true, foreground: true } : { foreground: true }])
         }
         var state = busy === 'front' ? '等你在弹出的 Windows 窗口里点「是」，确认管理员权限…' : busy === 'desktop' ? '切换中…'
           : mode === 'off' ? '已关闭'
+          : mode === 'waiting' ? '等待官方「电脑使用」或切到前台'
           : !d.running ? (props.running ? '启动中' : '已开启，世界启动后生效')
           : mode === 'front' ? '前台模式'
           : officialReady ? '官方电脑使用（增强）'
           : officialStarting ? '官方电脑使用启动中'
-          : canFront ? '后台模式' : '窗口聚焦模式'
+          : '窗口聚焦模式'
         var options = canFront
-          ? [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '后台'], ['front', '前台']]
-          : [['off', '关闭'], ['back', officialReady || officialStarting ? '官方' : '开启']]
+          ? [['off', '关闭'], ['official', '官方', !officialAvailable], ['front', '前台']]
+          : [['off', '关闭'], [officialAvailable ? 'official' : 'focus', officialAvailable ? '官方' : '开启']]
+        var active = mode === 'waiting' ? 'off' : mode
         var about = mode === 'off'
-          ? '我用不了你的电脑。' + (officialReady ? '（已检测到 DSH 官方「电脑使用」开启，打开这里即可在我的家会话中启用增强模式。）' : '')
-          : mode === 'front'
-            ? '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回后台或重启 DSH 后就失效，下次再确认。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
-            : officialReady
-              ? '当前由 DSH 官方「电脑使用」接管（增强模式）：保留官方无障碍树与后台操作，由世界控制台统一总开关、限制仅家会话可用，并防止无人回合审批卡死。关闭官方「电脑使用」后会自动回退到内置模式。'
-              : officialStarting
-                ? 'DSH 官方「电脑使用」正在启动或切换准备中，就绪后自动接管。'
-                : !canFront
-                  ? '当前使用轻量化内置控制（KDE Wayland 窗口聚焦模式）：截图和操作会将目标窗口提到前台并移动鼠标，请避免同时抢占键鼠。'
-                  : '后台模式下，我每次只看一个窗口的截图，点击和输入直接交给那个窗口，不动你的鼠标、不抢你的焦点，你用着电脑我也能用。以管理员权限运行的程序（很多游戏和它们的启动器）后台够不着，要用就切到前台。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
+          ? '我用不了你的电脑。' + (officialReady ? '（已检测到 DSH 官方「电脑使用」开启，点「官方」即可在我的家会话中启用。）' : canFront ? '（Windows 老后台模式已移除：日常后台操作请开启 DSH 官方「电脑使用」，游戏/全屏接管请直接点「前台」。）' : '')
+          : mode === 'waiting'
+            ? '开关已开，但 DSH 官方「电脑使用」当前未开启；Windows 老后台模式已移除，请开启官方「电脑使用」或点「前台」。'
+            : mode === 'front'
+              ? '前台模式下，我看整个屏幕，用真的鼠标和键盘操作，游戏和管理员程序也能用；你的鼠标会被我挪动，最前面的窗口会变。开前台要在弹出的 Windows 窗口里确认一次管理员权限；关掉、换回官方或重启 DSH 后就失效，下次再确认。我操作时屏幕顶上有提示，连按两下 Esc 或点「停下」就能叫停。'
+              : officialReady
+                ? '当前由 DSH 官方「电脑使用」接管：保留官方无障碍树与后台操作，由世界控制台统一总开关、限制仅家会话可用，并防止无人回合审批卡死。'
+                : officialStarting
+                  ? 'DSH 官方「电脑使用」正在启动或切换准备中，就绪后自动接管。'
+                  : '当前使用轻量化内置控制（KDE Wayland 窗口聚焦模式）：截图和操作会将目标窗口提到前台并移动鼠标，请避免同时抢占键鼠。'
         return h('div', { key: 'desktop', className: 'dw-setting' },
           h('span', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, ' · ' + state)),
           h('span', { className: 'dw-seg', role: 'group', 'aria-label': '我用电脑的模式' }, options.map(function (option) {
-            return h('button', { key: option[0], className: mode === option[0] ? 'on' : '', disabled: !!busy, 'aria-pressed': mode === option[0], onClick: function () { choose(option[0]) } }, option[1])
+            var optDisabled = !!busy || option[2] === true
+            return h('button', { key: option[0], className: active === option[0] ? 'on' : '', disabled: optDisabled, title: option[2] === true ? '需先在 DSH 设置中开启官方「电脑使用」' : undefined, 'aria-pressed': active === option[0], onClick: function () { choose(option[0]) } }, option[1])
           })),
           h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, about))
       }
@@ -743,7 +748,9 @@ function createEcosystemConsole(c) {
         ? (desktop.running ? ' · 官方电脑使用运行中' : ' · 官方电脑使用未就绪')
         : desktop.backend === 'starting'
           ? ' · 官方电脑使用启动中'
-          : desktop.running ? ' · 驱动运行中' : ' · 还没开始用'
+          : desktop.backend === 'foreground'
+            ? (desktop.running ? ' · 前台模式运行中' : ' · 前台模式未启动')
+            : desktop.running ? ' · 驱动运行中' : ' · 还没开始用'
       return h('div', { key: 'desktop', style: { marginTop: 8 } },
         h('div', null, h('b', null, '我用电脑'), h('span', { className: 'dw-muted' }, label)),
         recent.map(function (a, i) { return h('div', { key: i, className: a.ok ? 'dw-muted' : 'dw-bad' }, clock(a.at, zone) + ' ' + a.action + (a.app ? ' · ' + a.app : '') + (a.ok ? '' : ' · 没做成')) }))

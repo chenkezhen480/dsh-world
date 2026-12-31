@@ -104,7 +104,7 @@ test('procedure_run replays a desktop operation and hands her the picture it end
   assert.match(JSON.stringify(deferred), /这是操作跑完时伙伴电脑上当前窗口的截图/);
   assert.equal(make(), undefined);
   const background = hands(), foreground = hands();
-  await assert.rejects(make(background, foreground).execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /切到「后台」/);
+  await assert.rejects(make(background, foreground).execute({ path: 'wechat/发朋友圈', args: { text: '扒' } } as never, context), /Windows 老后台模式已移除|切到「后台」/);
   assert.deepEqual(background.done, []);
   assert.deepEqual(foreground.done, []);
 });
