@@ -9,6 +9,7 @@
 - **去掉私人内容与旧演示**：不再随包带私人画册理由、缩略图、旧手账演示、归档速查和演示天气/个人数据；手账运行时读取所在世界自己的 `room/`（`shelf-index` / `shelf-text` / `shelf-audio`）。天气不默认任何城市，未设置地点显示「暂无天气」。
 - **许可分列**：代码 MIT；角色美术与改编素材 CC BY-NC-SA 4.0（非商业、署名、相同方式共享）；基础房间与 Three.js MIT；天气数据 Open-Meteo CC BY 4.0。详见 `packages/dsh-world-room/ART-LICENSE.md`、`CREDITS.md` 与 `credits/`。
 - **旧 `cottage.json` 兼容**：土地 `GENERATOR` 升到 2；启动时旧 `generator: 1` 存档保留 seed、锅/晾衣/菜圃/天气等与布局无关的状态，位置与院子改动重置到新布局，不再直接抛错卡死；损坏文件与更新版本的文件仍按原样保留并报错。
+- **发版顺序（重要）**：本 PR 将根 `peerDependencies` 指向 `dsh-world-room@^0.2.0`，但 npm 线上目前只有 `0.0.0-stage` / `0.1.0`。**必须等许可与代码确认后，先把 `dsh-world-room@0.2.0` 发布到 npm，再合并/发布本 PR**；否则安装会去找不存在的 0.2.0。本 PR 不自行发 npm。
 
 ## 0.9.9 — 2026-12-29
 

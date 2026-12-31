@@ -2,7 +2,7 @@
   "name": "dsh-world-room",
   "version": "0.2.0",
   "description": "dsh-world 世界控制台的新版小屋整包：3D 房间与庭院、手账四本、手机、热区与天气。由 dsh-world 按需安装，不单独使用。代码 MIT；角色改编美术 CC BY-NC-SA 4.0（见 ART-LICENSE.md）。",
-  "license": "MIT",
+  "license": "MIT AND CC-BY-NC-SA-4.0",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"

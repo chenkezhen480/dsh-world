@@ -1,6 +1,6 @@
 # 署名、来源和修改记录
 
-`dsh-world-room` 0.2.0 的**代码按 MIT**，**角色美术与改编素材按 CC BY-NC-SA 4.0**（非商业、署名、相同方式共享），基础房间与 Three.js 按 MIT，天气数据按 CC BY 4.0。逐类范围与要求见 [`ART-LICENSE.md`](ART-LICENSE.md)；请连同 `credits/` 一起保留本说明。作者和项目名称用于注明来源，不表示对本包的认可或背书。
+`dsh-world-room` 0.2.0 的**代码按 MIT**，**角色美术与改编素材按 CC BY-NC-SA 4.0**（非商业、署名、相同方式共享），基础房间与 Three.js 按 MIT，天气数据按 CC BY 4.0；`package.json` 用 SPDX 表达式 `MIT AND CC-BY-NC-SA-4.0` 表示代码与美术条件同时适用（原因与范围见 [`ART-LICENSE.md`](ART-LICENSE.md)）。逐类范围与要求见 [`ART-LICENSE.md`](ART-LICENSE.md)；请连同 `credits/` 一起保留本说明。作者和项目名称用于注明来源，不表示对本包的认可或背书。
 
 ## 小屋和渲染
 
@@ -12,8 +12,8 @@
 ## 角色与概念美术（CC BY-NC-SA 4.0）
 
 - 原始鲸鱼娘形象作者 [上善无形](https://www.bilibili.com/opus/1231977657712771073)，女仆版二次设计 [ZipZipPipe](https://www.bilibili.com/opus/1247156596114456581)。
-- **作者：YunYueSama**  
-  **仓库：<https://github.com/YunYueSama/codex-deepseek-pet>**  
+- **作者：YunYueSama**<br>
+  **仓库：<https://github.com/YunYueSama/codex-deepseek-pet>**<br>
   Copyright (c) 2026 YunYueSama。[角色标准图](https://github.com/YunYueSama/codex-deepseek-pet/blob/7661c8b304c5400701f91da01b1a643a207331de/design/character-standard.png) · [素材适用范围](https://github.com/YunYueSama/codex-deepseek-pet/blob/7661c8b304c5400701f91da01b1a643a207331de/ASSET_LICENSE.md) · [署名许可全文](credits/YunYueSama-ATTRIBUTION-1.0.txt)。
 - 角色改编美术按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 共享（非商业、署名、相同方式共享）。对已有角色进行了去背、分层、局部补绘、站坐姿和步态适配，增加眼部表情、手型、道具、阅读、电脑操作、用餐、烹饪和菜圃动作。局部补绘和设计使用生成式工具辅助。详见[拆分与修改记录](credits/Character.md)。
 - 常服设计参考邦多利素世的[小肥鱼常服投稿](https://github.com/TreapGoGo/deepseek-whale-girl/issues/89)及[常服三视图](https://github.com/Iphsiibl/deepseek-whale-girl-gallery/blob/main/docs/community/issue-89-01.webp)，[画廊逐图署名](https://github.com/Iphsiibl/deepseek-whale-girl-gallery/blob/main/ATTRIBUTION.md)。试装以现有正面站姿为基础，重新绘制针织帽、衣物、挎包与腿套并对齐角色比例，沿用 CC BY-NC-SA 4.0。

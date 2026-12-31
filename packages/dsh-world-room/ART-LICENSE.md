@@ -9,7 +9,7 @@
 | **角色美术与改编素材** | `her/` 的角色静帧与 `.webm` 动画、`poses/` 与 `actor.png` 的姿态/动作图集，以及本项目对角色做的分层、去背、局部补绘、站坐姿/步态适配、表情与手型、道具与动作设计等改编 | **CC BY-NC-SA 4.0**（非商业、署名、相同方式共享；见下文与 [`credits/Character.md`](credits/Character.md)） |
 | **天气数据** | 页面运行时从 Open-Meteo 取得并展示的天气/预报数据（本包不内嵌任何具体观测记录或城市） | **CC BY 4.0**（见下文） |
 
-> `package.json` 的 `"license": "MIT"` 只是 npm 的单一字段限制，指本包**代码**的许可；角色美术的例外与署名要求以本文件和 [`CREDITS.md`](CREDITS.md) 为准。
+> `package.json` 的 `"license": "MIT AND CC-BY-NC-SA-4.0"` 是 SPDX 混合许可表达式：**代码按 MIT，角色美术/改编素材按 CC BY-NC-SA 4.0，两项条件对同一分发物同时适用**（不是二选一或任选其一）。不能只写 `MIT` 的原因：MIT 不含非商业（NC）与相同方式共享（SA）条件，而角色美术来自带 NC/SA 要求的上游素材与改编，不能在未获额外授权时把它再许可为 MIT；也不能只写 `CC-BY-NC-SA-4.0`，因为代码本身是 MIT。逐项范围、义务与署名要求以本文件、[`CREDITS.md`](CREDITS.md) 与 `credits/` 为准。
 
 ## 1. 代码：MIT
 

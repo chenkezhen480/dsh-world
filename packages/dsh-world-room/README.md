@@ -83,7 +83,7 @@ LICENSE               代码 MIT 全文
 
 ## 许可（重要：代码与美术分开）
 
-- **代码**（`index.html` 的样式与启动脚本、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html`）：**MIT**，见 `LICENSE`。`package.json` 的 `license` 字段只能是单一值，所以写 `MIT`；它不改变美术的许可。
+- **代码**（`index.html` 的样式与启动脚本、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html`）：**MIT**，见 `LICENSE`。`package.json` 的 `license` 字段用 SPDX 表达式 `MIT AND CC-BY-NC-SA-4.0`：同一分发物里代码按 MIT、角色美术按 CC BY-NC-SA 4.0，两项条件**同时适用**（不是二选一）。不能只写 `MIT` 的原因：MIT 没有非商业/相同方式共享限制，不能在未获额外许可时把角色美术再许可为 MIT。
 - **基础房间与 Three.js**：**MIT**（`credits/Room-MIT.txt`、`credits/Three-MIT.txt`、`vendor/three/LICENSE`）。
 - **角色美术与改编素材**（静态的 `her/` 角色静帧与 `.webm` 动画、`poses/` 与 `actor.png` 姿态/动作图集及其改编）：**CC BY-NC-SA 4.0**——非商业、署名、相同方式共享；须保留 YunYueSama、上善无形、ZipZipPipe、PC2005-cloud 等署名与修改记录，详见 `credits/Character.md`、`credits/NOTICE.md`、`her/NOTICE.md`。
 - **天气数据**：Weather data by Open-Meteo，**CC BY 4.0**；本包不内嵌任何具体观测记录或城市。

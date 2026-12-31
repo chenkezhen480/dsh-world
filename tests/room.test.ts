@@ -150,7 +150,7 @@ test('the room page only loads what its package ships', async () => {
   const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
   const shipped: string[] = manifest.files;
   assert.equal(manifest.version, '0.2.0');
-  assert.equal(manifest.license, 'MIT');
+  assert.equal(manifest.license, 'MIT AND CC-BY-NC-SA-4.0');
   assert.deepEqual(shipped, ['index.html', 'handbook.html', 'js', 'her', 'art', 'poses', 'actor.png', 'vendor/three', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']);
   const page = await get(`${ROOM}/`);
   assert.equal(page.status, 200);
@@ -182,8 +182,8 @@ test('the room page only loads what its package ships', async () => {
 
   const mapTag = html.match(/<script type="importmap">\s*([\s\S]*?)\s*<\/script>/);
   assert.ok(mapTag, 'the bundle is resolved by a static import map before any module runs');
-  const imports = JSON.parse(mapTag[1]!).imports as Record<string, string>;
-  assert.deepEqual(imports, {
+  const imported = JSON.parse(mapTag[1]!).imports as Record<string, string>;
+  assert.deepEqual(imported, {
     three: './vendor/three/build/three.module.js',
     'three/addons/': './vendor/three/examples/jsm/',
     'cottage/js/': './js/',
@@ -193,6 +193,7 @@ test('the room page only loads what its package ships', async () => {
     tracks: './js/tracks.js',
     seated: './js/seated.js',
   });
+  const imports: Record<string, string> = imported;
 
   assert.match(html, /<script type="module">\s*import poses from '\.\/js\/pose-data\.js';/, 'the boot reads the small pose-data module');
   assert.match(html, /window\.cottageAsset = path => new URL\(path, location\.href\)\.href;/, 'asset URLs are ordinary same-origin URLs');
@@ -295,6 +296,7 @@ test('the room page only loads what its package ships', async () => {
   assert.match(readFileSync(join(PACKAGE_DIR, 'credits', 'NOTICE.md'), 'utf8'), /dsh-pet[\s\S]*MIT License/, 'the clips keep their source and licence');
   assert.equal(readFileSync(join(PACKAGE_DIR, 'her', 'NOTICE.md'), 'utf8'), readFileSync(join(PACKAGE_DIR, 'credits', 'NOTICE.md'), 'utf8'), 'the clip notice sits beside the clips too');
   const art = readFileSync(join(PACKAGE_DIR, 'ART-LICENSE.md'), 'utf8');
+  assert.match(art, /MIT AND CC-BY-NC-SA-4\.0/, 'the SPDX expression names the mixed code/art licence');
   assert.match(art, /CC BY-NC-SA 4\.0/);
   assert.match(art, /CC BY 4\.0/);
   assert.match(art, /代码[\s\S]*MIT/);
