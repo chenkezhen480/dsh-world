@@ -9,6 +9,7 @@ import { meetsRange, peerRange, readPackageManifest } from 'dsh-world-core/inter
 import { insideDir } from 'dsh-world-core/internal/worldScope';
 import { readShelfIndex } from './shelfIndex.ts';
 import { handleShelfAudio, handleShelfText } from './shelfContent.ts';
+import { createWeatherService, handleWeather, isWeatherRoutePath, type WeatherService } from './weather.ts';
 
 /**
  * Her cottage: a static page the console shows in a frame, one copy under each world's prefix. It only reads that
@@ -156,6 +157,9 @@ export interface RoomShelfWorld {
  * own `room` folder: the read-only shelf index (together with the sibling `diary` folder), the text and audio routes
  * read it, and an installed room's `画/` falls back to the world's own pictures there. The index and content routes
  * need no installed room package and are empty while that folder has nothing yet.
+ *
+ * `weather()` is the host-side Open-Meteo proxy behind `<prefix>/weather`, `/weather/search` and `/weather/locate`;
+ * one instance is made per route (its per-coordinate cache kept across requests) unless a test passes its own.
  */
 export function roomRoute(
   worldPrefix: string,
@@ -163,16 +167,27 @@ export function roomRoute(
   room: () => string | undefined = () => installedRoom()?.dir,
   worldRoom: () => string | undefined = () => undefined,
   shelfWorld?: RoomShelfWorld,
+  weather: WeatherService = createWeatherService(),
 ) {
   const prefix = worldPrefix + '/room';
   return {
     kind: 'prefix' as const, path: prefix,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       if (req.headers['sec-fetch-site'] === 'cross-site' || !knownHost(req.headers.host, allowedHosts)) { sendJson(res, { status: 403, body: { error: 'cross-site requests are not allowed' } }); return; }
-      if (req.method !== 'GET') { sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow: 'GET' } }); return; }
       const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
+      // Everything is GET only, except HEAD on the audio stream so a player can read its length/type/ranges without
+      // downloading it. Other HEADs (and all writes) keep the old 405 with the allow header naming what is accepted.
+      const audioStream = pathname === prefix + '/shelf-audio';
+      if (req.method !== 'GET' && !(req.method === 'HEAD' && audioStream)) {
+        sendJson(res, { status: 405, body: { error: 'method not allowed' }, headers: { allow: audioStream ? 'GET, HEAD' : 'GET' } });
+        return;
+      }
       // The page's relative addresses only work from inside the folder.
       if (pathname === prefix) { res.writeHead(308, { location: prefix + '/' }); res.end(); return; }
+      // Weather feed: same-origin GET only (checked above); the host fetches Open-Meteo for the reader's own
+      // coordinates. No default place: `/weather` needs lat/lon and `/weather/locate` answers `{found:false}`.
+      const weatherPath = pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : '';
+      if (isWeatherRoutePath(weatherPath)) { await handleWeather(res, weatherPath, searchParams, weather); return; }
       // The world's read-only hand-account index: file metadata only, same-origin GET only (checked above), no-store
       // from sendJson. Missing content is a normal empty index, and this works without the room package installed.
       if (pathname === prefix + '/shelf-index') {
