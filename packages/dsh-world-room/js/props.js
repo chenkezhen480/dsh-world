@@ -1,5 +1,5 @@
 // Reusable furniture and decoration. Every function draws at the origin of the Zone it is given.
-import { RNG, arch, ellipse, gBall, gBox, gFrame, move, rect, spin, star, tailOutline, tiltY } from './kit.js';
+import { RNG, arch, ellipse, gBall, gBox, move, rect, roundedTop, spin, star, tailOutline, tiltY } from "cottage/js/kit.js";
 
 const TAU = 2 * Math.PI;
 
@@ -73,18 +73,30 @@ export function cabinet(z, w, d, h, rows, { body = 'wood', frame = 'wood', inset
   }
 }
 
+/** Turned timber with a brass collar. A single profile keeps the joints continuous. */
+export function leg(z, x, y, h, r) {
+  z.lathe([[0, 0], [r * 0.78, 0], [r, 0.1 * h], [r * 0.65, 0.21 * h], [r * 0.86, 0.61 * h],
+    [r * 1.23, 0.73 * h], [r, 0.82 * h], [r * 1.14, h], [0, h]], [x, y, 0], 'walnut', { segs: 8 });
+  z.cyl(r * 1.14, h * 0.055, [x, y, 0.79 * h], 'gold', { segs: 8 });
+}
+
 /** Seat faces -Y, back at +Y. */
-export function chair(z, cushion = 'plaid') {
+export function chair(z, cushion = 'plaid', desk = false) {
+  const w = desk ? 0.49 : 0.38, rail = w / 2 - 0.03;
   for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) z.lathe([[0, 0], [0.016, 0], [0.024, 0.26], [0, 0.26]], [sx * 0.14, sy * 0.14, 0], 'wood', { segs: 8 });
-    z.cyl(0.02, 0.42, [sx * 0.15, 0.16, 0.28], 'wood', { segs: 8 });
+    for (const sy of [-1, 1]) leg(z, sx * (rail - 0.015), sy * 0.14, 0.27, 0.023);
+    z.cyl(0.025, 0.41, [sx * rail, 0.16, 0.28], 'wood_dark', { segs: 8 });
+    z.ball(0.031, [sx * rail, 0.16, 0.69], 'gold');
   }
-  z.box([0.36, 0.36, 0.04], [0, 0, 0.26], 'wood', { bevel: 0.015, soft: true });
-  z.box([0.38, 0.04, 0.09], [0, 0.16, 0.65], 'wood', { bevel: 0.02, soft: true });
-  z.box([0.3, 0.025, 0.03], [0, 0.16, 0.4], 'wood');
-  for (const x of [-0.09, -0.03, 0.03, 0.09]) z.cyl(0.011, 0.23, [x, 0.16, 0.43], 'wood', { segs: 6 });
-  z.box([0.31, 0.31, 0.06], [0, -0.01, 0.3], cushion, { bevel: 0.025, soft: true });
-  bow(z.at([0, 0.19, 0.6], Math.PI), 0.17);
+  z.box([w, 0.37, 0.052], [0, 0, 0.25], 'wood', { bevel: 0.021, soft: true });
+  z.slab(roundedTop(w, 0.19, 0.092), 0.045, [0, 0.19, 0.57], 'wood');
+  z.slab(roundedTop(w - 0.072, 0.14, 0.07), 0.01, [0, 0.145, 0.592], 'navy_light');
+  whale(z, 0.15, 'honey', [0, 0.134, 0.656], { upright: true });
+  z.box([w - 0.05, 0.025, 0.035], [0, 0.16, 0.404], 'wood');
+  for (const x of [-0.09, 0, 0.09]) z.cyl(0.012, 0.16, [x, 0.16, 0.43], 'wood_light', { segs: 6 });
+  z.box([w - 0.022, 0.345, 0.038], [0, -0.012, 0.299], 'navy_light', { bevel: 0.016, soft: true });
+  z.box([w - 0.032, 0.335, 0.055], [0, -0.012, 0.315], cushion, { bevel: 0.024, soft: true });
+  bow(z.at([0, 0.203, 0.665], Math.PI), 0.18);
 }
 
 export function stool(z, r = 0.14, h = 0.3) {
@@ -103,7 +115,7 @@ export function basket(z, w, d, h) {
 
 // ---------------------------------------------------------------- lights
 
-export function lamp(z, s = 1) {
+export function lamp(z, s = 1, reading = false) {
   z.lathe([[0, 0], [0.065 * s, 0], [0.065 * s, 0.012 * s], [0.03 * s, 0.03 * s], [0.022 * s, 0.06 * s], [0.04 * s, 0.1 * s],
     [0.04 * s, 0.13 * s], [0.015 * s, 0.17 * s], [0.012 * s, 0.24 * s], [0, 0.24 * s]], [0, 0, 0], 'gold');
   z.lathe([[0, 0.2 * s], [0.15 * s, 0.2 * s], [0.085 * s, 0.37 * s], [0, 0.37 * s]], [0, 0, 0], 'shade');
@@ -112,7 +124,8 @@ export function lamp(z, s = 1) {
   z.ball(0.016 * s, [0, 0, 0.385 * s], 'gold', [1, 1, 1], { detail: 1 });
   const frill = z.fused();                                              // scalloped rim of the shade
   for (let i = 0; i < 12; i++) frill.ball(0.03 * s, [0.145 * s * Math.cos(TAU * i / 12), 0.145 * s * Math.sin(TAU * i / 12), 0.205 * s], 'shade', [1, 1, 0.8], { detail: 1 });
-  z.set.lamps.push(z.world([0, -0.06 * s, 0.5 * s]));
+  // Shift the light onto the book and the quilt, clear of the lamp shade.
+  z.set.lamps.push({ at: z.world(reading ? [0.361, -0.788, 0.606] : [-0.16, -0.41, 0.41]), gain: reading ? 1.36 : 0.95 });
 }
 
 /** Wall light on the plane y=0. */
@@ -120,7 +133,7 @@ export function sconce(z) {
   z.box([0.05, 0.03, 0.12], [0, -0.015, -0.05], 'gold');
   z.box([0.025, 0.1, 0.025], [0, -0.06, -0.02], 'gold');
   z.lathe([[0, 0], [0.04, 0], [0.07, 0.11], [0.03, 0.14], [0, 0.14]], [0, -0.1, 0], 'shade');
-  z.set.lamps.push(z.world([0, -0.24, 0.05]));
+  z.set.lamps.push({ at: z.world([0, -0.42, 0.05]), gain: 0.25 });
 }
 
 // ---------------------------------------------------------------- plants
@@ -132,11 +145,11 @@ function pot(z, s = 1, body = 'cream', band = 'indigo') {
 
 function bloom(z, loc, r) {
   z = z.fused();
-  z.ball(r, loc, 'peri');
+  z.ball(r, loc, 'indigo', [1, 1, 1], { detail: 1 });
   for (let i = 0; i < 9; i++) {
     const a = RNG.uniform(0, TAU), up = RNG.uniform(0, 1), side = Math.sqrt(1 - up * up);
     z.ball(r * 0.5, [loc[0] + r * 0.8 * side * Math.cos(a), loc[1] + r * 0.8 * side * Math.sin(a), loc[2] + r * 0.8 * up],
-      RNG.choice(['peri', 'blue', 'indigo', 'peri']), [1, 1, 1], { detail: 1 });
+      RNG.choice(['peri', 'blue', 'indigo', 'peri']), [1, 1, 0.9], { detail: 0 });
   }
 }
 
@@ -164,10 +177,15 @@ export function plant(z, s = 1) {
 }
 
 /** Vines trailing down from the origin. */
-function ivy(z, length, spread = 0.1, vines = 4) {
+function ivy(z, length, spread = 0.1, overhang = 0) {
   z = z.fused();
-  for (let v = 0; v < vines; v++) {
+  for (let v = 0; v < 4; v++) {
     const x0 = RNG.uniform(-spread, spread), drop = length * RNG.uniform(0.55, 1.0);
+    // Carry each stem from the pot over the front edge before the leaves start to hang.
+    if (overhang) {
+      z.box([0.009, overhang, 0.009], [x0, overhang / 2, -0.004], 'green_dark');
+      z.ball(0.035, [x0, overhang / 3, 0], 'green', [0.9, 1.2, 0.55]);
+    }
     z.box([0.008, 0.008, drop], [x0, 0, -drop], 'green_dark');
     const n = Math.max(3, Math.floor(drop / 0.065));
     for (let i = 0; i < n; i++) {
@@ -177,13 +195,14 @@ function ivy(z, length, spread = 0.1, vines = 4) {
   }
 }
 
-export function ivyPot(z, length, { s = 0.9, spread = 0.1 } = {}) {
+export function ivyPot(z, length, { s = 0.9, spread = 0.1, overhang = 0 } = {}) {
   pot(z, s);
   for (let i = 0; i < 5; i++) {
     const a = TAU * i / 5;
     z.put(gBall(0.05 * s, [1.1, 1.1, 0.5], 1), ['green', 'green_dark'][i % 2], [0.05 * s * Math.cos(a), 0.05 * s * Math.sin(a), 0.14 * s]);
   }
-  ivy(z.at([0, -0.075 * s, 0.13 * s]), length, spread);
+  const edge = 0.075 * s;
+  ivy(z.at([0, -(overhang || edge), 0.13 * s]), length, spread, overhang ? overhang - edge : 0);
 }
 
 // ---------------------------------------------------------------- small things
@@ -206,8 +225,13 @@ export function books(z, x0, x1, { depth = 0.18, hmin = 0.19, hmax = 0.27 } = {}
   while (x < x1) {
     const w = RNG.uniform(0.035, 0.06);
     if (RNG.random() >= 0.1) {
-      z.box([w - 0.004, depth, RNG.uniform(hmin, hmax)], [x + w / 2, 0, 0],
-        RNG.choice(['navy', 'indigo', 'navy', 'cream', 'gold', 'blue', 'navy_light']));
+      const h = RNG.uniform(hmin, hmax), cx = x + w / 2;
+      const cover = RNG.choice(['navy', 'indigo', 'walnut', 'cream', 'gold', 'velvet', 'navy_light']);
+      z.box([w - 0.004, depth, h], [cx, 0, 0], cover);
+      if (w > 0.045) {
+        for (const h0 of [0.03, h - 0.053]) z.box([w - 0.011, 0.005, 0.011],
+          [cx, -depth / 2, h0], cover === 'cream' || cover === 'gold' ? 'walnut' : 'honey');
+      }
     }
     x += w;
   }
@@ -242,15 +266,18 @@ function sign(z, r = 0.075) {
   z.ball(0.012, [0, -0.01, r], 'gold', [1, 1, 1], { detail: 1 });
 }
 
-/** Door on the wall plane y=0, facing -Y. */
-export function archedDoor(z, w, h, leaf, inset, frame = 'wood_dark') {
-  z.put(gFrame(arch(w + 0.16, h + 0.08), arch(w, h), 0.07), frame);
+/** Moving panel, facing -Y. The architrave stays on the wall. */
+export function archedDoor(z, w, h, leaf, inset) {
   z.slab(arch(w, h), 0.04, [0, 0, 0], leaf);
-  z.slab(rect(w * 0.68, h * 0.3, 0.09), 0.012, [0, -0.04, 0], inset);
-  z.slab(arch(w * 0.68, h * 0.46, h * 0.46), 0.012, [0, -0.04, 0], inset);
-  z.box([0.04, 0.012, 0.13], [w * 0.37, -0.046, h * 0.4], 'gold');
-  z.box([0.09, 0.02, 0.022], [w * 0.33, -0.066, h * 0.455], 'gold');
-  sign(z.at([0, -0.052, h * 0.68]));
+  // Opening the door exposes the outside face. Keep both handles at the latch edge.
+  for (const side of [1, -1]) {
+    const face = side === 1 ? z.at([0,-0.04,0]) : z.at([0,0,0], Math.PI);
+    face.slab(rect(w * 0.68, h * 0.3, 0.09), 0.012, [0, 0, 0], inset);
+    face.slab(arch(w * 0.68, h * 0.46, h * 0.46), 0.012, [0, 0, 0], inset);
+    face.box([0.04, 0.012, 0.13], [side * w * 0.37, -0.006, h * 0.4], 'gold');
+    face.box([0.09, 0.02, 0.022], [side * w * 0.33, -0.026, h * 0.455], 'gold');
+    sign(face.at([0, -0.012, h * 0.68]));
+  }
 }
 
 /** Whale tail on top of the mirror, in the plane y=0. */

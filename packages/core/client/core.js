@@ -1,6 +1,7 @@
 /**
  * dsh-world-core — 浏览器半侧核心源码（由 scripts/build-client.mjs 拼装为双包 client/index.js）。
- * 单源维护 7 个内核页签：概览、人设、世界提示词、记录、档案、相册、VA-CfC，并为外围渠道预留扩展插槽。
+ * 单源维护设置页内核页签：概览、人设、世界提示词、记录、档案、相册、VA-CfC，并为外围渠道预留扩展插槽。
+ * 档案（总归档查找）与相册（PhotoKeep 只读列表）复用原有只读组件与接口，作为「记忆与对话」组的阅读入口。
  */
 var worldsPath = '/dsh-world/worlds'
 
@@ -224,10 +225,144 @@ function worldConsole(react, worldId, createExtension) {
       '.dw-va-tip-meta{color:var(--soft);font-size:10.5px}',
       '@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}',
     ].join('')
-    function ensureStyle() {
-      if (document.getElementById('dsh-world-console-style')) return
-      var tag = document.createElement('style'); tag.id = 'dsh-world-console-style'; tag.textContent = CSS; document.head.appendChild(tag)
+
+    // 自定义样式全部在独立的 CSS 文件里维护，构建时由 scripts/build-client.mjs 读入并内联成字符串；
+    // 生成后的 client/index.js 与 packages/core/client/index.js 仍自包含。
+    var CONSOLE_THEME_CSS = /*@css:console-theme.css*/''
+    var DW_PAGE_CSS_MERGED = /*@css:console-pages.css*/''
+    var PINK_SETTINGS_CSS = /*@css:console-pink-columns.css*/''
+    var CONSOLE_SETTINGS_SKIN_CSS = /*@css:console-settings-skin.css*/''
+    var CONSOLE_SETTINGS_LAYOUT_CSS = /*@css:console-settings-layout.css*/''
+    var CONSOLE_HOST_CSS = /*@css:console-host.css*/''
+
+    var APPEARANCE_KEY = 'dsh-world.console-appearance'
+    var APPEARANCE_PAPER = 'paper'
+    var APPEARANCE_HOST = 'host'
+    var STYLE_IDS = {
+      base: 'dsh-world-console-style',
+      theme: 'dsh-world-console-theme-style',
+      pages: 'dsh-world-console-pages-style',
+      pink: 'dsh-world-pink-columns-style',
+      skin: 'dsh-world-settings-skin',
+      layout: 'dsh-world-settings-layout',
+      host: 'dsh-world-console-host-style',
     }
+    var PAPER_STYLE_IDS = [STYLE_IDS.theme, STYLE_IDS.pages, STYLE_IDS.pink, STYLE_IDS.skin, STYLE_IDS.layout]
+    var appearanceWatchInstalled = false
+
+    /** 宿主/系统的深浅色：优先读 html 上的主题标记，其次 prefers-color-scheme。 */
+    function hostThemeIsDark() {
+      try {
+        if (typeof document !== 'undefined') {
+          var nodes = [document.documentElement, document.body]
+          for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i]
+            if (!node) continue
+            var marker = ''
+            if (typeof node.getAttribute === 'function') {
+              marker = node.getAttribute('data-theme') || node.getAttribute('data-color-scheme') || node.getAttribute('data-mode') || node.getAttribute('data-appearance') || ''
+            }
+            if (/dark/i.test(marker)) return true
+            if (/light/i.test(marker)) return false
+            var cls = String(node.className || '')
+            if (/\b(dark|theme-dark|dark-theme)\b/i.test(cls)) return true
+            if (/\b(light|theme-light|light-theme)\b/i.test(cls)) return false
+          }
+        }
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          return window.matchMedia('(prefers-color-scheme: dark)').matches === true
+        }
+      } catch (e) {}
+      return false
+    }
+    function savedConsoleAppearance() {
+      try {
+        var value = window.localStorage && window.localStorage.getItem(APPEARANCE_KEY)
+        return value === APPEARANCE_PAPER || value === APPEARANCE_HOST ? value : ''
+      } catch (e) { return '' }
+    }
+    /** 没有手动选择时按环境自动取舍：深色环境跟随宿主，浅色环境保留手账纸面。 */
+    function resolveConsoleAppearance(saved, hostDark) {
+      if (saved === APPEARANCE_PAPER || saved === APPEARANCE_HOST) return saved
+      return hostDark ? APPEARANCE_HOST : APPEARANCE_PAPER
+    }
+    function readConsoleAppearance() { return resolveConsoleAppearance(savedConsoleAppearance(), hostThemeIsDark()) }
+    function writeConsoleAppearance(mode) {
+      if (mode !== APPEARANCE_PAPER && mode !== APPEARANCE_HOST) return
+      try { if (window.localStorage) window.localStorage.setItem(APPEARANCE_KEY, mode) } catch (e) {}
+    }
+    function ensureStyleTag(id, text) {
+      if (typeof document === 'undefined') return null
+      var tag = null
+      try { tag = document.getElementById(id) } catch (e) { tag = null }
+      if (tag) return tag
+      try {
+        tag = document.createElement('style')
+        tag.id = id
+        tag.textContent = text || ''
+        if (document.head && typeof document.head.appendChild === 'function') document.head.appendChild(tag)
+      } catch (e) { return null }
+      return tag
+    }
+    /** 用 disabled + media="not all" 双保险关掉一份皮肤；开启时两者都恢复。 */
+    function setStyleEnabled(id, enabled) {
+      try {
+        var tag = document.getElementById(id)
+        if (!tag) return
+        tag.disabled = !enabled
+        if (enabled) { if (typeof tag.removeAttribute === 'function') tag.removeAttribute('media') }
+        else if (typeof tag.setAttribute === 'function') tag.setAttribute('media', 'not all')
+      } catch (e) {}
+    }
+    /** 应用「手账纸面 / 跟随宿主」：纸面模式加载手账皮肤；跟随宿主时全部禁用，只留上游基础样式与宿主中性骨架。 */
+    function applyConsoleAppearance(mode) {
+      var explicit = mode === APPEARANCE_PAPER || mode === APPEARANCE_HOST
+      if (explicit) writeConsoleAppearance(mode)
+      var chosen = explicit ? mode : readConsoleAppearance()
+      var useHost = chosen === APPEARANCE_HOST
+      if (typeof document !== 'undefined') {
+        PAPER_STYLE_IDS.forEach(function (id) { setStyleEnabled(id, !useHost) })
+        setStyleEnabled(STYLE_IDS.host, useHost)
+        try {
+          var root = document.documentElement
+          if (root && typeof root.setAttribute === 'function') root.setAttribute('data-dsh-world-appearance', chosen)
+        } catch (e) {}
+      }
+      return chosen
+    }
+    /** 宿主换主题（html 属性/class 或系统深浅色）时，未手动选择外观的话自动重新取舍。 */
+    function installAppearanceWatch() {
+      if (appearanceWatchInstalled) return
+      appearanceWatchInstalled = true
+      try {
+        if (typeof window === 'undefined') return
+        if (typeof window.matchMedia === 'function') {
+          var mq = window.matchMedia('(prefers-color-scheme: dark)')
+          var onSystemChange = function () { if (!savedConsoleAppearance()) applyConsoleAppearance() }
+          if (mq && typeof mq.addEventListener === 'function') mq.addEventListener('change', onSystemChange)
+          else if (mq && typeof mq.addListener === 'function') mq.addListener(onSystemChange)
+        }
+        if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.documentElement) {
+          var observer = new MutationObserver(function () { if (!savedConsoleAppearance()) applyConsoleAppearance() })
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-color-scheme', 'data-mode', 'data-appearance', 'class'] })
+        }
+      } catch (e) {}
+    }
+    /** 注入基础样式、手账样式与「跟随宿主」骨架，并按当前外观开关启用其中一套。幂等。 */
+    function ensureStyle() {
+      if (typeof document !== 'undefined') {
+        ensureStyleTag(STYLE_IDS.base, CSS)
+        ensureStyleTag(STYLE_IDS.theme, CONSOLE_THEME_CSS)
+        ensureStyleTag(STYLE_IDS.pages, DW_PAGE_CSS_MERGED)
+        ensureStyleTag(STYLE_IDS.pink, PINK_SETTINGS_CSS)
+        ensureStyleTag(STYLE_IDS.skin, CONSOLE_SETTINGS_SKIN_CSS)
+        ensureStyleTag(STYLE_IDS.layout, CONSOLE_SETTINGS_LAYOUT_CSS)
+        ensureStyleTag(STYLE_IDS.host, CONSOLE_HOST_CSS)
+      }
+      installAppearanceWatch()
+      return applyConsoleAppearance()
+    }
+
 
     function Card(props) {
       return h('section', { className: 'dw-card', style: { animationDelay: (props.delay || 0) + 'ms' } }, props.title ? h('h4', null, props.title) : null, props.children)
@@ -1553,50 +1688,111 @@ function worldConsole(react, worldId, createExtension) {
         h('div', { className: 'dw-muted' }, '为了改善插件体验与优化费用，开启后仅上报：随机匿名 ID、插件版本、模式（full/core）、是否开启 VA-CfC、日/月估算花费（今日 ¥' + Number(tel.dailyYuan || 0).toFixed(2) + ' / 本月 ¥' + Number(tel.monthlyYuan || 0).toFixed(2) + '）、日/月总 Token 与是否含未知价格模型。绝不上传任何私人聊天记录、日记、人设、账号或 API Key。'),
         h(Status, { msg: msg }))
     }
-    function Overview(props) {
-      var snap = props.snap, zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
+    /** 界面外观：手账纸面（浅色手账皮肤）或跟随宿主（沿用宿主深浅色主题）。选择记在 localStorage。 */
+    function ConsoleAppearance(props) {
+      var state = useState(readConsoleAppearance())
+      var mode = state[0], setMode = state[1]
+      var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
+      function choose(next) {
+        if (next === mode) return
+        ensureStyle()
+        var applied = applyConsoleAppearance(next)
+        setMode(applied)
+        setMsg(applied === APPEARANCE_HOST ? '已切换到「跟随宿主」：沿用 DSH 当前的深浅色主题。' : '已切换到「手账纸面」：使用浅色手账皮肤。')
+        if (props && typeof props.onChange === 'function') props.onChange(applied)
+      }
+      function option(value, label) {
+        var on = mode === value
+        return h('button', {
+          key: value, type: 'button',
+          className: 'dw-btn' + (on ? ' primary' : ''),
+          'aria-pressed': on ? 'true' : 'false',
+          onClick: function () { choose(value) },
+        }, label)
+      }
+      return h(Card, { title: '界面外观' },
+        h('div', { className: 'dw-setting', role: 'group', 'aria-label': '界面外观' },
+          option(APPEARANCE_PAPER, '手账纸面'),
+          option(APPEARANCE_HOST, '跟随宿主')),
+        h('div', { className: 'dw-muted' }, '手账纸面：浅色手账皮肤（玫红纸签、暖米纸）。跟随宿主：不加载手账皮肤，沿用 DSH 当前的深浅色主题与配色，深色模式下不会强制变浅。'),
+        h('div', { className: 'dw-muted' }, '没有手动选择时按环境自动取舍：浅色环境保留手账纸面，宿主或系统为深色时自动跟随宿主。选择只保存在这台电脑的浏览器里。'),
+        h(Status, { msg: msg }))
+    }
+    /** 概览现有的各个卡片，按原来的自上而下顺序；左侧分项和右侧单卡共用这一份，空项不列出。 */
+    function overviewSections(snap, props) {
+      props = props || {}
+      var zone = snap.timeZone, life = snap.life, alarm = life && life.alarm, mem = snap.memory
       var welcome = !snap.running && !life
       var hasMemoryToggle = Boolean(mem && typeof mem.enabled === 'boolean')
       var hasContinuity = typeof snap.continuityCompaction === 'boolean'
       var hasHomeCard = Boolean(life || hasMemoryToggle || snap.workspace || typeof snap.compactAfterReview === 'boolean' || hasContinuity)
-      return h('div', { className: 'dw-pane' },
-        h(TelemetryNotice, { telemetry: snap.telemetry, refresh: props.refresh }),
-        h(UpdateNotice, { update: snap.update }),
-        welcome ? h(Card, null, h('div', { className: 'dw-welcome' },
-          h('h3', null, '我还没有住进来'),
-          h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
-          h('ol', { className: 'dw-steps' },
-            h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
-            h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
-            h('li', null, '按「开始」建好我的房间和家，再叫醒我')))) : null,
-        life || hasHomeCard ? h('div', { className: 'dw-grid' },
-          life ? h(Card, { title: '此刻', delay: 0 },
-            h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
-            alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
-            alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null) : null,
-          hasHomeCard ? h(Card, { title: '家', delay: 60 },
-            life ? KV([
-              ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
-              ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
-            ]) : null,
-            hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
-            snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
-            typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
-            hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null) : null) : null,
-        h('div', { className: 'dw-grid' },
-          h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }),
-          h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }),
-          h(Memory, { mem: mem, onSaved: props.refresh }),
-          h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }),
-          snap.schedule ? h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }) : null,
-          ext && ext.overviewCards ? ext.overviewCards(snap, props) : null,
-          snap.telemetry ? h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }) : null))
+      var items = []
+      function add(key, label, node) { if (node) items.push({ key: key, label: label, node: node }) }
+      var tel = snap.telemetry
+      if (tel && tel.enabled && !tel.noticeDismissed && !tel.disabledByEnv && !tel.disabledByConfig) {
+        add('ov:telemetry-notice', '匿名统计提示', h(TelemetryNotice, { telemetry: tel, refresh: props.refresh }))
+      }
+      var upd = snap.update
+      if (upd && (upd.newer || upd.error)) add('ov:update', '版本更新', h(UpdateNotice, { update: upd }))
+      if (welcome) add('ov:welcome', '开始入住', h(Card, null, h('div', { className: 'dw-welcome' },
+        h('h3', null, '我还没有住进来'),
+        h('div', { className: 'dw-muted' }, '先写下我是谁，再按右上角的「开始」。'),
+        h('ol', { className: 'dw-steps' },
+          h('li', null, '在「人设」里写我的名字、性格和你对我的愿景'),
+          h('li', null, '需要的话，在「人设 → 补充」里写你想让我长期记住的约定'),
+          h('li', null, '按「开始」建好我的房间和家，再叫醒我')))))
+      if (life) {
+        add('ov:now', '此刻', h(Card, { title: '此刻', delay: 0 },
+          h('div', { className: 'dw-big' }, statusLabel[life.status] || life.status),
+          alarm ? h('div', { style: { marginTop: 8 } }, h('span', { className: 'dw-muted' }, (sourceLabel[alarm.source] || '闹钟') + ' · '), local(alarm.at, zone), h('span', { className: 'dw-muted' }, '（还有 ' + remaining(alarm.at) + '）')) : h('div', { className: 'dw-muted' }, '没有待定的闹钟'),
+          alarm && alarm.note ? h('blockquote', { className: 'dw-quote' }, alarm.note) : null))
+      }
+      // a440481 的「家」卡整合：生活信息与四个开关合在一张卡里；life 为空时仍显示，方便启动前配置纯聊天。
+      if (hasHomeCard) add('ov:home', '家', h(Card, { title: '家', delay: 60 },
+        life ? KV([
+          ['会话', String(life.homeSessionId || '还没有家').replace(/^session-/, '').slice(0, 8)],
+          ['下次回顾', life.review ? local(life.review.at, zone) : '—'],
+        ]) : null,
+        hasMemoryToggle ? h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: !life }) : null,
+        snap.workspace ? h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle }) : null,
+        typeof snap.compactAfterReview === 'boolean' ? h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh, embedded: true, first: !life && !hasMemoryToggle && !snap.workspace }) : null,
+        hasContinuity ? h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: !life && !hasMemoryToggle && !snap.workspace && typeof snap.compactAfterReview !== 'boolean' }) : null))
+      add('ov:health', '健康', h(Health, { faults: snap.health, listen: snap.modules && snap.modules.listen, cfc: snap.cfc, running: snap.running, onSaved: props.refresh }))
+      add('ov:budget', '今日花费', h(Budget, { budget: snap.budget, zone: zone, onSaved: props.refresh }))
+      add('ov:memory', '记忆', h(Memory, { mem: mem, onSaved: props.refresh }))
+      // 家卡里的四个开关同时各成一个独立分项，左侧「记忆与对话」「系统」组可单独直达；
+      // 与「家」卡共用同一组件与接口，Overview 整页兜底时只保留「家」里的一套。
+      if (hasMemoryToggle) add('ov:memory-switch', '记忆系统', h(Card, null, h(MemorySwitch, { on: mem.enabled, onSaved: props.refresh, first: true })))
+      var presetVisible = typeof snap.turnPrompt === 'string' || Boolean(snap.compactionPreset) || Boolean(mem && typeof mem.autoRecall === 'boolean') || Boolean(mem && Array.isArray(mem.recallTriggers) && mem.recallTriggers.length)
+      if (presetVisible) add('ov:preset', '会话预设', h(SessionPreset, { info: snap.compactionPreset, turnPrompt: snap.turnPrompt, autoRecall: mem && mem.autoRecall, recallTriggers: mem && mem.recallTriggers, refresh: props.refresh }))
+      if (typeof snap.compactAfterReview === 'boolean') add('ov:compact-after-review', '回顾后自动压缩', h(CompactAfterReview, { on: snap.compactAfterReview, onSaved: props.refresh }))
+      if (hasContinuity) add('ov:continuity-compaction', '连续性压缩', h(Card, null, h(ContinuityCompaction, { on: snap.continuityCompaction, homeCompaction: snap.homeCompaction, onSaved: props.refresh, first: true })))
+      if (snap.workspace) add('ov:workspace', '工作区权限', h(WorkspacePermission, { workspace: snap.workspace, onSaved: props.refresh }))
+      if (snap.schedule) add('ov:schedule', '作息', h(Schedule, { schedule: snap.schedule, onSaved: props.refresh }))
+      add('ov:appearance', '界面外观', h(ConsoleAppearance, null))
+      if (ext && typeof ext.overviewCards === 'function') {
+        var extraCards = ext.overviewCards(snap, props)
+        if (Array.isArray(extraCards)) extraCards.forEach(function (node, i) {
+          if (!node) return
+          var nodeProps = node.props || {}
+          var label = Object.prototype.hasOwnProperty.call(nodeProps, 'modules') ? '接入' : Object.prototype.hasOwnProperty.call(nodeProps, 'balcony') ? '阳台' : nodeProps.title || '扩展'
+          add('ov:ext:' + i, label, node)
+        })
+      }
+      if (snap.telemetry) add('ov:telemetry', '匿名使用统计', h(TelemetryCard, { telemetry: snap.telemetry, refresh: props.refresh }))
+      return items
+    }
+    function Overview(props) {
+      var items = overviewSections(props.snap, props)
+      var hasHomeCard = items.some(function (item) { return item.key === 'ov:home' })
+      var standalone = { 'ov:memory-switch': true, 'ov:workspace': true, 'ov:compact-after-review': true, 'ov:continuity-compaction': true }
+      // 「家」卡已经嵌入了这四个开关，整页兜底时不再重复渲染独立分项。
+      return h('div', { className: 'dw-pane' }, items.filter(function (item) { return !(hasHomeCard && standalone[item.key]) }).map(function (item) { return item.node }))
     }
     function Records(props) {
       var snap = props.snap, zone = snap.timeZone, life = snap.life, compactions = list(snap.compactions)
       return h('div', { className: 'dw-pane' },
         h(Activity, { days: list(snap.activityDays), zone: zone, tick: props.tick }),
-        h(Diary, { tick: props.tick }),
         h(Card, { title: '压缩' }, compactions.length ? h('table', null, h('tbody', null, compactions.map(function (c, i) {
           return h('tr', { key: i }, h('td', { className: 'dw-muted' }, local(c.time, zone)), h('td', null, life && c.sessionId === life.homeSessionId ? '家' : String(c.sessionId || '').slice(-8)), h('td', { className: c.ok ? 'dw-ok' : 'dw-bad' }, c.ok ? '成功' : '失败：' + (c.error || '')), h('td', { className: 'dw-muted' }, c.shadowedTokens ? '缩掉约 ' + c.shadowedTokens + ' token' : ''))
         }))) : h('div', { className: 'dw-muted' }, '还没有压缩记录')))
@@ -1729,7 +1925,29 @@ function worldConsole(react, worldId, createExtension) {
           result && result.nextCursor ? h('button', { className: 'dw-btn', disabled: busy, onClick: function () { run(view || form, result.nextCursor) } }, '更多') : null))
     }
 
-    var CORE_TABS = [['overview', '概览'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['cfc', 'VA-CfC']]
+    // 档案（总归档查找）与相册（PhotoKeep 只读列表）保留设置页阅读入口，复用原有的只读组件与接口；
+    // 其余页签仍是配置与机器状态。
+    var CORE_TABS = [['overview', '概览'], ['persona', '人设'], ['prompt', '世界提示词'], ['records', '记录'], ['archive', '档案'], ['photos', '相册'], ['cfc', '心境']]
+    // 五组：概览 / 人设 / 记忆与对话 / 连接 / 系统。
+    // 分组只决定左侧分项如何归属；概览分段（ov:*）由 overviewSections 提供，右正文仍按原 tab id 渲染。
+    // 未知扩展 tab 兜底进「系统」，不生成「其它」。
+    var TAB_GROUPS = [
+      { id: 'overview', label: '概览', icon: 'book' },
+      { id: 'persona', label: '人设', icon: 'quill' },
+      { id: 'memory', label: '记忆与对话', icon: 'spark' },
+      { id: 'connect', label: '连接', icon: 'link' },
+      { id: 'system', label: '系统', icon: 'clock' },
+    ]
+    var BIG_ICON_PATHS = {
+      book: 'M4 5.5C7 4 9.5 4 12 6c2.5-2 5-2 8-.5V19c-3-1.5-5.5-1.5-8 .5-2.5-2-5-2-8-.5Z M12 6v13',
+      home: 'M3 11l9-8 9 8M5.5 9.5V21h13V9.5M9.5 21v-6h5v6',
+      quill: 'M20.5 3.5c-6 1-10.5 4.5-13 10.5l-2 5.5 5-2.5c5.5-2.8 8.5-6.5 10-13.5ZM4.5 19.5c2.5-3.5 5.5-6 9-8',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2',
+      frame: 'M3 5h18v14H3ZM3 16l5.5-5 4 3.5 3.5-3L21 16M8 9.2a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6Z',
+      link: 'M9.5 14.5l5-5M8 12l-2.5 2.5a3.2 3.2 0 0 0 4.5 4.5L12.5 16.5M16 12l2.5-2.5a3.2 3.2 0 0 0-4.5-4.5L11.5 7.5',
+      spark: 'M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
+      dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    }
     var ext = typeof createExtension === 'function' ? createExtension({
       react: react, h: h, useState: useState, useEffect: useEffect, useRef: useRef,
       worldId: worldId, prefix: prefix, worldsPath: worldsPath,
@@ -1738,10 +1956,81 @@ function worldConsole(react, worldId, createExtension) {
       remaining: remaining, notifyLaunchChange: notifyLaunchChange,
     }) : null
     var TABS = ext && typeof ext.tabs === 'function' ? ext.tabs(CORE_TABS) : CORE_TABS
+    var CHANNEL_TABS = ext && Array.isArray(ext.channelTabs) ? ext.channelTabs : []
+    var OVERVIEW_KEYS = ['ov:telemetry-notice', 'ov:update', 'ov:welcome', 'ov:now', 'ov:home', 'ov:health', 'ov:budget', 'ov:telemetry']
+    var MEMORY_KEYS = ['ov:memory', 'ov:memory-switch', 'ov:preset', 'ov:compact-after-review', 'ov:continuity-compaction']
+    var SYSTEM_KEYS = ['ov:schedule', 'ov:workspace', 'ov:appearance']
+    /** 设置页认得的内核页签与内置扩展页签；其余扩展 tab 会兜底进「系统」。 */
+    function isKnownConsoleTab(key) {
+      return key === 'overview' || key === 'appearance' || key === 'persona' || key === 'prompt' || key === 'records' || key === 'archive' || key === 'photos' || key === 'cfc' || CHANNEL_TABS.indexOf(key) !== -1
+    }
+    /**
+     * 把页签与概览分段整理成五组导航的左侧分项。
+     * 纯函数：同一份快照、属性与页签列表总能得到同样的分组；View 渲染和测试都走这里。
+     */
+    function consoleGroups(snap, props, tabs) {
+      var allTabs = Array.isArray(tabs) ? tabs : CORE_TABS
+      var visibleTabs = allTabs.filter(function (t) { return t[0] !== 'room' && (t[0] !== 'cfc' || Boolean(snap && snap.cfc)) })
+      var tabLabels = {}
+      visibleTabs.forEach(function (t) { tabLabels[t[0]] = t[1] })
+      var overviewItems = overviewSections(snap, props)
+      var overviewByKey = {}
+      overviewItems.forEach(function (item) { overviewByKey[item.key] = item })
+      // 概览分段沿用自己的 key（ov:*），节点原样复用 overviewSections 的 node；外观/心境/渠道/页签按原 tab id。
+      function ovItem(key) {
+        var item = overviewByKey[key]
+        if (!item) return null
+        return { key: item.key, label: item.label, node: item.node, tab: 'overview' }
+      }
+      function tabItem(key, label) {
+        if (!Object.prototype.hasOwnProperty.call(tabLabels, key)) return null
+        return { key: key, label: label || tabLabels[key], tab: key }
+      }
+      // 每组左侧分项的顺序；空/不可用项不生成（如无 cfc 就没有「心境」）。
+      function itemsForGroup(g) {
+        if (!g) return []
+        var out = []
+        function add(item) { if (item) out.push(item) }
+        if (g.id === 'overview') {
+          OVERVIEW_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('appearance')) // 会话顶部入口设置固定在概览最后
+          return out
+        }
+        if (g.id === 'persona') {
+          add(tabItem('persona')); add(tabItem('prompt')); return out
+        }
+        if (g.id === 'memory') {
+          MEMORY_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('archive')); add(tabItem('photos')) // 档案/相册的只读阅读入口
+          add(tabItem('cfc', '心境')) // 原 VA-CfC 页，标签只用「心境」
+          return out
+        }
+        if (g.id === 'connect') {
+          // 概览的扩展卡（接入、阳台）随 overviewSections 的动态顺序，再接六路渠道。
+          overviewItems.forEach(function (item) { if (item.key.indexOf('ov:ext:') === 0) add({ key: item.key, label: item.label, node: item.node, tab: 'overview' }) })
+          CHANNEL_TABS.forEach(function (k) { add(tabItem(k)) })
+          return out
+        }
+        if (g.id === 'system') {
+          SYSTEM_KEYS.forEach(function (k) { add(ovItem(k)) })
+          add(tabItem('records'))
+          // 未识别的扩展页签仍留入口（并进系统组），绝不落到「其它」。
+          visibleTabs.forEach(function (t) { if (!isKnownConsoleTab(t[0])) out.push({ key: t[0], label: t[1], tab: t[0] }) })
+          return out
+        }
+        return out
+      }
+      var groups = TAB_GROUPS.map(function (g) {
+        return { id: g.id, label: g.label, icon: g.icon, items: itemsForGroup(g) }
+      }).filter(function (g) { return g.items.length })
+      return { visibleTabs: visibleTabs, tabLabels: tabLabels, groups: groups }
+    }
     /** 一份快照的画面；life 为 null（停着，或生活线没能启动）或缺了哪一块都不会崩。 */
     function View(props) {
       var snap = props.snap, error = props.error
       var tabState = useState('overview'), tab = tabState[0], setTab = tabState[1]
+      // 左列二级当前选中的具体分项（概览卡片 key 或旧 tab id）；选概览分项时 tab 固定为 overview。
+      var subState = useState(''), sub = subState[0], setSub = subState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var failState = useState(null), fail = failState[0], setFail = failState[1]
       var running = snap.running === true
@@ -1776,9 +2065,73 @@ function worldConsole(react, worldId, createExtension) {
         setBusy(true); setFail(null)
         post(running ? 'stop' : 'start').then(function () { props.refresh(); notifyLaunchChange() }, function (e) { setFail(String(e.message || e)) }).then(function () { setBusy(false) })
       }
-      var visibleTabs = TABS.filter(function (t) { return t[0] !== 'cfc' || Boolean(snap && snap.cfc) })
-      var activeTab = tab === 'cfc' && !(snap && snap.cfc) ? 'overview' : tab
-      useEffect(function () { if (tab === 'cfc' && !(snap && snap.cfc)) setTab('overview') }, [tab, Boolean(snap && snap.cfc)])
+      // 设置页不给「小屋」入口（床 → 设置已在小屋）；旧 tab=room 或 cfc 不可用时一律回落概览。
+      var consoleIndex = consoleGroups(snap, props, TABS)
+      var visibleTabs = consoleIndex.visibleTabs
+      var groups = consoleIndex.groups
+      var activeTab = tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc)) ? 'overview' : tab
+      useEffect(function () { if (tab === 'room' || (tab === 'cfc' && !(snap && snap.cfc))) setTab('overview') }, [tab, Boolean(snap && snap.cfc)])
+      // 手账大标签 + 页内小切换：一级组固定为五组；每个旧页签/概览分段只归一个组，
+      // 只改分组与跳转，不改各页组件、数据与功能。
+      var groupLast = useRef({})
+      function selectItem(g, key) {
+        if (!g || !key) return
+        var items = g.items || [], picked = null
+        for (var i = 0; i < items.length; i++) { if (items[i].key === key) { picked = items[i]; break } }
+        if (!picked) return
+        groupLast.current[g.id] = key
+        setSub(key)
+        var nextTab = picked.tab || 'overview'
+        if (tab !== nextTab) setTab(nextTab)
+      }
+      function goGroup(g) {
+        if (!g) return
+        var items = g.items || []
+        if (!items.length) return
+        var last = groupLast.current[g.id], next = ''
+        for (var i = 0; i < items.length; i++) { if (items[i].key === last) { next = last; break } }
+        if (!next) next = items[0].key
+        selectItem(g, next)
+      }
+      var activeGroup = null, activeItems = [], activeSub = '', activeItem = null, activeSection = null
+      // 先按已选二级 key 找它所属的一级组；找不到（旧状态/快照变化）再从 tab 回落。
+      for (var gi = 0; gi < groups.length; gi++) {
+        var giItems = groups[gi].items
+        for (var si = 0; si < giItems.length; si++) {
+          if (giItems[si].key === sub) { activeGroup = groups[gi]; activeItems = giItems; activeSub = sub; activeItem = giItems[si]; break }
+        }
+        if (activeGroup) break
+      }
+      if (!activeGroup) {
+        // 旧 tab 值（overview / appearance / cfc / qq …）或分组收起后的回落：先按组 id，再按叶子页签。
+        for (var gj = 0; gj < groups.length; gj++) {
+          if (groups[gj].id === activeTab) { activeGroup = groups[gj]; activeItems = groups[gj].items; break }
+        }
+        if (!activeGroup) {
+          for (var gk = 0; gk < groups.length && !activeGroup; gk++) {
+            for (var sk = 0; sk < groups[gk].items.length; sk++) {
+              var cand = groups[gk].items[sk]
+              if (cand.key === activeTab || cand.tab === activeTab) { activeGroup = groups[gk]; activeItems = groups[gk].items; break }
+            }
+          }
+        }
+      }
+      if (!activeGroup) { activeGroup = groups[0] || null; activeItems = activeGroup ? activeGroup.items : [] }
+      if (activeGroup) {
+        if (!activeSub) {
+          var lastKey = groupLast.current[activeGroup.id]
+          for (var ai = 0; ai < activeItems.length; ai++) { if (activeItems[ai].key === lastKey) { activeSub = lastKey; break } }
+          if (!activeSub) activeSub = activeItems.length ? activeItems[0].key : ''
+        }
+        groupLast.current[activeGroup.id] = activeSub
+        for (var aj = 0; aj < activeItems.length; aj++) { if (activeItems[aj].key === activeSub) { activeItem = activeItems[aj]; activeSection = activeItems[aj].node || null; break } }
+      }
+      // 右正文的调度键：ov:* 仍走 overview 分段容器，其余仍用原 tab id（appearance/cfc/qq/records/persona…）。
+      var renderTab = activeItem ? (activeItem.tab || 'overview') : activeTab
+      function groupMark(g) {
+        if (g.id === 'overview') return running ? '运行中' : '已停止'
+        return g.items.length + ' 项'
+      }
       return h('div', { className: 'dw' },
         h('header', { className: 'dw-head' + (running ? ' dw-on' : '') },
           h('div', { className: 'dw-title' },
@@ -1814,18 +2167,59 @@ function worldConsole(react, worldId, createExtension) {
               : '将从 profile 配置中移除「' + snap.worldId + '」，重启 DSH 后生效。磁盘上的归档、日记、「我」和认识页都会保留。'),
             h('button', { type: 'button', className: 'dw-btn danger', disabled: delBusy || running, onClick: removeCurrent }, delBusy ? '移除中…' : '确认移除'),
             h('button', { type: 'button', className: 'dw-btn', onClick: function () { setDeleting(false); setDelMsg('') } }, '取消')) : null),
-        h('nav', { className: 'dw-tabs' }, visibleTabs.map(function (t) { return h('button', { key: t[0], className: 'dw-tab' + (activeTab === t[0] ? ' on' : ''), onClick: function () { setTab(t[0]) } }, t[1]) })),
-        activeTab === 'persona' || activeTab === 'prompt' ? h('div', { className: 'dw-pane' },
-          h(HomeApply, { snap: snap, refresh: props.refresh }),
-          activeTab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
-        activeTab === 'overview' ? h(Overview, { snap: snap, refresh: props.refresh }) : null,
-        activeTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
-        activeTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
-        activeTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
-        activeTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
-        ext && typeof ext.renderTab === 'function' ? ext.renderTab(activeTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null)
+        // 一级菜单：顶部横排粉色手账大标签（全部 group：图标 + 名称 + 状态/计数）。
+        h('nav', { className: 'dw-bigtags', 'aria-label': '控制台分区' }, groups.map(function (g) {
+          var on = Boolean(activeGroup && activeGroup.id === g.id)
+          return h('button', {
+            key: g.id, type: 'button',
+            className: 'dw-bigtag' + (on ? ' on' : ''),
+            'aria-pressed': on ? 'true' : 'false',
+            onClick: function () { goGroup(g) },
+          },
+            h('span', { className: 'dw-bigtag-ic', 'aria-hidden': 'true' },
+              h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                h('path', { d: BIG_ICON_PATHS[g.icon] || BIG_ICON_PATHS.dots }))),
+            h('b', null, g.label),
+            h('small', null, groupMark(g)))
+        })),
+        // 一级下面：二级菜单竖排在左（只列当前一级组的页签/分支），三级内容在右、独立滚动。
+        h('div', { className: 'dw-settings-columns' },
+          h('aside', { className: 'dw-subnav', 'aria-label': activeGroup.label + ' · 当前分组页签' },
+            activeItems.map(function (item) {
+              var on = activeSub === item.key
+              var onlyOne = activeItems.length === 1
+              return h('button', {
+                key: item.key, type: 'button',
+                className: 'dw-subnav-item' + (on ? ' on' : ''),
+                'aria-current': on ? 'page' : undefined,
+                onClick: function () { selectItem(activeGroup, item.key) },
+              },
+                h('span', { className: 'dw-subnav-ic', 'aria-hidden': 'true' },
+                  onlyOne
+                    ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', focusable: 'false' },
+                        h('path', { d: BIG_ICON_PATHS[activeGroup.icon] || BIG_ICON_PATHS.dots }))
+                    : h('i', { className: 'dw-subnav-dot' })),
+                h('span', { className: 'dw-subnav-label' }, item.label),
+                on
+                  ? h('small', { className: 'dw-subnav-mark' }, '当前')
+                  : (onlyOne ? h('small', { className: 'dw-subnav-mark' }, groupMark(activeGroup)) : null))
+            })),
+          h('section', { className: 'dw-main', 'aria-label': activeGroup.label + ' · 当前页面' },
+            // 原内容条件块整体收进 .dw-content：组件、props、判断逻辑原样不动；
+            // 只把调度键换成当前叶子项的 renderTab（ov:* → overview，其余原 tab id）。
+            h('div', { className: 'dw-content', 'data-dw-tab': renderTab, 'data-dw-sub': activeSub },
+              renderTab === 'persona' || renderTab === 'prompt' ? h('div', { className: 'dw-pane' },
+                h(HomeApply, { snap: snap, refresh: props.refresh }),
+                renderTab === 'persona' ? h(PersonaEditor, { onSaved: props.refresh }) : h(PromptEditor, null)) : null,
+              renderTab === 'overview' ? h('div', { className: 'dw-pane dw-overview-section', 'data-dw-overview': activeSub }, activeSection || h(Overview, { snap: snap, refresh: props.refresh })) : null,
+              renderTab === 'records' ? h(Records, { snap: snap, tick: props.tick }) : null,
+              renderTab === 'archive' ? h(MemorySearch, { zone: snap.timeZone }) : null,
+              renderTab === 'photos' ? h(PhotoAlbum, { tick: props.tick, zone: snap.timeZone, enabled: snap.photosEnabled !== false }) : null,
+              renderTab === 'cfc' && snap.cfc ? h(VaCfc, { cfc: snap.cfc, running: running, zone: snap.timeZone, refresh: props.refresh }) : null,
+              ext && typeof ext.renderTab === 'function' ? ext.renderTab(renderTab, { snap: snap, name: name, running: running, tick: props.tick, refresh: props.refresh }) : null))
+        )
+      )
     }
-
     function Console(props) {
       var snapState = useState(null), snap = snapState[0], setSnap = snapState[1]
       var errorState = useState(null), error = errorState[0], setError = errorState[1]
@@ -1867,7 +2261,15 @@ function worldConsole(react, worldId, createExtension) {
     }
 
 
-    var coreTest = { UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail, Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso, WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply, PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor, loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard }
+    var coreTest = {
+      UpdateNotice: UpdateNotice, Budget: Budget, Health: Health, VaCfc: VaCfc, TrailPlot: TrailPlot, TrailSumChart: TrailSumChart, MoodTrail: MoodTrail,
+      Memory: Memory, MemorySwitch: MemorySwitch, SessionPreset: SessionPreset, MemorySearch: MemorySearch, latest: latest, searchMemory: searchMemory, memoryQuery: memoryQuery, dayStartIso: dayStartIso,
+      WorkspacePermission: WorkspacePermission, CompactAfterReview: CompactAfterReview, ContinuityCompaction: ContinuityCompaction, Schedule: Schedule, HomeApply: HomeApply,
+      PhotoAlbum: PhotoAlbum, Activity: Activity, Diary: Diary, View: View, Overview: Overview, PersonaEditor: PersonaEditor, PromptEditor: PromptEditor,
+      loadSnapshot: loadSnapshot, renderPersona: renderPersona, applyPersonaCard: applyPersonaCard,
+      TAB_GROUPS: TAB_GROUPS, CORE_TABS: CORE_TABS, overviewSections: overviewSections, consoleGroups: consoleGroups, isKnownConsoleTab: isKnownConsoleTab,
+      ConsoleAppearance: ConsoleAppearance, ensureStyle: ensureStyle, resolveConsoleAppearance: resolveConsoleAppearance, readConsoleAppearance: readConsoleAppearance, applyConsoleAppearance: applyConsoleAppearance,
+    }
     return { Console: Console, test: ext && ext.test ? Object.assign({}, coreTest, ext.test) : coreTest }
   }
 
@@ -1960,12 +2362,314 @@ function worldConsole(react, worldId, createExtension) {
           if (error) return h('p', { role: 'alert' }, '读取世界列表失败：' + error)
           if (!ids) return h('p', null, '读取中…')
           if (!selected) return h('p', null, '没有已加载的世界')
-          return h('div', null, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
+          return h('div', { className: 'dw-settings-root' }, h(SelectedWorld, { key: selected, worldId: selected, worlds: ids, onSelectWorld: choose }))
         }
 
         function WorldPanel() {
-          return h('div', {
-            className: 'dw-page',
+          // 初始 present：小屋点床时 requestConsolePresent() 留下的请求（只消费一次）。
+          var presentState = react.useState(function () { return consumeConsolePresentRequest() })
+          var present = presentState[0]
+          var setPresent = presentState[1]
+
+          // present 的同步镜像：事件 / fullscreenchange 回调里不等下一次渲染就要读到最新值。
+          var presentRef = react.useRef(present)
+          // 本轮 present 的来源：'cottage' = 小屋点床（初始请求/事件）；'manual' = 控制台自己的「全屏」；null = 未展示。
+          // 来源决定是否显示「返回小屋」以及退出后回小屋还是留在控制台。
+          var originState = react.useState(present ? 'cottage' : null)
+          var origin = originState[0]
+          var setOrigin = originState[1]
+          var originRef = react.useRef(origin)
+          // 是否曾观测到「当前文档处于原生全屏」（含进入本面板 present 之前的旧全屏，例如小屋）。
+          var seenActiveRef = react.useRef(false)
+          // 本轮 present 开始时是否已有别的原生全屏在生效（小屋的全屏还没退完）。
+          // 这样的旧全屏退出时产生的 fullscreenchange 不能当成「我们被 Esc 退出」，否则会误撤 fixed 层。
+          var preexistingFullscreenRef = react.useRef(false)
+          // 本轮 present 是否真的确认进入过原生全屏（收到我们的 entry fullscreenchange 或请求成功）。
+          var nativeEverRef = react.useRef(false)
+          // 原生全屏请求在途标记：避免 onClick / 事件 / effect 重复申请。
+          var requestingRef = react.useRef(false)
+          // 原生全屏请求被拒 / 退出旧全屏途中失败时的有限重试（静默）。
+          var retryTimerRef = react.useRef(0)
+          var retryCountRef = react.useRef(0)
+          var disposedRef = react.useRef(false)
+
+          function clearRetry() {
+            if (retryTimerRef.current) {
+              try { clearTimeout(retryTimerRef.current) } catch (e) {}
+              retryTimerRef.current = 0
+            }
+          }
+
+          /** 记下来源（ref 给事件回调同步读，state 给工具条渲染）。 */
+          function rememberOrigin(next) {
+            originRef.current = next
+            setOrigin(next)
+          }
+
+          // 回小屋：优先调本文件暴露的 __dshWorldCottage.returnToCottage（切回会话主面板 + 重开 dialog）；
+          // 没有就派发 dsh-world:return-cottage，由模块级监听者（同样调 returnToCottage）处理。
+          function requestCottageReturn() {
+            try {
+              var api = (typeof window !== 'undefined') ? window.__dshWorldCottage : null
+              if (api && typeof api.returnToCottage === 'function') { api.returnToCottage(); return }
+            } catch (e) {}
+            try { window.dispatchEvent(new CustomEvent('dsh-world:return-cottage')) } catch (e) {}
+          }
+
+          // 返回会话：调本文件暴露的 __dshWorldCottage.returnToSession（清 pending → selectPanel(null) → 校验重试）；
+          // 没有就派发 dsh-world:return-session，由模块级监听者处理。
+          function requestSessionReturn() {
+            try {
+              var api = (typeof window !== 'undefined') ? window.__dshWorldCottage : null
+              if (api && typeof api.returnToSession === 'function') { api.returnToSession(); return }
+            } catch (e) {}
+            try { window.dispatchEvent(new CustomEvent('dsh-world:return-session')) } catch (e) {}
+          }
+
+          // 同步更新 present（state + ref），并清理/初始化本轮 present 的附属状态。
+          function applyPresent(next) {
+            if (next) {
+              if (!presentRef.current) {
+                preexistingFullscreenRef.current = !!(typeof document !== 'undefined' && (document.fullscreenElement || seenActiveRef.current))
+                nativeEverRef.current = false
+                requestingRef.current = false
+                retryCountRef.current = 0
+                clearRetry()
+              }
+              presentRef.current = true
+              setPresent(true)
+            } else {
+              presentRef.current = false
+              nativeEverRef.current = false
+              preexistingFullscreenRef.current = false
+              requestingRef.current = false
+              retryCountRef.current = 0
+              clearRetry()
+              setPresent(false)
+            }
+          }
+
+          // 只退出当前原生全屏；没有原生全屏时什么都不做（fixed 降级时无副作用）。
+          function exitNativeFullscreen() {
+            try {
+              if (typeof document === 'undefined' || !document.fullscreenElement) return
+              if (typeof document.exitFullscreen !== 'function') return
+              var result = document.exitFullscreen()
+              if (result && typeof result.catch === 'function') result.catch(function () {})
+            } catch (e) {}
+          }
+
+          // 原生全屏申请被拒/退出旧全屏途中失败时，有限次重试；成功后不再重试。
+          function scheduleNativeRetry() {
+            if (disposedRef.current || !presentRef.current) return
+            if (document.fullscreenElement) return
+            if (retryTimerRef.current || retryCountRef.current >= 3) return
+            retryCountRef.current += 1
+            try {
+              retryTimerRef.current = setTimeout(function () {
+                retryTimerRef.current = 0
+                if (disposedRef.current || !presentRef.current) return
+                requestNativeFullscreen()
+              }, 180)
+            } catch (e) {}
+          }
+
+          // 申请原生整窗全屏（documentElement → Electron 原生标题栏三键一起隐藏）。
+          // 必须尽量在用户手势的同一调用栈里调用；被拒/不支持一律静默（Promise catch）。
+          function requestNativeFullscreen() {
+            if (disposedRef.current) return
+            try {
+              if (typeof document === 'undefined' || !document.documentElement) return
+              // 已经在原生全屏（如小屋的全屏还没退完）或在途：不叠加申请；
+              // 等 fullscreenchange 到达后再决定是否重试（旧全屏退出时 onFullscreenChange 会重试）。
+              if (document.fullscreenElement) return
+              if (requestingRef.current) return
+              var root = document.documentElement
+              if (typeof root.requestFullscreen !== 'function') return
+              requestingRef.current = true
+              var result = root.requestFullscreen()
+              if (result && typeof result.then === 'function') {
+                result.then(function () {
+                  requestingRef.current = false
+                  if (disposedRef.current || !presentRef.current) {
+                    // 请求还在路上时面板已退出/卸载：别把页面留在原生全屏里。
+                    if (document.fullscreenElement) exitNativeFullscreen()
+                    return
+                  }
+                  if (document.fullscreenElement) {
+                    nativeEverRef.current = true
+                    preexistingFullscreenRef.current = false
+                  }
+                }, function () {
+                  // 被拒（无手势/策略不允许）或退出旧全屏途中失败：静默，稍后有限重试。
+                  requestingRef.current = false
+                  scheduleNativeRetry()
+                })
+              } else {
+                requestingRef.current = false
+              }
+            } catch (e) {
+              requestingRef.current = false
+              scheduleNativeRetry()
+            }
+          }
+
+          // 系统/浏览器自己结束了本轮原生全屏（没经过我们的 exitPresent，如系统 Esc 直接退了全屏）：
+          // 撤 fixed 层；如果来源是小屋，也同样回到小屋。
+          function finishExitFromSystem() {
+            var from = originRef.current
+            originRef.current = null
+            setOrigin(null)
+            applyPresent(false)
+            if (from === 'cottage') requestCottageReturn()
+          }
+
+          // 等原生全屏真正退出后再执行收尾回调（避免旧 fullscreenchange 误伤后续切换）；
+          // 事件不来时用 500ms 兜底。
+          function waitNativeFullscreenGone(callback) {
+            var done = false
+            var timer = 0
+            function go() {
+              if (done) return
+              done = true
+              try { document.removeEventListener('fullscreenchange', go) } catch (e) {}
+              if (timer) { try { clearTimeout(timer) } catch (e) {} }
+              if (disposedRef.current) return
+              try { callback() } catch (e) {}
+            }
+            try { document.addEventListener('fullscreenchange', go) } catch (e) { go(); return }
+            try { timer = setTimeout(go, 500) } catch (e) {}
+          }
+
+          // 退出展示：先同步撤 fixed 层，再退原生全屏（没有原生全屏时只撤 fixed 层）。
+          // target='session'：退出后切回会话主面板（不重开小屋、不留 pending）；
+          // target='cottage'：等原生全屏真正退出后再切回会话主面板并重开小屋（避免旧 fullscreenchange 误关刚开的 dialog）；
+          // target='console'：控制台自己的「全屏」，照旧只退出展示/全屏，留在控制台。
+          function exitPresentTo(target) {
+            var from = originRef.current
+            originRef.current = null
+            setOrigin(null)
+            applyPresent(false)
+            var hadNative = false
+            try { hadNative = !!(typeof document !== 'undefined' && document.fullscreenElement) } catch (e) {}
+            exitNativeFullscreen()
+            if (target === 'session') {
+              if (!hadNative) { requestSessionReturn(); return }
+              waitNativeFullscreenGone(requestSessionReturn)
+              return
+            }
+            if (from !== 'cottage') return
+            if (!hadNative) { requestCottageReturn(); return }
+            waitNativeFullscreenGone(requestCottageReturn)
+          }
+
+          // 既有入口（「返回小屋」/ Esc / 手动全屏退出）：小屋来源回小屋，其余留在控制台。
+          function exitPresent() {
+            exitPresentTo(originRef.current === 'cottage' ? 'cottage' : 'console')
+          }
+
+          // 「返回会话」入口：只回会话，不重开小屋。
+          function exitPresentToSession() {
+            exitPresentTo('session')
+          }
+
+          // 挂载期：监听原生全屏变化 + 小屋点床的 present 事件；卸载时退出仍属于本面板的原生全屏。
+          react.useEffect(function () {
+            disposedRef.current = false
+            seenActiveRef.current = !!document.fullscreenElement
+            if (presentRef.current && seenActiveRef.current) preexistingFullscreenRef.current = true
+
+            function onFullscreenChange() {
+              if (disposedRef.current) return
+              var el = document.fullscreenElement
+              if (el) {
+                // 原生全屏真的生效了：如果这次是本面板申请的（或已确认是本轮的全屏），
+                // 就记为本轮 native，fixed 层继续保留。
+                seenActiveRef.current = true
+                var ours = requestingRef.current || nativeEverRef.current
+                requestingRef.current = false
+                if (presentRef.current && ours) {
+                  nativeEverRef.current = true
+                  preexistingFullscreenRef.current = false
+                }
+                return
+              }
+              // 现在不在原生全屏里：先记下之前是否确认进过、再清掉。
+              seenActiveRef.current = false
+              var wasNative = nativeEverRef.current
+              nativeEverRef.current = false
+              requestingRef.current = false
+              if (!presentRef.current) return
+              if (wasNative) {
+                // 本轮自己的原生全屏被 Esc / 系统退出 → 按来源收尾（小屋来源回小屋）。
+                finishExitFromSystem()
+                return
+              }
+              if (preexistingFullscreenRef.current) {
+                // present 开始时已有的原生全屏（刚离开小屋、它还没退完）现在退出了：
+                // 这不是本面板的原生全屏退出，不能误撤 fixed 层；转而再申请一次原生全屏
+                // （此刻通常还在点床的用户手势有效期内）。
+                preexistingFullscreenRef.current = false
+                requestNativeFullscreen()
+                return
+              }
+              // present 为 true 但既没确认过原生全屏、也不是旧全屏退出：外部结束了原生全屏
+              // （或错过了 entry 事件），按来源收尾。
+              finishExitFromSystem()
+            }
+
+            function onPresent() {
+              // 消费掉请求标记，避免之后重新 mount 时又展示一次。
+              consumeConsolePresentRequest()
+              if (disposedRef.current) return
+              // 小屋点床 → 来源记为 cottage（覆盖之前可能是 manual 的来源）。
+              originRef.current = 'cottage'
+              setOrigin('cottage')
+              applyPresent(true)
+              // 与派发事件同一调用栈：小屋点床后仍处在用户手势有效期里，原生全屏成功率最高。
+              requestNativeFullscreen()
+            }
+
+            document.addEventListener('fullscreenchange', onFullscreenChange)
+            window.addEventListener('dsh-world:console-present', onPresent)
+            return function () {
+              disposedRef.current = true
+              document.removeEventListener('fullscreenchange', onFullscreenChange)
+              window.removeEventListener('dsh-world:console-present', onPresent)
+              clearRetry()
+              // 卸载时若面板仍拥有原生全屏，退出，避免把宿主留在全屏。
+              if (document.fullscreenElement && (presentRef.current || nativeEverRef.current)) exitNativeFullscreen()
+            }
+          }, [])
+
+          // present=true 期间：锁 html/body overflow、捕获 Esc、并在还没进原生全屏时补申请一次
+          // （含初次 present=true 的 mount；此时可能已没有用户手势，被拒就静默保留 fixed 层）。
+          react.useEffect(function () {
+            if (!present) return
+            var root = document.documentElement
+            var body = document.body
+            var prevRoot = root && root.style ? root.style.overflow : ''
+            var prevBody = body && body.style ? body.style.overflow : ''
+            if (root && root.style) root.style.overflow = 'hidden'
+            if (body && body.style) body.style.overflow = 'hidden'
+            function onKey(event) {
+              if (!event || (event.key !== 'Escape' && event.key !== 'Esc')) return
+              event.preventDefault()
+              event.stopPropagation()
+              if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+              exitPresent()
+            }
+            window.addEventListener('keydown', onKey, true)
+            if (!document.fullscreenElement && !nativeEverRef.current) requestNativeFullscreen()
+            return function () {
+              window.removeEventListener('keydown', onKey, true)
+              if (root && root.style) root.style.overflow = prevRoot
+              if (body && body.style) body.style.overflow = prevBody
+            }
+          }, [present])
+
+          var page = h('div', {
+            className: 'dw-page' + (present ? ' dw-present' : ''),
             style: {
               height: '100%',
               overflowY: 'auto',
@@ -1973,7 +2677,37 @@ function worldConsole(react, worldId, createExtension) {
               padding: '28px clamp(20px, 4vw, 48px) 48px',
               paddingInlineStart: 'max(clamp(20px, 4vw, 48px), var(--dsh-frame-leading-clearance, 0px))',
             },
-          }, h(WorldSettings))
+          },
+            h('div', { className: 'dw-present-tools' },
+              present
+                ? (origin === 'cottage'
+                    // 从床进来：并排「返回小屋」「返回会话」；都退出展示/原生全屏，但去向不同。
+                    ? [
+                        h('button', { key: 'return', type: 'button', className: 'dw-present-return', onClick: exitPresent, 'aria-label': '返回小屋', title: '返回小屋（Esc）' }, '返回小屋'),
+                        h('button', { key: 'return-session', type: 'button', className: 'dw-present-session', onClick: exitPresentToSession, 'aria-label': '返回会话', title: '返回会话（退出全屏）' }, '返回会话'),
+                      ]
+                    // 控制台自己手动全屏：保持原来的退出全屏 / × 两个键，退出后留在控制台。
+                    : [
+                        h('button', { key: 'exit', type: 'button', onClick: exitPresent, 'aria-label': '退出全屏控制台', title: '退出全屏（Esc）' }, '退出全屏'),
+                        h('button', { key: 'close', type: 'button', className: 'dw-present-x', onClick: exitPresent, 'aria-label': '退出全屏控制台', title: '关闭全屏展示（Esc）' }, '×'),
+                      ])
+                : h('button', {
+                    type: 'button',
+                    // 必须在点击的同一调用栈里直接申请原生全屏，保住用户手势；随后再切 present。
+                    // 来源记为 manual：退出后留在控制台，不回小屋。
+                    onClick: function () { rememberOrigin('manual'); applyPresent(true); requestNativeFullscreen() },
+                    'aria-label': '全屏展示世界控制台',
+                    title: '全屏展示（Esc 退出）',
+                  }, '全屏')),
+            h(WorldSettings))
+          if (present) {
+            // 直接挂到 body，避免主内容区的 transform/contain 影响 fixed 定位；退出时回到原插槽。
+            try {
+              var rd = require('react-dom')
+              if (rd && typeof rd.createPortal === 'function') return rd.createPortal(page, document.body)
+            } catch (e) {}
+          }
+          return page
         }
         function WorldPanelIcon(props) {
           var size = (props && props.size) || 18

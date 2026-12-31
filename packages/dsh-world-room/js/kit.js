@@ -1,22 +1,30 @@
 // Geometry, colours and the Zone placer the room is built from.
 // Everything here is Z-up (x right, y toward the back wall, z up; 1 unit = her height); the stage turns the whole room upright.
-import * as THREE from 'three';
-import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as THREE from "cottage/vendor/three/build/three.module.js";
+import { FLOOR, paintUV } from "cottage/js/art.js";
+import { mergeGeometries, toCreasedNormals } from "cottage/vendor/three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export const COLORS = {
-  wall: '#F8ECDA', wall_low: '#EFDDC4', tile: '#F3EEE4',
-  beam: '#8A5B40', wood: '#B98660', wood_light: '#DDB07E', wood_dark: '#96654A',
+  print_whale: '#ffffff', print_blossom: '#ffffff', print_moon: '#ffffff',
+  dining: '#ffffff', living: '#ffffff', quilt: '#ffffff', drape: '#ffffff',
+  wall: '#FFF1DF', wall_low: '#EFDDC4', tile: '#F3EEE4',
+  beam: '#98684F', wood: '#C08C60', wood_light: '#E6B887', wood_dark: '#A37153',
+  velvet: '#485F8C', welting: '#98B2CC', honey: '#F8D793', walnut: '#835337',
   navy: '#2D3364', navy_light: '#3D4785', indigo: '#4A5EA4', blue: '#5A8ED6', peri: '#7E92E4',
   cream: '#FAF4E8', lace: '#FFFDF6', linen: '#EDE3D0', tan: '#C9A36B', gold: '#D6B46C',
   green: '#7CA853', green_dark: '#5A8640', metal: '#3C3C4A', steel: '#B4BCC8',
   yellow: '#F2CB4E', pink: '#F2B8B0', brown: '#7A5038',
-  glass: '#C4DCF4', glass_hi: '#EEF6FF', shade: '#FFE4B0', screen: '#E2EEFB', sky: '#D6ECFA',
+  glass: '#E6EFFF', shade: '#FFE4B0', screen: '#E2EEFB', sky: '#D6ECFA',
   // outdoors
-  leaf: '#7DB356', leaf_dark: '#5E9645', leaf_light: '#A3CF70', leaf_dry: '#BDB35E', bark: '#8A6247', blossom: '#F4B9C8', blossom_light: '#FBDDE4',
+  slate_deep: '#253353', slate: '#405888', slate_light: '#647EAC', slate_mid: '#506B9A',
+  sakura_bark: '#704352', sakura_mid: '#F79DBB', sakura_shade: '#CA638C', rope: '#C08D55',
+  rose: '#D96C80', petal: '#FFEEE4', cherry: '#E4879F', forest: '#49724D',
+  sand: '#F2CC96', brick: '#B85F48', moss: '#86AB55', pine_light: '#6D9C61', path: '#E6CFAB',
+  leaf: '#82B566', leaf_dark: '#547F55', leaf_light: '#B2CF75', leaf_dry: '#BDB35E', bark: '#8A6247', blossom: '#F4B9C8', blossom_light: '#FBDDE4',
   pine: '#4F8652', blade: '#A0CE68', stone: '#CFC8BB', stone_dark: '#A9A193', dirt: '#D2B386', soil: '#8B6A4E', fence: '#F6F0E4', apple: '#E26A52',
 };
 /** Drawn unlit and casting no shadow: light sources and bright surfaces. */
-const GLOW = new Set(['glass', 'glass_hi', 'shade', 'screen', 'sky']);
+const GLOW = new Set(['shade', 'screen', 'sky']);
 const SMOOTH_ANGLE = THREE.MathUtils.degToRad(35);
 
 // ---------------------------------------------------------------- patterns (canvas textures, 1 UV unit = 1 scene unit / scale)
@@ -28,39 +36,24 @@ function canvas(w, h, draw) {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 2;
   return t;
-}
-
-function planks(a, b, seam, rng) {
-  // 4 units along the boards, 1 unit across (5 boards)
-  return canvas(1024, 256, (g, w, h) => {
-    const rows = 5, rh = h / rows;
-    for (let r = 0; r < rows; r++) {
-      let x = -rng.uniform(0, 300);
-      while (x < w) {
-        const len = rng.uniform(260, 420);
-        g.fillStyle = rng.random() < 0.5 ? a : b;
-        g.fillRect(x, r * rh, len, rh);
-        g.fillStyle = seam;
-        g.fillRect(x, r * rh, 4, rh);
-        x += len;
-      }
-      g.fillStyle = seam;
-      g.fillRect(0, r * rh, w, 3);
-    }
-  });
 }
 
 const mixHex = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 
 const PATTERNS = {
-  floor: { scale: [0.25, 1], make: rng => planks('#D9A871', '#E1B480', '#BC8A5B', rng) },
-  plaid: { scale: [11, 11], make: () => canvas(64, 64, (g) => {
+  floor: { scale: [1 / FLOOR.width, 1 / FLOOR.height] },
+  plaid: { scale: [9, 9], make: () => canvas(64, 64, (g) => {
     const a = '#F4EEE2', b = '#4A5EA4';
     g.fillStyle = a; g.fillRect(0, 0, 64, 64);
     g.fillStyle = mixHex(a, b, 0.5); g.fillRect(0, 0, 32, 64); g.fillRect(0, 0, 64, 32);
     g.fillStyle = b; g.fillRect(0, 0, 32, 32);
+    for (let v = 0; v < 64; v += 4) {
+      g.fillStyle = '#fff9e344'; g.fillRect(0, v, 64, 1);
+      g.fillStyle = '#273a661f'; g.fillRect(v, 0, 1, 64);
+    }
+    g.fillStyle = '#33427155'; g.fillRect(0, 29, 64, 2); g.fillRect(29, 0, 2, 64);
   }) },
   tiles_wall: { scale: [7, 7], make: () => tile('#F3EEE4', '#D9CDB8') },
   tiles_bath: { scale: [6, 6], make: () => tile('#DDE9F6', '#9DB8DC') },
@@ -165,14 +158,15 @@ export function gBox(sx, sy, sz) {
 /** Box with rounded edges: the outer third of every face bends round a corner of radius r. */
 export function gSoftBox(sx, sy, sz, r) {
   r = Math.min(r, 0.45 * Math.min(sx, sy, sz));
-  const geo = new THREE.BoxGeometry(2, 2, 2, 6, 6, 6);
+  // Two segments on each rounded edge and a single span across each flat face.
+  const geo = new THREE.BoxGeometry(2, 2, 2, 5, 5, 5);
   const pos = geo.attributes.position, nor = geo.attributes.normal;
   const half = [sx / 2, sy / 2, sz / 2], dir = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const u = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    const q = u.map(v => Math.sign(v) * Math.max(0, (Math.abs(v) - 1 / 3) * 1.5));
+    const q = u.map(v => Math.sign(v) * Math.max(0, (Math.abs(v) - 0.2) / 0.8));
     dir.set(q[0], q[1], q[2]).normalize();
-    const p = u.map((v, k) => Math.sign(v) * (half[k] - r) * Math.min(1, Math.abs(v) * 3) + dir.getComponent(k) * r);
+    const p = u.map((v, k) => Math.sign(v) * (half[k] - r) * Math.min(1, Math.abs(v) * 5) + dir.getComponent(k) * r);
     pos.setXYZ(i, p[0], p[1], p[2] + sz / 2);
     nor.setXYZ(i, dir.x, dir.y, dir.z);
   }
@@ -187,6 +181,9 @@ export function gLathe(profile, segs = 20) {
 export const gCyl = (r, h, r2 = r, segs = 20) => gLathe([[0, 0], [r, 0], [r2, h], [0, h]], segs);
 
 export function gBall(r, scale = [1, 1, 1], detail = 2) {
+  // Tiny buttons and knots need fewer facets than the larger silhouettes.
+  const extent = r * Math.max(...scale);
+  detail = Math.min(detail, extent < 0.043 ? 0 : extent < 0.10 ? 1 : 2);
   const geo = new THREE.SphereGeometry(r, 8 + detail * 4, 6 + detail * 3).applyMatrix4(STAND).scale(scale[0], scale[1], scale[2]);
   return creased(geo);
 }
@@ -240,10 +237,14 @@ export function createSet() {
   const newId = () => (nextId++ % 251 + 1) / 255;
 
   function add(group, mat, geo, matrix, pid = newId()) {
-    const look = PATTERNS[mat] ? mat : GLOW.has(mat) ? 'glow' : 'toon';
+    const look = PATTERNS[mat] ? mat : GLOW.has(mat) ? 'glow' : group === 'land' ? 'toon' : 'interior';
     if (!PATTERNS[mat] && !COLORS[mat]) throw new Error(`unknown material: ${mat}`);
     geo.deleteAttribute('uv');
     if (PATTERNS[mat]) boxProject(geo, PATTERNS[mat].scale);
+    if (look === 'interior') {
+      const print = mat.startsWith('print_') ? mat.slice(6) : mat;
+      geo.setAttribute('uv', new THREE.BufferAttribute(paintUV(geo.attributes.position, print), 2, true));
+    }
     fill(geo, 'pid', 1, [pid]);
     geo.applyMatrix4(matrix);
     if (!PATTERNS[mat]) fill(geo, 'color', 3, new THREE.Color(COLORS[mat]).toArray());
@@ -277,8 +278,7 @@ function fill(geo, name, size, value) {
 }
 
 export function patternTextures() {
-  const rng = createRng(11);
-  return Object.fromEntries(Object.entries(PATTERNS).map(([name, p]) => [name, p.make(rng)]));
+  return Object.fromEntries(Object.entries(PATTERNS).filter(([, p]) => p.make).map(([name, p]) => [name, p.make()]));
 }
 
 /** Places parts in a local frame (+Y = toward the wall behind, -Y = front) inside one named group. */

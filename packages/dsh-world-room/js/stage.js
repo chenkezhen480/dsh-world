@@ -1,9 +1,10 @@
 // Renderer, light, cameras and the ink-outline pass. The room is built Z-up; `world` turns it upright for three.js.
-import * as THREE from 'three';
-import { patternTextures } from './kit.js';
+import * as THREE from "cottage/vendor/three/build/three.module.js";
+import { patternTextures } from "cottage/js/kit.js";
+import { textureFiles, FLOOR } from "cottage/js/art.js";
 
 const PAPER = '#F7EEE2';                 // page background, as in the concept sheet
-const INK = '#5B3A2C';
+const INK = '#492E31';
 const VIEW = { target: [0.8, 0.45, 0.7], elevation: 35, width: 10.6, height: 7.0 };     // the cut-away view of the concept art
 /** What only her eyes see: the walls and ceiling your view leaves open, and the sky. */
 export const INSIDE_LAYER = 1;
@@ -11,9 +12,9 @@ export const INSIDE_LAYER = 1;
 const HAZE = { color: '#E4F0F4', near: 28, far: 150 };
 const EYE = { fov: 62, height: 0.6 };
 
-/** Three flat tones instead of a smooth falloff. */
+/** A cool shadow step and three bands of diffuse light. */
 function toonRamp() {
-  const t = new THREE.DataTexture(new Uint8Array([175, 220, 255]), 3, 1, THREE.RedFormat);
+  const t = new THREE.DataTexture(new Uint8Array([65, 142, 212, 255]), 4, 1, THREE.RedFormat);
   t.minFilter = t.magFilter = THREE.NearestFilter;
   t.needsUpdate = true;
   return t;
@@ -26,14 +27,30 @@ export function inkless(side = THREE.FrontSide) {
   return new THREE.ShaderMaterial({ side, depthWrite: false, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(0.5, 0.5, 1.0, 0.0); }' });
 }
 
-/** look ('toon' | 'glow' | pattern name) -> material; one instance per look. */
-export function createMaterials() {
+/** Decode once per page. Keep the room usable if an older console cannot serve a map. */
+export async function createMaterials(onError) {
   const ramp = toonRamp(), textures = patternTextures(), cache = new Map();
+  const loader = new THREE.TextureLoader();
+  await Promise.all(Object.entries(textureFiles()).map(async ([key, url]) => {
+    try {
+      const t = await loader.loadAsync(window.cottageAsset(url));
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = key === 'floor' ? 2 : 1;
+      if (key === 'floor') t.offset.set(-FLOOR.left / FLOOR.width, 1 - FLOOR.top / FLOOR.height);
+      if (key === 'meadow') t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      textures[key] = t;
+    } catch {
+      onError(url);
+    }
+  }));
   return (look) => {
     if (!cache.has(look)) {
       cache.set(look, look === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
-        : look === 'toon' ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp })
-          : new THREE.MeshToonMaterial({ map: textures[look], gradientMap: ramp }));
+        : new THREE.MeshToonMaterial({
+          vertexColors: ['toon', 'interior', 'meadow'].includes(look),
+          color: look === 'floor' && !textures.floor ? '#ddb082' : '#ffffff',
+          map: textures[look] ?? null, gradientMap: ramp,
+        }));
     }
     return cache.get(look);
   };
@@ -97,7 +114,7 @@ function inkMaterial() {
         }
         vec4 color = texture2D(tColor, vUv);
         float fade = 1.0 - smoothstep(fogNear, fogFar, z);
-        gl_FragColor = vec4(mix(color.rgb, ink, max(edge * 0.85, seam * 0.5) * fade), 1.0);
+        gl_FragColor = vec4(mix(color.rgb, min(ink, color.rgb * 0.48), max(edge * 0.72, seam * 0.37) * fade), 1.0);
         #include <colorspace_fragment>
       }`,
   });
@@ -111,6 +128,11 @@ function inkMaterial() {
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
+  // Light directions stay fixed throughout the day. Only changes to geometry need a new map.
+  renderer.shadowMap.autoUpdate = false;
+  const shadowsDirty = () => { renderer.shadowMap.needsUpdate = true; };
+  shadowsDirty();
+  canvas.addEventListener('webglcontextrestored', shadowsDirty);
 
   const scene = new THREE.Scene();
   const world = new THREE.Group();
@@ -175,18 +197,13 @@ export function createStage(canvas) {
 
     renderer.setRenderTarget(color);
     renderer.setClearColor(looking ? sky : paper, 1);
-    renderer.clear();
     renderer.render(scene, cam);
 
     const looks = [];                                // a mesh may bring its own surface material (her cut-out, the sky)
     scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { looks.push([o, o.material]); o.material = o.userData.surface ?? surfaceLook; } });
     renderer.setRenderTarget(surface);
     renderer.setClearColor(0x000000, 0);
-    renderer.clear();
-    const shadows = renderer.shadowMap.autoUpdate;
-    renderer.shadowMap.autoUpdate = false;           // same lights, same frame: no second shadow pass
     renderer.render(scene, cam);
-    renderer.shadowMap.autoUpdate = shadows;
     for (const [o, material] of looks) o.material = material;
 
     ink.uniforms.tColor.value = color.texture;
@@ -197,13 +214,14 @@ export function createStage(canvas) {
   }
 
   function dispose() {
+    canvas.removeEventListener('webglcontextrestored', shadowsDirty);
     color.dispose(); surface.dispose(); surfaceLook.dispose(); ink.dispose(); quad.geometry.dispose(); renderer.dispose();
   }
 
   /** The colour far things fade into in her eyes, which follows the sky's horizon. */
   function hazeColor(value) { haze.color.set(value); sky.set(value); }
 
-  return { renderer, scene, world, camera, target, resize, render, dispose, lookFrom, viewpoint, hazeColor, get looking() { return looking; } };
+  return { renderer, scene, world, camera, target, resize, render, shadowsDirty, dispose, lookFrom, viewpoint, hazeColor, get looking() { return looking; } };
 }
 
 /**
@@ -218,7 +236,7 @@ export function addLights(world, sun, lamps) {
   key.position.set(-4, -9, 10);
   key.target.position.set(0.8, 0.4, 0);
   key.castShadow = true;
-  key.shadow.mapSize.set(4096, 4096);
+  key.shadow.mapSize.set(2048, 2048);
   Object.assign(key.shadow.camera, { left: -7, right: 7, top: 6, bottom: -6, near: 1, far: 30 });
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.012;
@@ -229,20 +247,31 @@ export function addLights(world, sun, lamps) {
   beam.position.copy(sun.from);
   beam.target.position.copy(sun.to);
   beam.castShadow = true;
-  beam.shadow.mapSize.set(2048, 2048);
+  beam.shadow.mapSize.set(1024, 1024);
   beam.shadow.bias = -0.0008;
   world.add(beam, beam.target);
 
-  const glows = lamps.map((at) => {
-    const glow = new THREE.PointLight('#FFC27A', 0.5, 2.4, 1.2);
+  const glows = lamps.map(({ at, gain }) => {
+    const glow = new THREE.PointLight('#FFBE78', 0.5, 2.5, 0.98);
     glow.position.copy(at);
     world.add(glow);
-    return glow;
+    return { glow, gain, at };
   });
-  return function light(values) {
+  // In the garden the same four bulbs pick out the front windows, porch and gate.
+  const outside = [[-2.24,-2.985,0.947], [2.374,-2.96,0.961], [5.81,0.154,0.997], [9.496,0.394,0.965]];
+  return function light(values, covered = false) {
     fill.color.set(values.fill[0]); fill.groundColor.set(values.fill[1]); fill.intensity = values.fill[2];
     key.color.set(values.key[0]); key.intensity = values.key[1];
     beam.color.set(values.beam[0]); beam.intensity = values.beam[1];
-    for (const glow of glows) glow.intensity = values.lamps;
+    beam.visible = !covered;
+    glows.forEach(({ glow, gain, at }, index) => {
+      if (covered && outside[index]) {
+        glow.position.set(...outside[index]);
+        glow.intensity = Math.max(0, values.lamps - 0.32) * (index === 3 ? 0.83 : 1.16);
+      } else {
+        glow.position.copy(at);
+        glow.intensity = values.lamps * gain;
+      }
+    });
   };
 }

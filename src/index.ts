@@ -209,7 +209,7 @@ export function apply(ctx: Context, config: Config): void {
       const roomPackage = createPackageInstaller({ name: ROOM_PACKAGE, label: '小屋', peers: ownPackage.peerDependencies, available: () => roomStatus(findRoom).current, profile, signal: hostAbort.signal });
       const readyRoom = () => roomPackage.installing() ? undefined : findRoom();
       const room = () => roomStatus(readyRoom);
-      lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir)), 'dsh-world room route');
+      lifeCtx.effect(() => webServer.register(roomRoute(prefix, config.allowedHosts, () => readyRoom()?.dir, () => join(worldDir, 'room'), { worldId, timeZone: config.timeZone })), 'dsh-world room route');
 
       let bridge: Bridge | undefined;
       let balcony: Balcony | undefined;

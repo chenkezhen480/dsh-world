@@ -1,0 +1,186 @@
+/* ==========================================================================
+   Settings layout
+   Only host-client layout/CSS. No tab groups / labels / sub-items / functions.
+   1) Left subnav: 168px -> 240px, 14px labels / roomier rows on tall screens;
+      graceful degradation 200px at ~800 and 180px compact column at 601-760;
+      <=600 keeps the existing horizontal subnav.
+   2) Right body: .dw-main is one fixed warm-paper frame (same slot/size/edge/
+      grain/shadow for every tab); .dw-content is transparent and scrolls inside;
+      .dw-card becomes a light slip on the paper (tape + titles kept).
+   ========================================================================== */
+
+/* ---------- 1. left subnav: 240px on desktop, roomy 38px rows at tall screens (desktop) ---------- */
+@media (min-width: 601px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    flex: 0 0 240px !important;
+    width: 240px !important;
+    min-width: 228px !important;
+    max-width: 248px !important;
+    padding: 14px 10px 13px 13px !important;
+    gap: 4px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    min-height: 38px !important;
+    padding: 7px 11px 7px 12px !important;
+    gap: 9px !important;
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+    letter-spacing: .02em !important;
+    border-radius: 10px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+    width: 22px !important;
+    height: 22px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {
+    font-size: 10px !important;
+    letter-spacing: .05em !important;
+  }
+}
+
+/* ~800px: give the main area more room back (200px) */
+@media (min-width: 601px) and (max-width: 900px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    flex-basis: 200px !important;
+    width: 200px !important;
+    min-width: 194px !important;
+    max-width: 206px !important;
+  }
+}
+
+/* 601-760px: compact column, still comfortably readable */
+@media (min-width: 601px) and (max-width: 760px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    flex-basis: 180px !important;
+    width: 180px !important;
+    min-width: 176px !important;
+    max-width: 184px !important;
+    padding: 10px 8px 10px 10px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+    gap: 7px !important;
+  }
+}
+
+/* Low viewport (<=820px high): 28px rows + 1px gap so 13 overview items all fit
+   in 1280x720; the 14th (conditional telemetry notice) scrolls with a friendly
+   5px subnav scrollbar. Labels stay 14px. After o-nav-regroup every group has
+   <=8 items, so all items fit in 720 without any subnav scrolling. */
+@media (min-width: 601px) and (max-height: 820px) {
+  .dw-page .dw-settings-columns .dw-subnav {
+    gap: 1px !important;
+    padding: 8px 8px 7px 11px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-item {
+    min-height: 28px !important;
+    padding: 4px 10px 4px 11px !important;
+    line-height: 1.32 !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic {
+    width: 18px !important;
+    height: 18px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-ic svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .dw-page .dw-settings-columns .dw-subnav .dw-subnav-mark {
+    font-size: 9px !important;
+  }
+}
+
+/* ---------- 2. fixed paper frame for the right body ---------- */
+.dw-page .dw-settings-columns .dw-main {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid rgba(141, 96, 85, .26) !important;
+  border-radius: 14px !important;
+  background-color: #fcf8f0 !important;
+  background-image:
+    var(--sk-grain),
+    radial-gradient(circle at 1px 1px, rgba(125, 79, 74, .06) 1px, transparent 1.3px),
+    radial-gradient(620px 300px at 12% -6%, rgba(255, 253, 248, .9), transparent 72%),
+    linear-gradient(165deg, #fdf9f1 0%, #faf3e8 55%, #f6eee2 100%) !important;
+  background-size: 180px 180px, 19px 19px, auto, auto !important;
+  background-repeat: repeat, repeat, no-repeat, no-repeat !important;
+  background-position: 0 0, 0 0, 0 0, 0 0 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .62),
+    inset 0 0 0 2px rgba(150, 95, 87, .035),
+    0 16px 30px -24px rgba(89, 45, 48, .45),
+    0 3px 0 rgba(119, 72, 67, .05) !important;
+}
+
+.dw-page .dw-settings-columns .dw-main > .dw-content {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 16px 8px 24px 18px !important;
+  scrollbar-gutter: stable !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: #d8beb9 transparent !important;
+}
+
+/* ---------- 3. light cards on the fixed paper (no card-in-card texture) ---------- */
+.dw-page .dw-settings-columns .dw-main > .dw-content .dw-card:not(.dw-cottage *) {
+  background-color: rgba(255, 252, 246, .62) !important;
+  background-image: none !important;
+  border: 1px solid rgba(143, 95, 84, .17) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .62),
+    0 1px 2px rgba(119, 72, 67, .04) !important;
+}
+
+/* ---------- 4. narrower variants: trim frame/content padding, keep the box ---------- */
+@media (min-width: 601px) and (max-width: 900px) {
+  .dw-page .dw-settings-columns .dw-main > .dw-content {
+    padding: 14px 6px 22px 14px !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .dw-page .dw-settings-columns .dw-main {
+    border-radius: 13px !important;
+  }
+  .dw-page .dw-settings-columns .dw-main > .dw-content {
+    padding: 12px 5px 18px 12px !important;
+  }
+}
+
+
+/* 窄屏五组标签适配（601–790px）：收紧大标签的字号与间距，
+   让「概览 / 人设 / 记忆与对话 / 连接 / 系统」完整排下、不被裁切。
+   规则追加在皮肤/布局 CSS 之后，同等特异性下后写生效。 */
+
+/* 601-790：沿用 <=620 的紧凑大标签尺寸，使五个较长标签在 601–790px 也能完整排下。 */
+@media (min-width: 601px) and (max-width: 790px) {
+  .dw-page .dw nav.dw-bigtags { gap: 6px !important; padding: 10px 0 11px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag { min-height: 46px; padding: 7px 9px !important; gap: 5px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label { font-size: 13.5px !important; letter-spacing: .08em !important; }
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 24px !important; height: 24px !important; }
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic svg,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon svg { width: 14px !important; height: 14px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag small,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-count { font-size: 9px !important; }
+}
+
+/* <=660: one more step so 601-635 (where compact widths 584 > nav width) still fit. */
+@media (max-width: 660px) {
+  .dw-page .dw nav.dw-bigtags { gap: 4px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag { padding: 7px 7px !important; gap: 4px !important; }
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-ic,
+  .dw-page .dw nav.dw-bigtags .dw-bigtag-icon { width: 21px !important; height: 21px !important; }
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag b,
+  .dw-page .dw nav.dw-bigtags button.dw-bigtag .dw-bigtag-label { letter-spacing: .03em !important; }
+}

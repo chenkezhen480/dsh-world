@@ -523,8 +523,16 @@ test('console client renders the 实时语音 tab honestly with progress bar and
       lastPartial: '你好',
     },
   };
-  const overview = text(react.createElement(tested.View, { snap, error: null, tick: 0, refresh: () => {} }));
-  assert.match(overview, /实时语音/);
+  const groupsApi = tested as {
+    View: unknown;
+    consoleGroups(snap: unknown, props: unknown, tabs: unknown): { groups: Array<{ id: string; label: string; items: Array<{ key: string; label: string; tab: string }> }> };
+    CORE_TABS: Array<[string, string]>;
+  };
+  const overview = text(react.createElement(groupsApi.View, { snap, error: null, tick: 0, refresh: () => {} }));
+  assert.match(overview, /连接 9 项/);
+  const tabs = [...groupsApi.CORE_TABS, ['qq', 'QQ'], ['wechat', '微信'], ['telegram', 'Telegram'], ['voice', '实时语音'], ['phone', '手机端'], ['computer', '我的电脑'], ['inbox', '信箱']];
+  const connectGroup = groupsApi.consoleGroups(snap, { refresh: () => {} }, tabs).groups.find(g => g.id === 'connect');
+  assert.ok(connectGroup?.items.some(item => item.key === 'voice' && item.label === '实时语音' && item.tab === 'voice'));
 
   const Voice = (loaded!.factory(() => react) as unknown as { __test(id: string): { Voice: unknown } }).__test('demo').Voice;
   const tabHtml = text(react.createElement(Voice, { voice: snap.voice, zone: 'UTC', refresh: () => {} }));
