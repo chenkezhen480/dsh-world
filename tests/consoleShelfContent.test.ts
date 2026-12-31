@@ -7,7 +7,7 @@ import { Writable } from 'node:stream';
 import { worldPath } from 'dsh-world-core/internal/worldRoutes';
 import { galleryFile, roomRoute, type RoomShelfWorld } from '../src/console/room.ts';
 import {
-  handleShelfAudio, readShelfText, resolveShelfAudio, resolveShelfText, shelfByteRange, SHELF_AUDIO_EXTS,
+  readShelfText, resolveShelfAudio, resolveShelfText, shelfByteRange, SHELF_AUDIO_EXTS,
   SHELF_AUDIO_TYPES, SHELF_TEXT_BOOK_IDS, SHELF_TEXT_BOOKS, SHELF_TEXT_MAX_BYTES, type ShelfTextFile,
 } from '../src/console/shelfContent.ts';
 
@@ -470,22 +470,39 @@ test('shelf-audio validates paths and extensions before touching the file system
   assert.equal((await request(audioUrl('sub/page.mp3'), { worldRoom: () => worldRoom })).status, 200);
 });
 
-test('the shelf-audio handler can answer HEAD directly, while the route itself stays GET only', async (t) => {
+test('the route answers HEAD for shelf-audio (200/206/416, headers only) while other routes stay GET only', async (t) => {
   const { worldRoom } = makeWorld(t);
   put(join(worldRoom, '声音', 'tone.wav'), '0123456789');
+  const audio = (range?: string) => request(audioUrl('tone.wav'), {
+    method: 'HEAD', worldRoom: () => worldRoom, room: () => undefined, ...(range ? { headers: { range } } : {}),
+  });
 
-  for (const [url, range] of [[audioUrl('tone.wav'), undefined], [audioUrl('tone.wav'), 'bytes=2-5']] as const) {
-    const res = new TestResponse();
-    const headers: Record<string, string> = range ? { range } : {};
-    await handleShelfAudio({ method: 'HEAD', headers } as never, res as never, new URL(url, 'http://localhost').searchParams, worldRoom);
-    assert.equal(res.status, range ? 206 : 200);
-    assert.equal(res.headers['content-type'], 'audio/wav');
-    assert.equal(res.headers['content-length'], range ? 4 : 10);
-    assert.equal(res.headers['content-range'], range ? 'bytes 2-5/10' : undefined);
-    assert.equal(res.body().byteLength, 0, 'HEAD sends headers but no body');
-  }
+  const whole = await audio();
+  assert.equal(whole.status, 200);
+  assert.equal(whole.headers['content-type'], 'audio/wav');
+  assert.equal(whole.headers['content-length'], 10);
+  assert.equal(whole.headers['accept-ranges'], 'bytes');
+  assert.equal(whole.headers['content-range'], undefined);
+  assert.equal(whole.headers['cache-control'], 'private, max-age=0, must-revalidate');
+  assert.equal(whole.headers['x-content-type-options'], 'nosniff');
+  assert.equal(whole.body().byteLength, 0, 'HEAD sends headers but no body');
 
-  for (const path of [audioUrl('tone.wav'), textUrl('wiki', 'x.md'), galleryUrl('x.png'), `${ROOM}/shelf-thumb?path=x.png`]) {
+  const part = await audio('bytes=2-5');
+  assert.equal(part.status, 206);
+  assert.equal(part.headers['content-type'], 'audio/wav');
+  assert.equal(part.headers['content-length'], 4);
+  assert.equal(part.headers['content-range'], 'bytes 2-5/10');
+  assert.equal(part.body().byteLength, 0, 'HEAD sends headers but no body');
+
+  const unsatisfiable = await audio('bytes=10-');
+  assert.equal(unsatisfiable.status, 416);
+  assert.equal(unsatisfiable.headers['content-range'], 'bytes */10');
+  assert.equal(unsatisfiable.headers['accept-ranges'], 'bytes');
+  assert.equal(unsatisfiable.headers['content-type'], undefined);
+  assert.equal(unsatisfiable.body().byteLength, 0, '416 has no body');
+
+  // HEAD is opened for the audio stream only; the other content routes keep refusing it.
+  for (const path of [textUrl('wiki', 'x.md'), galleryUrl('x.png'), `${ROOM}/shelf-thumb?path=x.png`]) {
     const out = await request(path, { method: 'HEAD', worldRoom: () => worldRoom, room: () => undefined });
     assert.equal(out.status, 405, path);
     assert.equal(out.headers.allow, 'GET', path);
@@ -726,7 +743,7 @@ test('shelf-text and shelf-audio are same-origin, host-checked GET routes that w
   let roomReads = 0;
   const room = () => { roomReads++; return undefined; };
 
-  for (const url of [textUrl('notes', 'keep.md'), audioUrl('keep.mp3')]) {
+  for (const [url, allow] of [[textUrl('notes', 'keep.md'), 'GET'], [audioUrl('keep.mp3'), 'GET, HEAD']] as const) {
     const ok = await request(url, { room, worldRoom: worldRoomFn, shelf: SHELF });
     assert.equal(ok.status, 200, url);
     assert.equal((await request(url, { room, worldRoom: worldRoomFn, shelf: SHELF, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403, url);
@@ -735,7 +752,7 @@ test('shelf-text and shelf-audio are same-origin, host-checked GET routes that w
     for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
       const denied = await request(url, { room, worldRoom: worldRoomFn, shelf: SHELF, method });
       assert.equal(denied.status, 405, `${method} ${url}`);
-      assert.equal(denied.headers.allow, 'GET', `${method} ${url}`);
+      assert.equal(denied.headers.allow, allow, `${method} ${url}`);
       assert.match((json(denied.text()) as { error: string }).error, /method not allowed/);
     }
   }
