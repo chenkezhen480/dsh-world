@@ -2,7 +2,7 @@
 /*
  * 手账四本 · 浏览器真实交互 smoke（零夹具依赖：自带静态服务器 + 假数据）
  *
- *   PLAYWRIGHT_CORE_PATH=<playwright-core 所在目录> node handbook-smoke.mjs
+ *   PLAYWRIGHT_CORE_PATH=<playwright-core 所在目录> node tests/handbook-smoke.mjs   （在仓库根运行）
  *   可选：EDGE_PATH=<msedge.exe / chrome.exe>，HEADED=1，SMOKE_SHOTS=<截图输出目录>
  *
  * 说明：本脚本只起 127.0.0.1 的临时静态服务，数据全部是脚本内虚构夹具，
@@ -23,7 +23,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// 脚本在仓库 tests/，被加载的包文件在 packages/dsh-world-room/。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'dsh-world-room');
 const WORLD = '/dsh-world/worlds/demo';
 const ROOM = WORLD + '/room';
 const SNAPSHOT_URL = WORLD + '/console/snapshot';
@@ -113,7 +114,7 @@ const HOST_HTML = `<!doctype html>
 <p id="status">宿主就绪</p></main>
 <script type="module" src="./host.js"></script></body></html>`;
 
-const HOST_JS = `import { openHandbook, closeHandbook, isHandbookOpen } from './handbook-bridge.js';
+const HOST_JS = `import { openHandbook, closeHandbook, isHandbookOpen } from './js/handbook-bridge.js';
 window.__bridge = { openHandbook, closeHandbook, isHandbookOpen };
 document.getElementById('open').addEventListener('click', () => { window.__handle = openHandbook(); document.getElementById('status').textContent = '已打开'; });
 document.getElementById('open-gallery').addEventListener('click', () => { window.__handle = openHandbook({ book: 'gallery' }); });
@@ -122,8 +123,7 @@ document.getElementById('open-notes').addEventListener('click', () => { window._
 
 const FILES = {
   '/handbook.html': ['handbook.html', 'text/html; charset=utf-8'],
-  '/handbook.js': ['handbook.js', 'text/javascript; charset=utf-8'],
-  '/handbook-bridge.js': ['handbook-bridge.js', 'text/javascript; charset=utf-8'],
+  '/js/handbook.js': ['js/handbook.js', 'text/javascript; charset=utf-8'],
   '/js/handbook-bridge.js': ['js/handbook-bridge.js', 'text/javascript; charset=utf-8']
 };
 const fileCache = {};
@@ -713,18 +713,22 @@ async function main() {
     await hostPage.waitForFunction(() => !document.querySelector('[data-dsh-handbook]'));
     assert.equal(await hostPage.evaluate(() => document.activeElement.id), 'open-notes');
   });
-  await step('js/handbook-bridge.js 垫片：从 js/ 导入也能打开同目录 handbook.html', async () => {
-    const shimUrl = `${base}${ROOM}/js/handbook-bridge.js`;
+  await step('js/handbook-bridge.js 是真实实现：从 js/ 导入默认打开 ../handbook.html，包根旧文件已移走', async () => {
+    const bridgeUrl = `${base}${ROOM}/js/handbook-bridge.js`;
+    const gone = await Promise.all(['/handbook.js', '/handbook-bridge.js'].map(async (route) => (await fetch(`${base}${ROOM}${route}`)).status));
+    assert.deepEqual(gone, [404, 404], '包根 handbook.js / handbook-bridge.js 应已移走');
     const info = await hostPage.evaluate(async (url) => {
       const mod = await import(url);
       const handle = mod.openHandbook();
       return { open: handle.isOpen(), funcs: typeof mod.openHandbook === 'function' && typeof mod.closeHandbook === 'function' && typeof mod.isHandbookOpen === 'function' };
-    }, shimUrl);
+    }, bridgeUrl);
     assert.deepEqual(info, { open: true, funcs: true });
     await frame.locator('.book-tabs').waitFor();
+    const src = await hostPage.evaluate(() => document.querySelector('.dsh-handbook-frame').getAttribute('src'));
+    assert.equal(src, `${base}${ROOM}/handbook.html`, '默认 iframe 应指向包根的 ../handbook.html');
     assert.equal(await hostPage.locator('[data-dsh-handbook]').count(), 1);
-    assert.equal(await hostPage.evaluate(() => window.__bridge.isHandbookOpen()), true, '垫片与根模块共用同一实例');
-    await hostPage.evaluate(async (url) => { const mod = await import(url); mod.closeHandbook(); }, shimUrl);
+    assert.equal(await hostPage.evaluate(() => window.__bridge.isHandbookOpen()), true, '动态导入与宿主模块共用同一实例');
+    await hostPage.evaluate(async (url) => { const mod = await import(url); mod.closeHandbook(); }, bridgeUrl);
     await hostPage.waitForFunction(() => !document.querySelector('[data-dsh-handbook]'));
     assert.equal(await hostPage.evaluate(() => window.__bridge.isHandbookOpen()), false);
   });

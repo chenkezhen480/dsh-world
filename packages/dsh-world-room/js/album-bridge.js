@@ -6,7 +6,7 @@
 //
 // 启动：integration.js 在 window.__newCottage 就绪后 import 本文件。
 // 依赖（同目录、扁平部署）：
-//   ./handbook-bridge.js  四本手账真界面（handbook.html / handbook.js 由包根提供），openHandbook(options?)；
+//   ./handbook-bridge.js  四本手账真界面（handbook-bridge.js / handbook.js 在 js/，handbook.html 在包根），openHandbook(options?)；
 //                         frame → openHandbook({ book: 'gallery' })；shelf → openHandbook()
 //   ./phone-shell.js      书桌手机屏幕层（主屏 + 空信箱），openPhone()
 //   ./vault.js            书桌电脑的通用「保险箱，还没打开」占位层，openVault()

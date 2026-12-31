@@ -4,7 +4,7 @@
 
 | 内容 | 范围 | 许可 |
 |---|---|---|
-| **代码** | `index.html` 中内联的脚本与样式、`js/**`、`handbook.html`、`handbook.js`、`handbook-bridge.js` 以及本包的文档脚本 | **MIT**（见 [`LICENSE`](LICENSE)、[`credits/Room-MIT.txt`](credits/Room-MIT.txt)） |
+| **代码** | `index.html` 中内联的脚本与样式、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html` 以及仓库根的 `tests/handbook-check.mjs`、`tests/handbook-smoke.mjs` | **MIT**（见 [`LICENSE`](LICENSE)、[`credits/Room-MIT.txt`](credits/Room-MIT.txt)） |
 | **基础房间与 Three.js** | 基础小屋/房间设计来自 `chenkezhen480/dsh-world` 的 `dsh-world-room`；Three.js 及其随附的示例模块 | **MIT**（[`credits/Room-MIT.txt`](credits/Room-MIT.txt)、[`credits/Three-MIT.txt`](credits/Three-MIT.txt)） |
 | **角色美术与改编素材** | 内嵌在 `index.html` 中的角色静帧、`.webm` 动画、姿态图集、动作图集，以及本项目对角色做的分层、去背、局部补绘、站坐姿/步态适配、表情与手型、道具与动作设计等改编 | **CC BY-NC-SA 4.0**（非商业、署名、相同方式共享；见下文与 [`credits/Character.md`](credits/Character.md)） |
 | **天气数据** | 页面运行时从 Open-Meteo 取得并展示的天气/预报数据（本包不内嵌任何具体观测记录或城市） | **CC BY 4.0**（见下文） |

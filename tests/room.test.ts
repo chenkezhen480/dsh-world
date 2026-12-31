@@ -136,7 +136,7 @@ test('the room page only loads what its package ships', async () => {
   const shipped: string[] = manifest.files;
   assert.equal(manifest.version, '0.2.0');
   assert.equal(manifest.license, 'MIT');
-  assert.deepEqual(shipped, ['index.html', 'handbook.html', 'handbook.js', 'handbook-bridge.js', 'handbook-check.mjs', 'handbook-smoke.mjs', 'js', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']);
+  assert.deepEqual(shipped, ['index.html', 'handbook.html', 'js', 'her', 'art', 'poses', 'actor.png', 'vendor/three', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']);
   const page = await get(`${ROOM}/`);
   assert.equal(page.status, 200);
   const html = String(page.body);
@@ -153,7 +153,7 @@ test('the room page only loads what its package ships', async () => {
   assert.ok(html.includes('Weather data by Open-Meteo'), 'the page keeps the Open-Meteo attribution');
 
   // Every JS module under js/ is served, and every relative import it names is served too (the
-  // handbook bridge reaches the root handbook files; handbook.html itself is an iframe document).
+  // handbook bridge lives in js/ and loads the package-root handbook.html as an iframe document).
   const modules = readdirSync(join(PACKAGE_DIR, 'js')).filter(name => name.endsWith('.js')).sort();
   const visited = new Set<string>();
   const visit = async (rel: string) => {
@@ -172,23 +172,24 @@ test('the room page only loads what its package ships', async () => {
   };
   await visit('js/integration.js');
   for (const name of modules) await visit(`js/${name}`);
-  for (const file of ['handbook.html', 'handbook.js', 'handbook-bridge.js', 'js/handbook-bridge.js', 'js/vault.js', 'js/state.js', 'js/places.js', 'js/world.js']) {
+  for (const file of ['handbook.html', 'js/handbook.js', 'js/handbook-bridge.js', 'js/vault.js', 'js/state.js', 'js/places.js', 'js/world.js']) {
     assert.equal((await get(`${ROOM}/${file}`)).status, 200, file);
     assert.ok(shipped.includes(file.split('/')[0]!), `${file} is in the package's files`);
   }
-  for (const entry of ['index.html', 'handbook.html', 'handbook.js', 'handbook-bridge.js', 'handbook-check.mjs', 'handbook-smoke.mjs', 'js', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']) {
+  for (const entry of ['index.html', 'handbook.html', 'js', 'her', 'art', 'poses', 'actor.png', 'vendor/three', 'credits', 'CREDITS.md', 'ART-LICENSE.md', 'README.md', 'LICENSE']) {
     assert.ok(shipped.includes(entry), `${entry} is in the package's files`);
   }
-  // Every actual file in the package is covered by the `files` whitelist (runtime, docs and the two handbook
-  // checks); package.json is always included by npm and is not listed there.
+  // Every actual file in the package is covered by the `files` whitelist (runtime and docs; the handbook
+  // check / smoke scripts live in the repo's tests/ and are not shipped); package.json is always included
+  // by npm and is not listed there.
   const covered = (rel: string) => rel === 'package.json' || shipped.some(entry => rel === entry || rel.startsWith(entry + '/'));
   const actual = (dir: string, prefix = ''): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? actual(join(dir, e.name), prefix + e.name + '/') : [prefix + e.name]);
   for (const rel of actual(PACKAGE_DIR)) assert.ok(covered(rel), `${rel} is listed by the package's files`);
-  for (const forbidden of ['her', 'vendor', 'thumbs']) {
+  for (const forbidden of ['thumbs']) {
     assert.equal(existsSync(join(PACKAGE_DIR, forbidden)), false, `${forbidden}/ is not shipped any more`);
     assert.ok(!shipped.includes(forbidden));
   }
-  for (const gone of ['js/art-reasons.js', 'js/shelf.js', 'js/shelf-data.js', 'js/archive-quick.js']) {
+  for (const gone of ['js/art-reasons.js', 'js/shelf.js', 'js/shelf-data.js', 'js/archive-quick.js', 'handbook.js', 'handbook-bridge.js']) {
     assert.equal(existsSync(join(PACKAGE_DIR, gone)), false, `${gone} is not shipped any more`);
   }
 

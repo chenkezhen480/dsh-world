@@ -2,31 +2,39 @@
 /*
  * 手账四本 · 自查 / 单测（零依赖，只读；不连真实数据）
  *
- *   node handbook-check.mjs
+ *   node tests/handbook-check.mjs        （在仓库根运行）
  *
  * 做三件事：
  *   1) 私货扫描：对本次新增的界面文件做受控词 / 私有路径 / 旧计数扫描；
- *      词表以 Base64 保存，避免脚本自己命中（`node handbook-check.mjs --list` 可打印）。
+ *      词表以 Base64 保存，避免脚本自己命中（`node tests/handbook-check.mjs --list` 可打印）。
  *   2) 静态检查：运行文件不引用外部网络 / 外部图片 / 外部样式；HTML 样式内联；
  *      画册只用 <img loading="lazy">，声音只用带 controls 的 <audio>；不直接写未转义 HTML。
  *   3) 纯函数单测：Markdown 安全渲染、索引整理、四本/六类映射、URL 编码与白名单、
  *      文本响应解析、示例模型与筛选、世界名回退、空模型等。
  *
- * 浏览器里的真实交互 smoke 见 handbook-smoke.mjs（需要本机有 Chromium / Edge）。
+ * 浏览器里的真实交互 smoke 见 tests/handbook-smoke.mjs（需要本机有 Chromium / Edge）。
+ * 脚本与运行文件都按仓库布局定位：运行文件在 packages/dsh-world-room/。
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as H from './handbook.js';
+import * as H from '../packages/dsh-world-room/js/handbook.js';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const SCAN_FILES = ['handbook.html', 'handbook.js', 'handbook-bridge.js', 'js/handbook-bridge.js', 'handbook-check.mjs', 'handbook-smoke.mjs', 'README.md', 'package.json'];
-const RUNTIME_FILES = ['handbook.html', 'handbook.js', 'handbook-bridge.js', 'js/handbook-bridge.js'];
+const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(TESTS_DIR, '..', 'packages', 'dsh-world-room');
+// 随包发布的界面 / 说明 / 清单（相对包根），以及仍在仓库 tests/ 里的两个自查脚本。
+const SCAN_FILES = ['handbook.html', 'js/handbook.js', 'js/handbook-bridge.js', 'README.md', 'package.json'];
+const EXTRA_SCAN_FILES = ['handbook-check.mjs', 'handbook-smoke.mjs'];
+const RUNTIME_FILES = ['handbook.html', 'js/handbook.js', 'js/handbook-bridge.js'];
+const SCAN_PATHS = new Map([
+  ...SCAN_FILES.map((rel) => [rel, path.join(ROOT, rel)]),
+  ...EXTRA_SCAN_FILES.map((rel) => [`tests/${rel}`, path.join(TESTS_DIR, rel)])
+]);
 
 const text = {};
-for (const rel of SCAN_FILES) {
-  try { text[rel] = await readFile(path.join(ROOT, rel), 'utf8'); }
+for (const [rel, abs] of SCAN_PATHS) {
+  try { text[rel] = await readFile(abs, 'utf8'); }
   catch (error) { console.error(`读不到 ${rel}：${error.message}`); process.exit(1); }
 }
 
@@ -48,7 +56,7 @@ if (process.argv.includes('--list')) {
 }
 
 const privateHits = [];
-for (const rel of SCAN_FILES) {
+for (const rel of SCAN_PATHS.keys()) {
   const haystack = text[rel].toLowerCase();
   PRIVATE_TERMS.forEach((term, index) => {
     if (haystack.includes(term.toLowerCase())) privateHits.push(`${rel} ← 词条 #${index + 1}`);
@@ -69,7 +77,7 @@ const EXTERNAL_RULES = [
   ['动态 import()', /\bimport\s*\(/],
   ['CDN 关键词', /\/\/cdn|googleapis|unpkg|jsdelivr/i],
   ['外部样式表', /<link[^>]+rel=["']?stylesheet/i],
-  ['外部脚本', /<script[^>]+src=["'](?!handbook\.js")/i]
+  ['外部脚本', /<script[^>]+src=["'](?!\.\/js\/handbook\.js["'])/i]
 ];
 for (const rel of RUNTIME_FILES) {
   for (const rule of EXTERNAL_RULES) {
@@ -83,9 +91,8 @@ function runTest(name, fn) {
 }
 
 const html = text['handbook.html'];
-const js = text['handbook.js'];
-const bridge = text['handbook-bridge.js'];
-const shim = text['js/handbook-bridge.js'];
+const js = text['js/handbook.js'];
+const bridge = text['js/handbook-bridge.js'];
 
 const tests = [];
 const add = (name, fn) => tests.push([name, fn]);
@@ -97,7 +104,7 @@ add('HTML：样式与图标内联，不依赖 .css/.svg', () => {
   assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'][^"']*(?:handbook\.css|favicon\.svg|config\.js|app\.js)/);
   assert.doesNotMatch(html, /<link[^>]+rel=["']?stylesheet/i);
   assert.match(html, /<link rel="icon"[^>]+href="data:image\/svg\+xml,/);
-  assert.match(html, /<script type="module" src="handbook\.js"><\/script>/);
+  assert.match(html, /<script type="module" src="\.\/js\/handbook\.js"><\/script>/);
   assert.match(html, /<meta name="viewport"/);
   assert.match(html, /<html lang="zh-CN">/);
 });
@@ -172,7 +179,8 @@ add('bridge：导出 openHandbook / closeHandbook / isHandbookOpen，幂等且�
   assert.match(bridge, /export function isHandbookOpen\(\)/);
   assert.match(bridge, /REGISTRY_KEY/);
   assert.match(bridge, /'__DSH_HANDBOOK_OVERLAY__'/);
-  assert.match(bridge, /'\.\/handbook\.html'/);
+  assert.ok(bridge.length > 10_000, 'js/handbook-bridge.js 应是完整实现，而不是转发壳');
+  assert.match(bridge, /new URL\('\.\.\/handbook\.html', import\.meta\.url\)/, 'bridge 在 js/ 下应指向包根的 ..\/handbook.html');
   assert.match(bridge, /role', 'dialog'|setAttribute\('role', 'dialog'\)/);
   assert.match(bridge, /aria-modal/);
   assert.match(bridge, /关闭手账/);
@@ -181,7 +189,6 @@ add('bridge：导出 openHandbook / closeHandbook / isHandbookOpen，幂等且�
   assert.match(bridge, /\.inert\s*=/);
   assert.match(bridge, /returnFocus/);
   assert.match(bridge, /book/);
-  assert.match(shim, /export \* from '\.\.\/handbook-bridge\.js'/);
 });
 
 add('bridge：book 选项 → handbook.html?book=…（四本 + 旧 id 归一）', () => {
@@ -494,7 +501,7 @@ const results = tests.map(([name, fn]) => runTest(name, fn));
 const failed = results.filter((result) => !result.ok);
 
 console.log('== 手账四本 · 自查 / 单测 ==');
-console.log(`扫描文件：${SCAN_FILES.length} 个（新界面 + 说明 + 包清单）`);
+console.log(`扫描文件：${SCAN_PATHS.size} 个（js 界面 + 说明/清单 + 仓库 tests 里的两个自查脚本）`);
 console.log(`私货 / 私有路径 / 旧计数扫描：${privateHits.length ? '命中 ' + privateHits.length + ' 处' : '0 处命中'}`);
 if (privateHits.length) for (const hit of privateHits) console.log('  - ' + hit);
 console.log(`外部网络 / 外部图片 / 外部样式静态扫描（${RUNTIME_FILES.length} 个运行文件）：${externalHits.length ? '命中 ' + externalHits.length + ' 处' : '0 处命中'}`);

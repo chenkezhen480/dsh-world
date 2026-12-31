@@ -34,4 +34,4 @@
 
 ## 代码许可
 
-本包的**代码**（含 `index.html` 内联脚本与样式、`js/**`、`handbook.html`、`handbook.js`、`handbook-bridge.js`）按 MIT 许可。完整文本见 [`LICENSE`](LICENSE)。`package.json` 的 `license` 字段因 npm 只支持单一值而写 `MIT`；这不是对角色美术的 MIT 授权，美术部分以 [`ART-LICENSE.md`](ART-LICENSE.md) 为准。
+本包的**代码**（含 `index.html` 内联脚本与样式、`js/**`（含 `handbook.js`、`handbook-bridge.js`）、`handbook.html`，以及仓库根的 `tests/handbook-check.mjs`、`tests/handbook-smoke.mjs`）按 MIT 许可。完整文本见 [`LICENSE`](LICENSE)。`package.json` 的 `license` 字段因 npm 只支持单一值而写 `MIT`；这不是对角色美术的 MIT 授权，美术部分以 [`ART-LICENSE.md`](ART-LICENSE.md) 为准。
