@@ -204,7 +204,13 @@ export async function autoRecall(service: Pick<MemoryService, 'find'>, query: st
   const items = page.items.slice(0, 3);
   const remaining = page.remaining + page.items.length - items.length;
   const queryWords = query.split(/\s+/u).filter(Boolean);
-  const lines = items.map((item, index) => `${index + 1}. ${item.time.slice(0, 10)} ${JSON.stringify(recallExcerpt(item.excerpt, queryWords))}`);
+  // A wiki excerpt without its page name is unattributable: the same words may live in several pages.
+  const lines = items.map((item, index) => {
+    const source = item.kind !== 'wiki' || !item.title ? '' : item.sourceId.startsWith('obs:')
+      ? `观测「${item.title.replace(/^观测：/u, '')}」`
+      : `认识页《${item.title}》`;
+    return `${index + 1}. ${source ? `${source} ` : ''}${item.time.slice(0, 10)} ${JSON.stringify(recallExcerpt(item.excerpt, queryWords))}`;
+  });
   return [
     '【自动联想】程序从这次新消息中检索的记忆片段，仅作线索。',
     `显示 ${items.length} 条，另有 ${remaining} 条。`,

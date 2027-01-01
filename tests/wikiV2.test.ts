@@ -10,7 +10,7 @@ import { createMemory } from 'dsh-world-core/internal/memory';
 import { createHistory, GROUP_PRIVACY } from 'dsh-world-core/internal/history';
 import { extractLinks } from 'dsh-world-core/internal/memoryStore';
 import { memoryTools } from 'dsh-world-core/internal/memoryTools';
-import { wikiAutoRecall } from 'dsh-world-core/internal/memoryRecall';
+import { autoRecall, wikiAutoRecall } from 'dsh-world-core/internal/memoryRecall';
 import {
   formatWikiLint,
   parseWikiPage,
@@ -217,6 +217,9 @@ test('turn-aware memory_find, wikiRefs, compactFind metadata, alias wiki_open, a
   const recall = await wikiAutoRecall('明哥今天怎么样', entries, undefined, memory, undefined, true);
   assert.match(recall!, /提到「明哥」→ \[\[阿明\]\]（积分与咖啡），可用 wiki_open 查看/);
   assert.ok(recall!.includes(GROUP_PRIVACY));
+
+  const manualRecall = await autoRecall(memory, '正在攒积分');
+  assert.match(manualRecall, /认识页《阿明》[^\n]*正在攒积分/, 'manual recall keeps the wiki page title with its excerpt');
 });
 
 test('loadRecentMessages skips present surface IDs before slicing so long sessions still backfill history', async t => {
