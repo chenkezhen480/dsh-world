@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { LlmRuntime } from '@deepseek-ai/dsh-llm';
 import { formatGapZh, moodLabelZh, renderMood, renderThoughts } from 'dsh-world-core/internal/cfc/mood';
 import { createInlineAffectScorer } from 'dsh-world-core/internal/cfc/inlineScorer';
 import { reflect } from 'dsh-world-core/internal/cfc/reflection';
-import { createCfcSdk } from 'dsh-world-core/internal/cfc/sdk';
+import { createCfcSdk, resolveCfcWeightFile } from 'dsh-world-core/internal/cfc/sdk';
 import { createWorldCfc } from 'dsh-world-core/internal/cfc/world';
 import { createWorldCfcController } from 'dsh-world-core/internal/senses/cfc/controller';
 import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
@@ -178,6 +178,54 @@ test('createWorldCfc defaults previewEnabled=false and never injects numeric rhy
   const preview = await optIn.previewInput({ triggerText: '你好' });
   assert.equal(typeof preview, 'string');
   assert.equal(hostCalls, 1);
+});
+
+test('finishing the initial CfC check keeps the running observer unless the engine file changes', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cfc-recheck-'));
+  const original = process.env.DSH_CFC_WEIGHTS_DIR;
+  const file = resolveCfcWeightFile('engine');
+  const weights = join(dir, 'weights');
+  const other = join(dir, 'other');
+  t.after(() => {
+    if (original === undefined) delete process.env.DSH_CFC_WEIGHTS_DIR;
+    else process.env.DSH_CFC_WEIGHTS_DIR = original;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (const folder of [weights, other]) {
+    mkdirSync(folder);
+    copyFileSync(file, join(folder, 'va_cfc_v4_weights.json'));
+  }
+  process.env.DSH_CFC_WEIGHTS_DIR = weights;
+  writeFileSync(join(dir, 'world.json'), JSON.stringify({ running: true, cfc: { enabled: true } }));
+  let verified: string | undefined;
+  const snapshot = () => verified
+    ? { status: 'ready' as const, sharedDir: dir, weightsReady: true, weightsDir: verified }
+    : { status: 'checking' as const, sharedDir: dir };
+  let changed = () => {};
+  const ctrl = createWorldCfcController({
+    worldId: 'fish', worldDir: dir, timeZone: 'Asia/Shanghai', hasLifeStore: true,
+    llm: Object.create(LlmRuntime.prototype), power: createWorldSwitch(dir), faults: new Faults(),
+    legacyConfig: { enabled: true, observeOnly: true },
+    installer: {
+      snapshot, recheck: async () => snapshot(), install: async () => snapshot(), uninstall: async () => snapshot(),
+      cancel() {}, subscribe(fn) { changed = fn; return () => {}; }, dispose() {},
+    },
+    homeRoute: () => ({ provider: 'p', model: 'm' }), alarm: () => ({ running: true }),
+  });
+  const state = join(dir, 'cfc', 'state.json');
+  const stopped = () => existsSync(state) && !!JSON.parse(readFileSync(state, 'utf8')).checkpoint.stoppedAt;
+  try {
+    ctrl.reconcile(true);
+    assert.equal(ctrl.snapshot().running, true);
+    assert.equal(stopped(), false);
+    verified = weights;
+    changed();
+    assert.equal(stopped(), false, 'confirming the active file must not stop the observer');
+    verified = other;
+    changed();
+    assert.equal(stopped(), true, 'switching engine paths must checkpoint the old observer');
+    assert.equal(ctrl.snapshot().running, true);
+  } finally { ctrl.dispose(); }
 });
 
 test('createWorldCfcController defaults backend.preview to false and honors explicit legacyConfig.llm.preview=true', t => {
