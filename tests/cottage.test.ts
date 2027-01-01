@@ -32,7 +32,7 @@ test('going somewhere says what is there and what she can do there', () => {
   const { state, text } = goTo(start(), layout, '厨房', T0);
   assert.equal(state.at, 'kitchen');
   assert.match(text, /^到厨房了。灶台/);
-  assert.match(text, /这里能做饭、吃饭。/);
+  assert.match(text, /这里能做饭、吃饭、换桌子。/);
   assert.equal(goTo(state, layout, 'kitchen', T0).text, '已经在厨房了。');
   assert.equal(goTo(start(), layout, '床', T0).state.at, 'bed', 'what she calls it is enough');
   assert.throws(() => goTo(start(), layout, '火星', T0), /没有「火星」这个地方，能去：屋子中间、厨房/);
@@ -115,7 +115,7 @@ test('looking round tells where she is, the time of day, what is going on and wh
   const text = describe(busy, layout, T0 + 5 * MIN, 'Asia/Shanghai');
   assert.match(text, /^我在厨房，下午。/);
   assert.match(text, /锅里：咖喱，还要 20 分钟/);
-  assert.match(text, /这里能：做饭、吃饭。/);
+  assert.match(text, /这里能：做饭、吃饭、换桌子。/);
   assert.match(text, /能去：屋子中间、餐桌/);
   assert.ok(!text.includes('能去：厨房'));
   assert.ok(text.length < 400, 'short: it is sent again with every later step');

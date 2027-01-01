@@ -14,6 +14,10 @@ export interface Crop { name: string; sownAt: string; wateredUntil: string; /** 
 /** Set by her partner from the console; it is fine until someone says otherwise. */
 export const WEATHERS = { sunny: '晴', cloudy: '阴', rain: '雨' } as const;
 export type Weather = keyof typeof WEATHERS;
+const TABLES = ['round', 'linen', 'studio'] as const;
+const PICTURES = ['whale', 'blossom', 'moon'] as const;
+type TablePreset = typeof TABLES[number];
+type ArtPreset = typeof PICTURES[number];
 /** Own keys only: "constructor" is in every object, but it is no weather and no place. */
 export const isWeather = (text: unknown): text is Weather => typeof text === 'string' && Object.hasOwn(WEATHERS, text);
 export interface CottageState {
@@ -24,10 +28,18 @@ export interface CottageState {
   laundry?: { dryAt?: string };
   crop?: Crop;
   weather?: { kind: Weather; since: string };
+  tablePreset?: TablePreset;
+  artPreset?: ArtPreset;
   changes: Record<string, ChunkChange>;
 }
 /** What the room package says about its places (js/places.js) and its land (js/world.js). */
 export interface Layout {
+  /** Older room packages have only the fixed dining table. */
+  FURNITURE?: {
+    tables: Record<TablePreset, string>; pictures: Record<ArtPreset, string>;
+    table(what: string): TablePreset; picture(what: string): ArtPreset;
+    describe(state: CottageState): { title: string; name: string; near: string; center: string; label: string };
+  };
   PLACES: Record<string, { name: string; at: number[]; near: string; outside?: boolean; plot?: number[] }>;
   GENERATOR: number;
   chunkOf(x: number, y: number): [number, number];
@@ -71,6 +83,8 @@ export function parseCottage(raw: unknown, layout: Layout): CottageState {
   if (value.pot && (typeof value.pot.dish !== 'string' || !time(value.pot.readyAt))) throw new Error('锅里的东西读不懂');
   if (value.laundry && value.laundry.dryAt !== undefined && !time(value.laundry.dryAt)) throw new Error('晾的衣服读不懂');
   if (value.weather && (!isWeather(value.weather.kind) || !time(value.weather.since))) throw new Error('天气读不懂');
+  if (value.tablePreset !== undefined && !TABLES.includes(value.tablePreset)) throw new Error('桌子读不懂');
+  if (value.artPreset !== undefined && !PICTURES.includes(value.artPreset)) throw new Error('画作读不懂');
   const crop = value.crop;
   if (crop && (typeof crop.name !== 'string' || !time(crop.sownAt) || !time(crop.wateredUntil) || !time(crop.countedAt) || typeof crop.growth !== 'number')) throw new Error('菜圃读不懂');
   if (!value.changes || typeof value.changes !== 'object' || Array.isArray(value.changes)
@@ -159,6 +173,18 @@ export function changeWeather(state: CottageState, kind: Weather, now: number): 
   return next;
 }
 
+/** The package is shared by all worlds. Keep their place names and surroundings separate. */
+function placed(state: CottageState, layout: Layout): Layout {
+  const places = layout.PLACES, furniture = layout.FURNITURE?.describe(state);
+  if (!furniture) return layout;
+  return { ...layout, PLACES: { ...places,
+    room: { ...places.room!, near: furniture.center },
+    table: { ...places.table!, name: furniture.name, near: furniture.near },
+  } };
+}
+
+const studio = (state: CottageState, layout: Layout) => !!layout.FURNITURE && state.tablePreset === 'studio';
+
 /** A place named by its id or by what she calls it. */
 export function findPlace(layout: Layout, text: string): string | undefined {
   const wanted = text.trim();
@@ -168,7 +194,7 @@ export function findPlace(layout: Layout, text: string): string | undefined {
 }
 
 type Done = { state: CottageState; text: string };
-type Action = { where: (place: string, layout: Layout) => boolean; run(state: CottageState, now: number, what: string, layout: Layout): Done };
+type Action = { where: (place: string, layout: Layout, state: CottageState) => boolean; run(state: CottageState, now: number, what: string, layout: Layout): Done };
 const named = (what: string, asking: string) => {
   const name = what.trim();
   if (!name) throw new Error(`要说${asking}（what）`);
@@ -188,7 +214,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
   吃饭: {
-    where: only('table', 'kitchen'),
+    where: (place, layout, state) => place === 'kitchen' || (place === 'table' && !studio(state, layout)),
     run(state, now) {
       if (!state.pot) throw new Error('锅里没有吃的，先去厨房做饭');
       if (now < at(state.pot.readyAt)) throw new Error(`${state.pot.dish}还要 ${inTime(at(state.pot.readyAt) - now)}才好`);
@@ -259,14 +285,25 @@ export const ACTIONS: Record<string, Action> = {
   },
 };
 export const ACTION_NAMES = Object.keys(ACTIONS);
+export function actionNames(layout: Layout) {
+  return layout.FURNITURE ? [...ACTION_NAMES, '换桌子', '换画'] : ACTION_NAMES;
+}
 
 /** What she can do where she is. */
 export function doable(state: CottageState, layout: Layout): string[] {
-  return ACTION_NAMES.filter(name => ACTIONS[name]!.where(state.at, layout));
+  const actions = ACTION_NAMES.filter(name => ACTIONS[name]!.where(state.at, layout, state));
+  if (layout.FURNITURE && !layout.PLACES[state.at]!.outside) actions.push('换桌子');
+  if (studio(state, layout) && state.at === 'table') actions.push('换画');
+  return actions;
 }
 
 export function goTo(state: CottageState, layout: Layout, text: string, now: number): Done {
-  const place = findPlace(layout, text);
+  layout = placed(state, layout);
+  const target = text.trim(), catalog = layout.FURNITURE;
+  // A fuzzy match on 餐桌 must not turn a missing 方餐桌 into a 圆餐桌.
+  const namedTable = catalog && Object.values(catalog.tables).find(label => target.includes(label));
+  let place = target === '电脑桌' && layout.PLACES.desk ? 'desk' : findPlace(layout, target);
+  if (catalog && namedTable) place = namedTable === catalog.describe(state).title ? 'table' : undefined;
   if (!place) throw new Error(`没有「${text}」这个地方，能去：${Object.values(layout.PLACES).map(p => p.name).join('、')}`);
   const there = layout.PLACES[place]!;
   if (place === state.at) return { state, text: `已经在${there.name}了。` };
@@ -276,10 +313,26 @@ export function goTo(state: CottageState, layout: Layout, text: string, now: num
 }
 
 export function act(state: CottageState, layout: Layout, name: string, what: string, now: number): Done {
-  const action = Object.hasOwn(ACTIONS, name.trim()) ? ACTIONS[name.trim()] : undefined;
-  if (!action) throw new Error(`不会「${name}」，能做的有：${ACTION_NAMES.join('、')}`);
-  if (!action.where(state.at, layout)) {
-    const places = Object.keys(layout.PLACES).filter(place => action.where(place, layout)).map(place => layout.PLACES[place]!.name);
+  name = name.trim();
+  const catalog = layout.FURNITURE;
+  if (catalog && name === '换桌子') {
+    if (layout.PLACES[state.at]!.outside) throw new Error('换桌子要先回屋');
+    const tablePreset = catalog.table(what);
+    const next = (state.tablePreset ?? 'round') === tablePreset ? state : { ...state, tablePreset };
+    const hint = tablePreset === 'studio' ? '吃饭去厨房，在画桌可以换画。' : '';
+    return { state: next, text: `屋里现在是${catalog.describe(next).label}，电脑桌还在原处。${hint}` };
+  }
+  if (catalog && name === '换画') {
+    if (!studio(state, layout)) throw new Error('换画要先把餐桌换成画桌');
+    if (state.at !== 'table') throw new Error('换画要先去画桌');
+    const artPreset = catalog.picture(what);
+    const next = (state.artPreset ?? 'whale') === artPreset ? state : { ...state, artPreset };
+    return { state: next, text: `画架上现在是《${catalog.pictures[artPreset]}》。` };
+  }
+  const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+  if (!action) throw new Error(`不会「${name}」，能做的有：${actionNames(layout).join('、')}`);
+  if (!action.where(state.at, layout, state)) {
+    const places = Object.keys(layout.PLACES).filter(place => action.where(place, layout, state)).map(place => layout.PLACES[place]!.name);
     throw new Error(`${name}要先去${places.join('或')}`);
   }
   return action.run(state, now, what, layout);
@@ -311,16 +364,17 @@ export function partOfDay(now: number, timeZone: string): string {
 
 /** What she sees when she looks round: kept short, it is sent again with every later step. */
 export function describePlace(state: CottageState, layout: Layout, now: number, timeZone: string): string {
-  const place = layout.PLACES[state.at]!;
+  const place = placed(state, layout).PLACES[state.at]!;
   return `我在${place.name}，${partOfDay(now, timeZone)}${SKY_WORDS[state.weather?.kind ?? 'sunny']}。${place.near}。`;
 }
 
 export function describe(state: CottageState, layout: Layout, now: number, timeZone: string): string {
   const can = doable(state, layout);
-  const elsewhere = Object.entries(layout.PLACES).filter(([id]) => id !== state.at).map(([, p]) => p.name);
+  const elsewhere = Object.entries(placed(state, layout).PLACES).filter(([id]) => id !== state.at).map(([, p]) => p.name);
   return [
     describePlace(state, layout, now, timeZone),
     ...goings(state, now),
+    ...(layout.FURNITURE ? [`屋里有电脑桌和${layout.FURNITURE.describe(state).label}。`] : []),
     can.length ? `这里能：${can.join('、')}。` : '这里没有要做的事。',
     `能去：${elsewhere.join('、')}。`,
   ].join('\n');
@@ -349,6 +403,8 @@ export function cottageView(state: CottageState, now: number) {
   const crop = state.crop && cropNow(state.crop, now, raining(state)), dryAt = state.laundry?.dryAt;
   return {
     seed: state.seed, generator: state.generator, at: state.at, since: state.since,
+    ...(state.tablePreset && { tablePreset: state.tablePreset }),
+    ...(state.tablePreset === 'studio' && { artPreset: state.artPreset ?? 'whale' }),
     pot: state.pot ? { dish: state.pot.dish, ready: now >= at(state.pot.readyAt), readyAt: state.pot.readyAt } : null,
     laundry: state.laundry ? { dry: dryAt !== undefined && now >= at(dryAt), dryAt: dryAt ?? null } : null,
     weather: state.weather ?? { kind: 'sunny', since: null },
