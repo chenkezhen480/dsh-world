@@ -36,6 +36,15 @@ function parseCQParams(raw: string): Record<string, string> {
   return params;
 }
 
+/** CQ 和数组消息共用同一标识，避免显示的占位与 get_forward_msg 读取的资源不一致。 */
+export function forwardId(data?: Record<string, unknown>): string {
+  for (const value of [data?.id, data?.resid, data?.res_id, data?.forward_id]) {
+    if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
+    if (typeof value === 'string' && /^[^\s\[\]\u0000-\u001f\u007f]+$/.test(value.trim())) return value.trim();
+  }
+  return '';
+}
+
 function segmentFromCq(type: string, data: Record<string, string>): OneBotSegment {
   switch (type) {
     case 'text':
@@ -88,7 +97,7 @@ function segmentFromCq(type: string, data: Record<string, string>): OneBotSegmen
     case 'poke':
       return { type: 'poke', data: { type: data.type ?? data.id ?? '0', ...(data.id !== undefined ? { id: data.id } : {}) } };
     case 'forward': {
-      const id = data.id ?? data.res_id ?? data.forward_id ?? '';
+      const id = forwardId(data);
       return { type: 'forward', data: { id, res_id: id, forward_id: id } };
     }
     default:
@@ -129,7 +138,7 @@ export function segmentsToText(message: Loose): string {
       case 'json': out.push('[卡片消息]'); break;
       case 'markdown': out.push(String(d.text ?? d.content ?? '[Markdown]')); break;
       case 'forward': {
-        const fid = d.forward_id ?? d.res_id ?? d.id ?? null;
+        const fid = forwardId(d);
         out.push(fid ? `[转发消息 id=${fid}]` : '[转发消息]');
         break;
       }

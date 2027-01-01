@@ -10,6 +10,7 @@ import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } fro
 import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
+import { expandForwards, type ForwardNode } from './forwards.ts';
 import { createQqHome, MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS, QQ_REPLY_TIMEOUT_MS } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
@@ -48,9 +49,6 @@ const GROUP_FILE_TTL_MS = 60_000;
 const VOICE_MARK = /\[语音(?: file=[^\]]*)?\]/;
 const QUOTE_MARK = /\[引用消息 id=(-?\d+)\]/;
 const QUOTE_ANY = /\[引用消息 id=-?\d+\]/g;
-const FORWARD_MARK = /\[转发消息 id=([^\]]+)\]/;
-const MAX_FORWARD_NODE_CHARS = 200;
-const MAX_FORWARD_CHARS = 1_500;
 /** How much of a quoted message she reads. */
 const MAX_QUOTED = 300;
 const RESTORE_OUTBOX_TTL_MS = 90_000;
@@ -285,7 +283,7 @@ export interface QqTransport {
   /** 发一条 QQ 空间说说；测试替身可以不实现。 */
   publishQzone?(content: string): Promise<{ tid: string }>;
   /** 展开合并转发消息；测试替身可以不实现。 */
-  getForwardMsg?(id: string): Promise<Array<{ name: string; userId: string; text: string }>>;
+  getForwardMsg?(id: string): Promise<ForwardNode[]>;
   /** 发送合并转发；测试替身可以不实现。 */
   sendGroupForward?(groupId: string, nodes: Array<{ userId?: string; nickname?: string; content: unknown }>): Promise<{ messageId: string }>;
   /** 取收到的文件本机路径或链接；测试替身可以不实现。 */
@@ -1053,46 +1051,6 @@ export function createQqNativeModule(deps: {
     item.quoted = true;
   }
 
-  /** 仅从原始结构化 segments 提取转发 id 并展开，绝不从用户纯文本正则匹配（H-08）。 */
-  async function resolveForward(item: Gathered): Promise<void> {
-    const seg = item.segments?.find(s => s?.type === 'forward' && (s.data?.id != null || s.data?.resid != null));
-    if (!seg || !client?.getForwardMsg) return;
-    const id = String(seg.data!.id ?? seg.data!.resid ?? '').trim();
-    if (!id) return;
-    const mark = FORWARD_MARK.exec(item.text);
-    let expansion: string;
-    try {
-      const nodes = await client.getForwardMsg(id);
-      if (!nodes.length) {
-        expansion = '[转发消息（内容为空）]';
-      } else {
-        const lines = nodes.map(node => {
-          const who = node.name || (node.userId ? `QQ ${node.userId}` : '某人');
-          const chars = Array.from(node.text);
-          const snippet = chars.length > MAX_FORWARD_NODE_CHARS
-            ? `${chars.slice(0, MAX_FORWARD_NODE_CHARS).join('')}…（已截断，原文共 ${chars.length} 字）`
-            : node.text;
-          return `- ${who}: ${snippet || '（空消息）'}`;
-        });
-        const head = `【合并转发（共 ${nodes.length} 条）】\n`;
-        const tail = '\n【合并转发结束】';
-        const joined = `${head}${lines.join('\n')}${tail}`;
-        const totalChars = Array.from(joined);
-        if (totalChars.length > MAX_FORWARD_CHARS) {
-          const notice = `\n…（合并转发已截断，展开后共 ${totalChars.length} 字）${tail}`;
-          const room = Math.max(0, MAX_FORWARD_CHARS - Array.from(notice).length);
-          expansion = `${totalChars.slice(0, room).join('')}${notice}`;
-        } else {
-          expansion = joined;
-        }
-      }
-    } catch (error) {
-      deps.logger.warn(`QQ 展开合并转发失败: ${errorText(error)}`);
-      expansion = `[转发消息（展开失败：${errorText(error)}）]`;
-    }
-    item.text = mark ? item.text.replace(mark[0], () => expansion).trim() : `${expansion}\n${item.text}`.trim();
-  }
-
   async function downloadInboundFile(url: string, rawName: string, messageId: string): Promise<string> {
     if (!deps.roomDir) throw new Error('未配置房间目录');
     const parsed = new URL(url);
@@ -1275,7 +1233,10 @@ export function createQqNativeModule(deps: {
       for (const item of gathered) {
         await transcribeVoices(item);
         await resolveQuote(item);
-        await resolveForward(item);
+        if (client?.getForwardMsg && item.segments?.some(s => s?.type === 'forward')) {
+          item.text = await expandForwards(item.text, item.segments, client.getForwardMsg.bind(client),
+            error => deps.logger.warn(`QQ 展开合并转发失败: ${errorText(error)}`));
+        }
         await admitIncomingFiles(item);
         if (isGroup) item.text = await directory.resolveAtText(identity.conversationId, item.text, item.segments);
       }

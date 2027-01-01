@@ -130,6 +130,19 @@ test('message 为字符串时从 CQ 重建 segments 与可读文本，图片链�
   assert.equal(segmentsToText('哈哈[CQ:face,id=178]真行'), '哈哈[表情178]真行');
 });
 
+test('合并转发的 CQ 码和数组段识别相同的资源字段，空值不遮住有效别名', () => {
+  for (const key of ['id', 'resid', 'res_id', 'forward_id']) {
+    const cq = `[CQ:forward,${key}=fw1]`;
+    assert.equal(parseSegments(cq)[0]!.data.id, 'fw1');
+    assert.equal(segmentsToText(cq), '[转发消息 id=fw1]');
+    assert.equal(segmentsToText([{ type: 'forward', data: { [key]: 'fw1' } }]), '[转发消息 id=fw1]');
+  }
+  const text = (data: Record<string, unknown>) => segmentsToText([{ type: 'forward', data }]);
+  assert.equal(text({ id: '  ', resid: ' fw2 ', forward_id: 'other' }), '[转发消息 id=fw2]');
+  assert.equal(text({ id: 123, res_id: 'other' }), '[转发消息 id=123]');
+  assert.equal(text({ id: {}, resid: 'bad]id' }), '[转发消息]');
+});
+
 test('segmentsToText：at all、markdown、完全未知段走 default', () => {
   assert.equal(segmentsToText([{ type: 'at', data: { qq: 'all' } }]), '@全体成员');
   assert.equal(segmentsToText([{ type: 'markdown', data: { content: '# hi' } }]), '# hi');
