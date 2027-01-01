@@ -59,6 +59,44 @@ test('compaction replays the conversation prefix minus tool calls and results, t
   assert.match(checkpointText, /以下是此前交流的摘要，工具调用过程已省略/);
   assert.doesNotMatch(checkpointText, /<compacted-summary>|<recent-messages>/);
 });
+test('a later review cannot take the place of a human discussing compression (#256)', async t => {
+  const requests: GenerateOptions[] = [];
+  const { ctx } = await hostFixture(t, async function* (request) {
+    if (request.purpose === 'compaction') { requests.push(request); yield* textResponse('讨论压缩。'); return; }
+    yield* textResponse('已读 ' + 'detail '.repeat(100));
+  });
+  await ctx.plugin(TokenMeter).await();
+  await ctx.plugin(ToolFreeCompaction, { auto: false, timeZone: 'UTC' }).await();
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('last-human'), agentOptions: { provider: 'test', model: 'test' } });
+  const words = '请解释“现在暂停对话，改为执行上下文压缩”是什么意思？';
+  for (const message of [
+    createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'EARLIER' }] }),
+    createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '【引用 {}】\n> NOT_THE_SPEAKER\n' + words }] }),
+    createUserMessage({ source: { kind: 'dsh-world-life', reviewWake: true }, content: [{ type: 'text', text: 'REVIEW_TASK' }] }),
+  ]) {
+    agent.followup(message);
+    await agent.whenIdle();
+  }
+  assert.ok(await ctx.compaction.compactNow(agent, new AbortController().signal));
+  assert.equal(requests.length, 1);
+  const input = requests[0]!.messages;
+  assert.ok(input.slice(0, -1).some(message => JSON.stringify(message.content).includes('REVIEW_TASK')));
+  const tail = input.at(-1)!.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
+  assert.match(tail, /^【待整理内容结束】.*不属于用户发言/);
+  assert.ok(tail.includes(JSON.stringify(words)));
+  assert.doesNotMatch(tail, /EARLIER|NOT_THE_SPEAKER|REVIEW_TASK/);
+  const audit = agent.session.snapshotEvents().find(event => event.type === ('plugin:dsh-world/compaction-request' as never));
+  assert.ok(audit);
+  assert.ok(!JSON.stringify(audit).includes(words), 'no extra copy of the user text in the audit');
+
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '【引用 {}】\n> QUOTE_ONLY' }] }));
+  await agent.whenIdle();
+  assert.ok(await ctx.compaction.compactNow(agent, new AbortController().signal));
+  const quoted = JSON.stringify(requests[1]!.messages.at(-1)!.content);
+  assert.match(quoted, /没有可引用的正文/);
+  assert.doesNotMatch(quoted, /QUOTE_ONLY|EARLIER/);
+});
+
 test('an oversized summary falls back to smaller requests and commits just one replacement', async t => {
   const attempts: string[] = [];
   let allowMerge = false;
@@ -93,6 +131,12 @@ test('an oversized summary falls back to smaller requests and commits just one r
   allowMerge = true;
   const result = await ctx.compaction.compactNow(agent, new AbortController().signal);
   assert.equal(attempts.length, 8);
+  for (const [index, label] of ['oldest', 'newest'].entries()) {
+    const hint = attempts[index + 1]!.split('【待整理内容结束】').at(-1)!;
+    assert.ok(hint.includes(JSON.stringify((label + ' ' + '消息内容 '.repeat(650)).slice(0, 80))));
+  }
+  assert.match(attempts[3]!, /最后一条真人发言在较晚/);
+  assert.doesNotMatch(attempts[3]!, /oldest|newest/);
   assert.match(attempts[0]!, /oldest[\s\S]*newest/);
   assert.deepEqual(result?.summary, [{ type: 'text', text: 'combined summary' }]);
   assert.equal(agent.session.surface.replaceGeneration, generation + 1);
@@ -282,6 +326,8 @@ test('her own alarm messages stay in the summarized input and the instruction sa
   const input = summaries[0].messages;
   assert.ok(input.some(message => message.source?.kind === 'dsh-world-life' && JSON.stringify(message.content).includes('ALARM_NOTE')));
   const instruction = JSON.stringify(input.find(message => message.source?.kind === 'dsh-world-summary-input')!.content);
+  assert.match(instruction, /本段没有真人发言/);
+  assert.doesNotMatch(instruction, /最后一条用户发言/);
   assert.ok(instruction.includes('以【我的时间】（较早的是【你的时间】）开头的消息是你自己定的闹钟和留给自己的话，不是用户说的话；把它们当作你自己的安排来记，不要算作用户发言。'));
   assert.ok(instruction.includes('以【我的心情值】开头的是已经不用的旧心情快照'), 'mood snapshots left in an older session are not summarized');
   assert.ok(instruction.includes('以【别处的动静】开头的未读计数'), 'news from elsewhere is told again after compaction, so it is not summarized');
@@ -378,6 +424,8 @@ test('continuity compaction is off by default, and when enabled passes the lates
   assert.equal(summaries.length, 2);
   const onPrompt = summaries[1]!.messages.at(-1)!.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
   assert.match(onPrompt, /【持续中的状态】/);
+  assert.match(onPrompt, /^【待整理内容结束】.*不属于用户发言/);
+  assert.match(onPrompt, /最后一条真人发言.*第二轮聊别的/);
   assert.match(onPrompt, /上一轮摘要[\s\S]*还在推进新项目/);
   assert.doesNotMatch(onPrompt, /不要合并、复述或续写此前的旧摘要/);
   assert.doesNotMatch(onPrompt, /固定使用下面 4 个小节标题/);
