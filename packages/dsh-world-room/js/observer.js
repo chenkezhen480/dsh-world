@@ -139,7 +139,9 @@ export function notebook(life, timeZone) {
     pot: !pot ? '灶上空着' : pot.dish + ' · ' + (pot.ready ? '可以开饭了' : clockText(pot.readyAt, timeZone) + ' 出锅'),
     crop: !crop ? '还没播种' : crop.name + ' · ' + (crop.thirsty ? '需要浇水' : stage[crop.stage] ?? '已播种'),
     laundry: !laundry ? '空着' : laundry.dry ? '已经干了' : laundry.dryAt ? '预计 ' + clockText(laundry.dryAt, timeZone) + ' 晾干' : '雨中 · 等待放晴',
-    source: source?.mode === 'city' ? source.city + ' · ' + ({ forecast: '城市预报', loading: '更新中', fallback: '暂用模拟' }[source.status] ?? '暂用模拟')
+    source: source?.mode === 'city' && source.current?.observation ? source.city + (source.error ? ' · 缓存实况' : ' · 城市实况')
+      : source?.reason === 'loading' || source?.reason === 'locating' ? '更新中'
+      : source?.mode === 'unavailable' || source?.mode === 'city' ? '暂无天气'
       : source?.mode === 'simulated' ? '本地模拟' : source?.mode === 'manual' ? '手动指定' : '小屋天气',
   };
 }

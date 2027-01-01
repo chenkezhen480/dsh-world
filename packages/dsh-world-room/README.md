@@ -24,6 +24,7 @@
 - **电脑 · 用户资料**：`js/vault.js` 提供独立的「保险箱，还没打开」占位层（通用文案，不读凭据、不内置资料），与手账 / 手机层互斥。
 - **五斗柜 · 归档**：旧版的私人归档速查已移除；`js/panels.js` 现在只显示中性的「归档暂不可读」空态（无月份、无白名单、无私人条目，也不请求 `/archive`）。
 - **天气**：天气牌与七日笺不默认任何城市；未设置地点时显示「暂无天气 / 点牌可设置地点」。地点可来自本机保存、宿主定位（`./weather/locate`）或用户搜索（`./weather/search`）；实况与预报经宿主的 `./weather` 代理取得。保留 Open-Meteo 的 CC BY 4.0 署名。
+  天气牌按查询地点显示当地观测时刻、昼夜和天气。同一地点刷新失败会标明缓存，切换地点后清除上一地点的实况。左上角的庭院天气仍由小屋控制，查询城市不会改变雨景、晾衣或菜圃。
 - **旧存档兼容**：土地生成规则 `GENERATOR` 升到 **2**（新家具布局、菜圃东移）。`dsh-world` 读取旧 `generator: 1` 的 `cottage.json` 时会在启动时做保留字段迁移（保留 seed、锅/晾衣/菜圃/天气等可保留状态，位置与院子改动重置到新布局），不再直接抛错；`generator > 当前` 才明确报「请更新小屋」。详见 dsh-world 的 `src/cottage` 与测试。
 - **清理**：旧书架演示脚本与数据、私人画画理由、旧归档速查、私人画册与演示天气数据均不再随包；`thumbs/` 不随包。`her/`（角色静帧与动画）、`art/`（房间贴图）、`poses/` 与 `actor.png`（姿态/动作图集）、`vendor/three/`（Three.js）都是公开的静态美术与依赖，现已恢复为独立文件，不再内嵌进 `index.html`。
 - **自查脚本**：不随 npm 包发布，位于仓库根的 `tests/handbook-check.mjs`（零依赖静态检查 / 纯函数单测，在仓库根运行 `node tests/handbook-check.mjs`）与 `tests/handbook-smoke.mjs`（浏览器真实交互 smoke，需要本机 Chromium / Edge 与 `playwright-core`，可用 `PLAYWRIGHT_CORE_PATH` 指定其目录，在仓库根运行 `node tests/handbook-smoke.mjs`）。

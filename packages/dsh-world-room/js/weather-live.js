@@ -9,7 +9,7 @@
 // - 非 200 / 超时 / 字段不全：静默保留上次成功 source；还没有成功过就仍是「暂无天气」。
 // - 天气牌点击只开七日笺，不 setFocus、不切镜头；Esc 只在本面板打开、且当前不是浏览器全屏时关闭。
 // - 不写 console；所有事件回调都有 try/catch，坏数据/坏 DOM 不会冒到页面。
-import { WEATHER_ENDPOINT, createWeatherFeed, parseLocal } from './weather-sign.js';
+import { WEATHER_ENDPOINT, createWeatherFeed, parseLocal, readCurrent, viewModel } from './weather-sign.js';
 import { createWeatherForecastPanel } from './weather-forecast.js';
 import {
   LOCATION_STORAGE_KEY, normalizeLocation, readStoredLocation, writeStoredLocation,
@@ -77,10 +77,8 @@ export function validAtFrom(time, now = Date.now(), utcOffsetSeconds) {
 
 /**
  * host payload 的 current（readCurrent 校验过）→ weatherBoard.content() 读的结构。
- * `meta` 是这次的地点与时区：{ place, label, timezone, utcOffsetSeconds }（地点来自定位/搜索/本机保存，不再写死）。
- * 注意：新 weatherBoard.wind() 的分级表是 GB/T 28591 的 m/s 下限，而 Open-Meteo 的
- * wind_speed_10m 默认单位是 km/h（host 的 URL 没有传 wind_speed_unit=ms），所以这里除以 3.6。
- * 不这样换算的话，牌上的「X 级风」会被高估约 2–3 级。
+ * `meta` 是这次的地点、时区和缓存状态：{ place, label, timezone, utcOffsetSeconds, stale }。
+ * 宿主风速用 km/h。保留原有 windSpeed 的 m/s 单位，viewModel 直接使用原始读数。
  */
 export function buildWeatherSource(current, now = Date.now(), meta = {}) {
   if (!current || typeof current !== 'object') return null;
@@ -93,7 +91,7 @@ export function buildWeatherSource(current, now = Date.now(), meta = {}) {
     status: 'forecast',
     city: place,
     sample: false,
-    error: false,
+    error: info.stale === true,
     sampleTime: now,
     current: {
       temperature: temperature_2m,
@@ -103,6 +101,8 @@ export function buildWeatherSource(current, now = Date.now(), meta = {}) {
       validAt: validAtFrom(current.time, now, info.utcOffsetSeconds),
     },
   };
+  // 旧样例只有温湿度和风，不能用小屋的晴雨、时区或昼夜补齐城市实况。
+  if (readCurrent({ current })) source.current.observation = viewModel(current, { place });
   if (typeof info.label === 'string' && info.label.trim()) source.cityLabel = info.label.trim();
   if (typeof info.timezone === 'string' && info.timezone.trim()) source.timezone = info.timezone.trim();
   if (isNum(info.utcOffsetSeconds)) source.utcOffsetSeconds = info.utcOffsetSeconds;
@@ -111,7 +111,7 @@ export function buildWeatherSource(current, now = Date.now(), meta = {}) {
 
 /**
  * 没有地点 / 还没有过任何一次成功实况时的 source：牌面与手记据此显示「暂无天气」（lead 在牌面 builder 读
- * mode/status），不是“模拟天气”。`reason`: locating | no-location | weather-unavailable。
+ * mode/status），不是“模拟天气”。`reason`: locating | no-location | loading | weather-unavailable。
  */
 export function unavailableSource(reason = 'no-location', now = Date.now()) {
   return {
@@ -499,7 +499,7 @@ function applySource(source) {
     try {
       bridge.weatherBoard.update(life, snapshot.timeZone, now, hourFor(bridge, snapshot.timeZone, now));
     } catch (error) { recordError(state.api, 'board', error); }
-    // 让手记的 weatherSource 一行（「地点 · 城市预报 / 暂无天气」）马上同步；下一次 snapshot 由 main 的 merge hook 沿用 __dshWeatherSource。
+    // 同步手记的城市实况。下一次 snapshot 由 main 的 merge hook 沿用 __dshWeatherSource。
     try { bridge.present?.(); } catch (error) { recordError(state.api, 'present', error); }
     try { bridge.redraw?.(); } catch { /* ignore */ }
   }
@@ -519,6 +519,7 @@ function applyCurrent(current, meta) {
       label: loc && loc.label,
       timezone: (meta && meta.timezone) || (loc && loc.timezone),
       utcOffsetSeconds: meta && meta.utcOffsetSeconds,
+      stale: meta && meta.stale,
     });
   } catch { source = null; }
   if (!source) return false;
@@ -598,9 +599,13 @@ function markLocationState(locationState) {
 function establishLocation(location, { persist = true } = {}) {
   const loc = normalizeLocation(location);
   if (!loc) return false;
+  const previous = state.location;
   state.location = loc;
   markLocationState('ready');
   try { state.api.location = loc; } catch { /* ignore */ }
+  if (!previous || previous.latitude !== loc.latitude || previous.longitude !== loc.longitude || previous.name !== loc.name) {
+    applyUnavailable('loading');
+  }
   if (persist) writeStoredLocation(undefined, loc);
   try { state.panel?.setLocation?.(loc); } catch (error) { recordError(state.api, 'panel-location', error); }
   startFeed();
@@ -611,8 +616,10 @@ function establishLocation(location, { persist = true } = {}) {
 async function locateFromHost() {
   if (state.locatePromise) return state.locatePromise;
   markLocationState('locating');
+  const gen = state.feedGen;
   state.locatePromise = (async () => {
     const loc = await requestHostLocation();
+    if (gen !== state.feedGen) return false; // 等待定位时已经选了地点。
     if (loc) return establishLocation(loc, { persist: true });
     markLocationState('unavailable');
     try { state.api.location = null; } catch { /* ignore */ }
@@ -653,8 +660,11 @@ function startFeed() {
         try {
           state.feedState = info && info.state;
           state.api.feedState = state.feedState;
-          // 还没有成功过就不留在“模拟天气”：落成「暂无天气」；成功后失败则保留上次 source（stale）。
-          if (state.feedState === 'unavailable' && !(state.source && state.source.mode === 'city' && state.source.status === 'forecast')) applyUnavailable('weather-unavailable');
+          if (state.feedState === 'unavailable' || state.feedState === 'stale') {
+            const source = state.source;
+            if (source?.mode !== 'city') applyUnavailable('weather-unavailable');
+            else if (!source.error) applySource({ ...source, error: true });
+          }
         } catch { /* ignore */ }
       },
     });

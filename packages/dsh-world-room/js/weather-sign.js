@@ -256,7 +256,7 @@ function readWeatherMeta(payload) {
 
 /**
  * 一次同源 GET；8 秒兜底超时；非 200、JSON 坏、字段缺失都 throw 给 refresh 吞掉。
- * 成功时给出 `{ current, place, timezone, utcOffsetSeconds?, url }`：current 是原样给牌子用的七字段，
+ * 成功时给出 `{ current, place, timezone, utcOffsetSeconds?, stale, url }`：current 是原样给牌子用的七字段，
  * 其余是“这是哪个地点/几点”的元数据（改地址后要用它判断该套哪个地点、按哪个时区算时间）。
  */
 function requestWeatherData(doFetch, url, timeoutMs) {
@@ -293,7 +293,8 @@ function requestWeatherData(doFetch, url, timeoutMs) {
       const payload = await response.json();
       const current = readCurrent(payload);
       if (!current) throw new Error('weather data incomplete');
-      finish(resolve, { current, ...readWeatherMeta(payload), url: typeof url === 'string' ? url : '' });
+      const stale = response.headers?.get?.('x-weather-cache') === 'stale';
+      finish(resolve, { current, ...readWeatherMeta(payload), stale, url: typeof url === 'string' ? url : '' });
     }).catch((error) => finish(reject, error));
   });
 }
@@ -389,7 +390,7 @@ export function createWeatherSign(root, options = {}) {
  * 与 createWeatherSign 同一套请求/超时/5 分钟刷新/静默降级，但只把成功的 current 交给 onUpdate。
  * `url` 可以是字符串，也可以是 `() => string | null`：每个地点一个动态 URL（由 weather-live 用当前地点组装）；
  * 返回 null 就是“还没有地点”，这次不请求、不默认任何城市。
- * onUpdate(current, meta) 的 meta 带 place / timezone / utcOffsetSeconds / url；返回 false 或抛错按失败处理，
+ * onUpdate(current, meta) 的 meta 带 place / timezone / utcOffsetSeconds / stale / url；返回 false 或抛错按失败处理，
  * 之后保留 lastCurrent 并发出 stale。Node 测试可注入 fetchImpl。
  */
 export function createWeatherFeed(options = {}) {
@@ -435,7 +436,7 @@ export function createWeatherFeed(options = {}) {
         if (painted) {
           lastCurrent = data.current;
           lastMeta = data;
-          notify('ready', data.current, data);
+          notify(data.stale ? 'stale' : 'ready', data.current, data);
           return true;
         }
       }
