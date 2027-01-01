@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import test, { type TestContext } from 'node:test';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,8 @@ import { createCottageModule, loadLayout } from '../src/cottage/index.ts';
 import { createWorldSwitch } from 'dsh-world-core/internal/worldSwitch';
 // @ts-expect-error plain browser module, no types
 import { HOUSE, createWorld } from '../packages/dsh-world-room/js/world.js';
+// @ts-expect-error plain browser module, no types
+import { roomState } from '../packages/dsh-world-room/js/state.js';
 
 const PACKAGE_DIR = fileURLToPath(new URL('../packages/dsh-world-room/', import.meta.url));
 const layout = await loadLayout(PACKAGE_DIR);
@@ -158,6 +161,114 @@ test('the module keeps her cottage in cottage.json, gives her one cottage tool, 
   writeFileSync(join(dir, 'cottage.json'), '{"seed":1');
   assert.throws(make);
   assert.equal(readFileSync(join(dir, 'cottage.json'), 'utf8'), '{"seed":1', 'a broken file is reported, not written over');
+});
+
+function cottage(t: TestContext, now: () => number) {
+  const worldDir = mkdtempSync(join(tmpdir(), 'dsh-room-action-'));
+  t.after(() => rmSync(worldDir, { recursive: true, force: true }));
+  const open = () => createCottageModule({ worldDir, layout, timeZone: 'UTC', partner: () => '阿明', isHome: () => true, now });
+  const room = open();
+  const tool = room.tools()[0] as unknown as { execute(input: Record<string, string>): Promise<string> };
+  const go = (place: string) => tool.execute({ action: 'go', place });
+  const perform = (name: string, what = '') => tool.execute({ action: 'do', do: name, what });
+  return { room, open, tool, go, perform, file: join(worldDir, 'cottage.json') };
+}
+
+test('two deeds between polls reach the room in order, play on arrival and do not replay', async t => {
+  // Resolve the room's browser import map only while loading its real observer.
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    return next(specifier.startsWith('cottage/js/')
+      ? new URL('../packages/dsh-world-room/' + specifier.slice('cottage/'.length), import.meta.url).href
+      : specifier, context);
+  } });
+  const observer = await import(new URL('../packages/dsh-world-room/js/observer.js', import.meta.url).href)
+    .finally(() => hooks.deregister());
+  const page = observer.createObserver();
+  let now = T0;
+  const { room, go, perform } = cottage(t, () => now);
+  const poll = () => roomState(JSON.parse(JSON.stringify({ running: true, life: { status: 'idle' }, room: { life: room.view() } })));
+  await go('菜圃');
+  await perform(' 种菜 ', '萝卜');
+  await perform('浇水');
+  const first = page.read(poll(), now, 'room');
+  assert.equal(first.kind, 'plant');
+  assert.equal(first.moving, true);
+  assert.equal(first.remaining, 1);
+  now += 6000;
+  assert.equal(page.read(poll(), now, 'garden').kind, 'plant');
+  assert.equal(page.read(poll(), now, 'garden').remaining, 1);
+  now += 5000;
+  const second = page.read(poll(), now, 'garden');
+  assert.equal(second.kind, 'water');
+  assert.equal(second.remaining, undefined);
+  now = T0 + 20_000;
+  assert.equal(observer.createObserver().read(poll(), now, 'garden').kind, undefined);
+  assert.equal(page.read(poll(), now, 'garden').kind, 'water', 'already playing');
+  now += 20_000;
+  assert.equal(page.read(poll(), now, 'garden').kind, undefined);
+});
+
+test('deeds belong to one live cottage and do not enter its save', async t => {
+  let now = T0;
+  const { room, open, go, perform, tool, file } = cottage(t, () => now);
+  await go('厨房');
+  await perform('做饭', '粥');
+  const cook = { kind: 'cook', spot: 'kitchen', seq: 1, until: T0 + 20_000 };
+  assert.deepEqual(room.view().activity, cook);
+  assert.equal(cottage(t, () => now).room.view().activity, undefined);
+  assert.equal(open().view().activity, undefined);
+  assert.equal('activity' in JSON.parse(readFileSync(file, 'utf8')), false);
+  await assert.rejects(perform('吃饭'), /才好/);
+  await tool.execute({ action: 'look' });
+  await go('厨房');
+  room.setWeather('cloudy');
+  assert.deepEqual(room.view().activity, cook);
+  await go('前院');
+  await go('厨房');
+  assert.equal(room.view().activity, undefined, 'walking back does not restart the stove animation');
+  now += HOUR;
+  await go('餐桌');
+  await perform('吃饭');
+  assert.deepEqual(room.view().activity, { kind: 'eat', spot: 'table', seq: 2, until: now + 20_000 });
+});
+
+test('the snapshot keeps at most three preceding deeds and ignores a failed save', async t => {
+  let now = T0;
+  const { room, go, perform, file } = cottage(t, () => now);
+  await go('晾衣绳');
+  await perform('晾衣服');
+  assert.equal(room.view().activity?.kind, 'hang');
+  room.setWeather('rain');
+  await perform('收衣服');
+  now += 1000;
+  await go('前院');
+  await perform('种花');
+  await perform('种花');
+  await perform('种花');
+  const activity = room.view().activity!;
+  assert.equal(activity.kind, 'flowers');
+  assert.deepEqual(activity.previous?.map(d => [d.kind, d.spot, d.seq]), [
+    ['collect', 'line', 2], ['flowers', 'lawn', 3], ['flowers', 'lawn', 4],
+  ]);
+  renameSync(file, file + '.saved');
+  mkdirSync(file);
+  await assert.rejects(perform('种花'));
+  assert.deepEqual(room.view().activity, activity, 'failed save did not publish the next deed');
+  now = T0 + 20_000;
+  assert.deepEqual(room.view().activity?.previous?.map(d => d.seq), [3, 4]);
+});
+
+test('a harvest has its own signal even though the crop is gone', async t => {
+  let now = T0;
+  const { room, go, perform } = cottage(t, () => now);
+  await go('菜圃');
+  await perform('种菜', '白菜');
+  room.setWeather('rain');
+  now += 50 * HOUR;
+  assert.equal(room.view().activity, undefined);
+  await perform('收菜');
+  assert.equal(room.view().crop, null);
+  assert.deepEqual(room.view().activity, { kind: 'harvest', spot: 'garden', seq: 2, until: now + 20_000 });
 });
 
 test('her cottage is off in every world until someone turns it on, and the choice is kept in world.json', t => {
