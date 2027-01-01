@@ -326,7 +326,7 @@ test('the room shows where she is from the console snapshot', () => {
 test('the room tab frames this world\'s room once it is installed, and offers to install or update it before', async () => {
   type El = { type: unknown; props: Record<string, unknown> | null; children: unknown[] };
   const react = { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }), useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }) };
-  const posts: { url: string; init: { method?: string; headers?: Record<string, string> } }[] = [];
+  const posts: { url: string; init: { method?: string; headers?: Record<string, string>; body?: string } }[] = [];
   let loaded: { factory: (require: (name: string) => unknown) => { __test: (worldId: string) => { Room: (props: unknown) => El } } } | undefined;
   runInNewContext(readFileSync('client/index.js', 'utf8'), {
     window: { __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry; } } },
@@ -358,6 +358,21 @@ test('the room tab frames this world\'s room once it is installed, and offers to
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(posts.at(-1)!.url, `${WORLD}/console/cottage/weather`);
   assert.equal(posts.at(-1)!.init.headers!['x-dsh-world'], '1');
+
+  const simulated = Room({ name: '鲸鲸', refresh: () => {}, room: {
+    installed: true, version: '0.2.0', wanted, current: true,
+    weathers: [['sunny', '晴'], ['cloudy', '阴'], ['rain', '雨'], ['simulated', '自动模拟']],
+    life: { at: 'room', weather: { kind: 'sunny', since: null }, weatherMode: 'simulated' },
+  } });
+  const control = nodes(simulated).find(node => node.type === weather.type)!;
+  const settings = (control.type as (props: unknown) => El)(control.props);
+  const choices = nodes(settings).filter(node => node.type === 'button');
+  assert.match(text(settings), /现在是晴天/);
+  assert.deepEqual(choices.map(text), ['晴', '阴', '雨', '自动模拟']);
+  assert.deepEqual(choices.map(button => button.props!['aria-pressed']), [false, false, false, true]);
+  (choices[0]!.props!.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(JSON.parse(posts.at(-1)!.init.body!).weather, 'sunny', 'pin sunshine even if the simulation is sunny');
 
   let refreshed = 0;
   const offer = Room({ name: '鲸鲸', room: { installed: false, wanted, current: false }, refresh: () => { refreshed++; } });

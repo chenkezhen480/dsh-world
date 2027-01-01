@@ -874,18 +874,22 @@ function createEcosystemConsole(c) {
     function Weather(props) {
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
       var msgState = useState(''), msg = msgState[0], setMsg = msgState[1]
-      var now = props.now || 'sunny'
+      var options = Array.isArray(props.weathers) && props.weathers.length ? props.weathers : [['sunny', '晴'], ['cloudy', '阴'], ['rain', '雨']]
+      var now = props.now || 'sunny', selected = props.mode === 'simulated' ? 'simulated' : now
+      var current = options.find(function (option) { return option[0] === now })
       function choose(next) {
-        if (next === now) return
+        if (next === selected) return
         setBusy(true); setMsg('')
         post('cottage/weather', { weather: next }).then(function () { props.refresh() }, function (e) { setMsg(String(e.message || e)) }).then(function () { setBusy(false) })
       }
       return h('div', { className: 'dw-setting' },
-        h('span', null, h('b', null, '天气'), h('span', { className: 'dw-muted' }, ' · 你来定，我看得到')),
-        h('span', { className: 'dw-seg', role: 'group', 'aria-label': '小屋的天气' }, (Array.isArray(props.weathers) && props.weathers.length ? props.weathers : [['sunny', '晴'], ['cloudy', '阴'], ['rain', '雨']]).map(function (option) {
-          return h('button', { key: option[0], className: now === option[0] ? 'on' : '', disabled: busy, 'aria-pressed': now === option[0], onClick: function () { choose(option[0]) } }, option[1])
+        h('span', null, h('b', null, '天气'), h('span', { className: 'dw-muted' }, selected === 'simulated' && current ? ' · 现在是' + current[1] + '天' : ' · 你来定，我看得到')),
+        h('span', { className: 'dw-seg', role: 'group', 'aria-label': '小屋的天气' }, options.map(function (option) {
+          return h('button', { key: option[0], className: selected === option[0] ? 'on' : '', disabled: busy, 'aria-pressed': selected === option[0], onClick: function () { choose(option[0]) } }, option[1])
         })),
-        h('div', { className: 'dw-muted', style: { flexBasis: '100%' } }, '下雨时菜圃不用浇，晾着的衣服会淋湿，雨停了才开始干。'),
+        h('div', { className: 'dw-muted', style: { flexBasis: '100%' } },
+          selected === 'simulated' ? '每六小时模拟一次天气，点晴、阴或雨可切回手动。' : '',
+          '下雨时菜圃不用浇，晾着的衣服会淋湿，雨停了才开始干。'),
         h(Status, { msg: msg }))
     }
     /**
@@ -985,7 +989,7 @@ function createEcosystemConsole(c) {
         uninstallConfirm,
         h(Status, { msg: msg }),
         h('div', { className: 'dw-muted' }, room.life ? (props.name ? '我是' + props.name + '，住在这里。' : '我住在这里。') + '你可以看到我走到哪、锅里煮着什么，以及我晾的衣服和种的菜。' : '现在只供你观看。在概览的「接入」里打开「我住进小屋」，我就会住进来。'),
-        room.life ? h(Weather, { now: room.life.weather && room.life.weather.kind, weathers: room.weathers, refresh: props.refresh }) : null,
+        room.life ? h(Weather, { mode: room.life.weatherMode, now: room.life.weather && room.life.weather.kind, weathers: room.weathers, refresh: props.refresh }) : null,
         settingsOpen ? h(CottageSettingsWindow, {
           worldId: c.worldId,
           close: function () { setSettingsOpen(false); returnToSessionNow() },

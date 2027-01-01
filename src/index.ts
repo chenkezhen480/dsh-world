@@ -496,12 +496,18 @@ export function apply(ctx: Context, config: Config): void {
         try {
           const layout = await loadLayout(installedRoom(profileDir())!.dir);
           if (cottage || !power.cottageEnabled() || !core.life()) return;
-          cottage = createCottageModule({ worldDir, layout, timeZone: config.timeZone, partner: () => names().partner, isHome: id => core.isHome(id) });
+          cottage = createCottageModule({
+            worldDir, layout, timeZone: config.timeZone, partner: () => names().partner, isHome: id => core.isHome(id),
+            onWeatherError: error => error ? faults.set('cottage-weather', error) : faults.clear('cottage-weather'),
+          });
           unregisterCottageNews = elsewhere.register(cottage.elsewhere);
           faults.clear('cottage-module');
         } catch (error) { faults.set('cottage-module', `我的小屋没能打开：${errorText(error)}`); lifeCtx.logger.error(error); }
       }
-      function stopCottage(): void { unregisterCottageNews?.(); unregisterCottageNews = undefined; cottage = undefined; faults.clear('cottage-module'); }
+      function stopCottage(): void {
+        unregisterCottageNews?.(); unregisterCottageNews = undefined; cottage = undefined;
+        faults.clear('cottage-module'); faults.clear('cottage-weather');
+      }
 
       if (config.bridge) lifeCtx.effect(() => webServer.register(bridgeRoute(prefix, () => bridge, config.allowedHosts)), 'dsh-world bridge route');
       if (config.bridge) lifeCtx.effect(() => webServer.register(compactRoute(prefix, () => bridge, () => !power.running() || !core.life() ? '请先启动世界生活线' : homeApply.request('compact'), config.allowedHosts)), 'dsh-world compact route');
@@ -583,7 +589,7 @@ export function apply(ctx: Context, config: Config): void {
             cottage: { available: room().current, enabled: power.cottageEnabled(), running: cottage !== undefined },
             foreground: { available: foregroundSupported() && computer?.desktopOn() === true, enabled: computer?.foregroundOn() === true, running: computer?.foregroundOn() === true },
           }),
-          room: () => ({ ...room(), weathers: Object.entries(WEATHERS), ...(cottage ? { life: cottage.view() } : {}) }),
+          room: () => ({ ...room(), weathers: [...Object.entries(WEATHERS), ['simulated', '自动模拟']], ...(cottage ? { life: cottage.view() } : {}) }),
           computer: () => computer?.status(),
         },
         extraFaults: () => [
@@ -716,9 +722,11 @@ export function apply(ctx: Context, config: Config): void {
             } finally { core.invalidateConsole(); }
           },
           setCottageWeather: weather => {
-            if (!isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}`;
+            if (weather !== 'simulated' && !isWeather(weather)) return `weather 只能是 ${Object.keys(WEATHERS).join('、')}、simulated`;
             if (!cottage) return '我还没住进小屋（在「接入」里打开「我住进小屋」，世界要在运行）';
-            try { cottage.setWeather(weather); return undefined; } finally { core.invalidateConsole(); }
+            try { cottage.setWeather(weather); return undefined; }
+            catch { return '小屋天气存档失败，未更改天气'; }
+            finally { core.invalidateConsole(); }
           },
           showComputer: async () => {
             if (!computer || !computer.browserOn()) return '我的浏览器模块没有运行';
