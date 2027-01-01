@@ -1,5 +1,6 @@
 import { createInlineAffectScorer, type InlineScoringScale } from '../../cfc/inlineScorer.ts';
 import { moodLabelZh } from '../../cfc/mood.ts';
+import { tryResolveCfcWeightFile } from '../../cfc/sdk.ts';
 import { createLockedDshPrivateHost, type CfcPrivateHost, type ReasoningPreset } from '../../cfc/privateOutput.ts';
 import { createWorldCfc, type CfcFaultSlot, type WorldCfc } from '../../cfc/world.ts';
 import type { TrailKind } from '../../cfc/trail.ts';
@@ -276,10 +277,12 @@ export function createWorldCfcController(deps: {
       deps.onStateChange?.();
       return;
     }
-    const sigWeightsDir = p.weightsDir ?? (env.weightsDir ?? '');
+    // Observe-only can start before the installer's async check names the same SDK fallback.
+    // Restarting it on confirmation would persist a spurious stoppedAt during a live turn.
+    const engineFile = tryResolveCfcWeightFile('engine', weightsDir);
     const nextSignature = JSON.stringify([
       p.scorerType, p.engineType, p.calibration,
-      sigWeightsDir,
+      engineFile ?? weightsDir ?? '',
       p.observeOnly, p.moodPrompt, p.diagnosticLog, p.finalOnly, p.proactive, p.dream,
       p.reasoning.proactive ?? '', p.unknownAckTimeoutMs,
     ]);
