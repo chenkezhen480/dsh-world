@@ -157,7 +157,7 @@ test('an old garden position and old plantings still describe a valid, readable 
   const migrated = readCottage(legacy(), layout, T0).state;
   const text = describe(migrated, layout, T0, 'UTC');
   assert.match(text, /^我在屋子中间，/);
-  assert.match(text, /这里没有要做的事。/);
+  assert.match(text, /这里能：换桌子。/);
   assert.ok(text.includes('能去：厨房、餐桌'));
   assert.equal(migrated.at, 'room');
   assert.match(text, /菜圃：小番茄刚发芽|菜圃：小番茄正在长/, 'the kept crop is reported as still growing in the new garden bed');
