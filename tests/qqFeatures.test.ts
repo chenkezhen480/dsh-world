@@ -16,7 +16,7 @@ import { createPartnerContact, type PartnerProgress } from 'dsh-world-core/inter
 import { identityPrefix } from 'dsh-world-core/internal/channelIdentity';
 import { createBatcher } from '../src/ecosystem/qq-native/batch.ts';
 import { createOutbox } from '../src/ecosystem/qq-native/outbox.ts';
-import { createBridge, OneBotApiError, OneBotTimeoutError } from '../src/ecosystem/qq-native/onebot.ts';
+import { createBridge, OneBotApiError, OneBotTimeoutError, segmentsToText } from '../src/ecosystem/qq-native/onebot.ts';
 import { WebSocketServer } from 'ws';
 
 const quiet = { info: () => {}, warn: () => {}, error: () => {} };
@@ -595,6 +595,66 @@ test('incoming forward message is expanded via getForwardMsg before asking her',
   qq.transport.private(incoming({ text: '[转发消息 id=fw123]', segments: [{ type: 'forward', data: { id: ' ', res_id: 'fw123' } }] }));
   await until(() => qq.asked.length === 1, 'expanded forward message');
   assert.match(qq.asked[0]!, /【合并转发（共 1 条）】\n- 小明: 聊天 fw123\n【合并转发结束】/);
+});
+
+test('forward segments expand in place, without consuming typed markers or rescanning a node', async t => {
+  const calls: string[] = [];
+  const qq = await channel(t, '看到了', {}, 0, {
+    transport: {
+      async getForwardMsg(id) {
+        calls.push(id);
+        if (id === 'bad') throw new Error('unavailable');
+        if (id === 'a') await settle(15);
+        return [{ name: '甲', userId: '1', text: id === 'a' ? '第一份 [转发消息 id=b]' : '第二份' }];
+      },
+    },
+  });
+  const segments = [
+    { type: 'text', data: { text: '手打[转发消息 id=x][转发消息 id=a]原文' } },
+    { type: 'forward', data: { resid: 'a' } },
+    { type: 'text', data: { text: '中间' } },
+    { type: 'forward', data: { forward_id: 'bad' } },
+    { type: 'forward', data: { id: '', res_id: 'b' } },
+    { type: 'forward', data: { id: 'b' } },
+    { type: 'text', data: { text: '收尾' } },
+  ];
+  qq.transport.private(incoming({ text: segmentsToText(segments), segments }));
+  await until(() => qq.asked.length === 1, 'multiple forwards');
+  assert.deepEqual(calls, ['a', 'bad', 'b']);
+  const text = qq.asked[0]!;
+  assert.ok(!text.includes('unavailable'));
+  assert.ok(text.includes('手打[转发消息 id=x][转发消息 id=a]原文【合并转发'));
+  assert.match(text, /第一份 \[转发消息 id=b\].*【合并转发结束】中间.*展开失败.*第二份.*第二份.*【合并转发结束】收尾$/s);
+});
+
+test('forward segments without a rendered marker keep the original text and show empty results', async t => {
+  const qq = await channel(t, '看到了', {}, 0, {
+    transport: { async getForwardMsg() { return []; } },
+  });
+  qq.transport.private(incoming({ text: '看看这份', segments: [{ type: 'forward', data: { id: 'empty' } }] }));
+  await until(() => qq.asked.length === 1, 'forward without a marker');
+  assert.ok(qq.asked[0]!.endsWith('[转发消息（内容为空）]\n看看这份'));
+});
+
+test('multiple forward segments share the expansion limit and preserve the end of each preview', async t => {
+  const calls: string[] = [];
+  const qq = await channel(t, '看到了', {}, 0, {
+    transport: {
+      async getForwardMsg(id) {
+        calls.push(id);
+        return Array.from({ length: 10 }, () => ({ name: id, userId: '1', text: '字'.repeat(200) }));
+      },
+    },
+  });
+  const segments = ['a', 'b', 'c', 'd', 'e'].map(id => ({ type: 'forward', data: { id } }));
+  qq.transport.private(incoming({ text: segmentsToText(segments), segments }));
+  await until(() => qq.asked.length === 1, 'bounded forward previews');
+  assert.deepEqual(calls, ['a', 'b', 'c', 'd']);
+  const text = qq.asked[0]!;
+  const previews = text.match(/【合并转发（共 .*?【合并转发结束】/gs) ?? [];
+  assert.equal(previews.length, 4);
+  assert.ok(Array.from(previews.join('')).length <= 1_500);
+  assert.match(text, /另有 1 段合并转发未展开/);
 });
 
 test('forward expansion marks node and total truncation and separates following private messages (#210, #211)', async t => {
