@@ -37,6 +37,37 @@ test('a shop sticker or animated image that get_image cannot resolve comes in th
   assert.ok(!content.some(block => block.type === 'text' && block.text.includes('未能读取')));
 });
 
+test('get_image receives a braced QQ image UUID unchanged when the segment has no link', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(gif, { headers: { 'content-type': 'image/gif' } }));
+  const { ctx, saved } = storeCtx();
+  const id = '{550E8400-E29B-41D4-A716-446655440000}';
+  const files = [id + '.jpg', id.toLowerCase() + '.PNG'];
+  const requested: string[] = [];
+  const content = await admitQqImages(ctx, files.map(file => ({ file, url: undefined, identity })), async file => {
+    requested.push(file);
+    return 'https://gchat.qpic.cn/image.gif';
+  });
+
+  assert.deepEqual(requested, files);
+  assert.equal(saved.length, 2);
+  assert.equal(content.filter(block => block.type === 'image').length, 2);
+  assert.ok(!content.some(block => block.type === 'text' && block.text.includes('未能读取')));
+});
+
+test('malformed braced IDs and paths never reach get_image', async () => {
+  const { ctx } = storeCtx();
+  const id = '{550E8400-E29B-41D4-A716-446655440000}';
+  const files = ['{abc}.jpg', id.slice(0, -1) + '.jpg', '../' + id + '.jpg', id + '\\x.png', id + '.jpg.exe'];
+  const requested: string[] = [];
+  const content = await admitQqImages(ctx, files.map(file => ({ file, url: undefined, identity })), async file => {
+    requested.push(file);
+    throw new Error('unexpected get_image');
+  });
+
+  assert.deepEqual(requested, []);
+  assert.ok(content.some(block => block.type === 'text' && block.text.includes('未能读取')));
+});
+
 test('get_image stays first, and links outside QQ hosts are never fetched', async t => {
   const fetched: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL) => {

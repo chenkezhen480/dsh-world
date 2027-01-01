@@ -11,6 +11,8 @@ export const MAX_KEPT_IMAGES = 12;
 const DOWNLOAD_TIMEOUT_MS = 10_000;
 // QQ's own image hosts: the CDN behind get_image (multimedia.nt.qq.com.cn, gchat.qpic.cn) and the sticker shop (gxh.vip.qq.com) (#44, #173).
 const QQ_IMAGE_DOMAINS = ['qq.com', 'qq.com.cn', 'qpic.cn'];
+// Some QQ image segments carry only a literal "{UUID}.jpg" as the get_image key.
+const BRACED_IMAGE_ID = /^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\.(?:jpe?g|png|gif|webp)$/i;
 
 /** One image segment as QQ sent it: the id get_image takes, and the link some images (shop stickers, animated ones) carry instead. */
 export interface QqImageSegment { file: unknown; url: unknown }
@@ -51,7 +53,7 @@ async function downloadImage(link: string, limits: ImageAttachmentLimits) {
 
 // get_image first, as verified for ordinary pictures; the segment's own link when get_image has no usable answer.
 async function fetchQqImage({ file, url }: QqImageSegment, limits: ImageAttachmentLimits, getImage?: (file: string) => Promise<string>) {
-  const viaFile = typeof file === 'string' && /^[a-z0-9_-][a-z0-9_.-]{0,255}$/i.test(file) && getImage
+  const viaFile = typeof file === 'string' && (/^[a-z0-9_-][a-z0-9_.-]{0,255}$/i.test(file) || BRACED_IMAGE_ID.test(file)) && getImage
     ? getImage(file).then(link => downloadImage(link, limits)) : Promise.reject(new Error('QQ 图片标识无效'));
   return viaFile.catch(error => {
     if (typeof url !== 'string' || !url) throw error;
