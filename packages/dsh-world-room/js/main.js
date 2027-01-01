@@ -585,7 +585,7 @@ function present() {
   const hour = fixedHour ?? localHour(now, timeZone);
   weatherBoard.update(state.life,timeZone,now,hour);
   show('time', [Math.floor(hour), Math.round(hour * 60) % 60].map(n => String(n).padStart(2, '0')).join(':'));
-  show('sky', { sunny: '晴', cloudy: '多云', rain: '雨' }[state.life?.weather?.kind ?? fixedWeather ?? 'sunny'] ?? '');
+  show('sky', { sunny: '晴', cloudy: '阴', rain: '雨' }[state.life?.weather?.kind ?? fixedWeather ?? 'sunny'] ?? '');
   const notes = notebook(state.life, timeZone);
   for (const [id, text] of Object.entries(notes)) show(id, text);
   show('crop-name', state.life ? notes.crop : '');

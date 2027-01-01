@@ -15,30 +15,39 @@ function wind(speed, direction) {
 }
 
 function content(life, timeZone, now, hour) {
-  const source = life?.weatherSource, city = source?.mode==='city';
-  const valid = city && source.status==='forecast';
-  const data = valid ? source.current : null;
-  const kind = life?.weather?.kind ?? 'sunny';
-  const date = new Date(data?.validAt ?? source?.sampleTime ?? now);
+  const source = life?.weatherSource;
+  // The city's observation already carries its local wall clock and day/night.
+  // The cottage can be in a different time zone and have entirely different weather.
+  const city = source?.mode === 'city';
+  const reading = city && source.status === 'forecast' && source.current?.observation;
+  if (reading) return {
+    title: source.city?.split(' · ')[0] || '城市天气',
+    status: source.sample ? '预报样例' : source.error ? '缓存实况' : '城市实况',
+    temp: reading.temp, condition: reading.cond, kind: reading.family,
+    line: [reading.timeText, '湿度 '+Math.round(reading.humidity)+'%',
+      wind(source.current.windSpeed,source.current.windDirection)].join('  ·  '),
+    night: reading.tod === 'night', date: reading.dateText,
+  };
+  if (!source || city || source.mode === 'unavailable' || source.status === 'unavailable' || source.status === 'none') {
+    const loading = source?.reason === 'loading' || source?.reason === 'locating' || source?.status === 'loading';
+    const failed = source?.reason === 'weather-unavailable' || city;
+    return { title:'城市天气', status:loading ? '更新中' : failed ? '暂不可用' : '待定位',
+      date:'', line:'点牌可设置地点', unavailable:true };
+  }
+  const kind = life.weather?.kind ?? 'sunny';
   const options = {timeZone,month:'2-digit',day:'2-digit',weekday:'short',hourCycle:'h23',hour:'2-digit',minute:'2-digit'};
   let formatter;
   try { formatter = new Intl.DateTimeFormat('zh-CN',options); }
   catch { formatter = new Intl.DateTimeFormat('zh-CN',{...options,timeZone:'UTC'}); }
-  const parts = formatter.formatToParts(date);
+  const parts = formatter.formatToParts(new Date(source.sampleTime ?? now));
   const part = key => parts.find(p=>p.type===key).value;
-  const temp = Number.isFinite(data?.temperature) ? String(Math.round(data.temperature)) : '';
-  const status = valid ? (source.sample?'预报样例':source.error?'缓存预报':'逐时预报')
-    : city ? (source.status==='loading'?'同步中':'模拟回退') : source?.mode==='manual'?'手动天气':'模拟天气';
-  const unavailable = !valid && (!source || source.status === 'unavailable' || source.mode === 'unavailable' || source.status === 'none');
-  if (unavailable) return {title:'小屋庭院',status:'待定位',temp:'',kind:'',line:'点牌可设置地点',night:hour<6||hour>=18,date:part('month')+'·'+part('day')+'  '+part('weekday'),unavailable:true};
-  const title = city && source.city ? source.city.split(' · ')[0] : '小屋庭院';
-  const line = [part('hour')+':'+part('minute'),Number.isFinite(data?.humidity)?'湿度 '+Math.round(data.humidity)+'%':'',
-    wind(data?.windSpeed,data?.windDirection)].filter(Boolean).join('  ·  ');
-  return {title,status,temp,kind,line,night:hour<6||hour>=18,date:part('month')+'·'+part('day')+'  '+part('weekday')};
+  return { title:'小屋庭院', status:source.mode==='manual'?'手动天气':'模拟天气',
+    kind:kind==='sunny'?'clear':kind==='cloudy'?'partly':kind, condition:skies[kind],
+    line:part('hour')+':'+part('minute'), night:hour<6||hour>=18, date:part('month')+'·'+part('day')+'  '+part('weekday') };
 }
 
 // One canvas stays on the front face for the lifetime of the room.
-function paint(c, {title,status,temp,kind,line,night,date,unavailable}) {
+function paint(c, {title,status,temp,kind,condition,line,night,date,unavailable}) {
   const ink='#573c31',gold='#ffcf66',blue='#47598a';
   c.lineCap='round';c.lineJoin='round';
   function fill(color,stroke,w=3) {
@@ -89,7 +98,7 @@ function paint(c, {title,status,temp,kind,line,night,date,unavailable}) {
   // Moon or sun, with a cloud cap and a separate layer of rain.
   if(!unavailable){
   c.save();c.translate(temp?164:251,223);
-  if(kind!=='rain'){
+  if(kind==='clear'||kind==='partly'){
     if(night){
       c.beginPath();c.moveTo(22,-55);c.bezierCurveTo(-64,-43,-24,62,47,23);c.bezierCurveTo(1,24,-7,-30,22,-55);
       fill(gold,'#855834',5);
@@ -101,21 +110,31 @@ function paint(c, {title,status,temp,kind,line,night,date,unavailable}) {
       dot(0,0,37,gold,'#b8742e');
     }
   }
-  if(kind!=='sunny'){
-    c.translate(kind==='rain'?0:-14,kind==='rain'?-21:19);
+  if(kind!=='clear'){
+    const drops = ['rain','snow','fog','thunder'].includes(kind);
+    c.translate(kind==='partly'?-14:0,kind==='partly'?19:drops?-21:0);
     c.beginPath();c.moveTo(-51,30);c.bezierCurveTo(-97,21,-75,-27,-43,-18);
     c.bezierCurveTo(-29,-61,22,-50,28,-18);c.bezierCurveTo(72,-27,82,25,48,30);c.closePath();
-    fill(kind==='rain'?'#bccbe0':'#fffdf5','#65564c',5);
+    fill(drops?'#bccbe0':'#fffdf5','#65564c',5);
     if(kind==='rain')for(const x of [-38,0,38])lineTo(x,48,x-10,65,'#5385b3',9);
+    if(kind==='snow')for(const x of [-38,0,38])for(const angle of [0,Math.PI/3,-Math.PI/3]){
+      const dx=12*Math.sin(angle),dy=12*Math.cos(angle);
+      lineTo(x-dx,55-dy,x+dx,55+dy,'#5385b3',4);
+    }
+    if(kind==='fog')for(const y of [45,60])lineTo(-49,y,49,y,'#8999ab',6);
+    if(kind==='thunder'){
+      c.beginPath();c.moveTo(2,29);c.lineTo(-18,58);c.lineTo(-2,58);c.lineTo(-9,79);
+      c.lineTo(21,47);c.lineTo(5,47);c.lineTo(15,29);c.closePath();fill(gold,'#855834',3);
+    }
   }
   c.restore();
   }
   if(temp){
     label(temp,408,219,125,'#513933','right',181);
     label('°C',410,236,47,'#785039');
-    rect(510,174,161,93,19,blue);label(skies[kind],590,222,48,'#fff8dc','center');
+    rect(510,174,161,93,19,blue);label(condition,590,222,48,'#fff8dc','center');
   }else if(unavailable) label('暂无天气',384,224,76,blue,'center',596);
-  else label(skies[kind],458,224,82,blue,'center');
+  else label(condition,458,224,82,blue,'center');
   for(let x=80;x<698;x+=17)dot(x,308,3,'#c6a179');
   label(line,384,364,39,'#654739','center',596);
 }
@@ -148,6 +167,6 @@ export function createWeatherBoard(world) {
     paint(paper.getContext('2d'),data);
     map.needsUpdate=true;
     face.material.color.setScalar(data.night ? .83 : 1);
-    option.title=[data.title,data.status,data.date,data.temp&&data.temp+'°C',skies[data.kind],data.line].filter(Boolean).join(' · ');
+    option.title=[data.title,data.status,data.date,data.temp&&data.temp+'°C',data.condition,data.line].filter(Boolean).join(' · ');
   }};
 }
