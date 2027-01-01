@@ -592,7 +592,7 @@ test('incoming forward message is expanded via getForwardMsg before asking her',
       },
     },
   });
-  qq.transport.private(incoming({ text: '[转发消息 id=fw123]', segments: [{ type: 'forward', data: { id: 'fw123' } }] }));
+  qq.transport.private(incoming({ text: '[转发消息 id=fw123]', segments: [{ type: 'forward', data: { id: ' ', res_id: 'fw123' } }] }));
   await until(() => qq.asked.length === 1, 'expanded forward message');
   assert.match(qq.asked[0]!, /【合并转发（共 1 条）】\n- 小明: 聊天 fw123\n【合并转发结束】/);
 });

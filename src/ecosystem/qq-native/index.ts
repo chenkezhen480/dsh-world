@@ -10,6 +10,7 @@ import { chatLabel, speakerIdentity, conversationKey, type SpeakerIdentity } fro
 import { WORLD_CHANNEL_REGISTRY } from '../../channels.ts';
 import { quotedText, type ChannelContextMessage, type ChannelReference } from '../shared/context.ts';
 import { createBridge, OneBotApiError, OneBotDeliveryUnknownError, OneBotTimeoutError } from './onebot.ts';
+import { forwardId } from './onebot-codec.ts';
 import { createQqHome, MAX_QQ_REPLY_TIMEOUT_MS, MIN_QQ_REPLY_TIMEOUT_MS, QQ_REPLY_TIMEOUT_MS } from './home.ts';
 import { admitQqImages, MAX_KEPT_IMAGES, type QqImageSegment } from './images.ts';
 import { createBatcher } from './batch.ts';
@@ -1055,10 +1056,9 @@ export function createQqNativeModule(deps: {
 
   /** 仅从原始结构化 segments 提取转发 id 并展开，绝不从用户纯文本正则匹配（H-08）。 */
   async function resolveForward(item: Gathered): Promise<void> {
-    const seg = item.segments?.find(s => s?.type === 'forward' && (s.data?.id != null || s.data?.resid != null));
+    const seg = item.segments?.find(s => s?.type === 'forward' && forwardId(s.data));
     if (!seg || !client?.getForwardMsg) return;
-    const id = String(seg.data!.id ?? seg.data!.resid ?? '').trim();
-    if (!id) return;
+    const id = forwardId(seg.data);
     const mark = FORWARD_MARK.exec(item.text);
     let expansion: string;
     try {
