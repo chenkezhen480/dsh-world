@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { existsSync, symlinkSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
@@ -1768,6 +1768,25 @@ test('with the room installed in the profile, her cottage is switched on from th
   await consolePost(routes, world + '/console/cottage/weather', { weather: 'rain' });
   assert.equal((await consoleGet(routes, world + '/console/snapshot')).room.life.weather.kind, 'rain');
   assert.equal(JSON.parse(await readFile(join(root, 'worlds/fish/cottage.json'), 'utf8')).weather.kind, 'rain', 'the weather is kept with her cottage');
+  assert.deepEqual(snapshot.room.weathers.at(-1), ['simulated', '自动模拟']);
+  await consolePost(routes, world + '/console/cottage/weather', { weather: 'simulated' });
+  const automatic = (await consoleGet(routes, world + '/console/snapshot')).room.life;
+  assert.equal(automatic.weatherMode, 'simulated');
+  assert.ok(['sunny', 'cloudy', 'rain'].includes(automatic.weather.kind));
+  await consolePost(routes, world + '/console/cottage/weather', { weather: automatic.weather.kind });
+  const manual = (await consoleGet(routes, world + '/console/snapshot')).room.life;
+  assert.equal(manual.weatherMode, undefined);
+  assert.deepEqual(manual.weather, automatic.weather);
+
+  const path = join(root, 'worlds/fish/cottage.json');
+  await rename(path, path + '.saved');
+  await mkdir(path);
+  const failed = await routeCall(routes, world, world + '/console/cottage/weather', { 'x-dsh-world': '1', 'content-type': 'application/json' }, JSON.stringify({ weather: 'simulated' }));
+  assert.equal(failed.status, 400);
+  assert.match(JSON.stringify(failed.body), /天气存档失败/);
+  assert.equal((await consoleGet(routes, world + '/console/snapshot')).room.life.weatherMode, undefined);
+  await rmdir(path);
+  await rename(path + '.saved', path);
 
   await consolePost(routes, world + '/console/modules', { cottage: false });
   assert.deepEqual((await consoleGet(routes, world + '/console/snapshot')).modules.cottage, { available: true, enabled: false, running: false });

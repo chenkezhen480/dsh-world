@@ -23,6 +23,8 @@ export interface CottageState {
   /** dryAt is left out while it hangs in the rain: it only starts drying once the rain stops. */
   laundry?: { dryAt?: string };
   crop?: Crop;
+  /** Only while simulation is on. Time of opting in, then the last settled six-hour boundary. */
+  simulationFrom?: number;
   weather?: { kind: Weather; since: string };
   changes: Record<string, ChunkChange>;
 }
@@ -70,6 +72,8 @@ export function parseCottage(raw: unknown, layout: Layout): CottageState {
   if (typeof value.at !== 'string' || !Object.hasOwn(layout.PLACES, value.at) || !time(value.since)) throw new Error(`她在的地方不认识：${String(value.at)}`);
   if (value.pot && (typeof value.pot.dish !== 'string' || !time(value.pot.readyAt))) throw new Error('锅里的东西读不懂');
   if (value.laundry && value.laundry.dryAt !== undefined && !time(value.laundry.dryAt)) throw new Error('晾的衣服读不懂');
+  const from = value.simulationFrom;
+  if (from !== undefined && (!Number.isSafeInteger(from) || from < 0 || !Number.isFinite(new Date(from).getTime()))) throw new Error('模拟天气的时间读不懂');
   if (value.weather && (!isWeather(value.weather.kind) || !time(value.weather.since))) throw new Error('天气读不懂');
   const crop = value.crop;
   if (crop && (typeof crop.name !== 'string' || !time(crop.sownAt) || !time(crop.wateredUntil) || !time(crop.countedAt) || typeof crop.growth !== 'number')) throw new Error('菜圃读不懂');
@@ -124,6 +128,40 @@ export function readCottage(raw: unknown, layout: Layout, now: number): { state:
 }
 
 const raining = (state: CottageState) => state.weather?.kind === 'rain';
+
+const PERIOD = 6 * HOUR;
+/** The same world and UTC slot always get the same sky, even after a restart. */
+function simulatedWeather(seed: number, slot: number): Weather {
+  let x = Math.imul(slot + 1, 0x9e3779b1) ^ seed;
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97);
+  const roll = ((x ^ (x >>> 15)) >>> 0) / 2 ** 32;
+  const month = new Date(slot * PERIOD).getUTCMonth();
+  const wet = month >= 4 && month <= 8 ? 0.21 : 0.12;
+  return roll < wet ? 'rain' : roll < wet + 0.32 ? 'cloudy' : 'sunny';
+}
+
+/** A missed shower matters to the crop and laundry even if the sky is clear again. Settle it
+ * before applying a new choice. Only the final state is saved or used for news. */
+export function weatherAt(state: CottageState, now: number, choice?: Weather | 'simulated'): CottageState {
+  const last = Math.floor(now / PERIOD);
+  let next = state;
+  if (state.simulationFrom !== undefined) {
+    const first = Math.floor(state.simulationFrom / PERIOD) + 1;
+    for (let slot = first; slot <= last; slot++) {
+      next = changeWeather(next, simulatedWeather(state.seed, slot), slot * PERIOD);
+    }
+    if (first <= last) next = { ...next, simulationFrom: last * PERIOD };
+  }
+  if (choice === undefined) return next;
+  if (choice === 'simulated') {
+    if (next.simulationFrom !== undefined) return next;
+    return { ...changeWeather(next, simulatedWeather(next.seed, last), now), simulationFrom: now };
+  }
+  if (next.simulationFrom === undefined) return changeWeather(next, choice, now);
+  const { simulationFrom, ...manual } = next;
+  return changeWeather(manual, choice, now);
+}
 
 /**
  * The crop brought up to now: it grows only while it is watered, and rain waters it for as long as it falls (the
@@ -352,6 +390,7 @@ export function cottageView(state: CottageState, now: number) {
     pot: state.pot ? { dish: state.pot.dish, ready: now >= at(state.pot.readyAt), readyAt: state.pot.readyAt } : null,
     laundry: state.laundry ? { dry: dryAt !== undefined && now >= at(dryAt), dryAt: dryAt ?? null } : null,
     weather: state.weather ?? { kind: 'sunny', since: null },
+    ...(state.simulationFrom !== undefined && { weatherMode: 'simulated' as const }),
     crop: crop ? { name: crop.name, stage: crop.stage, thirsty: crop.thirsty } : null,
     changes: state.changes,
   };
