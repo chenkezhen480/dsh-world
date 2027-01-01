@@ -9,6 +9,14 @@ import { act, changeWeather, describe, describePlace, goTo, newCottage, news, re
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
+// Match the room observer's admission window and its three preceding deeds.
+const ACTIVITY_MS = 20_000;
+const animations: Record<string, string> = {
+  做饭: 'cook', 吃饭: 'eat', 晾衣服: 'hang', 收衣服: 'collect',
+  种菜: 'plant', 浇水: 'water', 收菜: 'harvest', 种花: 'flowers',
+};
+type Deed = { kind: string; spot: string; seq: number; until: number };
+
 /** The room package's places and land, read from where it is installed (it is not part of this plugin). */
 export async function loadLayout(roomDir: string): Promise<Layout> {
   const layout = await import(pathToFileURL(join(roomDir, 'js', 'places.js')).href) as Layout;
@@ -47,9 +55,28 @@ export function createCottageModule(deps: { worldDir: string; layout: Layout; ti
     durableWrite(file, `${JSON.stringify(next, null, 2)}\n`);
     return next;
   }
-  function change(done: { state: CottageState; text: string }): string {
-    if (done.state !== state) state = save(done.state);
+  let seq = 0;
+  let current: Deed | undefined;
+  const recent: Deed[] = [];
+  function change(done: { state: CottageState; text: string }, kind?: string): string {
+    if (done.state === state) return done.text;
+    const before = state.at;
+    state = save(done.state);
+    // Walking away ends the pose, but a second deed between polls may still follow the first.
+    if (state.at !== before) current = undefined;
+    if (kind) {
+      current = { kind, spot: state.at, seq: ++seq, until: now() + ACTIVITY_MS };
+      recent.push(current);
+      if (recent.length > 4) recent.shift();
+    }
     return done.text;
+  }
+
+  function activity(at: number): (Deed & { previous?: Deed[] }) | undefined {
+    const last = current;
+    if (!last || last.until <= at || last.until > at + ACTIVITY_MS) return;
+    const previous = recent.slice(0, -1).filter(d => d.until > at && d.until <= last.until).map(d => ({ ...d }));
+    return previous.length ? { ...last, previous } : { ...last };
   }
 
   const tool: ToolDefinition = defineTool({
@@ -60,7 +87,11 @@ export function createCottageModule(deps: { worldDir: string; layout: Layout; ti
       switch (action) {
         case 'look': return describe(state, deps.layout, now(), deps.timeZone);
         case 'go': if (!text(place).trim()) throw new Error('go 要写 place'); return change(goTo(state, deps.layout, text(place), now()));
-        case 'do': if (!text(deed).trim()) throw new Error(`do 要写做什么：${ACTION_NAMES.join('、')}`); return change(act(state, deps.layout, text(deed), text(what), now()));
+        case 'do': {
+          const name = text(deed).trim();
+          if (!name) throw new Error(`do 要写做什么：${ACTION_NAMES.join('、')}`);
+          return change(act(state, deps.layout, name, text(what), now()), animations[name]);
+        }
         default: throw new Error('action 只能是 look、go 或 do');
       }
     },
@@ -72,7 +103,10 @@ export function createCottageModule(deps: { worldDir: string; layout: Layout; ti
     /** Her tools while the module runs (the tool registry keeps them to her world). */
     tools: () => [tool],
     elsewhere,
-    view: () => cottageView(state, now()),
+    view() {
+      const at = now(), signal = activity(at);
+      return { ...cottageView(state, at), ...(signal && { activity: signal }) };
+    },
     alarmFacts: (at: Date) => describePlace(state, deps.layout, at.getTime(), deps.timeZone),
     /** Her partner sets the weather from the console. */
     setWeather(kind: Weather): void { change({ state: changeWeather(state, kind, now()), text: '' }); },
